@@ -1,30 +1,12 @@
 import { expect } from "bun:test";
 
-import type {
-	AssistantToolCall,
-	DecideAssistantToolCallBody,
-} from "@ryot-io/contract/modules/assistant/schemas";
-import {
-	AssistantConversationId,
-	AssistantToolCallId,
-	AssistantTurnId,
-} from "@ryot-io/contract/schema/brands";
-import { kernelCapabilityId } from "@ryot-io/contract/schema/capability";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
-import type { AssistantCallRecord } from "@ryot-io/ryotql-recipes/assistant";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
-import { makeAuthenticatedApiStub } from "#/api/ports.test-layer";
-import { mountHostedTestScreen } from "#/host-screen.test-support";
-
-import { AssistantApproval } from "./approval";
-
-const turnId = AssistantTurnId.make("turn");
-const conversationId = AssistantConversationId.make("conversation");
-const empty = () => Effect.succeed({ data: {} });
+import { approvalCall, mountApproval } from "./approval.test-support";
 
 const design = {
 	id: "reading",
@@ -66,51 +48,12 @@ const proposal = (
 	edit: { design, retired, expectedRevision },
 });
 
-const trackerCall = (args: JsonValue): AssistantCallRecord => {
-	const call: AssistantToolCall = {
-		arguments: args,
-		hostCallIndex: 0,
-		kind: "capability",
-		requiresApproval: true,
-		parentId: AssistantToolCallId.make("execute"),
-		id: AssistantToolCallId.make("execute:application.tracker.apply:0"),
-		capability: {
-			title: "Change tracker",
-			input: { type: "object" },
-			source: { kind: "kernel" },
-			output: { type: "object" },
-			description: "Applies a previewed tracker design.",
-			id: kernelCapabilityId("application.tracker.apply"),
-			hints: { readOnly: false, idempotent: false, destructive: false },
-		},
-	};
-	return { call, turnId, revision: 2, id: call.id, change: null, settled: false, decision: null };
-};
-
-const mountApproval = (
-	record: AssistantCallRecord,
-	decisions: DecideAssistantToolCallBody[] = [],
-) =>
-	mountHostedTestScreen(
-		<AssistantApproval
-			catalog={[]}
-			call={record}
-			state="pending"
-			disabled={false}
-			conversationId={conversationId}
-		/>,
-		{
-			query: empty,
-			layer: makeAuthenticatedApiStub({
-				assistant: {
-					decide: (_scope, request) =>
-						Effect.sync(() => {
-							decisions.push(request.payload);
-							return { turnId, conversationId };
-						}),
-				},
-			}),
-		},
+const trackerCall = (args: JsonValue) =>
+	approvalCall(
+		"application.tracker.apply",
+		"Change tracker",
+		"Applies a previewed tracker design.",
+		args,
 	);
 
 const findCard = () =>
@@ -120,9 +63,8 @@ it.live(
 	"describes a new tracker by its item, entry, fields, choices, and hint",
 	() =>
 		Effect.gen(function* () {
-			const decisions: DecideAssistantToolCallBody[] = [];
 			const record = trackerCall(proposal(0, false, "add", ["Library"]));
-			const view = mountApproval(record, decisions);
+			const { view, decisions } = mountApproval(record);
 			try {
 				const card = yield* findCard();
 				expect(within(card).getByText("Creates a tracker")).toBeDefined();
@@ -166,8 +108,7 @@ it.live(
 	"tries an entry against the proposed fields without deciding or saving it",
 	() =>
 		Effect.gen(function* () {
-			const decisions: DecideAssistantToolCallBody[] = [];
-			const view = mountApproval(trackerCall(proposal(3, false, "unchanged")), decisions);
+			const { view, decisions } = mountApproval(trackerCall(proposal(3, false, "unchanged")));
 			try {
 				const card = yield* findCard();
 				expect(
@@ -254,7 +195,7 @@ it.live(
 					},
 				},
 			});
-			const view = mountApproval(record);
+			const { view } = mountApproval(record);
 			try {
 				const card = yield* findCard();
 				const fields = within(card).getByRole("region", { name: "Fields" });

@@ -1,86 +1,29 @@
 import { expect } from "bun:test";
 
-import type {
-	AssistantToolCall,
-	DecideAssistantToolCallBody,
-} from "@ryot-io/contract/modules/assistant/schemas";
 import { AssistantError } from "@ryot-io/contract/modules/assistant/schemas";
-import {
-	AssistantConversationId,
-	AssistantToolCallId,
-	AssistantTurnId,
-} from "@ryot-io/contract/schema/brands";
-import { kernelCapabilityId } from "@ryot-io/contract/schema/capability";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
-import type { AssistantCallRecord } from "@ryot-io/ryotql-recipes/assistant";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
-import { makeAuthenticatedApiStub } from "#/api/ports.test-layer";
-import { mountHostedTestScreen } from "#/host-screen.test-support";
 
-import { AssistantApproval } from "./approval";
+import { approvalCall, conversationId, mountApproval, turnId } from "./approval.test-support";
 
-const turnId = AssistantTurnId.make("turn");
-const conversationId = AssistantConversationId.make("conversation");
-const empty = () => Effect.succeed({ data: {} });
-
-const arrangementCall = (slug: string, title: string, args: JsonValue): AssistantCallRecord => {
-	const call: AssistantToolCall = {
-		arguments: args,
-		hostCallIndex: 0,
-		kind: "capability",
-		requiresApproval: true,
-		parentId: AssistantToolCallId.make("execute"),
-		id: AssistantToolCallId.make(`execute:${slug}:0`),
-		capability: {
-			title,
-			input: { type: "object" },
-			source: { kind: "kernel" },
-			output: { type: "object" },
-			id: kernelCapabilityId(slug),
-			description: "Changes the arranged destinations.",
-			hints: { readOnly: false, idempotent: false, destructive: false },
-		},
-	};
-	return { call, turnId, revision: 2, id: call.id, change: null, settled: false, decision: null };
-};
-
-const mountApproval = (
-	record: AssistantCallRecord,
-	decisions: DecideAssistantToolCallBody[] = [],
-) =>
-	mountHostedTestScreen(
-		<AssistantApproval
-			catalog={[]}
-			call={record}
-			state="pending"
-			disabled={false}
-			conversationId={conversationId}
-		/>,
-		{
-			query: empty,
-			layer: makeAuthenticatedApiStub({
-				assistant: {
-					decide: (_scope, request) =>
-						Effect.sync(() => {
-							decisions.push(request.payload);
-							return { turnId, conversationId };
-						}),
-				},
-			}),
-		},
+const arrangementCall = (args: JsonValue) =>
+	approvalCall(
+		"application.apply",
+		"Arrange destinations",
+		"Changes the arranged destinations.",
+		args,
 	);
 
 it.live(
 	"confirms an arrangement by what it adds, removes, and leaves in order",
 	() =>
 		Effect.gen(function* () {
-			const decisions: DecideAssistantToolCallBody[] = [];
-			const record = arrangementCall("application.apply", "Arrange destinations", {
+			const record = arrangementCall({
 				proposal: {
 					revision: 7,
 					added: ["Notes"],
@@ -90,7 +33,7 @@ it.live(
 					before: ["Journal", "Tasks"],
 				},
 			});
-			const view = mountApproval(record, decisions);
+			const { view, decisions } = mountApproval(record);
 			try {
 				const card = yield* Effect.promise(() =>
 					screen.findByRole("region", { name: "Approve Arrange destinations" }),
@@ -134,11 +77,8 @@ it.live(
 	"offers only declining when an arrangement proposal can't be read",
 	() =>
 		Effect.gen(function* () {
-			const decisions: DecideAssistantToolCallBody[] = [];
-			const record = arrangementCall("application.apply", "Arrange destinations", {
-				proposal: { after: "Journal", before: ["Journal"] },
-			});
-			const view = mountApproval(record, decisions);
+			const record = arrangementCall({ proposal: { after: "Journal", before: ["Journal"] } });
+			const { view, decisions } = mountApproval(record);
 			try {
 				const card = yield* Effect.promise(() =>
 					screen.findByRole("region", { name: "Approve Arrange destinations" }),
@@ -165,34 +105,14 @@ it.live(
 	"sends written feedback as a declined revision and keeps it after a conflict",
 	() =>
 		Effect.gen(function* () {
-			const decisions: DecideAssistantToolCallBody[] = [];
-			const record = arrangementCall("application.apply", "Arrange destinations", {
+			const record = arrangementCall({
 				proposal: { before: [], removed: [], added: ["Notes"], after: ["Notes"] },
 			});
-			const view = mountHostedTestScreen(
-				<AssistantApproval
-					catalog={[]}
-					call={record}
-					state="pending"
-					disabled={false}
-					conversationId={conversationId}
-				/>,
-				{
-					query: empty,
-					layer: makeAuthenticatedApiStub({
-						assistant: {
-							decide: (_scope, request) =>
-								Effect.suspend(() => {
-									decisions.push(request.payload);
-									return Effect.fail(
-										new AuthenticatedApiError({
-											cause: new AssistantError({ reason: { code: "decision-conflict" } }),
-										}),
-									);
-								}),
-						},
-					}),
-				},
+			const { view, decisions } = mountApproval(
+				record,
+				new AuthenticatedApiError({
+					cause: new AssistantError({ reason: { code: "decision-conflict" } }),
+				}),
 			);
 			try {
 				const card = yield* Effect.promise(() =>
