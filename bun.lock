@@ -37,7 +37,6 @@
         "@ryot-io/testing": "workspace:*",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "@wxt-dev/auto-icons": "2.0.0",
         "@wxt-dev/module-react": "1.2.2",
         "bun-types": "catalog:",
@@ -118,7 +117,6 @@
         "@ryot-io/sandbox": "workspace:*",
         "@ryot-io/testing": "workspace:*",
         "@ryot-io/ts-utils": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -174,7 +172,6 @@
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "@types/smtp-server": "3.5.13",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
         "drizzle-kit": "catalog:",
         "mailparser": "3.15.13",
@@ -215,7 +212,6 @@
         "@ryot-io/ts-utils": "workspace:*",
         "@ryot-io/website": "workspace:*",
         "@testcontainers/postgresql": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "better-auth": "catalog:",
         "effect": "catalog:",
         "effect-playwright": "0.9.0",
@@ -281,7 +277,6 @@
         "@testcontainers/postgresql": "catalog:",
         "@types/pg": "8.23.1",
         "@types/react": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
         "drizzle-kit": "catalog:",
         "testcontainers": "catalog:",
@@ -345,7 +340,6 @@
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "@vitejs/plugin-react": "6.4.0",
-        "@voila.dev/effect-bun-test": "catalog:",
         "axe-core": "catalog:",
         "bun-types": "catalog:",
         "jsdom": "catalog:",
@@ -369,7 +363,6 @@
       "devDependencies": {
         "@ryot-io/plugin-archive": "workspace:*",
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -408,7 +401,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -421,7 +413,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -437,7 +428,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -455,7 +445,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
       },
     },
     "packages/email-templates": {
@@ -511,7 +500,6 @@
       "devDependencies": {
         "@effect/platform-bun": "catalog:",
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -532,7 +520,6 @@
         "@ryot-io/testing": "workspace:*",
         "@testing-library/dom": "catalog:",
         "@types/react": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
         "clsx": "catalog:",
         "effect": "catalog:",
@@ -562,7 +549,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -580,7 +566,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -616,7 +601,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -654,7 +638,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
       },
     },
@@ -696,7 +679,6 @@
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
         "@testing-library/dom": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
         "jsdom": "catalog:",
       },
@@ -752,7 +734,6 @@
         "@effect/platform-bun": "catalog:",
         "@ryot-io/testing": "workspace:*",
         "@testing-library/react": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "axe-core": "catalog:",
         "bun-types": "catalog:",
         "jsdom": "catalog:",
@@ -792,7 +773,6 @@
       "devDependencies": {
         "@ryot-io/contract": "workspace:*",
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
       },
       "peerDependencies": {
         "@ryot-io/contract": "workspace:*",
@@ -811,7 +791,6 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
-        "@voila.dev/effect-bun-test": "catalog:",
       },
     },
     "packages/ts-utils": {
@@ -852,7 +831,6 @@
         "@testing-library/dom": "catalog:",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
         "clsx": "catalog:",
         "jsdom": "catalog:",
@@ -876,7 +854,6 @@
         "@ryot-io/testing": "workspace:*",
         "@testing-library/dom": "catalog:",
         "@types/react": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
         "clsx": "catalog:",
         "effect": "catalog:",
@@ -912,7 +889,6 @@
         "@testing-library/dom": "catalog:",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
         "clsx": "catalog:",
         "jsdom": "catalog:",
@@ -942,13 +918,13 @@
         "@effect/platform-bun": "catalog:",
         "@testing-library/react": "catalog:",
         "@types/jsdom": "30.0.0",
+        "@voila.dev/effect-bun-test": "catalog:",
         "effect": "catalog:",
         "get-port": "7.2.0",
         "jsdom": "catalog:",
       },
       "devDependencies": {
         "@testcontainers/postgresql": "catalog:",
-        "@voila.dev/effect-bun-test": "catalog:",
         "bun-types": "catalog:",
         "testcontainers": "catalog:",
       },
