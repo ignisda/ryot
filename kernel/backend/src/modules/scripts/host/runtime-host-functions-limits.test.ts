@@ -1,7 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { utf8ByteLength } from "@ryot-io/ts-utils/bytes";
 import { Effect } from "effect";
 import { FetchHttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -12,8 +13,9 @@ const request = HttpClientRequest.get("https://example.com");
 const fromWeb = (response: Response) => HttpClientResponse.fromWeb(request, response);
 
 describe("sandbox HTTP response limits", () => {
-	it("keeps TLS verification secure by default and disables it only for opted-in calls", () =>
-		Effect.runPromise(
+	it.effect(
+		"keeps TLS verification secure by default and disables it only for opted-in calls",
+		() =>
 			Effect.gen(function* () {
 				const secureRequestInit: RequestInit = { redirect: "follow" };
 				const readRequestInit = FetchHttpClient.RequestInit;
@@ -27,38 +29,35 @@ describe("sandbox HTTP response limits", () => {
 				expect(secure).toBe(secureRequestInit);
 				expect(insecure).toEqual<unknown>({ tls: { rejectUnauthorized: false } });
 			}),
-		));
+	);
 
-	it("accepts a multi-byte body at the streamed byte boundary", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const multiByte = "🙂".repeat(SANDBOX_LIMITS.http.responseBytes / 4);
-				const multiByteBody = yield* readSandboxHttpResponseText(fromWeb(new Response(multiByte)));
-				expect(utf8ByteLength(multiByteBody)).toBe(SANDBOX_LIMITS.http.responseBytes);
-			}),
-		));
+	it.effect("accepts a multi-byte body at the streamed byte boundary", () =>
+		Effect.gen(function* () {
+			const multiByte = "🙂".repeat(SANDBOX_LIMITS.http.responseBytes / 4);
+			const multiByteBody = yield* readSandboxHttpResponseText(fromWeb(new Response(multiByte)));
+			expect(utf8ByteLength(multiByteBody)).toBe(SANDBOX_LIMITS.http.responseBytes);
+		}),
+	);
 
-	it("fails while streaming as soon as the response exceeds the limit", () => {
-		let cancelled = false;
-		const body = new ReadableStream<Uint8Array>({
-			cancel() {
-				cancelled = true;
-			},
-			start(controller) {
-				controller.enqueue(new Uint8Array(SANDBOX_LIMITS.http.responseBytes));
-				controller.enqueue(new Uint8Array([1]));
-			},
-		});
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(readSandboxHttpResponseText(fromWeb(new Response(body))));
+	it.effect("fails while streaming as soon as the response exceeds the limit", () =>
+		Effect.gen(function* () {
+			let cancelled = false;
+			const body = new ReadableStream<Uint8Array>({
+				cancel() {
+					cancelled = true;
+				},
+				start(controller) {
+					controller.enqueue(new Uint8Array(SANDBOX_LIMITS.http.responseBytes));
+					controller.enqueue(new Uint8Array([1]));
+				},
+			});
+			const exit = yield* Effect.exit(readSandboxHttpResponseText(fromWeb(new Response(body))));
 
-				assert(exit._tag === "Failure");
-				expect(String(exit.cause)).toContain(
-					`httpCall response body exceeds ${SANDBOX_LIMITS.http.responseBytes} bytes`,
-				);
-				expect(cancelled).toBe(true);
-			}),
-		);
-	});
+			assert(exit._tag === "Failure");
+			expect(String(exit.cause)).toContain(
+				`httpCall response body exceeds ${SANDBOX_LIMITS.http.responseBytes} bytes`,
+			);
+			expect(cancelled).toBe(true);
+		}),
+	);
 });
