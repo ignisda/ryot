@@ -13,7 +13,7 @@ Before editing in a directory, read every `AGENTS.md` between it and the reposit
 ## Boundaries
 
 - Kernel code, sandbox code and shared wire schemas stay product-agnostic, including copy and fixtures. Plugins supply domain vocabulary and behavior; the kernel never branches on their IDs or slugs.
-- Plugins reach environment-neutral code only through Plugin Kit, and native capabilities, haptics and safe areas only through the SDKs. Their layouts use the bridged `compact` value, not iframe media queries or `env()`.
+- Plugins reach environment-neutral code only through Plugin Kit, which the SDKs never re-export, and native capabilities, haptics and safe areas only through the SDKs. Their layouts use the bridged `compact` value, not iframe media queries or `env()`.
 - Plugin-facing contract changes update the authoring docs in `apps/docs/src/content/docs/plugins`.
 - User-facing text crosses HTTP, the iframe bridge, sandbox host calls and the database only as a `Message`, rendered at the edge; boundary errors carry `reason: Message`. Release notes are the one exception.
 - A manifest's recorded Ryot release is the only compatibility marker in plugin archives. Leave artifact, backup, protocol, compiler and API version constants unchanged, and don't name code after versions.

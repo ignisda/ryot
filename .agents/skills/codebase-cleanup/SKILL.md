@@ -45,7 +45,7 @@ Run this pass yourself in the main session; do not delegate it. The root `AGENTS
    ```
 
 3. Verify each candidate, then make the smallest removal or simplification.
-4. Run formatting, the affected e2e files, and the done commands from the root `AGENTS.md`.
+4. Run formatting, then the last step of the root `AGENTS.md` workflow.
 5. Check the final diff for behavior changes, lost coverage, and net growth.
 
 ## Report
