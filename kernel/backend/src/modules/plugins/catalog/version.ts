@@ -1,6 +1,6 @@
 import type { UserId } from "@ryot-io/contract/schema/brands";
 import { type SQL, sql } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Effect } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
 
@@ -14,26 +14,18 @@ export const pluginCatalogVersion = (userId: SQL) =>
 		sql`, `,
 	)}))`;
 
-export class PluginCatalogVersions extends Context.Service<PluginCatalogVersions>()(
-	"@ryot-io/kernel-backend/modules/plugins/catalog/version/PluginCatalogVersions",
-	{
-		make: Effect.gen(function* () {
-			const database = yield* DatabaseSession;
-			const forUser = Effect.fn("PluginCatalogVersions.forUser")(function* (userId: UserId) {
-				const [row] = yield* database.run((db) =>
-					db.execute<{ version: string }>(
-						sql`select ${pluginCatalogVersion(sql`${userId}`)} as version`,
-						"objects",
-					),
-				);
-				if (row === undefined) {
-					return yield* Effect.die("Plugin catalog version query returned no row");
-				}
-				return row.version;
-			});
-			return { forUser };
-		}),
-	},
-) {
-	static readonly layer = Layer.effect(this, this.make);
-}
+export const makeCatalogVersionReader = Effect.gen(function* () {
+	const database = yield* DatabaseSession;
+	return Effect.fn("readCatalogVersion")(function* (userId: UserId) {
+		const [row] = yield* database.run((db) =>
+			db.execute<{ version: string }>(
+				sql`select ${pluginCatalogVersion(sql`${userId}`)} as version`,
+				"objects",
+			),
+		);
+		if (row === undefined) {
+			return yield* Effect.die("Plugin catalog version query returned no row");
+		}
+		return row.version;
+	});
+});

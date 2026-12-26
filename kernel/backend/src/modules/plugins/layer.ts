@@ -21,7 +21,6 @@ import {
 	PluginCatalogInvalidatorLive,
 	PluginInvalidationSubscriber,
 } from "./catalog/events";
-import { PluginCatalogVersions } from "./catalog/version";
 import { PluginDraftRepository } from "./drafts/repository";
 import { PluginDraftService } from "./drafts/service";
 import {
@@ -84,12 +83,8 @@ export const PluginSourcesLive = PluginSources.layer.pipe(
 
 const PluginSourceBuilderLive = PluginSourceBuilder.layer.pipe(Layer.provide(PluginSourcesLive));
 
-export const PluginCatalogHubLive = PluginCatalogHub.layer.pipe(
-	Layer.provide(PluginCatalogVersions.layer),
-);
-
 export const PluginInvalidationSubscriberLive = PluginInvalidationSubscriber.layer.pipe(
-	Layer.provide(PluginCatalogHubLive),
+	Layer.provide(PluginCatalogHub.layer),
 );
 
 const pluginIngestionRetirement = Layer.effect(

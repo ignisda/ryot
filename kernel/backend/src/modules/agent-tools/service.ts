@@ -69,8 +69,9 @@ import {
 	WorkflowExecutionNotifications,
 } from "#platform/workflow/execution-notifications";
 
+import { agentGuidance } from "./agent-guidance.generated";
 import { type AgentAccount, CapabilityCatalog } from "./catalog";
-import { AgentDocs, listAgentDocs, readAgentDocs } from "./docs";
+import { listedAgentDocs, readAgentDocs } from "./docs";
 import { applyPluginEdits, pluginDraftLineCounts, readPluginDraftFile } from "./draft-files";
 import {
 	AgentRunSuspended,
@@ -257,7 +258,7 @@ export class AgentToolsService extends Context.Service<AgentToolsService>()(
 			const config = yield* AppConfig;
 			const pluginRuntime = yield* PluginRuntimeResolver;
 			const operations = yield* OperationsService;
-			const docs = yield* AgentDocs;
+
 			const ryotql = yield* RyotQLService;
 			const compiler = yield* SandboxCompiler;
 			const engine = yield* WorkflowEngine;
@@ -763,9 +764,7 @@ export class AgentToolsService extends Context.Service<AgentToolsService>()(
 				if (decoded.name === "read_docs") {
 					const { page, topic } = decoded.input;
 					return yield* completed(
-						topic == null
-							? listAgentDocs(docs)
-							: yield* readAgentDocs(docs, topic, page ?? undefined),
+						topic == null ? listedAgentDocs : yield* readAgentDocs(topic, page ?? undefined),
 					);
 				}
 				if (decoded.name === "plugin_read") {
@@ -905,5 +904,6 @@ export class AgentToolsService extends Context.Service<AgentToolsService>()(
 		}),
 	},
 ) {
+	static readonly guidance = agentGuidance;
 	static readonly layer = Layer.effect(this, this.make);
 }

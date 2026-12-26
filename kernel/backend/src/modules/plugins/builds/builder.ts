@@ -20,7 +20,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { PluginSources } from "../sources/service";
 import { PluginBackendCompilerLive } from "./backend-compiler";
-import { ClientPluginCompiler, PluginClientCompilerLive } from "./client-compiler";
+import { PluginClientCompilerLive } from "./client-compiler";
 import { sandboxPluginDeclarer } from "./declaration-runner";
 
 export type PluginBuildDependencySource = PluginPackageReference & { readonly sourceHash: string };
@@ -96,7 +96,7 @@ export class PluginSourceBuilder extends Context.Service<PluginSourceBuilder>()(
 		Layer.provide(
 			Layer.mergeAll(
 				PluginBackendCompilerLive,
-				PluginClientCompilerLive.pipe(Layer.provide(ClientPluginCompiler.layer)),
+				PluginClientCompilerLive,
 				bunPluginSourceLinter().pipe(Layer.provide(BunServices.layer)),
 			),
 		),

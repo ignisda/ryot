@@ -33,7 +33,6 @@ import { LifecycleWriteGuard } from "#modules/accounts/auth/lifecycle-write-guar
 import { oauthPolicy, oauthResourcePolicies } from "#modules/accounts/auth/oauth-policy";
 import { AuthService } from "#modules/accounts/auth/service";
 import { AgentRunSuspended, type WriteGate } from "#modules/agent-tools/execute";
-import { AgentGuidance } from "#modules/agent-tools/guidance";
 import {
 	agentToolHints,
 	AgentToolsService,
@@ -536,7 +535,7 @@ export class McpService extends Context.Service<McpService>()(
 				lifecycle,
 				entitlements,
 				messages,
-				yield* AgentGuidance,
+				AgentToolsService.guidance,
 			);
 		}),
 	},

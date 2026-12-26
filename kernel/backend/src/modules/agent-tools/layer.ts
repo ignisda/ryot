@@ -12,7 +12,6 @@ import { RyotQLService } from "#modules/ryotql/service";
 import { SandboxCompiler } from "#modules/scripts/registry/compiler";
 
 import { CapabilityCatalog } from "./catalog";
-import { AgentDocs } from "./docs";
 import { AgentCapabilityCallsLive } from "./execution";
 import { AgentToolsService } from "./service";
 
@@ -42,7 +41,6 @@ export const AgentToolsServiceLive = AgentToolsService.layer.pipe(
 	Layer.provide(
 		Layer.mergeAll(
 			AuthServiceLive,
-			AgentDocs.layer,
 			PluginDraftServiceLive,
 			PluginSourcesLive,
 			PluginRuntimeResolverLive,

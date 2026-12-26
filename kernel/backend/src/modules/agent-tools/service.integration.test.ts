@@ -102,7 +102,6 @@ import * as tables from "#schema/tables/combined";
 import { makeAppConfigLayer, makeWorkflowActivityEngine } from "#testing/effect";
 
 import { CapabilityCatalog } from "./catalog";
-import { AgentDocs } from "./docs";
 import { changeDeclined, confirmationUnavailable, type WriteGate } from "./execute";
 import {
 	AgentCapabilityCallsLive,
@@ -230,7 +229,6 @@ const servicesLayer = Layer.unwrap(
 								},
 					),
 			}),
-			Layer.succeed(AgentDocs, []),
 		);
 	}),
 ).pipe(Layer.provideMerge(Layer.effect(Recorded, Ref.make<readonly unknown[]>([]))));

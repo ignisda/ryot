@@ -1,6 +1,6 @@
 import { notFound } from "@ryot-io/contract/errors";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { Context, Effect, Layer } from "effect";
+import { Effect } from "effect";
 
 import { docsTopics } from "./agent-docs.generated";
 import { sdkReferenceTopics } from "./sdk-reference.generated";
@@ -8,12 +8,6 @@ import { sdkReferenceTopics } from "./sdk-reference.generated";
 type AgentDocsTopics = typeof sdkReferenceTopics;
 
 export const agentDocsTopics: AgentDocsTopics = [...docsTopics, ...sdkReferenceTopics];
-
-export class AgentDocs extends Context.Service<AgentDocs, AgentDocsTopics>()(
-	"@ryot-io/kernel-backend/modules/agent-tools/docs/AgentDocs",
-) {
-	static readonly layer = Layer.succeed(this, agentDocsTopics);
-}
 
 const pageCharacters = 40_000;
 const paginate = (content: string) => {
@@ -29,12 +23,10 @@ const paginate = (content: string) => {
 	return pages;
 };
 
-export const listAgentDocs = (topics: AgentDocsTopics) => ({
-	topics: topics.map((entry) => entry.topic),
-});
+export const listedAgentDocs = { topics: agentDocsTopics.map((entry) => entry.topic) };
 
-export const readAgentDocs = (topics: AgentDocsTopics, topic: string, page = 1) => {
-	const found = topics.find((entry) => entry.topic === topic);
+export const readAgentDocs = (topic: string, page = 1) => {
+	const found = agentDocsTopics.find((entry) => entry.topic === topic);
 	if (!found) {
 		return Effect.fail(notFound(kernelMessage("error.agent-tools.unknown-docs-topic", { topic })));
 	}

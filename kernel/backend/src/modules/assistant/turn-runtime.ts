@@ -20,7 +20,6 @@ import { Context, Effect, Layer, Option, Result, Schema, Stream } from "effect";
 
 import { AuthService } from "#modules/accounts/auth/service";
 import { agentToolOutput, type AgentWrite } from "#modules/agent-tools/execution";
-import { AgentGuidance } from "#modules/agent-tools/guidance";
 import { AgentToolsService } from "#modules/agent-tools/service";
 import { publishAssistantUpdated } from "#modules/live-updates/publish";
 import { makeAccountAdmission } from "#modules/mutations/account-admission";
@@ -990,9 +989,9 @@ export class AssistantTurnRuntime extends Context.Service<AssistantTurnRuntime>(
 			const auth = yield* AuthService;
 			return yield* makeAssistantTurnRuntime({
 				model: yield* AssistantModel,
-				guidance: yield* AgentGuidance,
 				tools: yield* AgentToolsService,
 				captures: yield* PluginDraftService,
+				guidance: AgentToolsService.guidance,
 				providers: yield* AssistantProviderConfiguration,
 				checkAccount: (userId) => auth.resolveTrustedAccount(userId).pipe(Effect.asVoid),
 			});

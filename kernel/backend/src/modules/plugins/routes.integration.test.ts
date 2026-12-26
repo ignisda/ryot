@@ -13,7 +13,7 @@ import { Effect, Layer, Schema } from "effect";
 import type { HttpServerResponse } from "effect/http";
 
 import { PluginMessageRegistryLive } from "./catalog/messages";
-import { PluginCatalogVersions } from "./catalog/version";
+import { makeCatalogVersionReader } from "./catalog/version";
 import {
 	installRevisionPackage,
 	revisionDatabaseLayer,
@@ -57,18 +57,14 @@ const body = (response: HttpServerResponse.HttpServerResponse) =>
 		response.body._tag === "Uint8Array" ? new TextDecoder().decode(response.body.body) : "",
 	);
 
-layer(
-	Layer.merge(PluginMessageRegistryLive, PluginCatalogVersions.layer).pipe(
-		Layer.provideMerge(revisionDatabaseLayer),
-	),
-)((test) => {
+layer(PluginMessageRegistryLive.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
 	test.effect(
 		"serves plugin messages as immutable only at the caller's current catalog version",
 		() =>
 			Effect.gen(function* () {
-				const versions = yield* PluginCatalogVersions;
+				const readVersion = yield* makeCatalogVersionReader;
 				yield* installRevisionPackage(revisionPackage("messages"), owner);
-				const before = yield* versions.forUser(owner);
+				const before = yield* readVersion(owner);
 				const serve = (catalogVersion: string) =>
 					servePluginMessages({ locale: "en", userId: owner, catalogVersion });
 				expect((yield* serve(before)).headers["cache-control"]).toBe(

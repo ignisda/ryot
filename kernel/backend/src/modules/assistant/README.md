@@ -235,7 +235,7 @@ follows the latest compaction, and the capture before it still renders the same 
 captioned); OpenAI and OpenAI-compatible providers also replay only the current turn's. Restored reasoning has
 no replay data. When the
 provider accepts images, the round loads the newest capture's image by its capture ID. The system
-prompt is Ryo's role, the shared `AgentGuidance` MCP agents also receive, and Ryo's own sections on
+prompt is Ryo's role, the shared `AgentToolsService.guidance` MCP agents also receive, and Ryo's own sections on
 its chat tools, concurrent reads, stored outputs and replies; plugins' agent instructions reach Ryo
 through the `search` namespace listing, as they reach MCP agents.
 

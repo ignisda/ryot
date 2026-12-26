@@ -13,7 +13,7 @@ import { streamDownloadResponse } from "#platform/http/download-response";
 import { PluginCatalogHub } from "./catalog/events";
 import { makePluginMessageCatalogs } from "./catalog/messages";
 import { makePluginRevisionClients } from "./catalog/revision-client";
-import { PluginCatalogVersions } from "./catalog/version";
+import { makeCatalogVersionReader } from "./catalog/version";
 import { PluginDraftService } from "./drafts/service";
 import { PluginInstallationService } from "./installations/service";
 import { OperationsService } from "./operations/service";
@@ -37,7 +37,7 @@ export const servePluginMessages = Effect.fn("servePluginMessages")(function* (i
 }) {
 	const messages = yield* (yield* makePluginMessageCatalogs).forUser(input.userId, input.locale);
 	// Read after the catalogs, so catalogs that changed in between are never stored as immutable.
-	const current = yield* (yield* PluginCatalogVersions).forUser(input.userId);
+	const current = yield* (yield* makeCatalogVersionReader)(input.userId);
 	return HttpServerResponse.jsonUnsafe(messages, {
 		headers: current === input.catalogVersion ? immutable : { "cache-control": "no-store" },
 	});

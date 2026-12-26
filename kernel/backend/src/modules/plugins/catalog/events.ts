@@ -12,7 +12,7 @@ import { Context, Effect, FiberSet, Layer, Queue, Result, Stream } from "effect"
 import { Broadcast, broadcastStatement } from "#platform/broadcast";
 import { DatabaseSession } from "#platform/db/session";
 
-import { PluginCatalogVersions } from "./version";
+import { makeCatalogVersionReader } from "./version";
 
 const catalogTopic = "plugin-catalog";
 const encoder = new TextEncoder();
@@ -38,79 +38,80 @@ export const userCatalogTransaction =
 	<A, E, R>(userId: UserId, work: Effect.Effect<A, E, R>) =>
 		database.transaction(work.pipe(Effect.tap(() => invalidator.user(userId))));
 
-export class PluginCatalogHub extends Context.Service<PluginCatalogHub>()(
-	"@ryot-io/kernel-backend/modules/plugins/catalog/events/PluginCatalogHub",
-	{
-		make: Effect.gen(function* () {
-			const versions = yield* PluginCatalogVersions;
-			const queues = new Map<UserId, Set<Queue.Queue<Uint8Array>>>();
+export const makePluginCatalogHub = (
+	readVersion: Effect.Success<typeof makeCatalogVersionReader>,
+) => {
+	const queues = new Map<UserId, Set<Queue.Queue<Uint8Array>>>();
 
-			const connected = Effect.fn("PluginCatalogHub.connected")(function* (userId: UserId) {
-				const message = yield* Effect.fromResult(
-					encodePluginCatalogConnectedMessage({ version: yield* versions.forUser(userId) }),
-				);
-				return encoder.encode(`event: ${PLUGIN_CATALOG_CONNECTED_EVENT}\ndata: ${message}\n\n`);
-			}, Effect.orDie);
+	const connected = Effect.fn("PluginCatalogHub.connected")(function* (userId: UserId) {
+		const message = yield* Effect.fromResult(
+			encodePluginCatalogConnectedMessage({ version: yield* readVersion(userId) }),
+		);
+		return encoder.encode(`event: ${PLUGIN_CATALOG_CONNECTED_EVENT}\ndata: ${message}\n\n`);
+	}, Effect.orDie);
 
-			// The version is read after registering, so an invalidation it misses still reaches the queue.
-			const subscribe = Effect.fn("PluginCatalogHub.subscribe")((userId: UserId) =>
-				Effect.acquireRelease(
-					Effect.gen(function* () {
-						const queue = yield* Queue.unbounded<Uint8Array>();
-						const userQueues = queues.get(userId) ?? new Set();
-						userQueues.add(queue);
-						queues.set(userId, userQueues);
-						return queue;
-					}),
-					(queue) =>
-						Effect.sync(() => {
-							const userQueues = queues.get(userId);
-							userQueues?.delete(queue);
-							if (userQueues?.size === 0) {
-								queues.delete(userId);
-							}
-						}).pipe(Effect.andThen(Queue.shutdown(queue))),
-				).pipe(
-					Effect.tap((queue) =>
-						Effect.flatMap(connected(userId), (event) => Queue.offer(queue, event)),
-					),
-				),
-			);
-			const broadcast = Effect.fn("PluginCatalogHub.broadcast")((userId: UserId) =>
-				Effect.forEach(queues.get(userId) ?? [], (queue) => Queue.offer(queue, invalidated), {
-					discard: true,
-				}),
-			);
-			const broadcastAll = Effect.fn("PluginCatalogHub.broadcastAll")(() =>
-				Effect.forEach(
-					queues.values(),
-					(userQueues) =>
-						Effect.forEach(userQueues, (queue) => Queue.offer(queue, invalidated), {
-							discard: true,
-						}),
-					{ discard: true },
-				),
-			);
-			const stream = (userId: UserId) =>
-				Stream.unwrap(
-					subscribe(userId).pipe(
-						Effect.map((queue) =>
-							Stream.fromQueue(queue).pipe(
-								Stream.merge(
-									Stream.fromEffect(
-										Effect.sleep(EVENT_STREAM_HEARTBEAT_INTERVAL).pipe(Effect.as(heartbeat)),
-									).pipe(Stream.forever),
-								),
-							),
+	// The version is read after registering, so an invalidation it misses still reaches the queue.
+	const subscribe = Effect.fn("PluginCatalogHub.subscribe")((userId: UserId) =>
+		Effect.acquireRelease(
+			Effect.gen(function* () {
+				const queue = yield* Queue.unbounded<Uint8Array>();
+				const userQueues = queues.get(userId) ?? new Set();
+				userQueues.add(queue);
+				queues.set(userId, userQueues);
+				return queue;
+			}),
+			(queue) =>
+				Effect.sync(() => {
+					const userQueues = queues.get(userId);
+					userQueues?.delete(queue);
+					if (userQueues?.size === 0) {
+						queues.delete(userId);
+					}
+				}).pipe(Effect.andThen(Queue.shutdown(queue))),
+		).pipe(
+			Effect.tap((queue) =>
+				Effect.flatMap(connected(userId), (event) => Queue.offer(queue, event)),
+			),
+		),
+	);
+	const broadcast = Effect.fn("PluginCatalogHub.broadcast")((userId: UserId) =>
+		Effect.forEach(queues.get(userId) ?? [], (queue) => Queue.offer(queue, invalidated), {
+			discard: true,
+		}),
+	);
+	const broadcastAll = Effect.fn("PluginCatalogHub.broadcastAll")(() =>
+		Effect.forEach(
+			queues.values(),
+			(userQueues) =>
+				Effect.forEach(userQueues, (queue) => Queue.offer(queue, invalidated), { discard: true }),
+			{ discard: true },
+		),
+	);
+	const stream = (userId: UserId) =>
+		Stream.unwrap(
+			subscribe(userId).pipe(
+				Effect.map((queue) =>
+					Stream.fromQueue(queue).pipe(
+						Stream.merge(
+							Stream.fromEffect(
+								Effect.sleep(EVENT_STREAM_HEARTBEAT_INTERVAL).pipe(Effect.as(heartbeat)),
+							).pipe(Stream.forever),
 						),
 					),
-				).pipe(Stream.scoped);
+				),
+			),
+		).pipe(Stream.scoped);
 
-			return { stream, broadcast, subscribe, broadcastAll };
-		}),
-	},
-) {
-	static readonly layer = Layer.effect(this, this.make);
+	return { stream, broadcast, subscribe, broadcastAll };
+};
+export class PluginCatalogHub extends Context.Service<
+	PluginCatalogHub,
+	ReturnType<typeof makePluginCatalogHub>
+>()("@ryot-io/kernel-backend/modules/plugins/catalog/events/PluginCatalogHub") {
+	static readonly layer = Layer.effect(
+		this,
+		Effect.map(makeCatalogVersionReader, makePluginCatalogHub),
+	);
 }
 
 /** Notifies every process; inside a transaction the notification is sent when it commits. */

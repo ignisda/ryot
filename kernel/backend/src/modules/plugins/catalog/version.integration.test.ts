@@ -4,7 +4,7 @@ import { UserId } from "@ryot-io/contract/schema/brands";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
@@ -14,22 +14,22 @@ import {
 	revisionDatabaseLayer,
 	revisionPackage,
 } from "../packages/revision.test-support";
-import { PluginCatalogVersions } from "./version";
+import { makeCatalogVersionReader } from "./version";
 
 const owner = UserId.make("owner");
 const recipient = UserId.make("recipient");
 
-layer(PluginCatalogVersions.layer.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
+layer(revisionDatabaseLayer)((test) => {
 	test.effect(
 		"changes only the affected user's version when their catalog rows change",
 		() =>
 			Effect.gen(function* () {
-				const versions = yield* PluginCatalogVersions;
+				const readVersion = yield* makeCatalogVersionReader;
 				const session = yield* DatabaseSession;
 				const installed = yield* installRevisionPackage(revisionPackage("versioned"), owner);
-				const initial = yield* versions.forUser(owner);
-				const untouched = yield* versions.forUser(recipient);
-				expect(yield* versions.forUser(owner)).toBe(initial);
+				const initial = yield* readVersion(owner);
+				const untouched = yield* readVersion(recipient);
+				expect(yield* readVersion(owner)).toBe(initial);
 
 				yield* session.run((db) =>
 					db
@@ -37,9 +37,9 @@ layer(PluginCatalogVersions.layer.pipe(Layer.provideMerge(revisionDatabaseLayer)
 						.set({ isHidden: true })
 						.where(eq(tables.pluginInstallation.id, installed.installation.id)),
 				);
-				const hidden = yield* versions.forUser(owner);
+				const hidden = yield* readVersion(owner);
 				expect(hidden).not.toBe(initial);
-				expect(yield* versions.forUser(recipient)).toBe(untouched);
+				expect(yield* readVersion(recipient)).toBe(untouched);
 			}),
 		testTimeout,
 	);

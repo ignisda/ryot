@@ -12,23 +12,19 @@ import { awaitBroadcastListening } from "#testing/broadcast";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 import {
+	makePluginCatalogHub,
 	PluginCatalogHub,
 	PluginCatalogInvalidator,
 	PluginCatalogInvalidatorLive,
 	PluginInvalidationSubscriber,
 } from "./events";
-import { PluginCatalogVersions } from "./version";
 
 const decode = (value: Uint8Array) => new TextDecoder().decode(value);
 const connectedFrame = (userId: string) =>
 	`event: connected\ndata: {"version":"version-${userId}"}\n\n`;
 
-const hubLayer = PluginCatalogHub.layer.pipe(
-	Layer.provide(
-		Layer.succeed(PluginCatalogVersions, {
-			forUser: (userId) => Effect.succeed(`version-${userId}`),
-		}),
-	),
+const hubLayer = Layer.sync(PluginCatalogHub, () =>
+	makePluginCatalogHub((userId) => Effect.succeed(`version-${userId}`)),
 );
 
 layer(hubLayer)((test) => {
@@ -86,19 +82,17 @@ class VersionReads extends Context.Service<
 	{ readonly started: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
 >()("@ryot-io/kernel-backend/modules/plugins/catalog/events.integration.test/VersionReads") {}
 
-const gatedHubLayer = PluginCatalogHub.layer.pipe(
-	Layer.provideMerge(
-		Layer.effect(
-			PluginCatalogVersions,
-			Effect.map(VersionReads, ({ started, release }) => ({
-				forUser: (userId: UserId) =>
-					Deferred.succeed(started, undefined).pipe(
-						Effect.andThen(Deferred.await(release)),
-						Effect.as(`version-${userId}`),
-					),
-			})),
+const gatedHubLayer = Layer.effect(
+	PluginCatalogHub,
+	Effect.map(VersionReads, ({ started, release }) =>
+		makePluginCatalogHub((userId) =>
+			Deferred.succeed(started, undefined).pipe(
+				Effect.andThen(Deferred.await(release)),
+				Effect.as(`version-${userId}`),
+			),
 		),
 	),
+).pipe(
 	Layer.provideMerge(
 		Layer.effect(
 			VersionReads,

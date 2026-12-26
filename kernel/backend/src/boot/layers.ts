@@ -91,17 +91,15 @@ import {
 	PluginRevisionRebuildDispatcherLive,
 	PluginRevisionRebuildJobLive,
 } from "#modules/plugins/builds/rebuild-job";
-import { PluginCatalogInvalidatorLive } from "#modules/plugins/catalog/events";
+import { PluginCatalogHub, PluginCatalogInvalidatorLive } from "#modules/plugins/catalog/events";
 import { PluginMessageRegistryLive } from "#modules/plugins/catalog/messages";
 import { PluginRuntimeResolverLive } from "#modules/plugins/catalog/runtime-resolver";
 import { SourceCatalog } from "#modules/plugins/catalog/sources";
-import { PluginCatalogVersions } from "#modules/plugins/catalog/version";
 import { PluginConfigEncryptionKey } from "#modules/plugins/configuration/encryption-key";
 import { PluginDraftBuildJobLive } from "#modules/plugins/drafts/build-job";
 import { PluginInstallationJobLive } from "#modules/plugins/installations/job";
 import { PluginInstallationSweepDispatcherLive } from "#modules/plugins/installations/sweep";
 import {
-	PluginCatalogHubLive,
 	PluginDraftServiceLive,
 	PluginIngestionServiceLive,
 	PluginInstallationMigrationLive,
@@ -289,8 +287,7 @@ const ServicesLive = Layer.mergeAll(
 	// HTTP routes consume these ports directly.
 	LifecycleWriteGuard.layer,
 	ObjectStorageServiceLive,
-	PluginCatalogHubLive,
-	PluginCatalogVersions.layer,
+	PluginCatalogHub.layer,
 	DefinitionCatalog.layer,
 ).pipe(
 	Layer.provideMerge(StagedRuntimeSandboxExecutorLive),

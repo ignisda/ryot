@@ -152,7 +152,7 @@ with the build's warnings and the active source hash each dependency reference r
 
 - `builds/backend-compiler.ts` compiles the backend and manifest modules in the plugin package
   compiler worker pool (`makePluginPackageCompilerSupervisor`), whose waiting queue is bounded.
-- `builds/client-compiler.ts` owns `ClientPluginCompiler`, the client compiler worker pool, and
+- `builds/client-compiler.ts` owns the client compiler worker pool and
   compiles the plugin client on it.
 - `builds/declaration-runner.ts` declares `manifest/plugin.ts` and each script entry in its own
   sequential sandbox run in declaration mode, as a `plugin-build` subject for the `owner` user on

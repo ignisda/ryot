@@ -23,14 +23,14 @@ it.effect(
 			expect(names.indexOf("@ryot-io/plugin-ui-sdk/charts")).toBeGreaterThan(sdk);
 			let paginated = false;
 			for (const { topic } of agentDocsTopics) {
-				const first = yield* readAgentDocs(agentDocsTopics, topic);
+				const first = yield* readAgentDocs(topic);
 				paginated ||= first.pages > 1;
 				for (let page = 1; page <= first.pages; page += 1) {
-					const read = yield* readAgentDocs(agentDocsTopics, topic, page);
+					const read = yield* readAgentDocs(topic, page);
 					expect(truncateJsonResult(read).truncated).toBe(false);
 				}
 				const pages = first.pages;
-				const beyond = yield* Effect.flip(readAgentDocs(agentDocsTopics, topic, pages + 1));
+				const beyond = yield* Effect.flip(readAgentDocs(topic, pages + 1));
 				expect(beyond.reason).toEqual(
 					kernelMessage("error.agent-tools.docs-page-not-found", { topic, pages }),
 				);
