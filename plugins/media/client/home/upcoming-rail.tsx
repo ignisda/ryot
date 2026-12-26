@@ -90,9 +90,33 @@ const upcomingTiles = (
 		});
 };
 
+export function UpcomingSection(props: {
+	readonly today: string;
+	readonly placement?: HomeRailPlacement;
+}) {
+	const text = useMediaMessages();
+	const settings = usePluginUserSettings(usePluginIdentity(PLUGIN_PACKAGE_ID).pluginId);
+	if (settings.data === undefined) {
+		return (
+			<HomeRail
+				tiles={() => []}
+				result={settings}
+				placement={props.placement}
+				title={text("home.upcoming.title")}
+			/>
+		);
+	}
+	return (
+		<UpcomingQueryRail
+			today={props.today}
+			placement={props.placement}
+			selection={upcomingSettings(settings.data)}
+		/>
+	);
+}
+
 export function UpcomingRail(props: {
 	readonly today: string;
-	readonly compact: boolean;
 	readonly onePerTitle: boolean;
 	readonly result: RyotQueryResult<UpcomingData>;
 	readonly placement?: undefined | HomeRailPlacement;
@@ -103,7 +127,6 @@ export function UpcomingRail(props: {
 	return (
 		<HomeRail
 			result={props.result}
-			compact={props.compact}
 			placement={props.placement}
 			title={text("home.upcoming.title")}
 			tiles={(data) =>
@@ -113,37 +136,8 @@ export function UpcomingRail(props: {
 	);
 }
 
-export function UpcomingSection(props: {
-	readonly today: string;
-	readonly compact: boolean;
-	readonly placement?: HomeRailPlacement;
-}) {
-	const text = useMediaMessages();
-	const settings = usePluginUserSettings(usePluginIdentity(PLUGIN_PACKAGE_ID).pluginId);
-	if (settings.data === undefined) {
-		return (
-			<HomeRail
-				tiles={() => []}
-				result={settings}
-				compact={props.compact}
-				placement={props.placement}
-				title={text("home.upcoming.title")}
-			/>
-		);
-	}
-	return (
-		<UpcomingQueryRail
-			today={props.today}
-			compact={props.compact}
-			placement={props.placement}
-			selection={upcomingSettings(settings.data)}
-		/>
-	);
-}
-
 function UpcomingQueryRail(props: {
 	readonly today: string;
-	readonly compact: boolean;
 	readonly selection: UpcomingSelection;
 	readonly placement: undefined | HomeRailPlacement;
 }) {
@@ -152,7 +146,6 @@ function UpcomingQueryRail(props: {
 		<UpcomingRail
 			result={result}
 			today={props.today}
-			compact={props.compact}
 			placement={props.placement}
 			onePerTitle={props.selection.onePerTitle}
 		/>

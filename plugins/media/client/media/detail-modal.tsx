@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import type { Text } from "@ryot-io/plugin-client-sdk/react";
 import { Button, Modal, ModalClose } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
@@ -33,7 +34,6 @@ export function MediaDetailModalButton({
 export function MediaDetailModal({
 	title,
 	label,
-	compact,
 	onClose,
 	toolbar,
 	overlay,
@@ -41,14 +41,11 @@ export function MediaDetailModal({
 	closeLabel,
 	triggerRef,
 	contentRef,
-	safeAreaTop,
 	headerAside,
 }: {
 	readonly title: Text;
 	readonly label: Text;
-	readonly compact: boolean;
 	readonly closeLabel: Text;
-	readonly safeAreaTop: number;
 	readonly onClose: () => void;
 	readonly toolbar?: ReactNode;
 	readonly children: ReactNode;
@@ -57,6 +54,7 @@ export function MediaDetailModal({
 	readonly triggerRef: RefObject<null | HTMLElement>;
 	readonly contentRef?: RefObject<null | HTMLDivElement>;
 }) {
+	const { compact, safeAreaTop } = useRyotViewport();
 	return (
 		<Modal
 			label={label}

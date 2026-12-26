@@ -9,10 +9,8 @@ import type { MediaEpisode } from "./episodes-state";
 import { MediaReviewForm } from "./review";
 
 export function MediaEpisodeOverlays<Episode extends MediaEpisode>(props: {
-	readonly compact: boolean;
 	readonly episode: Episode;
 	readonly editable: boolean;
-	readonly safeAreaTop: number;
 	readonly onClose: () => void;
 	readonly log: MediaEpisodeLog;
 	readonly render: MediaEpisodeRender<Episode>;
@@ -56,9 +54,7 @@ export function MediaEpisodeOverlays<Episode extends MediaEpisode>(props: {
 			episode={episode}
 			onClose={onClose}
 			triggerRef={triggerRef}
-			compact={props.compact}
 			editable={props.editable}
-			safeAreaTop={props.safeAreaTop}
 			onLog={() => setOverlay("log")}
 			onReview={() => setOverlay("review")}
 		/>

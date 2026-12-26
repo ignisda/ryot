@@ -367,7 +367,6 @@ describe("review links", () => {
 								: base(document),
 					},
 					<fixtureSchema.Activity
-						compact
 						entityId="entity-1"
 						refresh={() => undefined}
 						state={fixtureSchema.mapActivity(
@@ -422,7 +421,6 @@ describe("review links", () => {
 							}),
 					},
 					<showSchema.Activity
-						compact
 						entityId="show-1"
 						refresh={() => undefined}
 						state={showSchema.mapActivity(

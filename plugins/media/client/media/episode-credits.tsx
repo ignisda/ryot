@@ -44,12 +44,10 @@ export const createMediaEpisodeCredits = (input: {
 		"people",
 	);
 	function Relations(props: {
-		readonly compact: boolean;
 		readonly entityId: string;
-		readonly safeAreaTop: number;
 		readonly overview: MediaEpisodeCreditRows;
 	}) {
-		const { compact, entityId, overview, safeAreaTop } = props;
+		const { entityId, overview } = props;
 		const { local } = useMediaCopy();
 		const sections = [
 			{ title: local(copy.guestStars), people: overview.guestStars.items },
@@ -67,17 +65,14 @@ export const createMediaEpisodeCredits = (input: {
 							key={title}
 							title={title}
 							people={people}
-							compact={compact}
 							action={
 								index === 0 ? (
 									<MediaCreditsButton
 										aspect="square"
-										compact={compact}
 										title={copy.title}
 										query={peopleQuery}
 										input={{ entityId }}
 										label={copy.fullCredits}
-										safeAreaTop={safeAreaTop}
 									/>
 								) : null
 							}
@@ -102,8 +97,6 @@ export type MediaEpisodeCredits = ReturnType<typeof createMediaEpisodeCredits>;
 
 /** An episode's credits, populated from its provider while the episode is open. */
 export function MediaEpisodeCreditsSection(props: {
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
 	readonly episode: MediaEpisode;
 	readonly credits: MediaEpisodeCredits;
 }) {
@@ -112,10 +105,8 @@ export function MediaEpisodeCreditsSection(props: {
 	return (
 		<MediaOverviewBody
 			entityId={episode.id}
-			compact={props.compact}
 			refresh={result.refetch}
 			relations={credits.relations}
-			safeAreaTop={props.safeAreaTop}
 			noticeTitle={credits.copy.title}
 			state={mapMediaOverview(result)}
 			related={episode.relatedPopulationStatus}

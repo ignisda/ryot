@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	type RyotQuery,
 	type RyotQueryResult,
@@ -32,7 +33,6 @@ import { MediaReviewLink } from "./review";
 type MediaActivityEmptyAction = "write-review" | MediaActivityProfile;
 
 export function MediaActivityRecord<Row extends MediaActivityRowBase>(props: {
-	readonly compact: boolean;
 	readonly partial: boolean;
 	readonly aside?: ReactNode;
 	readonly history?: ReactNode;
@@ -41,7 +41,7 @@ export function MediaActivityRecord<Row extends MediaActivityRowBase>(props: {
 	readonly timeline: MediaActivityTimeline<Row>;
 	readonly figures: readonly MediaActivityFigure[];
 }) {
-	const { compact } = props;
+	const { compact } = useRyotViewport();
 	return (
 		<div
 			className={clsx(
@@ -58,11 +58,7 @@ export function MediaActivityRecord<Row extends MediaActivityRowBase>(props: {
 				aria-label={props.recordLabel}
 				className={clsx("flex min-w-0 flex-col gap-5", !compact && "max-w-2xl flex-1")}
 			>
-				<MediaActivityTimelineView
-					compact={compact}
-					render={props.render}
-					timeline={props.timeline}
-				/>
+				<MediaActivityTimelineView render={props.render} timeline={props.timeline} />
 				<MediaActivityFooter partial={props.partial} history={props.history} />
 			</div>
 		</div>
@@ -85,7 +81,6 @@ function MediaActivityFooter(props: { readonly partial: boolean; readonly histor
 }
 
 function MediaActivityEmpty(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly action: MediaActivityEmptyAction;
 	readonly onOpenChange: (open: boolean) => void;
@@ -111,16 +106,11 @@ function MediaActivityEmpty(props: {
 
 function MediaActivity<View>(props: {
 	readonly entityId: string;
-	readonly compact: boolean;
 	readonly refresh: () => void;
 	readonly history?: ReactNode;
 	readonly state: MediaActivityState<View>;
 	readonly emptyAction: MediaActivityEmptyAction;
-	readonly Record: (input: {
-		readonly view: View;
-		readonly compact: boolean;
-		readonly history?: ReactNode;
-	}) => ReactNode;
+	readonly Record: (input: { readonly view: View; readonly history?: ReactNode }) => ReactNode;
 }) {
 	const { state } = props;
 	const text = useMediaMessages();
@@ -128,7 +118,6 @@ function MediaActivity<View>(props: {
 	if (state.status === "empty" || logging) {
 		return (
 			<MediaActivityEmpty
-				compact={props.compact}
 				entityId={props.entityId}
 				onOpenChange={setLogging}
 				action={props.emptyAction}
@@ -148,7 +137,7 @@ function MediaActivity<View>(props: {
 				logger: props.emptyAction === "write-review" ? undefined : props.emptyAction,
 			}}
 		>
-			<props.Record view={state.view} compact={props.compact} history={props.history} />
+			<props.Record view={state.view} history={props.history} />
 		</MediaActivityActionsContext>
 	);
 }
@@ -158,23 +147,18 @@ export const defineMediaActivityTab = <Result, View, Event>(input: {
 	readonly emptyAction: MediaActivityEmptyAction;
 	readonly view: (result: Result) => View | undefined;
 	readonly hasMoreActivities: (result: Result) => boolean;
+	readonly renderHistory: (items: readonly Event[]) => ReactNode;
 	readonly query: RyotQuery<{ readonly entityId: string }, Result>;
-	readonly renderHistory: (items: readonly Event[], compact: boolean) => ReactNode;
+	readonly Record: (props: { readonly view: View; readonly history?: ReactNode }) => ReactNode;
 	readonly historyQuery: RyotQuery<
 		{ readonly entityId: string; readonly after: null | string },
 		MediaCursorPage<Event>
 	>;
-	readonly Record: (props: {
-		readonly view: View;
-		readonly compact: boolean;
-		readonly history?: ReactNode;
-	}) => ReactNode;
 }) => {
 	const mapActivity = (result: RyotQueryResult<Result>) => mapMediaActivity(result, input.view);
 
 	function Activity(props: {
 		readonly entityId: string;
-		readonly compact: boolean;
 		readonly refresh: () => void;
 		readonly history?: ReactNode;
 		readonly state: MediaActivityState<View>;
@@ -184,7 +168,6 @@ export const defineMediaActivityTab = <Result, View, Event>(input: {
 				state={props.state}
 				Record={input.Record}
 				history={props.history}
-				compact={props.compact}
 				refresh={props.refresh}
 				entityId={props.entityId}
 				emptyAction={input.emptyAction}
@@ -192,20 +175,14 @@ export const defineMediaActivityTab = <Result, View, Event>(input: {
 		);
 	}
 
-	function ActivityTab(props: {
-		readonly compact: boolean;
-		readonly entityId: string;
-		readonly safeAreaTop: number;
-	}) {
+	function ActivityTab(props: { readonly entityId: string }) {
 		const result = useRyotQuery(input.query, { entityId: props.entityId });
 		const history =
 			result.data !== undefined && input.hasMoreActivities(result.data) ? (
 				<MediaHistoryButton
 					key={props.entityId}
-					compact={props.compact}
 					entityId={props.entityId}
 					query={input.historyQuery}
-					safeAreaTop={props.safeAreaTop}
 					renderItems={input.renderHistory}
 				/>
 			) : null;
@@ -214,7 +191,6 @@ export const defineMediaActivityTab = <Result, View, Event>(input: {
 				<MediaRefreshStatus result={result} />
 				<Activity
 					history={history}
-					compact={props.compact}
 					refresh={result.refetch}
 					entityId={props.entityId}
 					state={mapActivity(result)}

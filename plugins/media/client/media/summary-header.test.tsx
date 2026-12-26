@@ -43,12 +43,8 @@ it.live(
 							return { outcome: "success" };
 						}),
 				},
-				<MediaSummaryHeader
-					media={media}
-					compact={false}
-					detail={headerDetail}
-					artwork={{ aspect: "portrait" }}
-				/>,
+				<MediaSummaryHeader media={media} detail={headerDetail} artwork={{ aspect: "portrait" }} />,
+				{ compact: false },
 			);
 			try {
 				expect(queryByRole(mounted.container, "button", { name: "Reminders" })).toBeNull();
@@ -87,14 +83,9 @@ it.live("withholds the canonical poster while localized artwork is pending", () 
 			translationStatus: { state: "idle", availability: "missing" },
 		});
 		const header = (value: typeof media) => (
-			<MediaSummaryHeader
-				media={value}
-				compact={false}
-				detail={headerDetail}
-				artwork={{ aspect: "portrait" }}
-			/>
+			<MediaSummaryHeader media={value} detail={headerDetail} artwork={{ aspect: "portrait" }} />
 		);
-		const mounted = mountRyotClient({}, header(media));
+		const mounted = mountRyotClient({}, header(media), { compact: false });
 		try {
 			expect(mounted.container.querySelector("header img")).toBeNull();
 			const url = "https://images.test/cover-fr.jpg";
@@ -175,13 +166,13 @@ it.live.each([
 				{},
 				<MediaSummaryHeader
 					media={media}
-					compact={false}
 					artwork={{ aspect: "portrait" }}
 					detail={{
 						...headerDetail,
 						rail: { ownable: true, markable: media, logActivity: fixtureLogger },
 					}}
 				/>,
+				{ compact: false },
 			);
 			try {
 				for (const name of buttons) {

@@ -57,10 +57,8 @@ export const videoSchema = defineFlatMediaSchema({
 	presentationFacts: videoPresentationFacts,
 	activityCopy: (copy) => mediaFlatActivityCopy(copy, mediaActivityProfiles.video),
 	overviewTrailing: ({ summary }) => <VideoTagsSection tags={summary.tags ?? []} />,
+	overviewLeading: ({ summary }) => <VideoChaptersSection chapters={summary.chapters ?? []} />,
 	measureFigure: { value: mediaActivityTimeLabel, label: catalogMessage("activity.figure-time") },
-	overviewLeading: ({ compact, summary }) => (
-		<VideoChaptersSection compact={compact} chapters={summary.chapters ?? []} />
-	),
 	creditCopy: {
 		people: catalogMessage("credits.creators"),
 		notice: catalogMessage("credits.notice.video"),

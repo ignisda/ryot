@@ -173,7 +173,6 @@ export function MediaAnalyticsCharts(props: SummaryChartsProps) {
 			<TrendRegion
 				types={types}
 				metric={metric}
-				compact={compact}
 				input={props.input}
 				result={trendResult}
 				mediaType={drillType}
@@ -187,13 +186,12 @@ export function MediaAnalyticsCharts(props: SummaryChartsProps) {
 			>
 				<HourlyRegion
 					metric={metric}
-					compact={compact}
 					input={props.input}
 					result={hoursResult}
 					mediaType={drillType}
 					onDrill={props.onDrill}
 				/>
-				<ConsistencyRegion compact={compact} onDrill={props.onDrill} result={consistencyResult} />
+				<ConsistencyRegion onDrill={props.onDrill} result={consistencyResult} />
 			</div>
 		</section>
 	);
@@ -214,10 +212,10 @@ const trendPoints = (
 	}));
 
 function ConsistencyRegion(props: {
-	readonly compact: boolean;
 	readonly onDrill: SummaryChartsProps["onDrill"];
 	readonly result: RyotQueryResult<Reported<MediaAnalyticsTrend> & { readonly clipped: boolean }>;
 }) {
+	const { compact } = useRyotViewport();
 	const periodCaption = usePeriodCaption();
 	const text = useMediaMessages();
 	const { entryUnit } = useAnalyticsUnits();
@@ -255,8 +253,8 @@ function ConsistencyRegion(props: {
 				{(loaded) => (
 					<CalendarHeatmap
 						unit={entryUnit}
+						compact={compact}
 						onSelect={openDay}
-						compact={props.compact}
 						weekStart={loaded.reporting.resolved.weekStart}
 						ariaLabel={text("analytics.charts.consistency-aria-label", {
 							period: periodCaption(loaded.current.period),
@@ -275,13 +273,13 @@ function ConsistencyRegion(props: {
 }
 
 function HourlyRegion(props: {
-	readonly compact: boolean;
 	readonly metric: MediaAnalyticsMetric;
 	readonly input: SummaryChartsProps["input"];
 	readonly onDrill: SummaryChartsProps["onDrill"];
 	readonly mediaType: undefined | AnalyticsDrillMediaType;
 	readonly result: RyotQueryResult<Reported<{ readonly hours: MediaAnalyticsHours }>>;
 }) {
+	const { compact } = useRyotViewport();
 	const periodCaption = usePeriodCaption();
 	const text = useMediaMessages();
 	const units = useAnalyticsUnits();
@@ -318,8 +316,8 @@ function HourlyRegion(props: {
 			<QueryStatus query={props.result} onRetry={props.result.refetch}>
 				{(loaded) => (
 					<HourlyHistogram
+						compact={compact}
 						onSelect={openHour}
-						compact={props.compact}
 						unit={metricUnit(units, metric)}
 						view={{ value: view, onChange: setView }}
 						timeZone={loaded.reporting.resolved.timeZone}
@@ -339,7 +337,6 @@ function HourlyRegion(props: {
 }
 
 function TrendRegion(props: {
-	readonly compact: boolean;
 	readonly selectedType: string;
 	readonly metric: MediaAnalyticsMetric;
 	readonly input: SummaryChartsProps["input"];
@@ -350,6 +347,7 @@ function TrendRegion(props: {
 	readonly onMetricChange: (metric: MediaAnalyticsMetric) => void;
 	readonly types: SummaryChartsProps["summary"]["current"]["types"];
 }) {
+	const { compact } = useRyotViewport();
 	const periodCaption = usePeriodCaption();
 	const text = useMediaMessages();
 	const units = useAnalyticsUnits();
@@ -418,8 +416,8 @@ function TrendRegion(props: {
 			<QueryStatus query={props.result} onRetry={props.result.refetch}>
 				{(loaded) => (
 					<PeriodTrendChart
+						compact={compact}
 						onSelect={openPeriod}
-						compact={props.compact}
 						grouping={loaded.grouping}
 						unit={metricUnit(units, metric)}
 						current={points(loaded.current, loaded)}

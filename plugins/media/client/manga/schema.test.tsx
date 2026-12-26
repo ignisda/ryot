@@ -65,7 +65,6 @@ describe("manga schema", () => {
 		const { unmount, container } = mountRyotClient(
 			noopAdapter,
 			<mangaSchema.Activity
-				compact
 				entityId="media-1"
 				refresh={() => undefined}
 				state={mangaSchema.mapActivity(

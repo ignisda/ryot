@@ -20,7 +20,6 @@ import { EpisodeStep, type EpisodeStepProps, NO_EARLIER, useEarlierEpisodes } fr
 import {
 	type ActivityEpisode,
 	defaultSeasonNumber,
-	episodeCode,
 	episodeCodeMessage,
 	episodeLogContext,
 	selectedEpisode,
@@ -302,13 +301,7 @@ function ActivityLogForm(
 			context,
 			name: props.context.name,
 			episodeCount: episodeEntityIds.length,
-			episodeCode:
-				selected === undefined
-					? undefined
-					: {
-							text: episodeCode(text, logger, selected),
-							message: episodeCodeMessage(logger, selected),
-						},
+			episodeCode: selected === undefined ? undefined : episodeCodeMessage(logger, selected),
 		});
 		return {
 			today,

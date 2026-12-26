@@ -36,7 +36,7 @@ export const activityCopyLabels = (input: {
 	readonly draft: ActivityDraft;
 	readonly logger: MediaActivityProfile;
 	readonly context: MediaActivityLogContext;
-	readonly episodeCode: undefined | { readonly text: string; readonly message: LocalMessage };
+	readonly episodeCode: undefined | LocalMessage;
 }): { readonly submit: string; readonly offerReview: boolean; readonly success: LocalMessage } => {
 	const { text, draft, logger } = input;
 	const { verb } = logger;
@@ -80,20 +80,15 @@ export const activityCopyLabels = (input: {
 	}
 	if (draft.intent === "episode") {
 		const many = input.episodeCount > 1;
+		const code = input.episodeCode ?? catalogMessage("log.episode-fallback");
 		return {
 			offerReview: false,
 			submit: many
 				? text("log.submit.episodes", { verb, count: input.episodeCount })
-				: text("log.submit.episode", {
-						verb,
-						code: input.episodeCode?.text ?? text("log.episode-fallback"),
-					}),
+				: text("log.submit.episode", { verb, code }),
 			success: many
 				? catalogMessage("log.success.episodes", { verb, count: input.episodeCount })
-				: catalogMessage("log.success.episode", {
-						verb,
-						code: input.episodeCode?.message ?? catalogMessage("log.episode-fallback"),
-					}),
+				: catalogMessage("log.success.episode", { verb, code }),
 		};
 	}
 	return {

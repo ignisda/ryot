@@ -76,7 +76,6 @@ describe("anime schema", () => {
 		const { unmount, container } = mountRyotClient(
 			noopAdapter,
 			<animeSchema.Activity
-				compact
 				entityId="media-1"
 				refresh={() => undefined}
 				state={animeSchema.mapActivity(
@@ -144,7 +143,6 @@ describe("anime schema", () => {
 		const { unmount, container } = mountRyotClient(
 			noopAdapter,
 			<animeSchema.Activity
-				compact
 				entityId="media-1"
 				refresh={() => undefined}
 				state={animeSchema.mapActivity(readyQueryResult(activity))}

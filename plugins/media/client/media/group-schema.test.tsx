@@ -21,8 +21,6 @@ const renderBody = (summary = decodeGroupSummary()) =>
 	mountRyotClient(
 		noopAdapter,
 		<groupFixtureSchema.ScreenBody
-			compact
-			safeAreaTop={0}
 			refresh={() => undefined}
 			refreshOverview={() => undefined}
 			state={{ summary, status: "ready" }}
@@ -95,10 +93,7 @@ describe("group members tab", () => {
 		() =>
 			Effect.gen(function* () {
 				const { adapter } = pagingAdapter();
-				const view = mountRyotClient(
-					adapter,
-					<groupFixtureSchema.MembersTab compact entityId="group-1" />,
-				);
+				const view = mountRyotClient(adapter, <groupFixtureSchema.MembersTab entityId="group-1" />);
 				yield* Effect.promise(() => flushRyotClient());
 				yield* Effect.promise(() =>
 					waitFor(() => expect(view.container.textContent).toContain("The Matrix")),

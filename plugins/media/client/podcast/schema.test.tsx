@@ -17,8 +17,6 @@ const renderOverview = () =>
 	mountRyotClient(
 		noopAdapter,
 		<podcastSchema.ScreenBody
-			compact
-			safeAreaTop={0}
 			refresh={() => undefined}
 			refreshOverview={() => undefined}
 			panels={{ episodes: null, activity: null }}
@@ -36,8 +34,6 @@ describe("podcast schema", () => {
 		const { unmount, container } = mountRyotClient(
 			noopAdapter,
 			<podcastSchema.ScreenBody
-				compact
-				safeAreaTop={0}
 				refresh={() => undefined}
 				refreshOverview={() => undefined}
 				panels={{ episodes: null, activity: null }}

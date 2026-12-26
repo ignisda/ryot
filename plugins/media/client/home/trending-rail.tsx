@@ -20,14 +20,10 @@ const trendingQuery = createHomeSectionQuery(
 	({ trending }) => trending.items.map(({ id }) => id),
 );
 
-export function TrendingRail(props: {
-	readonly compact: boolean;
-	readonly placement?: HomeRailPlacement;
-}) {
+export function TrendingRail(props: { readonly placement?: HomeRailPlacement }) {
 	const text = useMediaMessages();
 	return (
 		<HomeRail
-			compact={props.compact}
 			placement={props.placement}
 			title={text("home.trending.title")}
 			result={useRyotQuery(trendingQuery)}

@@ -1,8 +1,4 @@
-import {
-	type EntityRendererProps,
-	usePluginLocation,
-	useRyotViewport,
-} from "@ryot-io/plugin-client-sdk/plugin";
+import { type EntityRendererProps, usePluginLocation } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	ManagedAssetProvider,
 	type RyotQuery,
@@ -45,7 +41,6 @@ export const openedChildPage = <Child extends OpenedChild>(input: {
 
 	function OpenedChildScreen(props: { readonly entityId: string }) {
 		const text = useMediaMessages();
-		const { compact } = useRyotViewport();
 		const result = useRyotQuery(input.query, { entityId: props.entityId });
 		const state = classifyRyotQueryResult(result);
 		if (state.status === "ready" && state.value !== null) {
@@ -58,11 +53,7 @@ export const openedChildPage = <Child extends OpenedChild>(input: {
 			);
 		}
 		let body = (
-			<MediaSummarySkeleton
-				compact={compact}
-				artwork={parent.artwork}
-				title={text("summary.loading-title")}
-			/>
+			<MediaSummarySkeleton artwork={parent.artwork} title={text("summary.loading-title")} />
 		);
 		if (state.status === "ready") {
 			body = (
@@ -100,18 +91,15 @@ function OpenedEpisode<
 	const [open, setOpen] = useState(true);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const logSubmission = useActivityLogSubmission();
-	const { compact, safeAreaTop } = useRyotViewport();
 	if (!open) {
 		return null;
 	}
 	return (
 		<ManagedAssetProvider assets={mediaEpisodesManagedAssets([episode])}>
 			<MediaEpisodeOverlays
-				compact={compact}
 				episode={episode}
 				render={props.render}
 				triggerRef={triggerRef}
-				safeAreaTop={safeAreaTop}
 				editable={episode.isCustom}
 				logSubmission={logSubmission}
 				onClose={() => setOpen(false)}

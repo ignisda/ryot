@@ -132,10 +132,8 @@ function RecommendationsSkeleton() {
 	);
 }
 
-function RecommendationCard(props: {
-	readonly compact: boolean;
-	readonly item: CollectionRecommendation;
-}) {
+function RecommendationCard(props: { readonly item: CollectionRecommendation }) {
+	const { compact } = useRyotViewport();
 	const { item } = props;
 	const text = useMediaMessages();
 	const schemaName = useEntitySchemaName();
@@ -151,14 +149,14 @@ function RecommendationCard(props: {
 			className={clsx(
 				resultCardClass,
 				"group rounded-md focus-visible:outline-2 focus-visible:outline-accent",
-				props.compact ? "gap-2.5" : "gap-3",
+				compact ? "gap-2.5" : "gap-3",
 			)}
 		>
 			<AssetArtWell
 				asset={art}
 				monogram={item.name}
 				state={fieldSyncState(art, item)}
-				className={mediaArtworkClass({ aspect, layout: "grid", compact: props.compact })}
+				className={mediaArtworkClass({ aspect, compact, layout: "grid" })}
 			/>
 			<span className="flex min-w-0 flex-col gap-1.5">
 				<MediaLibraryTitle
@@ -177,8 +175,8 @@ function RecommendationCard(props: {
 }
 
 function CollectionRecommendationsScreen(props: { readonly collectionId: string }) {
-	const { collectionId } = props;
 	const { compact } = useRyotViewport();
+	const { collectionId } = props;
 	const text = useMediaMessages();
 	const message = useMediaMessageBuilder();
 	const sources = useRyotQuery(sourcesQuery, collectionId);
@@ -194,9 +192,7 @@ function CollectionRecommendationsScreen(props: { readonly collectionId: string 
 			<RecommendationsSkeleton />
 		);
 	} else if (pro.granted) {
-		body = (
-			<Recommendations compact={compact} collection={collection} collectionId={collectionId} />
-		);
+		body = <Recommendations collection={collection} collectionId={collectionId} />;
 	} else if (pro.data !== undefined) {
 		body = (
 			<EntitlementNotice
@@ -233,10 +229,10 @@ function CollectionRecommendationsScreen(props: { readonly collectionId: string 
 }
 
 function Recommendations(props: {
-	readonly compact: boolean;
 	readonly collectionId: string;
 	readonly collection: NonNullable<CollectionRecommendationSourcesResult>;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
 	const ryot = useRyot();
 	const schedule = useRyotSchedule();
@@ -257,7 +253,7 @@ function Recommendations(props: {
 				<div
 					className={clsx(
 						"flex gap-3",
-						props.compact ? "flex-col" : "flex-row items-center justify-between",
+						compact ? "flex-col" : "flex-row items-center justify-between",
 					)}
 				>
 					<p className="text-label text-text-muted">
@@ -268,8 +264,8 @@ function Recommendations(props: {
 						value={draft}
 						onChange={setDraft}
 						onSubmit={() => commit(draft)}
+						className={clsx(!compact && "w-72")}
 						label={text("recommendations.search")}
-						className={clsx(!props.compact && "w-72")}
 					/>
 				</div>
 			)}
@@ -281,7 +277,6 @@ function Recommendations(props: {
 				/>
 			) : (
 				<RecommendationResults
-					compact={props.compact}
 					searchText={searchText}
 					collectionId={props.collectionId}
 					onClearSearch={() => {
@@ -295,7 +290,6 @@ function Recommendations(props: {
 }
 
 function RecommendationResults(props: {
-	readonly compact: boolean;
 	readonly searchText: string;
 	readonly collectionId: string;
 	readonly onClearSearch: () => void;
@@ -348,7 +342,7 @@ function RecommendationResults(props: {
 				>
 					{items.map((item) => (
 						<li key={item.id} className={resultFrameClass}>
-							<RecommendationCard item={item} compact={props.compact} />
+							<RecommendationCard item={item} />
 						</li>
 					))}
 				</ul>

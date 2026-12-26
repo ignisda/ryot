@@ -199,13 +199,7 @@ const showAdapter = (input: {
 const [summaryNextUp] = decodeShowSeasonEpisodesResult({ episodes: [secondEpisode] }).items;
 
 const episodesTab = (nextUp: null | ShowEpisode) => (
-	<ShowEpisodesTab
-		compact
-		safeAreaTop={0}
-		entityId="show-1"
-		logger={SHOW_LOGGER}
-		summary={{ nextUp, isCustom: false }}
-	/>
+	<ShowEpisodesTab entityId="show-1" logger={SHOW_LOGGER} summary={{ nextUp, isCustom: false }} />
 );
 
 const renderTab = (adapter: Partial<RyotClientAdapter>, nextUp: null | ShowEpisode = null) =>

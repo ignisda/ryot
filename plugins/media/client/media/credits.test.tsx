@@ -33,11 +33,9 @@ const personRow = {
 
 const button = (
 	<MediaCreditsButton
-		compact
 		query={query}
 		kind="people"
 		aspect="square"
-		safeAreaTop={12}
 		input={{ entityId: "show-1" }}
 		title={catalogMessage("credits.cast-crew")}
 		unlinked={[{ role: "Writer", name: "Unlinked Writer" }]}
@@ -71,6 +69,7 @@ describe("credit lists", () => {
 						},
 					},
 					button,
+					{ safeAreaTop: 12 },
 				);
 				expect(requests).toBe(0);
 				const trigger = getByRole(view.container, "button", { name: "View all people" });
@@ -110,6 +109,7 @@ describe("credit lists", () => {
 						},
 					},
 					button,
+					{ safeAreaTop: 12 },
 				);
 				clickRyotElement(getByRole(view.container, "button", { name: "View all people" }));
 				yield* Effect.promise(() => flushRyotClient());

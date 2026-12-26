@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { AssetArtWell } from "@ryot-io/plugin-client-sdk/react";
 import { Shelf } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
@@ -7,10 +8,8 @@ import type { TrailerList } from "../../shared/trailer";
 import { useMediaMessages } from "../messages";
 import { MediaExternalLink, MediaOverviewSection } from "./primitives";
 
-function MediaTrailersSection(props: {
-	readonly compact: boolean;
-	readonly trailers: TrailerList;
-}) {
+function MediaTrailersSection(props: { readonly trailers: TrailerList }) {
+	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
 	const trailers = (props.trailers ?? []).filter((trailer) => trailer !== null);
 	if (trailers.length === 0) {
@@ -19,7 +18,7 @@ function MediaTrailersSection(props: {
 	const title = text("property.trailers");
 	return (
 		<MediaOverviewSection title={title}>
-			<Shelf label={title} compact={props.compact}>
+			<Shelf label={title} compact={compact}>
 				{trailers.map(({ name, youtubeId }) => {
 					const label = name ?? text("overview.trailer");
 					return (
@@ -29,7 +28,7 @@ function MediaTrailersSection(props: {
 							label={text("overview.watch-trailer", { name: label })}
 							className={clsx(
 								"flex shrink-0 flex-col gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-accent",
-								props.compact ? "w-64" : "w-72",
+								compact ? "w-64" : "w-72",
 							)}
 						>
 							<span className="relative block">
@@ -58,6 +57,5 @@ function MediaTrailersSection(props: {
 }
 
 export const mediaTrailersLeading = (input: {
-	readonly compact: boolean;
 	readonly summary: { readonly trailers: TrailerList };
-}) => <MediaTrailersSection compact={input.compact} trailers={input.summary.trailers} />;
+}) => <MediaTrailersSection trailers={input.summary.trailers} />;

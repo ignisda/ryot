@@ -141,7 +141,6 @@ type MediaMarks = { readonly title: MarkableTitle; readonly logger: MediaActivit
 
 /** The marks and the menu that sit on a card's artwork, over a box shaped like that artwork. */
 export function MediaCardActions(props: {
-	readonly compact: boolean;
 	readonly className: string;
 	readonly title: MarkableTitle;
 	readonly logger: MediaActivityProfile;
@@ -160,14 +159,14 @@ export function MediaCardActions(props: {
 }
 
 export function MediaTitleFacts(props: {
-	readonly compact: boolean;
 	readonly facts: readonly string[];
 	readonly status: MediaTitleStatus;
 	readonly detail: string | undefined;
 	readonly release: string | undefined;
 }) {
+	const { compact } = useRyotViewport();
 	return (
-		<div className={clsx("flex min-w-0 flex-col", props.compact ? "gap-1" : "gap-1.5")}>
+		<div className={clsx("flex min-w-0 flex-col", compact ? "gap-1" : "gap-1.5")}>
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-label text-text-muted">
 				{props.release === undefined ? null : <span>{props.release}</span>}
 				{props.facts.map((fact) => (
@@ -185,11 +184,11 @@ export function MediaTitleFacts(props: {
 }
 
 function MediaEntityArtwork(props: {
-	readonly compact: boolean;
 	readonly layout: MediaArtworkLayout;
 	readonly aspect: EntityArtworkShape;
 	readonly data: MediaSavedViewPresentationSubject;
 }) {
+	const { compact } = useRyotViewport();
 	const poster = props.data.image ?? undefined;
 	return (
 		<AssetArtWell
@@ -202,14 +201,13 @@ function MediaEntityArtwork(props: {
 			)}
 			className={clsx(
 				"shrink-0",
-				mediaArtworkClass({ aspect: props.aspect, layout: props.layout, compact: props.compact }),
+				mediaArtworkClass({ compact, aspect: props.aspect, layout: props.layout }),
 			)}
 		/>
 	);
 }
 
 function MediaPresentationTitle(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly facts: ReactNode;
 	readonly layout: "grid" | "list";
@@ -238,13 +236,13 @@ function MediaPresentationTitle(props: {
 }
 
 function MediaCardContent<Data extends MediaSavedViewPresentationSubject>(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly facts: ReactNode;
 	readonly aspect: EntityArtworkShape;
 	readonly marks?: undefined | MediaMarks;
 	readonly data: MediaPresentationViewData<Data>;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
 	const entityName = useEntityName();
 	return (
@@ -252,7 +250,7 @@ function MediaCardContent<Data extends MediaSavedViewPresentationSubject>(props:
 			<article
 				data-layout="grid"
 				data-entity-id={props.entityId}
-				className={clsx(resultCardClass, props.compact ? "gap-2.5" : "gap-3")}
+				className={clsx(resultCardClass, compact ? "gap-2.5" : "gap-3")}
 			>
 				<div className="relative min-w-0">
 					<PluginLink
@@ -260,22 +258,16 @@ function MediaCardContent<Data extends MediaSavedViewPresentationSubject>(props:
 						to={{ kind: "entity", entityId: props.entityId }}
 						aria-label={text("common.open-named", { name: entityName(props.data) })}
 					>
-						<MediaEntityArtwork
-							layout="grid"
-							data={props.data}
-							aspect={props.aspect}
-							compact={props.compact}
-						/>
+						<MediaEntityArtwork layout="grid" data={props.data} aspect={props.aspect} />
 					</PluginLink>
 					{props.marks === undefined ? null : (
-						<MediaCardActions className="bottom-0" compact={props.compact} {...props.marks} />
+						<MediaCardActions className="bottom-0" {...props.marks} />
 					)}
 				</div>
 				<MediaPresentationTitle
 					layout="grid"
 					data={props.data}
 					facts={props.facts}
-					compact={props.compact}
 					entityId={props.entityId}
 				/>
 			</article>
@@ -284,7 +276,6 @@ function MediaCardContent<Data extends MediaSavedViewPresentationSubject>(props:
 }
 
 function MediaRowContent<Data extends MediaSavedViewPresentationSubject>(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly facts: ReactNode;
 	readonly aspect: EntityArtworkShape;
@@ -293,6 +284,7 @@ function MediaRowContent<Data extends MediaSavedViewPresentationSubject>(props: 
 	readonly data: MediaPresentationViewData<Data>;
 	readonly isInMediaLibrary?: boolean | undefined;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
 	const entityName = useEntityName();
 	return (
@@ -305,7 +297,7 @@ function MediaRowContent<Data extends MediaSavedViewPresentationSubject>(props: 
 					props.position === undefined
 						? "grid-cols-[auto_minmax(0,1fr)_auto]"
 						: "grid-cols-[2rem_auto_minmax(0,1fr)_auto]",
-					props.compact ? "gap-3 py-2.5" : "gap-4 py-3",
+					compact ? "gap-3 py-2.5" : "gap-4 py-3",
 				)}
 			>
 				{props.position === undefined ? null : (
@@ -318,18 +310,12 @@ function MediaRowContent<Data extends MediaSavedViewPresentationSubject>(props: 
 					to={{ kind: "entity", entityId: props.entityId }}
 					aria-label={text("common.open-named", { name: entityName(props.data) })}
 				>
-					<MediaEntityArtwork
-						layout="list"
-						data={props.data}
-						aspect={props.aspect}
-						compact={props.compact}
-					/>
+					<MediaEntityArtwork layout="list" data={props.data} aspect={props.aspect} />
 				</PluginLink>
 				<MediaPresentationTitle
 					layout="list"
 					data={props.data}
 					facts={props.facts}
-					compact={props.compact}
 					entityId={props.entityId}
 					isInMediaLibrary={props.isInMediaLibrary}
 				/>
@@ -348,8 +334,8 @@ export const defineMediaPresentationPair = <Data extends MediaSavedViewPresentat
 	readonly aspect: EntityArtworkShape;
 	readonly logger?: MediaActivityProfile;
 	readonly markable?: (data: Data) => MarkableTitle;
+	readonly Facts: (props: { readonly data: Data }) => ReactNode;
 	readonly source: (entitySchemaSlug: string) => SelectedRowsSource<Data>;
-	readonly Facts: (props: { readonly data: Data; readonly compact: boolean }) => ReactNode;
 }) => {
 	const { Facts, logger, markable } = input;
 	const prepare = createMediaPresentationPrepare(input.source);
@@ -360,7 +346,6 @@ export const defineMediaPresentationPair = <Data extends MediaSavedViewPresentat
 			: { logger, title: { ...markable(data), name: entityName(data) } };
 	};
 	function CardContent(props: {
-		readonly compact: boolean;
 		readonly entityId: string;
 		readonly data: MediaPresentationViewData<Data>;
 	}) {
@@ -370,14 +355,12 @@ export const defineMediaPresentationPair = <Data extends MediaSavedViewPresentat
 				marks={marks}
 				data={props.data}
 				aspect={input.aspect}
-				compact={props.compact}
 				entityId={props.entityId}
-				facts={<Facts data={props.data} compact={props.compact} />}
+				facts={<Facts data={props.data} />}
 			/>
 		);
 	}
 	function RowContent(props: {
-		readonly compact: boolean;
 		readonly entityId: string;
 		readonly position?: string | undefined;
 		readonly data: MediaPresentationViewData<Data>;
@@ -389,11 +372,10 @@ export const defineMediaPresentationPair = <Data extends MediaSavedViewPresentat
 				marks={marks}
 				data={props.data}
 				aspect={input.aspect}
-				compact={props.compact}
 				entityId={props.entityId}
 				position={props.position}
+				facts={<Facts data={props.data} />}
 				isInMediaLibrary={props.isInMediaLibrary}
-				facts={<Facts data={props.data} compact={props.compact} />}
 			/>
 		);
 	}
@@ -401,15 +383,13 @@ export const defineMediaPresentationPair = <Data extends MediaSavedViewPresentat
 		data,
 		reference,
 	}: EntityPresentationComponentProps<MediaPresentationViewData<Data>>) => {
-		const { compact } = useRyotViewport();
-		return <CardContent data={data} compact={compact} entityId={reference.entityId} />;
+		return <CardContent data={data} entityId={reference.entityId} />;
 	};
 	const Row = ({
 		data,
 		reference,
 	}: EntityPresentationComponentProps<MediaPresentationViewData<Data>>) => {
-		const { compact } = useRyotViewport();
-		return <RowContent data={data} compact={compact} entityId={reference.entityId} />;
+		return <RowContent data={data} entityId={reference.entityId} />;
 	};
 	return {
 		RowContent,
@@ -460,14 +440,12 @@ type EntityMediaData = MediaPresentationViewData<
 const prepareEntityMedia = createMediaPresentationPrepare(mediaEntityPresentationSource);
 export const mediaEntityPresentation = (aspect: EntityArtworkShape, layout: "grid" | "list") => {
 	const Presentation = ({ data, reference }: EntityPresentationComponentProps<EntityMediaData>) => {
-		const { compact } = useRyotViewport();
 		const copy = useMediaCopy();
 		const Content = layout === "grid" ? MediaCardContent : MediaRowContent;
 		return (
 			<Content
 				data={data}
 				aspect={aspect}
-				compact={compact}
 				entityId={reference.entityId}
 				facts={mediaMetadata(copy.t, mediaEntityFacts(copy, data))}
 			/>

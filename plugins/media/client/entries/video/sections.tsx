@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { useFormatters } from "@ryot-io/plugin-client-sdk/react";
 import { Button, formatClock } from "@ryot-io/plugin-ui-sdk";
 import clsx from "clsx";
@@ -21,10 +22,8 @@ export function VideoTagsSection(props: { readonly tags: readonly string[] }) {
 	);
 }
 
-export function VideoChaptersSection(props: {
-	readonly compact: boolean;
-	readonly chapters: readonly VideoChapter[];
-}) {
+export function VideoChaptersSection(props: { readonly chapters: readonly VideoChapter[] }) {
+	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
 	const [expanded, setExpanded] = useState(false);
 	if (props.chapters.length === 0) {
@@ -42,7 +41,7 @@ export function VideoChaptersSection(props: {
 				) : undefined
 			}
 		>
-			<ol className={clsx("gap-x-10", props.compact ? "columns-1" : "columns-2")}>
+			<ol className={clsx("gap-x-10", compact ? "columns-1" : "columns-2")}>
 				{shown.map((chapter) => (
 					<li
 						key={chapter.startSeconds}

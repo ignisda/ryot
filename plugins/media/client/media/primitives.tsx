@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	createRyotMutation,
 	type RyotQueryResult,
@@ -117,11 +118,8 @@ export function MediaDescription(props: { readonly text: string }) {
 	);
 }
 
-export function MediaFactRow(props: {
-	readonly compact: boolean;
-	readonly facts: readonly MediaLabelledFact[];
-}) {
-	const { compact } = props;
+export function MediaFactRow(props: { readonly facts: readonly MediaLabelledFact[] }) {
+	const { compact } = useRyotViewport();
 	return (
 		<div
 			className={clsx(

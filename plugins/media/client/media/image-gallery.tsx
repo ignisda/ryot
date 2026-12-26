@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	ActiveScreenContext,
 	AssetArtWell,
@@ -62,22 +63,16 @@ const FIRST_PAGE: null | string = null;
 const STRIP_RADIUS = 2;
 const LOADING_TILES = Array.from({ length: 6 }, (_, index) => index);
 
+type GallerySubject = { readonly id: string; readonly name: string };
+
 type GalleryQueryInput = {
 	readonly entityId: string;
 	readonly after: null | string;
 	readonly filter: GalleryFilter;
 };
 
-type GallerySubject = {
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
-	readonly entity: { readonly id: string; readonly name: string };
-};
-
 type GalleryProps = {
 	readonly name: string;
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
 	readonly onClose: () => void;
 	readonly triggerRef: RefObject<null | HTMLElement>;
 };
@@ -96,7 +91,7 @@ const galleryQuery = createRyotQuery<GalleryQueryInput, MediaGalleryPage>(
 );
 
 /** The gallery of one entity: `open` goes on the control that opens it, `gallery` anywhere beside. */
-export const useMediaGallery = ({ entity, compact, safeAreaTop }: GallerySubject) => {
+export const useMediaGallery = (entity: GallerySubject) => {
 	const triggerRef = useRef<null | HTMLElement>(null);
 	const [isOpen, setIsOpen] = useState(false);
 	return {
@@ -106,11 +101,9 @@ export const useMediaGallery = ({ entity, compact, safeAreaTop }: GallerySubject
 		},
 		gallery: isOpen ? (
 			<MediaEntityImageGallery
-				compact={compact}
 				name={entity.name}
 				entityId={entity.id}
 				triggerRef={triggerRef}
-				safeAreaTop={safeAreaTop}
 				onClose={() => setIsOpen(false)}
 			/>
 		) : null,
@@ -118,12 +111,10 @@ export const useMediaGallery = ({ entity, compact, safeAreaTop }: GallerySubject
 };
 
 /** A season's or episode's gallery, opened from its artwork or from a button beside its actions. */
-export const useMediaChildGallery = (
-	props: GallerySubject & { readonly entity: EntityAssetFields },
-) => {
+export const useMediaChildGallery = (entity: GallerySubject & EntityAssetFields) => {
 	const text = useMediaMessages();
-	const { open, gallery } = useMediaGallery(props);
-	const isAvailable = props.entity.assetStatus.availability !== "none";
+	const { open, gallery } = useMediaGallery(entity);
+	const isAvailable = entity.assetStatus.availability !== "none";
 	return {
 		gallery,
 		button: isAvailable ? (
@@ -137,7 +128,7 @@ export const useMediaChildGallery = (
 				<button
 					type="button"
 					onClick={open}
-					aria-label={text("gallery.label", { name: props.entity.name })}
+					aria-label={text("gallery.label", { name: entity.name })}
 					className={clsx(
 						"rounded-lg focus-visible:outline-2 focus-visible:outline-accent",
 						className,
@@ -209,10 +200,10 @@ function GalleryFilterRow(props: {
 function GalleryLightboxFooter(props: {
 	readonly name: string;
 	readonly index: number;
-	readonly compact: boolean;
 	readonly images: readonly MediaImage[];
 	readonly onSelect: (index: number) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const { index, images } = props;
 	const text = useMediaMessages();
 	const stripRef = useRef<HTMLDivElement>(null);
@@ -228,7 +219,7 @@ function GalleryLightboxFooter(props: {
 		strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.clientWidth) / 2;
 	}, [index, start]);
 
-	if (props.compact) {
+	if (compact) {
 		if (images.length > DOT_LIMIT) {
 			return null;
 		}
@@ -347,12 +338,11 @@ function GalleryLightboxBody(props: {
 	readonly name: string;
 	readonly index: number;
 	readonly total: number;
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
 	readonly images: readonly MediaImage[];
 	readonly onSelect: (index: number) => void;
 	readonly loadNext: undefined | (() => void);
 }) {
+	const { compact, safeAreaTop } = useRyotViewport();
 	const { index, images } = props;
 	const text = useMediaMessages();
 	const image = images[index];
@@ -378,7 +368,7 @@ function GalleryLightboxBody(props: {
 		<>
 			<div
 				className="flex items-center justify-between gap-4 px-4 py-3"
-				style={{ paddingTop: props.compact ? props.safeAreaTop + 12 : undefined }}
+				style={{ paddingTop: compact ? safeAreaTop + 12 : undefined }}
 			>
 				<div className="flex items-center gap-3">
 					<span className="font-medium text-label text-text tabular-nums">
@@ -406,7 +396,7 @@ function GalleryLightboxBody(props: {
 					}
 				}}
 			>
-				{props.compact ? null : (
+				{compact ? null : (
 					<IconButton
 						tone="filled"
 						disabled={index === 0}
@@ -425,7 +415,7 @@ function GalleryLightboxBody(props: {
 						className="max-h-full min-h-0 w-full flex-1"
 					/>
 				</ManagedAssetProvider>
-				{props.compact ? null : (
+				{compact ? null : (
 					<IconButton
 						tone="filled"
 						onClick={() => step(1)}
@@ -440,7 +430,6 @@ function GalleryLightboxBody(props: {
 				index={index}
 				images={images}
 				name={props.name}
-				compact={props.compact}
 				onSelect={props.onSelect}
 			/>
 		</>
@@ -461,6 +450,7 @@ function GalleryView(
 		readonly onFilter: (filter: GalleryFilter) => void;
 	},
 ) {
+	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
 	const [lightbox, setLightbox] = useState<number>();
 	const tileRef = useRef<null | HTMLElement>(null);
@@ -478,11 +468,9 @@ function GalleryView(
 		<ManagedAssetProvider assets={collectManagedAssetLocators(tiles)}>
 			<MediaDetailModal
 				contentRef={gridRef}
-				compact={props.compact}
 				onClose={props.onClose}
 				triggerRef={props.triggerRef}
 				title={text("property.images")}
-				safeAreaTop={props.safeAreaTop}
 				closeLabel={text("gallery.close")}
 				label={text("gallery.label", { name: props.name })}
 				toolbar={
@@ -509,9 +497,7 @@ function GalleryView(
 								name={props.name}
 								total={props.total}
 								onSelect={setLightbox}
-								compact={props.compact}
 								loadNext={props.onLoadMore}
-								safeAreaTop={props.safeAreaTop}
 							/>
 						</Modal>
 					)
@@ -526,7 +512,7 @@ function GalleryView(
 				{!props.isLoading && props.status === undefined && images.length === 0 && (
 					<EmptyState title={text("gallery.empty")} />
 				)}
-				<div className={clsx("grid gap-2.5", galleryTileColumns(filter, props.compact))}>
+				<div className={clsx("grid gap-2.5", galleryTileColumns(filter, compact))}>
 					{tiles.map((image, index) => (
 						<button
 							type="button"

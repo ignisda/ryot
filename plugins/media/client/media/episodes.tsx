@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	AssetArtWell,
 	ManagedAssetProvider,
@@ -76,10 +77,8 @@ export function MediaEpisodePages<
 	Scope extends object = object,
 >(props: {
 	readonly scope?: Scope;
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly editable: boolean;
-	readonly safeAreaTop: number;
 	readonly containerId: string;
 	readonly log: MediaEpisodeLog;
 	readonly nextUp: null | Episode;
@@ -104,17 +103,13 @@ export function MediaEpisodePages<
 							nextUp={nextUp}
 							render={render}
 							episodes={episodes}
-							compact={props.compact}
 							editable={props.editable}
-							safeAreaTop={props.safeAreaTop}
 						/>
 						<MediaEpisodeList
 							log={props.log}
 							render={render}
 							episodes={episodes}
-							compact={props.compact}
 							editable={props.editable}
-							safeAreaTop={props.safeAreaTop}
 						/>
 					</>
 				);
@@ -124,9 +119,7 @@ export function MediaEpisodePages<
 }
 
 function MediaEpisodeList<Episode extends MediaEpisode>(props: {
-	readonly compact: boolean;
 	readonly editable: boolean;
-	readonly safeAreaTop: number;
 	readonly log: MediaEpisodeLog;
 	readonly episodes: readonly Episode[];
 	readonly render: MediaEpisodeRender<Episode>;
@@ -141,10 +134,8 @@ function MediaEpisodeList<Episode extends MediaEpisode>(props: {
 					episode={episode}
 					divided={index > 0}
 					render={props.render}
-					compact={props.compact}
 					editable={props.editable}
 					open={openId === episode.id}
-					safeAreaTop={props.safeAreaTop}
 					onOpenChange={(open) => setOpenId(open ? episode.id : null)}
 				/>
 			))}
@@ -153,9 +144,7 @@ function MediaEpisodeList<Episode extends MediaEpisode>(props: {
 }
 
 function MediaNextUp<Episode extends MediaEpisode>(props: {
-	readonly compact: boolean;
 	readonly editable: boolean;
-	readonly safeAreaTop: number;
 	readonly log: MediaEpisodeLog;
 	readonly nextUp: null | Episode;
 	readonly episodes: readonly Episode[];
@@ -182,10 +171,8 @@ function MediaNextUp<Episode extends MediaEpisode>(props: {
 					log={props.log}
 					episode={episode}
 					render={props.render}
-					compact={props.compact}
 					editable={props.editable}
 					open={openId === episode.id}
-					safeAreaTop={props.safeAreaTop}
 					onOpenChange={(open) => setOpenId(open ? episode.id : null)}
 				/>
 			</div>
@@ -195,15 +182,14 @@ function MediaNextUp<Episode extends MediaEpisode>(props: {
 
 function MediaEpisodeRow<Episode extends MediaEpisode>(props: {
 	readonly open: boolean;
-	readonly compact: boolean;
 	readonly divided: boolean;
 	readonly episode: Episode;
 	readonly editable: boolean;
-	readonly safeAreaTop: number;
 	readonly log: MediaEpisodeLog;
 	readonly render: MediaEpisodeRender<Episode>;
 	readonly onOpenChange: (open: boolean) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const { render, episode } = props;
 	const copy = useMediaCopy();
 	const { text } = copy;
@@ -225,14 +211,14 @@ function MediaEpisodeRow<Episode extends MediaEpisode>(props: {
 				aria-label={text("common.open-named", { name: episode.name })}
 				className={clsx(
 					"group flex min-w-0 flex-1 items-center text-left focus-visible:outline-2 focus-visible:outline-accent",
-					props.compact ? "gap-3 py-2.5" : "gap-4 py-3",
+					compact ? "gap-3 py-2.5" : "gap-4 py-3",
 				)}
 			>
 				<AssetArtWell
 					asset={asset}
 					monogram={episode.name}
 					state={fieldSyncState(asset, episode)}
-					className={clsx("shrink-0", artworkClass(render.aspect, props.compact))}
+					className={clsx("shrink-0", artworkClass(render.aspect, compact))}
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<div className="flex items-baseline gap-2">
@@ -247,7 +233,7 @@ function MediaEpisodeRow<Episode extends MediaEpisode>(props: {
 					{meta === "" ? null : (
 						<span className="text-label text-text-muted tabular-nums">{meta}</span>
 					)}
-					{synopsis === undefined || props.compact ? null : (
+					{synopsis === undefined || compact ? null : (
 						<span className="line-clamp-1 text-label text-text-muted">
 							{markdownPlainText(synopsis)}
 						</span>
@@ -266,11 +252,9 @@ function MediaEpisodeRow<Episode extends MediaEpisode>(props: {
 					log={props.log}
 					render={render}
 					episode={episode}
-					compact={props.compact}
 					triggerRef={triggerRef}
 					editable={props.editable}
 					logSubmission={logSubmission}
-					safeAreaTop={props.safeAreaTop}
 					onClose={() => props.onOpenChange(false)}
 				/>
 			) : null}

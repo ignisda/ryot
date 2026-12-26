@@ -12,7 +12,6 @@ function Copies() {
 	const triggerRef = useRef<null | HTMLButtonElement>(null);
 	const { item, dialogs } = useMediaCopies({
 		triggerRef,
-		compact: false,
 		entityId: "title",
 		entityName: "Title",
 		entitySchemaSlug: "movie",
@@ -75,6 +74,7 @@ it.live("saves an edited copy's details without its provenance", () =>
 				]),
 			},
 			<Copies />,
+			{ compact: false },
 		);
 		try {
 			yield* editFirstCopy(mounted);

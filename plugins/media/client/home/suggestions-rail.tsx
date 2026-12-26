@@ -29,10 +29,7 @@ const suggestionsQuery = createHomeSectionQuery(
 	],
 );
 
-export function SuggestionsRail(props: {
-	readonly compact: boolean;
-	readonly placement?: HomeRailPlacement;
-}) {
+export function SuggestionsRail(props: { readonly placement?: HomeRailPlacement }) {
 	const text = useMediaMessages();
 	const pro = useEntitlement("pro");
 	const section = props.placement?.kind === "section";
@@ -40,29 +37,24 @@ export function SuggestionsRail(props: {
 		return (
 			<MediaRailFrame
 				titleHidden={section}
-				compact={props.compact}
 				title={text("home-section.suggestions.name")}
 				status={pro.isError ? { kind: "error", retry: pro.refetch } : { kind: "pending" }}
 			/>
 		);
 	}
 	if (pro.granted) {
-		return <EntitledSuggestionsRail compact={props.compact} placement={props.placement} />;
+		return <EntitledSuggestionsRail placement={props.placement} />;
 	}
 	return section ? <EntitlementNotice entitlement="pro" /> : null;
 }
 
-function EntitledSuggestionsRail(props: {
-	readonly compact: boolean;
-	readonly placement: undefined | HomeRailPlacement;
-}) {
+function EntitledSuggestionsRail(props: { readonly placement: undefined | HomeRailPlacement }) {
 	const text = useMediaMessages();
 	const result = useRyotQuery(suggestionsQuery);
 	const source = result.data?.suggestions.source;
 	return (
 		<HomeRail
 			result={result}
-			compact={props.compact}
 			placement={props.placement}
 			title={
 				source

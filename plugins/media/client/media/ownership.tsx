@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	createRyotMutation,
 	createRyotQuery,
@@ -64,7 +65,6 @@ type CopyDialog = Pick<
 >;
 
 export function useMediaCopies(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly entityName: string;
 	readonly entitySchemaSlug: string;
@@ -177,7 +177,6 @@ export function useMediaCopies(props: {
 					dialog={dialog}
 					failure={failure}
 					onCancel={abandon}
-					compact={props.compact}
 					pending={submission.isPending}
 					entitySchemaSlug={props.entitySchemaSlug}
 					initial={action.action === "add" ? {} : action.row.properties}
@@ -274,7 +273,6 @@ const copyDetails = (initial: MediaCopyDetails, values: Readonly<Record<string, 
 
 function CopyEditor(props: {
 	readonly title: Text;
-	readonly compact: boolean;
 	readonly pending: boolean;
 	readonly dialog: CopyDialog;
 	readonly onCancel: () => void;
@@ -283,6 +281,7 @@ function CopyEditor(props: {
 	readonly failure: Text | undefined;
 	readonly onSave: (details: MediaCopyDetails) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const copy = useMediaCopy();
 	const { text, local } = copy;
 	const { initial, entitySchemaSlug } = props;
@@ -334,7 +333,7 @@ function CopyEditor(props: {
 				{sections.map(({ title, fields }) => (
 					<fieldset key={title} disabled={props.pending} className="grid min-w-0 gap-3">
 						<legend className="mb-3 text-label font-semibold text-text-muted">{text(title)}</legend>
-						<div className={props.compact ? "grid grid-cols-2 gap-3" : "grid grid-cols-2 gap-4"}>
+						<div className={compact ? "grid grid-cols-2 gap-3" : "grid grid-cols-2 gap-4"}>
 							{fields.map((key) => {
 								const field = mediaCopyFields[key];
 								const label = local(field.label);

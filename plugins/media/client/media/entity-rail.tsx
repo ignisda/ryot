@@ -1,4 +1,4 @@
-import { PluginLink } from "@ryot-io/plugin-client-sdk/plugin";
+import { PluginLink, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	AssetArtWell,
 	type Text,
@@ -35,7 +35,6 @@ const PENDING_TILE_COUNT = 4;
 
 type MediaSectionFrameProps = {
 	readonly title: Text;
-	readonly compact: boolean;
 	readonly action?: ReactNode;
 	readonly children?: ReactNode;
 	readonly titleHidden?: boolean;
@@ -44,14 +43,15 @@ type MediaSectionFrameProps = {
 };
 
 export function MediaRailFrame(props: MediaSectionFrameProps & { readonly lead?: ReactNode }) {
+	const { compact } = useRyotViewport();
 	const placeholder = (
-		<Shelf label={props.title} compact={props.compact}>
+		<Shelf compact={compact} label={props.title}>
 			{Array.from({ length: PENDING_TILE_COUNT }, (_, index) => (
 				<Skeleton
 					key={index}
 					className={clsx(
 						"rounded-sm",
-						mediaArtworkClass({ layout: "rail", aspect: "portrait", compact: props.compact }),
+						mediaArtworkClass({ compact, layout: "rail", aspect: "portrait" }),
 					)}
 				/>
 			))}
@@ -61,7 +61,7 @@ export function MediaRailFrame(props: MediaSectionFrameProps & { readonly lead?:
 		<MediaSectionFrame {...props} placeholder={placeholder}>
 			{props.lead}
 			{Children.count(props.children) === 0 ? null : (
-				<Shelf label={props.title} compact={props.compact}>
+				<Shelf compact={compact} label={props.title}>
 					{props.children}
 				</Shelf>
 			)}
@@ -102,7 +102,6 @@ export function MediaSectionFrame(
 export function MediaEntityRailSection<
 	Item extends MediaSavedViewPresentationSubject & { readonly isInMediaLibrary: boolean },
 >(props: {
-	readonly compact: boolean;
 	readonly action?: ReactNode;
 	readonly items: readonly Item[];
 	readonly title: string | LocalMessage;
@@ -117,7 +116,6 @@ export function MediaEntityRailSection<
 	return (
 		<MediaRailFrame
 			action={props.action}
-			compact={props.compact}
 			status={{ kind: "ready" }}
 			sync={mediaSyncCounts(props.items, (item) => item.image ?? undefined)}
 			title={typeof props.title === "string" ? displayText(props.title) : local(props.title)}
@@ -126,7 +124,6 @@ export function MediaEntityRailSection<
 				<MediaEntityTile
 					item={item}
 					key={item.id}
-					compact={props.compact}
 					aspect={props.aspect(item)}
 					lines={props.lines?.(item)}
 					isInMediaLibrary={item.isInMediaLibrary}
@@ -137,7 +134,6 @@ export function MediaEntityRailSection<
 }
 
 export function MediaEntityTile(props: {
-	readonly compact: boolean;
 	readonly aspect: EntityArtworkShape;
 	readonly art?: undefined | MediaImageAsset;
 	readonly isInMediaLibrary?: boolean | undefined;
@@ -146,16 +142,13 @@ export function MediaEntityTile(props: {
 	/** Set to offer the title's marks and menu on its artwork. */
 	readonly markable?: undefined | (MarkableTitle & { readonly schemaSlug: string });
 }) {
+	const { compact } = useRyotViewport();
 	const { item } = props;
 	const text = useMediaMessages();
 	const art = props.art ?? item.image ?? undefined;
 	const name = useEntityName()(item);
 	const logger = props.markable && mediaActivityProfile(props.markable.schemaSlug);
-	const artworkClass = mediaArtworkClass({
-		layout: "rail",
-		aspect: props.aspect,
-		compact: props.compact,
-	});
+	const artworkClass = mediaArtworkClass({ compact, layout: "rail", aspect: props.aspect });
 	const link = (
 		<PluginLink
 			to={{ kind: "entity", entityId: item.id }}
@@ -164,7 +157,7 @@ export function MediaEntityTile(props: {
 			className={clsx(
 				props.markable === undefined && liftClass,
 				"group flex flex-col gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-accent",
-				mediaRailWidthClass({ aspect: props.aspect, compact: props.compact }),
+				mediaRailWidthClass({ compact, aspect: props.aspect }),
 			)}
 		>
 			<div className="relative">
@@ -198,7 +191,6 @@ export function MediaEntityTile(props: {
 			{link}
 			<MediaCardActions
 				logger={logger}
-				compact={props.compact}
 				className={artworkClass}
 				title={{ ...props.markable, name }}
 			/>

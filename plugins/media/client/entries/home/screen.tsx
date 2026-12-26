@@ -29,7 +29,6 @@ const BACKLOG = { states: ["backlog"] } as const;
 const SKELETON_RAILS = 3;
 
 export default function Home() {
-	const { compact } = useRyotViewport();
 	const { scrollRootRef } = usePluginScreenSurface();
 	const message = useMediaMessageBuilder();
 	return (
@@ -38,16 +37,14 @@ export default function Home() {
 			actions={<AddTitleMenu variant="button" />}
 			barActions={<AddTitleMenu variant="icon" />}
 		>
-			<HomeBody compact={compact} scrollRootRef={scrollRootRef} />
+			<HomeBody scrollRootRef={scrollRootRef} />
 		</PluginScreenFrame>
 	);
 }
 
-export function HomeBody(props: {
-	readonly compact: boolean;
-	readonly scrollRootRef: RefObject<null | HTMLElement>;
-}) {
-	const { compact, scrollRootRef } = props;
+export function HomeBody(props: { readonly scrollRootRef: RefObject<null | HTMLElement> }) {
+	const { compact } = useRyotViewport();
+	const { scrollRootRef } = props;
 	const today = useLocalToday();
 	const gate = useRyotQuery(libraryCountQuery);
 	const continuing = useRyotQuery(libraryStateQuery, IN_PROGRESS);
@@ -62,17 +59,17 @@ export function HomeBody(props: {
 	return (
 		<div className={compact ? "flex flex-col gap-6" : "flex flex-col gap-8"}>
 			{processing === undefined ? null : <LibraryProcessingNotice processing={processing} />}
-			<ContinueRail today={today} compact={compact} result={continuing} />
-			<UpcomingSection today={today} compact={compact} />
-			<BacklogRail result={backlog} compact={compact} />
+			<ContinueRail today={today} result={continuing} />
+			<UpcomingSection today={today} />
+			<BacklogRail result={backlog} />
 			<LazySection scrollRootRef={scrollRootRef}>
-				<SuggestionsRail compact={compact} />
+				<SuggestionsRail />
 			</LazySection>
 			<LazySection scrollRootRef={scrollRootRef}>
-				<TrendingRail compact={compact} />
+				<TrendingRail />
 			</LazySection>
 			<LazySection scrollRootRef={scrollRootRef}>
-				<ActivitySection compact={compact} />
+				<ActivitySection />
 			</LazySection>
 		</div>
 	);

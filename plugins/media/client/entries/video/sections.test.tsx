@@ -20,7 +20,7 @@ describe("VideoChaptersSection", () => {
 	it("links each chapter to its moment and holds back a long list until asked", () => {
 		const { unmount, container } = mountRyotClient(
 			{ query: () => Effect.succeed({}) },
-			<VideoChaptersSection compact chapters={chapters} />,
+			<VideoChaptersSection chapters={chapters} />,
 		);
 		expect(container.querySelectorAll("li")).toHaveLength(12);
 		expect(container.querySelector('a[href="https://videos.test/watch?t=600"]')?.textContent).toBe(

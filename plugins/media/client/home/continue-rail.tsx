@@ -101,12 +101,11 @@ const continueTile = (
 };
 
 /** What Continue offers while nothing is under way: titles the person added and has yet to start. */
-export function NotStartedRail(props: { readonly compact: boolean }) {
+export function NotStartedRail() {
 	const text = useMediaMessages();
 	return (
 		<HomeRail
 			tiles={plainTiles}
-			compact={props.compact}
 			caption={text("home.not-started")}
 			title={text("home.continue.title")}
 			result={useRyotQuery(libraryStateQuery, NOT_STARTED)}
@@ -117,7 +116,6 @@ export function NotStartedRail(props: { readonly compact: boolean }) {
 
 export function ContinueRail(props: {
 	readonly today: string;
-	readonly compact: boolean;
 	readonly placement?: HomeRailPlacement;
 	readonly result: RyotQueryResult<LibraryStateData>;
 }) {
@@ -142,7 +140,6 @@ export function ContinueRail(props: {
 	return (
 		<HomeRail
 			result={props.result}
-			compact={props.compact}
 			placement={props.placement}
 			title={text("home.continue.title")}
 			tiles={(data) => current(data).slice(1).map(tile)}

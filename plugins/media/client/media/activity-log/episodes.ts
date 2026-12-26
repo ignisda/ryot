@@ -1,11 +1,9 @@
-import type { Formatters } from "@ryot-io/plugin-client-sdk/react";
-
 import type { MediaActivityLogContext } from "../../../shared/activity-log-recipes";
 import type { MediaPosition } from "../../../shared/consumption";
 import type { EpisodeLifecycleState } from "../../../shared/lifecycle-expressions";
 import type { MediaActivityProfile } from "../../../shared/media-activity-profiles";
 import { catalogMessage } from "../../../shared/messages.generated";
-import type { MediaText } from "../../messages";
+import type { MediaCopy, MediaText } from "../../messages";
 
 export type ActivityEpisode = {
 	readonly id: string;
@@ -34,18 +32,6 @@ export const episodeLogContext = (
 				progressPercent: episode.progressPercent,
 			};
 
-export const episodeCode = (
-	text: MediaText,
-	logger: Pick<MediaActivityProfile, "family">,
-	episode: Pick<ActivityEpisode, "seasonNumber" | "episodeNumber">,
-) =>
-	logger.family === "show"
-		? text("log.episode-code-seasonal", {
-				episode: episode.episodeNumber,
-				season: episode.seasonNumber ?? 0,
-			})
-		: text("log.episode-code", { episode: episode.episodeNumber });
-
 export const episodeCodeMessage = (
 	logger: Pick<MediaActivityProfile, "family">,
 	episode: Pick<ActivityEpisode, "seasonNumber" | "episodeNumber">,
@@ -61,9 +47,6 @@ export const seasonMessage = (seasonNumber: number) =>
 	seasonNumber === 0
 		? catalogMessage("log.season-specials")
 		: catalogMessage("log.season", { season: seasonNumber });
-
-export const seasonLabel = (text: MediaText, seasonNumber: number) =>
-	seasonNumber === 0 ? text("log.season-specials") : text("log.season", { season: seasonNumber });
 
 export const defaultSeasonNumber = (context: {
 	readonly seasons: readonly { readonly seasonNumber: number }[];
@@ -116,12 +99,11 @@ export const episodeStateLabel = (input: {
 };
 
 export const backfillSummary = (
-	text: MediaText,
-	formatters: Formatters,
+	{ text, local, formatters }: MediaCopy,
 	logger: MediaActivityProfile,
 	earlier: readonly Pick<ActivityEpisode, "seasonNumber" | "episodeNumber">[],
 ) => {
-	const codes = earlier.slice(0, 3).map((episode) => episodeCode(text, logger, episode));
+	const codes = earlier.slice(0, 3).map((episode) => local(episodeCodeMessage(logger, episode)));
 	const listed =
 		earlier.length > 3
 			? [...codes, text("log.backfill-more", { count: earlier.length - 3 })]

@@ -19,7 +19,6 @@ import type { MediaEntitySummaryValue } from "./summary-state";
 function Header(props: { readonly media: MediaEntitySummaryValue }) {
 	return (
 		<MediaSummaryHeader
-			compact={false}
 			media={props.media}
 			artwork={{ aspect: "portrait" }}
 			detail={{
@@ -66,7 +65,7 @@ it.live(
 				const result = useRyotQuery(query);
 				return result.data === undefined ? null : <Header media={result.data} />;
 			}
-			const mounted = mountRyotClient(background.adapter, <View />);
+			const mounted = mountRyotClient(background.adapter, <View />, { compact: false });
 			const commit = (attempt: number, enable: boolean) =>
 				Effect.gen(function* () {
 					monitored = enable;
@@ -105,6 +104,7 @@ it.live(
 			const mounted = mountRyotClient(
 				background.adapter,
 				<Header media={decodeFlatSummary(fixtureSummaryRecipe, { schemaSlug: "movie" })} />,
+				{ compact: false },
 			);
 			try {
 				clickRyotElement(menuItem(mounted.container, "Monitor"));

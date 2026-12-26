@@ -48,7 +48,6 @@ it.live(
 						}),
 				},
 				<MediaSummaryHeader
-					compact
 					artwork={{ aspect: "portrait" }}
 					media={decodeFlatSummary(fixtureSummaryRecipe)}
 					detail={{
@@ -121,7 +120,6 @@ it.live(
 				},
 				<RateRequestedContext value>
 					<MediaSummaryHeader
-						compact
 						artwork={{ aspect: "portrait" }}
 						media={decodeFlatSummary(fixtureSummaryRecipe)}
 						detail={{

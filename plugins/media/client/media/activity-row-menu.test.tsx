@@ -60,7 +60,6 @@ const mount = (
 			query: activityLogQuery({ reviewLinks, target: contextTarget({ id: "entity-1" }) }),
 		},
 		<fixtureSchema.Activity
-			compact
 			entityId="entity-1"
 			refresh={() => undefined}
 			state={fixtureSchema.mapActivity(

@@ -88,14 +88,13 @@ describe("episode details", () => {
 							copy={COPY}
 							nextUp={null}
 							editable={false}
-							safeAreaTop={12}
-							compact={compact}
 							entityId="parent-1"
 							containerId="parent-1"
 							log={EPISODIC_FIXTURE_LOG}
 							render={EPISODIC_FIXTURE_RENDER}
 							query={episodicFixtureEpisodesQuery}
 						/>,
+						{ compact, safeAreaTop: 12 },
 					);
 					const trigger = yield* Effect.promise(() =>
 						findByRole(view.container, "button", { name: "Open The Arrival" }),
@@ -147,17 +146,16 @@ describe("episode details", () => {
 						},
 					},
 					<MediaEpisodePages
-						compact
 						copy={COPY}
 						nextUp={null}
 						editable={false}
-						safeAreaTop={12}
 						entityId="parent-1"
 						containerId="parent-1"
 						log={EPISODIC_FIXTURE_LOG}
 						render={EPISODIC_FIXTURE_RENDER}
 						query={episodicFixtureEpisodesQuery}
 					/>,
+					{ safeAreaTop: 12 },
 				);
 				clickRyotElement(
 					yield* Effect.promise(() =>
@@ -230,15 +228,14 @@ describe("episode details", () => {
 						<MediaEpisodePages
 							copy={COPY}
 							nextUp={null}
-							compact={false}
 							editable={false}
-							safeAreaTop={12}
 							entityId="parent-1"
 							containerId="parent-1"
 							log={EPISODIC_FIXTURE_LOG}
 							query={episodicFixtureEpisodesQuery}
 							render={{ ...EPISODIC_FIXTURE_RENDER, credits: EPISODIC_FIXTURE_CREDITS }}
 						/>,
+						{ compact: false, safeAreaTop: 12 },
 					);
 					yield* Effect.promise(() => flushRyotClient());
 					yield* Effect.promise(() =>
@@ -296,10 +293,8 @@ describe("episode details", () => {
 									: contextQuery(request),
 						},
 						<MediaEpisodePages
-							compact
 							copy={COPY}
 							nextUp={null}
-							safeAreaTop={0}
 							editable={editable}
 							entityId="parent-1"
 							containerId="parent-1"
@@ -392,10 +387,8 @@ const mountDetails = (options: {
 			},
 		},
 		<MediaEpisodePages
-			compact
 			copy={COPY}
 			nextUp={null}
-			safeAreaTop={0}
 			editable={false}
 			entityId="parent-1"
 			containerId="parent-1"

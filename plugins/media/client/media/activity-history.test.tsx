@@ -91,7 +91,8 @@ describe("complete activity history", () => {
 							});
 						},
 					},
-					<fixtureSchema.ActivityTab compact safeAreaTop={12} entityId="media-1" />,
+					<fixtureSchema.ActivityTab entityId="media-1" />,
+					{ safeAreaTop: 12 },
 				);
 				yield* Effect.promise(() => flushRyotClient());
 				yield* Effect.promise(() =>

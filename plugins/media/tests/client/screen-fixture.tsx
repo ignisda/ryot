@@ -13,8 +13,6 @@ const noopAdapter = {
 };
 
 type MediaScreenBody<Summary, Overview> = (props: {
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
 	readonly refresh: () => void;
 	readonly refreshOverview: () => void;
 	readonly state: MediaSummaryState<Summary>;
@@ -30,8 +28,6 @@ export const renderMediaScreenBody = <Summary, Overview>(
 	mountRyotClient(
 		noopAdapter,
 		<schema.ScreenBody
-			compact
-			safeAreaTop={0}
 			refresh={() => undefined}
 			panels={{ activity: null }}
 			refreshOverview={() => undefined}

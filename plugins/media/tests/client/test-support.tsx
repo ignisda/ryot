@@ -5,6 +5,7 @@ import {
 	createTestBackgroundSubmissions,
 	createTestRyotClock,
 	TestI18nProvider,
+	TestViewportProvider,
 } from "@ryot-io/plugin-client-sdk/testing";
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
@@ -52,7 +53,11 @@ const withMediaMessages = (children: ReactNode) => (
 	<TestI18nProvider catalogs={[mediaMessages(MEDIA_OWNER_ID)]}>{children}</TestI18nProvider>
 );
 
-export const mountRyotClient = (adapter: Partial<RyotClientAdapter>, children: ReactNode) => {
+export const mountRyotClient = (
+	adapter: Partial<RyotClientAdapter>,
+	children: ReactNode,
+	viewport: { readonly compact?: boolean; readonly safeAreaTop?: number } = {},
+) => {
 	const { client, runtime, advance, setTime, dispose } = createTestRyotClock({
 		...createTestBackgroundSubmissions().adapter,
 		readAccount: () =>
@@ -68,27 +73,29 @@ export const mountRyotClient = (adapter: Partial<RyotClientAdapter>, children: R
 		},
 		...adapter,
 	});
+	const render = (node: ReactNode) => (
+		<RyotProvider runtime={runtime}>
+			<TestViewportProvider compact {...viewport}>
+				{withMediaMessages(node)}
+			</TestViewportProvider>
+		</RyotProvider>
+	);
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root: Root = createRoot(container);
-	act(() =>
-		root.render(<RyotProvider runtime={runtime}>{withMediaMessages(children)}</RyotProvider>),
-	);
+	act(() => root.render(render(children)));
 	return {
 		client,
 		runtime,
 		advance,
 		setTime,
 		container,
+		rerender: (next: ReactNode) => act(() => root.render(render(next))),
 		unmount: () => {
 			act(() => root.unmount());
 			container.remove();
 			void dispose();
 		},
-		rerender: (next: ReactNode) =>
-			act(() =>
-				root.render(<RyotProvider runtime={runtime}>{withMediaMessages(next)}</RyotProvider>),
-			),
 	};
 };
 

@@ -47,10 +47,8 @@ const [FIRST_NEXT_UP] = decodeEpisodicEpisodePage({ episodes: FIRST_PAGE }).item
 function Pages(props: { readonly nextUp?: null | EpisodicFixtureEpisode }) {
 	return (
 		<MediaEpisodePages
-			compact
 			copy={COPY}
 			editable={false}
-			safeAreaTop={12}
 			entityId="parent-1"
 			containerId="parent-1"
 			log={EPISODIC_FIXTURE_LOG}
@@ -92,7 +90,9 @@ describe("media episode pages", () => {
 		() =>
 			Effect.gen(function* () {
 				const { adapter, documents } = pagingAdapter();
-				const view = mountRyotClient(adapter, <Pages nextUp={SUMMARY_NEXT_UP} />);
+				const view = mountRyotClient(adapter, <Pages nextUp={SUMMARY_NEXT_UP} />, {
+					safeAreaTop: 12,
+				});
 				yield* Effect.promise(() => flushRyotClient());
 
 				yield* Effect.promise(() =>
@@ -113,7 +113,9 @@ describe("media episode pages", () => {
 		() =>
 			Effect.gen(function* () {
 				const { adapter } = pagingAdapter();
-				const view = mountRyotClient(adapter, <Pages nextUp={FIRST_NEXT_UP} />);
+				const view = mountRyotClient(adapter, <Pages nextUp={FIRST_NEXT_UP} />, {
+					safeAreaTop: 12,
+				});
 				yield* Effect.promise(() => flushRyotClient());
 				yield* Effect.promise(() =>
 					waitFor(() => expect(view.container.textContent).toContain("Next up")),

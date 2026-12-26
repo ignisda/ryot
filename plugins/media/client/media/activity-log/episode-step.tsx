@@ -1,4 +1,4 @@
-import { useFormatters, useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
+import { useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
 import { RowGroup, StatusMessage, SwitchRow } from "@ryot-io/plugin-ui-sdk";
 
 import type {
@@ -6,7 +6,7 @@ import type {
 	MediaActivityLogContext,
 } from "../../../shared/activity-log-recipes";
 import type { MediaActivityProfile } from "../../../shared/media-activity-profiles";
-import { useMediaMessages } from "../../messages";
+import { useMediaCopy } from "../../messages";
 import { ActivitySeasonSelector, EpisodeList, type EpisodePager } from "../episode-picker";
 import type { ActivityDraft } from "./draft";
 import { type ActivityEpisode, backfillSummary, episodeStateLabel } from "./episodes";
@@ -54,11 +54,11 @@ export function useEarlierEpisodes(
 
 export function EpisodeStep(props: EpisodeStepProps) {
 	const { pager, logger, context, earlier, selected } = props;
-	const text = useMediaMessages();
-	const formatters = useFormatters();
+	const copy = useMediaCopy();
+	const { text } = copy;
 	const summary =
 		earlier.status === "ready" && earlier.episodes.length > 0
-			? backfillSummary(text, formatters, logger, earlier.episodes)
+			? backfillSummary(copy, logger, earlier.episodes)
 			: undefined;
 	return (
 		<div className="flex flex-col gap-3">

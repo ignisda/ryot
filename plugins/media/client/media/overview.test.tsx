@@ -29,7 +29,6 @@ const noopAdapter = { query: () => Effect.succeed({}) };
 
 const relationsRender: MediaOverviewRelationsRender<Overview> = ({ overview }) => (
 	<MediaOverviewRelations
-		compact
 		aspect="portrait"
 		overview={overview}
 		peopleAction={null}
@@ -50,24 +49,22 @@ const watchProvidersTrailing = mediaWatchProvidersTrailing<ReturnType<typeof dec
 );
 
 const overviewScreen = (input: {
+	readonly trailing?: () => ReactNode;
 	readonly refreshOverview?: () => void;
 	readonly overview: MediaOverviewState<Overview>;
 	readonly media?: ReturnType<typeof decodeShowSummary>;
-	readonly trailing?: (slot: { readonly compact: boolean }) => ReactNode;
 }) => {
 	const media = input.media ?? decodeShowSummary();
 	return (
 		<MediaOverview
-			compact
 			media={media}
-			safeAreaTop={0}
 			aspect="portrait"
 			overview={input.overview}
 			relations={relationsRender}
 			isEmpty={mediaRelationsAreEmpty}
 			noticeTitle={catalogMessage("credits.cast-crew")}
 			refreshOverview={input.refreshOverview ?? (() => undefined)}
-			trailing={input.trailing ?? ((slot) => watchProvidersTrailing({ ...slot, summary: media }))}
+			trailing={input.trailing ?? (() => watchProvidersTrailing({ summary: media }))}
 		/>
 	);
 };
@@ -129,13 +126,12 @@ describe("MediaOverview", () => {
 		const { unmount, rerender, container } = mountRyotClient(
 			{ ...noopAdapter, openExternalLink: ({ url }) => Effect.sync(() => void opened.push(url)) },
 			mediaTrailersLeading({
-				compact: true,
 				summary: { trailers: [{ youtubeId: "official-01", name: "Official Trailer" }] },
 			}),
 		);
 		fireEvent.click(getByRole(container, "link", { name: "Watch Official Trailer on YouTube" }));
 		expect(opened).toEqual(["https://www.youtube.com/watch?v=official-01"]);
-		rerender(mediaTrailersLeading({ compact: true, summary: { trailers: [] } }));
+		rerender(mediaTrailersLeading({ summary: { trailers: [] } }));
 		expect(container.textContent).not.toContain("Trailers");
 		unmount();
 	});

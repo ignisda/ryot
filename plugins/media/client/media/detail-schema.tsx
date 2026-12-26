@@ -31,13 +31,9 @@ export type MediaSummaryResult<Summary> = {
 	readonly entitySchemaSlug: null | string;
 };
 
-type MediaDetailTab<Panel extends string> = Panel | "overview" | "activity";
+type MediaPanelInput = { readonly entityId: string };
 
-type MediaPanelInput = {
-	readonly compact: boolean;
-	readonly entityId: string;
-	readonly safeAreaTop: number;
-};
+type MediaDetailTab<Panel extends string> = Panel | "overview" | "activity";
 
 export const defineMediaDetailSchema = <
 	Summary extends MediaEntitySummaryValue & {
@@ -72,8 +68,6 @@ export const defineMediaDetailSchema = <
 	);
 
 	function ScreenBody(props: {
-		readonly compact: boolean;
-		readonly safeAreaTop: number;
 		readonly refresh: () => void;
 		readonly refreshOverview: () => void;
 		readonly summaryRefreshStatus?: ReactNode;
@@ -91,12 +85,10 @@ export const defineMediaDetailSchema = <
 				overviewTab="overview"
 				tabs={parts.tabs(text)}
 				artwork={parts.artwork}
-				compact={props.compact}
 				refresh={props.refresh}
 				tabContent={props.panels}
 				overview={props.overview}
 				loading={summaryState.loading}
-				safeAreaTop={props.safeAreaTop}
 				overviewIsEmpty={parts.overviewIsEmpty}
 				refreshOverview={props.refreshOverview}
 				overviewLeading={parts.overviewLeading}
@@ -118,11 +110,7 @@ export const defineMediaDetailSchema = <
 			{...input}
 			panels={{
 				...parts.panels(input),
-				activity: createElement(parts.ActivityTab, {
-					compact: input.compact,
-					entityId: input.entityId,
-					safeAreaTop: input.safeAreaTop,
-				}),
+				activity: createElement(parts.ActivityTab, { entityId: input.entityId }),
 			}}
 		/>
 	);

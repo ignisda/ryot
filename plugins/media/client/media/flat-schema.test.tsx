@@ -84,16 +84,13 @@ const renderBody = (
 	mountRyotClient(
 		options.adapter ?? noopAdapter,
 		<fixtureSchema.ScreenBody
-			compact
 			state={state}
-			safeAreaTop={0}
 			refreshOverview={() => undefined}
 			refresh={options.refresh ?? (() => undefined)}
 			overview={mapMediaOverview(readyQueryResult(options.overview ?? overviewOf()))}
 			panels={{
 				activity: (
 					<fixtureSchema.Activity
-						compact
 						entityId="media-1"
 						refresh={() => undefined}
 						state={fixtureSchema.mapActivity(readyQueryResult(decodeFlatActivity()))}
@@ -420,8 +417,6 @@ describe("flat media overview", () => {
 					resolvingAdapter,
 					<ManagedAssetProvider assets={fixtureSchema.overviewManagedAssets(overview)}>
 						<fixtureSchema.ScreenBody
-							compact
-							safeAreaTop={0}
 							state={readyState()}
 							refresh={() => undefined}
 							panels={{ activity: null }}
@@ -447,8 +442,6 @@ const railed = (overview: ReturnType<typeof overviewOf>) =>
 	mountRyotClient(
 		noopAdapter,
 		<railedFixtureSchema.ScreenBody
-			compact
-			safeAreaTop={0}
 			state={readyState()}
 			refresh={() => undefined}
 			panels={{ activity: null }}
@@ -484,12 +477,7 @@ describe("flat media entity presentations", () => {
 			const data = presentationData({ state: "complete" });
 			const { unmount, container } = mountRyotClient(
 				noopAdapter,
-				<fixtureSchema.RowContent
-					compact
-					data={data}
-					entityId="media-1"
-					isInMediaLibrary={member}
-				/>,
+				<fixtureSchema.RowContent data={data} entityId="media-1" isInMediaLibrary={member} />,
 			);
 			expect(container.querySelectorAll('[aria-label="In your library"]')).toHaveLength(
 				member ? 1 : 0,
@@ -502,7 +490,7 @@ describe("flat media entity presentations", () => {
 	it("hints at recorded progress only while the item is in progress", () => {
 		const inProgress = mountRyotClient(
 			noopAdapter,
-			<fixtureSchema.CardContent compact entityId="media-1" data={presentationData()} />,
+			<fixtureSchema.CardContent entityId="media-1" data={presentationData()} />,
 		);
 		expect(inProgress.container.textContent).toContain("42% through");
 		inProgress.unmount();
@@ -510,7 +498,6 @@ describe("flat media entity presentations", () => {
 		const complete = mountRyotClient(
 			noopAdapter,
 			<fixtureSchema.CardContent
-				compact
 				entityId="media-1"
 				data={presentationData({ state: "complete" })}
 			/>,

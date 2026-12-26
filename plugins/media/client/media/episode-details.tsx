@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { AssetArtWell, useDisplayText, useUserPreferences } from "@ryot-io/plugin-client-sdk/react";
 import { UTC } from "@ryot-io/plugin-kit/schema";
 import { Button, DetailHeader, MenuButton, StatusMessage } from "@ryot-io/plugin-ui-sdk";
@@ -27,17 +28,16 @@ import { useMediaReminders } from "./reminders";
 
 export function MediaEpisodeDetails<Episode extends MediaEpisode>(props: {
 	readonly episode: Episode;
-	readonly compact: boolean;
 	readonly editable: boolean;
 	readonly onLog: () => void;
-	readonly safeAreaTop: number;
 	readonly onClose: () => void;
 	readonly onReview: () => void;
 	readonly log: MediaEpisodeLog;
 	readonly render: MediaEpisodeRender<Episode>;
 	readonly triggerRef: RefObject<null | HTMLButtonElement>;
 }) {
-	const { render, episode, compact } = props;
+	const { compact } = useRyotViewport();
+	const { render, episode } = props;
 	const copy = useMediaCopy();
 	const { text } = copy;
 	const displayText = useDisplayText();
@@ -62,7 +62,6 @@ export function MediaEpisodeDetails<Episode extends MediaEpisode>(props: {
 	const refresh = useMediaProviderRefresh(episode);
 	const menuRef = useRef<null | HTMLButtonElement>(null);
 	const copies = useMediaCopies({
-		compact,
 		triggerRef: menuRef,
 		entityId: episode.id,
 		entityName: episode.name,
@@ -74,7 +73,7 @@ export function MediaEpisodeDetails<Episode extends MediaEpisode>(props: {
 		label: text("episode.edit"),
 		entitySchemaSlug: render.entitySchemaSlug,
 	});
-	const images = useMediaChildGallery({ compact, entity: episode, safeAreaTop: props.safeAreaTop });
+	const images = useMediaChildGallery(episode);
 	const artwork = images.artwork(
 		<AssetArtWell
 			asset={asset}
@@ -91,10 +90,8 @@ export function MediaEpisodeDetails<Episode extends MediaEpisode>(props: {
 	);
 	return (
 		<MediaDetailModal
-			compact={compact}
 			onClose={props.onClose}
 			triggerRef={props.triggerRef}
-			safeAreaTop={props.safeAreaTop}
 			label={displayText(episode.name)}
 			closeLabel={text("episode.close")}
 			title={copy.local(render.originLabel(episode))}
@@ -170,12 +167,7 @@ export function MediaEpisodeDetails<Episode extends MediaEpisode>(props: {
 			{render.credits === undefined ||
 			episode.relatedPopulationStatus.availability === "none" ? null : (
 				<div className="mx-auto mt-8 max-w-4xl">
-					<MediaEpisodeCreditsSection
-						episode={episode}
-						compact={compact}
-						credits={render.credits}
-						safeAreaTop={props.safeAreaTop}
-					/>
+					<MediaEpisodeCreditsSection episode={episode} credits={render.credits} />
 				</div>
 			)}
 			{copies.dialogs}

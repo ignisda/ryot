@@ -139,7 +139,7 @@ const watchedMovie = (id: string, name: string, day: number) =>
 	flatRow(id, name, "movie", { latestActivityAt: localNoon(day) });
 
 const movieRail = (flat: readonly unknown[]) => (
-	<ContinueRail compact today="2026-09-25" result={readyQueryResult(libraryData({ flat }))} />
+	<ContinueRail today="2026-09-25" result={readyQueryResult(libraryData({ flat }))} />
 );
 
 describe("ContinueRail", () => {
@@ -187,7 +187,7 @@ describe("ContinueRail", () => {
 
 		const view = mountRyotClient(
 			noopAdapter,
-			<ContinueRail compact today="2026-09-25" result={readyQueryResult(data)} />,
+			<ContinueRail today="2026-09-25" result={readyQueryResult(data)} />,
 		);
 
 		const feature = view.container.querySelector('a[aria-label="Open Severance"]')?.parentElement;
@@ -243,7 +243,7 @@ describe("ContinueRail", () => {
 		});
 		const view = mountRyotClient(
 			noopAdapter,
-			<ContinueRail compact today="2026-09-25" result={readyQueryResult(data)} />,
+			<ContinueRail today="2026-09-25" result={readyQueryResult(data)} />,
 		);
 
 		expect(view.container.querySelector('a[aria-label="Open Heat"]')).not.toBeNull();
@@ -306,7 +306,6 @@ function UpcomingToday(props: {
 }) {
 	return (
 		<UpcomingRail
-			compact
 			today={useLocalToday()}
 			onePerTitle={props.onePerTitle}
 			result={readyQueryResult(props.data)}
@@ -381,7 +380,7 @@ describe("UpcomingRail", () => {
 		});
 		const view = mountRyotClient(
 			noopAdapter,
-			<UpcomingRail compact onePerTitle today="2026-09-25" result={readyQueryResult(data)} />,
+			<UpcomingRail onePerTitle today="2026-09-25" result={readyQueryResult(data)} />,
 		);
 
 		expect(tileLines(view.container)).toEqual([["Open Frieren", "Frieren", "Sunday · +1 more"]]);
@@ -400,12 +399,7 @@ describe("UpcomingRail", () => {
 		});
 		const view = mountRyotClient(
 			noopAdapter,
-			<UpcomingRail
-				compact
-				today="2026-09-25"
-				onePerTitle={false}
-				result={readyQueryResult(data)}
-			/>,
+			<UpcomingRail today="2026-09-25" onePerTitle={false} result={readyQueryResult(data)} />,
 		);
 
 		expect(tileLines(view.container)).toEqual([
@@ -458,7 +452,7 @@ describe("lazily queried rails", () => {
 								},
 							}),
 					},
-					<SuggestionsRail compact />,
+					<SuggestionsRail />,
 				);
 				yield* Effect.promise(() => flushRyotClient());
 				expect(view.container.textContent).toBe("");
@@ -481,7 +475,7 @@ describe("lazily queried rails", () => {
 						}),
 						interests,
 					),
-					<SuggestionsRail compact />,
+					<SuggestionsRail />,
 				);
 				yield* Effect.promise(() =>
 					waitFor(() =>

@@ -39,17 +39,13 @@ export const createMediaHistoryQuery = <Event,>(
 
 export function MediaHistoryButton<Event>(props: {
 	readonly entityId: string;
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
+	readonly renderItems: (items: readonly Event[]) => ReactNode;
 	readonly query: RyotQuery<HistoryPageInput, MediaCursorPage<Event>>;
-	readonly renderItems: (items: readonly Event[], compact: boolean) => ReactNode;
 }) {
 	const text = useMediaMessages();
 	return (
 		<MediaDetailModalButton
-			compact={props.compact}
 			title={text("history.title")}
-			safeAreaTop={props.safeAreaTop}
 			closeLabel={text("history.close")}
 			triggerLabel={text("history.view")}
 		>
@@ -57,9 +53,9 @@ export function MediaHistoryButton<Event>(props: {
 				<MediaCursorPages
 					assets={() => []}
 					query={props.query}
+					renderItems={props.renderItems}
 					input={{ entityId: props.entityId }}
 					getPageInput={(input, after) => ({ ...input, after })}
-					renderItems={(items) => props.renderItems(items, props.compact)}
 					copy={{
 						empty: text("history.empty"),
 						loading: { title: text("activity.loading") },

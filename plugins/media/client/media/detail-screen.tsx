@@ -1,9 +1,5 @@
 import type { ManagedAssetLocator } from "@ryot-io/plugin-client-sdk";
-import {
-	type EntityRendererProps,
-	usePluginLocation,
-	useRyotViewport,
-} from "@ryot-io/plugin-client-sdk/plugin";
+import { type EntityRendererProps, usePluginLocation } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	collectManagedAssetLocators,
 	ManagedAssetProvider,
@@ -40,13 +36,10 @@ export type MediaStatusCopy = { readonly title: Text; readonly detail?: Text | u
 
 export type MediaOverviewSummarySection<Summary> = (input: {
 	readonly summary: Summary;
-	readonly compact: boolean;
 }) => ReactNode;
 
 export type MediaDetailBodyInput<Summary, Overview> = {
 	readonly entityId: string;
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
 	readonly refresh: () => void;
 	readonly refreshOverview: () => void;
 	readonly summaryRefreshStatus: ReactNode;
@@ -70,10 +63,8 @@ export function MediaDetailBody<
 	Overview,
 	TabKey extends string,
 >(props: {
-	readonly compact: boolean;
 	readonly defaultTab: TabKey;
 	readonly overviewTab: TabKey;
-	readonly safeAreaTop: number;
 	readonly refresh: () => void;
 	readonly refreshOverview: () => void;
 	readonly artwork: MediaSummaryArtwork;
@@ -103,9 +94,7 @@ export function MediaDetailBody<
 	const { state, overviewLeading, overviewTrailing } = props;
 	const [activeTab, setActiveTab] = useState<TabKey>(props.defaultTab);
 	if (state.status === "loading") {
-		return (
-			<MediaSummarySkeleton title={loading.title} compact={props.compact} artwork={props.artwork} />
-		);
+		return <MediaSummarySkeleton title={loading.title} artwork={props.artwork} />;
 	}
 	if (state.status === "transport-error" || state.status === "malformed") {
 		return <MediaLoadError onRetry={props.refresh} message={props.summaryError(copy.text).title} />;
@@ -143,7 +132,6 @@ export function MediaDetailBody<
 						) : null}
 						<MediaSummaryHeader
 							media={summary}
-							compact={props.compact}
 							artwork={props.artwork}
 							detail={props.header(summary, copy)}
 						/>
@@ -157,25 +145,19 @@ export function MediaDetailBody<
 							{shownTab === props.overviewTab ? (
 								<MediaOverview
 									media={summary}
-									compact={props.compact}
 									overview={props.overview}
 									empty={props.overviewEmpty}
 									aspect={props.artwork.aspect}
 									isEmpty={props.overviewIsEmpty}
-									safeAreaTop={props.safeAreaTop}
 									relations={props.overviewRelations}
 									refreshOverview={props.refreshOverview}
 									noticeTitle={props.overviewNoticeTitle}
 									refreshStatus={props.overviewRefreshStatus}
 									leading={
-										overviewLeading === undefined
-											? undefined
-											: (input) => overviewLeading({ ...input, summary })
+										overviewLeading === undefined ? undefined : () => overviewLeading({ summary })
 									}
 									trailing={
-										overviewTrailing === undefined
-											? undefined
-											: (input) => overviewTrailing({ ...input, summary })
+										overviewTrailing === undefined ? undefined : () => overviewTrailing({ summary })
 									}
 								/>
 							) : (
@@ -225,7 +207,6 @@ function MediaDetailFrame<SummaryData, OverviewData, Summary extends MediaEntity
 		readonly Body: MediaDetailBodyRender<Summary, OverviewData>;
 	},
 ) {
-	const { compact, safeAreaTop } = useRyotViewport();
 	const { entityId } = props;
 	useEntityInterest(useMemo(() => ({ visible: [], foreground: [entityId] }), [entityId]));
 	const summaryResult = useRyotQuery(props.summaryQuery, { entityId });
@@ -239,10 +220,8 @@ function MediaDetailFrame<SummaryData, OverviewData, Summary extends MediaEntity
 			<ManagedAssetProvider assets={props.overviewLocators}>
 				<props.Body
 					state={state}
-					compact={compact}
 					entityId={entityId}
 					overview={props.overview}
-					safeAreaTop={safeAreaTop}
 					refresh={summaryResult.refetch}
 					refreshOverview={props.refreshOverview}
 					overviewRefreshStatus={props.overviewRefreshStatus}

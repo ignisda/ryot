@@ -18,7 +18,6 @@ describe("book schema", () => {
 		const { unmount, container } = mountRyotClient(
 			noopAdapter,
 			<bookSchema.Activity
-				compact
 				entityId="media-1"
 				refresh={() => undefined}
 				state={bookSchema.mapActivity(

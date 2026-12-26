@@ -118,6 +118,11 @@ type MediaEpisodicSchemaDescriptor<
 	readonly facts: (summary: Summary, copy: MediaCopy) => readonly MediaSummaryFact[];
 	readonly presentationFacts: (data: Presentation, copy: MediaCopy) => readonly string[];
 	readonly presentationDetail: (data: Presentation, copy: MediaCopy) => string | undefined;
+	readonly EpisodesTab: (props: {
+		readonly entityId: string;
+		readonly logger: MediaActivityProfile;
+		readonly summary: Summary | undefined;
+	}) => ReactNode;
 	readonly activityCopy: (
 		copy: MediaCopy,
 	) => MediaEpisodicActivityCopy & {
@@ -125,13 +130,6 @@ type MediaEpisodicSchemaDescriptor<
 		readonly segment: MediaActivitySegment;
 		readonly figures: MediaEpisodicFigureLabels;
 	};
-	readonly EpisodesTab: (props: {
-		readonly compact: boolean;
-		readonly entityId: string;
-		readonly safeAreaTop: number;
-		readonly logger: MediaActivityProfile;
-		readonly summary: Summary | undefined;
-	}) => ReactNode;
 	readonly recipes: {
 		readonly peopleRecipe: MediaCreditsRecipe;
 		readonly companiesRecipe: MediaCreditsRecipe;
@@ -230,7 +228,6 @@ export const defineEpisodicMediaSchema = <
 	});
 
 	function ActivityRecord(props: {
-		readonly compact: boolean;
 		readonly history?: ReactNode;
 		readonly view: MediaEpisodicView;
 	}) {
@@ -240,7 +237,6 @@ export const defineEpisodicMediaSchema = <
 		return (
 			<MediaActivityRecord
 				history={props.history}
-				compact={props.compact}
 				timeline={view.timeline}
 				render={activityRender(copy)}
 				recordLabel={activityCopy.recordLabel}
@@ -252,13 +248,11 @@ export const defineEpisodicMediaSchema = <
 	}
 
 	function ActivityHistoryRows(props: {
-		readonly compact: boolean;
 		readonly events: readonly MediaEpisodicHistoryEvent<Origin & MediaEpisodicEpisodeValue>[];
 	}) {
 		const copy = useMediaCopy();
 		return (
 			<MediaActivityRows
-				compact={props.compact}
 				render={activityRender(copy)}
 				rows={mergeActivityRuns(
 					props.events.map((event) =>
@@ -279,7 +273,7 @@ export const defineEpisodicMediaSchema = <
 		Record: ActivityRecord,
 		emptyAction: descriptor.logActivity,
 		hasMoreActivities: (result) => result.hasMoreActivities,
-		renderHistory: (events, compact) => <ActivityHistoryRows events={events} compact={compact} />,
+		renderHistory: (events) => <ActivityHistoryRows events={events} />,
 		historyQuery: createMediaHistoryQuery(recipes.historyRecipe, (events) =>
 			events.flatMap((event) => {
 				if (event.kind === "episode") {
@@ -310,22 +304,14 @@ export const defineEpisodicMediaSchema = <
 				].filter((fact) => fact !== undefined),
 		})(summary, copy);
 
-	const overviewRelations: MediaOverviewRelationsRender<Overview> = ({
-		compact,
-		entityId,
-		overview,
-		safeAreaTop,
-	}) => (
+	const overviewRelations: MediaOverviewRelationsRender<Overview> = ({ entityId, overview }) => (
 		<MediaOverviewRelations
-			compact={compact}
 			overview={overview}
 			aspect={descriptor.aspect}
 			copy={descriptor.creditCopy}
 			unlinked={mediaUnlinkedCreators(overview)}
 			{...creditActions({
-				compact,
 				entityId,
-				safeAreaTop,
 				copy: descriptor.creditCopy,
 				unlinked: mediaUnlinkedCreators(overview),
 			})}
@@ -353,16 +339,14 @@ export const defineEpisodicMediaSchema = <
 		],
 		panels: (input) => ({
 			episodes: createElement(descriptor.EpisodesTab, {
-				compact: input.compact,
 				entityId: input.entityId,
 				logger: descriptor.logActivity,
-				safeAreaTop: input.safeAreaTop,
 				summary: input.state.status === "ready" ? input.state.summary : undefined,
 			}),
 		}),
 	});
 
-	function Facts(props: { readonly compact: boolean; readonly data: Presentation }) {
+	function Facts(props: { readonly data: Presentation }) {
 		const { data } = props;
 		const copy = useMediaCopy();
 		const { text } = copy;
@@ -372,7 +356,6 @@ export const defineEpisodicMediaSchema = <
 			<MediaTitleFacts
 				detail={detail}
 				release={release}
-				compact={props.compact}
 				facts={descriptor.presentationFacts(data, copy)}
 				status={{ label: lifecycleLabel(text, data), tracked: data.state !== "untracked" }}
 			/>

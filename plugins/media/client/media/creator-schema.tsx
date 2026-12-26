@@ -104,17 +104,10 @@ export const defineCreatorMediaSchema = <
 	const overviewManagedAssets = (overview: Overview) =>
 		mediaCreditRailsManagedAssets<Slug>(overview);
 
-	const overviewRelations: MediaOverviewRelationsRender<Overview> = ({
-		compact,
-		overview,
-		entityId,
-		safeAreaTop,
-	}) => (
+	const overviewRelations: MediaOverviewRelationsRender<Overview> = ({ overview, entityId }) => (
 		<MediaCreditRails
-			compact={compact}
 			entityId={entityId}
 			overview={overview}
-			safeAreaTop={safeAreaTop}
 			creditsQuery={creditsQuery}
 			sections={descriptor.creditSections}
 		/>

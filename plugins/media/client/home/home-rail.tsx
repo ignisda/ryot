@@ -1,4 +1,4 @@
-import { PluginLink } from "@ryot-io/plugin-client-sdk/plugin";
+import { PluginLink, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	AssetArtWell,
 	collectManagedAssetLocators,
@@ -59,7 +59,6 @@ const syncItem = (tile: HomeTile) => ({ ...tile.item, art: tileArt(tile) });
 
 export function HomeRail<Data>(props: {
 	readonly title: Text;
-	readonly compact: boolean;
 	/** A line above the tiles that says which titles these are. */
 	readonly caption?: Text | undefined;
 	readonly result: RyotQueryResult<Data>;
@@ -73,7 +72,6 @@ export function HomeRail<Data>(props: {
 		return (
 			<MediaRailFrame
 				title={props.title}
-				compact={props.compact}
 				titleHidden={titleHidden}
 				status={
 					result.status === "error" ? { kind: "error", retry: result.refetch } : { kind: "pending" }
@@ -91,7 +89,6 @@ export function HomeRail<Data>(props: {
 		<ManagedAssetProvider assets={collectManagedAssetLocators(shown.map(tileArt))}>
 			<MediaRailFrame
 				title={props.title}
-				compact={props.compact}
 				titleHidden={titleHidden}
 				status={{ kind: "ready" }}
 				sync={mediaSyncCounts(shown.map(syncItem), (item) => item.art)}
@@ -100,7 +97,7 @@ export function HomeRail<Data>(props: {
 						{props.caption === undefined ? null : (
 							<p className="text-label text-text-muted">{props.caption}</p>
 						)}
-						{feature === undefined ? null : <HomeFeature tile={feature} compact={props.compact} />}
+						{feature === undefined ? null : <HomeFeature tile={feature} />}
 					</>
 				}
 			>
@@ -111,7 +108,6 @@ export function HomeRail<Data>(props: {
 						item={tile.item}
 						lines={tile.lines}
 						aspect={tile.aspect}
-						compact={props.compact}
 						markable={tile.markable}
 						isInMediaLibrary={tile.isInMediaLibrary}
 					/>
@@ -121,8 +117,9 @@ export function HomeRail<Data>(props: {
 	);
 }
 
-function HomeFeature(props: { readonly tile: HomeTile; readonly compact: boolean }) {
-	const { tile, compact } = props;
+function HomeFeature(props: { readonly tile: HomeTile }) {
+	const { compact } = useRyotViewport();
+	const { tile } = props;
 	const { markable } = tile;
 	const text = useMediaMessages();
 	const art = tileArt(tile);

@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { collectManagedAssetLocators, createRyotQuery } from "@ryot-io/plugin-client-sdk/react";
 import type { Recipe, SelectedRowsSource } from "@ryot-io/plugin-kit/ryotql";
 import type {
@@ -103,7 +104,6 @@ type MediaGroupSchemaDescriptor<
 	readonly members: { readonly verb: ActivityVerb; readonly unit: MediaGroupMemberUnit };
 	readonly member: {
 		readonly RowContent: (props: {
-			readonly compact: boolean;
 			readonly entityId: string;
 			readonly position?: string | undefined;
 			readonly isInMediaLibrary?: boolean | undefined;
@@ -226,10 +226,11 @@ export const defineGroupMediaSchema = <
 		loading: { title: text("group.members-loading", { unit: members.unit }) },
 	});
 
-	function MembersTab(props: { readonly compact: boolean; readonly entityId: string }) {
+	function MembersTab(props: { readonly entityId: string }) {
+		const { compact } = useRyotViewport();
 		const text = useMediaMessages();
 		return (
-			<div className={clsx("flex flex-col", props.compact ? "gap-5 pt-6" : "gap-6 pt-8")}>
+			<div className={clsx("flex flex-col", compact ? "gap-5 pt-6" : "gap-6 pt-8")}>
 				<MediaCursorPages
 					query={membersQuery}
 					key={props.entityId}
@@ -245,7 +246,6 @@ export const defineGroupMediaSchema = <
 									<MemberRow
 										key={item.id}
 										entityId={item.id}
-										compact={props.compact}
 										data={{ ...item, batchAssets }}
 										isInMediaLibrary={item.isInMediaLibrary}
 										position={item.position === null ? undefined : String(item.position)}
@@ -260,18 +260,15 @@ export const defineGroupMediaSchema = <
 	}
 
 	const overviewRelations: MediaOverviewRelationsRender<GroupOverview<Overview>> = ({
-		compact,
 		entityId,
 		overview,
-		safeAreaTop,
 	}) =>
 		creditCopy === undefined || overview === undefined ? null : (
 			<MediaCreditColumns
 				copy={creditCopy}
-				compact={compact}
 				people={overview.people.items}
 				companies={overview.companies.items}
-				{...creditActions({ compact, entityId, safeAreaTop, copy: creditCopy })}
+				{...creditActions({ entityId, copy: creditCopy })}
 			/>
 		);
 
@@ -285,9 +282,7 @@ export const defineGroupMediaSchema = <
 		artwork: { aspect: descriptor.aspect },
 		overviewEmpty: (text) => ({ title: text("group.overview-empty") }),
 		overviewNoticeTitle: creditCopy?.notice ?? catalogMessage("property.images"),
-		panels: (input) => ({
-			members: createElement(MembersTab, { compact: input.compact, entityId: input.entityId }),
-		}),
+		panels: (input) => ({ members: createElement(MembersTab, { entityId: input.entityId }) }),
 		tabs: (text) => [
 			{ value: "members", label: text("group.tab", { unit: members.unit }) },
 			{ value: "overview", label: text("tabs.overview") },
@@ -305,7 +300,7 @@ export const defineGroupMediaSchema = <
 					},
 	});
 
-	function Facts(props: { readonly compact: boolean; readonly data: Presentation }) {
+	function Facts(props: { readonly data: Presentation }) {
 		const { data } = props;
 		const text = useMediaMessages();
 		const progress = groupProgressLabel(text, data, members.verb);

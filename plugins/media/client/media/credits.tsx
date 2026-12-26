@@ -75,9 +75,7 @@ export const createMediaCreditsQuery = <
 	);
 
 export function MediaCreditsButton<Scope extends object>(props: {
-	readonly compact: boolean;
 	readonly title: LocalMessage;
-	readonly safeAreaTop: number;
 	readonly label?: LocalMessage;
 	readonly aspect: EntityArtworkShape;
 	readonly lines?: undefined | MediaCreditLines;
@@ -89,9 +87,7 @@ export function MediaCreditsButton<Scope extends object>(props: {
 	const { text, local } = useMediaCopy();
 	return (
 		<MediaDetailModalButton
-			compact={props.compact}
 			title={local(props.title)}
-			safeAreaTop={props.safeAreaTop}
 			closeLabel={text("credits.close")}
 			triggerLabel={
 				props.label === undefined
@@ -192,9 +188,7 @@ export const defineMediaCreditActions = (recipes: {
 		"companies",
 	);
 	return (input: {
-		readonly compact: boolean;
 		readonly entityId: string;
-		readonly safeAreaTop: number;
 		readonly copy: MediaCreditCopy;
 		readonly unlinked?: undefined | readonly MediaUnlinkedCreator[];
 	}) => {
@@ -206,10 +200,8 @@ export const defineMediaCreditActions = (recipes: {
 					kind="people"
 					aspect="square"
 					query={peopleQuery}
-					compact={input.compact}
 					title={input.copy.people}
 					unlinked={unlinked?.people}
-					safeAreaTop={input.safeAreaTop}
 					input={{ entityId: input.entityId }}
 				/>
 			),
@@ -218,10 +210,8 @@ export const defineMediaCreditActions = (recipes: {
 					aspect="logo"
 					kind="companies"
 					query={companiesQuery}
-					compact={input.compact}
 					title={input.copy.companies}
 					unlinked={unlinked?.companies}
-					safeAreaTop={input.safeAreaTop}
 					input={{ entityId: input.entityId }}
 				/>
 			),

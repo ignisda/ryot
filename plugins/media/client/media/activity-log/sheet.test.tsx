@@ -1171,7 +1171,7 @@ it.live(
 );
 
 const activity = (state: { readonly status: "empty" } | { readonly status: "transport-error" }) => (
-	<fixtureSchema.Activity compact state={state} entityId="entity-1" refresh={() => undefined} />
+	<fixtureSchema.Activity state={state} entityId="entity-1" refresh={() => undefined} />
 );
 
 it.live(

@@ -118,19 +118,13 @@ const derivativesQuery = createRyotQuery<
 	{ entityWatch: watchEntityItems },
 );
 
-function AllDerivatives(props: {
-	readonly compact: boolean;
-	readonly entityId: string;
-	readonly safeAreaTop: number;
-}) {
+function AllDerivatives(props: { readonly entityId: string }) {
 	const { text, local } = useMediaCopy();
 	const displayText = useDisplayText();
 	const titleText = (title: ReturnType<typeof kindTitle>) =>
 		typeof title === "string" ? displayText(title) : local(title);
 	return (
 		<MediaDetailModalButton
-			compact={props.compact}
-			safeAreaTop={props.safeAreaTop}
 			closeLabel={text("video-game.derivatives-close")}
 			triggerLabel={text("credits.view-all", { kind: "all" })}
 			title={local(catalogMessage("video-game.derivatives-title"))}
@@ -157,7 +151,6 @@ function AllDerivatives(props: {
 										<MediaEntityTile
 											item={game}
 											key={game.id}
-											compact={props.compact}
 											isInMediaLibrary={game.isInMediaLibrary}
 											aspect={mediaSchemaAspects["video-game"]}
 										/>

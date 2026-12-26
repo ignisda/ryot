@@ -1,4 +1,4 @@
-import { PluginLink } from "@ryot-io/plugin-client-sdk/plugin";
+import { PluginLink, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	AssetArtWell,
 	assetKey,
@@ -69,10 +69,8 @@ export type MediaCreditCopy = {
 };
 
 export type MediaOverviewRelationsRender<Overview> = (input: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly overview: Overview;
-	readonly safeAreaTop: number;
 }) => ReactNode;
 
 type MediaOverviewSubject = Parameters<typeof mediaGalleryPreview>[0] &
@@ -81,10 +79,7 @@ type MediaOverviewSubject = Parameters<typeof mediaGalleryPreview>[0] &
 		"id" | "name" | "isCustom" | "imageCount" | "assetStatus" | "relatedPopulationStatus"
 	>;
 
-function MediaRegionWatchProvidersSection(props: {
-	readonly compact: boolean;
-	readonly media: MediaWatchProviders;
-}) {
+function MediaRegionWatchProvidersSection(props: { readonly media: MediaWatchProviders }) {
 	const formatters = useFormatters();
 	const settings = usePluginUserSettings(usePluginIdentity(PLUGIN_PACKAGE_ID).pluginId);
 	if (settings.data === undefined) {
@@ -97,7 +92,6 @@ function MediaRegionWatchProvidersSection(props: {
 	return (
 		<MediaWatchProvidersSection
 			region={region}
-			compact={props.compact}
 			link={watchProviderLink(props.media, region)}
 			groups={watchProviderGroups(formatters, props.media, region)}
 		/>
@@ -115,18 +109,13 @@ const hasImagesToShow = (media: MediaOverviewSubject) => {
 };
 
 function MediaImageGallerySection(props: {
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
 	readonly aspect: EntityArtworkShape;
 	readonly media: MediaOverviewSubject;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
-	const { media, compact } = props;
-	const { open, gallery } = useMediaGallery({
-		compact,
-		entity: media,
-		safeAreaTop: props.safeAreaTop,
-	});
+	const { media } = props;
+	const { open, gallery } = useMediaGallery(media);
 	const preview = mediaGalleryPreview(media);
 	if (!hasImagesToShow(media)) {
 		return null;
@@ -167,10 +156,10 @@ function MediaImageGallerySection(props: {
 
 function MediaWatchProvidersSection(props: {
 	readonly region: string;
-	readonly compact: boolean;
 	readonly link: string | undefined;
 	readonly groups: readonly WatchProviderGroup[];
 }) {
+	const { compact } = useRyotViewport();
 	const formatters = useFormatters();
 	const text = useMediaMessages();
 	if (props.groups.length === 0) {
@@ -191,11 +180,11 @@ function MediaWatchProvidersSection(props: {
 						<p className="font-medium text-label text-text-muted">
 							{text("watch.offer", { offer: group.offer })}
 						</p>
-						<Shelf compact={props.compact} label={text("watch.offer", { offer: group.offer })}>
+						<Shelf compact={compact} label={text("watch.offer", { offer: group.offer })}>
 							{group.providers.map((provider) => (
 								<div
 									key={provider.name}
-									className={clsx("flex flex-col gap-2", props.compact ? "w-20" : "w-24")}
+									className={clsx("flex flex-col gap-2", compact ? "w-20" : "w-24")}
 								>
 									<AssetArtWell
 										state="ready"
@@ -219,12 +208,11 @@ function MediaWatchProvidersSection(props: {
 
 export const mediaWatchProvidersTrailing =
 	<Summary,>(select: (summary: Summary) => MediaWatchProviders) =>
-	(input: { readonly summary: Summary; readonly compact: boolean }) => (
-		<MediaRegionWatchProvidersSection compact={input.compact} media={select(input.summary)} />
+	(input: { readonly summary: Summary }) => (
+		<MediaRegionWatchProvidersSection media={select(input.summary)} />
 	);
 
 export function MediaOverviewRelations(props: {
-	readonly compact: boolean;
 	readonly trailing?: ReactNode;
 	readonly copy: MediaCreditCopy;
 	readonly peopleAction: ReactNode;
@@ -239,24 +227,18 @@ export function MediaOverviewRelations(props: {
 			<MediaCreditColumns
 				copy={props.copy}
 				people={people.items}
-				compact={props.compact}
 				unlinked={props.unlinked}
 				companies={companies.items}
 				peopleAction={props.peopleAction}
 				companiesAction={props.companiesAction}
 			/>
-			<MediaRecommendationsSection
-				aspect={props.aspect}
-				compact={props.compact}
-				recommendations={recommendations.items}
-			/>
+			<MediaRecommendationsSection aspect={props.aspect} recommendations={recommendations.items} />
 			{props.trailing}
 		</>
 	);
 }
 
 export function MediaCreditColumns(props: {
-	readonly compact: boolean;
 	readonly copy: MediaCreditCopy;
 	readonly peopleAction: ReactNode;
 	readonly companiesAction?: ReactNode;
@@ -264,6 +246,7 @@ export function MediaCreditColumns(props: {
 	readonly people: readonly MediaCreditPerson[];
 	readonly unlinked?: undefined | readonly MediaUnlinkedCreator[];
 }) {
+	const { compact } = useRyotViewport();
 	const { local } = useMediaCopy();
 	const unlinked = mediaUnlinkedCredits(props.unlinked ?? []);
 	if (
@@ -276,16 +259,14 @@ export function MediaCreditColumns(props: {
 		return null;
 	}
 	return (
-		<div className={clsx("flex", props.compact ? "flex-col gap-8" : "flex-row gap-10")}>
+		<div className={clsx("flex", compact ? "flex-col gap-8" : "flex-row gap-10")}>
 			<MediaPeopleSection
 				people={props.people}
-				compact={props.compact}
 				unlinked={unlinked.people}
 				action={props.peopleAction}
 				title={local(props.copy.people)}
 			/>
 			<MediaCompaniesSection
-				compact={props.compact}
 				companies={props.companies}
 				unlinked={unlinked.companies}
 				action={props.companiesAction}
@@ -296,9 +277,7 @@ export function MediaCreditColumns(props: {
 }
 
 export function MediaOverviewBody<Overview>(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
-	readonly safeAreaTop: number;
 	readonly refresh: () => void;
 	readonly noticeTitle: LocalMessage;
 	readonly state: MediaOverviewState<Overview>;
@@ -331,19 +310,12 @@ export function MediaOverviewBody<Overview>(props: {
 	return (
 		<>
 			{notice}
-			{props.relations({
-				compact: props.compact,
-				entityId: props.entityId,
-				overview: state.overview,
-				safeAreaTop: props.safeAreaTop,
-			})}
+			{props.relations({ entityId: props.entityId, overview: state.overview })}
 		</>
 	);
 }
 
 export function MediaOverview<Overview>(props: {
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
 	readonly noticeTitle: LocalMessage;
 	readonly refreshStatus?: ReactNode;
 	readonly aspect: EntityArtworkShape;
@@ -351,10 +323,10 @@ export function MediaOverview<Overview>(props: {
 	readonly media: MediaOverviewSubject;
 	readonly empty?: undefined | MediaStatusCopy;
 	readonly overview: MediaOverviewState<Overview>;
+	readonly leading?: undefined | (() => ReactNode);
 	readonly isEmpty: (overview: Overview) => boolean;
+	readonly trailing?: undefined | (() => ReactNode);
 	readonly relations: MediaOverviewRelationsRender<Overview>;
-	readonly leading?: undefined | ((input: { readonly compact: boolean }) => ReactNode);
-	readonly trailing?: undefined | ((input: { readonly compact: boolean }) => ReactNode);
 }) {
 	const text = useMediaMessages();
 	const related = props.media.relatedPopulationStatus;
@@ -379,24 +351,17 @@ export function MediaOverview<Overview>(props: {
 	return (
 		<div className="grid grid-cols-[minmax(0,1fr)] gap-8">
 			{props.refreshStatus}
-			{props.leading?.({ compact: props.compact })}
-			<MediaImageGallerySection
-				media={props.media}
-				aspect={props.aspect}
-				compact={props.compact}
-				safeAreaTop={props.safeAreaTop}
-			/>
+			{props.leading?.()}
+			<MediaImageGallerySection media={props.media} aspect={props.aspect} />
 			<MediaOverviewBody
 				related={related}
 				state={props.overview}
-				compact={props.compact}
 				entityId={props.media.id}
 				relations={props.relations}
-				safeAreaTop={props.safeAreaTop}
 				noticeTitle={props.noticeTitle}
 				refresh={props.refreshOverview}
 			/>
-			{props.trailing?.({ compact: props.compact })}
+			{props.trailing?.()}
 			{props.media.isCustom && !relations && !hasImagesToShow(props.media) ? (
 				// The extra sections render nothing when they have nothing, leaving this on its own.
 				<div className="hidden only:block">
@@ -412,11 +377,11 @@ export function MediaOverview<Overview>(props: {
 
 export function MediaPeopleSection(props: {
 	readonly title: Text;
-	readonly compact: boolean;
 	readonly action: ReactNode;
 	readonly people: readonly MediaCreditPerson[];
 	readonly unlinked?: undefined | readonly MediaUnlinkedCreator[];
 }) {
+	const { compact } = useRyotViewport();
 	const unlinked = props.unlinked ?? [];
 	const text = useMediaMessages();
 	const formatters = useFormatters();
@@ -427,10 +392,10 @@ export function MediaPeopleSection(props: {
 		<MediaOverviewSection
 			title={props.title}
 			action={props.action}
+			className={compact ? undefined : CREDIT_COLUMN_CLASS}
 			sync={mediaSyncCounts(props.people, mediaPersonAsset)}
-			className={props.compact ? undefined : CREDIT_COLUMN_CLASS}
 		>
-			<Shelf label={props.title} compact={props.compact}>
+			<Shelf compact={compact} label={props.title}>
 				{props.people.map((person) => {
 					const role = mediaCreditRoleLine({ text, formatters }, person);
 					return (
@@ -441,7 +406,7 @@ export function MediaPeopleSection(props: {
 							aria-description={person.isInMediaLibrary ? text("library.in-library") : undefined}
 							className={clsx(
 								"flex flex-col gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-accent",
-								props.compact ? "w-24" : "w-28",
+								compact ? "w-24" : "w-28",
 							)}
 						>
 							<AssetArtWell
@@ -467,7 +432,7 @@ export function MediaPeopleSection(props: {
 				{unlinked.map((creator) => (
 					<div
 						key={mediaUnlinkedCreatorKey(creator)}
-						className={clsx("flex flex-col gap-2.5", props.compact ? "w-24" : "w-28")}
+						className={clsx("flex flex-col gap-2.5", compact ? "w-24" : "w-28")}
 					>
 						<AssetArtWell
 							state="ready"
@@ -492,13 +457,11 @@ export function MediaPeopleSection(props: {
 }
 
 function MediaRecommendationsSection(props: {
-	readonly compact: boolean;
 	readonly aspect: EntityArtworkShape;
 	readonly recommendations: readonly MediaRecommendation[];
 }) {
 	return (
 		<MediaEntityRailSection
-			compact={props.compact}
 			aspect={() => props.aspect}
 			items={props.recommendations}
 			title={catalogMessage("overview.more-like-this")}
@@ -546,11 +509,11 @@ function MediaOverviewNotice(props: {
 
 function MediaCompaniesSection(props: {
 	readonly title: Text;
-	readonly compact: boolean;
 	readonly action?: ReactNode;
 	readonly companies: readonly MediaCompany[];
 	readonly unlinked?: undefined | readonly MediaUnlinkedCreator[];
 }) {
+	const { compact } = useRyotViewport();
 	const unlinked = props.unlinked ?? [];
 	const text = useMediaMessages();
 	const formatters = useFormatters();
@@ -561,8 +524,8 @@ function MediaCompaniesSection(props: {
 		<MediaOverviewSection
 			title={props.title}
 			action={props.action}
+			className={compact ? undefined : COMPANY_COLUMN_CLASS}
 			sync={mediaSyncCounts(props.companies, mediaCompanyAsset)}
-			className={props.compact ? undefined : COMPANY_COLUMN_CLASS}
 		>
 			<div className="flex flex-col gap-3.5">
 				{props.companies.map((company) => {

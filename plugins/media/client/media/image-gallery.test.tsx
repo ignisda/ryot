@@ -31,7 +31,6 @@ const noopAdapter = { query: () => Effect.succeed({}) };
 
 const relationsRender: MediaOverviewRelationsRender<MediaOverviewRows> = ({ overview }) => (
 	<MediaOverviewRelations
-		compact
 		aspect="portrait"
 		overview={overview}
 		peopleAction={null}
@@ -107,8 +106,6 @@ const mountOverview = (
 	mountRyotClient(
 		{ watchEntities: () => ({ update: () => undefined, dispose: () => undefined }), ...adapter },
 		<MediaOverview
-			compact
-			safeAreaTop={0}
 			aspect="portrait"
 			relations={relationsRender}
 			isEmpty={mediaRelationsAreEmpty}
@@ -124,12 +121,11 @@ const mountGallery = (compact: boolean) =>
 		noopAdapter,
 		<MediaImageGallery
 			name="Dark"
-			safeAreaTop={59}
-			compact={compact}
 			images={twelveImages}
 			triggerRef={createRef()}
 			onClose={() => undefined}
 		/>,
+		{ compact, safeAreaTop: 59 },
 	);
 
 afterEach(() => {

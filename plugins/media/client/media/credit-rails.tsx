@@ -35,8 +35,6 @@ export const mediaCreditRailsManagedAssets = <Slug extends string>(
 
 export function MediaCreditRails<Slug extends string>(props: {
 	readonly entityId: string;
-	readonly compact: boolean;
-	readonly safeAreaTop: number;
 	readonly overview: MediaCreditRailsOverview<Slug>;
 	readonly sections: readonly MediaCreditSection<Slug>[];
 	readonly creditsQuery: RyotQuery<
@@ -52,7 +50,6 @@ export function MediaCreditRails<Slug extends string>(props: {
 				key={section.slug}
 				title={section.title}
 				items={credits.items}
-				compact={props.compact}
 				aspect={() => section.aspect}
 				lines={(credit) => (section.lines ?? mediaCreditLines)(copy, credit)}
 				action={
@@ -61,10 +58,8 @@ export function MediaCreditRails<Slug extends string>(props: {
 							kind="all"
 							title={section.title}
 							lines={section.lines}
-							compact={props.compact}
 							aspect={section.aspect}
 							query={props.creditsQuery}
-							safeAreaTop={props.safeAreaTop}
 							input={{ target: section.slug, entityId: props.entityId }}
 						/>
 					) : null

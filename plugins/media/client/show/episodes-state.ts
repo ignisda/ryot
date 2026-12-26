@@ -9,12 +9,12 @@ import type {
 	showSeasonEpisodesRecipe,
 	showSeasonsRecipe,
 } from "../../shared/show-recipes";
-import { seasonLabel } from "../media/activity-log/episodes";
+import { seasonMessage } from "../media/activity-log/episodes";
 import { optionalText } from "../media/activity-timeline";
 import { mediaDateLabel } from "../media/episodes-state";
 import { classifyRyotQueryResult, type MappedRyotQueryState } from "../media/query-state";
 import { mediaEpisodicAiredLabel } from "../media/summary-state";
-import type { MediaText } from "../messages";
+import type { MediaCopy, MediaText } from "../messages";
 
 export type ShowSeason = ShowSeasons["seasons"]["items"][number];
 
@@ -57,9 +57,6 @@ export const isSpecialsSeason = (season: SeasonNumbered) =>
 export const seasonOrder = (season: SeasonNumbered) =>
 	isSpecialsSeason(season) ? Number.MAX_SAFE_INTEGER : season.seasonNumber;
 
-const showSeasonOriginLabel = (text: MediaText, season: SeasonNumbered) =>
-	seasonLabel(text, season.seasonNumber);
-
 const orderShowSeasons = (seasons: readonly ShowSeason[]) =>
 	[...seasons].sort((left, right) => seasonOrder(left) - seasonOrder(right));
 
@@ -93,11 +90,10 @@ export const selectedShowSeason = (
 	seasons.find((season) => !isSpecialsSeason(season)) ??
 	seasons[0];
 
-export const showSeasonLabel = (text: MediaText, season: ShowSeason) => {
-	if (isSpecialsSeason(season)) {
-		return seasonLabel(text, season.seasonNumber);
-	}
-	return season.name.trim() === "" ? showSeasonOriginLabel(text, season) : season.name;
+export const showSeasonLabel = (local: MediaCopy["local"], season: ShowSeason) => {
+	return isSpecialsSeason(season) || season.name.trim() === ""
+		? local(seasonMessage(season.seasonNumber))
+		: season.name;
 };
 
 export const showCoverageCompletionPercent = (coverage: ShowEpisodeCoverage) =>

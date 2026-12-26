@@ -15,7 +15,6 @@ import type { MediaEntitySummaryValue } from "../media/summary-state";
 const header = (media: MediaEntitySummaryValue) => (
 	<MediaSummaryHeader
 		media={media}
-		compact={false}
 		artwork={{ aspect: "portrait" }}
 		detail={{
 			tags: [],
@@ -46,6 +45,7 @@ it.each([
 		const mounted = mountRyotClient(
 			{},
 			header(decodeFlatSummary(fixtureSummaryRecipe, { isCustom, schemaSlug })),
+			{ compact: false },
 		);
 		try {
 			expect(editItem(mounted.container) !== null).toBe(offered);

@@ -90,17 +90,11 @@ export type MediaOverviewRail = {
 	readonly key: string;
 	/** A plain string is provider text, shown as written. */
 	readonly title: string | LocalMessage;
+	/** Opens the whole list when the rail shows only its first page. */
+	readonly action?: undefined | ((context: { readonly entityId: string }) => ReactNode);
 	readonly items: readonly (MediaSavedViewPresentationSubject & {
 		readonly isInMediaLibrary: boolean;
 	})[];
-	/** Opens the whole list when the rail shows only its first page. */
-	readonly action?:
-		| undefined
-		| ((context: {
-				readonly compact: boolean;
-				readonly entityId: string;
-				readonly safeAreaTop: number;
-		  }) => ReactNode);
 };
 
 type FlatSummary = MediaProgress &
@@ -284,7 +278,6 @@ export const defineFlatMediaSchema = <
 	});
 
 	function ActivityRecord(props: {
-		readonly compact: boolean;
 		readonly history?: ReactNode;
 		readonly view: MediaFlatSchemaActivityView<Extra>;
 	}) {
@@ -294,7 +287,6 @@ export const defineFlatMediaSchema = <
 		return (
 			<MediaActivityRecord
 				history={props.history}
-				compact={props.compact}
 				timeline={view.timeline}
 				render={activityRender(copy)}
 				recordLabel={activityCopy.recordLabel}
@@ -308,13 +300,11 @@ export const defineFlatMediaSchema = <
 	}
 
 	function ActivityHistoryRows(props: {
-		readonly compact: boolean;
 		readonly events: readonly MediaFlatActivityEvent<Extra>[];
 	}) {
 		const copy = useMediaCopy();
 		return (
 			<MediaActivityRows
-				compact={props.compact}
 				render={activityRender(copy)}
 				rows={mergeActivityRuns(
 					props.events.map((event) => mediaFlatActivityRow(event, REVIEW_SUBJECT)),
@@ -330,7 +320,7 @@ export const defineFlatMediaSchema = <
 		Record: ActivityRecord,
 		emptyAction: descriptor.logActivity,
 		hasMoreActivities: (result) => result.truncated,
-		renderHistory: (events, compact) => <ActivityHistoryRows events={events} compact={compact} />,
+		renderHistory: (events) => <ActivityHistoryRows events={events} />,
 		historyQuery: createMediaHistoryQuery(recipes.historyRecipe, (events) =>
 			events.flatMap((event) => (event.kind === "collection" ? [event.collection.id] : [])),
 		),
@@ -343,33 +333,20 @@ export const defineFlatMediaSchema = <
 		logActivity: descriptor.logActivity,
 	});
 
-	const overviewRelations: MediaOverviewRelationsRender<Overview> = ({
-		compact,
-		entityId,
-		overview,
-		safeAreaTop,
-	}) => {
+	const overviewRelations: MediaOverviewRelationsRender<Overview> = ({ entityId, overview }) => {
 		const groupCopy = descriptor.group;
 		const unlinked = mediaUnlinkedCreators(overview);
 		return (
 			<MediaOverviewRelations
-				compact={compact}
 				overview={overview}
 				unlinked={unlinked}
 				aspect={descriptor.aspect}
 				copy={descriptor.creditCopy}
-				{...creditActions({
-					compact,
-					entityId,
-					unlinked,
-					safeAreaTop,
-					copy: descriptor.creditCopy,
-				})}
+				{...creditActions({ entityId, unlinked, copy: descriptor.creditCopy })}
 				trailing={
 					<>
 						{groupCopy === undefined ? null : (
 							<MediaPartOfSections
-								compact={compact}
 								aspect={descriptor.aspect}
 								actionLabel={groupCopy.actionLabel}
 								groups={overview.groups?.items ?? []}
@@ -378,11 +355,10 @@ export const defineFlatMediaSchema = <
 						{railsOf(overview).map((rail) => (
 							<MediaEntityRailSection
 								key={rail.key}
-								compact={compact}
 								items={rail.items}
 								title={rail.title}
 								aspect={() => descriptor.aspect}
-								action={rail.action?.({ compact, entityId, safeAreaTop })}
+								action={rail.action?.({ entityId })}
 							/>
 						))}
 					</>
@@ -410,7 +386,7 @@ export const defineFlatMediaSchema = <
 		],
 	});
 
-	function Facts(props: { readonly compact: boolean; readonly data: Presentation }) {
+	function Facts(props: { readonly data: Presentation }) {
 		const { data } = props;
 		const copy = useMediaCopy();
 		const release = mediaReleaseLabel(data);
@@ -419,7 +395,6 @@ export const defineFlatMediaSchema = <
 			<MediaTitleFacts
 				release={release}
 				detail={progress}
-				compact={props.compact}
 				facts={descriptor.presentationFacts(data, copy)}
 				status={{ tracked: data.state !== "untracked", label: lifecycleLabel(copy.text, data) }}
 			/>

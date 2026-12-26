@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import clsx from "clsx";
 
 import type { MediaActivityProfile } from "../../shared/media-activity-profiles";
@@ -64,19 +65,18 @@ const podcastEpisodeCountLine = ({ t, text }: MediaCopy, summary: undefined | Po
 };
 
 export function PodcastEpisodesTab(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
-	readonly safeAreaTop: number;
 	readonly logger: MediaActivityProfile;
 	readonly summary: undefined | PodcastSummary;
 }) {
+	const { compact } = useRyotViewport();
 	const copy = useMediaCopy();
 	const { text } = copy;
 	const counts = podcastEpisodeCountLine(copy, props.summary);
 	const { summary } = props;
 	const editable = summary?.isCustom === true;
 	return (
-		<div className={clsx("flex flex-col", props.compact ? "gap-5 pt-6" : "gap-6 pt-8")}>
+		<div className={clsx("flex flex-col", compact ? "gap-5 pt-6" : "gap-6 pt-8")}>
 			{counts === undefined ? null : <p className="text-label text-text-muted">{counts}</p>}
 			{summary?.isCustom === true ? (
 				<div className="flex">
@@ -92,11 +92,9 @@ export function PodcastEpisodesTab(props: {
 			) : null}
 			<MediaEpisodePages
 				editable={editable}
-				compact={props.compact}
 				entityId={props.entityId}
 				containerId={props.entityId}
 				query={podcastEpisodesQuery}
-				safeAreaTop={props.safeAreaTop}
 				render={PODCAST_EPISODE_RENDER}
 				copy={podcastEpisodePagesCopy(text)}
 				nextUp={props.summary?.nextUp ?? null}

@@ -39,9 +39,7 @@ const renderBody = (
 	mountRyotClient(
 		noopAdapter,
 		<creatorFixtureSchema.ScreenBody
-			compact
 			state={state}
-			safeAreaTop={0}
 			refresh={() => undefined}
 			panels={{ activity: null }}
 			refreshOverview={() => undefined}

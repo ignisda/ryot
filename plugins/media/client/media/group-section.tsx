@@ -37,7 +37,6 @@ export const mediaGroupOverviewIsEmpty = (
 ) => mediaRelationsAreEmpty(overview, unlinked) && mediaGroupMembers(overview).length === 0;
 
 export function MediaPartOfSections(props: {
-	readonly compact: boolean;
 	readonly actionLabel: LocalMessage;
 	readonly aspect: EntityArtworkShape;
 	readonly groups: readonly MediaGroup[];
@@ -46,7 +45,6 @@ export function MediaPartOfSections(props: {
 	return props.groups.map((group) => (
 		<MediaEntityRailSection
 			key={group.id}
-			compact={props.compact}
 			items={group.members.items}
 			aspect={() => props.aspect}
 			title={catalogMessage("group.part-of", { name: group.name })}

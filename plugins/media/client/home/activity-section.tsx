@@ -1,4 +1,4 @@
-import { PluginLink } from "@ryot-io/plugin-client-sdk/plugin";
+import { PluginLink, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	createRyotQuery,
 	type Formatters,
@@ -52,10 +52,10 @@ const formatHours = (formatters: Formatters, minutes: number) =>
 	formatters.number().format(Math.round(minutes / 60));
 
 function ActivityBody(props: {
-	readonly compact: boolean;
 	readonly window: ActivityWindow;
 	readonly activity: MediaActivity;
 }) {
+	const { compact } = useRyotViewport();
 	const formatters = useFormatters();
 	const { window, activity } = props;
 	const t = useT();
@@ -75,10 +75,10 @@ function ActivityBody(props: {
 	);
 	const shareLabels = new Map(shares.map(({ key, share }) => [key, share]));
 	return (
-		<div className={clsx("flex flex-col", props.compact ? "gap-5" : "gap-7")}>
+		<div className={clsx("flex flex-col", compact ? "gap-5" : "gap-7")}>
 			<MetricGrid
 				variant="plain"
-				compact={props.compact}
+				compact={compact}
 				metrics={[
 					{
 						key: "finished",
@@ -110,12 +110,12 @@ function ActivityBody(props: {
 			<div
 				className={clsx(
 					"grid gap-6",
-					!props.compact && shares.length > 0 && "grid-cols-[minmax(0,1fr)_16rem] items-start",
+					!compact && shares.length > 0 && "grid-cols-[minmax(0,1fr)_16rem] items-start",
 				)}
 			>
 				<CalendarHeatmap
+					compact={compact}
 					unit={activityUnit}
-					compact={props.compact}
 					weekStart={window.weekStart}
 					days={activityDays(window, counts)}
 					ariaLabel={text("home.activity.heatmap-label")}
@@ -138,16 +138,15 @@ const sectionStatus = (
 	return status === "loading" ? { kind: "pending" } : { retry, kind: "error" };
 };
 
-export function ActivitySection(props: { readonly compact: boolean }) {
+export function ActivitySection() {
 	const text = useMediaMessages();
 	const preferences = useUserPreferences();
 	if (preferences.data === undefined) {
 		return (
 			<MediaSectionFrame
-				compact={props.compact}
 				action={<AnalyticsLink />}
 				title={text("home.activity.title")}
-				placeholder={<ActivityPlaceholder compact={props.compact} />}
+				placeholder={<ActivityPlaceholder />}
 				status={
 					preferences.isError ? { kind: "error", retry: preferences.refetch } : { kind: "pending" }
 				}
@@ -158,7 +157,6 @@ export function ActivitySection(props: { readonly compact: boolean }) {
 	}
 	return (
 		<ActivitySectionForTimeZone
-			compact={props.compact}
 			timeZone={preferences.data.timeZone}
 			weekStart={preferences.data.weekStart}
 			retryPreferences={preferences.refetch}
@@ -168,7 +166,6 @@ export function ActivitySection(props: { readonly compact: boolean }) {
 }
 
 export function ActivitySectionView(props: {
-	readonly compact: boolean;
 	readonly retryPreferences?: () => void;
 	readonly preferencesRefreshingFailed?: boolean;
 	readonly result: RyotQueryResult<MediaActivityResult>;
@@ -178,10 +175,9 @@ export function ActivitySectionView(props: {
 	const hasData = state.status === "ready";
 	return (
 		<MediaSectionFrame
-			compact={props.compact}
 			action={<AnalyticsLink />}
 			title={text("home.activity.title")}
-			placeholder={<ActivityPlaceholder compact={props.compact} />}
+			placeholder={<ActivityPlaceholder />}
 			status={hasData ? { kind: "ready" } : sectionStatus(state.status, props.result.refetch)}
 		>
 			{hasData ? (
@@ -202,19 +198,16 @@ export function ActivitySectionView(props: {
 							{text("home.activity.refresh-failed")}
 						</StatusMessage>
 					) : null}
-					<ActivityBody
-						compact={props.compact}
-						window={state.value.window}
-						activity={state.value.activity}
-					/>
+					<ActivityBody window={state.value.window} activity={state.value.activity} />
 				</div>
 			) : null}
 		</MediaSectionFrame>
 	);
 }
 
-function ActivityPlaceholder(props: { readonly compact: boolean }) {
-	return <Skeleton className={clsx("rounded-lg", props.compact ? "h-56" : "h-64")} />;
+function ActivityPlaceholder() {
+	const { compact } = useRyotViewport();
+	return <Skeleton className={clsx("rounded-lg", compact ? "h-56" : "h-64")} />;
 }
 
 function AnalyticsLink() {
@@ -230,7 +223,6 @@ function AnalyticsLink() {
 }
 
 function ActivitySectionForTimeZone(props: {
-	readonly compact: boolean;
 	readonly retryPreferences: () => void;
 	readonly preferencesRefreshingFailed: boolean;
 	readonly timeZone: ReportingCalendar["timeZone"];
@@ -252,7 +244,6 @@ function ActivitySectionForTimeZone(props: {
 	return (
 		<ActivitySectionView
 			result={result}
-			compact={props.compact}
 			retryPreferences={props.retryPreferences}
 			preferencesRefreshingFailed={props.preferencesRefreshingFailed}
 		/>

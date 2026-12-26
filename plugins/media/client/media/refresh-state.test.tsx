@@ -45,8 +45,6 @@ describe("show refresh failures", () => {
 					watchEntities: () => ({ update: () => undefined, dispose: () => undefined }),
 				},
 				<showSchema.ScreenBody
-					compact
-					safeAreaTop={0}
 					refresh={retry}
 					refreshOverview={retry}
 					overview={mapMediaOverview(overview)}

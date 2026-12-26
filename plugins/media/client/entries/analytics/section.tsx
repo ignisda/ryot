@@ -47,13 +47,7 @@ export default function MediaAnalyticsSection(props: AnalyticsSectionProps) {
 			{(data) => (
 				<div className={compact ? "grid min-w-0 gap-4" : "grid min-w-0 gap-6"}>
 					<ProcessingNotice processing={data.processing} />
-					<MediaAnalyticsContent
-						tab={tab}
-						input={props}
-						summary={data}
-						compact={compact}
-						onTabChange={setTab}
-					/>
+					<MediaAnalyticsContent tab={tab} input={props} summary={data} onTabChange={setTab} />
 				</div>
 			)}
 		</QueryStatus>
@@ -101,12 +95,12 @@ function NothingRecorded() {
 }
 
 function MediaAnalyticsContent(props: {
-	readonly compact: boolean;
 	readonly tab: AnalyticsTab;
 	readonly input: AnalyticsSectionProps;
 	readonly summary: SummaryChartsProps["summary"];
 	readonly onTabChange: (value: AnalyticsTab) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const periodCaption = usePeriodCaption();
 	const text = useMediaMessages();
 	const [request, setRequest] = useDrillRequest<RecordsDrillRequest>(props.input);
@@ -122,13 +116,13 @@ function MediaAnalyticsContent(props: {
 			periodCaption: periodCaption(props.summary.reporting.resolved.current),
 		});
 	return (
-		<div className={props.compact ? "grid min-w-0 gap-4" : "grid min-w-0 gap-6"}>
+		<div className={compact ? "grid min-w-0 gap-4" : "grid min-w-0 gap-6"}>
 			<MediaAnalyticsSummary {...childProps} />
 			<Tabs
 				value={props.tab}
 				onChange={props.onTabChange}
+				className={compact ? "gap-4" : "gap-6"}
 				label={text("analytics.section.tabs-label")}
-				className={props.compact ? "gap-4" : "gap-6"}
 				actions={
 					<Button variant="link" onClick={openAllRecords}>
 						{text("analytics.records.view-all")}

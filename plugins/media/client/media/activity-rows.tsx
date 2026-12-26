@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { type Text, useDisplayText, useUserPreferences } from "@ryot-io/plugin-client-sdk/react";
 import {
 	Button,
@@ -194,15 +195,15 @@ const monthGroups = <Row extends MediaActivityRowBase>(rows: readonly Row[]) => 
 };
 
 function MediaActivityDays<Row extends MediaActivityRowBase>(props: {
-	readonly compact: boolean;
 	readonly rows: readonly Row[];
 	readonly render: MediaActivityRowRender<Row>;
 }) {
+	const { compact } = useRyotViewport();
 	const { text, formatters } = useMediaCopy();
 	return dateGroups(props.rows).map((group) => (
 		<TimelineGroup
+			compact={compact}
 			key={group.first.key}
-			compact={props.compact}
 			label={mediaActivityDateLabel(text, formatters, group.first)}
 		>
 			{group.rows.map((row) => (
@@ -225,7 +226,6 @@ const monthDetail = <Row extends MediaActivityRowBase>(
 };
 
 export function MediaActivityRows<Row extends MediaActivityRowBase>(props: {
-	readonly compact: boolean;
 	readonly rows: readonly Row[];
 	readonly render: MediaActivityRowRender<Row>;
 	readonly monthly?: undefined | { readonly openNewest: boolean };
@@ -248,7 +248,6 @@ function MediaActivityWatchSeparator(props: { readonly label: string; readonly d
 }
 
 function MediaActivityRowGroups<Row extends MediaActivityRowBase>(props: {
-	readonly compact: boolean;
 	readonly rows: readonly Row[];
 	readonly render: MediaActivityRowRender<Row>;
 	readonly monthly?: undefined | { readonly openNewest: boolean };
@@ -261,7 +260,7 @@ function MediaActivityRowGroups<Row extends MediaActivityRowBase>(props: {
 	) {
 		return (
 			<Timeline>
-				<MediaActivityDays rows={props.rows} render={props.render} compact={props.compact} />
+				<MediaActivityDays rows={props.rows} render={props.render} />
 			</Timeline>
 		);
 	}
@@ -274,7 +273,6 @@ function MediaActivityRowGroups<Row extends MediaActivityRowBase>(props: {
 					rows={month.rows}
 					first={month.first}
 					render={props.render}
-					compact={props.compact}
 					initiallyOpen={openNewest && index === 0}
 				/>
 			))}
@@ -284,7 +282,6 @@ function MediaActivityRowGroups<Row extends MediaActivityRowBase>(props: {
 
 function MediaActivityMonth<Row extends MediaActivityRowBase>(props: {
 	readonly first: Row;
-	readonly compact: boolean;
 	readonly rows: readonly Row[];
 	readonly initiallyOpen: boolean;
 	readonly render: MediaActivityRowRender<Row>;
@@ -308,7 +305,7 @@ function MediaActivityMonth<Row extends MediaActivityRowBase>(props: {
 				</DisclosureTrigger>
 				<DisclosurePanel>
 					<Timeline>
-						<MediaActivityDays rows={props.rows} render={props.render} compact={props.compact} />
+						<MediaActivityDays rows={props.rows} render={props.render} />
 					</Timeline>
 				</DisclosurePanel>
 			</Disclosure>
@@ -328,17 +325,15 @@ const segmentSeparatorLabel = (input: {
 	});
 
 export function MediaActivityTimelineView<Row extends MediaActivityRowBase>(props: {
-	readonly compact: boolean;
 	readonly render: MediaActivityRowRender<Row>;
 	readonly timeline: MediaActivityTimeline<Row>;
 }) {
-	const { render, compact } = props;
+	const { render } = props;
 	const copy = useMediaCopy();
 	if (props.timeline.layout === "flat") {
 		return (
 			<MediaActivityRows
 				render={render}
-				compact={compact}
 				rows={props.timeline.rows}
 				monthly={{ openNewest: true }}
 			/>
@@ -355,12 +350,7 @@ export function MediaActivityTimelineView<Row extends MediaActivityRowBase>(prop
 				{open === undefined ? null : (
 					<div>
 						<MediaActivityWatchSeparator label={copy.text("activity.since-last", { kind })} />
-						<MediaActivityRows
-							rows={open}
-							render={render}
-							compact={compact}
-							monthly={{ openNewest: true }}
-						/>
+						<MediaActivityRows rows={open} render={render} monthly={{ openNewest: true }} />
 					</div>
 				)}
 				{completed.map((segment, index) => (
@@ -371,7 +361,6 @@ export function MediaActivityTimelineView<Row extends MediaActivityRowBase>(prop
 						/>
 						<MediaActivityRows
 							render={render}
-							compact={compact}
 							rows={segment.rows}
 							monthly={{ openNewest: open === undefined && index === 0 }}
 						/>

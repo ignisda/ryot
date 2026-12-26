@@ -53,7 +53,6 @@ export const defineMediaReviewActivityTab = (input: {
 	});
 
 	function ActivityRecord(props: {
-		readonly compact: boolean;
 		readonly history?: ReactNode;
 		readonly view: MediaReviewActivityView;
 	}) {
@@ -63,7 +62,6 @@ export const defineMediaReviewActivityTab = (input: {
 			<MediaActivityRecord
 				timeline={timeline}
 				history={props.history}
-				compact={props.compact}
 				render={activityRender(copy)}
 				partial={summary.span?.bound === "partial"}
 				recordLabel={mediaReviewActivityCopy(copy.text, input.kind).recordLabel}
@@ -79,14 +77,10 @@ export const defineMediaReviewActivityTab = (input: {
 		);
 	}
 
-	function ReviewHistoryRows(props: {
-		readonly compact: boolean;
-		readonly events: readonly MediaReviewActivityEvent[];
-	}) {
+	function ReviewHistoryRows(props: { readonly events: readonly MediaReviewActivityEvent[] }) {
 		const copy = useMediaCopy();
 		return (
 			<MediaActivityRows
-				compact={props.compact}
 				render={activityRender(copy)}
 				rows={props.events.map(mediaReviewActivityRow)}
 			/>
@@ -99,7 +93,7 @@ export const defineMediaReviewActivityTab = (input: {
 		emptyAction: "write-review",
 		view: mediaReviewActivityView,
 		hasMoreActivities: (result) => result.truncated,
-		renderHistory: (events, compact) => <ReviewHistoryRows events={events} compact={compact} />,
+		renderHistory: (events) => <ReviewHistoryRows events={events} />,
 		historyQuery: createMediaHistoryQuery(input.historyRecipe, (events) =>
 			events.flatMap((event) => (event.kind === "collection" ? [event.collection.id] : [])),
 		),

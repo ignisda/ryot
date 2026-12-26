@@ -60,16 +60,15 @@ function ActivityTestHarness() {
 			<button type="button" onClick={preferences.refetch}>
 				Refresh reporting preferences
 			</button>
-			<ActivitySection compact />
+			<ActivitySection />
 		</>
 	);
 }
 
-const mountActivity = (clock: ReturnType<typeof createTestRyotClock>) =>
-	mountPluginPage(ActivityTestHarness, {
+const mountActivity = (clock: ReturnType<typeof createTestRyotClock>) => {
+	const page = mountPluginPage(ActivityTestHarness, {
 		bootstrap: clock.bootstrap,
 		catalogs: [mediaMessages("media-owner")],
-		location: routeLocation("/v/k/analytics"),
 		page: {
 			...savedViewPageContext({
 				settings: {},
@@ -82,6 +81,9 @@ const mountActivity = (clock: ReturnType<typeof createTestRyotClock>) =>
 			],
 		},
 	});
+	page.navigate(routeLocation("/v/k/analytics"), { compact: true });
+	return page;
+};
 
 const reportingPreferenceRequests = (page: ActivityPage) =>
 	page.clientMessages().filter((message) => message.type === "account-request");
@@ -151,7 +153,7 @@ const activityResult = (value: MediaActivity): ActivityResult => ({
 });
 
 const mount = (result: RyotQueryResult<ActivityResult>) =>
-	mountRyotClient(noopAdapter, <ActivitySectionView compact result={result} />);
+	mountRyotClient(noopAdapter, <ActivitySectionView result={result} />);
 
 afterEach(() => {
 	disposePluginBridges();

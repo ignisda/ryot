@@ -34,10 +34,7 @@ const videoGameTimeToBeatFacts = (
 				];
 	});
 
-function VideoGameTimeToBeatSection(props: {
-	readonly compact: boolean;
-	readonly timeToBeat: TimeToBeatValue;
-}) {
+function VideoGameTimeToBeatSection(props: { readonly timeToBeat: TimeToBeatValue }) {
 	const copy = useMediaCopy();
 	const facts = videoGameTimeToBeatFacts(copy, props.timeToBeat);
 	if (facts.length === 0) {
@@ -45,7 +42,7 @@ function VideoGameTimeToBeatSection(props: {
 	}
 	return (
 		<MediaOverviewSection title={copy.text("fact.time-to-beat")}>
-			<MediaFactRow facts={facts} compact={props.compact} />
+			<MediaFactRow facts={facts} />
 		</MediaOverviewSection>
 	);
 }
@@ -85,13 +82,12 @@ function VideoGamePlatformsSection(props: { readonly platformReleases: PlatformR
 }
 
 export const videoGameOverviewTrailing = (input: {
-	readonly compact: boolean;
 	readonly summary: VideoGameOverviewSummary;
 }): ReactNode => {
-	const { compact, summary } = input;
+	const { summary } = input;
 	return (
 		<>
-			<VideoGameTimeToBeatSection compact={compact} timeToBeat={summary.timeToBeat} />
+			<VideoGameTimeToBeatSection timeToBeat={summary.timeToBeat} />
 			<VideoGamePlatformsSection platformReleases={summary.platformReleases} />
 		</>
 	);

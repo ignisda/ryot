@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	AssetArtWell,
 	createRyotQuery,
@@ -220,9 +221,7 @@ const showOrderEpisodePagesCopy = (text: MediaText): MediaEpisodePagesCopy => ({
 });
 
 export function ShowEpisodesTab(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
-	readonly safeAreaTop: number;
 	readonly logger: MediaActivityProfile;
 	readonly summary: undefined | { readonly isCustom: boolean; readonly nextUp: null | ShowEpisode };
 }) {
@@ -248,9 +247,7 @@ export function ShowEpisodesTab(props: {
 			nextUp={nextUp}
 			storage={storage}
 			logger={props.logger}
-			compact={props.compact}
 			entityId={props.entityId}
-			safeAreaTop={props.safeAreaTop}
 			editable={summary?.isCustom === true}
 			currentSeason={openedOn?.season ?? null}
 		/>
@@ -302,7 +299,6 @@ function ShowEpisodeOrderSelector(props: {
 }
 
 function ShowOrderGroupHeader(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly group: ShowEpisodeOrder["groups"][number];
 }) {
@@ -374,9 +370,7 @@ function ShowSeasonCheck(props: {
 
 /** An episode order's groups in place of seasons; it starts on the first group. */
 function ShowOrderBrowser(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
-	readonly safeAreaTop: number;
 	readonly order: ShowEpisodeOrder;
 	readonly logger: MediaActivityProfile;
 }) {
@@ -403,14 +397,12 @@ function ShowOrderBrowser(props: {
 					}))}
 				/>
 			)}
-			<ShowOrderGroupHeader group={group} compact={props.compact} entityId={props.entityId} />
+			<ShowOrderGroupHeader group={group} entityId={props.entityId} />
 			<MediaEpisodePages
 				nextUp={null}
 				editable={false}
-				compact={props.compact}
 				entityId={props.entityId}
 				query={showOrderEpisodesQuery}
-				safeAreaTop={props.safeAreaTop}
 				render={SHOW_ORDER_EPISODE_RENDER}
 				copy={showOrderEpisodePagesCopy(text)}
 				containerId={`${order.externalId}:${index}`}
@@ -422,10 +414,8 @@ function ShowOrderBrowser(props: {
 }
 
 function ShowSeasonBrowser(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly editable: boolean;
-	readonly safeAreaTop: number;
 	readonly seasonTotal: number;
 	readonly pagination?: ReactNode;
 	readonly seasons: ShowSeasonList;
@@ -454,7 +444,7 @@ function ShowSeasonBrowser(props: {
 					label={text("episodes.season")}
 					options={props.seasons.map((option) => ({
 						value: option.id,
-						label: displayText(showSeasonLabel(text, option)),
+						label: displayText(showSeasonLabel(copy.local, option)),
 					}))}
 				/>
 			)}
@@ -465,18 +455,14 @@ function ShowSeasonBrowser(props: {
 			<ShowSeasonHeader
 				season={season}
 				key={season.id}
-				compact={props.compact}
 				entityId={props.entityId}
 				editable={props.editable}
-				safeAreaTop={props.safeAreaTop}
 			/>
 			<MediaEpisodePages
 				containerId={season.id}
-				compact={props.compact}
 				editable={props.editable}
 				entityId={props.entityId}
 				render={SHOW_EPISODE_RENDER}
-				safeAreaTop={props.safeAreaTop}
 				query={showSeasonEpisodesQuery}
 				copy={showEpisodePagesCopy(text)}
 				log={{ logger: props.logger, parentEntityId: props.entityId }}
@@ -487,10 +473,8 @@ function ShowSeasonBrowser(props: {
 }
 
 function ShowEpisodes(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly editable: boolean;
-	readonly safeAreaTop: number;
 	readonly refresh: () => void;
 	readonly pagination?: ReactNode;
 	readonly state: ShowSeasonsState;
@@ -502,6 +486,7 @@ function ShowEpisodes(props: {
 	readonly onSelect: (seasonId: string) => void;
 	readonly onSelectOrder: (orderId: null | string) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const { state, order } = props;
 	const text = useMediaMessages();
 	if (state.status === "loading") {
@@ -512,7 +497,7 @@ function ShowEpisodes(props: {
 	}
 	if (state.status === "empty") {
 		return (
-			<div className={clsx("flex flex-col", props.compact ? "gap-5 pt-6" : "gap-6 pt-8")}>
+			<div className={clsx("flex flex-col", compact ? "gap-5 pt-6" : "gap-6 pt-8")}>
 				<EmptyState
 					title={text("show.empty-title")}
 					action={props.editable ? <ShowAddSeasonAction entityId={props.entityId} /> : undefined}
@@ -521,7 +506,7 @@ function ShowEpisodes(props: {
 		);
 	}
 	return (
-		<div className={clsx("flex flex-col", props.compact ? "gap-5 pt-6" : "gap-6 pt-8")}>
+		<div className={clsx("flex flex-col", compact ? "gap-5 pt-6" : "gap-6 pt-8")}>
 			<ShowEpisodeOrderSelector
 				selected={order}
 				orders={state.episodeOrders}
@@ -532,14 +517,12 @@ function ShowEpisodes(props: {
 					logger={props.logger}
 					nextUp={props.nextUp}
 					seasons={state.seasons}
-					compact={props.compact}
 					editable={props.editable}
 					entityId={props.entityId}
 					onSelect={props.onSelect}
 					pagination={props.pagination}
 					selectedId={props.selectedId}
 					seasonTotal={state.seasonTotal}
-					safeAreaTop={props.safeAreaTop}
 					currentSeason={props.currentSeason}
 					lastSeasonNumber={state.lastSeasonNumber}
 				/>
@@ -548,9 +531,7 @@ function ShowEpisodes(props: {
 					order={order}
 					logger={props.logger}
 					key={order.externalId}
-					compact={props.compact}
 					entityId={props.entityId}
-					safeAreaTop={props.safeAreaTop}
 				/>
 			)}
 		</div>
@@ -558,10 +539,8 @@ function ShowEpisodes(props: {
 }
 
 function ShowEpisodesWithOrder(props: {
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly editable: boolean;
-	readonly safeAreaTop: number;
 	readonly nextUp: null | ShowEpisode;
 	readonly logger: MediaActivityProfile;
 	readonly currentSeason: null | number;
@@ -624,13 +603,11 @@ function ShowEpisodesWithOrder(props: {
 				logger={props.logger}
 				nextUp={props.nextUp}
 				selectedId={selectedId}
-				compact={props.compact}
 				pagination={pagination}
 				onSelect={setSelectedId}
 				refresh={result.refetch}
 				editable={props.editable}
 				entityId={props.entityId}
-				safeAreaTop={props.safeAreaTop}
 				currentSeason={props.currentSeason}
 				onSelectOrder={(orderId) => (orderId === null ? storage.remove() : storage.set(orderId))}
 			/>
@@ -640,20 +617,15 @@ function ShowEpisodesWithOrder(props: {
 
 function ShowSeasonHeader(props: {
 	readonly entityId: string;
-	readonly compact: boolean;
 	readonly editable: boolean;
 	readonly season: ShowSeason;
-	readonly safeAreaTop: number;
 }) {
+	const { compact } = useRyotViewport();
 	const { season } = props;
 	const copy = useMediaCopy();
 	const { text } = copy;
-	const label = showSeasonLabel(text, season);
-	const { button, artwork, gallery } = useMediaChildGallery({
-		compact: props.compact,
-		safeAreaTop: props.safeAreaTop,
-		entity: { ...season, name: label },
-	});
+	const label = showSeasonLabel(copy.local, season);
+	const { button, artwork, gallery } = useMediaChildGallery({ ...season, name: label });
 	const release = showSeasonReleaseLabel(copy.formatters, season);
 	const description = showSeasonDescription(season);
 	const meta = [
@@ -662,13 +634,13 @@ function ShowSeasonHeader(props: {
 	].filter((part) => part !== undefined);
 	return (
 		<div className="flex flex-col gap-3">
-			<div className={clsx("flex items-start", props.compact ? "gap-3" : "gap-4")}>
+			<div className={clsx("flex items-start", compact ? "gap-3" : "gap-4")}>
 				{artwork(
 					<AssetArtWell
 						monogram={season.name}
 						asset={showSeasonAsset(season)}
 						state={fieldSyncState(showSeasonAsset(season), season)}
-						className={clsx("aspect-2/3 shrink-0", props.compact ? "w-11" : "w-14")}
+						className={clsx("aspect-2/3 shrink-0", compact ? "w-11" : "w-14")}
 					/>,
 					"shrink-0",
 				)}

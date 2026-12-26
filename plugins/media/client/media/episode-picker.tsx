@@ -5,9 +5,9 @@ import { Field, LoadMoreButton, RadioGroup, Select, StatusMessage } from "@ryot-
 import clsx from "clsx";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 
-import { useMediaMessages } from "../messages";
+import { useMediaCopy } from "../messages";
 import { podcastEpisodesQuery } from "../podcast/episodes-query";
-import { type ActivityEpisode, episodeCode, seasonLabel } from "./activity-log/episodes";
+import { type ActivityEpisode, episodeCodeMessage, seasonMessage } from "./activity-log/episodes";
 import { activityLogSeasonsQuery, showSeasonChoicesQuery } from "./activity-log/queries";
 
 export type EpisodePager = {
@@ -141,7 +141,7 @@ export function ActivitySeasonSelector(props: {
 	readonly seasonNumber: number | undefined;
 	readonly onSeason: (season: { readonly id: string; readonly seasonNumber: number }) => void;
 }) {
-	const text = useMediaMessages();
+	const { text, local } = useMediaCopy();
 	const query = useRyotInfiniteQuery(
 		activityLogSeasonsQuery,
 		{ entityId: props.entityId },
@@ -158,7 +158,7 @@ export function ActivitySeasonSelector(props: {
 	);
 	const choices = seasons.map((season) => ({
 		value: String(season.seasonNumber),
-		label: seasonLabel(text, season.seasonNumber),
+		label: local(seasonMessage(season.seasonNumber)),
 	}));
 	if (
 		props.seasonNumber !== undefined &&
@@ -166,7 +166,7 @@ export function ActivitySeasonSelector(props: {
 	) {
 		choices.push({
 			value: String(props.seasonNumber),
-			label: seasonLabel(text, props.seasonNumber),
+			label: local(seasonMessage(props.seasonNumber)),
 		});
 	}
 	return (
@@ -231,7 +231,7 @@ export function EpisodeList(props: {
 	readonly stateLabel?: (episode: ActivityEpisode) => string | undefined;
 }) {
 	const { pager, family } = props;
-	const text = useMediaMessages();
+	const { text, local } = useMediaCopy();
 	const list = useRef<HTMLDivElement>(null);
 	useSelectedInView(list, pager.choices[0]?.id);
 	if (pager.isError && pager.choices.length === 0) {
@@ -259,17 +259,13 @@ export function EpisodeList(props: {
 				className="max-h-56 overflow-y-auto rounded-md border border-border"
 				options={pager.choices.map((episode) => {
 					const state = props.stateLabel?.(episode);
+					const code = local(episodeCodeMessage({ family }, episode));
 					return {
+						code,
 						state,
 						episode,
 						value: episode.id,
-						label:
-							state === undefined
-								? episodeCode(text, { family }, episode)
-								: text("episodes.choice-with-state", {
-										state,
-										code: episodeCode(text, { family }, episode),
-									}),
+						label: state === undefined ? code : text("episodes.choice-with-state", { code, state }),
 					};
 				})}
 				renderOption={(option, selected) => ({
@@ -280,9 +276,7 @@ export function EpisodeList(props: {
 					content: (
 						<>
 							<span className="min-w-0 flex-1 truncate">
-								<span className="font-medium text-text">
-									{episodeCode(text, { family }, option.episode)}
-								</span>
+								<span className="font-medium text-text">{option.code}</span>
 								{option.episode.name === "" ? null : (
 									<span className="text-text-muted">
 										{text("episodes.name-suffix", { name: option.episode.name })}

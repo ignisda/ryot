@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	AssetArtWell,
 	type Text,
@@ -68,7 +69,6 @@ import { MediaUserDataControl } from "./user-data";
 export const RateRequestedContext = createContext(false);
 
 type MediaSummaryHeaderProps = {
-	readonly compact: boolean;
 	readonly artwork: MediaSummaryArtwork;
 	readonly media: MediaEntitySummaryValue;
 	readonly detail: MediaSummaryHeaderDetail;
@@ -81,16 +81,16 @@ const SKELETON_ARTWORK_CLASS = {
 
 export function MediaSummarySkeleton(props: {
 	readonly title: Text;
-	readonly compact: boolean;
 	readonly artwork: MediaSummaryArtwork;
 }) {
+	const { compact } = useRyotViewport();
 	const artworkClass =
 		SKELETON_ARTWORK_CLASS[props.artwork.aspect === "wide" ? "wide" : "other"][
-			props.compact ? "compact" : "regular"
+			compact ? "compact" : "regular"
 		];
 	const lines = (
 		<div className="grid min-w-0 flex-1 content-start gap-3">
-			<Skeleton className={clsx("h-9", props.compact ? "w-4/5" : "w-2/3")} />
+			<Skeleton className={clsx("h-9", compact ? "w-4/5" : "w-2/3")} />
 			<Skeleton className="h-4 w-1/2" />
 			<Skeleton className="h-4 w-full max-w-xl" />
 			<Skeleton className="h-4 w-5/6 max-w-lg" />
@@ -101,7 +101,7 @@ export function MediaSummarySkeleton(props: {
 		</div>
 	);
 	return (
-		<div role="status" className={clsx("flex gap-8", props.compact && "flex-col gap-5")}>
+		<div role="status" className={clsx("flex gap-8", compact && "flex-col gap-5")}>
 			<span className="sr-only">{props.title}</span>
 			<Skeleton className={clsx("shrink-0 rounded-sm", artworkClass)} />
 			{lines}
@@ -110,7 +110,8 @@ export function MediaSummarySkeleton(props: {
 }
 
 export function MediaSummaryHeader(props: MediaSummaryHeaderProps) {
-	const { media, detail, compact, artwork } = props;
+	const { compact } = useRyotViewport();
+	const { media, detail, artwork } = props;
 	const copy = useMediaCopy();
 	const { text } = copy;
 	const inCollections = mediaCollectionsLabel(copy, media.collections);
@@ -161,7 +162,7 @@ export function MediaSummaryHeader(props: MediaSummaryHeaderProps) {
 			title={entityName(media)}
 			wideMedia={artwork.aspect === "wide"}
 			status={status === undefined ? undefined : <MediaStatus status={status} />}
-			actions={<MediaActions media={media} key={media.id} compact={compact} config={detail.rail} />}
+			actions={<MediaActions media={media} key={media.id} config={detail.rail} />}
 			meta={
 				meta.length === 0
 					? undefined
@@ -178,7 +179,7 @@ export function MediaSummaryHeader(props: MediaSummaryHeaderProps) {
 					{formatters.list({ type: "unit", style: "short" }).format(detail.tags)}
 				</p>
 			)}
-			{labelledFacts.length === 0 ? null : <MediaFactRow compact={compact} facts={labelledFacts} />}
+			{labelledFacts.length === 0 ? null : <MediaFactRow facts={labelledFacts} />}
 			{detail.links.length > 0 ? (
 				<div className="flex flex-wrap gap-x-4 gap-y-2">
 					{detail.links.map((link) => (
@@ -257,11 +258,11 @@ const secondAction = (
 
 /** Two main buttons; everything else a title offers is in its menu. */
 function MediaActions(props: {
-	readonly compact: boolean;
 	readonly config: MediaStatusRailConfig;
 	readonly media: MediaEntitySummaryValue;
 }) {
-	const { media, config, compact } = props;
+	const { compact } = useRyotViewport();
+	const { media, config } = props;
 	const { logActivity } = config;
 	const entityName = useEntityName();
 	const text = useMediaMessages();
@@ -288,7 +289,6 @@ function MediaActions(props: {
 	const backlog = useTitleBacklogItem(title);
 	const collections = useMediaCollections({ entityId: media.id, collections: media.collections });
 	const copies = useMediaCopies({
-		compact,
 		entityId: media.id,
 		triggerRef: menuRef,
 		entityName: entityName(media),

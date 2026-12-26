@@ -128,7 +128,7 @@ const mountHome = (adapter: Partial<RyotClientAdapter>) =>
 		adapter,
 		<>
 			<RefreshHome />
-			<HomeBody compact scrollRootRef={{ current: null }} />
+			<HomeBody scrollRootRef={{ current: null }} />
 		</>,
 	);
 
@@ -345,7 +345,7 @@ describe("home sections", () => {
 						DateTime.toEpochMillis(localDateTime({ day: 25, hour: 9, month: 9, year: 2026 })),
 					),
 				);
-				view.rerender(<HomeBody compact scrollRootRef={{ current: null }} />);
+				view.rerender(<HomeBody scrollRootRef={{ current: null }} />);
 				yield* Effect.promise(() => flushRyotClient());
 				const upcoming = home.requests.find(
 					(request) => "anime" in requireInlineDocument(request).queries,
@@ -370,7 +370,7 @@ describe("home sections", () => {
 						),
 					),
 				);
-				view.rerender(<HomeBody compact scrollRootRef={{ current: null }} />);
+				view.rerender(<HomeBody scrollRootRef={{ current: null }} />);
 				yield* Effect.promise(() => flushRyotClient());
 				const continueRequests = () =>
 					home.requested.filter((names) => names.includes("flat") && names.includes("show")).length;

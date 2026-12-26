@@ -39,7 +39,6 @@ describe("activity timeline rendering", () => {
 		const { unmount, container } = mountRyotClient(
 			adapter,
 			<episodicFixtureSchema.Activity
-				compact
 				entityId="media-1"
 				refresh={() => undefined}
 				state={episodicFixtureSchema.mapActivity(
@@ -82,7 +81,6 @@ const mountWatchDays = (stored: readonly Record<string, unknown>[]) => {
 				),
 		},
 		<episodicFixtureSchema.Activity
-			compact
 			entityId="media-1"
 			refresh={() => undefined}
 			state={episodicFixtureSchema.mapActivity(
@@ -157,10 +155,8 @@ const julyDays = ["2026-07-26", "2026-07-20", "2026-07-11", "2026-07-02"];
 const juneDays = ["2026-06-28", "2026-06-21", "2026-06-14", "2026-06-07", "2026-06-01"];
 
 const mountRows = (rows: readonly Row[], monthly: undefined | { readonly openNewest: boolean }) =>
-	mountRyotClient(
-		adapter,
-		<MediaActivityRows compact rows={rows} render={render} monthly={monthly} />,
-	).container;
+	mountRyotClient(adapter, <MediaActivityRows rows={rows} render={render} monthly={monthly} />)
+		.container;
 
 afterEach(() => {
 	document.body.innerHTML = "";
