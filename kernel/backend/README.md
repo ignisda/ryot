@@ -148,7 +148,8 @@ an empty file database (`testDatabaseUrl`, `databaseLayer`) and clones migrated 
 template (`isolatedDatabaseLayer`). Test pools release idle connections after one second. A worker
 drops its previous file's role when it starts the next one, and the launcher drops everything left at
 the end of the run. Unnamed `layer(...)((test) => ...)` blocks are all built before a suite's first
-test and kept until it ends; give repeated per-test harnesses a name so each one owns its lifetime.
+test and kept until it ends; use `withLayer(...)` from `@ryot-io/testing/effect-test` for per-test
+harnesses so each test owns its lifetime, or give shared `layer(...)` blocks a name.
 
 Database suites isolate schemas or databases. Missing setup never
 causes silent skips.

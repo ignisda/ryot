@@ -10,6 +10,10 @@
 			"types": "./src/test-timeout.ts",
 			"default": "./src/test-timeout.ts"
 		},
+		"./effect-test": {
+			"types": "./src/effect-test.ts",
+			"default": "./src/effect-test.ts"
+		},
 		"./assert": {
 			"types": "./src/assert.ts",
 			"default": "./src/assert.ts"
@@ -92,12 +96,12 @@
 		"@effect/platform-bun": "catalog:",
 		"@testing-library/react": "catalog:",
 		"@types/jsdom": "30.0.0",
+		"@voila.dev/effect-bun-test": "catalog:",
 		"effect": "catalog:",
 		"get-port": "7.2.0",
 		"jsdom": "catalog:"
 	},
 	"devDependencies": {
-		"@voila.dev/effect-bun-test": "catalog:",
 		"@testcontainers/postgresql": "catalog:",
 		"bun-types": "catalog:",
 		"testcontainers": "catalog:"

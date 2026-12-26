@@ -28,8 +28,8 @@ A package declares `test:integration` only when it has integration tests, and CI
 in the CI toolchain image with the sandbox installed (see [`infrastructure/images`](../../infrastructure/images/README.md)). Database-backed packages use `ryot-database-test` from
 `@ryot-io/kernel-backend`, which provisions PostgreSQL before running `ryot-test --integration`.
 
-Package scripts run `ryot-test`, which launches `bun test --isolate` through `runTests`. Effect tests import `it` and `layer` from
-`@voila.dev/effect-bun-test`; native assertions, suites, and hooks come from `bun:test`.
+Package scripts run `ryot-test`, which launches `bun test --isolate` through `runTests`. Effect tests import `it`, `layer`, and `withLayer` from
+`@ryot-io/testing/effect-test`; native assertions, suites, and hooks come from `bun:test`.
 Callable narrowing assertions use `@ryot-io/testing/assert`. Plain tuple-based parameterized tests use native
 `test.each`, while Effect parameterized tests use `it.effect.each`.
 
@@ -42,9 +42,11 @@ so setup can size shared infrastructure before the runner starts.
 `RYOT_TEST_SHARD=<index>/<count>` passes Bun's `--shard` to every run, so CI jobs split each
 package's node, DOM, integration, and e2e files without listing them. An empty shard passes.
 
-The runner publishes the native timeout as `RYOT_TEST_TIMEOUT`. Effect tests pass `testTimeout`
-from `@ryot-io/testing/test-timeout` as their explicit registration budget. The community runner
-then interrupts their fibers and runs finalizers before Bun's backstop expires. Per-test budgets
+The runner publishes the native timeout as `RYOT_TEST_TIMEOUT`. `@ryot-io/testing/effect-test`
+defaults every Effect test registration to `testTimeout` from `@ryot-io/testing/test-timeout`, so
+the runner interrupts fibers and runs finalizers before Bun's backstop expires without repeating a
+trailing timeout argument. Use `withLayer` for per-test layers so each test builds and releases its
+own resources lazily, and `layer` when multiple tests share one layer. Explicit per-test budgets
 take precedence; zero disables the suite timeout.
 
 Packages run `ryot-test` (`src/run-package-tests.ts`) or call `runPackageTests({ env, args, workers })` from
