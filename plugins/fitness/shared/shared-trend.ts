@@ -27,7 +27,6 @@ const publishedMetrics = {
 	],
 } as const;
 
-/** The trend a page can show, and what can be chosen about it. */
 export const sharedTrend = {
 	offered: { range: publishedPeriods, metric: publishedMetrics },
 	query: { scope: "system", query: "analytics-trend", packageId: PLUGIN_PACKAGE_ID },

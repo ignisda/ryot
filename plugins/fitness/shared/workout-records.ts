@@ -21,7 +21,6 @@ export const exerciseFoldEvents = exerciseFoldEventSchemaSlugs.map((eventSchemaS
 	eventSchemaSlug,
 }));
 
-/** The exercise fold over its workout sets. */
 export const fitnessFolds = [
 	{ events: exerciseFoldEvents, subject: { owner: self, entitySchemaSlug: "exercise" } },
 ];

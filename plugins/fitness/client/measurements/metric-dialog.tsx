@@ -42,7 +42,6 @@ const commonMetrics = [
 	{ unit: "cm", name: "waist" },
 ] as const;
 
-/** Adds a metric, or changes `metric`. */
 export function MetricDialog(props: {
 	readonly onClose: () => void;
 	readonly metrics: readonly MeasurementSummary[];

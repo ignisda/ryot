@@ -289,7 +289,6 @@ export const exerciseEquipmentRecipe = (input: { readonly reference: PluginIdent
 		},
 	});
 };
-/** How many exercises one taxonomy read covers. */
 export const WORKOUT_TAXONOMY_BATCH = 100;
 
 export const workoutExerciseTaxonomyRecipe = (input: {

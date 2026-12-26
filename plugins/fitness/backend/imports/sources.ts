@@ -9,7 +9,6 @@ const timezoneText = {
 	hint: catalogMessage("property.timezone-hint"),
 };
 
-/** The import sources the fitness import workflow runs, each selecting its parser. */
 export const fitnessImportSources = (
 	[
 		{

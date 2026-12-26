@@ -92,7 +92,6 @@ export function useInitialDraft(input: {
 	readonly saving: boolean;
 	readonly isActive: boolean;
 	readonly message: Text | undefined;
-	/** The saved workout or template this screen was opened to edit. */
 	readonly editingId: string | undefined;
 	readonly requiresPro: boolean | undefined;
 	readonly onStarted: undefined | (() => void);

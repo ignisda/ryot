@@ -19,10 +19,8 @@ import { type PrepareDraft, useInitialDraft } from "./use-initial-draft";
 import { useSessionClock } from "./use-session-clock";
 import { useWorkoutEditor } from "./use-workout-editor";
 
-/** What the parts of the editor screen share, grouped by the hook that owns each. */
 export type EditorModel = ReturnType<typeof useEditorModel>;
 
-/** For the parts that show only while there is a draft to edit. */
 export type LoadedEditorProps = {
 	readonly editor: EditorModel;
 	readonly draft: WorkoutEditorDraft;
