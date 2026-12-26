@@ -881,23 +881,12 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 				);
 				return owner ? { provider, entitySchemaSlug: input.entitySchema.slug } : null;
 			});
-			const resolveProviderOperation = (
+			const providerScript = (
 				operation: PluginProviderOperation,
-				userId: null | UserId,
-				providerId: SandboxProviderId,
+				provider: NonNullable<Effect.Success<ReturnType<typeof findActiveProviderById>>>,
 			) =>
 				Effect.gen(function* () {
-					const provider = userId
-						? yield* findProviderAvailableToUser(userId, providerId)
-						: yield* findActiveProviderById(providerId);
-					if (!provider) {
-						return yield* new UnsupportedProviderOperationError({
-							operation,
-							providerId,
-							providerSlug: null,
-							reason: "inactive_provider",
-						});
-					}
+					const providerId = provider.id;
 					const [definition] = yield* database.run((db) =>
 						db
 							.select({
@@ -951,6 +940,30 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 					}
 					return { ...script, optionsSchema: definition.optionsSchema };
 				});
+			const availableProvider = Effect.fn(function* (
+				operation: PluginProviderOperation,
+				userId: UserId,
+				providerId: SandboxProviderId,
+			) {
+				const provider = yield* findProviderAvailableToUser(userId, providerId);
+				if (!provider) {
+					return yield* new UnsupportedProviderOperationError({
+						operation,
+						providerId,
+						providerSlug: null,
+						reason: "inactive_provider",
+					});
+				}
+				return provider;
+			});
+			const resolveUserSearchScript = Effect.fn(function* (
+				userId: UserId,
+				providerId: SandboxProviderId,
+			) {
+				const provider = yield* availableProvider("search", userId, providerId);
+				const script = yield* providerScript("search", provider);
+				return { ...script, provider, searchOptions: providerScript("search-options", provider) };
+			});
 			const populatesEntitySchema = Effect.fn(function* (input: {
 				readonly userId: null | UserId;
 				readonly entitySchemaSlug: string;
@@ -962,11 +975,15 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 				if (input.provider.rootEntitySchemaSlug === input.entitySchemaSlug) {
 					return true;
 				}
-				const related = yield* resolveProviderOperation(
-					"related",
-					input.userId,
-					input.provider.id,
-				).pipe(Effect.catchTag("UnsupportedProviderOperationError", () => Effect.succeed(null)));
+				const provider = input.userId
+					? yield* findProviderAvailableToUser(input.userId, input.provider.id)
+					: yield* findActiveProviderById(input.provider.id);
+				if (!provider) {
+					return false;
+				}
+				const related = yield* providerScript("related", provider).pipe(
+					Effect.catchTag("UnsupportedProviderOperationError", () => Effect.succeed(null)),
+				);
 				return related?.metadata.relatedInputs?.[input.entitySchemaSlug] !== undefined;
 			});
 			const resolveConfigKeyLabels = Effect.fn(function* (
@@ -991,7 +1008,9 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 			});
 			const userOperation =
 				(operation: PluginProviderOperation) => (userId: UserId, id: SandboxProviderId) =>
-					resolveProviderOperation(operation, userId, id);
+					availableProvider(operation, userId, id).pipe(
+						Effect.flatMap((provider) => providerScript(operation, provider)),
+					);
 			return {
 				lockCatalog,
 				findDraftPlugin,
@@ -1005,6 +1024,7 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 				resolveConfigKeyLabels,
 				resolveActivePluginCron,
 				listSystemCronSchedules,
+				resolveUserSearchScript,
 				listPrivateCronSchedules,
 				listSystemUserBootstraps,
 				resolvePrivatePluginCron,
@@ -1022,12 +1042,10 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 				resolvePluginConfigContext: configs.read,
 				findKernelScript: repository.findKernelScript,
 				resolveUserAssetScript: userOperation("assets"),
-				resolveUserSearchScript: userOperation("search"),
 				revisionCatalogs: repository.listRevisionCatalogs,
 				resolveUserDetailsScript: userOperation("details"),
 				resolveUserResolveScript: userOperation("resolve"),
 				resolveUserTranslateScript: userOperation("translate"),
-				resolveUserSearchOptionsScript: userOperation("search-options"),
 			};
 		}),
 	},

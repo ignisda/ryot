@@ -96,12 +96,7 @@ export const makeProviderEntitySearchService = Effect.gen(function* () {
 		userId: CurrentUserValue["id"],
 		providerId: SearchProviderEntitiesBody["providerId"],
 	) {
-		const provider = yield* pluginRuntime.findProviderAvailableToUser(userId, providerId);
-		if (!provider) {
-			return yield* providerNotFound(providerId);
-		}
-
-		const resolved = yield* pluginRuntime.resolveUserSearchScript(userId, providerId).pipe(
+		return yield* pluginRuntime.resolveUserSearchScript(userId, providerId).pipe(
 			Effect.mapError((error) => {
 				if (!(error instanceof UnsupportedProviderOperationError)) {
 					return error;
@@ -112,7 +107,6 @@ export const makeProviderEntitySearchService = Effect.gen(function* () {
 				return new ProviderEntityBadRequest({ reason: { providerId, code: "search-unsupported" } });
 			}),
 		);
-		return { provider, resolved };
 	});
 
 	const materializeSearchOptionsSchema = Effect.fn(
@@ -121,24 +115,23 @@ export const makeProviderEntitySearchService = Effect.gen(function* () {
 		user: CurrentUserValue,
 		providerId: SearchProviderEntitiesBody["providerId"],
 		optionsSchema: PropertySchema,
+		searchOptions: Effect.Success<ReturnType<typeof resolveSearch>>["searchOptions"],
 	) {
 		const staticSchema = materializePropertySchemaChoices(optionsSchema, {});
 		if (Result.isSuccess(staticSchema)) {
 			return staticSchema.success;
 		}
 
-		const searchOptionsScript = yield* pluginRuntime
-			.resolveUserSearchOptionsScript(user.id, providerId)
-			.pipe(
-				Effect.tapError((error) =>
-					Effect.logError("provider search options script resolution failed", error),
-				),
-				Effect.mapError((error) =>
-					error instanceof UnsupportedProviderOperationError
-						? new ProviderEntityBadRequest({ reason: { code: "search-options-unavailable" } })
-						: error,
-				),
-			);
+		const searchOptionsScript = yield* searchOptions.pipe(
+			Effect.tapError((error) =>
+				Effect.logError("provider search options script resolution failed", error),
+			),
+			Effect.mapError((error) =>
+				error instanceof UnsupportedProviderOperationError
+					? new ProviderEntityBadRequest({ reason: { code: "search-options-unavailable" } })
+					: error,
+			),
+		);
 		const cacheKey = `${providerId}:${searchOptionsScript.id}`;
 		const now = yield* Clock.currentTimeMillis;
 		const cached = optionsCache.get(cacheKey);
@@ -208,10 +201,15 @@ export const makeProviderEntitySearchService = Effect.gen(function* () {
 	const resolveSearchOptionsSchema = Effect.fn(
 		"ProviderEntitySearchService.resolveSearchOptionsSchema",
 	)(function* (user: CurrentUserValue, providerId: SearchProviderEntitiesBody["providerId"]) {
-		const { resolved } = yield* resolveSearch(user.id, providerId);
+		const resolved = yield* resolveSearch(user.id, providerId);
 		return resolved.optionsSchema === null
 			? null
-			: yield* materializeSearchOptionsSchema(user, providerId, resolved.optionsSchema);
+			: yield* materializeSearchOptionsSchema(
+					user,
+					providerId,
+					resolved.optionsSchema,
+					resolved.searchOptions,
+				);
 	});
 
 	const search = Effect.fn("ProviderEntitySearchService.search")(function* (
@@ -219,7 +217,8 @@ export const makeProviderEntitySearchService = Effect.gen(function* () {
 		input: SearchProviderEntitiesBody,
 		restricted: boolean,
 	) {
-		const { provider, resolved } = yield* resolveSearch(user.id, input.providerId);
+		const resolved = yield* resolveSearch(user.id, input.providerId);
+		const { provider } = resolved;
 		let options: undefined | Record<string, unknown>;
 		if (resolved.optionsSchema === null) {
 			if (input.options !== undefined) {
@@ -236,7 +235,12 @@ export const makeProviderEntitySearchService = Effect.gen(function* () {
 			const schema =
 				input.options === undefined
 					? resolved.optionsSchema
-					: yield* materializeSearchOptionsSchema(user, input.providerId, resolved.optionsSchema);
+					: yield* materializeSearchOptionsSchema(
+							user,
+							input.providerId,
+							resolved.optionsSchema,
+							resolved.searchOptions,
+						);
 			options = yield* parsePropertyValues({
 				propertiesSchema: schema,
 				kind: "Provider search options",

@@ -123,7 +123,7 @@ const defaultExecute: Execute = (run) =>
 const makeLayer = (input?: {
 	readonly execute?: Execute;
 	readonly hidden?: ReadonlyArray<string>;
-	readonly provider?: null | typeof provider;
+
 	readonly optionsSchema?: null | PropertySchema;
 	readonly optionsScript?: typeof searchOptionsScript;
 	readonly searchError?: "inactive_provider" | "unsupported_operation";
@@ -138,8 +138,6 @@ const makeLayer = (input?: {
 					hiddenExternalIds: () => Effect.succeed(new Set(input?.hidden)),
 				}),
 				Layer.mock(PluginRuntimeResolver)({
-					findProviderAvailableToUser: () =>
-						Effect.succeed(input?.provider === undefined ? provider : input.provider),
 					resolveUserSearchScript: () =>
 						input?.searchError
 							? Effect.fail(
@@ -150,18 +148,21 @@ const makeLayer = (input?: {
 										providerSlug: provider.slug,
 									}),
 								)
-							: Effect.succeed({ ...searchScript, optionsSchema: input?.optionsSchema ?? null }),
-					resolveUserSearchOptionsScript: () =>
-						input?.searchOptionsError
-							? Effect.fail(
-									new UnsupportedProviderOperationError({
-										providerId,
-										operation: "search-options",
-										providerSlug: provider.slug,
-										reason: input.searchOptionsError,
-									}),
-								)
-							: Effect.succeed(input?.optionsScript ?? searchOptionsScript),
+							: Effect.succeed({
+									...searchScript,
+									provider,
+									optionsSchema: input?.optionsSchema ?? null,
+									searchOptions: input?.searchOptionsError
+										? Effect.fail(
+												new UnsupportedProviderOperationError({
+													providerId,
+													operation: "search-options",
+													providerSlug: provider.slug,
+													reason: input.searchOptionsError,
+												}),
+											)
+										: Effect.succeed(input?.optionsScript ?? searchOptionsScript),
+								}),
 				}),
 				Layer.mock(SandboxRepository)({
 					pinnedPrincipal: (scriptId, subject) =>
@@ -390,7 +391,7 @@ layer(makeLayer({ execute: dynamicOptionsExecute, optionsSchema: dynamicOptionsS
 	},
 );
 
-layer(makeLayer({ provider: null }))((test) => {
+layer(makeLayer({ searchError: "inactive_provider" }))((test) => {
 	test.effect(
 		"rejects a missing provider",
 		() =>

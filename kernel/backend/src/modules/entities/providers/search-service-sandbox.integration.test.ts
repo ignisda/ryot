@@ -66,18 +66,6 @@ const searchLayer = (source: string) =>
 					Layer.mock(PluginRuntimeResolver)({
 						resolveConfigKeyLabels: (_revisionId, keys) =>
 							Effect.succeed(keys.map((key) => (key === "apiKey" ? "Example API key" : key))),
-						findProviderAvailableToUser: () =>
-							Effect.succeed({
-								id: providerId,
-								createdAt: new Date(0),
-								updatedAt: new Date(0),
-								slug: "failing.provider",
-								pluginScope: "user" as const,
-								rootEntitySchemaSlug: "record",
-								information: { source: "failing" },
-								pluginId: installed.pluginRevision.id,
-								name: { key: "test.failing", namespace: "provider-plugin" },
-							}),
 						resolveUserSearchScript: () =>
 							Effect.succeed({
 								source,
@@ -93,6 +81,18 @@ const searchLayer = (source: string) =>
 								metadata: installed.compiled.manifest,
 								compiledCode: installed.compiled.javascript,
 								pluginRevisionId: installed.pluginRevision.revisionId,
+								searchOptions: Effect.die("unexpected search options"),
+								provider: {
+									id: providerId,
+									createdAt: new Date(0),
+									updatedAt: new Date(0),
+									slug: "failing.provider",
+									pluginScope: "user" as const,
+									rootEntitySchemaSlug: "record",
+									information: { source: "failing" },
+									pluginId: installed.pluginRevision.id,
+									name: { key: "test.failing", namespace: "provider-plugin" },
+								},
 							}),
 					}),
 				);
