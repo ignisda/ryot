@@ -30,9 +30,7 @@ Historical timestamps remain unchanged.
 
 After legacy data is copied, the server moves stored Media provider URLs into the provider asset
 inventory and creates size-specific TMDB URLs. It retains managed images and user-authored
-artwork. Cached image translations become localized primary artwork, and matching translation
-overlays remain current across the property change. It fetches nothing from providers; an entity's full
-artwork loads when its gallery is first opened.
+artwork. The migration fetches nothing from providers. Full artwork loads when its gallery is first opened.
 
 ### Game playthrough cutover
 
@@ -40,10 +38,10 @@ After legacy data is copied, the server splits hardware out of video game source
 `migration_report` phase, so migrated and existing records convert alike. A completion, progress,
 dropped or on-hold record whose `consumedOn` names exactly one platform of the Media plugin's catalog
 moves it to `platform`; records naming none or several stay as they are. Known platforms in a user's
-video game source list become their platform list. Stored `timeToBeat` values take the completion
-extents' keys, and provider games' `platformReleases` their catalog names. Event revisions stay, so
-an automatic completion, which splits like its source, still belongs to the fold. The revision install
-before it queues the fold rebuild that runs after startup.
+video game source list become their platform list. The migration normalizes platform names in provider
+games' `platformReleases`. Event revisions stay, so an automatic completion, which splits like its
+source, still belongs to the fold. The revision install before it queues the fold rebuild that runs
+after startup.
 
 ### Populated gate
 

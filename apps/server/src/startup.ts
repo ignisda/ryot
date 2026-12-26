@@ -20,13 +20,8 @@ import {
 	LegacyTableRenameLive,
 } from "./migrations/layers";
 import { MediaArtworkCutoverLive } from "./migrations/media-artwork-cutover";
-import {
-	MediaCopyCutoverLive,
-	MoveMediaInventorySettingsLive,
-} from "./migrations/media-copy-cutover";
 
 const SchemaReadyLive = LegacyTableRenameLive.pipe(
-	Layer.flatMap(() => MoveMediaInventorySettingsLive),
 	Layer.flatMap(() => SchemaMigrationLive),
 	Layer.provide(MigrationDatabaseLive),
 );
@@ -34,7 +29,6 @@ const SchemaReadyLive = LegacyTableRenameLive.pipe(
 const MigrationSequenceLive = InternalOAuthProvisioningLive.pipe(
 	Layer.flatMap(() => SystemPluginIngestionLive),
 	Layer.flatMap(() => LegacyDataMigrationLive),
-	Layer.flatMap(() => MediaCopyCutoverLive),
 	Layer.flatMap(() => MediaArtworkCutoverLive),
 	Layer.flatMap(() => GamePlaythroughCutoverLive),
 	Layer.flatMap(() => LegacyBulkLoadRestoreLive),

@@ -188,25 +188,6 @@ export const GamePlaythroughCutoverLive = Layer.effectDiscard(
 
 				yield* session.run((db) =>
 					db.execute(sql`
-					UPDATE "entity" entity
-					SET properties = jsonb_set(entity.properties, '{timeToBeat}',
-						(entity.properties -> 'timeToBeat') - ARRAY['hastily', 'normally', 'completely']
-							|| jsonb_strip_nulls(jsonb_build_object(
-								'mainStory', entity.properties #> '{timeToBeat,hastily}',
-								'mainAndExtras', entity.properties #> '{timeToBeat,normally}',
-								'completionist', entity.properties #> '{timeToBeat,completely}'
-							)))
-					FROM "plugin" owner
-					WHERE owner.id = entity.entity_schema_plugin_id
-						AND owner.package_id = ${PLUGIN_PACKAGE_ID} AND owner.owner_user_id IS NULL
-						AND entity.entity_schema_slug = 'video-game'
-						AND jsonb_typeof(entity.properties -> 'timeToBeat') = 'object'
-						AND entity.properties -> 'timeToBeat' ?| ARRAY['hastily', 'normally', 'completely']
-				`),
-				);
-
-				yield* session.run((db) =>
-					db.execute(sql`
 					INSERT INTO "migration_report" (phase, level, message, count)
 					VALUES (${phase}, 'info', 'video game records moved to a platform', ${eventPatches.length})
 				`),

@@ -5,9 +5,11 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
+import { createLegacyDescriptionInputsSql } from "./description-normalization";
 import { GamePlaythroughCutoverLive } from "./game-playthrough-cutover";
 import { insertUsers, legacyDatabaseLayer, mediaPluginId } from "./legacy-database.test-support";
-import { withReservedConnection } from "./shared";
+import { buildMetadataMigrationSql, buildPopulatedMetadataIdsSql } from "./metadata-mapping";
+import { buildReferencedGlobalEntityIdsSql, withReservedConnection } from "./shared";
 
 layer(legacyDatabaseLayer("game_playthrough_cutover"))((test) => {
 	test.effect("splits hardware out of video game sources once", () =>
@@ -23,10 +25,32 @@ layer(legacyDatabaseLayer("game_playthrough_cutover"))((test) => {
 			yield* session.run((db) =>
 				db.execute(sql`
 				INSERT INTO entity (id, name, provider_id, entity_schema_slug, entity_schema_plugin_id, properties)
-				VALUES ('game', 'Game', 'games', 'video-game', ${mediaPluginId},
-					'{"timeToBeat":{"hastily":600,"normally":900,"completely":null},"platformReleases":[{"name":"PC (Microsoft Windows)","releaseRegion":"Worldwide"}]}'),
-					('movie', 'Movie', NULL, 'movie', ${mediaPluginId}, '{}')
+				VALUES ('movie', 'Movie', NULL, 'movie', ${mediaPluginId}, '{}')
 			`),
+			);
+			yield* withReservedConnection((connection) =>
+				Effect.forEach(
+					[
+						`INSERT INTO metadata (id, title, lot, source, identifier, video_game_specifics)
+						VALUES ('game', 'Game', 'video_game', 'igdb', '1',
+							'{"time_to_beat":{"hastily":36000,"normally":54000,"completely":72000},"platform_releases":[{"name":"PC (Microsoft Windows)","release_region":"Worldwide"}]}')`,
+						`INSERT INTO user_to_entity (id, user_id, metadata_id) VALUES ('membership', 'user-a', 'game')`,
+						createLegacyDescriptionInputsSql,
+						buildReferencedGlobalEntityIdsSql(),
+						buildPopulatedMetadataIdsSql(),
+						buildMetadataMigrationSql([
+							{
+								source: "igdb",
+								lot: "video_game",
+								providerId: "games",
+								entitySchemaSlug: "video-game",
+								entitySchemaPluginId: mediaPluginId,
+							},
+						]),
+					],
+					(statement) => connection.executeRaw(statement, []),
+					{ discard: true },
+				),
 			);
 			yield* session.run((db) =>
 				db.execute(sql`
@@ -99,14 +123,15 @@ layer(legacyDatabaseLayer("game_playthrough_cutover"))((test) => {
 			]);
 			expect(
 				yield* session.run((db) =>
-					db.execute(sql`SELECT properties FROM entity WHERE id = 'game'`, "objects"),
+					db.execute(
+						sql`SELECT properties -> 'timeToBeat' AS "timeToBeat", properties -> 'platformReleases' AS "platformReleases" FROM entity WHERE id = 'game'`,
+						"objects",
+					),
 				),
 			).toEqual([
 				{
-					properties: {
-						timeToBeat: { mainStory: 600, mainAndExtras: 900 },
-						platformReleases: [{ name: "PC", releaseRegion: "Worldwide" }],
-					},
+					platformReleases: [{ name: "PC", releaseRegion: "Worldwide" }],
+					timeToBeat: { mainStory: 600, mainAndExtras: 900, completionist: 1200 },
 				},
 			]);
 		}),
