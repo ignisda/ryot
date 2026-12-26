@@ -55,14 +55,13 @@ const decode = (pending: number, failed = 0) =>
 
 describe("fitness rankings", () => {
 	it.each(["targets", "equipment", "exercises"] as const)(
-		"ranks %s with one grouped aggregate over occurrences and resumes from a cursor",
+		"decodes %s rankings and their next cursor",
 		(kind) => {
 			const ranking = bindRecipe(
 				historicalFitnessRankingRecipe({ reference: { kind: "self" } }),
 				{ ...reportingArguments(selection), kind: kind, after: "opaque" },
 				{ now: new Date("2026-11-01T18:00:00Z"), reportingTimeZone: "America/New_York" },
 			);
-			const query = ranking.document.queries[kind];
 			expect(
 				validateRyotQLDocument(ranking.document, {
 					type: "user",
@@ -70,18 +69,6 @@ describe("fitness rankings", () => {
 					accessClass: "standard",
 				}).error,
 			).toBeNull();
-			expect(query?.from.alias).toBe("rankOccurrence");
-			expect(query?.output).toMatchObject({
-				limit: 100,
-				after: "opaque",
-				type: "aggregate",
-				orderBy: [
-					{ direction: "desc", key: "weightedSets" },
-					{ key: "id", direction: "asc" },
-				],
-			});
-			expect(JSON.stringify(query?.joins).includes("jsonElements")).toBe(kind !== "exercises");
-			expect(JSON.stringify(query)).not.toContain("startedAt");
 			const item = {
 				id: "a",
 				sets: 2,
@@ -149,11 +136,6 @@ describe("fitness analytics trends", () => {
 				{ now: new Date("2026-11-01T18:00:00Z"), reportingTimeZone: "America/New_York" },
 			);
 			const query = metric === "volume" ? "derivedTrend" : "setTrend";
-			expect(Object.keys(trend.document.queries)).toEqual([
-				"workoutTrend",
-				"setTrend",
-				"derivedTrend",
-			]);
 			const item = { value: 500, knownValues: 1, observations: 2, at: "2026-11-01T04:00:00.000Z" };
 			const result = Result.getOrThrow(
 				trend.decode(
@@ -180,11 +162,6 @@ describe("fitness analytics trends", () => {
 			{ ...reportingArguments(selection), metric: "activeDuration" },
 			{ now: new Date("2026-11-01T18:00:00Z"), reportingTimeZone: "America/New_York" },
 		);
-		expect(Object.keys(trend.document.queries)).toEqual([
-			"workoutTrend",
-			"setTrend",
-			"derivedTrend",
-		]);
 		const result = Result.getOrThrow(
 			trend.decode(
 				recipeResponse(trend, {

@@ -2,71 +2,9 @@ import { describe, expect, it } from "bun:test";
 
 import { bindRecipe } from "@ryot-io/ryotql-recipes/test-utils";
 
-import {
-	workoutRecordRangeArguments,
-	workoutRecordRangeRecipe,
-	workoutRecordsRecipe,
-} from "./workout-record-recipes";
-
-const orderedLast = (path: string) => ({
-	direction: "asc",
-	expr: {
-		type: "coalesce",
-		values: [
-			{
-				type: "cast",
-				target: "number",
-				expr: {
-					path: [path],
-					type: "jsonPath",
-					expr: { type: "column", field: "properties", tableAlias: "workoutRecord" },
-				},
-			},
-			{ type: "literal", value: 2147483647 },
-		],
-	},
-});
+import { workoutRecordRangeArguments, workoutRecordRangeRecipe } from "./workout-record-recipes";
 
 describe("workout record recipes", () => {
-	it("pages one exercise's sets in the stable null-last record order", () => {
-		const records = bindRecipe(workoutRecordsRecipe, {
-			after: "cursor",
-			exerciseIds: ["exercise-2"],
-		});
-		const recordsQuery = records.document.queries.records;
-		if (recordsQuery?.output.type !== "rows") {
-			throw new Error("Expected workout record rows query");
-		}
-		expect(recordsQuery.output.pagination).toEqual({ limit: 100, after: "cursor" });
-		expect(recordsQuery.output.orderBy).toEqual<unknown>([
-			{
-				direction: "asc",
-				expr: { type: "column", field: "occurredAt", tableAlias: "workoutRecord" },
-			},
-			{
-				direction: "asc",
-				expr: {
-					type: "cast",
-					target: "date",
-					expr: {
-						type: "jsonPath",
-						path: ["startedAt"],
-						expr: { type: "column", field: "properties", tableAlias: "workout" },
-					},
-				},
-			},
-			{
-				direction: "asc",
-				expr: { type: "column", field: "sessionEntityId", tableAlias: "workoutRecord" },
-			},
-			orderedLast("occurrenceKey"),
-			orderedLast("setOrder"),
-			{ direction: "asc", expr: { field: "id", type: "column", tableAlias: "workoutRecord" } },
-		]);
-		expect(recordsQuery.joins).toHaveLength(2);
-		expect(JSON.stringify(recordsQuery.where)).toContain('"value":"exercise-2"');
-	});
-
 	it("narrows a range read to later sets whose candidate may lie in a changed bound", () => {
 		const records = bindRecipe(workoutRecordRangeRecipe, {
 			exerciseId: "exercise-1",

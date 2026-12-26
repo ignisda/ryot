@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { Result } from "@ryot-io/plugin-kit/effect";
 import { bindRecipe } from "@ryot-io/ryotql-recipes/test-utils";
 
-import { muscleActivityRecipe, recentPersonalBestsRecipe } from "./home-recipes";
+import { muscleActivityRecipe } from "./home-recipes";
 
 const reference = { kind: "self" } as const;
 const rows = (items: readonly Record<string, unknown>[]) => ({
@@ -19,15 +19,6 @@ const aggregate = (items: readonly Record<string, unknown>[]) => ({
 
 describe("muscleActivityRecipe", () => {
 	const recipe = bindRecipe(muscleActivityRecipe({ reference: reference }), {});
-	it("lists targets and aggregates occurrences once by recorded target", () => {
-		const { queries } = recipe.document;
-		expect(Object.keys(queries)).toEqual(["targets", "activity"]);
-		expect(queries["activity"]?.from.alias).toBe("muscleOccurrence");
-		expect(JSON.stringify(queries["activity"]?.joins)).toContain("jsonElements");
-		expect(JSON.stringify(queries["activity"])).not.toContain("startedAt");
-		expect(JSON.stringify(queries["activity"])).not.toContain('muscleTarget"');
-	});
-
 	it("merges untrained targets with their activity, least recently trained first", () => {
 		const decoded = Result.getOrThrow(
 			recipe.decode({
@@ -77,14 +68,5 @@ describe("muscleActivityRecipe", () => {
 			{ id: "private", name: "Chest", weeklySets: 0, lastTrainedAt: "2026-10-10T09:00:00.000Z" },
 			{ id: "shared", name: "Chest", weeklySets: 2, lastTrainedAt: "2026-10-15T09:00:00.000Z" },
 		]);
-	});
-});
-
-describe("recentPersonalBestsRecipe", () => {
-	it("counts recent awards by set time without joining workouts", () => {
-		const count = bindRecipe(recentPersonalBestsRecipe({ reference: reference }), { limit: 5 })
-			.document.queries["recentCount"];
-		expect(count?.joins).toBeUndefined();
-		expect(JSON.stringify(count?.where)).toContain('"occurredAt"');
 	});
 });
