@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 
 import {
+	completeAdditiveGroup,
 	httpSuccess,
 	makeProviderTestHost,
 	providerConfig,
@@ -34,16 +35,12 @@ describe("person.giant-bomb sandbox script", () => {
 			Effect.map((result) => {
 				expect(result.relatedEntityGroups).toMatchObject([
 					{
-						direction: "outgoing",
-						synchronization: "additive",
-						coverage: { status: "complete" },
+						...completeAdditiveGroup,
 						relationshipSchemaSlug: "person-to-video-game",
 						entities: [{ externalId: "3030-9", providerSlug: "video-game.giant-bomb" }],
 					},
 					{
-						direction: "outgoing",
-						synchronization: "additive",
-						coverage: { status: "complete" },
+						...completeAdditiveGroup,
 						relationshipSchemaSlug: "person-to-video-game-group",
 						entities: [{ externalId: "3025-1", providerSlug: "video-game-group.giant-bomb" }],
 					},

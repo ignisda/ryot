@@ -1,82 +1,15 @@
 import { describe, expect, it } from "bun:test";
 
-import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindRecipe, rowsResult } from "@ryot-io/ryotql-recipes/test-utils";
 
-import { episodicParentCoverageQuery, mediaEpisodicRecipes } from "./episodic-recipes";
-import { podcastEpisodicKindConfig } from "./lifecycle-expressions";
+import { episodicActivityData } from "../tests/client/episodic/activity-fixture";
+import { episodicFixtureRecipes } from "../tests/client/episodic/recipes";
 
-const fixtureRecipes = mediaEpisodicRecipes({
-	slug: "podcast",
-	alias: "fixture",
-	orderProperties: [],
-	summaryFields: () => ({}),
-	episodeFields: () => ({}),
-	presentationFields: () => ({}),
-	extraOverviewQueries: () => ({}),
-	config: podcastEpisodicKindConfig,
-	activityEpisode: (row) => ({
-		id: row.episodeId,
-		name: row.episodeName,
-		runtime: row.episodeRuntime,
-		episodeNumber: row.episodeNumber,
-	}),
-	coverageQuery: episodicParentCoverageQuery({
-		slug: "podcast",
-		alias: "fixture",
-		episodeSchemaSlug: "podcast-episode",
-		relationshipSlug: "podcast-to-podcast-episode",
-	}),
-});
+const activityRecipe = bindRecipe(
+	episodicFixtureRecipes.activityRecipe({ reference: { kind: "self" } }),
+	{ entityId: "parent-1" },
+);
 
-const rows = (items: readonly Record<string, unknown>[]) =>
-	rowsResult(items, { limit: 100, hasMore: false, nextCursor: null });
-
-const aggregateRows = (items: readonly Record<string, unknown>[]) => ({
-	items,
-	type: "aggregate" as const,
-	pageInfo: { limit: 500, hasMore: false, nextCursor: null },
-});
-
-const progressRows = (items: readonly Record<string, unknown>[]) =>
-	rows(
-		items.map(({ id, createdAt, occurredAt, consumedOn, progressPercent, ...episode }) => ({
-			...episode,
-			milestone: {
-				pageInfo: { limit: 1, hasMore: false },
-				items: [
-					{
-						id,
-						createdAt,
-						occurredAt,
-						consumedOn,
-						properties: {},
-						progressPercent,
-						sessionEntityId: null,
-						consumptionMinutes: null,
-						entityId: "episode-entity",
-					},
-				],
-			},
-		})),
-	);
-
-const ACTIVITY_INPUT = {
-	coverageLimit: 50,
-	entityId: "parent-1",
-	parentEventLimit: 60,
-	episodeEventLimit: 100,
-	collectionEventLimit: 40,
-	episodeProgressLimit: 100,
-	timeZone: TimeZone.make("UTC"),
-};
-
-const COVERAGE_ROW = { id: "parent-1", episodeTotal: 6, watchedTotal: 2, upcomingTotal: 0 };
-
-const activityRecipe = () =>
-	bindRecipe(fixtureRecipes.activityRecipe({ reference: { kind: "self" } }), {
-		entityId: { ...ACTIVITY_INPUT, reference: { kind: "self" } }.entityId,
-	});
 const PARENT_EVENT_ROW = {
 	text: null,
 	rating: null,
@@ -147,44 +80,9 @@ const WATCH_DAY_ROW = {
 	lastWatchedAt: "2024-02-01T20:00:00.000Z",
 };
 
-const decodeActivity = (
-	input: {
-		readonly watchCount?: number;
-		readonly coverage?: readonly Record<string, unknown>[];
-		readonly watchDays?: readonly Record<string, unknown>[];
-		readonly parentEvents?: readonly Record<string, unknown>[];
-		readonly seasonEvents?: readonly Record<string, unknown>[];
-		readonly episodeEvents?: readonly Record<string, unknown>[];
-		readonly watchDayReviews?: readonly Record<string, unknown>[];
-		readonly watchDaySources?: readonly Record<string, unknown>[];
-		readonly episodeProgress?: readonly Record<string, unknown>[];
-		readonly collectionEvents?: readonly Record<string, unknown>[];
-	} = {},
-) =>
-	activityRecipe().decode({
-		data: {
-			parentEvents: rows(input.parentEvents ?? []),
-			seasonEvents: rows(input.seasonEvents ?? []),
-			episodeEvents: rows(input.episodeEvents ?? []),
-			coverage: rows(input.coverage ?? [COVERAGE_ROW]),
-			watchDayReviews: rows(input.watchDayReviews ?? []),
-			collectionEvents: rows(input.collectionEvents ?? []),
-			episodeProgress: progressRows(input.episodeProgress ?? []),
-			watchDaySources: aggregateRows(input.watchDaySources ?? []),
-			watchDays: aggregateRows(input.watchDays ?? [WATCH_DAY_ROW]),
-			totals: rows([
-				{
-					episodeTotal: 0,
-					watchedTotal: 0,
-					upcomingTotal: 0,
-					consumedAmount: 66,
-					historyEventCount: 0,
-					unknownAmountCount: 0,
-					consumptionProcessing: "ready",
-					completionCount: input.watchCount ?? 0,
-				},
-			]),
-		},
+const decodeActivity = (input: Parameters<typeof episodicActivityData>[0]) =>
+	activityRecipe.decode({
+		data: episodicActivityData({ watchCount: 0, watchDays: [WATCH_DAY_ROW], ...input }),
 	});
 
 describe("episodic media recipes", () => {
@@ -326,33 +224,15 @@ describe("episodic media recipes", () => {
 	});
 
 	it("reports truncation when watch-day sources hold more rows", () => {
+		const data = episodicActivityData({ watchDays: [WATCH_DAY_ROW] });
 		expect(
-			activityRecipe().decode({
+			activityRecipe.decode({
 				data: {
-					parentEvents: rows([]),
-					seasonEvents: rows([]),
-					episodeEvents: rows([]),
-					watchDayReviews: rows([]),
-					collectionEvents: rows([]),
-					coverage: rows([COVERAGE_ROW]),
-					episodeProgress: progressRows([]),
-					watchDays: aggregateRows([WATCH_DAY_ROW]),
+					...data,
 					watchDaySources: {
-						...aggregateRows([]),
+						...data.watchDaySources,
 						pageInfo: { limit: 1000, hasMore: true, nextCursor: "source-cursor" },
 					},
-					totals: rows([
-						{
-							episodeTotal: 0,
-							watchedTotal: 0,
-							upcomingTotal: 0,
-							consumedAmount: 66,
-							completionCount: 1,
-							historyEventCount: 0,
-							unknownAmountCount: 0,
-							consumptionProcessing: "ready",
-						},
-					]),
 				},
 			}),
 		).toMatchObject({ success: { truncated: true, hasMoreActivities: true } });
@@ -360,33 +240,14 @@ describe("episodic media recipes", () => {
 
 	it("reports truncation when any activity page holds more rows", () => {
 		expect(
-			activityRecipe().decode({
+			activityRecipe.decode({
 				data: {
-					parentEvents: rows([]),
-					seasonEvents: rows([]),
-					watchDayReviews: rows([]),
-					collectionEvents: rows([]),
-					coverage: rows([COVERAGE_ROW]),
-					episodeProgress: progressRows([]),
-					watchDaySources: aggregateRows([]),
-					watchDays: aggregateRows([WATCH_DAY_ROW]),
+					...episodicActivityData({ watchDays: [WATCH_DAY_ROW] }),
 					episodeEvents: rowsResult([EPISODE_EVENT_ROW], {
 						limit: 100,
 						hasMore: true,
 						nextCursor: "episode-cursor",
 					}),
-					totals: rows([
-						{
-							episodeTotal: 0,
-							watchedTotal: 0,
-							upcomingTotal: 0,
-							consumedAmount: 66,
-							completionCount: 1,
-							historyEventCount: 0,
-							unknownAmountCount: 0,
-							consumptionProcessing: "ready",
-						},
-					]),
 				},
 			}),
 		).toMatchObject({ success: { truncated: true } });

@@ -1,8 +1,11 @@
 import type { SandboxManifest, ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import {
+	type ProviderDetailsRelatedEntityGroup,
+	type ProviderDetailsResult,
 	type ProviderOperation,
 	providerOperationContracts,
 	type ProviderOperationRun,
+	type ProviderRelatedInput,
 } from "@ryot-io/plugin-backend-sdk/provider";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, type Schema } from "@ryot-io/plugin-kit/effect";
@@ -96,3 +99,42 @@ export const makeIgdbTestHost =
 			),
 			...overrides,
 		});
+
+export const relatedGroup = (result: ProviderDetailsResult, slug: string) =>
+	result.relatedEntityGroups?.find(({ relationshipSchemaSlug }) => relationshipSchemaSlug === slug);
+
+export const emptyCreditGroup = {
+	entities: [],
+	direction: "incoming",
+	synchronization: "authoritative",
+};
+export const completeAdditiveGroup = {
+	direction: "outgoing",
+	synchronization: "additive",
+	coverage: { status: "complete" },
+} satisfies Partial<ProviderDetailsRelatedEntityGroup>;
+
+export const makeRelatedPage =
+	<Failure>(
+		run: ProviderOperationRun<"related", Failure>,
+		entitySchemaSlug: string,
+		externalId: string,
+	) =>
+	(
+		host: ScriptHost,
+		relationshipSchemaSlug: string,
+		continuation: ProviderRelatedInput["continuation"],
+	) =>
+		runProviderTest(
+			"related",
+			run,
+			{
+				externalId,
+				continuation,
+				properties: {},
+				entitySchemaSlug,
+				direction: "outgoing",
+				relationshipSchemaSlug,
+			},
+			host,
+		);

@@ -1,15 +1,8 @@
 import { afterEach, describe, expect } from "bun:test";
 
 import type { JsonValue } from "@ryot-io/contract/schema/json";
-import {
-	createTestRyotClock,
-	disposePluginBridges,
-	mountPluginPage,
-	pluginContributor,
-	routeLocation,
-	savedViewPageContext,
-} from "@ryot-io/plugin-client-sdk/testing";
-import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
+import { createTestRyotClock, disposePluginBridges } from "@ryot-io/plugin-client-sdk/testing";
+import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
@@ -17,15 +10,13 @@ import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
 import { useState } from "react";
 
-import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
-import { fitnessCatalogs } from "../../tests/client/test-text";
+import { documentText, mountAnalyticsPage } from "../../tests/client/analytics-page";
 import { AnalyticsMeasurements } from "./measurements";
 import type { AnalyticsScope, MeasurementReading } from "./reporting-model";
 
 afterEach(disposePluginBridges);
 
-const documentText = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-type QueryReply = Parameters<ReturnType<typeof mountPluginPage>["replyQuery"]>[1];
+type QueryReply = Parameters<ReturnType<typeof mountAnalyticsPage>["replyQuery"]>[1];
 
 const selection: AnalyticsScope["selection"] = {
 	grouping: "day",
@@ -84,77 +75,25 @@ const scopeFor = (owner = "fitness-owner", selected = selection): AnalyticsScope
 });
 
 const mountMeasurements = (clock: ReturnType<typeof createTestRyotClock>, selected = selection) => {
-	const page = mountPluginPage(
-		() => <AnalyticsMeasurements scope={scopeFor("fitness-owner", selected)} />,
-		{
-			catalogs: fitnessCatalogs,
-			bootstrap: clock.bootstrap,
-			location: routeLocation("/v/analytics"),
-			queryExecution: () => ({
-				weekStart: 1,
-				now: clock.now(),
-				timeZone: TimeZone.make("America/New_York"),
-			}),
-			page: {
-				...savedViewPageContext({
-					settings: {},
-					savedViewId: "analytics",
-					rendererName: "analytics",
-					view: { icon: "chart", name: "Analytics" },
-				}),
-				contributors: [
-					pluginContributor({
-						name: "Fitness",
-						pluginId: "fitness-owner",
-						packageId: PLUGIN_PACKAGE_ID,
-					}),
-				],
-			},
-		},
-	);
+	const page = mountAnalyticsPage(clock, () => (
+		<AnalyticsMeasurements scope={scopeFor("fitness-owner", selected)} />
+	));
 	return page;
 };
 
 const mountOwnerSwitch = (clock: ReturnType<typeof createTestRyotClock>) =>
-	mountPluginPage(
-		function OwnerSwitch() {
-			const [owner, setOwner] = useState("fitness-owner");
-			return (
-				<>
-					<button onClick={() => setOwner("fitness-other")}>Switch owner</button>
-					<AnalyticsMeasurements scope={scopeFor(owner)} />
-				</>
-			);
-		},
-		{
-			catalogs: fitnessCatalogs,
-			bootstrap: clock.bootstrap,
-			location: routeLocation("/v/analytics"),
-			queryExecution: () => ({
-				weekStart: 1,
-				now: clock.now(),
-				timeZone: TimeZone.make("America/New_York"),
-			}),
-			page: {
-				...savedViewPageContext({
-					settings: {},
-					savedViewId: "analytics",
-					rendererName: "analytics",
-					view: { icon: "chart", name: "Analytics" },
-				}),
-				contributors: [
-					pluginContributor({
-						name: "Fitness",
-						pluginId: "fitness-owner",
-						packageId: PLUGIN_PACKAGE_ID,
-					}),
-				],
-			},
-		},
-	);
+	mountAnalyticsPage(clock, function OwnerSwitch() {
+		const [owner, setOwner] = useState("fitness-owner");
+		return (
+			<>
+				<button onClick={() => setOwner("fitness-other")}>Switch owner</button>
+				<AnalyticsMeasurements scope={scopeFor(owner)} />
+			</>
+		);
+	});
 
 const replyMetrics = (
-	page: ReturnType<typeof mountPluginPage>,
+	page: ReturnType<typeof mountAnalyticsPage>,
 	items: readonly ReturnType<typeof metric>[],
 	nextCursor: null | string = null,
 ) => {
@@ -168,7 +107,7 @@ const replyMetrics = (
 };
 
 const replyRequest = (
-	page: ReturnType<typeof mountPluginPage>,
+	page: ReturnType<typeof mountAnalyticsPage>,
 	queryKey: string,
 	index: number,
 	outcome: QueryReply,
@@ -183,7 +122,7 @@ const replyRequest = (
 const metricOptionName = (name: string) => new RegExp(`^${name}`);
 
 const chooseMetric = (
-	page: ReturnType<typeof mountPluginPage>,
+	page: ReturnType<typeof mountAnalyticsPage>,
 	name: string,
 	metricData: ReturnType<typeof metric>,
 ) =>
@@ -202,7 +141,7 @@ const chooseMetric = (
 		);
 	});
 
-const openPicker = (page: ReturnType<typeof mountPluginPage>) =>
+const openPicker = (page: ReturnType<typeof mountAnalyticsPage>) =>
 	Effect.gen(function* () {
 		const trigger = yield* Effect.promise(() =>
 			screen.findByRole("button", { name: "Choose a metric" }),
@@ -215,7 +154,7 @@ const openPicker = (page: ReturnType<typeof mountPluginPage>) =>
 	});
 
 const dispose = (
-	page: ReturnType<typeof mountPluginPage>,
+	page: ReturnType<typeof mountAnalyticsPage>,
 	clock: ReturnType<typeof createTestRyotClock>,
 ) =>
 	Effect.gen(function* () {

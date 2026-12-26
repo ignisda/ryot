@@ -1,23 +1,15 @@
 import { afterEach, describe, expect } from "bun:test";
 
-import {
-	createTestRyotClock,
-	disposePluginBridges,
-	mountPluginPage,
-	pluginContributor,
-	routeLocation,
-	savedViewPageContext,
-} from "@ryot-io/plugin-client-sdk/testing";
-import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
+import { createTestRyotClock, disposePluginBridges } from "@ryot-io/plugin-client-sdk/testing";
+import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
-import { act, type ComponentType } from "react";
+import { act } from "react";
 
-import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
-import { fitnessCatalogs } from "../../tests/client/test-text";
+import { documentText, itemAt, mountAnalyticsPage } from "../../tests/client/analytics-page";
 import type { AnalyticsScope, WorkoutDrillRequest } from "./reporting-model";
 import { AnalyticsWorkoutDrill } from "./workout-drill";
 
@@ -42,15 +34,6 @@ const request: WorkoutDrillRequest = {
 	filter: { kind: "targets", id: "target-upper-back" },
 };
 
-const documentText = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const itemAt = <Item,>(items: readonly Item[], index: number): Item => {
-	const item = items[index];
-	if (item === undefined) {
-		throw new Error(`Expected an item at index ${index}`);
-	}
-	return item;
-};
-
 const workoutsResponse = (
 	nextCursor: null | string,
 	items: readonly Record<string, unknown>[],
@@ -71,33 +54,6 @@ const workoutRow = (
 	activeDuration: null | number,
 ) => ({ id, name, startedAt, activeDuration });
 
-const mountPage = (clock: ReturnType<typeof createTestRyotClock>, Component: ComponentType) =>
-	mountPluginPage(Component, {
-		catalogs: fitnessCatalogs,
-		bootstrap: clock.bootstrap,
-		location: routeLocation("/v/analytics"),
-		queryExecution: () => ({
-			weekStart: 1,
-			now: clock.now(),
-			timeZone: TimeZone.make("America/New_York"),
-		}),
-		page: {
-			...savedViewPageContext({
-				settings: {},
-				savedViewId: "analytics",
-				rendererName: "analytics",
-				view: { icon: "chart", name: "Analytics" },
-			}),
-			contributors: [
-				pluginContributor({
-					name: "Fitness",
-					pluginId: "fitness-owner",
-					packageId: PLUGIN_PACKAGE_ID,
-				}),
-			],
-		},
-	});
-
 const preferences = { energyUnit: "kcal", unitSystem: "metric" } as const;
 
 describe("Fitness analytics workout drill", () => {
@@ -106,7 +62,7 @@ describe("Fitness analytics workout drill", () => {
 		() =>
 			Effect.gen(function* () {
 				const clock = createTestRyotClock();
-				const page = mountPage(clock, () => (
+				const page = mountAnalyticsPage(clock, () => (
 					<AnalyticsWorkoutDrill
 						scope={scope}
 						request={request}
@@ -158,7 +114,7 @@ describe("Fitness analytics workout drill", () => {
 		() =>
 			Effect.gen(function* () {
 				const clock = createTestRyotClock();
-				const page = mountPage(clock, () => (
+				const page = mountAnalyticsPage(clock, () => (
 					<AnalyticsWorkoutDrill
 						scope={scope}
 						request={request}

@@ -2,14 +2,7 @@ import { afterEach, describe, expect } from "bun:test";
 
 import { usePeriodCaption } from "@ryot-io/plugin-client-sdk/plugin";
 import { useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
-import {
-	createTestRyotClock,
-	disposePluginBridges,
-	mountPluginPage,
-	pluginContributor,
-	routeLocation,
-	savedViewPageContext,
-} from "@ryot-io/plugin-client-sdk/testing";
+import { createTestRyotClock, disposePluginBridges } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import type { ReportingSelection } from "@ryot-io/plugin-kit/schema";
@@ -17,8 +10,7 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { screen, waitFor } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
 
-import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
-import { fitnessCatalogs } from "../../tests/client/test-text";
+import { mountAnalyticsPage } from "../../tests/client/analytics-page";
 import { analyticsSummaryQuery } from "./queries";
 
 afterEach(disposePluginBridges);
@@ -78,31 +70,7 @@ const mountSummary = (
 			</>
 		);
 	}
-	return mountPluginPage(Probe, {
-		catalogs: fitnessCatalogs,
-		bootstrap: clock.bootstrap,
-		location: routeLocation("/v/analytics"),
-		queryExecution: () => ({
-			weekStart: 1,
-			now: clock.now(),
-			timeZone: TimeZone.make("America/New_York"),
-		}),
-		page: {
-			...savedViewPageContext({
-				settings: {},
-				savedViewId: "analytics",
-				rendererName: "analytics",
-				view: { icon: "chart", name: "Analytics" },
-			}),
-			contributors: [
-				pluginContributor({
-					name: "Fitness",
-					pluginId: "fitness-owner",
-					packageId: PLUGIN_PACKAGE_ID,
-				}),
-			],
-		},
-	});
+	return mountAnalyticsPage(clock, Probe);
 };
 
 describe("fitness analytics section queries", () => {

@@ -5,9 +5,11 @@ import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-bac
 import { Effect } from "@ryot-io/plugin-kit/effect";
 
 import {
+	emptyCreditGroup,
 	httpTextOrJson,
 	makeProviderTestHost,
 	providerConfig,
+	relatedGroup,
 	runProviderTest,
 	testProviderExecution,
 } from "../../../../tests/backend/provider-test-host";
@@ -90,11 +92,7 @@ describe("movie.tmdb sandbox script", () => {
 		return Effect.runPromise(
 			runProviderTest("details", provider.operations.details, { externalId: "1" }, host).pipe(
 				Effect.map((result) => {
-					expect(
-						result.relatedEntityGroups?.find(
-							({ relationshipSchemaSlug }) => relationshipSchemaSlug === "media-suggestion",
-						),
-					).toEqual({
+					expect(relatedGroup(result, "media-suggestion")).toEqual({
 						direction: "outgoing",
 						synchronization: "authoritative",
 						coverage: { status: "complete" },
@@ -126,9 +124,7 @@ describe("movie.tmdb sandbox script", () => {
 		return Effect.runPromise(
 			runProviderTest("details", provider.operations.details, { externalId: "1" }, host).pipe(
 				Effect.map((result) => {
-					const people = result.relatedEntityGroups?.find(
-						({ relationshipSchemaSlug }) => relationshipSchemaSlug === "person-to-movie",
-					)?.entities;
+					const people = relatedGroup(result, "person-to-movie")?.entities;
 					expect(people).toHaveLength(25);
 					expect(people?.find(({ externalId }) => externalId === "2227")).toMatchObject({
 						name: "Nicole Kidman",
@@ -181,28 +177,14 @@ describe("movie.tmdb sandbox script", () => {
 			return Effect.runPromise(
 				runProviderTest("details", provider.operations.details, { externalId: "1" }, host).pipe(
 					Effect.map((result) => {
-						const groups = result.relatedEntityGroups ?? [];
-						expect(
-							groups.find(
-								({ relationshipSchemaSlug }) => relationshipSchemaSlug === "person-to-movie",
-							),
-						).toMatchObject({
-							entities: [],
-							direction: "incoming",
+						expect(relatedGroup(result, "person-to-movie")).toMatchObject({
+							...emptyCreditGroup,
 							coverage: peopleCoverage,
-							synchronization: "authoritative",
 						});
-						expect(
-							groups.find(
-								({ relationshipSchemaSlug }) => relationshipSchemaSlug === "company-to-movie",
-							),
-						).toMatchObject({
-							entities: [],
-							direction: "incoming",
+						expect(relatedGroup(result, "company-to-movie")).toMatchObject({
+							...emptyCreditGroup,
 							coverage: companyCoverage,
-							synchronization: "authoritative",
 						});
-						return undefined;
 					}),
 				),
 			);

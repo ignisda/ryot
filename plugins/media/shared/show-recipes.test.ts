@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { bindRecipe, rowsResult } from "@ryot-io/ryotql-recipes/test-utils";
 
+import { episodicActivityData } from "../tests/client/episodic/activity-fixture";
 import { artworkSummaryFixture } from "../tests/client/summary-fixture";
 import { mediaGalleryRecipe } from "./artwork-recipes";
 import { showRecipes, showSeasonsRecipe } from "./show-recipes";
@@ -13,32 +14,6 @@ const showRows = (items: readonly Record<string, unknown>[]) =>
 const ACTIVITY_RECIPE = bindRecipe(showRecipes.activityRecipe({ reference: { kind: "self" } }), {
 	entityId: "show-1",
 });
-
-const activityRows = (items: readonly Record<string, unknown>[]) =>
-	rowsResult(items, { limit: 100, hasMore: false, nextCursor: null });
-
-const progressRows = (items: readonly Record<string, unknown>[]) =>
-	activityRows(
-		items.map(({ id, createdAt, occurredAt, consumedOn, progressPercent, ...episode }) => ({
-			...episode,
-			milestone: {
-				pageInfo: { limit: 1, hasMore: false },
-				items: [
-					{
-						id,
-						createdAt,
-						occurredAt,
-						consumedOn,
-						properties: {},
-						progressPercent,
-						sessionEntityId: null,
-						consumptionMinutes: null,
-						entityId: "episode-entity",
-					},
-				],
-			},
-		})),
-	);
 
 const EPISODE_PROGRESS_ROW = {
 	seasonNumber: 0,
@@ -53,24 +28,6 @@ const EPISODE_PROGRESS_ROW = {
 	occurredAt: "2024-02-03T09:00:00.000Z",
 };
 
-const WATCH_DAY_ROW = {
-	missing: 0,
-	minutes: 45,
-	runtime: 31,
-	seasonNumber: 1,
-	episodeNumber: 1,
-	day: "2024-02-01",
-	episodeId: "episode-1",
-	episodeName: "The Arrest",
-	lastWatchedAt: "2024-02-01T20:00:00.000Z",
-};
-
-const aggregateRows = (items: readonly Record<string, unknown>[]) => ({
-	items,
-	type: "aggregate" as const,
-	pageInfo: { limit: 500, hasMore: false, nextCursor: null },
-});
-
 const SEASON_ROW = {
 	id: "season-1",
 	seasonNumber: 1,
@@ -78,43 +35,6 @@ const SEASON_ROW = {
 	watchedTotal: 1,
 	upcomingTotal: 0,
 };
-
-const decodeActivity = (
-	input: {
-		readonly watchCount?: number;
-		readonly coverage?: readonly Record<string, unknown>[];
-		readonly watchDays?: readonly Record<string, unknown>[];
-		readonly parentEvents?: readonly Record<string, unknown>[];
-		readonly episodeEvents?: readonly Record<string, unknown>[];
-		readonly episodeProgress?: readonly Record<string, unknown>[];
-		readonly collectionEvents?: readonly Record<string, unknown>[];
-	} = {},
-) =>
-	ACTIVITY_RECIPE.decode({
-		data: {
-			seasonEvents: activityRows([]),
-			watchDayReviews: activityRows([]),
-			watchDaySources: aggregateRows([]),
-			parentEvents: activityRows(input.parentEvents ?? []),
-			coverage: activityRows(input.coverage ?? [SEASON_ROW]),
-			episodeEvents: activityRows(input.episodeEvents ?? []),
-			episodeProgress: progressRows(input.episodeProgress ?? []),
-			watchDays: aggregateRows(input.watchDays ?? [WATCH_DAY_ROW]),
-			collectionEvents: activityRows(input.collectionEvents ?? []),
-			totals: activityRows([
-				{
-					episodeTotal: 0,
-					watchedTotal: 0,
-					upcomingTotal: 0,
-					consumedAmount: 66,
-					historyEventCount: 0,
-					unknownAmountCount: 0,
-					consumptionProcessing: "ready",
-					completionCount: input.watchCount ?? 0,
-				},
-			]),
-		},
-	});
 
 const SHOW_SUMMARY_ROW = {
 	owned: false,
@@ -283,7 +203,14 @@ describe("media show query recipes", () => {
 	});
 
 	it("decodes special-episode progress with its season and episode identity", () => {
-		expect(decodeActivity({ episodeProgress: [EPISODE_PROGRESS_ROW] })).toMatchObject({
+		expect(
+			ACTIVITY_RECIPE.decode({
+				data: episodicActivityData({
+					coverage: [SEASON_ROW],
+					episodeProgress: [EPISODE_PROGRESS_ROW],
+				}),
+			}),
+		).toMatchObject({
 			success: {
 				events: [
 					{

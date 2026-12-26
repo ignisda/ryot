@@ -3,10 +3,12 @@ import { describe, expect, it } from "bun:test";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 
 import {
+	emptyCreditGroup,
 	httpTextOrJson,
 	makeProviderTestHost,
 	providerCache,
 	providerConfig,
+	relatedGroup,
 	runProviderTest,
 } from "../../../../tests/backend/provider-test-host";
 import provider from "./provider.sandbox";
@@ -163,28 +165,14 @@ describe("movie.tvdb sandbox script", () => {
 			return Effect.runPromise(
 				runProviderTest("details", provider.operations.details, { externalId: "1" }, host).pipe(
 					Effect.map((result) => {
-						const groups = result.relatedEntityGroups ?? [];
-						expect(
-							groups.find(
-								({ relationshipSchemaSlug }) => relationshipSchemaSlug === "person-to-movie",
-							),
-						).toMatchObject({
-							entities: [],
-							direction: "incoming",
+						expect(relatedGroup(result, "person-to-movie")).toMatchObject({
+							...emptyCreditGroup,
 							coverage: peopleCoverage,
-							synchronization: "authoritative",
 						});
-						expect(
-							groups.find(
-								({ relationshipSchemaSlug }) => relationshipSchemaSlug === "company-to-movie",
-							),
-						).toMatchObject({
-							entities: [],
-							direction: "incoming",
+						expect(relatedGroup(result, "company-to-movie")).toMatchObject({
+							...emptyCreditGroup,
 							coverage: companyCoverage,
-							synchronization: "authoritative",
 						});
-						return undefined;
 					}),
 				),
 			);

@@ -1,14 +1,7 @@
 import { afterEach, describe, expect } from "bun:test";
 
-import {
-	createTestRyotClock,
-	disposePluginBridges,
-	mountPluginPage,
-	pluginContributor,
-	routeLocation,
-	savedViewPageContext,
-} from "@ryot-io/plugin-client-sdk/testing";
-import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
+import { createTestRyotClock, disposePluginBridges } from "@ryot-io/plugin-client-sdk/testing";
+import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
@@ -16,9 +9,8 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
 
-import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
 import { analyticsTrendResponse } from "../../tests/client/analytics-fixtures";
-import { fitnessCatalogs } from "../../tests/client/test-text";
+import { documentText, mountAnalyticsPage } from "../../tests/client/analytics-page";
 import type {
 	AnalyticsDisplayPreferences,
 	AnalyticsScope,
@@ -49,7 +41,6 @@ const workoutPoint = (at: string, value: null | number) => ({
 	observations: 1,
 	knownValues: value === null ? 0 : 1,
 });
-const documentText = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const tableToggles = () => screen.getAllByRole("radio", { name: "Table" });
 
 const mountWorkouts = (
@@ -62,7 +53,8 @@ const mountWorkouts = (
 		reference: { kind: "local", pluginId: PluginId.make("fitness-owner") },
 	};
 	const drillRequests: WorkoutDrillRequest[] = [];
-	const page = mountPluginPage(
+	const page = mountAnalyticsPage(
+		clock,
 		() => (
 			<AnalyticsWorkouts
 				scope={scope}
@@ -70,33 +62,13 @@ const mountWorkouts = (
 				onOpenWorkouts={(request) => drillRequests.push(request)}
 			/>
 		),
-		{
-			catalogs: fitnessCatalogs,
-			bootstrap: clock.bootstrap,
-			location: routeLocation("/v/analytics"),
-			queryExecution: () => ({ weekStart: 1, now: clock.now(), timeZone: TimeZone.make("UTC") }),
-			page: {
-				...savedViewPageContext({
-					settings: {},
-					savedViewId: "analytics",
-					rendererName: "analytics",
-					view: { icon: "chart", name: "Analytics" },
-				}),
-				contributors: [
-					pluginContributor({
-						name: "Fitness",
-						pluginId: "fitness-owner",
-						packageId: PLUGIN_PACKAGE_ID,
-					}),
-				],
-			},
-		},
+		scope.timeZone,
 	);
 	return { page, drillRequests };
 };
 
 const answerInitial = Effect.fnUntraced(function* (
-	page: ReturnType<typeof mountPluginPage>,
+	page: ReturnType<typeof mountAnalyticsPage>,
 	answered: Set<string>,
 	options: {
 		readonly failedHours?: boolean;

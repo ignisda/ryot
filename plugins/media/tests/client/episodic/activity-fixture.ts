@@ -1,23 +1,13 @@
 import { Result } from "@ryot-io/plugin-kit/effect";
 import type { ProjectionProcessing } from "@ryot-io/plugin-kit/ryotql";
-import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindRecipe } from "@ryot-io/ryotql-recipes/test-utils";
 
 import { headlineTotals, rowsResult, watchDayResults } from "../query-result-fixture";
 import { episodicFixtureRecipes } from "./recipes";
 
-const EPISODIC_ACTIVITY_INPUT = {
-	coverageLimit: 100,
-	entityId: "parent-1",
-	parentEventLimit: 60,
-	episodeEventLimit: 100,
-	collectionEventLimit: 60,
-	episodeProgressLimit: 100,
-	timeZone: TimeZone.make("UTC"),
-};
 const episodicActivityFixtureRecipe = bindRecipe(
 	episodicFixtureRecipes.activityRecipe({ reference: { kind: "self" } }),
-	{ entityId: { ...EPISODIC_ACTIVITY_INPUT, reference: { kind: "self" } }.entityId },
+	{ entityId: "parent-1" },
 );
 const emptyEventProperties = {
 	text: null,
@@ -168,6 +158,7 @@ type ActivityRows = {
 	readonly consumptionProcessing?: ProjectionProcessing;
 	readonly coverage?: readonly Record<string, unknown>[];
 	readonly watchDays?: readonly Record<string, unknown>[];
+	readonly seasonEvents?: readonly Record<string, unknown>[];
 	readonly parentEvents?: readonly Record<string, unknown>[];
 	readonly episodeEvents?: readonly Record<string, unknown>[];
 	readonly watchDayReviews?: readonly Record<string, unknown>[];
@@ -202,51 +193,52 @@ const progressRows = (items: readonly Record<string, unknown>[]) =>
 		false,
 	);
 
-export const decodeEpisodicActivity = (input: ActivityRows = {}) => {
+export const episodicActivityData = (input: ActivityRows) => {
 	const hasMore = input.truncated === true;
 	const coverage = input.coverage ?? [episodicCoverageRow];
-	return Result.getOrThrow(
+	return {
+		coverage: activityRows(coverage, false),
+		episodeProgress: progressRows(input.episodeProgress ?? []),
+		seasonEvents: activityRows(input.seasonEvents ?? [], false),
+		episodeEvents: activityRows(input.episodeEvents ?? [], false),
+		watchDayReviews: activityRows(input.watchDayReviews ?? [], false),
+		collectionEvents: activityRows(input.collectionEvents ?? [], false),
+		...watchDayResults(input.watchDays ?? [], hasMore),
+		parentEvents: activityRows(input.parentEvents ?? [], hasMore),
+		totals: activityRows(
+			[
+				{
+					historyEventCount: 0,
+					completionCount: input.watchCount ?? 1,
+					...headlineTotals(coverage),
+					consumedAmount: input.consumedAmount ?? 116,
+					unknownAmountCount: input.unknownAmountCount ?? 0,
+					consumptionProcessing: input.consumptionProcessing ?? "ready",
+				},
+			],
+			false,
+		),
+	};
+};
+
+export const decodeEpisodicActivity = (input: ActivityRows = {}) =>
+	Result.getOrThrow(
 		episodicActivityFixtureRecipe.decode({
-			data: {
-				seasonEvents: activityRows([], false),
-				coverage: activityRows(coverage, false),
-				watchDayReviews: activityRows(input.watchDayReviews ?? [], false),
-				episodeProgress: progressRows(input.episodeProgress ?? [episodicProgressRow]),
-				episodeEvents: activityRows(input.episodeEvents ?? [episodicEpisodeReviewEventRow], false),
-				collectionEvents: activityRows(
-					input.collectionEvents ?? [episodicCollectionAddedEventRow],
-					false,
-				),
-				...watchDayResults(
-					input.watchDays ?? [episodicFirstWatchDayRow, episodicSecondWatchDayRow],
-					hasMore,
-				),
-				parentEvents: activityRows(
-					input.parentEvents ?? [
-						episodicLibraryEventRow,
-						episodicBacklogEventRow,
-						episodicCompletionEventRow,
-						episodicReviewEventRow,
-					],
-					hasMore,
-				),
-				totals: activityRows(
-					[
-						{
-							historyEventCount: 0,
-							completionCount: input.watchCount ?? 1,
-							...headlineTotals(coverage),
-							consumedAmount: input.consumedAmount ?? 116,
-							unknownAmountCount: input.unknownAmountCount ?? 0,
-							consumptionProcessing: input.consumptionProcessing ?? "ready",
-						},
-					],
-					false,
-				),
-			},
+			data: episodicActivityData({
+				episodeProgress: [episodicProgressRow],
+				episodeEvents: [episodicEpisodeReviewEventRow],
+				collectionEvents: [episodicCollectionAddedEventRow],
+				watchDays: [episodicFirstWatchDayRow, episodicSecondWatchDayRow],
+				parentEvents: [
+					episodicLibraryEventRow,
+					episodicBacklogEventRow,
+					episodicCompletionEventRow,
+					episodicReviewEventRow,
+				],
+				...input,
+			}),
 		}),
 	);
-};
 
 export const rewatchedEpisodicActivity = () =>
 	decodeEpisodicActivity({

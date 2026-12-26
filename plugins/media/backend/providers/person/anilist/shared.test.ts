@@ -5,7 +5,9 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 import { objectContaining } from "@ryot-io/testing/matchers";
 
 import {
+	completeAdditiveGroup,
 	makeProviderTestHost,
+	makeRelatedPage,
 	runProviderTest,
 } from "../../../../tests/backend/provider-test-host";
 import { anilistMediaReference, anilistStaff } from "../../../lib/vendors/anilist.test-support";
@@ -13,25 +15,13 @@ import provider from "./provider.sandbox";
 
 const makeHost = makeProviderTestHost(provider.manifest);
 
-const relatedInput = (relationshipSchemaSlug: string, page = 2) => ({
-	properties: {},
-	externalId: "1",
-	relationshipSchemaSlug,
-	continuation: { page },
-	entitySchemaSlug: "person",
-	direction: "outgoing" as const,
-});
+const relatedPage = makeRelatedPage(provider.operations.related, "person", "1");
 
 describe("person.anilist sandbox script", () => {
 	it("completes an empty resumed terminal staff page", () => {
 		const host = makeHost(() => anilistStaff({}));
 		return Effect.runPromise(
-			runProviderTest(
-				"related",
-				provider.operations.related,
-				relatedInput("person-to-anime"),
-				host,
-			).pipe(
+			relatedPage(host, "person-to-anime", { page: 2 }).pipe(
 				Effect.map((result) => {
 					expect(result).toEqual({ entities: [], coverage: { status: "complete" } });
 				}),
@@ -47,14 +37,7 @@ describe("person.anilist sandbox script", () => {
 					: anilistStaff({ staffMedia: { edges: [], pageInfo: null } }),
 			);
 			return expect(
-				Effect.runPromise(
-					runProviderTest(
-						"related",
-						provider.operations.related,
-						relatedInput("person-to-anime"),
-						host,
-					),
-				),
+				Effect.runPromise(relatedPage(host, "person-to-anime", { page: 2 })),
 			).rejects.toThrow(kind === "failure" ? "Staff page unavailable" : "connection is malformed");
 		},
 	);
@@ -90,9 +73,7 @@ describe("person.anilist sandbox script", () => {
 			Effect.map((result) => {
 				expect(result.relatedEntityGroups).toEqual([
 					{
-						direction: "outgoing",
-						synchronization: "additive",
-						coverage: { status: "complete" },
+						...completeAdditiveGroup,
 						relationshipSchemaSlug: "person-to-anime",
 						entities: [
 							{
@@ -108,9 +89,7 @@ describe("person.anilist sandbox script", () => {
 						],
 					},
 					{
-						direction: "outgoing",
-						synchronization: "additive",
-						coverage: { status: "complete" },
+						...completeAdditiveGroup,
 						relationshipSchemaSlug: "person-to-manga",
 						entities: [
 							{
@@ -167,12 +146,7 @@ describe("person.anilist sandbox script", () => {
 						coverage: { status: "more", continuation: { page: 2 } },
 					}),
 				);
-				return runProviderTest(
-					"related",
-					provider.operations.related,
-					relatedInput("person-to-manga", 2),
-					host,
-				);
+				return relatedPage(host, "person-to-manga", { page: 2 });
 			}),
 			Effect.flatMap((result) => {
 				expect(result).toEqual<unknown>({
@@ -181,12 +155,7 @@ describe("person.anilist sandbox script", () => {
 						objectContaining({ externalId: "3", relationshipProperties: { roles: ["Writer"] } }),
 					],
 				});
-				return runProviderTest(
-					"related",
-					provider.operations.related,
-					relatedInput("person-to-manga", 3),
-					host,
-				);
+				return relatedPage(host, "person-to-manga", { page: 3 });
 			}),
 			Effect.map((result) => {
 				expect(requestedPages).toEqual([1, 2, 3]);

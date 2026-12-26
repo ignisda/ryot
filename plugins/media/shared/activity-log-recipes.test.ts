@@ -6,7 +6,9 @@ import { savedViewDataSourceAccess, validateRyotQLDocument } from "@ryot-io/ryot
 
 import { mediaActivityLogContextRecipe } from "./activity-log-recipes";
 
-const reference = { kind: "self" } as const;
+const recipe = bindRecipe(mediaActivityLogContextRecipe({ reference: { kind: "self" } }), {
+	entityId: "entity-1",
+});
 
 const rows = (items: readonly Record<string, unknown>[]) =>
 	rowsResult(items, { limit: 100, hasMore: false, nextCursor: null });
@@ -56,9 +58,7 @@ const decodeContext = (
 	recentConsumedOn: readonly string[] = [],
 	platforms: readonly string[] = [],
 ) =>
-	bindRecipe(mediaActivityLogContextRecipe({ reference: reference }), {
-		entityId: "entity-1",
-	}).decode({
+	recipe.decode({
 		data: {
 			recentPlatforms: aggregateRows([]),
 			entityPlatforms: aggregateRows(platforms),
@@ -68,14 +68,9 @@ const decodeContext = (
 		},
 	});
 
-const valid = (recipe: { readonly document: Parameters<typeof validateRyotQLDocument>[0] }) =>
-	expect(validateRyotQLDocument(recipe.document, savedViewDataSourceAccess).error).toBeNull();
-
 describe("media activity log context recipe", () => {
 	it("validates the document", () => {
-		valid(
-			bindRecipe(mediaActivityLogContextRecipe({ reference: reference }), { entityId: "entity-1" }),
-		);
+		expect(validateRyotQLDocument(recipe.document, savedViewDataSourceAccess).error).toBeNull();
 	});
 
 	it("lists this entity's sources before recent ones without repeats", () => {

@@ -5,7 +5,9 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 import { objectContaining } from "@ryot-io/testing/matchers";
 
 import {
+	completeAdditiveGroup,
 	makeProviderTestHost,
+	makeRelatedPage,
 	runProviderTest,
 } from "../../../../tests/backend/provider-test-host";
 import { anilistQueries } from "../../../lib/vendors/anilist";
@@ -23,14 +25,7 @@ const studioResponse = (media: StudioMedia) =>
 		Studio: { media, siteUrl: null, name: "Studio" },
 	});
 
-const relatedInput = (relationshipSchemaSlug: string, page = 2) => ({
-	properties: {},
-	externalId: "1",
-	relationshipSchemaSlug,
-	continuation: { page },
-	entitySchemaSlug: "company",
-	direction: "outgoing" as const,
-});
+const relatedPage = makeRelatedPage(provider.operations.related, "company", "1");
 
 describe("company.anilist sandbox script", () => {
 	it("skips edges without a classifiable media", () => {
@@ -41,12 +36,7 @@ describe("company.anilist sandbox script", () => {
 			}),
 		);
 		return Effect.runPromise(
-			runProviderTest(
-				"related",
-				provider.operations.related,
-				relatedInput("company-to-anime"),
-				host,
-			).pipe(
+			relatedPage(host, "company-to-anime", { page: 2 }).pipe(
 				Effect.map((result) => {
 					expect(result).toEqual({ entities: [], coverage: { status: "complete" } });
 				}),
@@ -73,9 +63,7 @@ describe("company.anilist sandbox script", () => {
 				});
 				expect(result.relatedEntityGroups).toEqual([
 					{
-						direction: "outgoing",
-						synchronization: "additive",
-						coverage: { status: "complete" },
+						...completeAdditiveGroup,
 						relationshipSchemaSlug: "company-to-anime",
 						entities: [
 							{
@@ -87,9 +75,7 @@ describe("company.anilist sandbox script", () => {
 						],
 					},
 					{
-						direction: "outgoing",
-						synchronization: "additive",
-						coverage: { status: "complete" },
+						...completeAdditiveGroup,
 						relationshipSchemaSlug: "company-to-manga",
 						entities: [
 							{
@@ -136,21 +122,11 @@ describe("company.anilist sandbox script", () => {
 						coverage: { status: "more", continuation: { page: 2 } },
 					}),
 				);
-				return runProviderTest(
-					"related",
-					provider.operations.related,
-					relatedInput("company-to-manga", 2),
-					host,
-				);
+				return relatedPage(host, "company-to-manga", { page: 2 });
 			}),
 			Effect.flatMap((result) => {
 				expect(result.coverage).toEqual({ status: "more", continuation: { page: 3 } });
-				return runProviderTest(
-					"related",
-					provider.operations.related,
-					relatedInput("company-to-manga", 3),
-					host,
-				);
+				return relatedPage(host, "company-to-manga", { page: 3 });
 			}),
 			Effect.map((result) => {
 				expect(requestedPages).toEqual([1, 2, 3]);
