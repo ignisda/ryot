@@ -47,7 +47,7 @@ const mountRatings = (userPreferences?: PluginUserPreferences) =>
 const answerRatings = (page: ReturnType<typeof mountPluginPage>, requestId: string) =>
 	page.replyQuery(requestId, {
 		outcome: "success",
-		response: {
+		value: {
 			data: {
 				entryLog: {
 					type: "rows",
@@ -95,7 +95,7 @@ const answerRows = (
 ) =>
 	page.replyQuery(requestId, {
 		outcome: "success",
-		response: {
+		value: {
 			data: {
 				entryLog: {
 					type: "rows",

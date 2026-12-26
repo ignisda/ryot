@@ -63,7 +63,7 @@ const openPage = (days: readonly { app: string; date: string; count: number }[])
 			};
 			page.replyQuery(requestId, {
 				outcome: "success",
-				response: {
+				value: {
 					data: Object.fromEntries(
 						Object.entries(data).filter(([key]) => Object.keys(queries).includes(key)),
 					),

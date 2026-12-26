@@ -179,7 +179,7 @@ const answerSources = (page: Page, sources: readonly Record<string, unknown>[]) 
 				answered(page).add(request.requestId);
 				page.replyQuery(request.requestId, {
 					outcome: "success",
-					response: { data: { calendarSources: rows(sources) } },
+					value: { data: { calendarSources: rows(sources) } },
 				});
 			}
 		}),
@@ -218,7 +218,7 @@ const answerOccurrences = (
 		const request = yield* nextOccurrenceRequest(page, alias);
 		page.replyQuery(request.requestId, {
 			outcome: "success",
-			response: { data: { calendarOccurrences: rows(items, nextCursor) } },
+			value: { data: { calendarOccurrences: rows(items, nextCursor) } },
 		});
 		return request;
 	});
@@ -317,7 +317,7 @@ describe("calendar renderer", () => {
 				expect(occurrenceRequests(page, "tasks")).toHaveLength(1);
 				page.replyQuery(first.requestId, {
 					outcome: "success",
-					response: {
+					value: {
 						data: {
 							calendarOccurrences: rows(
 								[occurrence("Alpha", "2026-03-14T00:00:00.000Z", "First")],

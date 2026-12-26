@@ -85,13 +85,13 @@ const answerInitial = Effect.fnUntraced(function* (
 				request.requestId,
 				options.failedHours === true
 					? { outcome: "failure", reason: "query-failed" }
-					: { outcome: "success", response: hourResponse() },
+					: { outcome: "success", value: hourResponse() },
 			);
 		} else if ("workoutTrend" in bindTestRequest(request.request).queries) {
 			const text = yield* documentText(request.request.arguments);
 			page.replyQuery(request.requestId, {
 				outcome: "success",
-				response:
+				value:
 					options.trend?.(text) ?? trendResponse([workoutPoint("2026-03-01T00:00:00.000Z", 1)]),
 			});
 		}
@@ -135,7 +135,7 @@ describe("Fitness analytics workout charts", () => {
 					);
 					page.replyQuery(volumeRequest.requestId, {
 						outcome: "success",
-						response: analyticsTrendResponse(
+						value: analyticsTrendResponse(
 							[{ ...workoutPoint("2026-03-01T00:00:00.000Z", null), failed: 0, pending: 0 }],
 							"derivedTrend",
 						),
@@ -246,7 +246,7 @@ describe("Fitness analytics workout charts", () => {
 						} else {
 							page.replyQuery(request.requestId, {
 								outcome: "success",
-								response: trendResponse([workoutPoint("2026-03-01T00:00:00.000Z", 2)]),
+								value: trendResponse([workoutPoint("2026-03-01T00:00:00.000Z", 2)]),
 							});
 						}
 					}
@@ -263,7 +263,7 @@ describe("Fitness analytics workout charts", () => {
 					if (retry === undefined) {
 						throw new Error("Expected an hourly retry request");
 					}
-					page.replyQuery(retry.requestId, { outcome: "success", response: hourResponse(7) });
+					page.replyQuery(retry.requestId, { outcome: "success", value: hourResponse(7) });
 					yield* Effect.promise(() =>
 						waitFor(() => expect(page.queryRequests("workoutTrend")).toHaveLength(4)),
 					);

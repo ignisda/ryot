@@ -35,12 +35,12 @@ const replyChoices = Effect.fn("replyChoices")(function* (
 		) {
 			page.replyQuery(request.requestId, {
 				outcome: "success",
-				response: { data: { collections: rows([{ name: "Favorites", id: "collection-1" }]) } },
+				value: { data: { collections: rows([{ name: "Favorites", id: "collection-1" }]) } },
 			});
 		} else {
 			page.replyQuery(request.requestId, {
 				outcome: "success",
-				response: { data: { pokemon: rows([{ id: "pokemon-2", name: "Charmander" }]) } },
+				value: { data: { pokemon: rows([{ id: "pokemon-2", name: "Charmander" }]) } },
 			});
 		}
 	}
@@ -178,7 +178,7 @@ describe("PokemonPicker", () => {
 					outcome: "success",
 					type: "collection-result",
 					requestId: second.requestId,
-					response: {
+					value: {
 						memberOf: {
 							properties: {},
 							relationshipSchemaPluginId: null,

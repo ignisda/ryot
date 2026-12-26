@@ -62,7 +62,7 @@ const openWorkout = (
 		);
 		page.replyQuery(request.requestId, {
 			outcome: "success",
-			response: {
+			value: {
 				data: {
 					entity: {
 						type: "rows",
@@ -90,7 +90,7 @@ const openWorkout = (
 			outcome: "success",
 			type: "account-result",
 			requestId: account.requestId,
-			account: {
+			value: {
 				entitlements: [],
 				preferences: {
 					weekStart: 1,
@@ -164,9 +164,8 @@ it.live(
 			page.send({
 				outcome: "success",
 				type: "operation-result",
-				committed: { events: [] },
 				requestId: retry.requestId,
-				value: { entityId: "workout" },
+				value: { committed: { events: [] }, value: { entityId: "workout" } },
 			});
 			yield* Effect.promise(() => waitFor(() => expect(closed).toBe(1)));
 		}),

@@ -26,7 +26,7 @@ type QueryReply = Extract<
 >;
 const rows = (
 	items: readonly Record<string, unknown>[],
-): Extract<QueryReply["response"], { readonly data: unknown }>["data"][string] => ({
+): Extract<QueryReply["value"], { readonly data: unknown }>["data"][string] => ({
 	items,
 	type: "rows",
 	pageInfo: { limit: 100, hasMore: false, nextCursor: null },
@@ -88,7 +88,7 @@ const mountTemplate = (input: {
 					outcome: "success",
 					type: "user-settings-result",
 					requestId: request.requestId,
-					settings: {
+					value: {
 						dropRestTime: 0,
 						energyUnit: "kJ",
 						muteSounds: true,
@@ -104,7 +104,7 @@ const mountTemplate = (input: {
 				if (!("source" in request.request)) {
 					throw new Error("Expected an owner query request");
 				}
-				const data: Extract<QueryReply["response"], { readonly data: unknown }>["data"] =
+				const data: Extract<QueryReply["value"], { readonly data: unknown }>["data"] =
 					Object.fromEntries(
 						Object.keys(bindTestRequest(request.request).queries).map((name) => {
 							queries.push(name);
@@ -165,7 +165,7 @@ const mountTemplate = (input: {
 							}
 						}),
 					);
-				page.replyQuery(request.requestId, { outcome: "success", response: { data } });
+				page.replyQuery(request.requestId, { value: { data }, outcome: "success" });
 			}
 		}
 	};

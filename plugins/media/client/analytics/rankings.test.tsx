@@ -150,7 +150,7 @@ describe("Media analytics rankings", () => {
 					);
 					page.replyQuery(firstPage.requestId, {
 						outcome: "success",
-						response: rankingResponse("opaque-ranked-page/cursor?keep=this", firstRows),
+						value: rankingResponse("opaque-ranked-page/cursor?keep=this", firstRows),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() => expect(screen.getByText("100+ titles")).toBeDefined()),
@@ -174,7 +174,7 @@ describe("Media analytics rankings", () => {
 					);
 					page.replyQuery(continuation.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("entity-101", "Entity 101", 0)]),
+						value: rankingResponse(null, [rankingRow("entity-101", "Entity 101", 0)]),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() => expect(screen.getByText("101 titles")).toBeDefined()),
@@ -201,7 +201,7 @@ describe("Media analytics rankings", () => {
 					yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(1)));
 					page.replyQuery(itemAt(rankingRequests(page), 0).requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [
+						value: rankingResponse(null, [
 							rankingRow("removed-title", null, 4),
 							rankingRow("kept-title", "Kept title", 2),
 						]),
@@ -248,11 +248,11 @@ describe("Media analytics rankings", () => {
 					expect(asText(bindTestRequest(filteredRequest.request))).toContain("show-episode");
 					page.replyQuery(originalRequest.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("stale-book", "Late book result", 20)]),
+						value: rankingResponse(null, [rankingRow("stale-book", "Late book result", 20)]),
 					});
 					page.replyQuery(filteredRequest.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [
+						value: rankingResponse(null, [
 							rankingRow("episode", "Filtered episode", 2, "show-episode"),
 						]),
 					});
@@ -290,7 +290,7 @@ describe("Media analytics rankings", () => {
 					expect(asText(bindTestRequest(firstRequest.request))).toContain("media-owner");
 					page.replyQuery(firstRequest.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [
+						value: rankingResponse(null, [
 							rankingRow("title/exact", "Title to inspect", 4, "book", { titleCompletions: 1 }),
 						]),
 					});
@@ -342,7 +342,7 @@ describe("Media analytics rankings", () => {
 					yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(1)));
 					page.replyQuery(itemAt(rankingRequests(page), 0).requestId, {
 						outcome: "success",
-						response: rankingResponse("append-cursor", [rankingRow("old-one", "Old page one", 3)]),
+						value: rankingResponse("append-cursor", [rankingRow("old-one", "Old page one", 3)]),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() =>
@@ -369,7 +369,7 @@ describe("Media analytics rankings", () => {
 					);
 					page.replyQuery(itemAt(rankingRequests(page), 2).requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("old-two", "Old page two", 2)]),
+						value: rankingResponse(null, [rankingRow("old-two", "Old page two", 2)]),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() =>
@@ -385,7 +385,7 @@ describe("Media analytics rankings", () => {
 					expect(within(getCurrentRankingTable()).getByText("Old page two")).toBeDefined();
 					page.replyQuery(itemAt(rankingRequests(page), 3).requestId, {
 						outcome: "success",
-						response: rankingResponse("replacement-cursor", [
+						value: rankingResponse("replacement-cursor", [
 							rankingRow("fresh-one", "Fresh page one", 5),
 						]),
 					});
@@ -405,7 +405,7 @@ describe("Media analytics rankings", () => {
 					yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(6)));
 					page.replyQuery(itemAt(rankingRequests(page), 5).requestId, {
 						outcome: "success",
-						response: rankingResponse("retry-depth-cursor", [
+						value: rankingResponse("retry-depth-cursor", [
 							rankingRow("new-one", "New page one", 7),
 						]),
 					});
@@ -415,7 +415,7 @@ describe("Media analytics rankings", () => {
 					);
 					page.replyQuery(itemAt(rankingRequests(page), 6).requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("new-two", "New page two", 6)]),
+						value: rankingResponse(null, [rankingRow("new-two", "New page two", 6)]),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() =>

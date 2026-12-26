@@ -101,7 +101,7 @@ const replyMetrics = (
 	if (request !== undefined) {
 		page.replyQuery(request.requestId, {
 			outcome: "success",
-			response: pageResponse("metrics", items, nextCursor),
+			value: pageResponse("metrics", items, nextCursor),
 		});
 	}
 };
@@ -239,14 +239,14 @@ describe("Fitness analytics measurements", () => {
 					);
 					replyRequest(page, "trend", 0, {
 						outcome: "success",
-						response: trendResponse([
+						value: trendResponse([
 							trendPoint("2026-03-01T05:00:00.000Z", 0, 2, "stone"),
 							trendPoint("2026-03-03T05:00:00.000Z", 4, 1, "stone"),
 						]),
 					});
 					replyRequest(page, "readings", 0, {
 						outcome: "success",
-						response: pageResponse("readings", []),
+						value: pageResponse("readings", []),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() => expect(screen.getByLabelText("Metric 100 averages")).toBeDefined()),
@@ -271,14 +271,14 @@ describe("Fitness analytics measurements", () => {
 					yield* chooseMetric(page, "Weight", metric("weight", "Weight", "kg"));
 					replyRequest(page, "trend", 0, {
 						outcome: "success",
-						response: trendResponse([
+						value: trendResponse([
 							trendPoint("2026-03-01T05:00:00.000Z", 8, 2, "kg"),
 							trendPoint("2026-03-02T05:00:00.000Z", 16, 1, "lb"),
 						]),
 					});
 					replyRequest(page, "readings", 0, {
 						outcome: "success",
-						response: pageResponse("readings", []),
+						value: pageResponse("readings", []),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() => expect(screen.getByText("Mixed units")).toBeDefined()),
@@ -299,10 +299,10 @@ describe("Fitness analytics measurements", () => {
 				const page = mountMeasurements(clock);
 				try {
 					yield* chooseMetric(page, "Weight", metric("weight", "Weight", "kg"));
-					replyRequest(page, "trend", 0, { outcome: "success", response: trendResponse([]) });
+					replyRequest(page, "trend", 0, { outcome: "success", value: trendResponse([]) });
 					replyRequest(page, "readings", 0, {
 						outcome: "success",
-						response: pageResponse(
+						value: pageResponse(
 							"readings",
 							[
 								reading({
@@ -338,7 +338,7 @@ describe("Fitness analytics measurements", () => {
 					).toContain("readings-cursor");
 					replyRequest(page, "readings", 2, {
 						outcome: "success",
-						response: pageResponse("readings", [
+						value: pageResponse("readings", [
 							reading({
 								value: 6.5,
 								unit: "kg",
@@ -378,7 +378,7 @@ describe("Fitness analytics measurements", () => {
 					yield* Effect.promise(() => screen.findByRole("button", { name: "Choose a metric" }));
 					page.replyQuery(firstRequest.requestId, {
 						outcome: "success",
-						response: pageResponse("metrics", [metric("old", "Old owner metric", "kg")]),
+						value: pageResponse("metrics", [metric("old", "Old owner metric", "kg")]),
 					});
 					yield* openPicker(page);
 					yield* Effect.promise(() =>

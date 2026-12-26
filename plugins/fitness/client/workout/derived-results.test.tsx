@@ -54,7 +54,7 @@ const mountProcessing = (children: ReactNode) => {
 						answered.add(request.requestId);
 						page.replyQuery(request.requestId, {
 							outcome: "success",
-							response: {
+							value: {
 								data: {
 									processing: {
 										type: "aggregate",

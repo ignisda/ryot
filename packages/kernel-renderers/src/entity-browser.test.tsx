@@ -137,7 +137,7 @@ const replyBrowser = (
 ) =>
 	page.replyQuery(requestId, {
 		outcome: "success",
-		response: browserPage(items, hasMore, nextCursor),
+		value: browserPage(items, hasMore, nextCursor),
 	});
 
 const answerBrowser = (
@@ -154,7 +154,7 @@ const answerBrowser = (
 			answered.add(request.requestId);
 			page.replyQuery(request.requestId, {
 				outcome: "success",
-				response: browserPage(items, hasMore, nextCursor),
+				value: browserPage(items, hasMore, nextCursor),
 			});
 		}
 	});
@@ -246,10 +246,9 @@ describe("entity browser", () => {
 				const succeed = (requestId: string) =>
 					page.send({
 						requestId,
-						value: null,
 						outcome: "success",
 						type: "operation-result",
-						committed: { events: [] },
+						value: { value: null, committed: { events: [] } },
 					});
 
 				yield* Effect.promise(() => answerBrowser(page, answered, rows));
@@ -336,7 +335,7 @@ describe("entity browser", () => {
 				);
 				page.replyQuery(page.queryRequests("collections")[0]?.requestId ?? "", {
 					outcome: "success",
-					response: {
+					value: {
 						data: {
 							collections: {
 								type: "rows",
@@ -835,7 +834,7 @@ const replyChoices = (
 ) =>
 	page.replyQuery(requestId, {
 		outcome: "success",
-		response: {
+		value: {
 			data: {
 				choices: {
 					type: "aggregate",
@@ -971,7 +970,7 @@ describe("entity browser filters", () => {
 
 				page.replyQuery(count.requestId, {
 					outcome: "success",
-					response: { data: { savedView: { type: "aggregate", items: [{ count: 9 }] } } },
+					value: { data: { savedView: { type: "aggregate", items: [{ count: 9 }] } } },
 				});
 				yield* Effect.promise(() => screen.findByText("9 results"));
 				fireEvent.click(screen.getByRole("button", { name: "Close" }));

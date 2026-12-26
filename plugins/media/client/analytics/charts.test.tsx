@@ -117,7 +117,7 @@ const replyRequests = (
 		);
 		page.replyQuery(request.requestId, {
 			outcome: "success",
-			response: {
+			value: {
 				data: Object.hasOwn(queries, "hourly")
 					? { hourly: aggregate([hourRow]) }
 					: {

@@ -154,7 +154,7 @@ describe("Media analytics records drill", () => {
 					const tiedDate = contribution({ kind: "date", value: "2026-09-04" });
 					page.replyQuery(firstRequest.requestId, {
 						outcome: "success",
-						response: recordsResponse([
+						value: recordsResponse([
 							recordRow("record-001", "Zulu tied event", { contribution: tiedDate }),
 							recordRow("record-002", "Alpha tied event", { contribution: tiedDate }),
 						]),
@@ -187,7 +187,7 @@ describe("Media analytics records drill", () => {
 					const firstRequest = yield* Effect.promise(() => firstRecordsRequest(page));
 					page.replyQuery(firstRequest.requestId, {
 						outcome: "success",
-						response: recordsResponse([
+						value: recordsResponse([
 							recordRow("item-event", "Independent episode item", {
 								mediaType: "show-episode",
 								eventType: "item-complete",

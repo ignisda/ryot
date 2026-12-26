@@ -286,20 +286,22 @@ const saveProbeHarness = Effect.fnUntraced(function* (
 				} else if (request.type === "user-settings-request") {
 					page.send({
 						outcome: "success",
-						settings: preferenceSettings,
+						value: preferenceSettings,
 						type: "user-settings-result",
 						requestId: request.requestId,
 					});
 				} else if (request.type === "operation-request") {
 					const isSave = request.operationSlug === workoutEditorSaveContract.operationSlug;
 					page.send({
-						value: {},
 						outcome: "success",
 						type: "operation-result",
 						requestId: request.requestId,
-						committed: isSave
-							? { events: [], entityId: EntityId.make("saved-workout") }
-							: { events: [] },
+						value: {
+							value: {},
+							committed: isSave
+								? { events: [], entityId: EntityId.make("saved-workout") }
+								: { events: [] },
+						},
 					});
 				} else if (request.type === "device-request") {
 					page.send({

@@ -187,7 +187,7 @@ const replyCharts = (page: ReturnType<typeof mount>, requests = chartRequests(pa
 		const queries = bindTestRequest(request.request).queries;
 		page.replyQuery(request.requestId, {
 			outcome: "success",
-			response: {
+			value: {
 				data: Object.hasOwn(queries, "hourly")
 					? { hourly: aggregate([hourRow]) }
 					: {
@@ -249,7 +249,7 @@ describe("Media analytics query adapters", () => {
 							});
 							page.replyQuery(request.requestId, {
 								outcome: "success",
-								response: reportResponse(request.request.arguments ?? {}),
+								value: reportResponse(request.request.arguments ?? {}),
 							});
 						}
 						replyCharts(page);
@@ -290,7 +290,7 @@ describe("Media analytics query adapters", () => {
 						for (const request of page.queryRequests(key)) {
 							page.replyQuery(request.requestId, {
 								outcome: "success",
-								response: cursorResponse(key, "first-cursor"),
+								value: cursorResponse(key, "first-cursor"),
 							});
 						}
 						yield* Effect.promise(() =>
@@ -313,7 +313,7 @@ describe("Media analytics query adapters", () => {
 							}
 							page.replyQuery(request.requestId, {
 								outcome: "success",
-								response: cursorResponse(key, "second-cursor"),
+								value: cursorResponse(key, "second-cursor"),
 							});
 						}
 						yield* Effect.promise(() =>

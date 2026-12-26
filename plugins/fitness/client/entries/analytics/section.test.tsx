@@ -120,7 +120,7 @@ const replySettings = (
 	page: ReturnType<typeof mountSection>,
 	requestId: string,
 	settings: Record<string, JsonValue>,
-) => page.send({ settings, requestId, outcome: "success", type: "user-settings-result" });
+) => page.send({ requestId, value: settings, outcome: "success", type: "user-settings-result" });
 
 const replyFailure = (page: ReturnType<typeof mountSection>, requestId: string) =>
 	page.send({ requestId, outcome: "failure", reason: "transport", type: "user-settings-result" });
@@ -272,7 +272,7 @@ describe("fitness analytics section", () => {
 				};
 				page.replyQuery(request.requestId, {
 					outcome: "success",
-					response: { data: { workout: none, reading: none } },
+					value: { data: { workout: none, reading: none } },
 				});
 				yield* Effect.promise(() =>
 					waitFor(() => expect(screen.getByRole("link", { name: "Start workout" })).toBeDefined()),
@@ -408,7 +408,7 @@ describe("fitness analytics section", () => {
 					assert(rankingRequest);
 					page.replyQuery(rankingRequest.requestId, {
 						outcome: "success",
-						response: rankingResultResponse(null, targetRankingResponse.data.targets.items),
+						value: rankingResultResponse(null, targetRankingResponse.data.targets.items),
 					});
 					const changeScope = screen.getByRole("button", { name: "Change reporting scope" });
 					const triggerName = /^Upper back/;
@@ -450,7 +450,7 @@ describe("fitness analytics section", () => {
 					);
 					page.replyQuery(drillRequest.requestId, {
 						outcome: "success",
-						response: {
+						value: {
 							data: {
 								workouts: {
 									type: "rows",

@@ -78,7 +78,7 @@ const answerSources = (page: Page, sourceCount: null | number) =>
 		const sources = yield* request(page, "sources");
 		page.replyQuery(sources.requestId, {
 			outcome: "success",
-			response: {
+			value: {
 				data: {
 					sources: { type: "aggregate", items: [{ count: sourceCount ?? 0 }] },
 					collection: rows(sourceCount === null ? [] : [{ id: "col-1", name: "Shelf" }]),
@@ -92,7 +92,7 @@ const answerSchemaNames = (page: Page) =>
 		const names = yield* request(page, "schemas");
 		page.replyQuery(names.requestId, {
 			outcome: "success",
-			response: {
+			value: {
 				data: {
 					schemas: rows([
 						{
@@ -115,7 +115,7 @@ const answerRecommendations = (
 		const found = yield* request(page, collectionRecommendationsQuery, input.index);
 		page.replyQuery(found.requestId, {
 			outcome: "success",
-			response: { data: { recommendations: rows(items, input.nextCursor ?? null) } },
+			value: { data: { recommendations: rows(items, input.nextCursor ?? null) } },
 		});
 		return found;
 	});

@@ -349,7 +349,7 @@ const mountCustomExercise = () => {
 				answered.add(request.requestId);
 				page.replyQuery(request.requestId, {
 					outcome: "success",
-					response: {
+					value: {
 						data: Object.fromEntries(
 							Object.keys(bindTestRequest(request.request).queries).map((key) => [
 								key,

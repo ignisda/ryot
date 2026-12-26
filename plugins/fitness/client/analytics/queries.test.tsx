@@ -89,7 +89,7 @@ describe("fitness analytics section queries", () => {
 							waitFor(() => expect(page.queryRequests()).toHaveLength(1)),
 						);
 						for (const request of page.queryRequests()) {
-							page.replyQuery(request.requestId, { response, outcome: "success" });
+							page.replyQuery(request.requestId, { value: response, outcome: "success" });
 						}
 						yield* Effect.promise(() =>
 							waitFor(() => expect(screen.getByText("No comparison")).toBeDefined()),

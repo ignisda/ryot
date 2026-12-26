@@ -129,7 +129,7 @@ const waitForRequest = <Request,>(get: () => readonly Request[]) =>
 	});
 
 const replyReport = (page: ReturnType<typeof mountSection>, requestId: string, pending = 0) =>
-	page.replyQuery(requestId, { outcome: "success", response: summaryResponse(pending) });
+	page.replyQuery(requestId, { outcome: "success", value: summaryResponse(pending) });
 
 describe("media analytics section", () => {
 	it.live(
@@ -147,7 +147,7 @@ describe("media analytics section", () => {
 					expect(screen.queryByRole("heading", { name: "Short videos" })).toBeNull();
 					page.replyQuery(apps.requestId, {
 						outcome: "success",
-						response: { data: { apps: aggregate([{ count: 3, app: "TikTok" }]) } },
+						value: { data: { apps: aggregate([{ count: 3, app: "TikTok" }]) } },
 					});
 					yield* Effect.promise(() => screen.findByRole("heading", { name: "Short videos" }));
 				} finally {
@@ -311,7 +311,7 @@ describe("media analytics section", () => {
 					replyReport(page, nextReport.requestId);
 					page.replyQuery(records.requestId, {
 						outcome: "success",
-						response: {
+						value: {
 							data: {
 								records: {
 									type: "rows",

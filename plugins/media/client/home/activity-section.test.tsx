@@ -119,7 +119,7 @@ const replyUserPreferences = (
 					outcome,
 					requestId,
 					type: "account-result",
-					account: {
+					value: {
 						entitlements: ["pro"],
 						preferences: { timeZone, weekStart: 1, ratingScale: "hundred" },
 					},
@@ -131,7 +131,7 @@ const replyActivity = (
 	page: ActivityPage,
 	request: ActivityRequest,
 	input: { readonly finished?: number; readonly activeDay?: string } = {},
-) => page.replyQuery(request.requestId, { outcome: "success", response: activityResponse(input) });
+) => page.replyQuery(request.requestId, { outcome: "success", value: activityResponse(input) });
 
 const activity: MediaActivity = {
 	figures: { reviews: 7, minutes: 5430, finished: 1204, minutesMissing: 0 },

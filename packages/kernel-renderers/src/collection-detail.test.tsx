@@ -81,7 +81,7 @@ const replyMembers = (
 ) =>
 	page.replyQuery(requestId, {
 		outcome: "success",
-		response: {
+		value: {
 			data: {
 				order: {
 					type: "rows",
@@ -172,10 +172,10 @@ const answerChrome = (
 			],
 			{ concurrency: "unbounded" },
 		);
-		page.replyQuery(header.requestId, { outcome: "success", response: headerResponse(input) });
+		page.replyQuery(header.requestId, { outcome: "success", value: headerResponse(input) });
 		page.replyQuery(aggregate.requestId, {
 			outcome: "success",
-			response: {
+			value: {
 				data: {
 					aggregate: {
 						type: "aggregate",
@@ -187,7 +187,7 @@ const answerChrome = (
 		});
 		page.replyQuery(count.requestId, {
 			outcome: "success",
-			response: {
+			value: {
 				data: {
 					count: {
 						type: "aggregate",
@@ -259,7 +259,7 @@ const changeMembersRequest = (page: ReturnType<typeof mountPluginPage>) =>
 
 const memberIdsReply = (entityIds: readonly string[], nextCursor: null | string) => ({
 	outcome: "success" as const,
-	response: {
+	value: {
 		data: {
 			memberIds: {
 				type: "rows" as const,
@@ -330,7 +330,7 @@ describe("collection detail", () => {
 				expect(plugins.request.arguments).toEqual({ pluginIds: ["fixture", "other"] });
 				page.replyQuery(plugins.requestId, {
 					outcome: "success",
-					response: {
+					value: {
 						data: {
 							plugins: {
 								type: "rows",
@@ -411,7 +411,7 @@ describe("collection detail", () => {
 					outcome: "success",
 					type: "collection-result",
 					requestId: command.requestId,
-					response: { orderRevision: 8, collectionId: EntityId.make("col-1") },
+					value: { orderRevision: 8, collectionId: EntityId.make("col-1") },
 				});
 				yield* answerChrome(page, { name: "Shelf" }, 1);
 				const refresh = yield* request(page, "members", 2);
@@ -690,7 +690,7 @@ describe("collection detail", () => {
 				);
 				page.replyQuery(count.requestId, {
 					outcome: "success",
-					response: { data: { count: { type: "aggregate", items: [{ total: 3 }] } } },
+					value: { data: { count: { type: "aggregate", items: [{ total: 3 }] } } },
 				});
 				yield* Effect.promise(() =>
 					waitFor(() =>
@@ -764,7 +764,7 @@ describe("collection detail", () => {
 				expect(document).toContain("concat");
 				page.replyQuery(count.requestId, {
 					outcome: "success",
-					response: { data: { count: { type: "aggregate", items: [{ total: 2 }] } } },
+					value: { data: { count: { type: "aggregate", items: [{ total: 2 }] } } },
 				});
 				yield* Effect.promise(() =>
 					waitFor(() => expect(page.container?.textContent).toContain("2 results")),
@@ -786,13 +786,13 @@ describe("collection detail", () => {
 				const retry = yield* request(page, "collection", 1);
 				page.replyQuery(retry.requestId, {
 					outcome: "success",
-					response: headerResponse({ name: "Back" }),
+					value: headerResponse({ name: "Back" }),
 				});
 				const aggregate = yield* request(page, "aggregate");
 				const count = yield* request(page, "count");
 				page.replyQuery(aggregate.requestId, {
 					outcome: "success",
-					response: {
+					value: {
 						data: {
 							aggregate: {
 								items: [],
@@ -804,7 +804,7 @@ describe("collection detail", () => {
 				});
 				page.replyQuery(count.requestId, {
 					outcome: "success",
-					response: { data: { count: { type: "aggregate", items: [{ total: 0 }] } } },
+					value: { data: { count: { type: "aggregate", items: [{ total: 0 }] } } },
 				});
 				const members = yield* request(page, "members");
 				replyMembers(page, members.requestId, {});

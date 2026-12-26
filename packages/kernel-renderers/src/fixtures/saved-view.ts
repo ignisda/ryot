@@ -151,7 +151,7 @@ export const mountBrowsingPage = (
 				);
 				page.replyQuery(message.requestId, {
 					outcome: "success",
-					response: options.description ?? {
+					value: options.description ?? {
 						parameters: { fields: {} },
 						sort: [
 							{
@@ -206,7 +206,7 @@ export const mountBrowsingPage = (
 				message.request.source.kind === "inline" &&
 				"schemas" in requireInlineDocument(message.request).queries
 			) {
-				page.replyQuery(message.requestId, { outcome: "success", response: browsePage(browse) });
+				page.replyQuery(message.requestId, { outcome: "success", value: browsePage(browse) });
 			}
 		},
 	});

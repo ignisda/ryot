@@ -84,7 +84,7 @@ const answerPreferences = (
 			outcome: "success",
 			type: "account-result",
 			requestId: request.requestId,
-			account: {
+			value: {
 				entitlements,
 				preferences: {
 					weekStart: 1,
@@ -116,7 +116,7 @@ const answerUserPreferences = (
 						outcome: "success",
 						type: "account-result",
 						requestId: request.requestId,
-						account: { entitlements: ["pro"], preferences: result.preferences },
+						value: { entitlements: ["pro"], preferences: result.preferences },
 					},
 		);
 	});
@@ -276,7 +276,7 @@ it.effect(
 						outcome: "success",
 						type: "account-result",
 						requestId: request.requestId,
-						account: {
+						value: {
 							entitlements: ["pro"],
 							preferences: {
 								weekStart: 1,

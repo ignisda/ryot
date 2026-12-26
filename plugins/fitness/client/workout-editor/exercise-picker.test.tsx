@@ -114,7 +114,7 @@ const createRequestAnswerer = () => {
 			Parameters<typeof page.replyQuery>[1],
 			{ readonly outcome: "success" }
 		>;
-		type QueryData = Extract<QuerySuccess["response"], { readonly data: unknown }>["data"];
+		type QueryData = Extract<QuerySuccess["value"], { readonly data: unknown }>["data"];
 		for (const request of page.clientMessages()) {
 			if (
 				request.type !== "device-storage-request" ||
@@ -150,7 +150,7 @@ const createRequestAnswerer = () => {
 					data[key] = rows([]);
 				}
 			}
-			page.replyQuery(request.requestId, { outcome: "success", response: { data } });
+			page.replyQuery(request.requestId, { value: { data }, outcome: "success" });
 		}
 	};
 };

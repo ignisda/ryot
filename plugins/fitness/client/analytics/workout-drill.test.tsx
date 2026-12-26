@@ -82,7 +82,7 @@ describe("Fitness analytics workout drill", () => {
 					expect(queryDocument).toContain("target-upper-back");
 					page.replyQuery(query.requestId, {
 						outcome: "success",
-						response: workoutsResponse(null, [
+						value: workoutsResponse(null, [
 							workoutRow("workout/morning", "Morning session", "2026-09-02T01:30:00.000Z", null),
 							workoutRow("workout/evening", "Evening session", "2026-09-02T22:00:00.000Z", 0),
 						]),
@@ -128,7 +128,7 @@ describe("Fitness analytics workout drill", () => {
 					);
 					page.replyQuery(itemAt(page.queryRequests("workouts"), 0).requestId, {
 						outcome: "success",
-						response: workoutsResponse("workout-cursor", [
+						value: workoutsResponse("workout-cursor", [
 							workoutRow("workout-kept", "Kept workout", "2026-09-02T01:30:00.000Z", 600),
 						]),
 					});
@@ -158,7 +158,7 @@ describe("Fitness analytics workout drill", () => {
 					expect(yield* documentText(bindTestRequest(retry.request))).toContain("workout-cursor");
 					page.replyQuery(retry.requestId, {
 						outcome: "success",
-						response: workoutsResponse(null, [
+						value: workoutsResponse(null, [
 							workoutRow("workout-next", "Next workout", "2026-09-03T01:30:00.000Z", 0),
 						]),
 					});

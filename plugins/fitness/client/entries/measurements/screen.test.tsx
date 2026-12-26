@@ -239,7 +239,7 @@ const openPage = (
 					outcome: "success",
 					type: "account-result",
 					requestId: message.requestId,
-					account: {
+					value: {
 						entitlements,
 						preferences: { weekStart: 1, ratingScale: "hundred", timeZone: TimeZone.make("UTC") },
 					},
@@ -308,7 +308,7 @@ const openPage = (
 						data.readings = rows([...entryReadings.values()].flat());
 					}
 				}
-				page.replyQuery(request.requestId, { outcome: "success", response: { data } });
+				page.replyQuery(request.requestId, { value: { data }, outcome: "success" });
 			}
 		}
 	};
@@ -608,10 +608,9 @@ describe("measurements page", () => {
 				]);
 				page.send({
 					outcome: "success",
-					value: { pinned: true },
 					type: "operation-result",
-					committed: { events: [] },
 					requestId: pinRequest.requestId,
+					value: { value: { pinned: true }, committed: { events: [] } },
 				});
 				const pinned = () => body.getByRole("group", { name: "Pinned metrics" });
 				yield* Effect.promise(() =>
@@ -706,11 +705,10 @@ describe("measurements page", () => {
 					},
 				]);
 				page.send({
-					value: {},
 					outcome: "success",
 					type: "operation-result",
-					committed: { events: [] },
 					requestId: request.requestId,
+					value: { value: {}, committed: { events: [] } },
 				});
 				page.send({ type: "page-refresh" });
 				yield* waitForMessagePortMacrotask;
@@ -821,7 +819,7 @@ describe("measurements page", () => {
 				expect(retried.idempotencyKey).not.toBe(failed.idempotencyKey);
 				page.send({
 					outcome: "success",
-					submissionId: "submission-1",
+					value: "submission-1",
 					requestId: retried.requestId,
 					type: "background-operation-accepted",
 				});
@@ -1098,7 +1096,7 @@ describe("measurements page", () => {
 				expect(retried.input).toMatchObject({ ...input, submissionId: retried.idempotencyKey });
 				page.send({
 					outcome: "success",
-					submissionId: "submission-1",
+					value: "submission-1",
 					requestId: retried.requestId,
 					type: "background-operation-accepted",
 				});
@@ -1175,7 +1173,7 @@ describe("measurements page", () => {
 				});
 				page.send({
 					outcome: "success",
-					submissionId: "submission-1",
+					value: "submission-1",
 					requestId: request.requestId,
 					type: "background-operation-accepted",
 				});

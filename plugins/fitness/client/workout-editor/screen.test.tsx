@@ -224,7 +224,7 @@ const openEditor = (
 		Parameters<typeof page.replyQuery>[1],
 		{ readonly outcome: "success" }
 	>;
-	type QueryData = Extract<QuerySuccess["response"], { readonly data: unknown }>["data"];
+	type QueryData = Extract<QuerySuccess["value"], { readonly data: unknown }>["data"];
 	const answerPending = () => {
 		for (const request of page.clientMessages()) {
 			if (
@@ -281,14 +281,14 @@ const openEditor = (
 					outcome: "success",
 					requestId: request.requestId,
 					type: "background-operation-accepted",
-					submissionId: `submission-${request.idempotencyKey}`,
+					value: `submission-${request.idempotencyKey}`,
 				});
 			} else if (request.type === "user-settings-request") {
 				page.send({
 					outcome: "success",
 					requestId: request.requestId,
 					type: "user-settings-result",
-					settings: {
+					value: {
 						dropRestTime: 0,
 						muteSounds: true,
 						warmUpRestTime: 0,
@@ -317,14 +317,16 @@ const openEditor = (
 				const value: JsonValue =
 					request.operationSlug === measurementReadingLogContract.operationSlug ? { count: 2 } : {};
 				page.send({
-					value,
 					outcome: "success",
 					type: "operation-result",
 					requestId: request.requestId,
-					committed:
-						request.operationSlug === workoutEditorSaveContract.operationSlug
-							? { events: [], entityId: EntityId.make("saved-workout") }
-							: { events: [] },
+					value: {
+						value,
+						committed:
+							request.operationSlug === workoutEditorSaveContract.operationSlug
+								? { events: [], entityId: EntityId.make("saved-workout") }
+								: { events: [] },
+					},
 				});
 				if (request.operationSlug === workoutEditorSaveContract.operationSlug) {
 					saveListeners.forEach((listener) => listener(request.input));
@@ -360,7 +362,7 @@ const openEditor = (
 						data[queryName] = rows([]);
 					}
 				}
-				page.replyQuery(request.requestId, { outcome: "success", response: { data } });
+				page.replyQuery(request.requestId, { value: { data }, outcome: "success" });
 			}
 		}
 	};

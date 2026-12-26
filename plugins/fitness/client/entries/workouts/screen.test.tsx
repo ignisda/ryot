@@ -167,7 +167,7 @@ const openPage = (answers: Answers = {}, search = "") => {
 				answered.add(request.requestId);
 				page.send({
 					outcome: "success",
-					settings: preferenceSettings,
+					value: preferenceSettings,
 					type: "user-settings-result",
 					requestId: request.requestId,
 				});
@@ -188,7 +188,7 @@ const openPage = (answers: Answers = {}, search = "") => {
 						? { outcome: "failure", reason: "entitlement-required" }
 						: {
 								outcome: "success",
-								response: { data: respond(bindWorkoutRequest(request.request).queries, answers) },
+								value: { data: respond(bindWorkoutRequest(request.request).queries, answers) },
 							},
 				);
 			}

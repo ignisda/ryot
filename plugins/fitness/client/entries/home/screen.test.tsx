@@ -256,7 +256,7 @@ const openHome = (
 					outcome: "success",
 					type: "user-settings-result",
 					requestId: message.requestId,
-					settings:
+					value:
 						scenario.goal === undefined
 							? preferenceSettings
 							: { ...preferenceSettings, weeklyWorkoutGoal: scenario.goal },
@@ -285,7 +285,7 @@ const openHome = (
 						? { outcome: "failure", reason: "entitlement-required" }
 						: {
 								outcome: "success",
-								response: { data: respond(bindTestRequest(request.request).queries, scenario) },
+								value: { data: respond(bindTestRequest(request.request).queries, scenario) },
 							},
 				);
 			}

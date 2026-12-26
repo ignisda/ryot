@@ -93,7 +93,7 @@ describe("exercise notes", () => {
 				expect(screen.getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
 				page.send({
 					outcome: "success",
-					submissionId: "submission-1",
+					value: "submission-1",
 					requestId: request.requestId,
 					type: "background-operation-accepted",
 				});
@@ -158,8 +158,8 @@ describe("exercise notes", () => {
 				);
 				page.send({
 					outcome: "success",
+					value: "submission-2",
 					requestId: second.requestId,
-					submissionId: "submission-2",
 					type: "background-operation-accepted",
 				});
 				yield* Effect.promise(() =>

@@ -65,7 +65,7 @@ describe("Fitness analytics rankings", () => {
 					);
 					page.replyQuery(itemAt(page.queryRequests("targets"), 0).requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [
+						value: rankingResponse(null, [
 							rankingRow("target-empty", "No activity root", null),
 							rankingRow("target-zero", "Known zero", 0),
 						]),
@@ -102,7 +102,7 @@ describe("Fitness analytics rankings", () => {
 					const firstPage = itemAt(page.queryRequests("targets"), 0);
 					page.replyQuery(firstPage.requestId, {
 						outcome: "success",
-						response: rankingResponse(
+						value: rankingResponse(
 							"target-cursor-1",
 							Array.from({ length: 100 }, (_, index) =>
 								rankingRow(`target-${index + 1}`, `Target ${index + 1}`, index),
@@ -124,7 +124,7 @@ describe("Fitness analytics rankings", () => {
 					);
 					page.replyQuery(continuation.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("target-101", "Target 101", 101)]),
+						value: rankingResponse(null, [rankingRow("target-101", "Target 101", 101)]),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() => expect(screen.getByText("101 muscles")).toBeDefined()),
@@ -156,7 +156,7 @@ describe("Fitness analytics rankings", () => {
 					expect(request.request.arguments).toMatchObject({ range: "rolling-7" });
 					page.replyQuery(request.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("target-back", "Upper back", 2, 4, 3, 2)]),
+						value: rankingResponse(null, [rankingRow("target-back", "Upper back", 2, 4, 3, 2)]),
 					});
 					const buttonName = /^Upper back/;
 					yield* Effect.promise(() =>
@@ -197,7 +197,7 @@ describe("Fitness analytics rankings", () => {
 					);
 					page.replyQuery(itemAt(page.queryRequests("targets"), 0).requestId, {
 						outcome: "success",
-						response: rankingResponse("retry-cursor", [rankingRow("kept", "Retained target", 1)]),
+						value: rankingResponse("retry-cursor", [rankingRow("kept", "Retained target", 1)]),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() => expect(within(targetTable()).getByText("Retained target")).toBeDefined()),
@@ -224,7 +224,7 @@ describe("Fitness analytics rankings", () => {
 					expect(yield* documentText(bindTestRequest(retry.request))).toContain("retry-cursor");
 					page.replyQuery(retry.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("later", "Later target", 2)]),
+						value: rankingResponse(null, [rankingRow("later", "Later target", 2)]),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() => expect(within(targetTable()).getByText("Later target")).toBeDefined()),
@@ -288,11 +288,11 @@ describe("Fitness analytics rankings", () => {
 					expect(nextDocument).not.toContain("fitness-owner");
 					page.replyQuery(oldRequest.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("stale", "Stale owner row", 99)]),
+						value: rankingResponse(null, [rankingRow("stale", "Stale owner row", 99)]),
 					});
 					page.replyQuery(newRequest.requestId, {
 						outcome: "success",
-						response: rankingResponse(null, [rankingRow("new-target", "New owner target", 1)]),
+						value: rankingResponse(null, [rankingRow("new-target", "New owner target", 1)]),
 					});
 					yield* Effect.promise(() =>
 						waitFor(() =>

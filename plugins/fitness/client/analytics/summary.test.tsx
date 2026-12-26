@@ -135,7 +135,7 @@ describe("Fitness analytics summary UI", () => {
 					yield* Effect.promise(() => waitFor(() => expect(page.queryRequests()).toHaveLength(2)));
 					page.replyQuery(page.queryRequests()[1]?.requestId ?? "", {
 						outcome: "success",
-						response: totals({
+						value: totals({
 							sets: 4,
 							failed: 1,
 							workouts: 1,
@@ -182,7 +182,7 @@ describe("Fitness analytics summary UI", () => {
 						const isCurrent = request.request.arguments?.["comparisonSide"] === "current";
 						page.replyQuery(request.requestId, {
 							outcome: "success",
-							response: isCurrent
+							value: isCurrent
 								? totals({
 										sets: 4,
 										workouts: 2,

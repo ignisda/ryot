@@ -102,7 +102,7 @@ it.live(
 					);
 					page.replyQuery(request.requestId, {
 						outcome: "success",
-						response: Result.getOrThrow(Schema.decodeUnknownResult(RyotQLResponse)(response)),
+						value: Result.getOrThrow(Schema.decodeUnknownResult(RyotQLResponse)(response)),
 					});
 				}
 				expect(requested).toEqual(metricIds);
