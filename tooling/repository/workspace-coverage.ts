@@ -13,7 +13,7 @@ assert.deepEqual(
 	"The root TypeScript solution must reference every workspace project exactly once.",
 );
 
-const ownership = await Bun.file(`${root}AGENTS.md`).text();
+const ownership = await Bun.file(`${root}ARCHITECTURE.md`).text();
 const unowned = workspaces
 	.map(({ directory }) => directory)
 	.filter(
@@ -21,7 +21,7 @@ const unowned = workspaces
 			!ownership.includes("`" + directory + "`") &&
 			!ownership.includes("`" + directory.slice(0, directory.lastIndexOf("/")) + "/*`"),
 	);
-assert.deepEqual(unowned, [], "The root AGENTS.md ownership map must name every workspace.");
+assert.deepEqual(unowned, [], "ARCHITECTURE.md must name every workspace.");
 assert.deepEqual(
 	workspaceProjects
 		.filter(({ manifest: { scripts } }) => !scripts?.check || !scripts.fix)
