@@ -715,7 +715,7 @@ describe("single-statement script pin resolution", () => {
 					db
 						.update(schema.sandboxScript)
 						.set({ pluginRevisionId: revisionId })
-						.where(eq(schema.sandboxScript.id, world.scripts.task)),
+						.where(eq(schema.sandboxScript.pluginRevisionId, world.revisionId)),
 				);
 				yield* setPlugin(world, {
 					activeRevisionId: revisionId,
