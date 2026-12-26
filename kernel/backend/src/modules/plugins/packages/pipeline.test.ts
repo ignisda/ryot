@@ -43,22 +43,30 @@ it.effect(
 );
 
 it("stores asset inputs only on a provider's assets operation script", () => {
+	const shared = {
+		...emptySandboxExecutionMetadata,
+		slug: "record",
+		name: "Record",
+		kind: "provider" as const,
+	};
 	expect(
 		storedPluginScripts({
-			...emptySandboxExecutionMetadata,
-			slug: "record",
-			name: "Record",
-			kind: "provider",
+			...shared,
+			httpOrigins: undefined,
 			assetInputs: { record: ["externalId"] },
 			providerOperations: ["details", "assets"],
 			entry: "backend/providers/record/provider.sandbox.ts",
-		}).map(({ slug, metadata }) => ({
-			slug,
-			assetInputs: "assetInputs" in metadata ? metadata.assetInputs : undefined,
-		})),
-	).toEqual([
-		{ slug: "record.details", assetInputs: undefined },
-		{ slug: "record.assets", assetInputs: { record: ["externalId"] } },
+		}).map(({ slug, metadata }) => ({ slug, metadata })),
+	).toStrictEqual([
+		{ slug: "record.details", metadata: { ...shared, providerOperations: ["details"] } },
+		{
+			slug: "record.assets",
+			metadata: {
+				...shared,
+				providerOperations: ["assets"],
+				assetInputs: { record: ["externalId"] },
+			},
+		},
 	]);
 });
 
