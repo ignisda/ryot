@@ -405,7 +405,6 @@ export const PluginsGroup = HttpApiGroup.make("plugins")
 		),
 	);
 
-/** The file name an exported plugin source archive downloads as. */
 export const pluginExportFileName = (packageId: PluginPackageId) => {
 	const { name, publisher } = pluginPackageSegments(packageId);
 	return `${publisher}-${name}.zip`;

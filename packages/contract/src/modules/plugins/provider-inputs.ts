@@ -41,7 +41,6 @@ export const duplicateStoredScriptSlug = (
 	return undefined;
 };
 
-/** What the kernel sends a provider script: the operation to run and that operation's input. */
 export const ProviderOperationInvocation = Schema.Struct({
 	input: JsonValue,
 	operation: PluginProviderOperation,

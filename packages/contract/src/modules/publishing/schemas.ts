@@ -130,7 +130,6 @@ export type PageDraft = typeof PageDraft.Type;
 export const sectionKeepsUpdated = (section: PageSection) =>
 	"keepUpdated" in section && section.keepUpdated;
 
-/** Something a person can share from where they are looking at it. */
 export const ShareTarget = Schema.Union([
 	strictStruct({ ...ListSelection, kind: Schema.Literal("list") }),
 	strictStruct({ entityId: EntityId, kind: Schema.Literal("item") }),
@@ -262,9 +261,7 @@ export type PreviewContent = typeof PreviewContent.Type;
 export const ShareField = strictStruct({
 	id: FieldId,
 	label: DisplayText,
-	/** Whether a listed item has a value for it. */
 	filled: Schema.Boolean,
-	/** Whether it starts shown. */
 	included: Schema.Boolean,
 	about: Schema.Literals(["item", "owner"]),
 });

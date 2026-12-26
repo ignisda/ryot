@@ -51,7 +51,6 @@ export type PluginEntityUserStatePolicy = Schema.Schema.Type<typeof PluginEntity
 
 const entityEditor = <Text extends Schema.Top>(text: Text) =>
 	strictStruct({
-		/** Title of the form for a new entity, such as "New plant". */
 		createTitle: Schema.optionalKey(text),
 		deletable: Schema.optional(Schema.Boolean),
 		/** Fields the form shows first, in this order. */

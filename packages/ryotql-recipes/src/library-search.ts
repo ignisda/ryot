@@ -100,7 +100,6 @@ const countResult = Schema.Struct({
 	items: Schema.Array(Schema.Struct({ count: Schema.Finite })),
 });
 
-/** One page of a library search's hits, and where the next one starts. */
 export const decodeLibraryHits = (
 	response: unknown,
 	query: "librarySearch" | "librarySimilar",

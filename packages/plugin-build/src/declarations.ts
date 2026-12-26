@@ -26,7 +26,6 @@ const Identity = { slug: Schema.String, name: Schema.String };
 
 const Declarations = Schema.optional(Schema.Array(Schema.Record(Schema.String, JsonValue)));
 
-/** The JSON `declarationFragment` returns for a definition. */
 const DefinitionFragment = Schema.Union([
 	Schema.Struct({
 		...Identity,

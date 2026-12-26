@@ -133,7 +133,6 @@ type SourceExecutables = {
 	readonly scripts: ReadonlyArray<{ readonly slug: string } & SandboxSourceExecutionMetadata>;
 };
 
-/** The selections a plan fixes whatever the settings are. */
 const fixedSelections = (plan: undefined | SourcePlan): IngestionPlan["selection"] =>
 	Object.fromEntries(
 		Object.entries(plan?.selections ?? {}).flatMap(([id, selection]) =>

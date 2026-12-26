@@ -55,7 +55,6 @@ export type BrowserUrlDetail = typeof BrowserUrlDetail.Type;
 export const BrowserPageFact = Schema.Literals(["title", "headings", "structured-data"]);
 export type BrowserPageFact = typeof BrowserPageFact.Type;
 
-/** What an integration provider receives from the browsers a person connects. */
 export const browserSourceFields = {
 	url: BrowserUrlDetail,
 	observe: BrowserObserver,

@@ -28,7 +28,6 @@ const HistoryParam = Schema.Union([
 
 export type HistoryParam = typeof HistoryParam.Type;
 
-/** What a record says happened, such as "Moved to shelf 4". */
 const HistorySentence = strictStruct({
 	text: ManifestText,
 	params: Schema.Record(Schema.String, HistoryParam),

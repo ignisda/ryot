@@ -25,7 +25,6 @@ const providerLibraryEntryAction = <Text extends Schema.Top>(label: Text) =>
 /** The most entities one call of a bulk action's operation receives. */
 export const LIBRARY_BULK_ACTION_BATCH = 20;
 
-/** What a bulk action's operation is called with: the action's `key` and some of the picked entities. */
 export const LibraryBulkActionInput = Schema.Struct({
 	action: Schema.NonEmptyString,
 	entitySchemaSlug: Schema.NonEmptyString,

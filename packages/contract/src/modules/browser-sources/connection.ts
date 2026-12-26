@@ -7,7 +7,6 @@ import { strictStruct } from "../../schema/utils";
 import { browserSourceFields } from "./schemas";
 import { ExcludedBrowserSites } from "./sites";
 
-/** One integration a connected browser can observe for, with everything its person needs to agree. */
 export const BrowserIntegration = strictStruct({
 	...browserSourceFields,
 	id: IntegrationId,

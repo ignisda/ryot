@@ -17,11 +17,9 @@ const PluginIntegrationProviderFields = {
 
 const PluginBrowserSourceFields = {
 	...browserSourceFields,
-	/** The page recognition that says what a page shows. */
 	recognize: Schema.optional(pluginManifestSlug),
 };
 
-/** What a browser provider receives from the browsers a person connects. */
 export const PluginBrowserSource = strictStruct(PluginBrowserSourceFields);
 
 export type PluginBrowserSource = Schema.Schema.Type<typeof PluginBrowserSource>;

@@ -914,10 +914,6 @@ export const getOrderedPropertySchemaFieldEntries = <Text>(fields: PropertySchem
 		})
 		.map(({ entry }) => entry);
 
-/**
- * Returns whether a property must be present in a payload, as declared by its
- * `validation.required` flag.
- */
 export const isAppPropertyRequired = (property: AppPropertyDefinition<unknown>) =>
 	property.validation?.required === true;
 

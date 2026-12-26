@@ -8,7 +8,6 @@ import { PluginActivationApproval, PluginDiagnostic } from "./schemas";
 /** The fence of a plugin workspace's draft: each write increments it. */
 export const PluginDraftRevision = Schema.Int.check(Schema.isGreaterThan(0));
 
-/** A workspace's draft as a write left it. */
 export const PluginDraft = Schema.Struct({
 	pluginId: PluginId,
 	packageId: PluginPackageId,
@@ -66,7 +65,6 @@ export const PluginDraftActivation = Schema.Union([
 ]);
 export type PluginDraftActivation = typeof PluginDraftActivation.Type;
 
-/** The templates a workspace can start from. */
 export const PluginTemplateName = Schema.Literals(["blank", "tracker", "screen", "provider"]);
 export type PluginTemplateName = typeof PluginTemplateName.Type;
 
