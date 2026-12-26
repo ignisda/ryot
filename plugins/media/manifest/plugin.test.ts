@@ -4,7 +4,7 @@ import { BunFileSystem } from "@effect/platform-bun";
 import { httpOriginAllows } from "@ryot-io/contract/modules/plugins/http-origins";
 import { pluginNetworkAccess } from "@ryot-io/contract/modules/plugins/manifest/network-access";
 import { assert } from "@ryot-io/testing/assert";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { arrayContaining } from "@ryot-io/testing/matchers";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
 import { Effect, FileSystem } from "effect";
@@ -18,8 +18,9 @@ import {
 import { declaredManifest } from "../tests/declared-manifest";
 import { mediaPlugin } from "./plugin";
 
-layer(BunFileSystem.layer)((test) => {
-	test.effect("declares descriptive metadata for each discovered provider", () =>
+withLayer(BunFileSystem.layer).effect(
+	"declares descriptive metadata for each discovered provider",
+	() =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem;
 			const entries = yield* fs.glob("backend/providers/**/*.sandbox.ts", { root: process.cwd() });
@@ -48,8 +49,7 @@ layer(BunFileSystem.layer)((test) => {
 			}
 			expect(sortBy(associatedScripts)).toEqual(["movie.tmdb.trending", "show.tmdb.trending"]);
 		}),
-	);
-});
+);
 
 it("protects the Media Library from clear and merge operations", () => {
 	expect(mediaPlugin.entitySchemas.find(({ slug }) => slug === "media-library")).toMatchObject({

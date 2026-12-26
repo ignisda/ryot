@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import type { ReportingSelection } from "@ryot-io/contract/modules/analytics/reporting";
 import { reportingArguments } from "@ryot-io/ryotql-recipes/reporting-parameters";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
@@ -41,8 +41,9 @@ const may: ReportingSelection = {
 	range: { kind: "custom", endDate: "2026-05-04", startDate: "2026-05-03" },
 };
 
-layer(mediaDatabaseLayer("short_videos"), { timeout: 120_000 })("short videos", (it) => {
-	it.effect("sums the records of a day for each app, by day and over a period", () =>
+withLayer(mediaDatabaseLayer("short_videos")).effect(
+	"sums short video records for each app by day and over a period",
+	() =>
 		Effect.gen(function* () {
 			yield* insertEvents([
 				watched("synced", "YouTube", "2026-05-03", 10),
@@ -86,5 +87,5 @@ layer(mediaDatabaseLayer("short_videos"), { timeout: 120_000 })("short videos", 
 			});
 			expect(tiktok).toEqual({ previous: [], current: [{ count: 40, at: "2026-05-03" }] });
 		}),
-	);
-});
+	120_000,
+);

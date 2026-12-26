@@ -11,7 +11,7 @@ import { seedPluginRevision } from "@ryot-io/kernel-backend/testing/plugin-revis
 import { readAllPages } from "@ryot-io/plugin-kit/ryotql";
 import { entityPickerMaterializedRecipe } from "@ryot-io/ryotql-recipes/entity-picker";
 import { providerEntityLinksRecipe } from "@ryot-io/ryotql-recipes/provider-entity-links";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Result } from "effect";
 
 const plugins = ["plugin", "other"];
@@ -111,72 +111,68 @@ const database = Layer.merge(
 	Layer.provideMerge(isolatedDatabaseLayer("provider_lookups")),
 	Layer.provide(makeAppConfigLayer()),
 );
-layer(database)((test) => {
-	test.effect(
-		"executes bounded provider recipes with complete selections and exact ownership",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* RyotQLService;
-				const externalIds = [
-					...Array.from({ length: 205 }, (_, index) => `ext-${index}`),
-					"ext-0",
-					"missing",
-					"excluded-provider",
-					"excluded-owner",
-					"excluded-schema",
-				];
-				const reference = { kind: "local", pluginId: PluginId.make("plugin") } as const;
-				const linksRecipe = providerEntityLinksRecipe({
-					reference,
-					relationshipSlug: "member",
-					librarySchemaSlug: "library",
-					entitySchemaSlug: EntitySchemaSlug.make("item"),
-				});
-				const materializedRecipe = entityPickerMaterializedRecipe({
-					schema: {
-						slug: EntitySchemaSlug.make("item"),
-						owner: { kind: "plugin", pluginId: PluginId.make("plugin") },
-					},
-				});
-				const args = { externalIds, providerId: "provider" };
-				const { items: links } = yield* readAllPages((after) =>
-					service
-						.executeForUser(
-							"owner",
-							null,
-							"plugin",
-							{
-								arguments: args,
-								pages: { links: { after } },
-								source: { kind: "inline", document: linksRecipe.document },
-							},
-							"internal",
-						)
-						.pipe(Effect.map((response) => Result.getOrThrow(linksRecipe.decode(response)))),
-				);
-				const { items: materialized } = yield* readAllPages((after) =>
-					service
-						.executeForUser(
-							"owner",
-							null,
-							"plugin",
-							{
-								arguments: args,
-								pages: { materialized: { after } },
-								source: { kind: "inline", document: materializedRecipe.document },
-							},
-							"internal",
-						)
-						.pipe(Effect.map((response) => Result.getOrThrow(materializedRecipe.decode(response)))),
-				);
-				expect(links).toHaveLength(207);
-				expect(materialized).toHaveLength(207);
-				expect(new Set(materialized.map((row) => row.externalId))).toEqual(
-					new Set(externalIds.slice(0, 205)),
-				);
-				expect(links.map((row) => row.externalId)).toEqual(
-					materialized.map((row) => row.externalId),
-				);
-			}),
-	);
-});
+withLayer(database).effect(
+	"executes bounded provider recipes with complete selections and exact ownership",
+	() =>
+		Effect.gen(function* () {
+			const service = yield* RyotQLService;
+			const externalIds = [
+				...Array.from({ length: 205 }, (_, index) => `ext-${index}`),
+				"ext-0",
+				"missing",
+				"excluded-provider",
+				"excluded-owner",
+				"excluded-schema",
+			];
+			const reference = { kind: "local", pluginId: PluginId.make("plugin") } as const;
+			const linksRecipe = providerEntityLinksRecipe({
+				reference,
+				relationshipSlug: "member",
+				librarySchemaSlug: "library",
+				entitySchemaSlug: EntitySchemaSlug.make("item"),
+			});
+			const materializedRecipe = entityPickerMaterializedRecipe({
+				schema: {
+					slug: EntitySchemaSlug.make("item"),
+					owner: { kind: "plugin", pluginId: PluginId.make("plugin") },
+				},
+			});
+			const args = { externalIds, providerId: "provider" };
+			const { items: links } = yield* readAllPages((after) =>
+				service
+					.executeForUser(
+						"owner",
+						null,
+						"plugin",
+						{
+							arguments: args,
+							pages: { links: { after } },
+							source: { kind: "inline", document: linksRecipe.document },
+						},
+						"internal",
+					)
+					.pipe(Effect.map((response) => Result.getOrThrow(linksRecipe.decode(response)))),
+			);
+			const { items: materialized } = yield* readAllPages((after) =>
+				service
+					.executeForUser(
+						"owner",
+						null,
+						"plugin",
+						{
+							arguments: args,
+							pages: { materialized: { after } },
+							source: { kind: "inline", document: materializedRecipe.document },
+						},
+						"internal",
+					)
+					.pipe(Effect.map((response) => Result.getOrThrow(materializedRecipe.decode(response)))),
+			);
+			expect(links).toHaveLength(207);
+			expect(materialized).toHaveLength(207);
+			expect(new Set(materialized.map((row) => row.externalId))).toEqual(
+				new Set(externalIds.slice(0, 205)),
+			);
+			expect(links.map((row) => row.externalId)).toEqual(materialized.map((row) => row.externalId));
+		}),
+);

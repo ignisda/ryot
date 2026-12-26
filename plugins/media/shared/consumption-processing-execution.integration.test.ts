@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { reportingArguments } from "@ryot-io/ryotql-recipes/reporting-parameters";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
@@ -55,55 +55,51 @@ const podcastProcessing = (entityId: string) =>
 		({ consumptionProcessing }) => consumptionProcessing,
 	);
 
-layer(mediaDatabaseLayer("media_consumption_processing"), { excludeTestServices: true })((test) => {
-	test.effect(
-		"reports consumption processing from the folds of the titles whose consumption a read covers",
-		() =>
-			Effect.gen(function* () {
-				yield* insertEntities(
-					["watched", "orphaned", "queued"].map((id) => ({ id, slug: "movie" })),
-				);
-				yield* insertEpisodicTitle("series", "podcast", [{ days: -10, id: "series-e1" }]);
-				const titles = ["watched", "orphaned", "queued", "series"];
-				yield* linkToLibrary("owner", "in-media-library", titles);
-				yield* insertEvents([
-					progress("watched"),
-					progress("orphaned"),
-					progress("series-e1", "series"),
-					{ ...progress("queued"), slug: "backlog", id: "backlog:owner:queued" },
-				]);
-				for (const id of titles) {
-					yield* foldLibrarySummary("owner", id, id === "series" ? "podcast" : "movie");
-				}
-				expect(yield* summaryProcessing()).toBe("ready");
-				expect(yield* filmProcessing("orphaned")).toBe("ready");
+withLayer(mediaDatabaseLayer("media_consumption_processing")).live(
+	"reports consumption processing from the folds of the titles whose consumption a read covers",
+	() =>
+		Effect.gen(function* () {
+			yield* insertEntities(["watched", "orphaned", "queued"].map((id) => ({ id, slug: "movie" })));
+			yield* insertEpisodicTitle("series", "podcast", [{ days: -10, id: "series-e1" }]);
+			const titles = ["watched", "orphaned", "queued", "series"];
+			yield* linkToLibrary("owner", "in-media-library", titles);
+			yield* insertEvents([
+				progress("watched"),
+				progress("orphaned"),
+				progress("series-e1", "series"),
+				{ ...progress("queued"), slug: "backlog", id: "backlog:owner:queued" },
+			]);
+			for (const id of titles) {
+				yield* foldLibrarySummary("owner", id, id === "series" ? "podcast" : "movie");
+			}
+			expect(yield* summaryProcessing()).toBe("ready");
+			expect(yield* filmProcessing("orphaned")).toBe("ready");
 
-				yield* markLibrarySummary("owner", "queued", "pending");
-				expect(yield* summaryProcessing()).toBe("ready");
+			yield* markLibrarySummary("owner", "queued", "pending");
+			expect(yield* summaryProcessing()).toBe("ready");
+			expect(yield* filmProcessing("queued")).toBe("ready");
+
+			yield* markLibrarySummary("owner", "series", "pending");
+			expect(yield* summaryProcessing()).toBe("pending");
+			expect(yield* podcastProcessing("series")).toBe("pending");
+			expect(yield* filmProcessing("watched")).toBe("ready");
+
+			yield* markLibrarySummary("owner", "watched", "failed");
+			expect(yield* summaryProcessing()).toBe("failed");
+			expect(yield* summaryProcessing("orphaned")).toBe("ready");
+			expect(yield* summaryProcessing("watched")).toBe("failed");
+			expect(yield* filmProcessing("watched")).toBe("failed");
+
+			for (const id of ["watched", "series", "queued"]) {
+				yield* foldLibrarySummary("owner", id, id === "series" ? "podcast" : "movie");
+			}
+			for (const status of ["pending", "failed"] as const) {
+				yield* recordLibraryRebuild("owner", status);
+				expect(yield* summaryProcessing()).toBe(status);
+				expect(yield* filmProcessing("orphaned")).toBe(status);
 				expect(yield* filmProcessing("queued")).toBe("ready");
-
-				yield* markLibrarySummary("owner", "series", "pending");
-				expect(yield* summaryProcessing()).toBe("pending");
-				expect(yield* podcastProcessing("series")).toBe("pending");
-				expect(yield* filmProcessing("watched")).toBe("ready");
-
-				yield* markLibrarySummary("owner", "watched", "failed");
-				expect(yield* summaryProcessing()).toBe("failed");
-				expect(yield* summaryProcessing("orphaned")).toBe("ready");
-				expect(yield* summaryProcessing("watched")).toBe("failed");
-				expect(yield* filmProcessing("watched")).toBe("failed");
-
-				for (const id of ["watched", "series", "queued"]) {
-					yield* foldLibrarySummary("owner", id, id === "series" ? "podcast" : "movie");
-				}
-				for (const status of ["pending", "failed"] as const) {
-					yield* recordLibraryRebuild("owner", status);
-					expect(yield* summaryProcessing()).toBe(status);
-					expect(yield* filmProcessing("orphaned")).toBe(status);
-					expect(yield* filmProcessing("queued")).toBe("ready");
-				}
-				yield* recordLibraryRebuild("owner", null);
-				expect(yield* summaryProcessing()).toBe("ready");
-			}),
-	);
-});
+			}
+			yield* recordLibraryRebuild("owner", null);
+			expect(yield* summaryProcessing()).toBe("ready");
+		}),
+);

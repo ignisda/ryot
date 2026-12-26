@@ -7,7 +7,7 @@ import { RyotQLService } from "@ryot-io/kernel-backend/modules/ryotql/service";
 import { table } from "@ryot-io/ryotql";
 import { signalScheduleRecipe } from "@ryot-io/ryotql-recipes/signal-schedules";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Result } from "effect";
 
 import { libraryLinkExists } from "../shared/entity-selections";
@@ -260,90 +260,82 @@ const seedSchedules = Effect.gen(function* () {
 	});
 });
 
-layer(mediaDatabaseLayer("media_signal_schedules"))((test) => {
-	test.effect(
-		"finds each schedule's due occurrences and next ones before the look-ahead's end among the user's own titles, by instant when timed",
-		() =>
-			Effect.gen(function* () {
-				yield* seedSchedules;
-				const results = yield* Effect.forEach(materialized, ({ slug }) =>
-					Effect.map(
-						Effect.all({ owner: evaluate(slug, "owner"), other: evaluate(slug, "other") }),
-						(result) => [slug, result] as const,
-					),
-				);
-				expect(
-					Object.fromEntries(
-						results.map(([slug, result]) => [
-							slug,
-							Object.fromEntries(
-								Object.entries(result).map(([user, { due, next, nextInstant }]) => [
-									user,
-									{
-										due: due.map(({ occurrence }) => occurrence),
-										...(next === null ? {} : { next }),
-										...(nextInstant == null ? {} : { nextInstant }),
-									},
-								]),
-							),
-						]),
-					),
-				).toEqual({
-					"podcast-episodes-available": { owner: { due: [] }, other: { due: [] } },
-					"anime-airing-releases": { other: { due: [] }, owner: { due: ["watched-anime:2"] } },
-					"video-releases": { owner: { due: ["new-video"] }, other: { due: ["foreign-video"] } },
-					"flat-releases": { owner: { due: ["watched-movie"] }, other: { due: ["foreign-movie"] } },
-					"podcast-episode-releases": {
-						other: { due: [] },
-						owner: { due: ["watched-podcast-e1"] },
+withLayer(mediaDatabaseLayer("media_signal_schedules")).effect(
+	"finds each schedule's due occurrences and next ones before the look-ahead's end among the user's own titles, by instant when timed",
+	() =>
+		Effect.gen(function* () {
+			yield* seedSchedules;
+			const results = yield* Effect.forEach(materialized, ({ slug }) =>
+				Effect.map(
+					Effect.all({ owner: evaluate(slug, "owner"), other: evaluate(slug, "other") }),
+					(result) => [slug, result] as const,
+				),
+			);
+			expect(
+				Object.fromEntries(
+					results.map(([slug, result]) => [
+						slug,
+						Object.fromEntries(
+							Object.entries(result).map(([user, { due, next, nextInstant }]) => [
+								user,
+								{
+									due: due.map(({ occurrence }) => occurrence),
+									...(next === null ? {} : { next }),
+									...(nextInstant == null ? {} : { nextInstant }),
+								},
+							]),
+						),
+					]),
+				),
+			).toEqual({
+				"podcast-episodes-available": { owner: { due: [] }, other: { due: [] } },
+				"anime-airing-releases": { other: { due: [] }, owner: { due: ["watched-anime:2"] } },
+				"video-releases": { owner: { due: ["new-video"] }, other: { due: ["foreign-video"] } },
+				"flat-releases": { owner: { due: ["watched-movie"] }, other: { due: ["foreign-movie"] } },
+				"podcast-episode-releases": { other: { due: [] }, owner: { due: ["watched-podcast-e1"] } },
+				"on-hold-stale": {
+					other: { due: [] },
+					owner: { due: [`held-book:on_hold:${utcDay(-2).toISOString()}`] },
+				},
+				"in-progress-stale": {
+					owner: { due: [`stalled-movie:in_progress:${utcDay(-1).toISOString()}`] },
+					other: { due: [`foreign-stalled-movie:in_progress:${utcDay(-1).toISOString()}`] },
+				},
+				"show-episodes-available": {
+					other: { due: [] },
+					owner: {
+						nextInstant: utcDay(4).toISOString(),
+						due: [`quiet-show:${utcDay(1).toISOString()}`, `late-show:${utcDay(2).toISOString()}`],
 					},
-					"on-hold-stale": {
-						other: { due: [] },
-						owner: { due: [`held-book:on_hold:${utcDay(-2).toISOString()}`] },
+				},
+				"show-episode-releases": {
+					other: { due: ["foreign-show-e1"] },
+					owner: {
+						next: utcDay(5).toISOString(),
+						nextInstant: utcDay(4).toISOString(),
+						due: ["watched-show-e1", "watched-show-e3"],
 					},
-					"in-progress-stale": {
-						owner: { due: [`stalled-movie:in_progress:${utcDay(-1).toISOString()}`] },
-						other: { due: [`foreign-stalled-movie:in_progress:${utcDay(-1).toISOString()}`] },
-					},
-					"show-episode-releases": {
-						other: { due: ["foreign-show-e1"] },
-						owner: {
-							next: utcDay(5).toISOString(),
-							nextInstant: utcDay(4).toISOString(),
-							due: ["watched-show-e1", "watched-show-e3"],
-						},
-					},
-					"show-episodes-available": {
-						other: { due: [] },
-						owner: {
-							nextInstant: utcDay(4).toISOString(),
-							due: [
-								`quiet-show:${utcDay(1).toISOString()}`,
-								`late-show:${utcDay(2).toISOString()}`,
-							],
-						},
-					},
-				});
-				const bySchedule = Object.fromEntries(results);
-				expect(bySchedule["show-episode-releases"]?.owner.due[1]?.properties).toMatchObject({
-					seasonNumber: 1,
-					episodeNumber: 3,
-				});
-				expect(bySchedule["video-releases"]?.owner.due[0]?.properties).toEqual({
-					entityName: "new-video",
-					creatorName: "watched-channel",
-				});
-				expect(bySchedule["anime-airing-releases"]?.owner.due[0]?.properties).toMatchObject({
-					episodeNumber: 2,
-				});
-				expect(bySchedule["in-progress-stale"]?.owner.due[0]?.properties).toMatchObject({
-					days: 7,
-					lifecycleState: "in_progress",
-				});
-				expect(bySchedule["on-hold-stale"]?.owner.due[0]?.properties).toMatchObject({
-					days: 14,
-					lifecycleState: "on_hold",
-				});
-			}),
-	);
-});
+				},
+			});
+			const bySchedule = Object.fromEntries(results);
+			expect(bySchedule["show-episode-releases"]?.owner.due[1]?.properties).toMatchObject({
+				seasonNumber: 1,
+				episodeNumber: 3,
+			});
+			expect(bySchedule["video-releases"]?.owner.due[0]?.properties).toEqual({
+				entityName: "new-video",
+				creatorName: "watched-channel",
+			});
+			expect(bySchedule["anime-airing-releases"]?.owner.due[0]?.properties).toMatchObject({
+				episodeNumber: 2,
+			});
+			expect(bySchedule["in-progress-stale"]?.owner.due[0]?.properties).toMatchObject({
+				days: 7,
+				lifecycleState: "in_progress",
+			});
+			expect(bySchedule["on-hold-stale"]?.owner.due[0]?.properties).toMatchObject({
+				days: 14,
+				lifecycleState: "on_hold",
+			});
+		}),
+);

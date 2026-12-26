@@ -9,7 +9,7 @@ import { DatabaseSession } from "@ryot-io/kernel-backend/platform/db/session";
 import * as tables from "@ryot-io/kernel-backend/schema/tables/combined";
 import { makeAppConfigLayer } from "@ryot-io/kernel-backend/testing/effect";
 import { isolatedDatabaseLayer } from "@ryot-io/kernel-backend/testing/isolated-database";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Result } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -59,8 +59,9 @@ const database = Layer.merge(
 	Layer.provideMerge(isolatedDatabaseLayer("measurement_grouping")),
 	Layer.provide(makeAppConfigLayer()),
 );
-layer(Layer.effectContext(TestClock.withLive(Layer.build(database))))((test) => {
-	test.effect("all-time consistency retains daily observations and normal all-time coarsens", () =>
+withLayer(Layer.effectContext(TestClock.withLive(Layer.build(database)))).effect(
+	"all-time consistency retains daily observations and normal all-time coarsens",
+	() =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(Date.parse("2026-11-11T12:00:00Z"));
 			const service = yield* RyotQLService;
@@ -101,5 +102,4 @@ layer(Layer.effectContext(TestClock.withLive(Layer.build(database))))((test) => 
 				);
 			}
 		}),
-	);
-});
+);
