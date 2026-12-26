@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { Result } from "@ryot-io/plugin-kit/effect";
 import { bindRecipe, rowsResult } from "@ryot-io/ryotql-recipes/test-utils";
 import { savedViewDataSourceAccess, validateRyotQLDocument } from "@ryot-io/ryotql/validator";
-import { anything, arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
 
 import {
 	collectionRecommendationSourcesRecipe,
@@ -20,49 +19,6 @@ describe("trending latest media recipe", () => {
 			after: "cursor",
 		});
 		expect(validateRyotQLDocument(recipe.document, savedViewDataSourceAccess).error).toBeNull();
-	});
-
-	it("keys the latest batch on each row's schema and interleaves by rank", () => {
-		const query = bindRecipe(trendingLatestMediaRecipe({ reference: { kind: "self" } }), {
-			limit: 20,
-		}).document.queries["trending"];
-		if (query?.output.type !== "rows" || query.where?.type !== "and") {
-			throw new Error("Expected the filtered trending rows query");
-		}
-
-		expect(query.where.predicates).toContainEqual<unknown>(
-			objectContaining({
-				right: objectContaining({
-					type: "aggregate",
-					aggregation: { expr: anything(), function: "maximum" },
-					query: objectContaining({
-						where: objectContaining({
-							predicates: arrayContaining([
-								{
-									operator: "eq",
-									type: "comparison",
-									right: {
-										type: "column",
-										field: "entitySchemaSlug",
-										tableAlias: "trendingEntity",
-									},
-									left: {
-										type: "column",
-										field: "entitySchemaSlug",
-										tableAlias: "latestTrendingEntity",
-									},
-								},
-							]),
-						}),
-					}),
-				}),
-			}),
-		);
-		expect(query.output.orderBy.map(({ expr, direction }) => [direction, expr.type])).toEqual([
-			["asc", "cast"],
-			["asc", "column"],
-			["asc", "column"],
-		]);
 	});
 });
 

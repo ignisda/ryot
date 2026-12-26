@@ -7,10 +7,3 @@ export const creatorFixtureRecipes = mediaCreatorRecipes({
 	summaryFields: () => ({}),
 	creditFields: creditCharacterSelection,
 });
-
-export const creatorPlainFixtureRecipes = mediaCreatorRecipes({
-	slug: "plain",
-	alias: "plain",
-	creditFields: () => ({}),
-	summaryFields: () => ({}),
-});

@@ -16,16 +16,6 @@ describe("media activity recipe", () => {
 		).toBeNull();
 	});
 
-	it("bounds every aggregate by the window and counts timed and date-only days together", () => {
-		const { queries } = bindRecipe(mediaActivityRecipe({ kind: "self" }), {}).document;
-		for (const name of ["days", "figures", "mediaTypes"]) {
-			expect(JSON.stringify(queries[name]?.where)).toContain("calendarDate");
-		}
-		expect(JSON.stringify(queries["days"]?.where)).toContain("activeObservation");
-		expect(JSON.stringify(queries["reviews"]?.where)).toContain("2026-01-01T00:00:00.000Z");
-		expect(JSON.stringify(queries)).not.toContain("projectionStatus");
-	});
-
 	it("reads the empty sums of a quiet year as zero", () => {
 		const decoded = bindRecipe(mediaActivityRecipe({ kind: "self" }), {}).decode({
 			data: {

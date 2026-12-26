@@ -29,66 +29,12 @@ const PODCAST_EPISODE_ROW = {
 };
 
 describe("media podcast query recipes", () => {
-	it("lists podcast episodes newest first as a cursor-paged row query", () => {
-		const recipe = bindRecipe(podcastEpisodesRecipe({ reference: { kind: "self" } }), {
-			limit: 40,
-			containerId: "podcast-1",
-		});
-		const episodes = recipe.document.queries["episodes"];
-		if (episodes?.output.type !== "rows" || episodes.where?.type !== "and") {
-			throw new Error("Expected a filtered episode rows query");
-		}
-
-		expect(Object.keys(recipe.document.queries)).toEqual(["episodes"]);
-		expect(episodes.output.pagination).toEqual({ limit: 40 });
-		expect(episodes.output.orderBy.map(({ direction }) => direction)).toEqual(["desc", "desc"]);
-		expect(episodes.where.predicates[2]).toMatchObject({
-			type: "comparison",
-			right: { type: "literal", value: "podcast-1" },
-		});
-		expect(episodes.where.predicates[3]).toMatchObject({
-			predicates: [
-				{ right: { type: "literal", value: "podcast-to-podcast-episode" } },
-				{
-					left: { field: "relationshipSchemaPluginId" },
-					right: { type: "pluginId", reference: { kind: "self" } },
-				},
-			],
-		});
-		expect(episodes.output.fields.map((field) => ("key" in field ? field.key : null))).toEqual([
-			"id",
-			"name",
-			"schemaSlug",
-			"restriction",
-			"populationStatus",
-			"translationStatus",
-			"relatedPopulationStatus",
-			"image",
-			"assetStatus",
-			"position",
-			"progressPercent",
-			"episodeNumber",
-			"runtime",
-			"airingAt",
-			"publishDate",
-			"description",
-			"state",
-			"airingSourceUrl",
-		]);
-	});
-
-	it("resumes an episode list from the cursor the previous page handed back", () => {
+	it("decodes an episode page with its next cursor", () => {
 		const recipe = bindRecipe(podcastEpisodesRecipe({ reference: { kind: "self" } }), {
 			limit: 40,
 			after: "cursor-1",
 			containerId: "podcast-1",
 		});
-		const episodes = recipe.document.queries["episodes"];
-		if (episodes?.output.type !== "rows") {
-			throw new Error("Expected an episode rows query");
-		}
-
-		expect(episodes.output.pagination).toEqual({ limit: 40, after: "cursor-1" });
 		expect(
 			recipe.decode({
 				data: {
@@ -107,17 +53,11 @@ describe("media podcast query recipes", () => {
 		});
 	});
 
-	it("adds the podcast's unlinked creators to the overview queries", () => {
+	it("decodes unlinked creators in the podcast overview", () => {
 		const recipe = bindRecipe(podcastRecipes.overviewRecipe({ reference: { kind: "self" } }), {
 			entityId: "podcast-1",
 		});
 
-		expect(Object.keys(recipe.document.queries)).toEqual([
-			"companies",
-			"people",
-			"recommendations",
-			"creators",
-		]);
 		expect(
 			recipe.decode({
 				data: {

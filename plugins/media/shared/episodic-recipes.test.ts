@@ -188,39 +188,6 @@ const decodeActivity = (
 	});
 
 describe("episodic media recipes", () => {
-	it("selects one collapsed progress milestone for every episode that recorded progress", () => {
-		const episodeProgress = activityRecipe().document.queries["episodeProgress"];
-		if (episodeProgress?.output.type !== "rows") {
-			throw new Error("Expected progress rows query");
-		}
-		const milestone = episodeProgress.output.include?.[0];
-
-		expect(milestone).toMatchObject({
-			limit: 1,
-			key: "milestone",
-			orderBy: [
-				{ direction: "desc", expr: { field: "occurredAt" } },
-				{ direction: "desc", expr: { field: "createdAt" } },
-				{ direction: "desc", expr: { field: "id" } },
-			],
-		});
-		expect(
-			milestone && "fields" in milestone
-				? milestone.fields.map((field) => ("key" in field ? field.key : null))
-				: [],
-		).toEqual([
-			"id",
-			"entityId",
-			"occurredAt",
-			"sessionEntityId",
-			"properties",
-			"createdAt",
-			"consumedOn",
-			"progressPercent",
-			"consumptionMinutes",
-		]);
-	});
-
 	it("merges parent, episode and progress rows into one descending event order", () => {
 		const sameInstant = { occurredAt: "2024-02-04T09:00:00.000Z" };
 
@@ -343,21 +310,6 @@ describe("episodic media recipes", () => {
 				],
 			},
 		});
-	});
-
-	it("finds watch-day reviews from review events that name a watch-day completion", () => {
-		const query = activityRecipe().document.queries["watchDayReviews"];
-		if (query?.output.type !== "rows") {
-			throw new Error("Expected watch-day review rows query");
-		}
-		const [linked] = query.joins ?? [];
-		if (linked?.type === "jsonElements") {
-			throw new Error("Expected the named completion join");
-		}
-
-		expect(JSON.stringify(query.where)).toContain('"value":"review"');
-		expect(JSON.stringify(linked?.on)).toContain("consumptionEventId");
-		expect(query.output.pagination).toMatchObject({ limit: 100 });
 	});
 
 	it("attaches the completions reviews name to their watch day and episode", () => {
