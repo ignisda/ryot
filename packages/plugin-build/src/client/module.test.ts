@@ -8,9 +8,8 @@ import {
 	CATALOG_MESSAGES_MODULE,
 	catalogMessagesModule,
 } from "@ryot-io/plugin-kit/messages-module";
+import { it } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, FileSystem, Layer, Path, Result } from "effect";
 
 import { TypeScriptSession } from "../typescript/session";
@@ -64,43 +63,37 @@ const emittedInput = {
 };
 
 it.layer(emittedLayer("export const activity = () => null;"))("section export contract", (test) => {
-	test.effect(
-		"accepts a generic section with the shared selection and exact reference",
-		() =>
-			Effect.gen(function* () {
-				const compiled = yield* compileClientPluginModule({
-					...emittedInput,
-					publicExports: { activity: { kind: "analytics-section", entry: "client/activity.tsx" } },
-					files: {
-						"client/activity.tsx": bytes(`
+	test.effect("accepts a generic section with the shared selection and exact reference", () =>
+		Effect.gen(function* () {
+			const compiled = yield* compileClientPluginModule({
+				...emittedInput,
+				publicExports: { activity: { kind: "analytics-section", entry: "client/activity.tsx" } },
+				files: {
+					"client/activity.tsx": bytes(`
 import type { AnalyticsSectionProps } from "@ryot-io/plugin-client-sdk/plugin";
 export default function Activity({ selection, timeZone, reference }: AnalyticsSectionProps) {
   return <p>{reference.pluginId}: {selection.range.kind} ({timeZone})</p>;
 }`),
-					},
-				});
-				expect(compiled.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
-			}),
-		testTimeout,
+				},
+			});
+			expect(compiled.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
+		}),
 	);
-	test.effect(
-		"rejects section exports requiring unsupported host props",
-		() =>
-			Effect.forEach(["analytics-section", "home-section"] as const, (kind) =>
-				Effect.gen(function* () {
-					const error = yield* compileClientPluginModule({
-						...emittedInput,
-						publicExports: { activity: { kind, entry: "client/activity.tsx" } },
-						files: {
-							"client/activity.tsx": bytes(
-								"export default function Activity({ secret }: { secret: string }) { return <p>{secret}</p>; }",
-							),
-						},
-					}).pipe(Effect.flip);
-					expect(error.diagnostics.some(({ message }) => message.includes("secret"))).toBe(true);
-				}),
-			),
-		testTimeout,
+	test.effect("rejects section exports requiring unsupported host props", () =>
+		Effect.forEach(["analytics-section", "home-section"] as const, (kind) =>
+			Effect.gen(function* () {
+				const error = yield* compileClientPluginModule({
+					...emittedInput,
+					publicExports: { activity: { kind, entry: "client/activity.tsx" } },
+					files: {
+						"client/activity.tsx": bytes(
+							"export default function Activity({ secret }: { secret: string }) { return <p>{secret}</p>; }",
+						),
+					},
+				}).pipe(Effect.flip);
+				expect(error.diagnostics.some(({ message }) => message.includes("secret"))).toBe(true);
+			}),
+		),
 	);
 });
 
@@ -115,16 +108,13 @@ const inputAtSize = (size: number) => ({
 });
 
 it.layer(emittedLayer("export default {};"))("source input capacity", (test) => {
-	test.effect(
-		"rejects source input one byte over the combined size boundary",
-		() =>
-			Effect.gen(function* () {
-				const error = yield* compileClientPluginModule(
-					inputAtSize(CLIENT_PLUGIN_COMPILER_LIMITS.sourceBytes + 1),
-				).pipe(Effect.flip);
-				expect(error.diagnostics.some(({ code }) => code === "RYOT_CLIENT_SOURCE_SIZE")).toBe(true);
-			}),
-		testTimeout,
+	test.effect("rejects source input one byte over the combined size boundary", () =>
+		Effect.gen(function* () {
+			const error = yield* compileClientPluginModule(
+				inputAtSize(CLIENT_PLUGIN_COMPILER_LIMITS.sourceBytes + 1),
+			).pipe(Effect.flip);
+			expect(error.diagnostics.some(({ code }) => code === "RYOT_CLIENT_SOURCE_SIZE")).toBe(true);
+		}),
 	);
 });
 
@@ -148,56 +138,47 @@ const messagesInput = (call: string) => {
 };
 
 it.layer(emittedLayer("export default {};"))("generated message builder", (test) => {
-	test.effect(
-		"types messages from the catalog without counting the builder as source",
-		() =>
-			Effect.gen(function* () {
-				const compiled = yield* compileClientPluginModule(
-					messagesInput('catalogMessage("home.item-1999", { name: "Ada" })'),
-				);
-				expect(compiled.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
+	test.effect("types messages from the catalog without counting the builder as source", () =>
+		Effect.gen(function* () {
+			const compiled = yield* compileClientPluginModule(
+				messagesInput('catalogMessage("home.item-1999", { name: "Ada" })'),
+			);
+			expect(compiled.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
 
-				const error = yield* compileClientPluginModule(
-					messagesInput('catalogMessage("home.item-1999", { name: 1 })'),
-				).pipe(Effect.flip);
-				expect(error.diagnostics).toEqual<unknown>(
-					arrayContaining([objectContaining({ file: "client/home.tsx" })]),
-				);
-			}),
-		testTimeout,
+			const error = yield* compileClientPluginModule(
+				messagesInput('catalogMessage("home.item-1999", { name: 1 })'),
+			).pipe(Effect.flip);
+			expect(error.diagnostics).toEqual<unknown>(
+				arrayContaining([objectContaining({ file: "client/home.tsx" })]),
+			);
+		}),
 	);
-	test.effect(
-		"rejects authored builder sources and catalogs over the catalog limits",
-		() =>
-			Effect.gen(function* () {
-				const authored = yield* compileClientPluginModule({
-					...emittedInput,
-					files: {
-						...emittedInput.files,
-						"shared/messages.generated.ts": bytes("export const catalogMessage = 1;"),
-					},
-				}).pipe(Effect.flip);
-				expect(authored.diagnostics).toEqual<unknown>([
-					objectContaining({
-						code: "RYOT_CLIENT_SOURCE_PATH",
-						file: "shared/messages.generated.ts",
-					}),
-				]);
+	test.effect("rejects authored builder sources and catalogs over the catalog limits", () =>
+		Effect.gen(function* () {
+			const authored = yield* compileClientPluginModule({
+				...emittedInput,
+				files: {
+					...emittedInput.files,
+					"shared/messages.generated.ts": bytes("export const catalogMessage = 1;"),
+				},
+			}).pipe(Effect.flip);
+			expect(authored.diagnostics).toEqual<unknown>([
+				objectContaining({ code: "RYOT_CLIENT_SOURCE_PATH", file: "shared/messages.generated.ts" }),
+			]);
 
-				const oversized = yield* compileClientPluginModule({
-					...emittedInput,
-					catalog: Object.fromEntries(
-						Array.from({ length: 5001 }, (_, index) => [`home.item-${index}`, []]),
-					),
-				}).pipe(Effect.flip);
-				expect(oversized.diagnostics).toEqual<unknown>([
-					objectContaining({
-						code: "RYOT_CLIENT_MESSAGES",
-						message: "error too-many-keys: Catalog has more than 5000 keys",
-					}),
-				]);
-			}),
-		testTimeout,
+			const oversized = yield* compileClientPluginModule({
+				...emittedInput,
+				catalog: Object.fromEntries(
+					Array.from({ length: 5001 }, (_, index) => [`home.item-${index}`, []]),
+				),
+			}).pipe(Effect.flip);
+			expect(oversized.diagnostics).toEqual<unknown>([
+				objectContaining({
+					code: "RYOT_CLIENT_MESSAGES",
+					message: "error too-many-keys: Catalog has more than 5000 keys",
+				}),
+			]);
+		}),
 	);
 });
 
@@ -216,14 +197,11 @@ for (const [reference, accepted] of [
 	it.layer(emittedLayer(`export * from ${JSON.stringify(reference)};`))(
 		`plugin output policy: ${reference}`,
 		(test) => {
-			test.effect(
-				accepted ? "accepts the reference" : "rejects the reference",
-				() =>
-					Effect.gen(function* () {
-						const result = yield* compileClientPluginModule(emittedInput).pipe(Effect.result);
-						expect(result._tag).toBe(accepted ? "Success" : "Failure");
-					}),
-				testTimeout,
+			test.effect(accepted ? "accepts the reference" : "rejects the reference", () =>
+				Effect.gen(function* () {
+					const result = yield* compileClientPluginModule(emittedInput).pipe(Effect.result);
+					expect(result._tag).toBe(accepted ? "Success" : "Failure");
+				}),
 			);
 		},
 	);
@@ -232,14 +210,11 @@ for (const [reference, accepted] of [
 it.layer(emittedLayer('import value from "./missing.js"; export default value;'))(
 	"emitted static import",
 	(test) => {
-		test.effect(
-			"rejects a missing static import",
-			() =>
-				Effect.gen(function* () {
-					const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-					expect(error.diagnostics[0]?.message).toContain("missing.js");
-				}),
-			testTimeout,
+		test.effect("rejects a missing static import", () =>
+			Effect.gen(function* () {
+				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+				expect(error.diagnostics[0]?.message).toContain("missing.js");
+			}),
 		);
 	},
 );
@@ -247,14 +222,11 @@ it.layer(emittedLayer('import value from "./missing.js"; export default value;')
 it.layer(emittedLayer('const page = import("./missing.js"); export default page;'))(
 	"emitted dynamic import",
 	(test) => {
-		test.effect(
-			"rejects a missing literal dynamic import",
-			() =>
-				Effect.gen(function* () {
-					const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-					expect(error.diagnostics[0]?.message).toContain("missing.js");
-				}),
-			testTimeout,
+		test.effect("rejects a missing literal dynamic import", () =>
+			Effect.gen(function* () {
+				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+				expect(error.diagnostics[0]?.message).toContain("missing.js");
+			}),
 		);
 	},
 );
@@ -262,14 +234,11 @@ it.layer(emittedLayer('const page = import("./missing.js"); export default page;
 it.layer(emittedLayer("const page = import(path); export default page;"))(
 	"emitted expression import",
 	(test) => {
-		test.effect(
-			"rejects a non-literal dynamic import",
-			() =>
-				Effect.gen(function* () {
-					const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-					expect(error.diagnostics[0]?.message).toContain("non-literal dynamic import");
-				}),
-			testTimeout,
+		test.effect("rejects a non-literal dynamic import", () =>
+			Effect.gen(function* () {
+				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+				expect(error.diagnostics[0]?.message).toContain("non-literal dynamic import");
+			}),
 		);
 	},
 );
@@ -277,86 +246,77 @@ it.layer(emittedLayer("const page = import(path); export default page;"))(
 it.layer(emittedLayer('export default new URL("./missing.png", import.meta.url);'))(
 	"emitted asset URL",
 	(test) => {
-		test.effect(
-			"rejects a missing import.meta asset reference",
-			() =>
-				Effect.gen(function* () {
-					const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-					expect(error.diagnostics[0]?.message).toContain("missing.png");
-				}),
-			testTimeout,
+		test.effect("rejects a missing import.meta asset reference", () =>
+			Effect.gen(function* () {
+				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+				expect(error.diagnostics[0]?.message).toContain("missing.png");
+			}),
 		);
 	},
 );
 
 it.layer(compilerPlatformLayer)("compiled audio assets", (test) => {
-	test.effect(
-		"emits exact binary audio/mpeg bytes for static asset URLs",
-		() =>
-			Effect.gen(function* () {
-				const sounds = [
-					{ name: "add-entry", contents: new Uint8Array([0xff, 0x00, 0x49, 0x44, 0x33]) },
-					{ name: "check", contents: new Uint8Array([0x00, 0x01, 0xfe, 0x7f]) },
-					{ name: "timer-started", contents: new Uint8Array([0x49, 0x44, 0x33, 0x00, 0xff]) },
-					{ name: "timer-completed", contents: new Uint8Array([0x80, 0x00, 0xfe, 0x49]) },
-				];
-				const references = sounds
-					.map(({ name }) => `new URL(\`./sounds/${name}.mp3\`, import.meta.url).href`)
-					.join(", ");
-				const { artifact } = yield* compileClientPluginModule({
-					...pluginIdentity,
-					publicExports: { home: { kind: "component", entry: "client/home.tsx" } },
-					files: {
-						...Object.fromEntries(
-							sounds.map(({ name, contents }) => [`client/sounds/${name}.mp3`, contents]),
-						),
-						"client/home.tsx": bytes(
-							`const sources = [${references}]; export default function Home() { return <div>{sources.map((src) => <audio key={src} src={src} />)}</div>; }`,
-						),
-					},
-				});
-				const audioFiles = artifact.files.filter(({ contentType }) => contentType === "audio/mpeg");
+	test.effect("emits exact binary audio/mpeg bytes for static asset URLs", () =>
+		Effect.gen(function* () {
+			const sounds = [
+				{ name: "add-entry", contents: new Uint8Array([0xff, 0x00, 0x49, 0x44, 0x33]) },
+				{ name: "check", contents: new Uint8Array([0x00, 0x01, 0xfe, 0x7f]) },
+				{ name: "timer-started", contents: new Uint8Array([0x49, 0x44, 0x33, 0x00, 0xff]) },
+				{ name: "timer-completed", contents: new Uint8Array([0x80, 0x00, 0xfe, 0x49]) },
+			];
+			const references = sounds
+				.map(({ name }) => `new URL(\`./sounds/${name}.mp3\`, import.meta.url).href`)
+				.join(", ");
+			const { artifact } = yield* compileClientPluginModule({
+				...pluginIdentity,
+				publicExports: { home: { kind: "component", entry: "client/home.tsx" } },
+				files: {
+					...Object.fromEntries(
+						sounds.map(({ name, contents }) => [`client/sounds/${name}.mp3`, contents]),
+					),
+					"client/home.tsx": bytes(
+						`const sources = [${references}]; export default function Home() { return <div>{sources.map((src) => <audio key={src} src={src} />)}</div>; }`,
+					),
+				},
+			});
+			const audioFiles = artifact.files.filter(({ contentType }) => contentType === "audio/mpeg");
 
-				expect(audioFiles).toHaveLength(sounds.length);
-				expect(audioFiles.map(({ contents }) => contents)).toEqual<unknown>(
-					arrayContaining(sounds.map(({ contents }) => contents)),
-				);
-				expect(audioFiles.every(({ name }) => name.endsWith(".mp3"))).toBe(true);
-			}),
-		testTimeout,
+			expect(audioFiles).toHaveLength(sounds.length);
+			expect(audioFiles.map(({ contents }) => contents)).toEqual<unknown>(
+				arrayContaining(sounds.map(({ contents }) => contents)),
+			);
+			expect(audioFiles.every(({ name }) => name.endsWith(".mp3"))).toBe(true);
+		}),
 	);
 });
 
 it.layer(compilerPlatformLayer)("nested source region names", (test) => {
-	test.effect(
-		"compiles client and shared imports using their canonical top-level region",
-		() =>
-			Effect.gen(function* () {
-				const { artifact } = yield* compileClientPluginModule({
-					...emittedInput,
-					files: {
-						"client/base.css": bytes(".nested-region { color: red; }"),
-						"client/shared/styles.css": bytes('@import "../base.css";'),
-						"shared/value.ts": bytes('export const value = "nested-region";'),
-						"client/home.tsx": bytes('export { default } from "./shared/card";'),
-						"shared/client/helper.ts": bytes('export { value } from "../value";'),
-						"shared/shared/helper.ts": bytes('export { value } from "../value";'),
-						"client/client/helper.ts": bytes(
-							'export { value as other } from "../../shared/shared/helper";',
-						),
-						"client/shared/card.tsx": bytes(`
+	test.effect("compiles client and shared imports using their canonical top-level region", () =>
+		Effect.gen(function* () {
+			const { artifact } = yield* compileClientPluginModule({
+				...emittedInput,
+				files: {
+					"client/base.css": bytes(".nested-region { color: red; }"),
+					"client/shared/styles.css": bytes('@import "../base.css";'),
+					"shared/value.ts": bytes('export const value = "nested-region";'),
+					"client/home.tsx": bytes('export { default } from "./shared/card";'),
+					"shared/client/helper.ts": bytes('export { value } from "../value";'),
+					"shared/shared/helper.ts": bytes('export { value } from "../value";'),
+					"client/client/helper.ts": bytes(
+						'export { value as other } from "../../shared/shared/helper";',
+					),
+					"client/shared/card.tsx": bytes(`
 import { createElement } from "react";
 import { value } from "../../shared/client/helper";
 import { other } from "../client/helper";
 import "./styles.css";
 export default function Home() { return createElement("span", null, value + other); }
 `),
-					},
-				});
-				expect(text(requiredFile(artifact, "module.js").contents)).toContain("nested-region");
-				expect(text(requiredFile(artifact, "module.css").contents)).toContain(".nested-region");
-			}),
-		testTimeout,
+				},
+			});
+			expect(text(requiredFile(artifact, "module.js").contents)).toContain("nested-region");
+			expect(text(requiredFile(artifact, "module.css").contents)).toContain(".nested-region");
+		}),
 	);
 });
 
@@ -387,27 +347,22 @@ it.layer(emittedLayer("export default {};"))("authored AST import policy", (test
 			source:
 				'const name = "dynamic"; export const value = new URL(`./${name}.svg`, import.meta.url);',
 		},
-	])(
-		"rejects $source in $path before Vite",
-		({ path, source }) =>
-			Effect.gen(function* () {
-				const failure = yield* compileClientPluginModule({
-					...emittedInput,
-					files: { ...emittedInput.files, [path]: bytes(source) },
-				}).pipe(
-					Effect.provideService(
-						ViteBuildService,
-						ViteBuildService.of({
-							build: () => Effect.die("Invalid authored policy reached Vite"),
-						}),
-					),
-					Effect.flip,
-				);
-				expect(failure.diagnostics).toEqual<unknown>([
-					objectContaining({ file: path, code: "RYOT_CLIENT_IMPORT" }),
-				]);
-			}),
-		testTimeout,
+	])("rejects $source in $path before Vite", ({ path, source }) =>
+		Effect.gen(function* () {
+			const failure = yield* compileClientPluginModule({
+				...emittedInput,
+				files: { ...emittedInput.files, [path]: bytes(source) },
+			}).pipe(
+				Effect.provideService(
+					ViteBuildService,
+					ViteBuildService.of({ build: () => Effect.die("Invalid authored policy reached Vite") }),
+				),
+				Effect.flip,
+			);
+			expect(failure.diagnostics).toEqual<unknown>([
+				objectContaining({ file: path, code: "RYOT_CLIENT_IMPORT" }),
+			]);
+		}),
 	);
 });
 
@@ -459,22 +414,17 @@ it.layer(emittedLayer("export default {};"))("authored client import forms", (te
 				'export const load = () => import("react");',
 			].join("\n"),
 		},
-	])(
-		"rejects $source before Vite",
-		({ source, messages }) =>
-			Effect.gen(function* () {
-				const failure = yield* compileClientValue(source).pipe(
-					Effect.provideService(
-						ViteBuildService,
-						ViteBuildService.of({
-							build: () => Effect.die("Invalid authored policy reached Vite"),
-						}),
-					),
-					Effect.flip,
-				);
-				expect(failure.diagnostics).toEqual<unknown>(messages.map(clientImportDiagnostic));
-			}),
-		testTimeout,
+	])("rejects $source before Vite", ({ source, messages }) =>
+		Effect.gen(function* () {
+			const failure = yield* compileClientValue(source).pipe(
+				Effect.provideService(
+					ViteBuildService,
+					ViteBuildService.of({ build: () => Effect.die("Invalid authored policy reached Vite") }),
+				),
+				Effect.flip,
+			);
+			expect(failure.diagnostics).toEqual<unknown>(messages.map(clientImportDiagnostic));
+		}),
 	);
 
 	test.effect.each([
@@ -507,53 +457,36 @@ it.layer(emittedLayer("export default {};"))("authored client import forms", (te
 			message:
 				'Public plugin import "@ryot-io/plugins/undeclared/x" is not present in the authorized export map',
 		},
-	])(
-		"rejects plugin import $source in $path before Vite",
-		({ path, source, message, declared }) =>
-			Effect.gen(function* () {
-				const failure = yield* compileClientPluginModule({
-					...emittedInput,
-					files: { ...emittedInput.files, [path]: bytes(source) },
-					...(declared
-						? {
-								pluginDependencies: {
-									sample: { scope: "user" as const, packageId: dependencyPackageId },
-								},
-							}
-						: {}),
-				}).pipe(
-					Effect.provideService(
-						ViteBuildService,
-						ViteBuildService.of({
-							build: () => Effect.die("Invalid authored policy reached Vite"),
-						}),
-					),
-					Effect.flip,
-				);
-				expect(failure.diagnostics).toEqual([
-					{
-						message,
-						line: 1,
-						column: 1,
-						file: path,
-						severity: "error",
-						code: "RYOT_CLIENT_IMPORT",
-					},
-				]);
-			}),
-		testTimeout,
+	])("rejects plugin import $source in $path before Vite", ({ path, source, message, declared }) =>
+		Effect.gen(function* () {
+			const failure = yield* compileClientPluginModule({
+				...emittedInput,
+				files: { ...emittedInput.files, [path]: bytes(source) },
+				...(declared
+					? {
+							pluginDependencies: {
+								sample: { scope: "user" as const, packageId: dependencyPackageId },
+							},
+						}
+					: {}),
+			}).pipe(
+				Effect.provideService(
+					ViteBuildService,
+					ViteBuildService.of({ build: () => Effect.die("Invalid authored policy reached Vite") }),
+				),
+				Effect.flip,
+			);
+			expect(failure.diagnostics).toEqual([
+				{ message, line: 1, column: 1, file: path, severity: "error", code: "RYOT_CLIENT_IMPORT" },
+			]);
+		}),
 	);
 
-	test.effect(
-		"accepts an approved import type expression in client sources",
-		() =>
-			Effect.gen(function* () {
-				const compiled = yield* compileClientValue(
-					'export type Value = import("react").ReactNode;',
-				);
-				expect(compiled.artifact.files.map(({ name }) => name)).toContain("module.js");
-			}),
-		testTimeout,
+	test.effect("accepts an approved import type expression in client sources", () =>
+		Effect.gen(function* () {
+			const compiled = yield* compileClientValue('export type Value = import("react").ReactNode;');
+			expect(compiled.artifact.files.map(({ name }) => name)).toContain("module.js");
+		}),
 	);
 });
 
@@ -615,83 +548,71 @@ const dependencyInputAtSize = (
 	),
 });
 it.layer(emittedLayer("export default {};"))("typed plugin dependencies", (test) => {
-	test.effect(
-		"types imports against the dependency source and ignores its internal errors",
-		() =>
-			Effect.gen(function* () {
-				const compiled = yield* compileClientPluginModule({
-					...emittedInput,
-					dependencySources: { [`user/${dependencyPackageId}`]: typedDependency },
-					pluginDependencies: { sample: { scope: "user", packageId: dependencyPackageId } },
-					files: {
-						"client/home.tsx": bytes(
-							'import Card from "@ryot-io/plugins/sample/item-card";\nexport default function Home() { return <Card count={1} title="card.title" />; }',
-						),
-					},
-				});
-				expect(compiled.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
-			}),
-		testTimeout,
+	test.effect("types imports against the dependency source and ignores its internal errors", () =>
+		Effect.gen(function* () {
+			const compiled = yield* compileClientPluginModule({
+				...emittedInput,
+				dependencySources: { [`user/${dependencyPackageId}`]: typedDependency },
+				pluginDependencies: { sample: { scope: "user", packageId: dependencyPackageId } },
+				files: {
+					"client/home.tsx": bytes(
+						'import Card from "@ryot-io/plugins/sample/item-card";\nexport default function Home() { return <Card count={1} title="card.title" />; }',
+					),
+				},
+			});
+			expect(compiled.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
+		}),
 	);
 
 	test.effect.each([
 		{ props: 'count="1" title="card.title"' },
 		{ props: 'count={1} title="card.missing"' },
-	])(
-		"rejects dependency component props $props",
-		({ props }) =>
-			Effect.gen(function* () {
-				const failure = yield* compileWithDependency(
-					`import Card from "@ryot-io/plugins/sample/item-card";\nexport default function Home() { return <Card ${props} />; }`,
-				);
-				expect(failure.diagnostics).toEqual<unknown>([
-					objectContaining({ line: 2, code: "TS2322", file: "client/home.tsx" }),
-				]);
-			}),
-		testTimeout,
+	])("rejects dependency component props $props", ({ props }) =>
+		Effect.gen(function* () {
+			const failure = yield* compileWithDependency(
+				`import Card from "@ryot-io/plugins/sample/item-card";\nexport default function Home() { return <Card ${props} />; }`,
+			);
+			expect(failure.diagnostics).toEqual<unknown>([
+				objectContaining({ line: 2, code: "TS2322", file: "client/home.tsx" }),
+			]);
+		}),
 	);
 
-	test.effect(
-		"rejects a misspelled dependency export at its import",
-		() =>
-			Effect.gen(function* () {
-				const failure = yield* compileWithDependency(
-					'export const value = 1;\nimport Card from "@ryot-io/plugins/sample/item-crad";\nexport default function Home() { return <Card />; }',
-				);
-				expect(failure.diagnostics).toEqual([
-					{
-						line: 2,
-						column: 1,
-						severity: "error",
-						file: "client/home.tsx",
-						code: "RYOT_CLIENT_PLUGIN_EXPORT",
-						message: `Dependency "sample" (user ${dependencyPackageId}) has no client export "item-crad"; it exports: item-card, item-list`,
-					},
-				]);
-			}),
-		testTimeout,
+	test.effect("rejects a misspelled dependency export at its import", () =>
+		Effect.gen(function* () {
+			const failure = yield* compileWithDependency(
+				'export const value = 1;\nimport Card from "@ryot-io/plugins/sample/item-crad";\nexport default function Home() { return <Card />; }',
+			);
+			expect(failure.diagnostics).toEqual([
+				{
+					line: 2,
+					column: 1,
+					severity: "error",
+					file: "client/home.tsx",
+					code: "RYOT_CLIENT_PLUGIN_EXPORT",
+					message: `Dependency "sample" (user ${dependencyPackageId}) has no client export "item-crad"; it exports: item-card, item-list`,
+				},
+			]);
+		}),
 	);
 
-	test.effect(
-		"hides host files that dependency sources import",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const path = yield* Path.Path;
-				const directory = yield* fs.makeTempDirectoryScoped({ prefix: "ryot-client-dependency-" });
-				yield* fs.writeFileString(path.join(directory, "secret.ts"), "export const secret = 1;\n");
-				const missing = yield* compileWithHostImport(path.join(directory, "missing"));
-				expect(missing.diagnostics).toEqual<unknown>([
-					objectContaining({ line: 1, code: "TS2614", file: "client/home.tsx" }),
-				]);
-				for (const module of [
-					path.join(directory, "secret"),
-					`../../../../../../..${path.join(directory, "secret")}`,
-				]) {
-					expect((yield* compileWithHostImport(module)).diagnostics).toEqual(missing.diagnostics);
-				}
-			}),
-		testTimeout,
+	test.effect("hides host files that dependency sources import", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const directory = yield* fs.makeTempDirectoryScoped({ prefix: "ryot-client-dependency-" });
+			yield* fs.writeFileString(path.join(directory, "secret.ts"), "export const secret = 1;\n");
+			const missing = yield* compileWithHostImport(path.join(directory, "missing"));
+			expect(missing.diagnostics).toEqual<unknown>([
+				objectContaining({ line: 1, code: "TS2614", file: "client/home.tsx" }),
+			]);
+			for (const module of [
+				path.join(directory, "secret"),
+				`../../../../../../..${path.join(directory, "secret")}`,
+			]) {
+				expect((yield* compileWithHostImport(module)).diagnostics).toEqual(missing.diagnostics);
+			}
+		}),
 	);
 
 	test.effect.each([
@@ -707,36 +628,30 @@ it.layer(emittedLayer("export default {};"))("typed plugin dependencies", (test)
 				PLUGIN_DEPENDENCY_LIMITS.sourceBytes / 2 + 1,
 			],
 		},
-	])(
-		"rejects dependency sources over the size limits: $message",
-		({ sizes, message }) =>
-			Effect.gen(function* () {
-				const failure = yield* compileClientPluginModule(dependencyInputAtSize(sizes)).pipe(
-					Effect.flip,
-				);
-				expect(failure.diagnostics).toEqual<unknown>([
-					objectContaining({ message, code: "RYOT_CLIENT_DEPENDENCY_SIZE" }),
-				]);
-			}),
-		testTimeout,
+	])("rejects dependency sources over the size limits: $message", ({ sizes, message }) =>
+		Effect.gen(function* () {
+			const failure = yield* compileClientPluginModule(dependencyInputAtSize(sizes)).pipe(
+				Effect.flip,
+			);
+			expect(failure.diagnostics).toEqual<unknown>([
+				objectContaining({ message, code: "RYOT_CLIENT_DEPENDENCY_SIZE" }),
+			]);
+		}),
 	);
 
 	test.effect.each([
 		{ count: 2, name: "two packages", packageOf: (index: number) => `test/dependency-${index}` },
 		{ count: 3, packageOf: () => "test/dependency", name: "one package under three aliases" },
-	])(
-		"accepts staged dependency sources at the size boundary from $name",
-		({ count, packageOf }) =>
-			Effect.gen(function* () {
-				const compiled = yield* compileClientPluginModule(
-					dependencyInputAtSize(
-						Array.from({ length: count }, () => PLUGIN_DEPENDENCY_LIMITS.sourceBytes),
-						packageOf,
-					),
-				);
-				expect(compiled.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
-			}),
-		testTimeout,
+	])("accepts staged dependency sources at the size boundary from $name", ({ count, packageOf }) =>
+		Effect.gen(function* () {
+			const compiled = yield* compileClientPluginModule(
+				dependencyInputAtSize(
+					Array.from({ length: count }, () => PLUGIN_DEPENDENCY_LIMITS.sourceBytes),
+					packageOf,
+				),
+			);
+			expect(compiled.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
+		}),
 	);
 });
 
@@ -773,7 +688,6 @@ export default function Home() {
 				expect(first.artifact).toEqual(second.artifact);
 				expect(text(requiredFile(first.artifact, "module.js").contents)).toContain("ast-policy");
 			}),
-		testTimeout,
 	);
 });
 
@@ -783,14 +697,11 @@ it.layer(
 		'/* url("./ignored.png") */ .page { background: url("./missing.png"); }',
 	),
 )("emitted CSS asset", (test) => {
-	test.effect(
-		"rejects a missing declaration URL without reading comments",
-		() =>
-			Effect.gen(function* () {
-				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-				expect(error.diagnostics[0]?.message).toContain("missing.png");
-			}),
-		testTimeout,
+	test.effect("rejects a missing declaration URL without reading comments", () =>
+		Effect.gen(function* () {
+			const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+			expect(error.diagnostics[0]?.message).toContain("missing.png");
+		}),
 	);
 });
 
@@ -849,7 +760,6 @@ export default function Alpha() {
 				expect(imports).not.toContain("effect");
 				expect(javascript).toMatch(/export\{[^}]+as alpha,[^}]+as zulu\}/);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -885,60 +795,53 @@ export default function Alpha() {
 					invalidSource.diagnostics.some(({ file }) => file === "shared/ignored.test.ts"),
 				).toBe(false);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"rejects invalid package source paths and oversized assets during planning",
-		() =>
-			Effect.gen(function* () {
-				const input = {
-					...pluginIdentity,
-					publicExports: { home: { kind: "page" as const, entry: "client/home.tsx" } },
-					files: { "client/home.tsx": bytes("export default function Home() { return null; }") },
-				};
-				const pathFailure = yield* compileClientPluginModule({
-					...input,
-					files: { ...input.files, "client/../secret.ts": bytes("export {};") },
-				}).pipe(Effect.flip);
-				expect(pathFailure.diagnostics[0]?.code).toBe("RYOT_CLIENT_SOURCE_PATH");
-				const assetFailure = yield* compileClientPluginModule({
-					...input,
-					files: {
-						...input.files,
-						"client/image.png": new Uint8Array(CLIENT_PLUGIN_COMPILER_LIMITS.assetBytes + 1),
-					},
-				}).pipe(Effect.flip);
-				expect(assetFailure.diagnostics[0]?.code).toBe("RYOT_CLIENT_ASSET_SIZE");
-			}),
-		testTimeout,
+	test.effect("rejects invalid package source paths and oversized assets during planning", () =>
+		Effect.gen(function* () {
+			const input = {
+				...pluginIdentity,
+				publicExports: { home: { kind: "page" as const, entry: "client/home.tsx" } },
+				files: { "client/home.tsx": bytes("export default function Home() { return null; }") },
+			};
+			const pathFailure = yield* compileClientPluginModule({
+				...input,
+				files: { ...input.files, "client/../secret.ts": bytes("export {};") },
+			}).pipe(Effect.flip);
+			expect(pathFailure.diagnostics[0]?.code).toBe("RYOT_CLIENT_SOURCE_PATH");
+			const assetFailure = yield* compileClientPluginModule({
+				...input,
+				files: {
+					...input.files,
+					"client/image.png": new Uint8Array(CLIENT_PLUGIN_COMPILER_LIMITS.assetBytes + 1),
+				},
+			}).pipe(Effect.flip);
+			expect(assetFailure.diagnostics[0]?.code).toBe("RYOT_CLIENT_ASSET_SIZE");
+		}),
 	);
 
-	test.effect(
-		"emits a minified module with stylesheet asset references resolved",
-		() =>
-			Effect.gen(function* () {
-				const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x01]);
-				const { artifact } = yield* compileClientPluginModule({
-					...pluginIdentity,
-					publicExports: { home: { kind: "page", entry: "client/home.tsx" } },
-					files: {
-						"client/image.png": image,
-						"client/styles.css": bytes('.plugin-image { background: url("./image.png"); }'),
-						"client/home.tsx": bytes(
-							'import "./styles.css"; export default function Home() { return <div className="plugin-image">Rendered plugin</div>; }',
-						),
-					},
-				});
-				const asset = artifact.files.find(({ name }) => name.endsWith(".png"));
-				assertDefined(asset);
-				expect(asset.contents).toEqual(image);
-				expect(text(requiredFile(artifact, "module.css").contents)).toContain(`./${asset.name}`);
-				const javascript = text(requiredFile(artifact, "module.js").contents);
-				expect(javascript).toContain("Rendered plugin");
-				expect(javascript).not.toContain("function Home");
-			}),
-		testTimeout,
+	test.effect("emits a minified module with stylesheet asset references resolved", () =>
+		Effect.gen(function* () {
+			const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x01]);
+			const { artifact } = yield* compileClientPluginModule({
+				...pluginIdentity,
+				publicExports: { home: { kind: "page", entry: "client/home.tsx" } },
+				files: {
+					"client/image.png": image,
+					"client/styles.css": bytes('.plugin-image { background: url("./image.png"); }'),
+					"client/home.tsx": bytes(
+						'import "./styles.css"; export default function Home() { return <div className="plugin-image">Rendered plugin</div>; }',
+					),
+				},
+			});
+			const asset = artifact.files.find(({ name }) => name.endsWith(".png"));
+			assertDefined(asset);
+			expect(asset.contents).toEqual(image);
+			expect(text(requiredFile(artifact, "module.css").contents)).toContain(`./${asset.name}`);
+			const javascript = text(requiredFile(artifact, "module.js").contents);
+			expect(javascript).toContain("Rendered plugin");
+			expect(javascript).not.toContain("function Home");
+		}),
 	);
 
 	test.effect(
@@ -989,24 +892,20 @@ export default function Alpha() {
 				const failure = yield* compileClientPluginModule(input).pipe(Effect.flip);
 				expect(failure.diagnostics[0]?.code).toBe("RYOT_CLIENT_IMPORT");
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"builds kernel modules without an authored package identity",
-		() =>
-			Effect.gen(function* () {
-				const { files, publicExports } = emittedInput;
-				const kernel = yield* compileClientPluginModule({
-					files,
-					publicExports,
-					kind: "kernel",
-					name: "Reference kernel",
-				});
-				expect(kernel.artifact).not.toHaveProperty("packageId");
-				const plugin = yield* compileClientPluginModule(emittedInput);
-				expect(plugin.artifact.packageId).toBe(packageId);
-				expect(plugin.artifact.hash).not.toBe(kernel.artifact.hash);
-			}),
-		testTimeout,
+	test.effect("builds kernel modules without an authored package identity", () =>
+		Effect.gen(function* () {
+			const { files, publicExports } = emittedInput;
+			const kernel = yield* compileClientPluginModule({
+				files,
+				publicExports,
+				kind: "kernel",
+				name: "Reference kernel",
+			});
+			expect(kernel.artifact).not.toHaveProperty("packageId");
+			const plugin = yield* compileClientPluginModule(emittedInput);
+			expect(plugin.artifact.packageId).toBe(packageId);
+			expect(plugin.artifact.hash).not.toBe(kernel.artifact.hash);
+		}),
 	);
 });

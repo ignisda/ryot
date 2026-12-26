@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import { PluginId } from "../../schema/brands";
@@ -36,68 +35,60 @@ const makeDocument = (expr: unknown) => ({
 });
 
 describe("RyotQLDocument", () => {
-	it.effect(
-		"decodes JSON elements joins and maps plugin identities in their expressions",
-		() =>
-			Effect.gen(function* () {
-				const elements = {
-					mode: "inner",
-					alias: "element",
-					type: "jsonElements",
+	it.effect("decodes JSON elements joins and maps plugin identities in their expressions", () =>
+		Effect.gen(function* () {
+			const elements = {
+				mode: "inner",
+				alias: "element",
+				type: "jsonElements",
+				expr: {
+					type: "conditional",
+					whenFalse: { value: null, type: "literal" },
+					condition: { type: "isNotNull", expr: { type: "pluginId", reference: { kind: "self" } } },
+					whenTrue: {
+						path: ["items"],
+						type: "jsonPath",
+						expr: { type: "column", field: "properties", tableAlias: "collection" },
+					},
+				},
+			} as const;
+			const withElements = {
+				queries: { collections: { ...document.queries.collections, joins: [elements] } },
+			} as const;
+			const decoded = yield* Schema.decodeEffect(RyotQLDocument)(withElements);
+
+			const local = { kind: "local", pluginId: PluginId.make("plugin-a") } as const;
+			expect(mapPluginIdentityReferences(decoded, () => local)).toMatchObject({
+				queries: {
+					collections: {
+						joins: [{ expr: { condition: { expr: { type: "pluginId", reference: local } } } }],
+					},
+				},
+			});
+			const localDateDocument = yield* Schema.decodeUnknownEffect(RyotQLDocument)(
+				makeDocument({
+					timeZone: "UTC",
+					type: "localDate",
 					expr: {
 						type: "conditional",
-						whenFalse: { value: null, type: "literal" },
+						whenTrue: { type: "currentDate" },
+						whenFalse: { type: "currentDate" },
 						condition: {
-							type: "isNotNull",
-							expr: { type: "pluginId", reference: { kind: "self" } },
-						},
-						whenTrue: {
-							path: ["items"],
-							type: "jsonPath",
-							expr: { type: "column", field: "properties", tableAlias: "collection" },
+							operator: "eq",
+							type: "comparison",
+							right: { type: "literal", value: "plugin-a" },
+							left: { type: "pluginId", reference: { kind: "self" } },
 						},
 					},
-				} as const;
-				const withElements = {
-					queries: { collections: { ...document.queries.collections, joins: [elements] } },
-				} as const;
-				const decoded = yield* Schema.decodeEffect(RyotQLDocument)(withElements);
-
-				const local = { kind: "local", pluginId: PluginId.make("plugin-a") } as const;
-				expect(mapPluginIdentityReferences(decoded, () => local)).toMatchObject({
-					queries: {
-						collections: {
-							joins: [{ expr: { condition: { expr: { type: "pluginId", reference: local } } } }],
-						},
+				}),
+			);
+			expect(mapPluginIdentityReferences(localDateDocument, () => local)).toMatchObject({
+				queries: {
+					entities: {
+						output: { fields: [{ expr: { expr: { condition: { left: { reference: local } } } } }] },
 					},
-				});
-				const localDateDocument = yield* Schema.decodeUnknownEffect(RyotQLDocument)(
-					makeDocument({
-						timeZone: "UTC",
-						type: "localDate",
-						expr: {
-							type: "conditional",
-							whenTrue: { type: "currentDate" },
-							whenFalse: { type: "currentDate" },
-							condition: {
-								operator: "eq",
-								type: "comparison",
-								right: { type: "literal", value: "plugin-a" },
-								left: { type: "pluginId", reference: { kind: "self" } },
-							},
-						},
-					}),
-				);
-				expect(mapPluginIdentityReferences(localDateDocument, () => local)).toMatchObject({
-					queries: {
-						entities: {
-							output: {
-								fields: [{ expr: { expr: { condition: { left: { reference: local } } } } }],
-							},
-						},
-					},
-				});
-			}),
-		testTimeout,
+				},
+			});
+		}),
 	);
 });

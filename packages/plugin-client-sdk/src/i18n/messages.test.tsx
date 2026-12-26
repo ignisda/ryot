@@ -3,9 +3,8 @@ import { afterEach, describe, expect } from "bun:test";
 import { PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { localMessageBuilder, type TextArgument } from "@ryot-io/i18n/builder";
 import { KERNEL_NAMESPACE } from "@ryot-io/i18n/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { useDisplayText, useLocalMessage, useMessages } from "../react";
@@ -108,6 +107,5 @@ describe("plugin messages", () => {
 				expect(document.documentElement.lang).toBe("ar");
 				expect(document.documentElement.dir).toBe("rtl");
 			}),
-		testTimeout,
 	);
 });

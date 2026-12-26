@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Result } from "effect";
 
 import { sanitizeEnvironment } from "./environment";
@@ -33,83 +32,74 @@ describe("compiler workspace", () => {
 		"a/./b.ts",
 		"a/../b.ts",
 		"a\0b.ts",
-	])(
-		"rejects unsafe path %s",
-		(path) =>
-			Effect.sync(() => expect(errorReason(validateRelativePath(path))).toBe("invalid-input")),
-		testTimeout,
+	])("rejects unsafe path %s", (path) =>
+		Effect.sync(() => expect(errorReason(validateRelativePath(path))).toBe("invalid-input")),
 	);
 
 	layer(liveLayer)((test) => {
-		test.effect(
-			"rejects traversal and missing parents in supervisor job identities",
-			() =>
-				Effect.gen(function* () {
-					const path = yield* Path.Path;
-					expect(
-						errorReason(
-							getCompilerWorkspaceRoot(path, { jobId: "../other", parentPath: "/tmp/jobs" }),
-						),
-					).toBe("invalid-input");
-					expect((yield* Effect.flip(acquireCompilerWorkspace({ jobId: "job" }))).reason).toBe(
-						"invalid-input",
-					);
-				}),
-			testTimeout,
+		test.effect("rejects traversal and missing parents in supervisor job identities", () =>
+			Effect.gen(function* () {
+				const path = yield* Path.Path;
+				expect(
+					errorReason(
+						getCompilerWorkspaceRoot(path, { jobId: "../other", parentPath: "/tmp/jobs" }),
+					),
+				).toBe("invalid-input");
+				expect((yield* Effect.flip(acquireCompilerWorkspace({ jobId: "job" }))).reason).toBe(
+					"invalid-input",
+				);
+			}),
 		);
 
-		test.effect(
-			"validates complete file sets before staging either namespace",
-			() =>
-				Effect.gen(function* () {
-					const fs = yield* FileSystem.FileSystem;
-					const owner = yield* acquireCompilerWorkspace();
-					const collisions: readonly (readonly WorkspaceFile[])[] = [
-						[
-							{ path: "same.ts", contents: "first" },
-							{ path: "same.ts", contents: "second" },
-						],
-						[
-							{ path: "a/b.ts", contents: "child" },
-							{ path: "a-b.ts", contents: "other" },
-							{ path: "a", contents: "parent" },
-						],
-					];
-					for (const files of collisions) {
-						for (const namespace of ["sources", "generated"] as const) {
-							const failure = yield* Effect.flip(
-								acquireCompilerWorkspace({
-									jobId: "invalid",
-									[namespace]: files,
-									parentPath: owner.generatedPath,
-								}),
-							);
-							expect(failure.reason).toBe("workspace-collision");
-							expect(yield* fs.readDirectory(owner.generatedPath)).toEqual([]);
-						}
-					}
-					const writes: string[] = [];
-					const failure = yield* Effect.flip(
-						acquireCompilerWorkspace({
-							jobId: "invalid",
-							parentPath: owner.generatedPath,
-							generated: [{ contents: "no", path: "../escape.ts" }],
-							sources: [{ path: "valid.ts", contents: "must not be written" }],
-						}).pipe(
-							Effect.provideService(FileSystem.FileSystem, {
-								...fs,
-								writeFileString: (path, contents, options) => {
-									writes.push(path);
-									return fs.writeFileString(path, contents, options);
-								},
+		test.effect("validates complete file sets before staging either namespace", () =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem;
+				const owner = yield* acquireCompilerWorkspace();
+				const collisions: readonly (readonly WorkspaceFile[])[] = [
+					[
+						{ path: "same.ts", contents: "first" },
+						{ path: "same.ts", contents: "second" },
+					],
+					[
+						{ path: "a/b.ts", contents: "child" },
+						{ path: "a-b.ts", contents: "other" },
+						{ path: "a", contents: "parent" },
+					],
+				];
+				for (const files of collisions) {
+					for (const namespace of ["sources", "generated"] as const) {
+						const failure = yield* Effect.flip(
+							acquireCompilerWorkspace({
+								jobId: "invalid",
+								[namespace]: files,
+								parentPath: owner.generatedPath,
 							}),
-						),
-					);
-					expect(failure.reason).toBe("invalid-input");
-					expect(writes).toEqual([]);
-					expect(yield* fs.readDirectory(owner.generatedPath)).toEqual([]);
-				}),
-			testTimeout,
+						);
+						expect(failure.reason).toBe("workspace-collision");
+						expect(yield* fs.readDirectory(owner.generatedPath)).toEqual([]);
+					}
+				}
+				const writes: string[] = [];
+				const failure = yield* Effect.flip(
+					acquireCompilerWorkspace({
+						jobId: "invalid",
+						parentPath: owner.generatedPath,
+						generated: [{ contents: "no", path: "../escape.ts" }],
+						sources: [{ path: "valid.ts", contents: "must not be written" }],
+					}).pipe(
+						Effect.provideService(FileSystem.FileSystem, {
+							...fs,
+							writeFileString: (path, contents, options) => {
+								writes.push(path);
+								return fs.writeFileString(path, contents, options);
+							},
+						}),
+					),
+				);
+				expect(failure.reason).toBe("invalid-input");
+				expect(writes).toEqual([]);
+				expect(yield* fs.readDirectory(owner.generatedPath)).toEqual([]);
+			}),
 		);
 
 		test.effect(
@@ -141,7 +131,6 @@ describe("compiler workspace", () => {
 					expect(yield* fs.readDirectory(workspace.outputPath)).toEqual([]);
 					expect(workspace.outputPath).toBe(path.join(workspace.rootPath, "output"));
 				}),
-			testTimeout,
 		);
 
 		test.effect(
@@ -164,7 +153,6 @@ describe("compiler workspace", () => {
 						expect(yield* fs.exists(root)).toBe(false);
 					}
 				}),
-			testTimeout,
 		);
 
 		test.effect(
@@ -219,7 +207,6 @@ describe("compiler workspace", () => {
 						expect(yield* fs.readFileString(outside)).toBe("untouched");
 					}
 				}),
-			testTimeout,
 		);
 
 		test.effect(
@@ -256,7 +243,6 @@ describe("compiler workspace", () => {
 					);
 					expect(new Set(temporary.map(({ rootPath }) => rootPath)).size).toBe(8);
 				}),
-			testTimeout,
 		);
 
 		test.effect(
@@ -304,61 +290,54 @@ describe("compiler workspace", () => {
 					);
 					expect(yield* fs.readFileString(`${root}/replacement`)).toBe("keep");
 				}),
-			testTimeout,
 		);
 
-		test.effect(
-			"cleans an interrupted acquisition before it publishes a handle",
-			() =>
-				Effect.gen(function* () {
-					const fs = yield* FileSystem.FileSystem;
-					const owner = yield* acquireCompilerWorkspace();
-					const started = yield* Deferred.make<void>();
-					const published: CompilerWorkspace[] = [];
-					const fiber = yield* acquireCompilerWorkspace({
-						jobId: "interrupted",
-						parentPath: owner.sourcePath,
-						sources: [{ path: "entry.ts", contents: "source" }],
-					}).pipe(
-						Effect.provideService(FileSystem.FileSystem, {
-							...fs,
-							writeFileString: () =>
-								Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+		test.effect("cleans an interrupted acquisition before it publishes a handle", () =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem;
+				const owner = yield* acquireCompilerWorkspace();
+				const started = yield* Deferred.make<void>();
+				const published: CompilerWorkspace[] = [];
+				const fiber = yield* acquireCompilerWorkspace({
+					jobId: "interrupted",
+					parentPath: owner.sourcePath,
+					sources: [{ path: "entry.ts", contents: "source" }],
+				}).pipe(
+					Effect.provideService(FileSystem.FileSystem, {
+						...fs,
+						writeFileString: () =>
+							Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+					}),
+					Effect.tap((workspace) =>
+						Effect.sync(() => {
+							published.push(workspace);
 						}),
-						Effect.tap((workspace) =>
-							Effect.sync(() => {
-								published.push(workspace);
-							}),
-						),
-						Effect.forkChild,
-					);
-					yield* Deferred.await(started);
-					yield* Fiber.interrupt(fiber);
-					expect(published).toEqual([]);
-					expect(yield* fs.readDirectory(owner.sourcePath)).toEqual([]);
-				}),
-			testTimeout,
+					),
+					Effect.forkChild,
+				);
+				yield* Deferred.await(started);
+				yield* Fiber.interrupt(fiber);
+				expect(published).toEqual([]);
+				expect(yield* fs.readDirectory(owner.sourcePath)).toEqual([]);
+			}),
 		);
 	});
 });
 
 describe("worker environment", () => {
-	it.effect(
-		"preserves only explicitly allowed variables",
-		() =>
-			Effect.sync(() => {
-				const source = { CI: "true", TOKEN: "hidden", PATH: "/trusted/bin" };
-				expect(sanitizeEnvironment({ source, preserveNames: ["CI"] })).toEqual(
-					Result.succeed({ CI: "true" }),
-				);
-				expect(sanitizeEnvironment({ source, includePath: true })).toEqual(
-					Result.succeed({ PATH: "/trusted/bin" }),
-				);
-				expect(sanitizeEnvironment({ source })).toEqual(Result.succeed({}));
-				expect(errorReason(sanitizeEnvironment({ source, preserveNames: ["PATH"] }))).toBe(
-					"invalid-input",
-				);
-			}),
-		testTimeout,
+	it.effect("preserves only explicitly allowed variables", () =>
+		Effect.sync(() => {
+			const source = { CI: "true", TOKEN: "hidden", PATH: "/trusted/bin" };
+			expect(sanitizeEnvironment({ source, preserveNames: ["CI"] })).toEqual(
+				Result.succeed({ CI: "true" }),
+			);
+			expect(sanitizeEnvironment({ source, includePath: true })).toEqual(
+				Result.succeed({ PATH: "/trusted/bin" }),
+			);
+			expect(sanitizeEnvironment({ source })).toEqual(Result.succeed({}));
+			expect(errorReason(sanitizeEnvironment({ source, preserveNames: ["PATH"] }))).toBe(
+				"invalid-input",
+			);
+		}),
 	);
 });

@@ -180,7 +180,6 @@
 	},
 	"devDependencies": {
 		"bun-types": "catalog:",
-		"@ryot-io/testing": "workspace:*",
-		"@voila.dev/effect-bun-test": "catalog:"
+		"@ryot-io/testing": "workspace:*"
 	}
 }

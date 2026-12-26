@@ -7,8 +7,7 @@ import {
 } from "@ryot-io/plugin-backend-sdk/import-source";
 import { IMPORT_RECORD_MAX_BYTES } from "@ryot-io/plugin-backend-sdk/imports";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -57,103 +56,85 @@ const lines = (input: {
 };
 
 describe("import source pages", () => {
-	it.effect(
-		"reads windows until a record is framed and carries the unconsumed bytes",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* lines({ window: 4, pageBytes: 100, text: "alpha\nbeta\ngam" });
-				expect(page.reads).toEqual([0, 4]);
-				expect(page.records).toEqual(["alpha"]);
-				expect(page.state).toEqual({ taken: 1 });
-				expect(decoder.decode(page.tail)).toBe("be");
-				expect(page.eof).toBe(false);
-			}),
-		testTimeout,
+	it.effect("reads windows until a record is framed and carries the unconsumed bytes", () =>
+		Effect.gen(function* () {
+			const page = yield* lines({ window: 4, pageBytes: 100, text: "alpha\nbeta\ngam" });
+			expect(page.reads).toEqual([0, 4]);
+			expect(page.records).toEqual(["alpha"]);
+			expect(page.state).toEqual({ taken: 1 });
+			expect(decoder.decode(page.tail)).toBe("be");
+			expect(page.eof).toBe(false);
+		}),
 	);
 
-	it.effect(
-		"stops at the page budget and keeps the state of accepted records only",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* lines({ window: 64, pageBytes: 6, text: "aaa\nbbb\nccc\n" });
-				expect(page.records).toEqual(["aaa", "bbb"]);
-				expect(page.state).toEqual({ taken: 2 });
-				expect(decoder.decode(page.tail)).toBe("ccc\n");
-				expect(page.allConsumed).toBe(false);
-			}),
-		testTimeout,
+	it.effect("stops at the page budget and keeps the state of accepted records only", () =>
+		Effect.gen(function* () {
+			const page = yield* lines({ window: 64, pageBytes: 6, text: "aaa\nbbb\nccc\n" });
+			expect(page.records).toEqual(["aaa", "bbb"]);
+			expect(page.state).toEqual({ taken: 2 });
+			expect(decoder.decode(page.tail)).toBe("ccc\n");
+			expect(page.allConsumed).toBe(false);
+		}),
 	);
 
-	it.effect(
-		"keeps a resumed record and returns to its frame",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* lines({
-					window: 64,
+	it.effect("keeps a resumed record and returns to its frame", () =>
+		Effect.gen(function* () {
+			const page = yield* lines({
+				window: 64,
+				pageBytes: 100,
+				resumeAt: "bbb",
+				text: "aaa\nbbb\nccc\n",
+			});
+			expect(page.records).toEqual(["aaa", "bbb"]);
+			expect(page.state).toEqual({ taken: 2 });
+			expect(decoder.decode(page.tail)).toBe("bbb\nccc\n");
+		}),
+	);
+
+	it.effect("frames the final record without a newline at the end of the source", () =>
+		Effect.gen(function* () {
+			const page = yield* lines({ text: "b", window: 64, carry: "a\n", pageBytes: 100 });
+			expect(page.records).toEqual(["a"]);
+			const last = yield* lines({ text: "", window: 64, carry: "b", pageBytes: 100 });
+			expect(last.records).toEqual(["b"]);
+			expect(last.eof).toBe(true);
+			expect(last.tail).toHaveLength(0);
+		}),
+	);
+
+	it.effect("fails a record that outgrows the record limit, framed or not", () =>
+		Effect.gen(function* () {
+			const unframed = yield* Effect.flip(
+				lines({
 					pageBytes: 100,
-					resumeAt: "bbb",
-					text: "aaa\nbbb\nccc\n",
-				});
-				expect(page.records).toEqual(["aaa", "bbb"]);
-				expect(page.state).toEqual({ taken: 2 });
-				expect(decoder.decode(page.tail)).toBe("bbb\nccc\n");
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"frames the final record without a newline at the end of the source",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* lines({ text: "b", window: 64, carry: "a\n", pageBytes: 100 });
-				expect(page.records).toEqual(["a"]);
-				const last = yield* lines({ text: "", window: 64, carry: "b", pageBytes: 100 });
-				expect(last.records).toEqual(["b"]);
-				expect(last.eof).toBe(true);
-				expect(last.tail).toHaveLength(0);
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"fails a record that outgrows the record limit, framed or not",
-		() =>
-			Effect.gen(function* () {
-				const unframed = yield* Effect.flip(
-					lines({
-						pageBytes: 100,
-						window: 1024 * 1024,
-						text: "x".repeat(IMPORT_RECORD_MAX_BYTES + 2),
-					}),
-				);
-				expect(unframed.message).toBe("Import source record exceeds its byte limit");
-				const framed = yield* Effect.flip(
-					lines({
-						pageBytes: 100,
-						window: 4 * 1024 * 1024,
-						text: `${"x".repeat(IMPORT_RECORD_MAX_BYTES + 1)}\n`,
-					}),
-				);
-				expect(framed.message).toBe("Import source record exceeds its byte limit");
-			}),
-		testTimeout,
+					window: 1024 * 1024,
+					text: "x".repeat(IMPORT_RECORD_MAX_BYTES + 2),
+				}),
+			);
+			expect(unframed.message).toBe("Import source record exceeds its byte limit");
+			const framed = yield* Effect.flip(
+				lines({
+					pageBytes: 100,
+					window: 4 * 1024 * 1024,
+					text: `${"x".repeat(IMPORT_RECORD_MAX_BYTES + 1)}\n`,
+				}),
+			);
+			expect(framed.message).toBe("Import source record exceeds its byte limit");
+		}),
 	);
 });
 
 describe("XML element framing", () => {
-	it.effect(
-		"frames each element and notes the root close",
-		() =>
-			Effect.sync(() => {
-				const xml = "<list><item><a>1</a></item><!-- <item> --><item/></list>";
-				const framing = xmlElementFraming("item", "list")(encoder.encode(xml), true);
-				expect(framing.frames.map(({ end, start }) => xml.slice(start, end))).toEqual([
-					"<item><a>1</a></item>",
-					"<item/>",
-				]);
-				expect(framing.closed).toBe(true);
-				expect(framing.consumed).toBe(xml.length);
-			}),
-		testTimeout,
+	it.effect("frames each element and notes the root close", () =>
+		Effect.sync(() => {
+			const xml = "<list><item><a>1</a></item><!-- <item> --><item/></list>";
+			const framing = xmlElementFraming("item", "list")(encoder.encode(xml), true);
+			expect(framing.frames.map(({ end, start }) => xml.slice(start, end))).toEqual([
+				"<item><a>1</a></item>",
+				"<item/>",
+			]);
+			expect(framing.closed).toBe(true);
+			expect(framing.consumed).toBe(xml.length);
+		}),
 	);
 });

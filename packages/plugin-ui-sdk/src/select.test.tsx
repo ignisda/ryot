@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import { testText } from "@ryot-io/kernel-messages/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import * as axe from "axe-core";
 import { Effect } from "effect";
 import { useState } from "react";
@@ -106,21 +105,18 @@ describe("MultiSelect", () => {
 		expect(screen.queryByRole("button", { name: "Clear selections in Categories" })).toBeNull();
 	});
 
-	it.live(
-		"passes an axe pass with its options open",
-		() =>
-			Effect.gen(function* () {
-				render(<CategorySelect />);
-				openCategories();
+	it.live("passes an axe pass with its options open", () =>
+		Effect.gen(function* () {
+			render(<CategorySelect />);
+			openCategories();
 
-				const results = yield* Effect.promise(() =>
-					axe.run(document.body, {
-						rules: { region: { enabled: false }, "color-contrast": { enabled: false } },
-					}),
-				);
+			const results = yield* Effect.promise(() =>
+				axe.run(document.body, {
+					rules: { region: { enabled: false }, "color-contrast": { enabled: false } },
+				}),
+			);
 
-				expect(results.violations.map((violation) => violation.id)).toEqual([]);
-			}),
-		testTimeout,
+			expect(results.violations.map((violation) => violation.id)).toEqual([]);
+		}),
 	);
 });

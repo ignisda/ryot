@@ -1,8 +1,8 @@
 import { expect } from "bun:test";
 
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { jsonByteLength } from "@ryot-io/ts-utils/json";
-import { it } from "@voila.dev/effect-bun-test";
 import { Result } from "effect";
 
 import { SANDBOX_COMPILER_LIMITS } from "./limits";

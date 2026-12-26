@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { defineFold, FoldInput, type FoldRun } from "@ryot-io/plugin-backend-sdk/folds";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 const Value = Schema.Struct({ folds: Schema.Int });
 
@@ -86,28 +85,24 @@ it.effect(
 				},
 			]);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"fails a run whose stored or absorbed value does not decode",
-	() =>
-		Effect.gen(function* () {
-			const stored = yield* Effect.exit(
-				run([{ changes: [], absorbed: [], value: { folds: "one" }, subjectEntityId: "first" }]),
-			);
-			const absorbed = yield* Effect.exit(
-				run([
-					{
-						value: null,
-						changes: null,
-						subjectEntityId: "first",
-						absorbed: [{ ids: {}, value: { other: true } }],
-					},
-				]),
-			);
-			expect(stored._tag).toBe("Failure");
-			expect(absorbed._tag).toBe("Failure");
-		}),
-	testTimeout,
+it.effect("fails a run whose stored or absorbed value does not decode", () =>
+	Effect.gen(function* () {
+		const stored = yield* Effect.exit(
+			run([{ changes: [], absorbed: [], value: { folds: "one" }, subjectEntityId: "first" }]),
+		);
+		const absorbed = yield* Effect.exit(
+			run([
+				{
+					value: null,
+					changes: null,
+					subjectEntityId: "first",
+					absorbed: [{ ids: {}, value: { other: true } }],
+				},
+			]),
+		);
+		expect(stored._tag).toBe("Failure");
+		expect(absorbed._tag).toBe("Failure");
+	}),
 );

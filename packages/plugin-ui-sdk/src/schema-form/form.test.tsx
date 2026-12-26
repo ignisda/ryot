@@ -5,9 +5,8 @@ import type { AssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import { managedAssetItemSchema } from "@ryot-io/contract/schema/core";
 import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { useEffect } from "react";
 
@@ -168,136 +167,120 @@ function SchemaFormHarness(props: {
 }
 
 describe("SchemaForm", () => {
-	it.live(
-		"keeps schema keys literal rather than interpreting dots or brackets as form paths",
-		() =>
-			Effect.gen(function* () {
-				const literalKeys: PropertySchema = {
-					fields: {
-						"title.name": { label: "Title", type: "string", description: "Title" },
-						"ids[0]": { type: "string", label: "Identifier", description: "Identifier" },
-					},
-				};
-				const submitted: SchemaFormValues[] = [];
-				render(
-					<SchemaFormHarness schema={literalKeys} onSubmit={(values) => submitted.push(values)} />,
-				);
-				fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Literal" } });
-				fireEvent.change(screen.getByLabelText("Identifier"), { target: { value: "a" } });
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(submitted).toEqual([{ "ids[0]": "a", "title.name": "Literal" }])),
-				);
-			}),
-		testTimeout,
+	it.live("keeps schema keys literal rather than interpreting dots or brackets as form paths", () =>
+		Effect.gen(function* () {
+			const literalKeys: PropertySchema = {
+				fields: {
+					"title.name": { label: "Title", type: "string", description: "Title" },
+					"ids[0]": { type: "string", label: "Identifier", description: "Identifier" },
+				},
+			};
+			const submitted: SchemaFormValues[] = [];
+			render(
+				<SchemaFormHarness schema={literalKeys} onSubmit={(values) => submitted.push(values)} />,
+			);
+			fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Literal" } });
+			fireEvent.change(screen.getByLabelText("Identifier"), { target: { value: "a" } });
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(submitted).toEqual([{ "ids[0]": "a", "title.name": "Literal" }])),
+			);
+		}),
 	);
-	it.live(
-		"gives a multiline string a box that takes several lines",
-		() =>
-			Effect.gen(function* () {
-				const prose: PropertySchema = {
-					fields: {
-						summary: {
-							type: "string",
-							label: "Summary",
-							description: "Summary",
-							format: { kind: "multiline" },
-						},
+	it.live("gives a multiline string a box that takes several lines", () =>
+		Effect.gen(function* () {
+			const prose: PropertySchema = {
+				fields: {
+					summary: {
+						type: "string",
+						label: "Summary",
+						description: "Summary",
+						format: { kind: "multiline" },
 					},
-				};
-				const submitted: SchemaFormValues[] = [];
-				render(<SchemaFormHarness schema={prose} onSubmit={(values) => submitted.push(values)} />);
-				const summary = screen.getByLabelText("Summary");
-				expect(summary.tagName).toBe("TEXTAREA");
-				fireEvent.change(summary, { target: { value: "One\nTwo" } });
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(submitted).toEqual([{ summary: "One\nTwo" }])),
-				);
-			}),
-		testTimeout,
+				},
+			};
+			const submitted: SchemaFormValues[] = [];
+			render(<SchemaFormHarness schema={prose} onSubmit={(values) => submitted.push(values)} />);
+			const summary = screen.getByLabelText("Summary");
+			expect(summary.tagName).toBe("TEXTAREA");
+			fireEvent.change(summary, { target: { value: "One\nTwo" } });
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(submitted).toEqual([{ summary: "One\nTwo" }])),
+			);
+		}),
 	);
-	it.live(
-		"hides a secret number like secret text and still submits it",
-		() =>
-			Effect.gen(function* () {
-				const pin: PropertySchema = {
-					fields: {
-						port: { label: "Port", type: "integer", description: "Port" },
-						pin: { secret: true, label: "PIN", type: "integer", description: "PIN" },
-					},
-				};
-				const submitted: SchemaFormValues[] = [];
-				render(<SchemaFormHarness schema={pin} onSubmit={(values) => submitted.push(values)} />);
-				const secret = screen.getByLabelText("PIN");
-				expect(secret.getAttribute("type")).toBe("password");
-				expect(secret.getAttribute("autocomplete")).toBe("off");
-				expect(screen.getByLabelText("Port").getAttribute("type")).toBe("text");
-				fireEvent.change(secret, { target: { value: "4821" } });
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(submitted).toMatchObject([{ pin: 4821 }])),
-				);
-			}),
-		testTimeout,
+	it.live("hides a secret number like secret text and still submits it", () =>
+		Effect.gen(function* () {
+			const pin: PropertySchema = {
+				fields: {
+					port: { label: "Port", type: "integer", description: "Port" },
+					pin: { secret: true, label: "PIN", type: "integer", description: "PIN" },
+				},
+			};
+			const submitted: SchemaFormValues[] = [];
+			render(<SchemaFormHarness schema={pin} onSubmit={(values) => submitted.push(values)} />);
+			const secret = screen.getByLabelText("PIN");
+			expect(secret.getAttribute("type")).toBe("password");
+			expect(secret.getAttribute("autocomplete")).toBe("off");
+			expect(screen.getByLabelText("Port").getAttribute("type")).toBe("text");
+			fireEvent.change(secret, { target: { value: "4821" } });
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() => waitFor(() => expect(submitted).toMatchObject([{ pin: 4821 }])));
+		}),
 	);
-	it.live(
-		"edits and reorders recursive object lists without replacing the surviving inputs",
-		() =>
-			Effect.gen(function* () {
-				const nested: PropertySchema = {
-					fields: {
-						groups: {
-							type: "array",
-							label: "Groups",
-							description: "Groups",
-							items: {
-								type: "object",
-								label: "Group",
-								description: "Group",
-								properties: {
-									name: {
-										label: "Name",
-										type: "string",
-										description: "Name",
-										validation: { required: true },
-									},
-									dates: {
-										type: "array",
-										label: "Dates",
-										description: "Dates",
-										items: { type: "date", label: "Date", description: "Date" },
-									},
+	it.live("edits and reorders recursive object lists without replacing the surviving inputs", () =>
+		Effect.gen(function* () {
+			const nested: PropertySchema = {
+				fields: {
+					groups: {
+						type: "array",
+						label: "Groups",
+						description: "Groups",
+						items: {
+							type: "object",
+							label: "Group",
+							description: "Group",
+							properties: {
+								name: {
+									label: "Name",
+									type: "string",
+									description: "Name",
+									validation: { required: true },
+								},
+								dates: {
+									type: "array",
+									label: "Dates",
+									description: "Dates",
+									items: { type: "date", label: "Date", description: "Date" },
 								},
 							},
 						},
 					},
-				};
-				const submitted: SchemaFormValues[] = [];
-				render(<SchemaFormHarness schema={nested} onSubmit={(values) => submitted.push(values)} />);
-				fireEvent.click(screen.getByRole("button", { name: "Add Groups item" }));
-				const first = screen.getByLabelText("Name");
-				fireEvent.change(first, { target: { value: "First" } });
-				fireEvent.click(screen.getByRole("button", { name: "Add Dates item" }));
-				fireEvent.change(screen.getByLabelText("Dates item 1"), {
-					target: { value: "2026-10-19" },
-				});
-				fireEvent.click(screen.getByRole("button", { name: "Add Groups item" }));
-				const second = screen.getAllByLabelText("Name")[1];
-				if (second === undefined) {
-					throw new Error("Second group is missing");
-				}
-				fireEvent.change(second, { target: { value: "Second" } });
-				fireEvent.click(screen.getByRole("button", { name: "Move Groups item 2 up" }));
-				expect(screen.getAllByLabelText("Name")).toEqual([second, first]);
-				fireEvent.click(screen.getByRole("button", { name: "Remove Groups item 2" }));
-				expect(screen.getByLabelText("Name")).toBe(second);
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(submitted).toEqual([{ groups: [{ name: "Second" }] }])),
-				);
-			}),
-		testTimeout,
+				},
+			};
+			const submitted: SchemaFormValues[] = [];
+			render(<SchemaFormHarness schema={nested} onSubmit={(values) => submitted.push(values)} />);
+			fireEvent.click(screen.getByRole("button", { name: "Add Groups item" }));
+			const first = screen.getByLabelText("Name");
+			fireEvent.change(first, { target: { value: "First" } });
+			fireEvent.click(screen.getByRole("button", { name: "Add Dates item" }));
+			fireEvent.change(screen.getByLabelText("Dates item 1"), { target: { value: "2026-10-19" } });
+			fireEvent.click(screen.getByRole("button", { name: "Add Groups item" }));
+			const second = screen.getAllByLabelText("Name")[1];
+			if (second === undefined) {
+				throw new Error("Second group is missing");
+			}
+			fireEvent.change(second, { target: { value: "Second" } });
+			fireEvent.click(screen.getByRole("button", { name: "Move Groups item 2 up" }));
+			expect(screen.getAllByLabelText("Name")).toEqual([second, first]);
+			fireEvent.click(screen.getByRole("button", { name: "Remove Groups item 2" }));
+			expect(screen.getByLabelText("Name")).toBe(second);
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(submitted).toEqual([{ groups: [{ name: "Second" }] }])),
+			);
+		}),
 	);
 
 	it.live(
@@ -335,7 +318,6 @@ describe("SchemaForm", () => {
 				);
 				expect(document.activeElement).toBe(screen.getByLabelText("Name"));
 			}),
-		testTimeout,
 	);
 
 	it("adds nothing below assets that have no details to edit", () => {
@@ -361,56 +343,46 @@ describe("SchemaForm", () => {
 		expect(list.parentElement?.nextElementSibling).toBeNull();
 	});
 
-	it.live(
-		"edits required asset metadata without changing the asset locator",
-		() =>
-			Effect.gen(function* () {
-				const images: PropertySchema = {
-					fields: {
-						images: {
-							type: "array",
-							label: "Images",
-							description: "Images",
-							defaultValue: [{ type: "local", key: "images/a.png" }],
-							items: {
-								...managedAssetItemSchema,
-								properties: {
-									...managedAssetItemSchema.properties,
-									purpose: {
-										type: "enum",
-										label: "Purpose",
-										description: "Purpose",
-										validation: { required: true },
-										choices: {
-											kind: "static",
-											values: [{ value: "cover" }, { value: "backdrop" }],
-										},
-									},
+	it.live("edits required asset metadata without changing the asset locator", () =>
+		Effect.gen(function* () {
+			const images: PropertySchema = {
+				fields: {
+					images: {
+						type: "array",
+						label: "Images",
+						description: "Images",
+						defaultValue: [{ type: "local", key: "images/a.png" }],
+						items: {
+							...managedAssetItemSchema,
+							properties: {
+								...managedAssetItemSchema.properties,
+								purpose: {
+									type: "enum",
+									label: "Purpose",
+									description: "Purpose",
+									validation: { required: true },
+									choices: { kind: "static", values: [{ value: "cover" }, { value: "backdrop" }] },
 								},
 							},
 						},
 					},
-				};
-				const submitted: SchemaFormValues[] = [];
-				render(
-					<SchemaFormHarness
-						assets
-						schema={images}
-						onSubmit={(values) => submitted.push(values)}
-					/>,
-				);
-				const purpose = screen.getByRole("radiogroup", { name: "Purpose" });
-				fireEvent.click(within(purpose).getByRole("radio", { name: "cover" }));
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(submitted).toEqual([
-							{ images: [{ type: "local", purpose: "cover", key: "images/a.png" }] },
-						]),
-					),
-				);
-			}),
-		testTimeout,
+				},
+			};
+			const submitted: SchemaFormValues[] = [];
+			render(
+				<SchemaFormHarness assets schema={images} onSubmit={(values) => submitted.push(values)} />,
+			);
+			const purpose = screen.getByRole("radiogroup", { name: "Purpose" });
+			fireEvent.click(within(purpose).getByRole("radio", { name: "cover" }));
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(submitted).toEqual([
+						{ images: [{ type: "local", purpose: "cover", key: "images/a.png" }] },
+					]),
+				),
+			);
+		}),
 	);
 
 	it("shows a text field hint as linked help text and keeps the description out of the form", () => {
@@ -437,34 +409,31 @@ describe("SchemaForm", () => {
 		expect(screen.queryByText("URL of the item's source")).toBeNull();
 	});
 
-	it.live(
-		"marks required fields and shows validation errors only after a submit attempt",
-		() =>
-			Effect.gen(function* () {
-				const submitted: SchemaFormValues[] = [];
-				render(<SchemaFormHarness onSubmit={(values) => submitted.push(values)} />);
+	it.live("marks required fields and shows validation errors only after a submit attempt", () =>
+		Effect.gen(function* () {
+			const submitted: SchemaFormValues[] = [];
+			render(<SchemaFormHarness onSubmit={(values) => submitted.push(values)} />);
 
-				const label = screen.getByText("Title *").closest("span");
-				expect(label?.textContent).toBe("Title *");
-				expect(screen.queryByRole("alert")).toBeNull();
+			const label = screen.getByText("Title *").closest("span");
+			expect(label?.textContent).toBe("Title *");
+			expect(screen.queryByRole("alert")).toBeNull();
 
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-				const element = yield* Effect.promise(() => screen.findByRole("alert"));
-				expect(element.textContent).toContain("Title is required");
-				expect(submitted).toEqual([]);
+			const element = yield* Effect.promise(() => screen.findByRole("alert"));
+			expect(element.textContent).toContain("Title is required");
+			expect(submitted).toEqual([]);
 
-				fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Sample" } });
+			fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Sample" } });
 
-				expect(screen.queryByRole("alert")).toBeNull();
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(submitted).toEqual([{ region: "us", archived: false, title: "Sample" }]),
-					),
-				);
-			}),
-		testTimeout,
+			expect(screen.queryByRole("alert")).toBeNull();
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(submitted).toEqual([{ region: "us", archived: false, title: "Sample" }]),
+				),
+			);
+		}),
 	);
 
 	it("recomputes visible fields from current form values", () => {
@@ -479,58 +448,52 @@ describe("SchemaForm", () => {
 		expect(screen.queryByLabelText("Secret")).toBeNull();
 	});
 
-	it.live(
-		"lets a blank required secret stand for the stored value when editing",
-		() =>
-			Effect.gen(function* () {
-				const submitted: SchemaFormValues[] = [];
-				render(
-					<SchemaFormHarness
-						mode="edit"
-						schema={credentialsSchema}
-						onSubmit={(values) => submitted.push(values)}
-					/>,
-				);
+	it.live("lets a blank required secret stand for the stored value when editing", () =>
+		Effect.gen(function* () {
+			const submitted: SchemaFormValues[] = [];
+			render(
+				<SchemaFormHarness
+					mode="edit"
+					schema={credentialsSchema}
+					onSubmit={(values) => submitted.push(values)}
+				/>,
+			);
 
-				expect(screen.getByText("Leave blank to keep the current value.")).toBeTruthy();
+			expect(screen.getByText("Leave blank to keep the current value.")).toBeTruthy();
 
-				fireEvent.change(screen.getByLabelText("Base URL"), {
-					target: { value: "https://a.example" },
-				});
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			fireEvent.change(screen.getByLabelText("Base URL"), {
+				target: { value: "https://a.example" },
+			});
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(submitted).toEqual([{ apiKey: undefined, baseUrl: "https://a.example" }]),
-					),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(submitted).toEqual([{ apiKey: undefined, baseUrl: "https://a.example" }]),
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"still demands a required secret when creating",
-		() =>
-			Effect.gen(function* () {
-				const submitted: SchemaFormValues[] = [];
-				render(
-					<SchemaFormHarness
-						schema={credentialsSchema}
-						onSubmit={(values) => submitted.push(values)}
-					/>,
-				);
+	it.live("still demands a required secret when creating", () =>
+		Effect.gen(function* () {
+			const submitted: SchemaFormValues[] = [];
+			render(
+				<SchemaFormHarness
+					schema={credentialsSchema}
+					onSubmit={(values) => submitted.push(values)}
+				/>,
+			);
 
-				expect(screen.queryByText("Leave blank to keep the current value.")).toBeNull();
+			expect(screen.queryByText("Leave blank to keep the current value.")).toBeNull();
 
-				fireEvent.change(screen.getByLabelText("Base URL"), {
-					target: { value: "https://a.example" },
-				});
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			fireEvent.change(screen.getByLabelText("Base URL"), {
+				target: { value: "https://a.example" },
+			});
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-				expect(yield* Effect.promise(() => screen.findByText("API key is required"))).toBeTruthy();
-				expect(submitted).toEqual([]);
-			}),
-		testTimeout,
+			expect(yield* Effect.promise(() => screen.findByText("API key is required"))).toBeTruthy();
+			expect(submitted).toEqual([]);
+		}),
 	);
 
 	it.live(
@@ -559,176 +522,151 @@ describe("SchemaForm", () => {
 					waitFor(() => expect(submitted).toEqual([{ sites: ["b.example"] }])),
 				);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"searches a long static enum and submits the selected value",
-		() =>
-			Effect.gen(function* () {
-				const longEnumSchema: PropertySchema = {
-					fields: {
-						source: {
-							type: "enum",
-							label: "Source",
-							defaultValue: "alpha",
-							description: "Source",
-							choices: {
-								kind: "static",
-								values: [
-									"alpha",
-									"beta",
-									"gamma",
-									"delta",
-									"epsilon",
-									"zeta",
-									"eta",
-									"theta",
-									"iota",
-								].map((value) => ({ value })),
-							},
+	it.live("searches a long static enum and submits the selected value", () =>
+		Effect.gen(function* () {
+			const longEnumSchema: PropertySchema = {
+				fields: {
+					source: {
+						type: "enum",
+						label: "Source",
+						defaultValue: "alpha",
+						description: "Source",
+						choices: {
+							kind: "static",
+							values: [
+								"alpha",
+								"beta",
+								"gamma",
+								"delta",
+								"epsilon",
+								"zeta",
+								"eta",
+								"theta",
+								"iota",
+							].map((value) => ({ value })),
 						},
 					},
-				};
-				const submitted: SchemaFormValues[] = [];
-				render(
-					<SchemaFormHarness
-						schema={longEnumSchema}
-						onSubmit={(values) => submitted.push(values)}
-					/>,
-				);
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("combobox", { name: "Source: alpha" })),
-				);
-				fireEvent.change(screen.getByRole("combobox", { name: "Search Source" }), {
-					target: { value: "iot" },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(screen.queryByRole("option", { name: "beta" })).toBeNull()),
-				);
-				fireEvent.click(screen.getByRole("option", { name: "iota" }));
-				expect(screen.getByRole("combobox", { name: "Source: iota" })).toBeTruthy();
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() => waitFor(() => expect(submitted).toEqual([{ source: "iota" }])));
-				fireEvent.click(screen.getByRole("button", { name: "Clear Source" }));
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(submitted).toEqual([{ source: "iota" }, { source: null }])),
-				);
-			}),
-		testTimeout,
+				},
+			};
+			const submitted: SchemaFormValues[] = [];
+			render(
+				<SchemaFormHarness schema={longEnumSchema} onSubmit={(values) => submitted.push(values)} />,
+			);
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("combobox", { name: "Source: alpha" })),
+			);
+			fireEvent.change(screen.getByRole("combobox", { name: "Search Source" }), {
+				target: { value: "iot" },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(screen.queryByRole("option", { name: "beta" })).toBeNull()),
+			);
+			fireEvent.click(screen.getByRole("option", { name: "iota" }));
+			expect(screen.getByRole("combobox", { name: "Source: iota" })).toBeTruthy();
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() => waitFor(() => expect(submitted).toEqual([{ source: "iota" }])));
+			fireEvent.click(screen.getByRole("button", { name: "Clear Source" }));
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(submitted).toEqual([{ source: "iota" }, { source: null }])),
+			);
+		}),
 	);
 
-	it.live(
-		"renders a timezone as a searchable picker and stores the chosen zone",
-		() =>
-			Effect.gen(function* () {
-				const submitted: SchemaFormValues[] = [];
-				render(
-					<SchemaFormHarness
-						schema={timezoneSchema}
-						onSubmit={(values) => submitted.push(values)}
-					/>,
-				);
+	it.live("renders a timezone as a searchable picker and stores the chosen zone", () =>
+		Effect.gen(function* () {
+			const submitted: SchemaFormValues[] = [];
+			render(
+				<SchemaFormHarness schema={timezoneSchema} onSubmit={(values) => submitted.push(values)} />,
+			);
 
-				fireEvent.click(
-					yield* Effect.promise(() =>
-						screen.findByRole("combobox", { name: "Timezone: Asia/Calcutta" }),
-					),
-				);
-				fireEvent.change(screen.getByRole("combobox", { name: "Search Timezone" }), {
-					target: { value: "tokyo" },
-				});
+			fireEvent.click(
 				yield* Effect.promise(() =>
-					waitFor(() => expect(screen.queryByRole("option", { name: "Europe/Paris" })).toBeNull()),
-				);
-				fireEvent.click(screen.getByRole("option", { name: "Asia/Tokyo" }));
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
+					screen.findByRole("combobox", { name: "Timezone: Asia/Calcutta" }),
+				),
+			);
+			fireEvent.change(screen.getByRole("combobox", { name: "Search Timezone" }), {
+				target: { value: "tokyo" },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(screen.queryByRole("option", { name: "Europe/Paris" })).toBeNull()),
+			);
+			fireEvent.click(screen.getByRole("option", { name: "Asia/Tokyo" }));
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(submitted).toEqual([{ timezone: "Asia/Tokyo" }])),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(submitted).toEqual([{ timezone: "Asia/Tokyo" }])),
+			);
+		}),
 	);
 
-	it.live(
-		"requires a fold choice before submitting a schema datetime",
-		() =>
-			Effect.gen(function* () {
-				const submitted: SchemaFormValues[] = [];
-				render(
-					<SchemaFormHarness
-						schema={dateSchema}
-						timeZone="America/New_York"
-						onSubmit={(values) => submitted.push(values)}
-					/>,
-				);
-				fireEvent.change(screen.getByLabelText("Start at"), {
-					target: { value: "2026-11-01T01:30:37.456" },
-				});
-				expect(
-					screen.getByText("This local time occurs twice. Choose an occurrence."),
-				).toBeTruthy();
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							screen.getByLabelText("Start at").closest('[data-invalid="true"]'),
-						).not.toBeNull(),
-					),
-				);
-				expect(submitted).toEqual([]);
-				fireEvent.click(
-					screen.getByRole("combobox", { name: "Start at occurrence: Choose an occurrence" }),
-				);
-				const second = screen.getByRole("option", { name: "Second occurrence (UTC-05:00)" });
-				fireEvent.pointerDown(second, { pointerType: "mouse" });
-				fireEvent.click(second);
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(submitted).toEqual([{ startAt: "2026-11-01T06:30:37.456Z" }])),
-				);
-			}),
-		testTimeout,
+	it.live("requires a fold choice before submitting a schema datetime", () =>
+		Effect.gen(function* () {
+			const submitted: SchemaFormValues[] = [];
+			render(
+				<SchemaFormHarness
+					schema={dateSchema}
+					timeZone="America/New_York"
+					onSubmit={(values) => submitted.push(values)}
+				/>,
+			);
+			fireEvent.change(screen.getByLabelText("Start at"), {
+				target: { value: "2026-11-01T01:30:37.456" },
+			});
+			expect(screen.getByText("This local time occurs twice. Choose an occurrence.")).toBeTruthy();
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.getByLabelText("Start at").closest('[data-invalid="true"]')).not.toBeNull(),
+				),
+			);
+			expect(submitted).toEqual([]);
+			fireEvent.click(
+				screen.getByRole("combobox", { name: "Start at occurrence: Choose an occurrence" }),
+			);
+			const second = screen.getByRole("option", { name: "Second occurrence (UTC-05:00)" });
+			fireEvent.pointerDown(second, { pointerType: "mouse" });
+			fireEvent.click(second);
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(submitted).toEqual([{ startAt: "2026-11-01T06:30:37.456Z" }])),
+			);
+		}),
 	);
-	it.live(
-		"preserves stored schema datetime precision and rejects a DST gap edit",
-		() =>
-			Effect.gen(function* () {
-				const submitted: SchemaFormValues[] = [];
-				render(
-					<SchemaFormHarness
-						schema={dateSchema}
-						timeZone="America/New_York"
-						onSubmit={(values) => submitted.push(values)}
-						stored={{ startAt: "2026-11-01T06:30:37.456Z" }}
-					/>,
-				);
-				expect(screen.getByLabelText("Start at").getAttribute("value")).toBe(
-					"2026-11-01T01:30:37.456",
-				);
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(submitted).toEqual([{ startAt: "2026-11-01T06:30:37.456Z" }])),
-				);
-				fireEvent.change(screen.getByLabelText("Start at"), {
-					target: { value: "2026-03-08T02:30" },
-				});
-				expect(
-					screen.getByText("This local date and time doesn't exist. Choose another time."),
-				).toBeTruthy();
-				fireEvent.click(screen.getByRole("button", { name: "Search" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							screen.getByLabelText("Start at").closest('[data-invalid="true"]'),
-						).not.toBeNull(),
-					),
-				);
-				expect(submitted).toHaveLength(1);
-			}),
-		testTimeout,
+	it.live("preserves stored schema datetime precision and rejects a DST gap edit", () =>
+		Effect.gen(function* () {
+			const submitted: SchemaFormValues[] = [];
+			render(
+				<SchemaFormHarness
+					schema={dateSchema}
+					timeZone="America/New_York"
+					onSubmit={(values) => submitted.push(values)}
+					stored={{ startAt: "2026-11-01T06:30:37.456Z" }}
+				/>,
+			);
+			expect(screen.getByLabelText("Start at").getAttribute("value")).toBe(
+				"2026-11-01T01:30:37.456",
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(submitted).toEqual([{ startAt: "2026-11-01T06:30:37.456Z" }])),
+			);
+			fireEvent.change(screen.getByLabelText("Start at"), {
+				target: { value: "2026-03-08T02:30" },
+			});
+			expect(
+				screen.getByText("This local date and time doesn't exist. Choose another time."),
+			).toBeTruthy();
+			fireEvent.click(screen.getByRole("button", { name: "Search" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.getByLabelText("Start at").closest('[data-invalid="true"]')).not.toBeNull(),
+				),
+			);
+			expect(submitted).toHaveLength(1);
+		}),
 	);
 
 	it("disables an immutable field with an explanation when editing but not when creating", () => {
@@ -748,40 +686,37 @@ describe("SchemaForm", () => {
 	});
 });
 
-it.live(
-	"offers a switch only its two states, and submits an untouched required one as off",
-	() =>
-		Effect.gen(function* () {
-			const submitted: SchemaFormValues[] = [];
-			render(
-				<SchemaFormHarness
-					onSubmit={(values) => submitted.push(values)}
-					schema={{
-						fields: {
-							archived: {
-								type: "boolean",
-								label: "Archived",
-								defaultValue: true,
-								description: "Archived",
-							},
-							shared: {
-								type: "boolean",
-								label: "Shared",
-								description: "Shared",
-								validation: { required: true },
-							},
+it.live("offers a switch only its two states, and submits an untouched required one as off", () =>
+	Effect.gen(function* () {
+		const submitted: SchemaFormValues[] = [];
+		render(
+			<SchemaFormHarness
+				onSubmit={(values) => submitted.push(values)}
+				schema={{
+					fields: {
+						archived: {
+							type: "boolean",
+							label: "Archived",
+							defaultValue: true,
+							description: "Archived",
 						},
-					}}
-				/>,
-			);
-			expect(screen.getByRole("switch", { name: "Shared" })).toBeTruthy();
-			expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
-			fireEvent.click(screen.getByRole("button", { name: "Search" }));
-			yield* Effect.promise(() =>
-				waitFor(() => expect(submitted).toEqual([{ shared: false, archived: true }])),
-			);
-		}),
-	testTimeout,
+						shared: {
+							type: "boolean",
+							label: "Shared",
+							description: "Shared",
+							validation: { required: true },
+						},
+					},
+				}}
+			/>,
+		);
+		expect(screen.getByRole("switch", { name: "Shared" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "Search" }));
+		yield* Effect.promise(() =>
+			waitFor(() => expect(submitted).toEqual([{ shared: false, archived: true }])),
+		);
+	}),
 );
 
 it("describes a boolean switch with its field's issue", () => {

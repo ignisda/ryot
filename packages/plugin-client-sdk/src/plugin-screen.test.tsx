@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { testText } from "@ryot-io/kernel-messages/testing";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";

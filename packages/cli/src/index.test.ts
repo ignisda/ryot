@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { BunServices } from "@effect/platform-bun";
 import { WORKSPACE_VERSION } from "@ryot-io/contract/modules/system/version";
 import { PLUGIN_ARCHIVE_LIMITS, readPluginArchive } from "@ryot-io/plugin-archive";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -205,86 +204,78 @@ const waitFor = Effect.fn("waitFor")(function* <E>(check: Effect.Effect<boolean,
 });
 
 it.layer(BunServices.layer)("ryot plugin build", (test) => {
-	test.effect(
-		"rejects a script whose slug a provider operation's script uses",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const path = yield* Path.Path;
-				const plugin = yield* createPlugin();
-				const manifestPath = path.join(plugin, "manifest", "plugin.ts");
-				yield* fs.writeFileString(
-					manifestPath,
-					(yield* fs.readFileString(manifestPath)).replace("entitySchemas: []", recordSchema),
-				);
-				yield* writeMessages(plugin, {
-					"provider.remote.name": "Remote",
-					"entity-schema.record.name": "Record",
-				});
-				yield* writeProvider(plugin, "");
-				const mainPath = path.join(plugin, "backend", "main.sandbox.ts");
-				yield* fs.writeFileString(
-					mainPath,
-					(yield* fs.readFileString(mainPath)).replace(
-						'slug: "main"',
-						'slug: "catalog.remote.search"',
-					),
-				);
-				const result = yield* run(plugin, ["plugin", "build"]);
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stdout + result.stderr).toContain(
-					"Duplicate script slug: catalog.remote.search",
-				);
-			}),
-		testTimeout,
+	test.effect("rejects a script whose slug a provider operation's script uses", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const plugin = yield* createPlugin();
+			const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+			yield* fs.writeFileString(
+				manifestPath,
+				(yield* fs.readFileString(manifestPath)).replace("entitySchemas: []", recordSchema),
+			);
+			yield* writeMessages(plugin, {
+				"provider.remote.name": "Remote",
+				"entity-schema.record.name": "Record",
+			});
+			yield* writeProvider(plugin, "");
+			const mainPath = path.join(plugin, "backend", "main.sandbox.ts");
+			yield* fs.writeFileString(
+				mainPath,
+				(yield* fs.readFileString(mainPath)).replace(
+					'slug: "main"',
+					'slug: "catalog.remote.search"',
+				),
+			);
+			const result = yield* run(plugin, ["plugin", "build"]);
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout + result.stderr).toContain(
+				"Duplicate script slug: catalog.remote.search",
+			);
+		}),
 	);
-	test.effect(
-		"keeps package outputs independent",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const path = yield* Path.Path;
-				const plugin = yield* createPlugin();
-				const first = yield* run(plugin, ["plugin", "build", "--cache"]);
-				expect(first.exitCode, first.stdout + first.stderr).toBe<unknown>(0);
-				const firstBytes = yield* fs.readFile(path.join(plugin, "dist", archiveName));
-				const nextPackageId = "test/other";
-				const manifestPath = path.join(plugin, "manifest", "plugin.ts");
-				const manifest = yield* fs.readFileString(manifestPath);
-				yield* fs.writeFileString(manifestPath, manifest.replace(packageId, nextPackageId));
-				const second = yield* run(plugin, ["plugin", "build", "--cache"]);
-				expect(second.exitCode, second.stdout + second.stderr).toBe<unknown>(0);
-				expect(yield* fs.readFile(path.join(plugin, "dist", archiveName))).toEqual(firstBytes);
-				const firstArchive = yield* readPackage(firstBytes);
-				const secondArchive = yield* readPackage(
-					yield* fs.readFile(path.join(plugin, "dist", `${nextPackageId}.zip`)),
-				);
-				expect(firstArchive.compiledClient?.packageId).toBe<unknown>(packageId);
-				expect(secondArchive.compiledClient?.packageId).toBe<unknown>(nextPackageId);
-				expect(firstArchive.compiledClient?.hash).not.toBe(secondArchive.compiledClient?.hash);
-			}),
-		testTimeout,
+	test.effect("keeps package outputs independent", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const plugin = yield* createPlugin();
+			const first = yield* run(plugin, ["plugin", "build", "--cache"]);
+			expect(first.exitCode, first.stdout + first.stderr).toBe<unknown>(0);
+			const firstBytes = yield* fs.readFile(path.join(plugin, "dist", archiveName));
+			const nextPackageId = "test/other";
+			const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+			const manifest = yield* fs.readFileString(manifestPath);
+			yield* fs.writeFileString(manifestPath, manifest.replace(packageId, nextPackageId));
+			const second = yield* run(plugin, ["plugin", "build", "--cache"]);
+			expect(second.exitCode, second.stdout + second.stderr).toBe<unknown>(0);
+			expect(yield* fs.readFile(path.join(plugin, "dist", archiveName))).toEqual(firstBytes);
+			const firstArchive = yield* readPackage(firstBytes);
+			const secondArchive = yield* readPackage(
+				yield* fs.readFile(path.join(plugin, "dist", `${nextPackageId}.zip`)),
+			);
+			expect(firstArchive.compiledClient?.packageId).toBe<unknown>(packageId);
+			expect(secondArchive.compiledClient?.packageId).toBe<unknown>(nextPackageId);
+			expect(firstArchive.compiledClient?.hash).not.toBe(secondArchive.compiledClient?.hash);
+		}),
 	);
-	test.effect(
-		"preserves generated configuration, OAuth, and executable facts in the archive",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				const manifestPath = path.join(plugin, "manifest", "plugin.ts");
-				const manifest = yield* fs.readFileString(manifestPath);
-				yield* fs.writeFileString(
-					manifestPath,
-					manifest.replace(
-						'configSchema: { fields: {}, unknownKeys: "strict" }',
-						'configSchema: { fields: { token: { type: "string", label: { key: "config.token" }, description: "API token" }, threshold: { type: "number", label: { key: "config.threshold" }, description: "Optional threshold" } }, unknownKeys: "strict" }',
-					),
-				);
-				yield* writeMessages(plugin, { "config.token": "Token", "config.threshold": "Threshold" });
-				yield* fs.writeFileString(
-					path.join(plugin, "backend/main.sandbox.ts"),
-					`
+	test.effect("preserves generated configuration, OAuth, and executable facts in the archive", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+			const manifest = yield* fs.readFileString(manifestPath);
+			yield* fs.writeFileString(
+				manifestPath,
+				manifest.replace(
+					'configSchema: { fields: {}, unknownKeys: "strict" }',
+					'configSchema: { fields: { token: { type: "string", label: { key: "config.token" }, description: "API token" }, threshold: { type: "number", label: { key: "config.threshold" }, description: "Optional threshold" } }, unknownKeys: "strict" }',
+				),
+			);
+			yield* writeMessages(plugin, { "config.token": "Token", "config.threshold": "Threshold" });
+			yield* fs.writeFileString(
+				path.join(plugin, "backend/main.sandbox.ts"),
+				`
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 export default defineOperation({ slug: "main", name: "Main", input: Schema.Unknown, output: Schema.String, run: (_input, host) => Effect.gen(function* () {
@@ -293,61 +284,57 @@ export default defineOperation({ slug: "main", name: "Main", input: Schema.Unkno
   return { output: "ready" };
 }) });
 `,
-				);
-				yield* fs.writeFileString(
-					path.join(plugin, "backend/root.sandbox.ts"),
-					`
+			);
+			yield* fs.writeFileString(
+				path.join(plugin, "backend/root.sandbox.ts"),
+				`
 import { defineWorkflow, defineWorkflowReference, Effect } from "@ryot-io/plugin-backend-sdk/workflow";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 const target = defineWorkflowReference({ workflowSlug: "kernel:process-import-chunks", input: Schema.Unknown, output: Schema.String });
 export default defineWorkflow({ slug: "root", name: "Root", input: Schema.Unknown, output: Schema.String, run: (input, replay) => Effect.gen(function* () { return { output: yield* replay.child("write", target, input) }; }) });
 `,
-				);
-				const result = yield* run(plugin, ["plugin", "build", "--cache"]);
-				expect(result.exitCode, result.stdout + result.stderr).toBe<unknown>(0);
-				const archive = yield* readPackage(
-					yield* fs.readFile(path.join(plugin, "dist", archiveName)),
-				);
-				expect(archive.manifest.scripts.find(({ slug }) => slug === "main")).toMatchObject({
-					executableDependencies: [],
-					requiredPluginConfigKeys: ["token"],
-					oauthConnectionFields: ["connection"],
-					optionalPluginConfigKeys: ["threshold"],
-					capabilities: ["getOAuthAccessToken", "getPluginConfig"],
-				});
-				expect(archive.manifest.scripts.find(({ slug }) => slug === "root")).toMatchObject({
-					capabilities: [],
-					oauthConnectionFields: [],
-					requiredPluginConfigKeys: [],
-					optionalPluginConfigKeys: [],
-					executableDependencies: [{ kind: "workflow", slug: "kernel:process-import-chunks" }],
-				});
-			}),
-		testTimeout,
+			);
+			const result = yield* run(plugin, ["plugin", "build", "--cache"]);
+			expect(result.exitCode, result.stdout + result.stderr).toBe<unknown>(0);
+			const archive = yield* readPackage(
+				yield* fs.readFile(path.join(plugin, "dist", archiveName)),
+			);
+			expect(archive.manifest.scripts.find(({ slug }) => slug === "main")).toMatchObject({
+				executableDependencies: [],
+				requiredPluginConfigKeys: ["token"],
+				oauthConnectionFields: ["connection"],
+				optionalPluginConfigKeys: ["threshold"],
+				capabilities: ["getOAuthAccessToken", "getPluginConfig"],
+			});
+			expect(archive.manifest.scripts.find(({ slug }) => slug === "root")).toMatchObject({
+				capabilities: [],
+				oauthConnectionFields: [],
+				requiredPluginConfigKeys: [],
+				optionalPluginConfigKeys: [],
+				executableDependencies: [{ kind: "workflow", slug: "kernel:process-import-chunks" }],
+			});
+		}),
 	);
-	test.effect(
-		"preserves policy and after automation script metadata in the archive",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+	test.effect("preserves policy and after automation script metadata in the archive", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+			yield* fs.writeFileString(
+				manifestPath,
+				(yield* fs.readFileString(manifestPath)).replace("entitySchemas: []", recordSchema),
+			);
+			yield* writeMessages(plugin, { "entity-schema.record.name": "Record" });
+			for (const automationType of ["policy", "automation"] as const) {
+				const helper = automationType === "policy" ? "defineAutomationPolicy" : "defineAutomation";
+				const projection =
+					automationType === "policy"
+						? "{ entity: { properties: [] } }"
+						: "{ entity: { properties: [], compareProperties: [], parentEntityProperties: [] } }";
 				yield* fs.writeFileString(
-					manifestPath,
-					(yield* fs.readFileString(manifestPath)).replace("entitySchemas: []", recordSchema),
-				);
-				yield* writeMessages(plugin, { "entity-schema.record.name": "Record" });
-				for (const automationType of ["policy", "automation"] as const) {
-					const helper =
-						automationType === "policy" ? "defineAutomationPolicy" : "defineAutomation";
-					const projection =
-						automationType === "policy"
-							? "{ entity: { properties: [] } }"
-							: "{ entity: { properties: [], compareProperties: [], parentEntityProperties: [] } }";
-					yield* fs.writeFileString(
-						path.join(plugin, "backend", `${automationType}.sandbox.ts`),
-						`
+					path.join(plugin, "backend", `${automationType}.sandbox.ts`),
+					`
 import { ${helper} } from "@ryot-io/plugin-backend-sdk/automation";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 export default ${helper}({
@@ -355,41 +342,40 @@ export default ${helper}({
   trigger: { targets: [{ owner: { kind: "self" }, resource: "entity", operation: "create", entitySchemaSlug: "record" }], inputProjection: ${projection} },
   run: (_input) => Effect.succeed(${automationType === "policy" ? '{ items: _input.items.map(({ itemIdentity }) => ({ itemIdentity, decision: { action: "allow" as const } })) }' : "{}"}) });
 `,
-					);
-				}
-				const result = yield* run(plugin, ["plugin", "build", "--cache"]);
-				expect(result.exitCode, result.stdout + result.stderr).toBe<unknown>(0);
-				const archive = yield* readPackage(
-					yield* fs.readFile(path.join(plugin, "dist", archiveName)),
 				);
-				expect(archive.manifest.scripts.filter(({ kind }) => kind === "automation")).toMatchObject([
-					{
-						capabilities: [],
-						slug: "automation",
-						automationType: "automation",
-						entry: "backend/automation.sandbox.ts",
-						inputProjection: {
-							entity: { properties: [], compareProperties: [], parentEntityProperties: [] },
-						},
+			}
+			const result = yield* run(plugin, ["plugin", "build", "--cache"]);
+			expect(result.exitCode, result.stdout + result.stderr).toBe<unknown>(0);
+			const archive = yield* readPackage(
+				yield* fs.readFile(path.join(plugin, "dist", archiveName)),
+			);
+			expect(archive.manifest.scripts.filter(({ kind }) => kind === "automation")).toMatchObject([
+				{
+					capabilities: [],
+					slug: "automation",
+					automationType: "automation",
+					entry: "backend/automation.sandbox.ts",
+					inputProjection: {
+						entity: { properties: [], compareProperties: [], parentEntityProperties: [] },
 					},
-					{
-						slug: "policy",
-						capabilities: [],
-						automationType: "policy",
-						entry: "backend/policy.sandbox.ts",
-						inputProjection: { entity: { properties: [] } },
-					},
-				]);
-				expect(
-					archive.compiledScripts
-						.filter(({ entry }) => entry !== "backend/main.sandbox.ts")
-						.map(({ entry, javascript }) => ({ entry, javascript: javascript.length > 0 })),
-				).toEqual([
-					{ javascript: true, entry: "backend/automation.sandbox.ts" },
-					{ javascript: true, entry: "backend/policy.sandbox.ts" },
-				]);
-			}),
-		testTimeout,
+				},
+				{
+					slug: "policy",
+					capabilities: [],
+					automationType: "policy",
+					entry: "backend/policy.sandbox.ts",
+					inputProjection: { entity: { properties: [] } },
+				},
+			]);
+			expect(
+				archive.compiledScripts
+					.filter(({ entry }) => entry !== "backend/main.sandbox.ts")
+					.map(({ entry, javascript }) => ({ entry, javascript: javascript.length > 0 })),
+			).toEqual([
+				{ javascript: true, entry: "backend/automation.sandbox.ts" },
+				{ javascript: true, entry: "backend/policy.sandbox.ts" },
+			]);
+		}),
 	);
 
 	test.effect(
@@ -471,161 +457,142 @@ export default ${helper}({
 				expect(map.mappings.length).toBeGreaterThan(0);
 				expect(map.sourcesContent).toBeUndefined();
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"does not include a compiled client artifact for a backend-only plugin",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				const manifestPath = path.join(plugin, "manifest", "plugin.ts");
-				const manifest = yield* fs.readFileString(manifestPath);
-				yield* fs.writeFileString(
-					manifestPath,
-					manifest.replace(/\n\tclient: \{[\s\S]*?\n\t\},/, ""),
-				);
+	test.effect("does not include a compiled client artifact for a backend-only plugin", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+			const manifest = yield* fs.readFileString(manifestPath);
+			yield* fs.writeFileString(
+				manifestPath,
+				manifest.replace(/\n\tclient: \{[\s\S]*?\n\t\},/, ""),
+			);
 
-				const result = yield* run(plugin, ["plugin", "build", "--cache"]);
-				expect(result.exitCode, result.stdout + result.stderr).toBe<unknown>(0);
-				const pluginPackage = yield* readPackage(
-					yield* fs.readFile(path.join(plugin, "dist", archiveName)),
-				);
+			const result = yield* run(plugin, ["plugin", "build", "--cache"]);
+			expect(result.exitCode, result.stdout + result.stderr).toBe<unknown>(0);
+			const pluginPackage = yield* readPackage(
+				yield* fs.readFile(path.join(plugin, "dist", archiveName)),
+			);
 
-				expect(pluginPackage.compiledClient).toBeUndefined();
-				expect(pluginPackage.compiledScripts).toHaveLength(1);
-			}),
-		testTimeout,
+			expect(pluginPackage.compiledClient).toBeUndefined();
+			expect(pluginPackage.compiledScripts).toHaveLength(1);
+		}),
 	);
 
-	test.effect(
-		"writes the source tree without a cache unless asked for one",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				yield* fs.writeFileString(path.join(plugin, "backend", "main.test.ts"), "export {};\n");
-				const result = yield* run(plugin, ["plugin", "build"]);
-				expect(result.exitCode, result.stdout + result.stderr).toBe<unknown>(0);
-				const archive = yield* readPluginArchive(
-					yield* fs.readFile(path.join(plugin, "dist", archiveName)),
-					WORKSPACE_VERSION,
-				);
+	test.effect("writes the source tree without a cache unless asked for one", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			yield* fs.writeFileString(path.join(plugin, "backend", "main.test.ts"), "export {};\n");
+			const result = yield* run(plugin, ["plugin", "build"]);
+			expect(result.exitCode, result.stdout + result.stderr).toBe<unknown>(0);
+			const archive = yield* readPluginArchive(
+				yield* fs.readFile(path.join(plugin, "dist", archiveName)),
+				WORKSPACE_VERSION,
+			);
 
-				expect(archive.cache).toBeUndefined();
-				expect(Object.keys(archive.source)).toContain("manifest/plugin.ts");
-				expect(Object.keys(archive.source)).toContain("backend/main.sandbox.ts");
-				expect(Object.keys(archive.source)).toContain("shared/messages/en.json");
-				expect(Object.keys(archive.source)).not.toContain("backend/main.test.ts");
-				expect(Object.keys(archive.source)).not.toContain("shared/messages.generated.ts");
-				expect(archive.source["backend/main.sandbox.ts"]).toEqual(
-					yield* fs.readFile(path.join(plugin, "backend", "main.sandbox.ts")),
-				);
-			}),
-		testTimeout,
+			expect(archive.cache).toBeUndefined();
+			expect(Object.keys(archive.source)).toContain("manifest/plugin.ts");
+			expect(Object.keys(archive.source)).toContain("backend/main.sandbox.ts");
+			expect(Object.keys(archive.source)).toContain("shared/messages/en.json");
+			expect(Object.keys(archive.source)).not.toContain("backend/main.test.ts");
+			expect(Object.keys(archive.source)).not.toContain("shared/messages.generated.ts");
+			expect(archive.source["backend/main.sandbox.ts"]).toEqual(
+				yield* fs.readFile(path.join(plugin, "backend", "main.sandbox.ts")),
+			);
+		}),
 	);
 
-	test.effect(
-		"builds an explicit output file",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				const result = yield* run(plugin, [
-					"plugin",
-					"build",
-					"--cache",
-					"--output",
-					"artifacts/plugin.zip",
-				]);
+	test.effect("builds an explicit output file", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			const result = yield* run(plugin, [
+				"plugin",
+				"build",
+				"--cache",
+				"--output",
+				"artifacts/plugin.zip",
+			]);
 
-				expect(result.exitCode, result.stderr).toBe<unknown>(0);
-				expect(
-					(yield* readPackage(yield* fs.readFile(path.join(plugin, "artifacts", "plugin.zip"))))
-						.manifest.metadata.packageId,
-				).toBe<unknown>(packageId);
-				expect(yield* fs.exists(path.join(plugin, "dist", archiveName))).toBe(false);
-			}),
-		testTimeout,
+			expect(result.exitCode, result.stderr).toBe<unknown>(0);
+			expect(
+				(yield* readPackage(yield* fs.readFile(path.join(plugin, "artifacts", "plugin.zip"))))
+					.manifest.metadata.packageId,
+			).toBe<unknown>(packageId);
+			expect(yield* fs.exists(path.join(plugin, "dist", archiveName))).toBe(false);
+		}),
 	);
 
-	test.effect(
-		"does not mutate an existing output when the declarations exceed their limit",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				const output = path.join(plugin, "dist", archiveName);
-				yield* fs.makeDirectory(path.dirname(output), { recursive: true });
-				yield* fs.writeFileString(output, "keep");
-				const manifestPath = path.join(plugin, "manifest", "plugin.ts");
-				const manifest = yield* fs.readFileString(manifestPath);
-				yield* fs.writeFileString(
-					manifestPath,
-					manifest.replace(
-						'icon: "test"',
-						`icon: "a".repeat(${PLUGIN_ARCHIVE_LIMITS.maxManifestBytes})`,
-					),
-				);
+	test.effect("does not mutate an existing output when the declarations exceed their limit", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			const output = path.join(plugin, "dist", archiveName);
+			yield* fs.makeDirectory(path.dirname(output), { recursive: true });
+			yield* fs.writeFileString(output, "keep");
+			const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+			const manifest = yield* fs.readFileString(manifestPath);
+			yield* fs.writeFileString(
+				manifestPath,
+				manifest.replace(
+					'icon: "test"',
+					`icon: "a".repeat(${PLUGIN_ARCHIVE_LIMITS.maxManifestBytes})`,
+				),
+			);
 
-				const result = yield* run(plugin, ["plugin", "build", "--cache"]);
+			const result = yield* run(plugin, ["plugin", "build", "--cache"]);
 
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stdout + result.stderr).toContain("declarations-bytes-exceeded");
-				expect(yield* fs.readFileString(output)).toBe("keep");
-			}),
-		testTimeout,
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout + result.stderr).toContain("declarations-bytes-exceeded");
+			expect(yield* fs.readFileString(output)).toBe("keep");
+		}),
 	);
 
-	test.effect(
-		"does not mutate an existing output when a script does not compile",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				const output = path.join(plugin, "dist", archiveName);
-				yield* fs.makeDirectory(path.dirname(output), { recursive: true });
-				yield* fs.writeFileString(output, "keep");
-				const entryPath = path.join(plugin, "backend", "main.sandbox.ts");
-				const entry = yield* fs.readFileString(entryPath);
-				yield* fs.writeFileString(entryPath, entry.replace("Effect.succeed", "Effect.missing"));
+	test.effect("does not mutate an existing output when a script does not compile", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			const output = path.join(plugin, "dist", archiveName);
+			yield* fs.makeDirectory(path.dirname(output), { recursive: true });
+			yield* fs.writeFileString(output, "keep");
+			const entryPath = path.join(plugin, "backend", "main.sandbox.ts");
+			const entry = yield* fs.readFileString(entryPath);
+			yield* fs.writeFileString(entryPath, entry.replace("Effect.succeed", "Effect.missing"));
 
-				const result = yield* run(plugin, ["plugin", "build"]);
+			const result = yield* run(plugin, ["plugin", "build"]);
 
-				expect(result.exitCode).not.toBe(0);
-				expect(yield* fs.readFileString(output)).toBe("keep");
-			}),
-		testTimeout,
+			expect(result.exitCode).not.toBe(0);
+			expect(yield* fs.readFileString(output)).toBe("keep");
+		}),
 	);
 
-	test.effect(
-		"validates every advertised export without an authored bootstrap",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				const output = path.join(plugin, "dist", archiveName);
-				yield* fs.makeDirectory(path.dirname(output), { recursive: true });
-				yield* fs.writeFileString(output, "keep");
-				yield* fs.writeFileString(
-					path.join(plugin, "client", "entries", "home.tsx"),
-					"export const Home = () => 'home';\n",
-				);
+	test.effect("validates every advertised export without an authored bootstrap", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			const output = path.join(plugin, "dist", archiveName);
+			yield* fs.makeDirectory(path.dirname(output), { recursive: true });
+			yield* fs.writeFileString(output, "keep");
+			yield* fs.writeFileString(
+				path.join(plugin, "client", "entries", "home.tsx"),
+				"export const Home = () => 'home';\n",
+			);
 
-				const result = yield* run(plugin, ["plugin", "build"]);
+			const result = yield* run(plugin, ["plugin", "build"]);
 
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stdout).toContain("error TS1192:");
-				expect(yield* fs.readFileString(output)).toBe("keep");
-			}),
-		testTimeout,
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout).toContain("error TS1192:");
+			expect(yield* fs.readFileString(output)).toBe("keep");
+		}),
 	);
 
 	test.effect(
@@ -668,24 +635,20 @@ export default ${helper}({
 				]);
 				expect(yield* fs.exists(path.join(plugin, "dist", archiveName))).toBe(true);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"rejects a declared dependency that is not an installed plugin package",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* createPlugin();
-				yield* declareDependency(plugin, "test/other", { installed: false });
+	test.effect("rejects a declared dependency that is not an installed plugin package", () =>
+		Effect.gen(function* () {
+			const plugin = yield* createPlugin();
+			yield* declareDependency(plugin, "test/other", { installed: false });
 
-				const result = yield* run(plugin, ["plugin", "build"]);
+			const result = yield* run(plugin, ["plugin", "build"]);
 
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stdout + result.stderr).toContain(
-					"Dependency system package 'test/other' is not an installed plugin package",
-				);
-			}),
-		testTimeout,
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout + result.stderr).toContain(
+				"Dependency system package 'test/other' is not an installed plugin package",
+			);
+		}),
 	);
 
 	test.effect(
@@ -704,76 +667,69 @@ export default ${helper}({
 				expect(result.stdout + result.stderr).toContain(`Unable to declare ${dependencyName}`);
 				expect(result.stdout + result.stderr).toContain("Invalid plugin manifest");
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"rejects duplicate installed packages only when selected by the manifest",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				yield* declareDependency(plugin, "test/other", { installed: true });
+	test.effect("rejects duplicate installed packages only when selected by the manifest", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			yield* declareDependency(plugin, "test/other", { installed: true });
+			yield* fs.writeFileString(
+				path.join(plugin, "package.json"),
+				`{ "type": "module", "dependencies": { "${dependencyName}": "*", "first": "*", "second": "*" } }`,
+			);
+			const modules = path.join(plugin, "node_modules");
+			for (const name of ["first", "second"]) {
+				const dir = path.join(modules, name);
+				yield* fs.copy(path.join(modules, dependencyName), dir);
 				yield* fs.writeFileString(
-					path.join(plugin, "package.json"),
-					`{ "type": "module", "dependencies": { "${dependencyName}": "*", "first": "*", "second": "*" } }`,
+					path.join(dir, "shared", "identity.ts"),
+					'export const dependencyPackageId = "test/duplicate";',
 				);
-				const modules = path.join(plugin, "node_modules");
-				for (const name of ["first", "second"]) {
-					const dir = path.join(modules, name);
-					yield* fs.copy(path.join(modules, dependencyName), dir);
-					yield* fs.writeFileString(
-						path.join(dir, "shared", "identity.ts"),
-						'export const dependencyPackageId = "test/duplicate";',
-					);
-				}
-				expect((yield* run(plugin, ["plugin", "build"])).exitCode).toBe<unknown>(0);
-				const manifest = path.join(plugin, "manifest", "plugin.ts");
-				yield* fs.writeFileString(
-					manifest,
-					(yield* fs.readFileString(manifest)).replace("test/other", "test/duplicate"),
-				);
-				const result = yield* run(plugin, ["plugin", "build"]);
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stdout + result.stderr).toContain("both declare 'test/duplicate'");
-			}),
-		testTimeout,
+			}
+			expect((yield* run(plugin, ["plugin", "build"])).exitCode).toBe<unknown>(0);
+			const manifest = path.join(plugin, "manifest", "plugin.ts");
+			yield* fs.writeFileString(
+				manifest,
+				(yield* fs.readFileString(manifest)).replace("test/other", "test/duplicate"),
+			);
+			const result = yield* run(plugin, ["plugin", "build"]);
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout + result.stderr).toContain("both declare 'test/duplicate'");
+		}),
 	);
 
-	test.effect(
-		"validates declared queries against dependency definitions",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				yield* declareDependency(plugin, "test/other", {
-					installed: true,
-					entitySchemas:
-						'[{ slug: "record", name: { key: "entity-schema.record.name" }, icon: "box", eventSchemas: [], propertiesSchema: { fields: {} } }]',
-				});
-				const manifestPath = path.join(plugin, "manifest", "plugin.ts");
-				const declared = yield* fs.readFileString(manifestPath);
-				yield* fs.writeFileString(
-					manifestPath,
-					declared.replace("export default {", `export default {\n\t${browseQuery("record")}`),
-				);
-				expect((yield* run(plugin, ["plugin", "build"])).exitCode).toBe<unknown>(0);
-				yield* fs.remove(path.join(plugin, "dist"), { recursive: true });
+	test.effect("validates declared queries against dependency definitions", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			yield* declareDependency(plugin, "test/other", {
+				installed: true,
+				entitySchemas:
+					'[{ slug: "record", name: { key: "entity-schema.record.name" }, icon: "box", eventSchemas: [], propertiesSchema: { fields: {} } }]',
+			});
+			const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+			const declared = yield* fs.readFileString(manifestPath);
+			yield* fs.writeFileString(
+				manifestPath,
+				declared.replace("export default {", `export default {\n\t${browseQuery("record")}`),
+			);
+			expect((yield* run(plugin, ["plugin", "build"])).exitCode).toBe<unknown>(0);
+			yield* fs.remove(path.join(plugin, "dist"), { recursive: true });
 
-				yield* fs.writeFileString(
-					manifestPath,
-					declared.replace("export default {", `export default {\n\t${browseQuery("missing")}`),
-				);
-				const result = yield* run(plugin, ["plugin", "build"]);
+			yield* fs.writeFileString(
+				manifestPath,
+				declared.replace("export default {", `export default {\n\t${browseQuery("missing")}`),
+			);
+			const result = yield* run(plugin, ["plugin", "build"]);
 
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stdout + result.stderr).toContain(
-					"Browse schema 'missing' is unavailable or duplicated",
-				);
-			}),
-		testTimeout,
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout + result.stderr).toContain(
+				"Browse schema 'missing' is unavailable or duplicated",
+			);
+		}),
 	);
 
 	test.effect(
@@ -802,39 +758,35 @@ export default ${helper}({
 				expect(result.stdout + result.stderr).toContain("Invalid plugin definitions");
 				expect(yield* fs.exists(path.join(plugin, "dist", archiveName))).toBe(false);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"fails the build when a definition slug is not a literal",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				const mainPath = path.join(plugin, "backend", "main.sandbox.ts");
-				yield* fs.writeFileString(
-					path.join(plugin, "backend", "shared.ts"),
-					'export const SCRIPT_SLUG = "main" as const;\n',
-				);
-				const main = yield* fs.readFileString(mainPath);
-				yield* fs.writeFileString(
-					mainPath,
-					`import { SCRIPT_SLUG } from "./shared";\n${main.replace(
-						'slug: "main"',
-						"slug: SCRIPT_SLUG",
-					)}`,
-				);
+	test.effect("fails the build when a definition slug is not a literal", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			const mainPath = path.join(plugin, "backend", "main.sandbox.ts");
+			yield* fs.writeFileString(
+				path.join(plugin, "backend", "shared.ts"),
+				'export const SCRIPT_SLUG = "main" as const;\n',
+			);
+			const main = yield* fs.readFileString(mainPath);
+			yield* fs.writeFileString(
+				mainPath,
+				`import { SCRIPT_SLUG } from "./shared";\n${main.replace(
+					'slug: "main"',
+					"slug: SCRIPT_SLUG",
+				)}`,
+			);
 
-				const result = yield* run(plugin, ["plugin", "build"]);
+			const result = yield* run(plugin, ["plugin", "build"]);
 
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stdout).toMatch(
-					/backend\/main\.sandbox\.ts:\d+:\d+ error RYOT_MANIFEST: The definition's slug must be a literal or a module-level constant/,
-				);
-				expect(yield* fs.exists(path.join(plugin, "dist", archiveName))).toBe(false);
-			}),
-		testTimeout,
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout).toMatch(
+				/backend\/main\.sandbox\.ts:\d+:\d+ error RYOT_MANIFEST: The definition's slug must be a literal or a module-level constant/,
+			);
+			expect(yield* fs.exists(path.join(plugin, "dist", archiveName))).toBe(false);
+		}),
 	);
 });
 
@@ -842,34 +794,31 @@ const greetingSource = (name: string) =>
 	`import { catalogMessage } from "../shared/messages.generated";\n\nexport const greeting = catalogMessage("home.greeting", { name: ${name} });\n`;
 
 it.layer(BunServices.layer)("ryot plugin messages", (test) => {
-	test.effect(
-		"writes a typed builder module and leaves an unchanged module untouched",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const plugin = yield* createPlugin();
-				yield* writeMessages(plugin, {
-					"home.count": "{count, plural, one {# item} other {# items}}",
-				});
-				yield* fs.writeFileString(
-					path.join(plugin, "shared", "count.ts"),
-					'import { catalogMessage } from "./messages.generated";\n\nexport const count = catalogMessage("home.count", { count: 2 });\n',
-				);
-				const modulePath = path.join(plugin, "shared", "messages.generated.ts");
+	test.effect("writes a typed builder module and leaves an unchanged module untouched", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const plugin = yield* createPlugin();
+			yield* writeMessages(plugin, {
+				"home.count": "{count, plural, one {# item} other {# items}}",
+			});
+			yield* fs.writeFileString(
+				path.join(plugin, "shared", "count.ts"),
+				'import { catalogMessage } from "./messages.generated";\n\nexport const count = catalogMessage("home.count", { count: 2 });\n',
+			);
+			const modulePath = path.join(plugin, "shared", "messages.generated.ts");
 
-				const first = yield* run(plugin, ["plugin", "messages"]);
-				expect(first.exitCode, first.stdout + first.stderr).toBe<unknown>(0);
-				const module = yield* fs.readFileString(modulePath);
-				expect(module).toContain('\treadonly "home.count": { readonly count: NumberArgument; };');
-				expect(module).toContain("export const catalogMessage = localMessageBuilder<Catalog>();");
-				const written = (yield* fs.stat(modulePath)).mtime;
+			const first = yield* run(plugin, ["plugin", "messages"]);
+			expect(first.exitCode, first.stdout + first.stderr).toBe<unknown>(0);
+			const module = yield* fs.readFileString(modulePath);
+			expect(module).toContain('\treadonly "home.count": { readonly count: NumberArgument; };');
+			expect(module).toContain("export const catalogMessage = localMessageBuilder<Catalog>();");
+			const written = (yield* fs.stat(modulePath)).mtime;
 
-				const second = yield* run(plugin, ["plugin", "messages"]);
-				expect(second.exitCode, second.stdout + second.stderr).toBe<unknown>(0);
-				expect((yield* fs.stat(modulePath)).mtime).toEqual(written);
-			}),
-		testTimeout,
+			const second = yield* run(plugin, ["plugin", "messages"]);
+			expect(second.exitCode, second.stdout + second.stderr).toBe<unknown>(0);
+			expect((yield* fs.stat(modulePath)).mtime).toEqual(written);
+		}),
 	);
 
 	test.effect(
@@ -912,90 +861,81 @@ it.layer(BunServices.layer)("ryot plugin messages", (test) => {
 					);
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"rejects provider search option labels that name a missing key",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const path = yield* Path.Path;
-				const plugin = yield* createPlugin();
-				const manifestPath = path.join(plugin, "manifest", "plugin.ts");
-				yield* fs.writeFileString(
-					manifestPath,
-					(yield* fs.readFileString(manifestPath)).replace("entitySchemas: []", recordSchema),
-				);
-				yield* writeMessages(plugin, {
-					"provider.remote.name": "Remote",
-					"entity-schema.record.name": "Record",
-				});
-				yield* writeProvider(
-					plugin,
-					' searchOptionsSchema: { unknownKeys: "strict", fields: { category: { type: "string", label: { key: "search-option.category" }, description: "Category" } } },',
-				);
-				const result = yield* run(plugin, ["plugin", "build"]);
-				expect(result.exitCode).not.toBe(0);
-				expect(result.stdout + result.stderr).toContain(
-					"scripts.catalog.remote.searchOptionsSchema.fields.category.label names a key that has no source-locale message",
-				);
-				expect(yield* fs.exists(path.join(plugin, "dist", archiveName))).toBe(false);
-			}),
-		testTimeout,
+	test.effect("rejects provider search option labels that name a missing key", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const plugin = yield* createPlugin();
+			const manifestPath = path.join(plugin, "manifest", "plugin.ts");
+			yield* fs.writeFileString(
+				manifestPath,
+				(yield* fs.readFileString(manifestPath)).replace("entitySchemas: []", recordSchema),
+			);
+			yield* writeMessages(plugin, {
+				"provider.remote.name": "Remote",
+				"entity-schema.record.name": "Record",
+			});
+			yield* writeProvider(
+				plugin,
+				' searchOptionsSchema: { unknownKeys: "strict", fields: { category: { type: "string", label: { key: "search-option.category" }, description: "Category" } } },',
+			);
+			const result = yield* run(plugin, ["plugin", "build"]);
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stdout + result.stderr).toContain(
+				"scripts.catalog.remote.searchOptionsSchema.fields.category.label names a key that has no source-locale message",
+			);
+			expect(yield* fs.exists(path.join(plugin, "dist", archiveName))).toBe(false);
+		}),
 	);
 });
 
 layer(BunServices.layer, { excludeTestServices: true })("ryot plugin build --watch", (test) => {
-	test.effect(
-		"rebuilds after watched catalog and backend changes",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const fs = yield* FileSystem.FileSystem;
-				const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-				const plugin = yield* createPlugin();
-				const output = path.join(plugin, "watch-output.zip");
-				const entry = yield* path.fromFileUrl(new URL("./index.ts", import.meta.url));
-				const child = yield* spawner.spawn(
-					ChildProcess.make(
-						process.execPath,
-						[entry, "plugin", "build", "--cache", "--output", output, "--watch"],
-						{ cwd: plugin, stderr: "ignore", stdout: "ignore" },
-					),
-				);
-				yield* Effect.addFinalizer(() => child.kill().pipe(Effect.ignore));
+	test.effect("rebuilds after watched catalog and backend changes", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+			const plugin = yield* createPlugin();
+			const output = path.join(plugin, "watch-output.zip");
+			const entry = yield* path.fromFileUrl(new URL("./index.ts", import.meta.url));
+			const child = yield* spawner.spawn(
+				ChildProcess.make(
+					process.execPath,
+					[entry, "plugin", "build", "--cache", "--output", output, "--watch"],
+					{ cwd: plugin, stderr: "ignore", stdout: "ignore" },
+				),
+			);
+			yield* Effect.addFinalizer(() => child.kill().pipe(Effect.ignore));
 
-				yield* waitFor(fs.exists(output));
-				yield* writeMessages(plugin, { "plugin.name": "Renamed plugin" });
-				yield* waitFor(
-					Effect.gen(function* () {
-						const pluginPackage = yield* readPackage(yield* fs.readFile(output)).pipe(
-							Effect.option,
-						);
-						return (
-							pluginPackage._tag === "Some" &&
-							(pluginPackage.value.catalogs["en"]?.["plugin.name"] ?? []).some(
-								(element) => element.type === 0 && element.value === "Renamed plugin",
-							)
-						);
-					}),
-				);
-				const mainPath = path.join(plugin, "backend", "main.sandbox.ts");
-				const main = yield* fs.readFileString(mainPath);
-				yield* fs.writeFileString(mainPath, main.replace('"initial"', '"updated"'));
-				yield* waitFor(
-					Effect.gen(function* () {
-						if (!(yield* fs.exists(output))) {
-							return false;
-						}
-						const pluginPackage = yield* readPackage(yield* fs.readFile(output));
-						return pluginPackage.compiledScripts.some(({ javascript }) =>
-							javascript.includes('"updated"'),
-						);
-					}),
-				);
-			}),
-		testTimeout,
+			yield* waitFor(fs.exists(output));
+			yield* writeMessages(plugin, { "plugin.name": "Renamed plugin" });
+			yield* waitFor(
+				Effect.gen(function* () {
+					const pluginPackage = yield* readPackage(yield* fs.readFile(output)).pipe(Effect.option);
+					return (
+						pluginPackage._tag === "Some" &&
+						(pluginPackage.value.catalogs["en"]?.["plugin.name"] ?? []).some(
+							(element) => element.type === 0 && element.value === "Renamed plugin",
+						)
+					);
+				}),
+			);
+			const mainPath = path.join(plugin, "backend", "main.sandbox.ts");
+			const main = yield* fs.readFileString(mainPath);
+			yield* fs.writeFileString(mainPath, main.replace('"initial"', '"updated"'));
+			yield* waitFor(
+				Effect.gen(function* () {
+					if (!(yield* fs.exists(output))) {
+						return false;
+					}
+					const pluginPackage = yield* readPackage(yield* fs.readFile(output));
+					return pluginPackage.compiledScripts.some(({ javascript }) =>
+						javascript.includes('"updated"'),
+					);
+				}),
+			);
+		}),
 	);
 });

@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 
 import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { testKernelText as t } from "@ryot-io/kernel-messages/testing";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { initialSchemaFormValues, schemaFormIssues, toSchemaFormPayload } from "./state";
 

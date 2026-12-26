@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
+import { it } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining, stringContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Schema } from "effect";
 
 import { compilerPlatformLayer } from "../vite/platform";
@@ -61,7 +60,6 @@ export default defineWorkflow({
 					}),
 				]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -92,7 +90,6 @@ export default defineWorkflow({
 				expect(packaged[0]?.compiled.manifest).toEqual(standalone.manifest);
 				expect(standalone.javascript).toContain("Date.parse");
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -167,7 +164,6 @@ export const helpers = {
 				expect(sourceCompiled.manifest).toMatchObject(emptyFacts);
 				expect(packageCompiled?.compiled.manifest).toMatchObject(emptyFacts);
 			}),
-		testTimeout,
 	);
 
 	test.effect.each([
@@ -180,11 +176,9 @@ export const helpers = {
 			form: "an Effect.gen initializer",
 			run: `const { items } = yield* Effect.gen(function* () { return yield* ${listAll}; }); return { output: items.length };`,
 		},
-	])(
-		"infers host calls in a callback passed to an external helper from $form",
-		({ run }) =>
-			Effect.gen(function* () {
-				const compiled = yield* compileSandboxSource(`
+	])("infers host calls in a callback passed to an external helper from $form", ({ run }) =>
+		Effect.gen(function* () {
+			const compiled = yield* compileSandboxSource(`
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { readAllPages } from "@ryot-io/plugin-kit/ryotql";
@@ -192,42 +186,38 @@ export default defineOperation({ slug: "entry", name: "Entry", input: Schema.Str
   ${run}
 }) });
 `);
-				expect(compiled.manifest.capabilities).toEqual(["listIntegrations"]);
-			}),
-		testTimeout,
+			expect(compiled.manifest.capabilities).toEqual(["listIntegrations"]);
+		}),
 	);
 
-	test.effect(
-		"rejects an automation policy capability inferred through a host helper",
-		() =>
-			Effect.gen(function* () {
-				const compiled = yield* compileSandboxSource(`
+	test.effect("rejects an automation policy capability inferred through a host helper", () =>
+		Effect.gen(function* () {
+			const compiled = yield* compileSandboxSource(`
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 const request = (host: Pick<ScriptHost, "httpCall">) => host.httpCall("GET", "https://example.com");
 export default defineOperation({ slug: "entry", name: "Entry", input: Schema.Struct({}), output: Schema.Unknown, run: (_input, host) => request(host).pipe(Effect.as({ output: null })) });
 `);
-				const diagnostic = validateSandboxCapabilities({
+			const diagnostic = validateSandboxCapabilities({
+				...compiled.manifest,
+				kind: "automation",
+				automationType: "policy",
+				inputProjection: { event: { properties: [] } },
+			});
+			expect(compiled.manifest.capabilities).toEqual(["httpCall"]);
+			expect(diagnostic?.code).toBe("RYOT_CAPABILITY");
+			expect(
+				validateSandboxCapabilities({
 					...compiled.manifest,
+					capabilities: [],
 					kind: "automation",
 					automationType: "policy",
 					inputProjection: { event: { properties: [] } },
-				});
-				expect(compiled.manifest.capabilities).toEqual(["httpCall"]);
-				expect(diagnostic?.code).toBe("RYOT_CAPABILITY");
-				expect(
-					validateSandboxCapabilities({
-						...compiled.manifest,
-						capabilities: [],
-						kind: "automation",
-						automationType: "policy",
-						inputProjection: { event: { properties: [] } },
-						executableDependencies: [{ kind: "workflow", slug: "workflow" }],
-					})?.code,
-				).toBe("RYOT_CAPABILITY");
-			}),
-		testTimeout,
+					executableDependencies: [{ kind: "workflow", slug: "workflow" }],
+				})?.code,
+			).toBe("RYOT_CAPABILITY");
+		}),
 	);
 	test.effect(
 		"compiles a query with policy-safe capabilities and rejects any other or a workflow dependency",
@@ -267,7 +257,6 @@ export default defineQuery({
 					}),
 				).toMatchObject({ code: "RYOT_CAPABILITY", message: "Queries cannot depend on workflows" });
 			}),
-		testTimeout,
 	);
 	test.effect.each(["source", "package"] as const)(
 		"rejects workflow filesystem capabilities through the $0 entrypoint",
@@ -288,7 +277,6 @@ export default defineQuery({
 					arrayContaining([objectContaining({ code: "RYOT_CAPABILITY" })]),
 				);
 			}),
-		testTimeout,
 	);
 	test.effect.each(["single", "package"] as const)(
 		"includes generated execution metadata in the $0 manifest size limit",
@@ -312,41 +300,35 @@ export default defineQuery({
 					objectContaining({ code: "RYOT_MANIFEST_SIZE" }),
 				]);
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"rejects an unbounded executable target",
-		() =>
-			Effect.gen(function* () {
-				const failure = yield* compilePluginSandboxSourceEntries(
-					{
-						"backend/root.sandbox.ts": `
+	test.effect("rejects an unbounded executable target", () =>
+		Effect.gen(function* () {
+			const failure = yield* compilePluginSandboxSourceEntries(
+				{
+					"backend/root.sandbox.ts": `
 import { defineOperationReference, defineWorkflow, Effect } from "@ryot-io/plugin-backend-sdk/workflow";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 export default defineWorkflow({ slug: "root", name: "Root", input: Schema.Struct({ target: Schema.String }), output: Schema.String, run: (input, replay) => Effect.gen(function* () {
   return { output: yield* replay.activity("collect", defineOperationReference({ operationSlug: input.target, input: Schema.Unknown, output: Schema.String }), {}) };
 }) });
 `,
-					},
-					[{ kind: "workflow", entry: "backend/root.sandbox.ts" }],
-				).pipe(Effect.flip);
-				expect(
-					failure.diagnostics.some(
-						(diagnostic) =>
-							diagnostic.code === "RYOT_DEPENDENCY" &&
-							diagnostic.message.includes("finite literal slugs"),
-					),
-				).toBe(true);
-			}),
-		testTimeout,
+				},
+				[{ kind: "workflow", entry: "backend/root.sandbox.ts" }],
+			).pipe(Effect.flip);
+			expect(
+				failure.diagnostics.some(
+					(diagnostic) =>
+						diagnostic.code === "RYOT_DEPENDENCY" &&
+						diagnostic.message.includes("finite literal slugs"),
+				),
+			).toBe(true);
+		}),
 	);
-	test.effect(
-		"records bounded settings alternatives",
-		() =>
-			Effect.gen(function* () {
-				const [result] = yield* compilePluginSandboxSourceEntries(
-					{
-						"backend/root.sandbox.ts": `
+	test.effect("records bounded settings alternatives", () =>
+		Effect.gen(function* () {
+			const [result] = yield* compilePluginSandboxSourceEntries(
+				{
+					"backend/root.sandbox.ts": `
 import { defineExecutableAlternatives, defineOperationReference, defineWorkflow, Effect, selectExecutable } from "@ryot-io/plugin-backend-sdk/workflow";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 const alternatives = defineExecutableAlternatives({ id: "collector", stage: "settings", references: {
@@ -357,32 +339,29 @@ export default defineWorkflow({ slug: "root", name: "Root", input: Schema.Struct
   return { output: yield* replay.activity("collect", selectExecutable(alternatives, input.mode), {}) };
 }) });
 `,
-					},
-					[{ kind: "workflow", entry: "backend/root.sandbox.ts" }],
-				);
-				expect(result?.compiled.manifest.executableDependencies).toEqual([
-					{
-						slug: "api",
-						kind: "operation",
-						selection: { key: "api", id: "collector", stage: "settings" },
-					},
-					{
-						slug: "file",
-						kind: "operation",
-						selection: { key: "file", id: "collector", stage: "settings" },
-					},
-				]);
-			}),
-		testTimeout,
+				},
+				[{ kind: "workflow", entry: "backend/root.sandbox.ts" }],
+			);
+			expect(result?.compiled.manifest.executableDependencies).toEqual([
+				{
+					slug: "api",
+					kind: "operation",
+					selection: { key: "api", id: "collector", stage: "settings" },
+				},
+				{
+					slug: "file",
+					kind: "operation",
+					selection: { key: "file", id: "collector", stage: "settings" },
+				},
+			]);
+		}),
 	);
 
-	test.effect(
-		"records executable calls whose results are destructured or unused",
-		() =>
-			Effect.gen(function* () {
-				const [result] = yield* compilePluginSandboxSourceEntries(
-					{
-						"backend/root.sandbox.ts": `
+	test.effect("records executable calls whose results are destructured or unused", () =>
+		Effect.gen(function* () {
+			const [result] = yield* compilePluginSandboxSourceEntries(
+				{
+					"backend/root.sandbox.ts": `
 import { defineOperationReference, defineWorkflow, defineWorkflowReference, Effect } from "@ryot-io/plugin-backend-sdk/workflow";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 const collect = defineOperationReference({ operationSlug: "collect", input: Schema.Unknown, output: Schema.Struct({ value: Schema.String }) });
@@ -393,84 +372,74 @@ export default defineWorkflow({ slug: "root", name: "Root", input: Schema.Struct
   return { output: value };
 }) });
 `,
-					},
-					[{ kind: "workflow", entry: "backend/root.sandbox.ts" }],
-				);
-				expect(result?.compiled.manifest.executableDependencies).toEqual([
-					{ slug: "collect", kind: "operation" },
-					{ slug: "notify", kind: "workflow" },
-				]);
-			}),
-		testTimeout,
+				},
+				[{ kind: "workflow", entry: "backend/root.sandbox.ts" }],
+			);
+			expect(result?.compiled.manifest.executableDependencies).toEqual([
+				{ slug: "collect", kind: "operation" },
+				{ slug: "notify", kind: "workflow" },
+			]);
+		}),
 	);
 
-	test.effect(
-		"rejects destructured configuration method aliases",
-		() =>
-			Effect.gen(function* () {
-				const failure = yield* compilePluginSandboxSourceEntries(
-					{
-						"backend/shared.ts": "export const read = () => null;",
-						"backend/entry.sandbox.ts": source(
-							'(_input, host) => { const { getPluginConfig: readConfig } = host; return readConfig({ required: ["token"] }).pipe(Effect.as({ output: null })); }',
-						),
-					},
-					[{ kind: "operation", entry: "backend/entry.sandbox.ts" }],
-				).pipe(Effect.flip);
-				expect(
-					failure.diagnostics.some(
-						(diagnostic) =>
-							diagnostic.code === "RYOT_DEPENDENCY" &&
-							diagnostic.message.includes("aliases are unsupported"),
+	test.effect("rejects destructured configuration method aliases", () =>
+		Effect.gen(function* () {
+			const failure = yield* compilePluginSandboxSourceEntries(
+				{
+					"backend/shared.ts": "export const read = () => null;",
+					"backend/entry.sandbox.ts": source(
+						'(_input, host) => { const { getPluginConfig: readConfig } = host; return readConfig({ required: ["token"] }).pipe(Effect.as({ output: null })); }',
 					),
-				).toBe(true);
-			}),
-		testTimeout,
+				},
+				[{ kind: "operation", entry: "backend/entry.sandbox.ts" }],
+			).pipe(Effect.flip);
+			expect(
+				failure.diagnostics.some(
+					(diagnostic) =>
+						diagnostic.code === "RYOT_DEPENDENCY" &&
+						diagnostic.message.includes("aliases are unsupported"),
+				),
+			).toBe(true);
+		}),
 	);
-	test.effect(
-		"follows the used helper and separates optional reads",
-		() =>
-			Effect.gen(function* () {
-				const [result] = yield* compilePluginSandboxSourceEntries(
-					{
-						"backend/entry.sandbox.ts": source(
-							"(_input, host) => read(host).pipe(Effect.as({ output: null }))",
-						),
-						"backend/shared.ts": `
+	test.effect("follows the used helper and separates optional reads", () =>
+		Effect.gen(function* () {
+			const [result] = yield* compilePluginSandboxSourceEntries(
+				{
+					"backend/entry.sandbox.ts": source(
+						"(_input, host) => read(host).pipe(Effect.as({ output: null }))",
+					),
+					"backend/shared.ts": `
 import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 export const read = (host: Pick<ScriptHost, "getPluginConfig">) => host.getPluginConfig({ required: ["token"], optional: ["threshold"] });
 export const unused = (host: Pick<ScriptHost, "getPluginConfig">) => host.getPluginConfig({ required: ["unused"] });
 `,
-					},
-					[{ kind: "operation", entry: "backend/entry.sandbox.ts" }],
-				);
-				expect(result?.compiled.manifest.requiredPluginConfigKeys).toEqual(["token"]);
-				expect(result?.compiled.manifest.optionalPluginConfigKeys).toEqual(["threshold"]);
-				expect(result?.compiled.manifest.capabilities).toEqual(["getPluginConfig"]);
-			}),
-		testTimeout,
+				},
+				[{ kind: "operation", entry: "backend/entry.sandbox.ts" }],
+			);
+			expect(result?.compiled.manifest.requiredPluginConfigKeys).toEqual(["token"]);
+			expect(result?.compiled.manifest.optionalPluginConfigKeys).toEqual(["threshold"]);
+			expect(result?.compiled.manifest.capabilities).toEqual(["getPluginConfig"]);
+		}),
 	);
 
-	test.effect(
-		"rejects a dynamic key with a source diagnostic",
-		() =>
-			Effect.gen(function* () {
-				const error = yield* compilePluginSandboxSourceEntries(
-					{
-						"backend/shared.ts": "export const read = () => null;",
-						"backend/entry.sandbox.ts": source(
-							"(input, host) => host.getPluginConfig({ required: [input.key] }).pipe(Effect.as({ output: null }))",
-						),
-					},
-					[{ kind: "operation", entry: "backend/entry.sandbox.ts" }],
-				).pipe(Effect.flip);
-				expect(
-					error.diagnostics.some(
-						(diagnostic) =>
-							diagnostic.code === "RYOT_DEPENDENCY" && diagnostic.message.includes("finite"),
+	test.effect("rejects a dynamic key with a source diagnostic", () =>
+		Effect.gen(function* () {
+			const error = yield* compilePluginSandboxSourceEntries(
+				{
+					"backend/shared.ts": "export const read = () => null;",
+					"backend/entry.sandbox.ts": source(
+						"(input, host) => host.getPluginConfig({ required: [input.key] }).pipe(Effect.as({ output: null }))",
 					),
-				).toBe(true);
-			}),
-		testTimeout,
+				},
+				[{ kind: "operation", entry: "backend/entry.sandbox.ts" }],
+			).pipe(Effect.flip);
+			expect(
+				error.diagnostics.some(
+					(diagnostic) =>
+						diagnostic.code === "RYOT_DEPENDENCY" && diagnostic.message.includes("finite"),
+				),
+			).toBe(true);
+		}),
 	);
 });

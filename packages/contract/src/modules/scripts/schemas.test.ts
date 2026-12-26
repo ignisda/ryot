@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import { SandboxExecutionSubject } from "./schemas";
@@ -52,5 +51,4 @@ it.effect(
 			yield* Effect.flip(decode({ ...policy, runId: "run-1", triggerId: "trigger-1" }));
 			yield* Effect.flip(decode({ ...subject, stage: "before" }));
 		}),
-	testTimeout,
 );

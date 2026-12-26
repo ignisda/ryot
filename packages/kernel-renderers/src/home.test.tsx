@@ -9,8 +9,8 @@ import {
 	routeLocation,
 	testCatalog,
 } from "@ryot-io/plugin-client-sdk/testing";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import HomeSectionsPage from "./home";

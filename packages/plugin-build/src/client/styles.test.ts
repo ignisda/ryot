@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { TypeScriptSession } from "../typescript/session";
@@ -33,52 +32,46 @@ const diagnose = Effect.fnUntraced(function* (sourceFiles: Readonly<Record<strin
 });
 
 layer(TypeScriptSession.layer)((test) => {
-	test.effect(
-		"keeps relative script imports inside their client or shared source root",
-		() =>
-			Effect.gen(function* () {
-				for (const [importer, specifier] of [
-					["shared/a.ts", "../client/b"],
-					["shared/a.ts", "./../client/b"],
-					["client/a.ts", "../../x"],
-					["client/a.ts", "..//../x"],
-					["client/nested/a.ts", "..//..//../x"],
-					["shared/a.ts", "..//x"],
-				] as const) {
-					expect([specifier, yield* diagnose({ [importer]: `import "${specifier}";` })]).toEqual([
-						specifier,
-						[["RYOT_CLIENT_IMPORT", importer]],
-					]);
-				}
-				expect(
-					yield* diagnose({
-						"shared/y.ts": 'import "./x";',
-						"client/nested/c.ts": 'import "..//b";',
-						"client/a.ts": 'import "../shared/x"; import "./b";',
-					}),
-				).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("keeps relative script imports inside their client or shared source root", () =>
+		Effect.gen(function* () {
+			for (const [importer, specifier] of [
+				["shared/a.ts", "../client/b"],
+				["shared/a.ts", "./../client/b"],
+				["client/a.ts", "../../x"],
+				["client/a.ts", "..//../x"],
+				["client/nested/a.ts", "..//..//../x"],
+				["shared/a.ts", "..//x"],
+			] as const) {
+				expect([specifier, yield* diagnose({ [importer]: `import "${specifier}";` })]).toEqual([
+					specifier,
+					[["RYOT_CLIENT_IMPORT", importer]],
+				]);
+			}
+			expect(
+				yield* diagnose({
+					"shared/y.ts": 'import "./x";',
+					"client/nested/c.ts": 'import "..//b";',
+					"client/a.ts": 'import "../shared/x"; import "./b";',
+				}),
+			).toEqual([]);
+		}),
 	);
 
-	test.effect(
-		"keeps stylesheet imports inside the client source root",
-		() =>
-			Effect.gen(function* () {
-				for (const [importer, specifier] of [
-					["client/styles.css", "../../x.css"],
-					["client/styles.css", "../x.css"],
-					["client/nested/styles.css", "..//..//x.css"],
-					["client/styles.css", "./..//x.css"],
-				] as const) {
-					expect([specifier, yield* diagnose({ [importer]: `@import "${specifier}";` })]).toEqual([
-						specifier,
-						[["RYOT_CLIENT_STYLES", importer]],
-					]);
-				}
-				expect(yield* diagnose({ "client/nested/styles.css": '@import "..//x.css";' })).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("keeps stylesheet imports inside the client source root", () =>
+		Effect.gen(function* () {
+			for (const [importer, specifier] of [
+				["client/styles.css", "../../x.css"],
+				["client/styles.css", "../x.css"],
+				["client/nested/styles.css", "..//..//x.css"],
+				["client/styles.css", "./..//x.css"],
+			] as const) {
+				expect([specifier, yield* diagnose({ [importer]: `@import "${specifier}";` })]).toEqual([
+					specifier,
+					[["RYOT_CLIENT_STYLES", importer]],
+				]);
+			}
+			expect(yield* diagnose({ "client/nested/styles.css": '@import "..//x.css";' })).toEqual([]);
+		}),
 	);
 
 	test.effect.each(["client/shared", "client/client", "shared/client", "shared/shared"])(
@@ -121,6 +114,5 @@ layer(TypeScriptSession.layer)((test) => {
 					).toEqual([[path === script ? "RYOT_CLIENT_IMPORT" : "RYOT_CLIENT_STYLES", path]]);
 				}
 			}),
-		testTimeout,
 	);
 });

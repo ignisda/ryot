@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import { testText } from "@ryot-io/kernel-messages/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { useState } from "react";
 
@@ -37,24 +36,21 @@ function Harness() {
 }
 
 describe("Tabs", () => {
-	it.live(
-		"selects on click and with wrapping arrows and Home/End",
-		() =>
-			Effect.gen(function* () {
-				render(<Harness />);
+	it.live("selects on click and with wrapping arrows and Home/End", () =>
+		Effect.gen(function* () {
+			render(<Harness />);
 
-				fireEvent.click(tabNamed("Activity"));
-				expect(screen.getByRole("tabpanel", { name: "Activity" }).textContent).toBe(
-					"activity content",
-				);
+			fireEvent.click(tabNamed("Activity"));
+			expect(screen.getByRole("tabpanel", { name: "Activity" }).textContent).toBe(
+				"activity content",
+			);
 
-				act(() => tabNamed("Activity").focus());
-				yield* press("Activity", "ArrowRight", "Reviews");
-				expect(screen.getByRole("tabpanel", { name: "Reviews" })).toBeTruthy();
-				yield* press("Reviews", "ArrowRight", "Overview");
-				yield* press("Overview", "End", "Reviews");
-				yield* press("Reviews", "Home", "Overview");
-			}),
-		testTimeout,
+			act(() => tabNamed("Activity").focus());
+			yield* press("Activity", "ArrowRight", "Reviews");
+			expect(screen.getByRole("tabpanel", { name: "Reviews" })).toBeTruthy();
+			yield* press("Reviews", "ArrowRight", "Overview");
+			yield* press("Overview", "End", "Reviews");
+			yield* press("Reviews", "Home", "Overview");
+		}),
 	);
 });

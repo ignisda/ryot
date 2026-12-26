@@ -3,10 +3,9 @@ import { expect } from "bun:test";
 import { BunServices } from "@effect/platform-bun";
 import { WORKSPACE_VERSION } from "@ryot-io/contract/modules/system/version";
 import { type PluginArchive, readPluginArchive } from "@ryot-io/plugin-archive";
+import { it } from "@ryot-io/testing/effect-test";
 import { startFakeHttpServerScoped } from "@ryot-io/testing/fake-http-server";
 import { anyOf } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, FileSystem, Path, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -116,141 +115,121 @@ const push = Effect.fn("push")(function* (
 });
 
 it.layer(BunServices.layer)("ryot plugin push", (test) => {
-	test.effect(
-		"uploads the source archive with the API key and pushes it to --server",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* createPlugin({ installed: false });
-				const server = yield* startServer(() => Response.json(pushed));
-				const result = yield* push(plugin, ["--server", server.url], { RYOT_API_KEY: apiKey });
-				expect(result.exitCode, result.output).toBe<unknown>(0);
-				expect(result.output).toContain("Pushed plugin plugin-id at revision content-hash\n");
-				expect(
-					server.requests.map(({ path, body, headers }) => ({
-						path,
-						body,
-						apiKey: headers["x-api-key"],
-					})),
-				).toEqual([
-					{
-						apiKey,
-						path: "/api/uploads/intents",
-						body: {
-							kind: "temporary",
-							size: anyOf(Number),
-							fileName: "plugin.zip",
-							contentType: "application/zip",
-						},
+	test.effect("uploads the source archive with the API key and pushes it to --server", () =>
+		Effect.gen(function* () {
+			const plugin = yield* createPlugin({ installed: false });
+			const server = yield* startServer(() => Response.json(pushed));
+			const result = yield* push(plugin, ["--server", server.url], { RYOT_API_KEY: apiKey });
+			expect(result.exitCode, result.output).toBe<unknown>(0);
+			expect(result.output).toContain("Pushed plugin plugin-id at revision content-hash\n");
+			expect(
+				server.requests.map(({ path, body, headers }) => ({
+					path,
+					body,
+					apiKey: headers["x-api-key"],
+				})),
+			).toEqual([
+				{
+					apiKey,
+					path: "/api/uploads/intents",
+					body: {
+						kind: "temporary",
+						size: anyOf(Number),
+						fileName: "plugin.zip",
+						contentType: "application/zip",
 					},
-					{ body: null, path: uploadPath, apiKey: undefined },
-					{ apiKey, body: { uploadToken }, path: "/api/plugins/push" },
-				]);
-				const [archive] = server.archives;
-				expect(archive?.cache).toBeUndefined();
-				expect(Object.keys(archive?.source ?? {})).toContain("manifest/plugin.ts");
-				expect(Object.keys(archive?.source ?? {})).not.toContain("backend/ignored.test.ts");
-			}),
-		testTimeout,
+				},
+				{ body: null, path: uploadPath, apiKey: undefined },
+				{ apiKey, body: { uploadToken }, path: "/api/plugins/push" },
+			]);
+			const [archive] = server.archives;
+			expect(archive?.cache).toBeUndefined();
+			expect(Object.keys(archive?.source ?? {})).toContain("manifest/plugin.ts");
+			expect(Object.keys(archive?.source ?? {})).not.toContain("backend/ignored.test.ts");
+		}),
 	);
 
-	test.effect(
-		"fails before contacting the server without an API key",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* createPlugin({ installed: false });
-				const server = yield* startServer(() => Response.json(pushed));
-				const result = yield* push(plugin, ["--server", server.url], {});
-				expect(result.exitCode).not.toBe(0);
-				expect(result.output).toContain("RYOT_API_KEY");
-				expect(server.requests).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("fails before contacting the server without an API key", () =>
+		Effect.gen(function* () {
+			const plugin = yield* createPlugin({ installed: false });
+			const server = yield* startServer(() => Response.json(pushed));
+			const result = yield* push(plugin, ["--server", server.url], {});
+			expect(result.exitCode).not.toBe(0);
+			expect(result.output).toContain("RYOT_API_KEY");
+			expect(server.requests).toEqual([]);
+		}),
 	);
 
-	test.effect(
-		"prints the diagnostics of a push the server fails to build",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* createPlugin({ installed: false });
-				const server = yield* startServer(() =>
-					Response.json(
-						{
-							_tag: "PluginRequestError",
-							reason: { code: "build-failed", diagnostics: [buildDiagnostic] },
-						},
-						{ status: 400 },
-					),
-				);
-				const result = yield* push(plugin, ["--server", server.url], { RYOT_API_KEY: apiKey });
-				expect(result.exitCode).not.toBe(0);
-				expect(result.output).toContain(
-					"backend/main.sandbox.ts:3:5 error TS2304: Cannot find name 'missing'.",
-				);
-			}),
-		testTimeout,
+	test.effect("prints the diagnostics of a push the server fails to build", () =>
+		Effect.gen(function* () {
+			const plugin = yield* createPlugin({ installed: false });
+			const server = yield* startServer(() =>
+				Response.json(
+					{
+						_tag: "PluginRequestError",
+						reason: { code: "build-failed", diagnostics: [buildDiagnostic] },
+					},
+					{ status: 400 },
+				),
+			);
+			const result = yield* push(plugin, ["--server", server.url], { RYOT_API_KEY: apiKey });
+			expect(result.exitCode).not.toBe(0);
+			expect(result.output).toContain(
+				"backend/main.sandbox.ts:3:5 error TS2304: Cannot find name 'missing'.",
+			);
+		}),
 	);
 
-	test.effect(
-		"warns about files the source policy leaves out of the pushed archive",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const path = yield* Path.Path;
-				const plugin = yield* createPlugin({ installed: false });
-				yield* fs.writeFileString(path.join(plugin, "backend", "query.graphql"), "{ id }\n");
-				const server = yield* startServer(() => Response.json(pushed));
-				const result = yield* push(plugin, ["--server", server.url], { RYOT_API_KEY: apiKey });
-				expect(result.exitCode, result.output).toBe<unknown>(0);
-				expect(result.output).toContain("Warning: backend/query.graphql");
-				expect(result.output).not.toContain("backend/ignored.test.ts");
-				expect(Object.keys(server.archives[0]?.source ?? {})).not.toContain(
-					"backend/query.graphql",
-				);
-			}),
-		testTimeout,
+	test.effect("warns about files the source policy leaves out of the pushed archive", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const plugin = yield* createPlugin({ installed: false });
+			yield* fs.writeFileString(path.join(plugin, "backend", "query.graphql"), "{ id }\n");
+			const server = yield* startServer(() => Response.json(pushed));
+			const result = yield* push(plugin, ["--server", server.url], { RYOT_API_KEY: apiKey });
+			expect(result.exitCode, result.output).toBe<unknown>(0);
+			expect(result.output).toContain("Warning: backend/query.graphql");
+			expect(result.output).not.toContain("backend/ignored.test.ts");
+			expect(Object.keys(server.archives[0]?.source ?? {})).not.toContain("backend/query.graphql");
+		}),
 	);
 
-	test.effect(
-		"builds locally with --check and pushes the checked source",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* createPlugin({ installed: true });
-				const server = yield* startServer(() => Response.json(pushed));
-				const result = yield* push(plugin, ["--check", "--server", server.url], {
-					RYOT_API_KEY: apiKey,
-				});
-				expect(result.exitCode, result.output).toBe<unknown>(0);
-				expect(server.requests.map(({ path }) => path)).toEqual([
-					"/api/uploads/intents",
-					uploadPath,
-					"/api/plugins/push",
-				]);
-				const [archive] = server.archives;
-				expect(archive?.cache).toBeUndefined();
-				expect(Object.keys(archive?.source ?? {})).toContain("manifest/plugin.ts");
-			}),
-		testTimeout,
+	test.effect("builds locally with --check and pushes the checked source", () =>
+		Effect.gen(function* () {
+			const plugin = yield* createPlugin({ installed: true });
+			const server = yield* startServer(() => Response.json(pushed));
+			const result = yield* push(plugin, ["--check", "--server", server.url], {
+				RYOT_API_KEY: apiKey,
+			});
+			expect(result.exitCode, result.output).toBe<unknown>(0);
+			expect(server.requests.map(({ path }) => path)).toEqual([
+				"/api/uploads/intents",
+				uploadPath,
+				"/api/plugins/push",
+			]);
+			const [archive] = server.archives;
+			expect(archive?.cache).toBeUndefined();
+			expect(Object.keys(archive?.source ?? {})).toContain("manifest/plugin.ts");
+		}),
 	);
 
-	test.effect(
-		"stops on local build diagnostics with --check before contacting the server",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const path = yield* Path.Path;
-				const plugin = yield* createPlugin({ installed: true });
-				yield* fs.writeFileString(
-					path.join(plugin, "backend", "main.sandbox.ts"),
-					"export default missingDefinition;\n",
-				);
-				const server = yield* startServer(() => Response.json(pushed));
-				const result = yield* push(plugin, ["--check", "--server", server.url], {
-					RYOT_API_KEY: apiKey,
-				});
-				expect(result.exitCode).not.toBe(0);
-				expect(result.output).toContain("backend/main.sandbox.ts");
-				expect(server.requests).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("stops on local build diagnostics with --check before contacting the server", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const plugin = yield* createPlugin({ installed: true });
+			yield* fs.writeFileString(
+				path.join(plugin, "backend", "main.sandbox.ts"),
+				"export default missingDefinition;\n",
+			);
+			const server = yield* startServer(() => Response.json(pushed));
+			const result = yield* push(plugin, ["--check", "--server", server.url], {
+				RYOT_API_KEY: apiKey,
+			});
+			expect(result.exitCode).not.toBe(0);
+			expect(result.output).toContain("backend/main.sandbox.ts");
+			expect(server.requests).toEqual([]);
+		}),
 	);
 });

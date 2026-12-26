@@ -4,9 +4,8 @@ import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { defineOperationContract } from "@ryot-io/plugin-kit/operations";
 import { nextPageCursor } from "@ryot-io/ryotql/paging";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, getByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Fiber, Schema } from "effect";
 import { act, type ReactNode, useEffect } from "react";
 
@@ -150,7 +149,6 @@ describe("Effect-native React definitions", () => {
 					expect(requests).toBe(1);
 				}
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -202,183 +200,170 @@ describe("Effect-native React definitions", () => {
 				act(() => requests[1]?.resume({ items: ["current"], pageInfo: { nextCursor: null } }));
 				yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("current")));
 			}),
-		testTimeout,
 	);
-	it.live(
-		"keeps pagination idle through an atomic background refresh of all loaded pages",
-		() =>
-			Effect.gen(function* () {
-				type Page = {
-					readonly items: readonly string[];
-					readonly pageInfo: { readonly hasMore: boolean; readonly nextCursor: null | string };
-				};
-				const requests: Array<{
-					readonly after: null | string;
-					readonly resume: (page: Page) => void;
-				}> = [];
-				const query = createRyotQuery<null | string, Page>(
-					({ input: after }) =>
-						Effect.callback<Page>((resume) => {
-							requests.push({ after, resume: (page) => resume(Effect.succeed(page)) });
-						}),
-					{ cancelOnUnmount: true },
-				);
-				const View = () => {
-					const result = useRyotInfiniteQuery(query, undefined, {
-						initialPageParam: null,
-						getNextPageParam: nextPageCursor,
-						getPageInput: (_, after: null | string) => after,
-					});
-					return (
-						<>
-							<p>
-								{paginationItems(
-									result.pages,
-									(page) => page.items,
-									(item) => item,
-								).join(",")}
-							</p>
-							<button disabled={result.isFetching} onClick={result.fetchNextPage}>
-								{result.isFetchingNextPage ? "Loading more" : "Load more"}
-							</button>
-							<output>{result.isRefreshing ? "refreshing" : "idle"}</output>
-						</>
-					);
-				};
-				const clock = makeClock();
-				const { container } = render(<View />, clock);
-				act(() =>
-					requests[0]?.resume({
-						items: ["first"],
-						pageInfo: { hasMore: true, nextCursor: "older" },
+	it.live("keeps pagination idle through an atomic background refresh of all loaded pages", () =>
+		Effect.gen(function* () {
+			type Page = {
+				readonly items: readonly string[];
+				readonly pageInfo: { readonly hasMore: boolean; readonly nextCursor: null | string };
+			};
+			const requests: Array<{
+				readonly after: null | string;
+				readonly resume: (page: Page) => void;
+			}> = [];
+			const query = createRyotQuery<null | string, Page>(
+				({ input: after }) =>
+					Effect.callback<Page>((resume) => {
+						requests.push({ after, resume: (page) => resume(Effect.succeed(page)) });
 					}),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelector("p")?.textContent).toBe("first")),
-				);
-				act(() => {
-					fireEvent.click(getByRole(container, "button", { name: "Load more" }));
+				{ cancelOnUnmount: true },
+			);
+			const View = () => {
+				const result = useRyotInfiniteQuery(query, undefined, {
+					initialPageParam: null,
+					getNextPageParam: nextPageCursor,
+					getPageInput: (_, after: null | string) => after,
 				});
-				expect(getByRole(container, "button", { name: "Loading more" })).toBeTruthy();
-				expect(requests[1]?.after).toBe("older");
-				act(() =>
-					requests[1]?.resume({
-						items: ["second"],
-						pageInfo: { hasMore: true, nextCursor: "last" },
-					}),
+				return (
+					<>
+						<p>
+							{paginationItems(
+								result.pages,
+								(page) => page.items,
+								(item) => item,
+							).join(",")}
+						</p>
+						<button disabled={result.isFetching} onClick={result.fetchNextPage}>
+							{result.isFetchingNextPage ? "Loading more" : "Load more"}
+						</button>
+						<output>{result.isRefreshing ? "refreshing" : "idle"}</output>
+					</>
 				);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelector("p")?.textContent).toBe("first,second")),
-				);
-				const refreshed = yield* Effect.forkChild(clock.client.mutationCompleted.refresh);
-				yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(3)));
-				expect(getByRole(container, "button", { name: "Load more" })).toBeTruthy();
-				expect(container.querySelector("output")?.textContent).toBe("refreshing");
-				act(() =>
-					requests[2]?.resume({
-						items: ["first updated"],
-						pageInfo: { hasMore: true, nextCursor: "fresh" },
-					}),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(4)));
-				expect(requests[3]?.after).toBe("fresh");
-				expect(container.querySelector("p")?.textContent).toBe("first,second");
-				expect(getByRole(container, "button", { name: "Load more" })).toBeTruthy();
-				act(() =>
-					requests[3]?.resume({
-						items: ["second updated"],
-						pageInfo: { hasMore: false, nextCursor: null },
-					}),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(container.querySelector("p")?.textContent).toBe("first updated,second updated"),
-					),
-				);
-				expect(container.querySelector("output")?.textContent).toBe("idle");
-				yield* Fiber.join(refreshed);
-			}),
-		testTimeout,
+			};
+			const clock = makeClock();
+			const { container } = render(<View />, clock);
+			act(() =>
+				requests[0]?.resume({ items: ["first"], pageInfo: { hasMore: true, nextCursor: "older" } }),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelector("p")?.textContent).toBe("first")),
+			);
+			act(() => {
+				fireEvent.click(getByRole(container, "button", { name: "Load more" }));
+			});
+			expect(getByRole(container, "button", { name: "Loading more" })).toBeTruthy();
+			expect(requests[1]?.after).toBe("older");
+			act(() =>
+				requests[1]?.resume({ items: ["second"], pageInfo: { hasMore: true, nextCursor: "last" } }),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelector("p")?.textContent).toBe("first,second")),
+			);
+			const refreshed = yield* Effect.forkChild(clock.client.mutationCompleted.refresh);
+			yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(3)));
+			expect(getByRole(container, "button", { name: "Load more" })).toBeTruthy();
+			expect(container.querySelector("output")?.textContent).toBe("refreshing");
+			act(() =>
+				requests[2]?.resume({
+					items: ["first updated"],
+					pageInfo: { hasMore: true, nextCursor: "fresh" },
+				}),
+			);
+			yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(4)));
+			expect(requests[3]?.after).toBe("fresh");
+			expect(container.querySelector("p")?.textContent).toBe("first,second");
+			expect(getByRole(container, "button", { name: "Load more" })).toBeTruthy();
+			act(() =>
+				requests[3]?.resume({
+					items: ["second updated"],
+					pageInfo: { hasMore: false, nextCursor: null },
+				}),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(container.querySelector("p")?.textContent).toBe("first updated,second updated"),
+				),
+			);
+			expect(container.querySelector("output")?.textContent).toBe("idle");
+			yield* Fiber.join(refreshed);
+		}),
 	);
 
-	it.live(
-		"settles definite failures as final and retains every unknown outcome",
-		() =>
-			Effect.gen(function* () {
-				const attempts: RyotSubmission<{ value: number }>[] = [];
-				let identity = 0;
-				const failures = [
-					new ChangesConflict({ conflict: "entity-stale" }),
-					new RyotClientError({ reason: "transport" }),
-					new RyotClientError({ reason: "protocol" }),
-					new RyotClientError({ reason: "disposed" }),
-					new RyotClientError({ reason: "malformed-result" }),
-					new Error("unclassified"),
-				];
-				const mutation = createRyotMutation<RyotSubmission<{ value: number }>, boolean, Error>(
-					({ input }) =>
-						Effect.suspend(() => {
-							attempts.push(input);
-							const failure = failures[attempts.length - 1];
-							return failure === undefined ? Effect.succeed(true) : Effect.fail(failure);
-						}),
+	it.live("settles definite failures as final and retains every unknown outcome", () =>
+		Effect.gen(function* () {
+			const attempts: RyotSubmission<{ value: number }>[] = [];
+			let identity = 0;
+			const failures = [
+				new ChangesConflict({ conflict: "entity-stale" }),
+				new RyotClientError({ reason: "transport" }),
+				new RyotClientError({ reason: "protocol" }),
+				new RyotClientError({ reason: "disposed" }),
+				new RyotClientError({ reason: "malformed-result" }),
+				new Error("unclassified"),
+			];
+			const mutation = createRyotMutation<RyotSubmission<{ value: number }>, boolean, Error>(
+				({ input }) =>
+					Effect.suspend(() => {
+						attempts.push(input);
+						const failure = failures[attempts.length - 1];
+						return failure === undefined ? Effect.succeed(true) : Effect.fail(failure);
+					}),
+			);
+			const View = () => {
+				const submission = useRyotSubmission(mutation, {
+					createId: () => `submission-${++identity}`,
+				});
+				const { error } = submission;
+				return (
+					<>
+						<p>{submission.status}</p>
+						<output>
+							{error instanceof RyotClientError ? error.reason : (error?.message ?? "")}
+						</output>
+						<button onClick={() => submission.submit({ value: 0 })}>Submit</button>
+						<button onClick={submission.retry}>Retry</button>
+						<button onClick={submission.reset}>Reset</button>
+					</>
 				);
-				const View = () => {
-					const submission = useRyotSubmission(mutation, {
-						createId: () => `submission-${++identity}`,
-					});
-					const { error } = submission;
-					return (
-						<>
-							<p>{submission.status}</p>
-							<output>
-								{error instanceof RyotClientError ? error.reason : (error?.message ?? "")}
-							</output>
-							<button onClick={() => submission.submit({ value: 0 })}>Submit</button>
-							<button onClick={submission.retry}>Retry</button>
-							<button onClick={submission.reset}>Reset</button>
-						</>
-					);
-				};
-				const { container } = render(<View />);
-				const status = () => container.querySelector("p")?.textContent;
-				const error = () => container.querySelector("output")?.textContent;
-				fireEvent.click(getByRole(container, "button", { name: "Submit" }));
+			};
+			const { container } = render(<View />);
+			const status = () => container.querySelector("p")?.textContent;
+			const error = () => container.querySelector("output")?.textContent;
+			fireEvent.click(getByRole(container, "button", { name: "Submit" }));
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					expect(error()).toBe("changes-conflict");
+					expect(status()).toBe("idle");
+				}),
+			);
+			fireEvent.click(getByRole(container, "button", { name: "Retry" }));
+			expect(attempts).toHaveLength(1);
+			fireEvent.click(getByRole(container, "button", { name: "Reset" }));
+			expect(error()).toBe("");
+			fireEvent.click(getByRole(container, "button", { name: "Submit" }));
+			for (const [index, reason] of [
+				"transport",
+				"protocol",
+				"disposed",
+				"malformed-result",
+				"unclassified",
+			].entries()) {
 				yield* Effect.promise(() =>
 					waitFor(() => {
-						expect(error()).toBe("changes-conflict");
-						expect(status()).toBe("idle");
+						expect(error()).toBe(reason);
+						expect(status()).toBe("retained");
 					}),
 				);
+				expect(attempts).toHaveLength(index + 2);
 				fireEvent.click(getByRole(container, "button", { name: "Retry" }));
-				expect(attempts).toHaveLength(1);
-				fireEvent.click(getByRole(container, "button", { name: "Reset" }));
-				expect(error()).toBe("");
-				fireEvent.click(getByRole(container, "button", { name: "Submit" }));
-				for (const [index, reason] of [
-					"transport",
-					"protocol",
-					"disposed",
-					"malformed-result",
-					"unclassified",
-				].entries()) {
-					yield* Effect.promise(() =>
-						waitFor(() => {
-							expect(error()).toBe(reason);
-							expect(status()).toBe("retained");
-						}),
-					);
-					expect(attempts).toHaveLength(index + 2);
-					fireEvent.click(getByRole(container, "button", { name: "Retry" }));
-				}
-				yield* Effect.promise(() => waitFor(() => expect(status()).toBe("idle")));
-				expect(attempts).toHaveLength(7);
-				expect(attempts.slice(1).map(({ submissionId }) => submissionId)).toEqual(
-					Array.from({ length: 6 }, () => "submission-2"),
-				);
-				expect(attempts[6]).toEqual(attempts[1]);
-			}),
-		testTimeout,
+			}
+			yield* Effect.promise(() => waitFor(() => expect(status()).toBe("idle")));
+			expect(attempts).toHaveLength(7);
+			expect(attempts.slice(1).map(({ submissionId }) => submissionId)).toEqual(
+				Array.from({ length: 6 }, () => "submission-2"),
+			);
+			expect(attempts[6]).toEqual(attempts[1]);
+		}),
 	);
 
 	it.live(
@@ -425,7 +410,6 @@ describe("Effect-native React definitions", () => {
 				act(() => latest?.refetch());
 				yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("second:1")));
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -476,203 +460,171 @@ describe("Effect-native React definitions", () => {
 				expect(container.textContent).toBe("loading");
 				expect(latest).toMatchObject({ isPending: true, data: undefined, isFetching: true });
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"reads the provider clock on each execution without changing query identity",
-		() =>
-			Effect.gen(function* () {
-				const clock = makeClock();
-				let latest: undefined | RyotQueryResult<number>;
-				let calls = 0;
-				const query = createRyotQuery(({ schedule }) =>
-					Effect.sync(() => {
-						calls++;
-						return schedule.now();
-					}),
-				);
-				const View = () => {
-					const result = useRyotQuery(query);
-					useEffect(() => {
-						latest = result;
-					});
-					return <p>{result.data}</p>;
-				};
-				const { container } = render(<View />, clock);
-				yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("0")));
-				yield* Effect.promise(() => clock.advance(1_000));
-				expect(container.textContent).toBe("0");
-				expect(calls).toBe(1);
-				act(() => latest?.refetch());
-				yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("1000")));
-				expect(calls).toBe(2);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"keeps the initial hydration through a query refresh",
-		() =>
-			Effect.gen(function* () {
-				let calls = 0;
-				let latest: undefined | RyotQueryResult<number>;
-				const query = createRyotQuery(() => Effect.sync(() => ++calls), { initialData: () => 0 });
-				const View = () => {
-					const result = useRyotQuery(query);
-					useEffect(() => {
-						latest = result;
-					});
-					return <p>{result.data}</p>;
-				};
-				const { container } = render(<View />);
-				expect(container.textContent).toBe("0");
-				expect(calls).toBe(0);
-				act(() => latest?.refetch());
-				yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("1")));
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"resolves a capability mutation after the page's queries reload",
-		() =>
-			Effect.gen(function* () {
-				let calls = 0;
-				const clock = makeClock({
-					invokeOperation: () => Effect.succeed({ value: "saved", committed: { events: [] } }),
+	it.live("reads the provider clock on each execution without changing query identity", () =>
+		Effect.gen(function* () {
+			const clock = makeClock();
+			let latest: undefined | RyotQueryResult<number>;
+			let calls = 0;
+			const query = createRyotQuery(({ schedule }) =>
+				Effect.sync(() => {
+					calls++;
+					return schedule.now();
+				}),
+			);
+			const View = () => {
+				const result = useRyotQuery(query);
+				useEffect(() => {
+					latest = result;
 				});
-				const query = createRyotQuery(() => Effect.sync(() => ++calls));
-				const View = () => <p>{useRyotQuery(query).data ?? "pending"}</p>;
-				const { container } = render(<View />, clock);
-				yield* Effect.promise(() => clock.advance(0));
-				yield* clock.client.operations.invoke({
-					input: {},
-					contract: defineOperationContract({
-						operationSlug: "save",
-						output: Schema.String,
-						input: Schema.Struct({}),
-						packageId: PluginPackageId.make("test/fixture"),
-					}),
+				return <p>{result.data}</p>;
+			};
+			const { container } = render(<View />, clock);
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("0")));
+			yield* Effect.promise(() => clock.advance(1_000));
+			expect(container.textContent).toBe("0");
+			expect(calls).toBe(1);
+			act(() => latest?.refetch());
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("1000")));
+			expect(calls).toBe(2);
+		}),
+	);
+
+	it.live("keeps the initial hydration through a query refresh", () =>
+		Effect.gen(function* () {
+			let calls = 0;
+			let latest: undefined | RyotQueryResult<number>;
+			const query = createRyotQuery(() => Effect.sync(() => ++calls), { initialData: () => 0 });
+			const View = () => {
+				const result = useRyotQuery(query);
+				useEffect(() => {
+					latest = result;
 				});
-				expect(calls).toBe(2);
-				yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("2")));
-			}),
-		testTimeout,
+				return <p>{result.data}</p>;
+			};
+			const { container } = render(<View />);
+			expect(container.textContent).toBe("0");
+			expect(calls).toBe(0);
+			act(() => latest?.refetch());
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("1")));
+		}),
 	);
 
-	it.live(
-		"restores the replaced value and reports the error when the host refuses a set",
-		() =>
-			Effect.gen(function* () {
-				const storage = createTestDeviceStorage([[ORDER_ENTRY, { order: "oldest" }]]);
-				let refuse = true;
-				const clock = makeClock({
-					accessDeviceStorage: (request) =>
-						request.action === "set" && refuse
-							? Effect.fail(new RyotClientError({ reason: "quota" }))
-							: storage.accessDeviceStorage(request),
-				});
-				const { container } = render(<OrderView writes={[{ order: "newest" }]} />, clock);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("oldest:none")),
-				);
-				yield* clickButton(container);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("oldest:quota")),
-				);
-				expect(storage.entries.get(ORDER_ENTRY)).toEqual({ order: "oldest" });
-				refuse = false;
-				yield* clickButton(container);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("newest:none")),
-				);
-				expect(storage.entries.get(ORDER_ENTRY)).toEqual({ order: "newest" });
-			}),
-		testTimeout,
+	it.live("resolves a capability mutation after the page's queries reload", () =>
+		Effect.gen(function* () {
+			let calls = 0;
+			const clock = makeClock({
+				invokeOperation: () => Effect.succeed({ value: "saved", committed: { events: [] } }),
+			});
+			const query = createRyotQuery(() => Effect.sync(() => ++calls));
+			const View = () => <p>{useRyotQuery(query).data ?? "pending"}</p>;
+			const { container } = render(<View />, clock);
+			yield* Effect.promise(() => clock.advance(0));
+			yield* clock.client.operations.invoke({
+				input: {},
+				contract: defineOperationContract({
+					operationSlug: "save",
+					output: Schema.String,
+					input: Schema.Struct({}),
+					packageId: PluginPackageId.make("test/fixture"),
+				}),
+			});
+			expect(calls).toBe(2);
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("2")));
+		}),
 	);
 
-	it.live(
-		"restores the last stored value when a later write in the same handler is refused",
-		() =>
-			Effect.gen(function* () {
-				const storage = createTestDeviceStorage([[ORDER_ENTRY, { order: "oldest" }]]);
-				const clock = makeClock({
-					accessDeviceStorage: (request) =>
-						request.action === "remove"
-							? Effect.fail(new RyotClientError({ reason: "transport" }))
-							: storage.accessDeviceStorage(request),
-				});
-				const { container } = render(<OrderView writes={[{ order: "newest" }, null]} />, clock);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("oldest:none")),
-				);
-				yield* clickButton(container);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("newest:transport")),
-				);
-				expect(storage.entries.get(ORDER_ENTRY)).toEqual({ order: "newest" });
-			}),
-		testTimeout,
+	it.live("restores the replaced value and reports the error when the host refuses a set", () =>
+		Effect.gen(function* () {
+			const storage = createTestDeviceStorage([[ORDER_ENTRY, { order: "oldest" }]]);
+			let refuse = true;
+			const clock = makeClock({
+				accessDeviceStorage: (request) =>
+					request.action === "set" && refuse
+						? Effect.fail(new RyotClientError({ reason: "quota" }))
+						: storage.accessDeviceStorage(request),
+			});
+			const { container } = render(<OrderView writes={[{ order: "newest" }]} />, clock);
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("oldest:none")));
+			yield* clickButton(container);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toBe("oldest:quota")),
+			);
+			expect(storage.entries.get(ORDER_ENTRY)).toEqual({ order: "oldest" });
+			refuse = false;
+			yield* clickButton(container);
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("newest:none")));
+			expect(storage.entries.get(ORDER_ENTRY)).toEqual({ order: "newest" });
+		}),
 	);
 
-	it.live(
-		"restores the stored value only when the latest of two refused writes fails",
-		() =>
-			Effect.gen(function* () {
-				const storage = createRefusingDeviceStorage([[ORDER_ENTRY, { order: "oldest" }]]);
-				const clock = makeClock({ accessDeviceStorage: storage.accessDeviceStorage });
-				const { root, container } = render(<OrderView writes={[{ order: "newest" }]} />, clock);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("oldest:none")),
-				);
-				yield* clickButton(container);
-				expect(container.textContent).toBe("newest:none");
-				act(() =>
-					root.render(
-						<RyotProvider runtime={clock.runtime}>
-							<OrderView writes={[null]} />
-						</RyotProvider>,
-					),
-				);
-				yield* clickButton(container);
-				expect(container.textContent).toBe("unset:none");
-				yield* storage.refuse(0, "quota");
-				expect(container.textContent).toBe("unset:none");
-				yield* storage.refuse(1, "transport");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("oldest:transport")),
-				);
-			}),
-		testTimeout,
+	it.live("restores the last stored value when a later write in the same handler is refused", () =>
+		Effect.gen(function* () {
+			const storage = createTestDeviceStorage([[ORDER_ENTRY, { order: "oldest" }]]);
+			const clock = makeClock({
+				accessDeviceStorage: (request) =>
+					request.action === "remove"
+						? Effect.fail(new RyotClientError({ reason: "transport" }))
+						: storage.accessDeviceStorage(request),
+			});
+			const { container } = render(<OrderView writes={[{ order: "newest" }, null]} />, clock);
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("oldest:none")));
+			yield* clickButton(container);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toBe("newest:transport")),
+			);
+			expect(storage.entries.get(ORDER_ENTRY)).toEqual({ order: "newest" });
+		}),
 	);
 
-	it.live(
-		"keeps an in-flight write's rollback after a later value fails to encode",
-		() =>
-			Effect.gen(function* () {
-				const storage = createRefusingDeviceStorage([['["fixture","label"]', "kept"]]);
-				const clock = makeClock({ accessDeviceStorage: storage.accessDeviceStorage });
-				const { root, container } = render(<LabelView writes={["next"]} />, clock);
-				yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("kept:none")));
-				yield* clickButton(container);
-				expect(container.textContent).toBe("next:none");
-				act(() =>
-					root.render(
-						<RyotProvider runtime={clock.runtime}>
-							<LabelView writes={[""]} />
-						</RyotProvider>,
-					),
-				);
-				yield* clickButton(container);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("next:invalid-input")),
-				);
-				yield* storage.refuse(0, "quota");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toBe("kept:quota")),
-				);
-			}),
-		testTimeout,
+	it.live("restores the stored value only when the latest of two refused writes fails", () =>
+		Effect.gen(function* () {
+			const storage = createRefusingDeviceStorage([[ORDER_ENTRY, { order: "oldest" }]]);
+			const clock = makeClock({ accessDeviceStorage: storage.accessDeviceStorage });
+			const { root, container } = render(<OrderView writes={[{ order: "newest" }]} />, clock);
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("oldest:none")));
+			yield* clickButton(container);
+			expect(container.textContent).toBe("newest:none");
+			act(() =>
+				root.render(
+					<RyotProvider runtime={clock.runtime}>
+						<OrderView writes={[null]} />
+					</RyotProvider>,
+				),
+			);
+			yield* clickButton(container);
+			expect(container.textContent).toBe("unset:none");
+			yield* storage.refuse(0, "quota");
+			expect(container.textContent).toBe("unset:none");
+			yield* storage.refuse(1, "transport");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toBe("oldest:transport")),
+			);
+		}),
+	);
+
+	it.live("keeps an in-flight write's rollback after a later value fails to encode", () =>
+		Effect.gen(function* () {
+			const storage = createRefusingDeviceStorage([['["fixture","label"]', "kept"]]);
+			const clock = makeClock({ accessDeviceStorage: storage.accessDeviceStorage });
+			const { root, container } = render(<LabelView writes={["next"]} />, clock);
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("kept:none")));
+			yield* clickButton(container);
+			expect(container.textContent).toBe("next:none");
+			act(() =>
+				root.render(
+					<RyotProvider runtime={clock.runtime}>
+						<LabelView writes={[""]} />
+					</RyotProvider>,
+				),
+			);
+			yield* clickButton(container);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toBe("next:invalid-input")),
+			);
+			yield* storage.refuse(0, "quota");
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("kept:quota")));
+		}),
 	);
 });

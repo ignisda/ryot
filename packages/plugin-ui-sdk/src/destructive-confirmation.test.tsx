@@ -2,9 +2,8 @@ import { describe, expect } from "bun:test";
 
 import type { Text } from "@ryot-io/i18n/text";
 import { testText } from "@ryot-io/kernel-messages/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { useRef, useState } from "react";
 
@@ -95,24 +94,21 @@ describe("DestructiveConfirmation", () => {
 		expect(events).toEqual(["confirm"]);
 	});
 
-	it.live(
-		"focuses the confirmation field when a phrase is required",
-		() =>
-			Effect.gen(function* () {
-				const { adapter } = createBackAdapter();
-				render(<ConfirmationPage events={[]} adapter={adapter} confirmationPhrase="DELETE" />);
-				openConfirmation();
+	it.live("focuses the confirmation field when a phrase is required", () =>
+		Effect.gen(function* () {
+			const { adapter } = createBackAdapter();
+			render(<ConfirmationPage events={[]} adapter={adapter} confirmationPhrase="DELETE" />);
+			openConfirmation();
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							document.activeElement ===
-								screen.getByRole("textbox", { name: 'Type "DELETE" to confirm' }),
-						).toBe(true),
-					),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						document.activeElement ===
+							screen.getByRole("textbox", { name: 'Type "DELETE" to confirm' }),
+					).toBe(true),
+				),
+			);
+		}),
 	);
 
 	it("locks dismissal and controls while pending", () => {
@@ -148,49 +144,43 @@ describe("DestructiveConfirmation", () => {
 		expect(events).toEqual(["close", "close"]);
 	});
 
-	it.live(
-		"restores trigger focus and clears the phrase after close and reopen",
-		() =>
-			Effect.gen(function* () {
-				const events: Event[] = [];
-				const { adapter } = createBackAdapter();
-				render(<ConfirmationPage events={events} adapter={adapter} confirmationPhrase="DELETE" />);
-				const trigger = screen.getByRole("button", { name: "Open confirmation" });
-				fireEvent.click(trigger);
-				const field = screen.getByRole<HTMLInputElement>("textbox");
-				fireEvent.change(field, { target: { value: "DELETE" } });
-				fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-				yield* Effect.promise(() => act(() => Promise.resolve()));
+	it.live("restores trigger focus and clears the phrase after close and reopen", () =>
+		Effect.gen(function* () {
+			const events: Event[] = [];
+			const { adapter } = createBackAdapter();
+			render(<ConfirmationPage events={events} adapter={adapter} confirmationPhrase="DELETE" />);
+			const trigger = screen.getByRole("button", { name: "Open confirmation" });
+			fireEvent.click(trigger);
+			const field = screen.getByRole<HTMLInputElement>("textbox");
+			fireEvent.change(field, { target: { value: "DELETE" } });
+			fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+			yield* Effect.promise(() => act(() => Promise.resolve()));
 
-				expect(document.activeElement).toBe(trigger);
-				fireEvent.click(trigger);
-				expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("");
-			}),
-		testTimeout,
+			expect(document.activeElement).toBe(trigger);
+			fireEvent.click(trigger);
+			expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("");
+		}),
 	);
 
-	it.live(
-		"needs no phrase and initially focuses Cancel when none is provided",
-		() =>
-			Effect.gen(function* () {
-				const events: Event[] = [];
-				const { adapter } = createBackAdapter();
-				render(<ConfirmationPage events={events} adapter={adapter} />);
-				openConfirmation();
+	it.live("needs no phrase and initially focuses Cancel when none is provided", () =>
+		Effect.gen(function* () {
+			const events: Event[] = [];
+			const { adapter } = createBackAdapter();
+			render(<ConfirmationPage events={events} adapter={adapter} />);
+			openConfirmation();
 
-				expect(screen.queryByRole("textbox")).toBeNull();
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(document.activeElement === screen.getByRole("button", { name: "Cancel" })).toBe(
-							true,
-						),
+			expect(screen.queryByRole("textbox")).toBeNull();
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(document.activeElement === screen.getByRole("button", { name: "Cancel" })).toBe(
+						true,
 					),
-				);
-				const confirm = screen.getByRole("button", { name: "Delete item" });
-				expect(confirm.hasAttribute("disabled")).toBe(false);
-				fireEvent.click(confirm);
-				expect(events).toEqual(["confirm"]);
-			}),
-		testTimeout,
+				),
+			);
+			const confirm = screen.getByRole("button", { name: "Delete item" });
+			expect(confirm.hasAttribute("disabled")).toBe(false);
+			fireEvent.click(confirm);
+			expect(events).toEqual(["confirm"]);
+		}),
 	);
 });

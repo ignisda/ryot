@@ -91,7 +91,6 @@
 	"devDependencies": {
 		"@ryot-io/testing": "workspace:*",
 		"@testing-library/dom": "catalog:",
-		"@voila.dev/effect-bun-test": "catalog:",
 		"bun-types": "catalog:",
 		"jsdom": "catalog:"
 	}

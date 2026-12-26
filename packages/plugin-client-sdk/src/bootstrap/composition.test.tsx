@@ -3,8 +3,7 @@ import { afterEach, describe, expect } from "bun:test";
 import { CLIENT_COMPOSITION_DESCRIPTOR_ELEMENT_ID } from "@ryot-io/plugin-client-contract";
 import { assert } from "@ryot-io/testing/assert";
 import { promiseRejection } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Result } from "effect";
 import { forwardRef, memo } from "react";
 
@@ -162,80 +161,70 @@ describe("composition bootstrap", () => {
 					"/section.css",
 				]);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"bootstraps a plugin with routes, loading each specifier once",
-		() =>
-			Effect.gen(function* () {
-				mountDescriptor({
-					automaticRegistry: [],
-					application: "plugin-route",
-					routes: {
-						home: reference("/routes.js", "Home"),
-						notFound: reference("/routes.js", "Missing"),
-						routes: [{ path: "/about", module: reference("/routes.js", "About") }],
+	it.effect("bootstraps a plugin with routes, loading each specifier once", () =>
+		Effect.gen(function* () {
+			mountDescriptor({
+				automaticRegistry: [],
+				application: "plugin-route",
+				routes: {
+					home: reference("/routes.js", "Home"),
+					notFound: reference("/routes.js", "Missing"),
+					routes: [{ path: "/about", module: reference("/routes.js", "About") }],
+				},
+			});
+			const { recorded, dependencies } = harness({ "/routes.js": { Home, About, Missing } });
+			yield* Effect.promise(() => bootstrapComposition(dependencies));
+			expect(recorded.loaded).toEqual(["/routes.js"]);
+			expect(recorded.pages).toEqual([]);
+			expect(recorded.plugins).toEqual([
+				{
+					options: { entityPresentations: [] },
+					definition: {
+						notFound: Missing,
+						home: { component: Home },
+						routes: [{ path: "/about", component: About }],
 					},
-				});
-				const { recorded, dependencies } = harness({ "/routes.js": { Home, About, Missing } });
-				yield* Effect.promise(() => bootstrapComposition(dependencies));
-				expect(recorded.loaded).toEqual(["/routes.js"]);
-				expect(recorded.pages).toEqual([]);
-				expect(recorded.plugins).toEqual([
-					{
-						options: { entityPresentations: [] },
-						definition: {
-							notFound: Missing,
-							home: { component: Home },
-							routes: [{ path: "/about", component: About }],
-						},
-					},
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 
-	it.effect(
-		"bootstraps explicit routes without a home component",
-		() =>
-			Effect.gen(function* () {
-				mountDescriptor({
-					automaticRegistry: [],
-					application: "plugin-route",
-					routes: { routes: [{ path: "/items/new", module: reference("/routes.js", "About") }] },
-				});
-				const { recorded, dependencies } = harness({ "/routes.js": { About } });
-				yield* Effect.promise(() => bootstrapComposition(dependencies));
-				expect(recorded.plugins[0]?.definition).toEqual({
-					routes: [{ component: About, path: "/items/new" }],
-				});
-			}),
-		testTimeout,
+	it.effect("bootstraps explicit routes without a home component", () =>
+		Effect.gen(function* () {
+			mountDescriptor({
+				automaticRegistry: [],
+				application: "plugin-route",
+				routes: { routes: [{ path: "/items/new", module: reference("/routes.js", "About") }] },
+			});
+			const { recorded, dependencies } = harness({ "/routes.js": { About } });
+			yield* Effect.promise(() => bootstrapComposition(dependencies));
+			expect(recorded.plugins[0]?.definition).toEqual({
+				routes: [{ component: About, path: "/items/new" }],
+			});
+		}),
 	);
 
-	it.effect(
-		"accepts memo and forwardRef components",
-		() =>
-			Effect.gen(function* () {
-				const MemoHome = memo(Home);
-				const ForwardedAbout = forwardRef(About);
-				mountDescriptor({
-					automaticRegistry: [],
-					application: "plugin-route",
-					routes: {
-						home: reference("/routes.js", "MemoHome"),
-						routes: [{ path: "/about", module: reference("/routes.js", "ForwardedAbout") }],
-					},
-				});
-				const { recorded, dependencies } = harness({ "/routes.js": { MemoHome, ForwardedAbout } });
-				yield* Effect.promise(() => bootstrapComposition(dependencies));
-				expect(recorded.plugins[0]?.definition).toEqual({
-					home: { component: MemoHome },
-					routes: [{ path: "/about", component: ForwardedAbout }],
-				});
-			}),
-		testTimeout,
+	it.effect("accepts memo and forwardRef components", () =>
+		Effect.gen(function* () {
+			const MemoHome = memo(Home);
+			const ForwardedAbout = forwardRef(About);
+			mountDescriptor({
+				automaticRegistry: [],
+				application: "plugin-route",
+				routes: {
+					home: reference("/routes.js", "MemoHome"),
+					routes: [{ path: "/about", module: reference("/routes.js", "ForwardedAbout") }],
+				},
+			});
+			const { recorded, dependencies } = harness({ "/routes.js": { MemoHome, ForwardedAbout } });
+			yield* Effect.promise(() => bootstrapComposition(dependencies));
+			expect(recorded.plugins[0]?.definition).toEqual({
+				home: { component: MemoHome },
+				routes: [{ path: "/about", component: ForwardedAbout }],
+			});
+		}),
 	);
 
 	for (const [name, value] of [
@@ -243,76 +232,66 @@ describe("composition bootstrap", () => {
 		["array", []],
 		["null", null],
 	] as const) {
-		it.effect(
-			`rejects a present but invalid component export: ${name}`,
-			() =>
-				Effect.gen(function* () {
-					mountDescriptor({
-						application: "page",
-						automaticRegistry: [],
-						entry: reference("/page.js", "Home"),
-					});
-					const { recorded, dependencies } = harness({ "/page.js": { Home: value } });
-					yield* rejects("Client composition export is invalid: /page.js#Home", dependencies);
-					expect(recorded.pages).toEqual([]);
-				}),
-			testTimeout,
-		);
-	}
-
-	it.effect(
-		"loads presentations lazily with their stylesheets and shared module loads",
-		() =>
+		it.effect(`rejects a present but invalid component export: ${name}`, () =>
 			Effect.gen(function* () {
 				mountDescriptor({
 					application: "page",
+					automaticRegistry: [],
 					entry: reference("/page.js", "Home"),
-					automaticRegistry: [
-						{
-							layout: "grid",
-							ownerPluginId: "owner",
-							entitySchemaSlug: "item",
-							stylesheets: ["/a.css", "/b.css"],
-							module: reference("/page.js", "itemGrid"),
-						},
-						{
-							layout: "list",
-							stylesheets: [],
-							ownerPluginId: "owner",
-							entitySchemaSlug: "item",
-							module: reference("/page.js", "absent"),
-						},
-					],
 				});
-				const { recorded, dependencies } = harness({
-					"/page.js": { Home, itemGrid: presentation },
-				});
-				yield* Effect.promise(() => bootstrapComposition(dependencies));
-				expect(recorded.stylesheets).toEqual([]);
-				const options = recorded.pages[0]?.options;
-				const registrations = options?.entityPresentations;
-				expect(registrations).toHaveLength(2);
-				const [grid, list] = registrations ?? [];
-				assert(grid && list);
-				expect(grid).toMatchObject({ layout: "grid", ownerPluginId: "owner" });
-				yield* Effect.map(
-					Effect.promise(() => grid.load()),
-					(value) => expect(value).toBe(presentation),
-				);
-				expect(recorded.stylesheets).toEqual(["/a.css", "/b.css"]);
-				expect(recorded.loaded).toEqual(["/page.js"]);
-				yield* Effect.map(
-					promiseRejection(() => list.load()),
-					(error) => {
-						assert(error instanceof Error);
-						expect(error.message).toContain(
-							"Client composition export is missing: /page.js#absent",
-						);
-					},
-				);
-				expect(recorded.loaded).toEqual(["/page.js"]);
+				const { recorded, dependencies } = harness({ "/page.js": { Home: value } });
+				yield* rejects("Client composition export is invalid: /page.js#Home", dependencies);
+				expect(recorded.pages).toEqual([]);
 			}),
-		testTimeout,
+		);
+	}
+
+	it.effect("loads presentations lazily with their stylesheets and shared module loads", () =>
+		Effect.gen(function* () {
+			mountDescriptor({
+				application: "page",
+				entry: reference("/page.js", "Home"),
+				automaticRegistry: [
+					{
+						layout: "grid",
+						ownerPluginId: "owner",
+						entitySchemaSlug: "item",
+						stylesheets: ["/a.css", "/b.css"],
+						module: reference("/page.js", "itemGrid"),
+					},
+					{
+						layout: "list",
+						stylesheets: [],
+						ownerPluginId: "owner",
+						entitySchemaSlug: "item",
+						module: reference("/page.js", "absent"),
+					},
+				],
+			});
+			const { recorded, dependencies } = harness({ "/page.js": { Home, itemGrid: presentation } });
+			yield* Effect.promise(() => bootstrapComposition(dependencies));
+			expect(recorded.stylesheets).toEqual([]);
+			const options = recorded.pages[0]?.options;
+			const registrations = options?.entityPresentations;
+			expect(registrations).toHaveLength(2);
+			const [grid, list] = registrations ?? [];
+			assert(grid && list);
+			expect(grid).toMatchObject({ layout: "grid", ownerPluginId: "owner" });
+			yield* Effect.map(
+				Effect.promise(() => grid.load()),
+				(value) => expect(value).toBe(presentation),
+			);
+			expect(recorded.stylesheets).toEqual(["/a.css", "/b.css"]);
+			expect(recorded.loaded).toEqual(["/page.js"]);
+			yield* Effect.map(
+				promiseRejection(() => list.load()),
+				(error) => {
+					assert(error instanceof Error);
+					expect(error.message).toContain("Client composition export is missing: /page.js#absent");
+				},
+			);
+			expect(recorded.loaded).toEqual(["/page.js"]);
+		}),
 	);
 });
 
@@ -352,42 +331,36 @@ describe("composition bootstrap presentations", () => {
 		["plain object component", { ...presentation, component: {} }],
 		["missing component", { prepare: presentation.prepare }],
 	] as const) {
-		it.effect(
-			`rejects a present but invalid presentation export: ${name}`,
-			() =>
-				Effect.gen(function* () {
-					const { load } = yield* registrationsFor({ "/presentation.js": { itemGrid: value } });
-					yield* Effect.map(
-						promiseRejection(() => load()),
-						(error) => {
-							assert(error instanceof Error);
-							expect(error.message).toContain(
-								"Client composition export is invalid: /presentation.js#itemGrid",
-							);
-						},
-					);
-				}),
-			testTimeout,
-		);
-	}
-
-	it.effect(
-		"rejects a presentation whose stylesheet fails to load",
-		() =>
+		it.effect(`rejects a present but invalid presentation export: ${name}`, () =>
 			Effect.gen(function* () {
-				const { load, recorded } = yield* registrationsFor(
-					{ "/presentation.js": { itemGrid: presentation } },
-					{ stylesheets: ["/grid.css"] },
-				);
+				const { load } = yield* registrationsFor({ "/presentation.js": { itemGrid: value } });
 				yield* Effect.map(
 					promiseRejection(() => load()),
 					(error) => {
 						assert(error instanceof Error);
-						expect(error.message).toContain("Stylesheet failed: /grid.css");
+						expect(error.message).toContain(
+							"Client composition export is invalid: /presentation.js#itemGrid",
+						);
 					},
 				);
-				expect(recorded.loaded).not.toContain("/presentation.js");
 			}),
-		testTimeout,
+		);
+	}
+
+	it.effect("rejects a presentation whose stylesheet fails to load", () =>
+		Effect.gen(function* () {
+			const { load, recorded } = yield* registrationsFor(
+				{ "/presentation.js": { itemGrid: presentation } },
+				{ stylesheets: ["/grid.css"] },
+			);
+			yield* Effect.map(
+				promiseRejection(() => load()),
+				(error) => {
+					assert(error instanceof Error);
+					expect(error.message).toContain("Stylesheet failed: /grid.css");
+				},
+			);
+			expect(recorded.loaded).not.toContain("/presentation.js");
+		}),
 	);
 });

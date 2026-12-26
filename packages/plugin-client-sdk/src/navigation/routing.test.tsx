@@ -15,9 +15,8 @@ import {
 	type PluginLeadingIntent,
 	type PluginRouteLocation,
 } from "@ryot-io/plugin-client-contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Match } from "effect";
 import { act, useState } from "react";
 
@@ -352,25 +351,22 @@ describe("PluginRouter", () => {
 		}),
 	);
 
-	it.live(
-		"opens explicit routes without treating an undeclared root as home",
-		() =>
-			Effect.gen(function* () {
-				const channel = openChannel({
-					notFound: NotFound,
-					routes: [{ path: "/items/new", component: NewItemRoute }],
-				});
-				const container = renderRouter(channel);
-				act(() => channel.send("/items/new"));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("New item")),
-				);
-				act(() => channel.send("/"));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Fixture page not found.")),
-				);
-			}),
-		testTimeout,
+	it.live("opens explicit routes without treating an undeclared root as home", () =>
+		Effect.gen(function* () {
+			const channel = openChannel({
+				notFound: NotFound,
+				routes: [{ path: "/items/new", component: NewItemRoute }],
+			});
+			const container = renderRouter(channel);
+			act(() => channel.send("/items/new"));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("New item")),
+			);
+			act(() => channel.send("/"));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Fixture page not found.")),
+			);
+		}),
 	);
 	it.live(
 		"withdraws retained-screen interest and waits for running refresh before pop catch-up",
@@ -433,179 +429,151 @@ describe("PluginRouter", () => {
 				yield* Effect.promise(() => channel.clock.advance(250));
 				expect(pending).toHaveLength(2);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"renders a location that arrived before the router mounted",
-		() =>
-			Effect.gen(function* () {
-				const channel = openChannel({
-					home: { component: Home },
-					routes: [{ component: ItemRoute, path: "/items/$itemId" }],
-				});
-				channel.send("/items/item-9");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(channel.store.getSnapshot().entry).toBeDefined()),
-				);
+	it.live("renders a location that arrived before the router mounted", () =>
+		Effect.gen(function* () {
+			const channel = openChannel({
+				home: { component: Home },
+				routes: [{ component: ItemRoute, path: "/items/$itemId" }],
+			});
+			channel.send("/items/item-9");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(channel.store.getSnapshot().entry).toBeDefined()),
+			);
 
-				const container = renderRouter(channel);
+			const container = renderRouter(channel);
 
-				expect(container.textContent).toContain("Item item-9");
-			}),
-		testTimeout,
+			expect(container.textContent).toContain("Item item-9");
+		}),
 	);
 
-	it.live(
-		"matches a route with a parameter, URL-decoding the segment",
-		() =>
-			Effect.gen(function* () {
-				const { container, sendLocation } = mount([
+	it.live("matches a route with a parameter, URL-decoding the segment", () =>
+		Effect.gen(function* () {
+			const { container, sendLocation } = mount([{ component: ItemRoute, path: "/items/$itemId" }]);
+			sendLocation("/items/hello%20world");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Item hello world")),
+			);
+		}),
+	);
+
+	it.live("matches a static route before an overlapping dynamic route", () =>
+		Effect.gen(function* () {
+			const channel = openChannel({
+				home: { component: Home },
+				routes: [
 					{ component: ItemRoute, path: "/items/$itemId" },
-				]);
-				sendLocation("/items/hello%20world");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Item hello world")),
-				);
-			}),
-		testTimeout,
+					{ path: "/items/new", component: NewItemRoute },
+				],
+			});
+			const container = renderRouter(channel);
+			act(() => channel.send("/items/new"));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("New item")),
+			);
+			expect(container.textContent).not.toContain("Item new");
+		}),
 	);
 
-	it.live(
-		"matches a static route before an overlapping dynamic route",
-		() =>
-			Effect.gen(function* () {
-				const channel = openChannel({
-					home: { component: Home },
-					routes: [
-						{ component: ItemRoute, path: "/items/$itemId" },
-						{ path: "/items/new", component: NewItemRoute },
-					],
-				});
-				const container = renderRouter(channel);
-				act(() => channel.send("/items/new"));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("New item")),
-				);
-				expect(container.textContent).not.toContain("Item new");
-			}),
-		testTimeout,
+	it.live("passes through a param segment that is not valid percent-encoding", () =>
+		Effect.gen(function* () {
+			const { container, sendLocation } = mount([{ component: ItemRoute, path: "/items/$itemId" }]);
+			sendLocation("/items/%zz");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Item %zz")),
+			);
+		}),
 	);
 
-	it.live(
-		"passes through a param segment that is not valid percent-encoding",
-		() =>
-			Effect.gen(function* () {
-				const { container, sendLocation } = mount([
-					{ component: ItemRoute, path: "/items/$itemId" },
-				]);
-				sendLocation("/items/%zz");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Item %zz")),
-				);
-			}),
-		testTimeout,
+	it.live("uses the unavailable renderer for an unrelated entity schema", () =>
+		Effect.gen(function* () {
+			const channel = openChannel({
+				home: { component: Home },
+				entities: { "fixture-sample": { component: EntityRenderer } },
+			});
+			const container = renderRouter(channel);
+
+			act(() => channel.sendEntity("task-1", "fixture-task"));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("This item can't be shown")),
+			);
+
+			expect(channel.store.getSnapshot().screens[0]?.element.type).not.toBe(EntityRenderer);
+		}),
 	);
 
-	it.live(
-		"uses the unavailable renderer for an unrelated entity schema",
-		() =>
-			Effect.gen(function* () {
-				const channel = openChannel({
-					home: { component: Home },
-					entities: { "fixture-sample": { component: EntityRenderer } },
-				});
-				const container = renderRouter(channel);
+	it.live("retains the registered renderer state across a pop without a wrapper remount", () =>
+		Effect.gen(function* () {
+			const channel = openChannel({
+				home: { component: Home },
+				entities: { "fixture-sample": { component: EntityRenderer } },
+			});
+			const container = renderRouter(channel);
 
-				act(() => channel.sendEntity("task-1", "fixture-task"));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("This item can't be shown")),
-				);
+			act(() => channel.sendEntity("sample-1", "fixture-sample", { index: 0, key: "sample-1" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("sample-1:fixture-sample:0")),
+			);
+			const increment = container.querySelector("button");
+			if (!increment) {
+				throw new Error("expected an entity renderer button");
+			}
+			void act(() => increment.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("sample-1:fixture-sample:1")),
+			);
 
-				expect(channel.store.getSnapshot().screens[0]?.element.type).not.toBe(EntityRenderer);
-			}),
-		testTimeout,
+			act(() => channel.sendEntity("sample-2", "fixture-sample", { index: 1, key: "sample-2" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("sample-2:fixture-sample:0")),
+			);
+			expect(entityMountCount).toBe(2);
+
+			act(() => channel.sendEntity("sample-1", "fixture-sample", { index: 0, key: "sample-1" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("sample-1:fixture-sample:1")),
+			);
+
+			expect(entityMountCount).toBe(2);
+			expect(channel.store.getSnapshot().screens.at(-1)?.element.type).toBe(EntityRenderer);
+		}),
 	);
 
-	it.live(
-		"retains the registered renderer state across a pop without a wrapper remount",
-		() =>
-			Effect.gen(function* () {
-				const channel = openChannel({
-					home: { component: Home },
-					entities: { "fixture-sample": { component: EntityRenderer } },
-				});
-				const container = renderRouter(channel);
+	it.live("posts an exact PluginBridgeNavigate message on PluginLink click", () =>
+		Effect.gen(function* () {
+			const { messages, container, sendLocation } = mount();
+			sendLocation("/");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelector("a")).not.toBeNull()),
+			);
 
-				act(() => channel.sendEntity("sample-1", "fixture-sample", { index: 0, key: "sample-1" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("sample-1:fixture-sample:0")),
-				);
-				const increment = container.querySelector("button");
-				if (!increment) {
-					throw new Error("expected an entity renderer button");
-				}
-				void act(() => increment.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("sample-1:fixture-sample:1")),
-				);
+			const link = container.querySelector("a");
+			if (!link) {
+				throw new Error("expected a rendered plugin link");
+			}
+			expect(link.getAttribute("href")).toBe("/p/test/fixture/items/item-1?tab=stats");
+			act(() => {
+				link.dispatchEvent(new MouseEvent("click", { button: 0, bubbles: true, cancelable: true }));
+			});
 
-				act(() => channel.sendEntity("sample-2", "fixture-sample", { index: 1, key: "sample-2" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("sample-2:fixture-sample:0")),
-				);
-				expect(entityMountCount).toBe(2);
-
-				act(() => channel.sendEntity("sample-1", "fixture-sample", { index: 0, key: "sample-1" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("sample-1:fixture-sample:1")),
-				);
-
-				expect(entityMountCount).toBe(2);
-				expect(channel.store.getSnapshot().screens.at(-1)?.element.type).toBe(EntityRenderer);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"posts an exact PluginBridgeNavigate message on PluginLink click",
-		() =>
-			Effect.gen(function* () {
-				const { messages, container, sendLocation } = mount();
-				sendLocation("/");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelector("a")).not.toBeNull()),
-				);
-
-				const link = container.querySelector("a");
-				if (!link) {
-					throw new Error("expected a rendered plugin link");
-				}
-				expect(link.getAttribute("href")).toBe("/p/test/fixture/items/item-1?tab=stats");
-				act(() => {
-					link.dispatchEvent(
-						new MouseEvent("click", { button: 0, bubbles: true, cancelable: true }),
-					);
-				});
-
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(messages).toEqual([
-							{
-								mode: "push",
-								type: "navigate",
-								target: {
-									search: "tab=stats",
-									kind: "plugin-route",
-									path: "/items/item-1",
-									packageId: PluginPackageId.make(packageId),
-								},
-							} satisfies PluginBridgeNavigate,
-						]),
-					),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(messages).toEqual([
+						{
+							mode: "push",
+							type: "navigate",
+							target: {
+								search: "tab=stats",
+								kind: "plugin-route",
+								path: "/items/item-1",
+								packageId: PluginPackageId.make(packageId),
+							},
+						} satisfies PluginBridgeNavigate,
+					]),
+				),
+			);
+		}),
 	);
 
 	it("dispatches plugin preferences without inventing an installation href", () => {
@@ -674,83 +642,70 @@ describe("PluginRouter", () => {
 		expect(channel.messages).toEqual([]);
 	});
 
-	it.live(
-		"prevents native navigation on modifier and auxiliary clicks",
-		() =>
-			Effect.gen(function* () {
-				const { messages, container, sendLocation } = mount();
-				sendLocation("/");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelector("a")).not.toBeNull()),
-				);
+	it.live("prevents native navigation on modifier and auxiliary clicks", () =>
+		Effect.gen(function* () {
+			const { messages, container, sendLocation } = mount();
+			sendLocation("/");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelector("a")).not.toBeNull()),
+			);
 
-				const link = container.querySelector("a");
-				if (!link) {
-					throw new Error("expected a rendered plugin link");
-				}
-				const modified = new MouseEvent("click", {
-					button: 0,
-					bubbles: true,
-					ctrlKey: true,
-					cancelable: true,
-				});
-				const auxiliary = new MouseEvent("auxclick", {
-					button: 1,
-					bubbles: true,
-					cancelable: true,
-				});
-				void act(() => link.dispatchEvent(modified));
-				void act(() => link.dispatchEvent(auxiliary));
+			const link = container.querySelector("a");
+			if (!link) {
+				throw new Error("expected a rendered plugin link");
+			}
+			const modified = new MouseEvent("click", {
+				button: 0,
+				bubbles: true,
+				ctrlKey: true,
+				cancelable: true,
+			});
+			const auxiliary = new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true });
+			void act(() => link.dispatchEvent(modified));
+			void act(() => link.dispatchEvent(auxiliary));
 
-				yield* waitForMessagePortMacrotask;
-				expect(modified.defaultPrevented).toBe(true);
-				expect(auxiliary.defaultPrevented).toBe(true);
-				expect(messages).toEqual([]);
-			}),
-		testTimeout,
+			yield* waitForMessagePortMacrotask;
+			expect(modified.defaultPrevented).toBe(true);
+			expect(auxiliary.defaultPrevented).toBe(true);
+			expect(messages).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"remounts the active screen for an ordinary same-index history replacement",
-		() =>
-			Effect.gen(function* () {
-				const { container, sendLocation } = mount();
-				sendLocation("/");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
-				);
-				const greetButton = container.querySelector("button");
-				if (!greetButton) {
-					throw new Error("expected a greet button");
-				}
-				void act(() => greetButton.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 1 times.")),
-				);
+	it.live("remounts the active screen for an ordinary same-index history replacement", () =>
+		Effect.gen(function* () {
+			const { container, sendLocation } = mount();
+			sendLocation("/");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
+			);
+			const greetButton = container.querySelector("button");
+			if (!greetButton) {
+				throw new Error("expected a greet button");
+			}
+			void act(() => greetButton.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 1 times.")),
+			);
 
-				sendLocation("/", "tab=stats", { index: 0, key: "k0-replaced" });
+			sendLocation("/", "tab=stats", { index: 0, key: "k0-replaced" });
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
-				);
-				expect(mountCount).toBe(2);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
+			);
+			expect(mountCount).toBe(2);
+		}),
 	);
 
-	it.live(
-		"leaves focus alone when the first screen opens",
-		() =>
-			Effect.gen(function* () {
-				const { container, sendLocation } = mount();
-				sendLocation("/");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
-				);
+	it.live("leaves focus alone when the first screen opens", () =>
+		Effect.gen(function* () {
+			const { container, sendLocation } = mount();
+			sendLocation("/");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
+			);
 
-				expect(document.activeElement).toBe(document.body);
-			}),
-		testTimeout,
+			expect(document.activeElement).toBe(document.body);
+		}),
 	);
 
 	it.live(
@@ -777,285 +732,253 @@ describe("PluginRouter", () => {
 				expect(activeScrollRoot(container).scrollTop).toBe(0);
 				expect(document.activeElement).toBe<unknown>(activeScreen(container));
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"keeps a replaced route rendered by the same screen component mounted in place",
-		() =>
-			Effect.gen(function* () {
-				const { container, sendLocation } = mount([
-					{ component: Draft, path: "/drafts/new" },
-					{ path: "/editor", component: Draft },
-				]);
-				sendLocation("/drafts/new", "", { index: 0, key: "k0" });
-				const open = requireButton(container, "Open details");
-				void act(() => open.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Details open")),
-				);
-				const scrollRoot = activeScrollRoot(container);
-				scrollRoot.scrollTop = 400;
-				open.focus();
+	it.live("keeps a replaced route rendered by the same screen component mounted in place", () =>
+		Effect.gen(function* () {
+			const { container, sendLocation } = mount([
+				{ component: Draft, path: "/drafts/new" },
+				{ path: "/editor", component: Draft },
+			]);
+			sendLocation("/drafts/new", "", { index: 0, key: "k0" });
+			const open = requireButton(container, "Open details");
+			void act(() => open.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Details open")),
+			);
+			const scrollRoot = activeScrollRoot(container);
+			scrollRoot.scrollTop = 400;
+			open.focus();
 
-				sendLocation("/editor", "", { index: 0, key: "k0" });
+			sendLocation("/editor", "", { index: 0, key: "k0" });
 
-				expect(container.textContent).toContain("Details open");
-				expect(activeScrollRoot(container)).toBe(scrollRoot);
-				expect(scrollRoot.scrollTop).toBe(400);
-				expect(document.activeElement).toBe(open);
-			}),
-		testTimeout,
+			expect(container.textContent).toContain("Details open");
+			expect(activeScrollRoot(container)).toBe(scrollRoot);
+			expect(scrollRoot.scrollTop).toBe(400);
+			expect(document.activeElement).toBe(open);
+		}),
 	);
 
-	it.live(
-		"keeps scroll and focus when the same screen changes its location in place",
-		() =>
-			Effect.gen(function* () {
-				const { container, sendLocation } = mount();
-				sendLocation("/", "", { index: 0, key: "k0" });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
-				);
-				const scrollRoot = activeScrollRoot(container);
-				scrollRoot.scrollTop = 400;
-				const greet = requireButton(container, "Greet");
-				greet.focus();
+	it.live("keeps scroll and focus when the same screen changes its location in place", () =>
+		Effect.gen(function* () {
+			const { container, sendLocation } = mount();
+			sendLocation("/", "", { index: 0, key: "k0" });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
+			);
+			const scrollRoot = activeScrollRoot(container);
+			scrollRoot.scrollTop = 400;
+			const greet = requireButton(container, "Greet");
+			greet.focus();
 
-				sendLocation("/", "tab=stats", { index: 0, key: "k0" });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Tab stats")),
-				);
+			sendLocation("/", "tab=stats", { index: 0, key: "k0" });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Tab stats")),
+			);
 
-				expect(activeScrollRoot(container)).toBe(scrollRoot);
-				expect(scrollRoot.scrollTop).toBe(400);
-				expect(document.activeElement).toBe(greet);
-			}),
-		testTimeout,
+			expect(activeScrollRoot(container)).toBe(scrollRoot);
+			expect(scrollRoot.scrollTop).toBe(400);
+			expect(document.activeElement).toBe(greet);
+		}),
 	);
 
-	it.live(
-		"restores a remembered scroll position after the document is replaced",
-		() =>
-			Effect.gen(function* () {
-				const { store, container, sendLocation } = mount();
-				sendLocation("/", "", { index: 0, key: "k0" });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
-				);
-				const previous = activeScrollRoot(container);
-				previous.scrollTop = 400;
+	it.live("restores a remembered scroll position after the document is replaced", () =>
+		Effect.gen(function* () {
+			const { store, container, sendLocation } = mount();
+			sendLocation("/", "", { index: 0, key: "k0" });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
+			);
+			const previous = activeScrollRoot(container);
+			previous.scrollTop = 400;
 
-				act(() => store.replaceDocument(createPluginRouteResolver({ home: { component: Home } })));
-				sendLocation("/", "", { index: 0, key: "k0" });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
-				);
+			act(() => store.replaceDocument(createPluginRouteResolver({ home: { component: Home } })));
+			sendLocation("/", "", { index: 0, key: "k0" });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
+			);
 
-				expect(activeScrollRoot(container)).not.toBe(previous);
-				expect(activeScrollRoot(container).scrollTop).toBe(400);
-			}),
-		testTimeout,
+			expect(activeScrollRoot(container)).not.toBe(previous);
+			expect(activeScrollRoot(container).scrollTop).toBe(400);
+		}),
 	);
 
-	it.live(
-		"paints the retained screen instead of hiding it while a compact pop settles",
-		() =>
-			Effect.gen(function* () {
-				const { setEdge, container, sendLocation } = mount([
-					{ component: ItemRoute, path: "/items/$itemId" },
-				]);
-				setEdge({ compact: true, edgeBack: true });
-				sendLocation("/");
-				sendLocation("/items/item-1");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Item item-1")),
-				);
+	it.live("paints the retained screen instead of hiding it while a compact pop settles", () =>
+		Effect.gen(function* () {
+			const { setEdge, container, sendLocation } = mount([
+				{ component: ItemRoute, path: "/items/$itemId" },
+			]);
+			setEdge({ compact: true, edgeBack: true });
+			sendLocation("/");
+			sendLocation("/items/item-1");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Item item-1")),
+			);
 
-				sendLocation("/", "", { index: 0 });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).not.toContain("Item item-1")),
-				);
+			sendLocation("/", "", { index: 0 });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).not.toContain("Item item-1")),
+			);
 
-				const screens = container.querySelectorAll<HTMLElement>('[tabindex="-1"]');
-				expect(screens).toHaveLength(1);
-				expect(screens[0]?.style.visibility).toBe("visible");
-				expect(screens[0]?.style.transform).toBe("");
-			}),
-		testTimeout,
+			const screens = container.querySelectorAll<HTMLElement>('[tabindex="-1"]');
+			expect(screens).toHaveLength(1);
+			expect(screens[0]?.style.visibility).toBe("visible");
+			expect(screens[0]?.style.transform).toBe("");
+		}),
 	);
 
-	it.live(
-		"keeps a retained screen mounted and inert beneath the top screen",
-		() =>
-			Effect.gen(function* () {
-				const { container, sendLocation } = mount([
-					{ component: ItemRoute, path: "/items/$itemId" },
-				]);
-				sendLocation("/");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
-				);
+	it.live("keeps a retained screen mounted and inert beneath the top screen", () =>
+		Effect.gen(function* () {
+			const { container, sendLocation } = mount([{ component: ItemRoute, path: "/items/$itemId" }]);
+			sendLocation("/");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
+			);
 
-				sendLocation("/items/item-1");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Item item-1")),
-				);
+			sendLocation("/items/item-1");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Item item-1")),
+			);
 
-				const screens = container.querySelectorAll('[tabindex="-1"]');
-				expect(screens).toHaveLength(2);
-				expect(screens[0]?.getAttribute("aria-hidden")).toBe("true");
-				expect(screens[1]?.getAttribute("aria-hidden")).toBeNull();
-			}),
-		testTimeout,
+			const screens = container.querySelectorAll('[tabindex="-1"]');
+			expect(screens).toHaveLength(2);
+			expect(screens[0]?.getAttribute("aria-hidden")).toBe("true");
+			expect(screens[1]?.getAttribute("aria-hidden")).toBeNull();
+		}),
 	);
 
-	it.live(
-		"keeps the visible leading intent independent from back-edge ownership",
-		() =>
-			Effect.gen(function* () {
-				const channel = openChannel({ home: { component: FramedHome } });
-				channel.setEdge({ compact: true, edgeBack: false, leading: "back" });
-				const container = renderRouter(channel);
-				act(() => channel.send("/"));
+	it.live("keeps the visible leading intent independent from back-edge ownership", () =>
+		Effect.gen(function* () {
+			const channel = openChannel({ home: { component: FramedHome } });
+			channel.setEdge({ compact: true, edgeBack: false, leading: "back" });
+			const container = renderRouter(channel);
+			act(() => channel.send("/"));
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelector('[aria-label="Go back"]')).not.toBeNull()),
-				);
-				expect(container.querySelector('[aria-label="Open navigation"]')).toBeNull();
-				expect(container.querySelector('[data-plugin-edge="back"]')).toBeNull();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelector('[aria-label="Go back"]')).not.toBeNull()),
+			);
+			expect(container.querySelector('[aria-label="Open navigation"]')).toBeNull();
+			expect(container.querySelector('[data-plugin-edge="back"]')).toBeNull();
 
-				act(() => channel.setEdge({ compact: true, edgeBack: true, leading: "drawer" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(container.querySelector('[aria-label="Open navigation"]')).not.toBeNull(),
-					),
-				);
-				expect(container.querySelector('[aria-label="Go back"]')).toBeNull();
-				expect(container.querySelector('[data-plugin-edge="back"]')).not.toBeNull();
+			act(() => channel.setEdge({ compact: true, edgeBack: true, leading: "drawer" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(container.querySelector('[aria-label="Open navigation"]')).not.toBeNull(),
+				),
+			);
+			expect(container.querySelector('[aria-label="Go back"]')).toBeNull();
+			expect(container.querySelector('[data-plugin-edge="back"]')).not.toBeNull();
 
-				act(() => channel.setEdge({ compact: true, edgeBack: true, leading: "none" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelector("button")).toBeNull()),
-				);
-				expect(container.querySelector('[data-plugin-edge="back"]')).not.toBeNull();
-			}),
-		testTimeout,
+			act(() => channel.setEdge({ compact: true, edgeBack: true, leading: "none" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelector("button")).toBeNull()),
+			);
+			expect(container.querySelector('[data-plugin-edge="back"]')).not.toBeNull();
+		}),
 	);
 
-	it.live(
-		"posts one navigate-back when an edge drag passes the commit threshold",
-		() =>
-			Effect.gen(function* () {
-				const { setEdge, messages, container, sendLocation } = mount([
-					{ component: ItemRoute, path: "/items/$itemId" },
-				]);
-				sendLocation("/");
-				sendLocation("/items/item-1");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Item item-1")),
-				);
-				setEdge({ compact: true, edgeBack: true });
+	it.live("posts one navigate-back when an edge drag passes the commit threshold", () =>
+		Effect.gen(function* () {
+			const { setEdge, messages, container, sendLocation } = mount([
+				{ component: ItemRoute, path: "/items/$itemId" },
+			]);
+			sendLocation("/");
+			sendLocation("/items/item-1");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Item item-1")),
+			);
+			setEdge({ compact: true, edgeBack: true });
 
-				const edge = container.querySelector('[data-plugin-edge="back"]');
-				const root = container.firstElementChild;
-				if (!(edge instanceof HTMLElement) || !(root instanceof HTMLElement)) {
-					throw new Error("expected a plugin edge strip inside a router root");
-				}
-				Object.defineProperty(root, "clientWidth", { value: 300, configurable: true });
+			const edge = container.querySelector('[data-plugin-edge="back"]');
+			const root = container.firstElementChild;
+			if (!(edge instanceof HTMLElement) || !(root instanceof HTMLElement)) {
+				throw new Error("expected a plugin edge strip inside a router root");
+			}
+			Object.defineProperty(root, "clientWidth", { value: 300, configurable: true });
 
-				act(() => {
-					edge.dispatchEvent(pointer("pointerdown", 2, DRAG_START));
-					edge.dispatchEvent(pointer("pointermove", 160, DRAG_END));
-					edge.dispatchEvent(pointer("pointerup", 160, DRAG_END));
-				});
+			act(() => {
+				edge.dispatchEvent(pointer("pointerdown", 2, DRAG_START));
+				edge.dispatchEvent(pointer("pointermove", 160, DRAG_END));
+				edge.dispatchEvent(pointer("pointerup", 160, DRAG_END));
+			});
 
-				const committing = container.querySelectorAll<HTMLElement>('[tabindex="-1"]');
-				expect(committing).toHaveLength(2);
-				for (const screen of committing) {
-					expect(screen.style.visibility).toBe("visible");
-				}
+			const committing = container.querySelectorAll<HTMLElement>('[tabindex="-1"]');
+			expect(committing).toHaveLength(2);
+			for (const screen of committing) {
+				expect(screen.style.visibility).toBe("visible");
+			}
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(messages).toEqual([{ type: "navigate-back" }])),
-				);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(messages).toEqual([{ type: "navigate-back" }])),
+			);
 
-				sendLocation("/", "", { index: 0 });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelectorAll('[tabindex="-1"]')).toHaveLength(1)),
-				);
-				expect(container.textContent).not.toContain("Item item-1");
-			}),
-		testTimeout,
+			sendLocation("/", "", { index: 0 });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelectorAll('[tabindex="-1"]')).toHaveLength(1)),
+			);
+			expect(container.textContent).not.toContain("Item item-1");
+		}),
 	);
 
-	it.live(
-		"posts nothing when an edge drag is released below the commit threshold",
-		() =>
-			Effect.gen(function* () {
-				const { setEdge, messages, container, sendLocation } = mount([
-					{ component: ItemRoute, path: "/items/$itemId" },
-				]);
-				sendLocation("/");
-				sendLocation("/items/item-1");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Item item-1")),
-				);
-				setEdge({ compact: true, edgeBack: true });
+	it.live("posts nothing when an edge drag is released below the commit threshold", () =>
+		Effect.gen(function* () {
+			const { setEdge, messages, container, sendLocation } = mount([
+				{ component: ItemRoute, path: "/items/$itemId" },
+			]);
+			sendLocation("/");
+			sendLocation("/items/item-1");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Item item-1")),
+			);
+			setEdge({ compact: true, edgeBack: true });
 
-				const edge = container.querySelector('[data-plugin-edge="back"]');
-				const root = container.firstElementChild;
-				if (!(edge instanceof HTMLElement) || !(root instanceof HTMLElement)) {
-					throw new Error("expected a plugin edge strip inside a router root");
-				}
-				Object.defineProperty(root, "clientWidth", { value: 300, configurable: true });
+			const edge = container.querySelector('[data-plugin-edge="back"]');
+			const root = container.firstElementChild;
+			if (!(edge instanceof HTMLElement) || !(root instanceof HTMLElement)) {
+				throw new Error("expected a plugin edge strip inside a router root");
+			}
+			Object.defineProperty(root, "clientWidth", { value: 300, configurable: true });
 
-				act(() => {
-					edge.dispatchEvent(pointer("pointerdown", 2, DRAG_START));
-					edge.dispatchEvent(pointer("pointermove", 30, DRAG_END));
-					edge.dispatchEvent(pointer("pointerup", 30, DRAG_END));
-				});
+			act(() => {
+				edge.dispatchEvent(pointer("pointerdown", 2, DRAG_START));
+				edge.dispatchEvent(pointer("pointermove", 30, DRAG_END));
+				edge.dispatchEvent(pointer("pointerup", 30, DRAG_END));
+			});
 
-				yield* waitForMessagePortMacrotask;
-				expect(messages).toEqual([]);
-			}),
-		testTimeout,
+			yield* waitForMessagePortMacrotask;
+			expect(messages).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"keeps exactly one screen per history entry across back and forward",
-		() =>
-			Effect.gen(function* () {
-				const { container, sendLocation } = mount([
-					{ component: ItemRoute, path: "/items/$itemId" },
-				]);
-				sendLocation("/", "", { index: 0 });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
-				);
+	it.live("keeps exactly one screen per history entry across back and forward", () =>
+		Effect.gen(function* () {
+			const { container, sendLocation } = mount([{ component: ItemRoute, path: "/items/$itemId" }]);
+			sendLocation("/", "", { index: 0 });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Greeted 0 times.")),
+			);
 
-				sendLocation("/items/item-1", "", { index: 1 });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Item item-1")),
-				);
+			sendLocation("/items/item-1", "", { index: 1 });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Item item-1")),
+			);
 
-				sendLocation("/", "", { index: 0 });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelectorAll('[tabindex="-1"]')).toHaveLength(1)),
-				);
+			sendLocation("/", "", { index: 0 });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelectorAll('[tabindex="-1"]')).toHaveLength(1)),
+			);
 
-				sendLocation("/items/item-1", "", { index: 1 });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.textContent).toContain("Item item-1")),
-				);
+			sendLocation("/items/item-1", "", { index: 1 });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.textContent).toContain("Item item-1")),
+			);
 
-				sendLocation("/", "", { index: 0 });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelectorAll('[tabindex="-1"]')).toHaveLength(1)),
-				);
-				expect(mountCount).toBe(1);
-			}),
-		testTimeout,
+			sendLocation("/", "", { index: 0 });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container.querySelectorAll('[tabindex="-1"]')).toHaveLength(1)),
+			);
+			expect(mountCount).toBe(1);
+		}),
 	);
 
 	it.live(
@@ -1087,6 +1010,5 @@ describe("PluginRouter", () => {
 				show();
 				expect(scroller()?.position).toBe("");
 			}),
-		testTimeout,
 	);
 });

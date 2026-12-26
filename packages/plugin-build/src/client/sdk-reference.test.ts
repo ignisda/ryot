@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { compilerPlatformLayer } from "../vite/platform";

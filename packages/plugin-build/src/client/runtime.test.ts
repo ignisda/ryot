@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { compilerPlatformLayer } from "../vite/platform";
@@ -92,14 +91,11 @@ for (const [reference, accepted] of [
 	it.layer(emittedRuntime(`export * from ${JSON.stringify(reference)};`))(
 		`runtime output policy: ${reference}`,
 		(test) => {
-			test.effect(
-				accepted ? "accepts the reference" : "rejects the reference",
-				() =>
-					Effect.gen(function* () {
-						const result = yield* buildClientRuntime.pipe(Effect.result);
-						expect(result._tag).toBe(accepted ? "Success" : "Failure");
-					}),
-				testTimeout,
+			test.effect(accepted ? "accepts the reference" : "rejects the reference", () =>
+				Effect.gen(function* () {
+					const result = yield* buildClientRuntime.pipe(Effect.result);
+					expect(result._tag).toBe(accepted ? "Success" : "Failure");
+				}),
 			);
 		},
 	);
@@ -110,14 +106,11 @@ it.layer(
 		{ fileName: "nested/module.js", code: 'export * from "../entry-0.js?query#fragment";' },
 	]),
 )("runtime nested output", (test) => {
-	test.effect(
-		"resolves imports relative to the containing file",
-		() =>
-			Effect.gen(function* () {
-				const runtime = yield* buildClientRuntime;
-				expect(runtime.artifact.files.some(({ name }) => name === "nested/module.js")).toBe(true);
-			}),
-		testTimeout,
+	test.effect("resolves imports relative to the containing file", () =>
+		Effect.gen(function* () {
+			const runtime = yield* buildClientRuntime;
+			expect(runtime.artifact.files.some(({ name }) => name === "nested/module.js")).toBe(true);
+		}),
 	);
 });
 
@@ -128,14 +121,11 @@ for (const [css, accepted] of [
 	['@import "./entry-0.js";', false],
 ] satisfies readonly (readonly [string, boolean])[]) {
 	it.layer(emittedRuntime("export default 1;", css))(`runtime CSS policy: ${css}`, (test) => {
-		test.effect(
-			accepted ? "accepts the reference" : "rejects the reference",
-			() =>
-				Effect.gen(function* () {
-					const result = yield* buildClientRuntime.pipe(Effect.result);
-					expect(result._tag).toBe(accepted ? "Success" : "Failure");
-				}),
-			testTimeout,
+		test.effect(accepted ? "accepts the reference" : "rejects the reference", () =>
+			Effect.gen(function* () {
+				const result = yield* buildClientRuntime.pipe(Effect.result);
+				expect(result._tag).toBe(accepted ? "Success" : "Failure");
+			}),
 		);
 	});
 }
@@ -146,16 +136,13 @@ it.layer(
 		'/* url("./missing.png") */',
 	),
 )("runtime output text", (test) => {
-	test.effect(
-		"ignores reference-like text in templates and comments",
-		() =>
-			Effect.gen(function* () {
-				const runtime = yield* buildClientRuntime;
-				expect(
-					runtime.artifact.files.find((file) => file.name === "entry-bootstrap.js"),
-				).toBeDefined();
-			}),
-		testTimeout,
+	test.effect("ignores reference-like text in templates and comments", () =>
+		Effect.gen(function* () {
+			const runtime = yield* buildClientRuntime;
+			expect(
+				runtime.artifact.files.find((file) => file.name === "entry-bootstrap.js"),
+			).toBeDefined();
+		}),
 	);
 });
 
@@ -183,14 +170,11 @@ for (const [extraFiles, accepted] of [
 			})),
 		),
 	)(`runtime file count with ${extraFiles} extra files`, (test) => {
-		test.effect(
-			accepted ? "accepts the artifact" : "rejects the artifact",
-			() =>
-				Effect.gen(function* () {
-					const result = yield* buildClientRuntime.pipe(Effect.result);
-					expect(result._tag).toBe(accepted ? "Success" : "Failure");
-				}),
-			testTimeout,
+		test.effect(accepted ? "accepts the artifact" : "rejects the artifact", () =>
+			Effect.gen(function* () {
+				const result = yield* buildClientRuntime.pipe(Effect.result);
+				expect(result._tag).toBe(accepted ? "Success" : "Failure");
+			}),
 		);
 	});
 }
@@ -198,62 +182,56 @@ for (const [extraFiles, accepted] of [
 it.layer(emittedRuntime("export default 1;", '@import url("./missing.css");'))(
 	"runtime CSS import",
 	(test) => {
-		test.effect(
-			"rejects a real missing stylesheet import",
-			() =>
-				Effect.gen(function* () {
-					const error = yield* buildClientRuntime.pipe(Effect.flip);
-					expect(error.diagnostics[0]?.message).toContain("missing.css");
-				}),
-			testTimeout,
+		test.effect("rejects a real missing stylesheet import", () =>
+			Effect.gen(function* () {
+				const error = yield* buildClientRuntime.pipe(Effect.flip);
+				expect(error.diagnostics[0]?.message).toContain("missing.css");
+			}),
 		);
 	},
 );
 
 it.layer(compilerPlatformLayer)("buildClientRuntime", (test) => {
-	test.effect(
-		"builds deterministic registry entries with shared React and SDK chunks",
-		() =>
-			Effect.gen(function* () {
-				const first = yield* buildClientRuntime;
-				const second = yield* buildClientRuntime;
-				expect(first.artifact).not.toHaveProperty("packageId");
+	test.effect("builds deterministic registry entries with shared React and SDK chunks", () =>
+		Effect.gen(function* () {
+			const first = yield* buildClientRuntime;
+			const second = yield* buildClientRuntime;
+			expect(first.artifact).not.toHaveProperty("packageId");
 
-				const reactEntry = first.entries.react;
-				assertDefined(reactEntry);
-				const bootstrapName = first.entries.bootstrap;
-				assertDefined(bootstrapName);
-				expect(first.artifact.files.some(({ name }) => name === bootstrapName)).toBe(true);
+			const reactEntry = first.entries.react;
+			assertDefined(reactEntry);
+			const bootstrapName = first.entries.bootstrap;
+			assertDefined(bootstrapName);
+			expect(first.artifact.files.some(({ name }) => name === bootstrapName)).toBe(true);
 
-				const fileContents = new Map(
-					first.artifact.files.map(({ name, contents }) => [name, text(contents)]),
-				);
-				const reactChunks = reachableChunks(reactEntry, fileContents);
-				const markdownEntry = first.entries["@ryot-io/plugin-ui-sdk/markdown"];
-				assertDefined(markdownEntry);
-				const markdownChunks = reachableChunks(markdownEntry, fileContents);
-				expect([...reactChunks].some((name) => markdownChunks.has(name))).toBe(true);
-				const sdkReactEntry = first.entries["@ryot-io/plugin-client-sdk/react"];
-				assertDefined(sdkReactEntry);
-				const sdkChunks = reachableChunks(sdkReactEntry, fileContents);
-				expect([...reactChunks].some((name) => sdkChunks.has(name))).toBe(true);
+			const fileContents = new Map(
+				first.artifact.files.map(({ name, contents }) => [name, text(contents)]),
+			);
+			const reactChunks = reachableChunks(reactEntry, fileContents);
+			const markdownEntry = first.entries["@ryot-io/plugin-ui-sdk/markdown"];
+			assertDefined(markdownEntry);
+			const markdownChunks = reachableChunks(markdownEntry, fileContents);
+			expect([...reactChunks].some((name) => markdownChunks.has(name))).toBe(true);
+			const sdkReactEntry = first.entries["@ryot-io/plugin-client-sdk/react"];
+			assertDefined(sdkReactEntry);
+			const sdkChunks = reachableChunks(sdkReactEntry, fileContents);
+			expect([...reactChunks].some((name) => sdkChunks.has(name))).toBe(true);
 
-				const stylesheet = fileContents.get("runtime.css");
-				assertDefined(stylesheet);
-				expect([
-					...new Set(
-						[...stylesheet.matchAll(/@layer ([\w,]+)/g)].flatMap(
-							(match) => match[1]?.split(",") ?? [],
-						),
+			const stylesheet = fileContents.get("runtime.css");
+			assertDefined(stylesheet);
+			expect([
+				...new Set(
+					[...stylesheet.matchAll(/@layer ([\w,]+)/g)].flatMap(
+						(match) => match[1]?.split(",") ?? [],
 					),
-				]).toEqual(["properties", "theme", "base", "components", "utilities"]);
-				expect(stylesheet).toContain("@font-face");
-				expect(stylesheet).toContain("--color-red-500:");
-				expect(stylesheet).toContain("--bg:");
+				),
+			]).toEqual(["properties", "theme", "base", "components", "utilities"]);
+			expect(stylesheet).toContain("@font-face");
+			expect(stylesheet).toContain("--color-red-500:");
+			expect(stylesheet).toContain("--bg:");
 
-				expect(second.entries).toEqual(first.entries);
-				expect(second.artifact.hash).toBe(first.artifact.hash);
-			}),
-		testTimeout,
+			expect(second.entries).toEqual(first.entries);
+			expect(second.artifact.hash).toBe(first.artifact.hash);
+		}),
 	);
 });

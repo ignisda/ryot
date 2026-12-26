@@ -28,7 +28,6 @@
 		"@ryot-io/testing": "workspace:*",
 		"@testing-library/dom": "catalog:",
 		"@types/react": "catalog:",
-		"@voila.dev/effect-bun-test": "catalog:",
 		"bun-types": "catalog:",
 		"clsx": "catalog:",
 		"effect": "catalog:",

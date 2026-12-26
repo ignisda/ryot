@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 
 import { imagesField } from "@ryot-io/contract/schema/core";
 import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { entityFormValues, entityPropertiesPayload, managedAssetsOf } from "./model";
 

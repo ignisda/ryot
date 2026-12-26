@@ -16,9 +16,8 @@ import {
 	type ReportingSelection,
 	TimeZone,
 } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import AnalyticsPage from "./analytics";
@@ -127,83 +126,80 @@ const mountControls = (search: string) => {
 	return page;
 };
 
-it.effect(
-	"retains loaded analytics with an error when reporting preferences refresh fails",
-	() =>
-		Effect.gen(function* () {
-			let attempts = 0;
-			const section = { slug: "activity", ownerPluginId: PluginId.make("first-local") };
-			const search = new URLSearchParams();
-			search.set("section", analyticsSectionKey(section));
-			const page = mountPluginPage(AnalyticsPage, {
-				page: context,
-				catalogs: [sectionCatalog],
-				onClientMessage: (message) => {
-					if (message.type === "account-request") {
-						attempts += 1;
-					}
-				},
-				sections: {
-					analytics: [
-						{
-							icon: "box",
-							name: { key: "section.activity", namespace: "test-sections" },
-							...section,
-							load: () => Promise.resolve(FixtureSection),
-						},
-					],
-				},
-			});
-			page.navigate(routeLocation("/v/k/analytics", `?${search}`));
-			yield* Effect.promise(() =>
-				answerUserPreferences(page, 1, {
-					outcome: "success",
-					preferences: { weekStart: 1, ratingScale: "hundred", timeZone: TimeZone.make("UTC") },
-				}),
-			);
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(attempts).toBe(1);
-					expect(screen.getByText("Time zone: Coordinated Universal Time")).toBeDefined();
-					expect(screen.getByText("first-local / rolling / UTC")).toBeDefined();
-				}),
-			);
-
-			page.send({ type: "page-refresh" });
-			yield* Effect.promise(() =>
-				answerUserPreferences(page, 2, { outcome: "failure", reason: "transport" }),
-			);
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(attempts).toBe(2);
-					const alert = screen.getByRole("alert");
-					expect(alert.textContent).toContain("Couldn't refresh. Showing the last loaded values.");
-					expect(screen.getByText("Time zone: Coordinated Universal Time")).toBeDefined();
-					expect(screen.getByText("first-local / rolling / UTC")).toBeDefined();
-				}),
-			);
-
-			fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-			yield* Effect.promise(() =>
-				answerUserPreferences(page, 3, {
-					outcome: "success",
-					preferences: {
-						weekStart: 1,
-						ratingScale: "hundred",
-						timeZone: TimeZone.make("Asia/Kolkata"),
+it.effect("retains loaded analytics with an error when reporting preferences refresh fails", () =>
+	Effect.gen(function* () {
+		let attempts = 0;
+		const section = { slug: "activity", ownerPluginId: PluginId.make("first-local") };
+		const search = new URLSearchParams();
+		search.set("section", analyticsSectionKey(section));
+		const page = mountPluginPage(AnalyticsPage, {
+			page: context,
+			catalogs: [sectionCatalog],
+			onClientMessage: (message) => {
+				if (message.type === "account-request") {
+					attempts += 1;
+				}
+			},
+			sections: {
+				analytics: [
+					{
+						icon: "box",
+						name: { key: "section.activity", namespace: "test-sections" },
+						...section,
+						load: () => Promise.resolve(FixtureSection),
 					},
-				}),
-			);
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(attempts).toBe(3);
-					expect(screen.queryByRole("alert")).toBeNull();
-					expect(screen.getByText("Time zone: India Standard Time")).toBeDefined();
-					expect(screen.getByText("first-local / rolling / Asia/Kolkata")).toBeDefined();
-				}),
-			);
-		}),
-	testTimeout,
+				],
+			},
+		});
+		page.navigate(routeLocation("/v/k/analytics", `?${search}`));
+		yield* Effect.promise(() =>
+			answerUserPreferences(page, 1, {
+				outcome: "success",
+				preferences: { weekStart: 1, ratingScale: "hundred", timeZone: TimeZone.make("UTC") },
+			}),
+		);
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(attempts).toBe(1);
+				expect(screen.getByText("Time zone: Coordinated Universal Time")).toBeDefined();
+				expect(screen.getByText("first-local / rolling / UTC")).toBeDefined();
+			}),
+		);
+
+		page.send({ type: "page-refresh" });
+		yield* Effect.promise(() =>
+			answerUserPreferences(page, 2, { outcome: "failure", reason: "transport" }),
+		);
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(attempts).toBe(2);
+				const alert = screen.getByRole("alert");
+				expect(alert.textContent).toContain("Couldn't refresh. Showing the last loaded values.");
+				expect(screen.getByText("Time zone: Coordinated Universal Time")).toBeDefined();
+				expect(screen.getByText("first-local / rolling / UTC")).toBeDefined();
+			}),
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+		yield* Effect.promise(() =>
+			answerUserPreferences(page, 3, {
+				outcome: "success",
+				preferences: {
+					weekStart: 1,
+					ratingScale: "hundred",
+					timeZone: TimeZone.make("Asia/Kolkata"),
+				},
+			}),
+		);
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(attempts).toBe(3);
+				expect(screen.queryByRole("alert")).toBeNull();
+				expect(screen.getByText("Time zone: India Standard Time")).toBeDefined();
+				expect(screen.getByText("first-local / rolling / Asia/Kolkata")).toBeDefined();
+			}),
+		);
+	}),
 );
 
 const choose = (label: string, choice: string) =>
@@ -315,261 +311,245 @@ it.effect(
 			);
 			expect(loaded).toEqual(["second", "second", "first"]);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"keeps free accounts on free ranges and locks Pro ranges",
-	() =>
-		Effect.gen(function* () {
-			const search = reportingSearch({
-				grouping: "week",
-				comparison: "previous-period",
-				range: { days: 90, kind: "rolling" },
-			});
-			search.set("section", "contributor/activity");
-			const page = mountControls(`?${search}`);
-			yield* Effect.promise(() => answerPreferences(page, []));
-			fireEvent.click(
-				yield* Effect.promise(() => screen.findByRole("combobox", { name: "Range: Last 30 days" })),
-			);
-			const locked = yield* Effect.promise(() =>
-				screen.findByRole("option", { name: "Last 90 days · Pro" }),
-			);
-			expect(locked.getAttribute("aria-disabled")).toBe("true");
-			expect(
-				screen.getByRole("option", { name: "Last 7 days" }).getAttribute("aria-disabled"),
-			).toBeNull();
-		}),
-	testTimeout,
+it.effect("keeps free accounts on free ranges and locks Pro ranges", () =>
+	Effect.gen(function* () {
+		const search = reportingSearch({
+			grouping: "week",
+			comparison: "previous-period",
+			range: { days: 90, kind: "rolling" },
+		});
+		search.set("section", "contributor/activity");
+		const page = mountControls(`?${search}`);
+		yield* Effect.promise(() => answerPreferences(page, []));
+		fireEvent.click(
+			yield* Effect.promise(() => screen.findByRole("combobox", { name: "Range: Last 30 days" })),
+		);
+		const locked = yield* Effect.promise(() =>
+			screen.findByRole("option", { name: "Last 90 days · Pro" }),
+		);
+		expect(locked.getAttribute("aria-disabled")).toBe("true");
+		expect(
+			screen.getByRole("option", { name: "Last 7 days" }).getAttribute("aria-disabled"),
+		).toBeNull();
+	}),
 );
 
-it.effect(
-	"disables comparison and grouping for an all-time URL",
-	() =>
-		Effect.gen(function* () {
-			const allTime = reportingSearch({
-				grouping: "month",
-				range: { kind: "all-time" },
-				comparison: "previous-period",
-			});
-			const page = mountControls(`?${allTime}`);
-			yield* Effect.promise(() => answerPreferences(page));
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.getByRole("combobox", { name: "Range: All time" })).toBeDefined();
-					expect(
-						screen.getByRole("combobox", { name: "Compare: Off" }).getAttribute("disabled"),
-					).not.toBeNull();
-					expect(screen.queryByText(/Compared with/)).toBeNull();
-					expect(
-						screen.getByRole("combobox", { name: "Group by: Year" }).getAttribute("disabled"),
-					).not.toBeNull();
-				}),
-			);
-		}),
-	testTimeout,
+it.effect("disables comparison and grouping for an all-time URL", () =>
+	Effect.gen(function* () {
+		const allTime = reportingSearch({
+			grouping: "month",
+			range: { kind: "all-time" },
+			comparison: "previous-period",
+		});
+		const page = mountControls(`?${allTime}`);
+		yield* Effect.promise(() => answerPreferences(page));
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Range: All time" })).toBeDefined();
+				expect(
+					screen.getByRole("combobox", { name: "Compare: Off" }).getAttribute("disabled"),
+				).not.toBeNull();
+				expect(screen.queryByText(/Compared with/)).toBeNull();
+				expect(
+					screen.getByRole("combobox", { name: "Group by: Year" }).getAttribute("disabled"),
+				).not.toBeNull();
+			}),
+		);
+	}),
 );
 
-it.effect(
-	"keeps the committed range and query input in sync across range history",
-	() =>
-		Effect.gen(function* () {
-			const thirtyDaySelection: ReportingSelection = {
-				grouping: "day",
-				comparison: "previous-period",
-				range: { days: 30, kind: "rolling" },
-			};
-			const sevenDaySelection: ReportingSelection = {
-				...thirtyDaySelection,
-				range: { days: 7, kind: "rolling" },
-			};
-			const thirtyDaySearch = `?${reportingSearch(thirtyDaySelection)}`;
-			const sevenDaySearch = `?${reportingSearch(sevenDaySelection)}`;
-			const page = mountPluginPage(AnalyticsPage, {
-				page: context,
-				catalogs: [sectionCatalog],
-				sections: {
-					analytics: [
-						{
-							icon: "box",
-							slug: "activity",
-							load: () => Promise.resolve(RangeSection),
-							ownerPluginId: PluginId.make("range-local"),
-							name: { key: "section.range", namespace: "test-sections" },
-						},
-					],
-				},
-			});
-			page.navigate(routeLocation("/v/k/analytics", thirtyDaySearch));
-			yield* Effect.promise(() => answerPreferences(page));
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.getByRole("combobox", { name: "Range: Last 30 days" })).toBeDefined();
-					expect(sectionRange()).toContain('"days":30');
-				}),
-			);
-			const thirtyDayCaptions = periodCaptions();
-			const thirtyDayRange = sectionRange();
+it.effect("keeps the committed range and query input in sync across range history", () =>
+	Effect.gen(function* () {
+		const thirtyDaySelection: ReportingSelection = {
+			grouping: "day",
+			comparison: "previous-period",
+			range: { days: 30, kind: "rolling" },
+		};
+		const sevenDaySelection: ReportingSelection = {
+			...thirtyDaySelection,
+			range: { days: 7, kind: "rolling" },
+		};
+		const thirtyDaySearch = `?${reportingSearch(thirtyDaySelection)}`;
+		const sevenDaySearch = `?${reportingSearch(sevenDaySelection)}`;
+		const page = mountPluginPage(AnalyticsPage, {
+			page: context,
+			catalogs: [sectionCatalog],
+			sections: {
+				analytics: [
+					{
+						icon: "box",
+						slug: "activity",
+						load: () => Promise.resolve(RangeSection),
+						ownerPluginId: PluginId.make("range-local"),
+						name: { key: "section.range", namespace: "test-sections" },
+					},
+				],
+			},
+		});
+		page.navigate(routeLocation("/v/k/analytics", thirtyDaySearch));
+		yield* Effect.promise(() => answerPreferences(page));
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Range: Last 30 days" })).toBeDefined();
+				expect(sectionRange()).toContain('"days":30');
+			}),
+		);
+		const thirtyDayCaptions = periodCaptions();
+		const thirtyDayRange = sectionRange();
 
-			const previousUpdateCount = pageSearchUpdates(page).length;
-			yield* choose("Range", "Last 7 days");
-			yield* Effect.promise(() =>
-				waitFor(() => expect(pageSearchUpdates(page).length).toBeGreaterThan(previousUpdateCount)),
-			);
-			const update = pageSearchUpdates(page).at(-1);
-			expect(update?.mode).toBe("push");
-			expect(update?.update).toMatchObject({ range: "rolling-7" });
-			page.navigate(routeLocation("/v/k/analytics", sevenDaySearch), {
-				index: 1,
-				key: "analytics-seven-days",
-			});
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.getByRole("combobox", { name: "Range: Last 7 days" })).toBeDefined();
-					expect(sectionRange()).toContain('"days":7');
-				}),
-			);
-			const sevenDayCaptions = periodCaptions();
-			const sevenDayRange = sectionRange();
+		const previousUpdateCount = pageSearchUpdates(page).length;
+		yield* choose("Range", "Last 7 days");
+		yield* Effect.promise(() =>
+			waitFor(() => expect(pageSearchUpdates(page).length).toBeGreaterThan(previousUpdateCount)),
+		);
+		const update = pageSearchUpdates(page).at(-1);
+		expect(update?.mode).toBe("push");
+		expect(update?.update).toMatchObject({ range: "rolling-7" });
+		page.navigate(routeLocation("/v/k/analytics", sevenDaySearch), {
+			index: 1,
+			key: "analytics-seven-days",
+		});
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Range: Last 7 days" })).toBeDefined();
+				expect(sectionRange()).toContain('"days":7');
+			}),
+		);
+		const sevenDayCaptions = periodCaptions();
+		const sevenDayRange = sectionRange();
 
-			page.navigate(routeLocation("/v/k/analytics", thirtyDaySearch), {
-				index: 0,
-				key: "analytics-thirty-days",
-			});
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.getByRole("combobox", { name: "Range: Last 30 days" })).toBeDefined();
-					expect(sectionRange()).toEqual(thirtyDayRange);
-				}),
-			);
-			expect(periodCaptions()).toEqual(thirtyDayCaptions);
+		page.navigate(routeLocation("/v/k/analytics", thirtyDaySearch), {
+			index: 0,
+			key: "analytics-thirty-days",
+		});
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Range: Last 30 days" })).toBeDefined();
+				expect(sectionRange()).toEqual(thirtyDayRange);
+			}),
+		);
+		expect(periodCaptions()).toEqual(thirtyDayCaptions);
 
-			page.navigate(routeLocation("/v/k/analytics", sevenDaySearch), {
-				index: 1,
-				key: "analytics-seven-days",
-			});
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.getByRole("combobox", { name: "Range: Last 7 days" })).toBeDefined();
-					expect(sectionRange()).toEqual(sevenDayRange);
-				}),
-			);
-			expect(periodCaptions()).toEqual(sevenDayCaptions);
-		}),
-	testTimeout,
+		page.navigate(routeLocation("/v/k/analytics", sevenDaySearch), {
+			index: 1,
+			key: "analytics-seven-days",
+		});
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Range: Last 7 days" })).toBeDefined();
+				expect(sectionRange()).toEqual(sevenDayRange);
+			}),
+		);
+		expect(periodCaptions()).toEqual(sevenDayCaptions);
+	}),
 );
 
-it.effect(
-	"does not navigate for invalid custom dates and pushes valid dates only",
-	() =>
-		Effect.gen(function* () {
-			const selection = {
-				grouping: "day",
-				comparison: "previous-period",
-				range: { days: 30, kind: "rolling" },
-			} as const;
-			const search = reportingSearch(selection);
-			search.set("section", "contributor/activity");
-			const page = mountControls(`?${search}`);
-			yield* Effect.promise(() => answerPreferences(page));
-			yield* Effect.promise(() => screen.findByRole("combobox", { name: "Range: Last 30 days" }));
-			const committedCaptions = periodCaptions();
+it.effect("does not navigate for invalid custom dates and pushes valid dates only", () =>
+	Effect.gen(function* () {
+		const selection = {
+			grouping: "day",
+			comparison: "previous-period",
+			range: { days: 30, kind: "rolling" },
+		} as const;
+		const search = reportingSearch(selection);
+		search.set("section", "contributor/activity");
+		const page = mountControls(`?${search}`);
+		yield* Effect.promise(() => answerPreferences(page));
+		yield* Effect.promise(() => screen.findByRole("combobox", { name: "Range: Last 30 days" }));
+		const committedCaptions = periodCaptions();
 
-			yield* choose("Range", "Custom dates");
-			fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2025-03-02" } });
-			fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2025-03-01" } });
-			expect(pageSearchUpdates(page)).toHaveLength(0);
-			expect(periodCaptions()).toEqual(committedCaptions);
-			fireEvent.click(screen.getByRole("button", { name: "Apply dates" }));
-			yield* Effect.promise(() => screen.findByRole("alert"));
-			expect(pageSearchUpdates(page)).toHaveLength(0);
-			expect(screen.getByDisplayValue("2025-03-02")).toBeDefined();
-			expect(screen.getByDisplayValue("2025-03-01")).toBeDefined();
-			expect(periodCaptions()).toEqual(committedCaptions);
+		yield* choose("Range", "Custom dates");
+		fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2025-03-02" } });
+		fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2025-03-01" } });
+		expect(pageSearchUpdates(page)).toHaveLength(0);
+		expect(periodCaptions()).toEqual(committedCaptions);
+		fireEvent.click(screen.getByRole("button", { name: "Apply dates" }));
+		yield* Effect.promise(() => screen.findByRole("alert"));
+		expect(pageSearchUpdates(page)).toHaveLength(0);
+		expect(screen.getByDisplayValue("2025-03-02")).toBeDefined();
+		expect(screen.getByDisplayValue("2025-03-01")).toBeDefined();
+		expect(periodCaptions()).toEqual(committedCaptions);
 
-			fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2025-03-04" } });
-			expect(pageSearchUpdates(page)).toHaveLength(0);
-			expect(periodCaptions()).toEqual(committedCaptions);
-			fireEvent.click(screen.getByRole("button", { name: "Apply dates" }));
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					const update = pageSearchUpdates(page).at(-1);
-					expect(update?.mode).toBe("push");
-					expect(update?.update).toEqual({
-						group: "day",
-						range: "custom",
-						end: "2025-03-04",
-						start: "2025-03-02",
-						compare: "previous-period",
-					});
-				}),
-			);
-		}),
-	testTimeout,
+		fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2025-03-04" } });
+		expect(pageSearchUpdates(page)).toHaveLength(0);
+		expect(periodCaptions()).toEqual(committedCaptions);
+		fireEvent.click(screen.getByRole("button", { name: "Apply dates" }));
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				const update = pageSearchUpdates(page).at(-1);
+				expect(update?.mode).toBe("push");
+				expect(update?.update).toEqual({
+					group: "day",
+					range: "custom",
+					end: "2025-03-04",
+					start: "2025-03-02",
+					compare: "previous-period",
+				});
+			}),
+		);
+	}),
 );
 
-it.effect(
-	"discards custom date edits when history returns to committed URL selections",
-	() =>
-		Effect.gen(function* () {
-			const rollingSelection: ReportingSelection = {
-				grouping: "day",
-				comparison: "previous-period",
-				range: { days: 30, kind: "rolling" },
-			};
-			const customSelection: ReportingSelection = {
-				...rollingSelection,
-				range: { kind: "custom", endDate: "2025-03-04", startDate: "2025-03-02" },
-			};
-			const rollingSearch = `?${reportingSearch(rollingSelection)}`;
-			const customSearch = `?${reportingSearch(customSelection)}`;
-			const page = mountControls(rollingSearch);
-			yield* Effect.promise(() => answerPreferences(page));
-			yield* Effect.promise(() => screen.findByRole("combobox", { name: "Range: Last 30 days" }));
+it.effect("discards custom date edits when history returns to committed URL selections", () =>
+	Effect.gen(function* () {
+		const rollingSelection: ReportingSelection = {
+			grouping: "day",
+			comparison: "previous-period",
+			range: { days: 30, kind: "rolling" },
+		};
+		const customSelection: ReportingSelection = {
+			...rollingSelection,
+			range: { kind: "custom", endDate: "2025-03-04", startDate: "2025-03-02" },
+		};
+		const rollingSearch = `?${reportingSearch(rollingSelection)}`;
+		const customSearch = `?${reportingSearch(customSelection)}`;
+		const page = mountControls(rollingSearch);
+		yield* Effect.promise(() => answerPreferences(page));
+		yield* Effect.promise(() => screen.findByRole("combobox", { name: "Range: Last 30 days" }));
 
-			page.navigate(routeLocation("/v/k/analytics", customSearch), {
-				index: 1,
-				key: "analytics-custom",
-			});
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.getByRole("combobox", { name: "Range: Custom dates" })).toBeDefined();
-					expect(screen.getByDisplayValue("2025-03-02")).toBeDefined();
-					expect(screen.getByDisplayValue("2025-03-04")).toBeDefined();
-				}),
-			);
-			const committedCaptions = periodCaptions();
-			fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2025-04-10" } });
-			fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2025-04-12" } });
-			expect(screen.getByDisplayValue("2025-04-10")).toBeDefined();
-			expect(screen.getByDisplayValue("2025-04-12")).toBeDefined();
-			expect(periodCaptions()).toEqual(committedCaptions);
-			expect(pageSearchUpdates(page)).toHaveLength(0);
+		page.navigate(routeLocation("/v/k/analytics", customSearch), {
+			index: 1,
+			key: "analytics-custom",
+		});
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Range: Custom dates" })).toBeDefined();
+				expect(screen.getByDisplayValue("2025-03-02")).toBeDefined();
+				expect(screen.getByDisplayValue("2025-03-04")).toBeDefined();
+			}),
+		);
+		const committedCaptions = periodCaptions();
+		fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2025-04-10" } });
+		fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2025-04-12" } });
+		expect(screen.getByDisplayValue("2025-04-10")).toBeDefined();
+		expect(screen.getByDisplayValue("2025-04-12")).toBeDefined();
+		expect(periodCaptions()).toEqual(committedCaptions);
+		expect(pageSearchUpdates(page)).toHaveLength(0);
 
-			page.navigate(routeLocation("/v/k/analytics", rollingSearch), {
-				index: 0,
-				key: "analytics-thirty-days",
-			});
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.getByRole("combobox", { name: "Range: Last 30 days" })).toBeDefined();
-					expect(screen.queryByLabelText("Start date")).toBeNull();
-				}),
-			);
+		page.navigate(routeLocation("/v/k/analytics", rollingSearch), {
+			index: 0,
+			key: "analytics-thirty-days",
+		});
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Range: Last 30 days" })).toBeDefined();
+				expect(screen.queryByLabelText("Start date")).toBeNull();
+			}),
+		);
 
-			page.navigate(routeLocation("/v/k/analytics", customSearch), {
-				index: 1,
-				key: "analytics-custom",
-			});
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.getByRole("combobox", { name: "Range: Custom dates" })).toBeDefined();
-					expect(screen.getByDisplayValue("2025-03-02")).toBeDefined();
-					expect(screen.getByDisplayValue("2025-03-04")).toBeDefined();
-				}),
-			);
-			expect(periodCaptions()).toEqual(committedCaptions);
-		}),
-	testTimeout,
+		page.navigate(routeLocation("/v/k/analytics", customSearch), {
+			index: 1,
+			key: "analytics-custom",
+		});
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.getByRole("combobox", { name: "Range: Custom dates" })).toBeDefined();
+				expect(screen.getByDisplayValue("2025-03-02")).toBeDefined();
+				expect(screen.getByDisplayValue("2025-03-04")).toBeDefined();
+			}),
+		);
+		expect(periodCaptions()).toEqual(committedCaptions);
+	}),
 );

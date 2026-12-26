@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Result, Schema } from "effect";
 
 import {
@@ -34,23 +33,20 @@ describe("PropertySchema presentation metadata", () => {
 	it.effect.each([
 		{ kind: "upload", allowedFileExtensions: ["json"] },
 		{ kind: "oauth-connection", provider: "example-service" },
-	])(
-		"rejects defaults for the $kind string format",
-		(format) =>
-			Effect.flip(
-				Schema.decodeEffect(PropertySchema)({
-					fields: {
-						file: {
-							format,
-							label: "File",
-							type: "string",
-							description: "A file",
-							defaultValue: "export.json",
-						},
+	])("rejects defaults for the $kind string format", (format) =>
+		Effect.flip(
+			Schema.decodeEffect(PropertySchema)({
+				fields: {
+					file: {
+						format,
+						label: "File",
+						type: "string",
+						description: "A file",
+						defaultValue: "export.json",
 					},
-				}),
-			),
-		testTimeout,
+				},
+			}),
+		),
 	);
 });
 
@@ -210,10 +206,8 @@ describe("PropertySchema enum choices", () => {
 			name: "enum array dynamic default",
 			field: enumArrayField({ kind: "dynamic", source: "statuses" }, ["active"]),
 		},
-	])(
-		"rejects $name",
-		({ field }) => Effect.flip(Schema.decodeEffect(PropertySchema)({ fields: { status: field } })),
-		testTimeout,
+	])("rejects $name", ({ field }) =>
+		Effect.flip(Schema.decodeEffect(PropertySchema)({ fields: { status: field } })),
 	);
 
 	it("materializes dynamic choices recursively and preserves static fields", () => {
@@ -269,74 +263,68 @@ describe("PropertySchema enum choices", () => {
 		}
 	});
 
-	it.effect(
-		"reports missing and invalid dynamic choice sources",
-		() =>
-			Effect.gen(function* () {
-				const schema = yield* Schema.decodeEffect(PropertySchema)({
-					fields: { status: enumField({ kind: "dynamic", source: "statuses" }) },
-				});
+	it.effect("reports missing and invalid dynamic choice sources", () =>
+		Effect.gen(function* () {
+			const schema = yield* Schema.decodeEffect(PropertySchema)({
+				fields: { status: enumField({ kind: "dynamic", source: "statuses" }) },
+			});
 
-				const missing = materializePropertySchemaChoices(schema, {});
-				expect(Result.isFailure(missing)).toBe(true);
-				if (Result.isFailure(missing)) {
-					expect(missing.failure).toEqual([
-						{
-							source: "statuses",
-							path: ["fields", "status", "choices", "source"],
-							message: "Choice source 'statuses' for field 'status' was not provided",
-						},
-					]);
-				}
+			const missing = materializePropertySchemaChoices(schema, {});
+			expect(Result.isFailure(missing)).toBe(true);
+			if (Result.isFailure(missing)) {
+				expect(missing.failure).toEqual([
+					{
+						source: "statuses",
+						path: ["fields", "status", "choices", "source"],
+						message: "Choice source 'statuses' for field 'status' was not provided",
+					},
+				]);
+			}
 
-				const invalid = materializePropertySchemaChoices(schema, {
-					statuses: [{ value: "active" }, { value: "active" }],
-				});
-				expect(Result.isFailure(invalid)).toBe(true);
-				if (Result.isFailure(invalid)) {
-					expect(invalid.failure).toEqual([
-						{
-							source: "statuses",
-							path: ["fields", "status", "choices", "values"],
-							message:
-								"Choice source 'statuses' for field 'status' contains invalid or duplicate choice values",
-						},
-					]);
-				}
-			}),
-		testTimeout,
+			const invalid = materializePropertySchemaChoices(schema, {
+				statuses: [{ value: "active" }, { value: "active" }],
+			});
+			expect(Result.isFailure(invalid)).toBe(true);
+			if (Result.isFailure(invalid)) {
+				expect(invalid.failure).toEqual([
+					{
+						source: "statuses",
+						path: ["fields", "status", "choices", "values"],
+						message:
+							"Choice source 'statuses' for field 'status' contains invalid or duplicate choice values",
+					},
+				]);
+			}
+		}),
 	);
 });
 
 describe("PropertySchema immutable properties", () => {
 	const text = { label: "Name", type: "string", description: "A name" };
 
-	it.effect(
-		"rejects immutable on nested object properties and array items",
-		() =>
-			Effect.gen(function* () {
-				const immutable = { ...text, immutable: true };
+	it.effect("rejects immutable on nested object properties and array items", () =>
+		Effect.gen(function* () {
+			const immutable = { ...text, immutable: true };
 
-				yield* Effect.flip(
-					Schema.decodeEffect(PropertySchema)({
-						fields: {
-							group: {
-								type: "object",
-								label: "Group",
-								description: "A group",
-								properties: { inner: immutable },
-							},
+			yield* Effect.flip(
+				Schema.decodeEffect(PropertySchema)({
+					fields: {
+						group: {
+							type: "object",
+							label: "Group",
+							description: "A group",
+							properties: { inner: immutable },
 						},
-					}),
-				);
-				yield* Effect.flip(
-					Schema.decodeEffect(PropertySchema)({
-						fields: {
-							list: { type: "array", label: "List", items: immutable, description: "A list" },
-						},
-					}),
-				);
-			}),
-		testTimeout,
+					},
+				}),
+			);
+			yield* Effect.flip(
+				Schema.decodeEffect(PropertySchema)({
+					fields: {
+						list: { type: "array", label: "List", items: immutable, description: "A list" },
+					},
+				}),
+			);
+		}),
 	);
 });

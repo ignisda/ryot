@@ -8,9 +8,8 @@ import {
 	clientDeclarationHash,
 	type PluginClientArtifact,
 } from "@ryot-io/plugin-client-contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Schema } from "effect";
 import { unzipSync, Zip, ZipDeflate, zipSync } from "fflate";
 
@@ -414,58 +413,49 @@ describe("plugin archive", () => {
 					);
 				}
 			}),
-		testTimeout,
 	);
-	it.live(
-		"rejects mismatched manifest/client identities and tampered client hashes",
-		() =>
-			Effect.gen(function* () {
-				const otherPackageId = PluginPackageId.make("test/other");
-				for (const compiledClient of [
-					{ ...compiledClientFixture, packageId: otherPackageId },
-					{ ...compiledClientFixture, hash: "wrong-hash" },
-					{
-						...compiledClientFixture,
-						files: compiledClientFixture.files.map((file) =>
-							file.name === "plugin.js"
-								? { ...file, contents: encoder.encode("export const changed = true;") }
-								: file,
-						),
-					},
-				]) {
-					expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
-					yield* Effect.promise(() =>
-						expectReason(
-							archive([
-								["manifest.json", rawManifest],
-								["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-								...compiledClient.files.map(
-									({ name, contents }) => [`compiled-client/files/${name}`, contents] as const,
-								),
-							]),
-							"compiled-client-invalid",
-						),
-					);
-				}
-			}),
-		testTimeout,
+	it.live("rejects mismatched manifest/client identities and tampered client hashes", () =>
+		Effect.gen(function* () {
+			const otherPackageId = PluginPackageId.make("test/other");
+			for (const compiledClient of [
+				{ ...compiledClientFixture, packageId: otherPackageId },
+				{ ...compiledClientFixture, hash: "wrong-hash" },
+				{
+					...compiledClientFixture,
+					files: compiledClientFixture.files.map((file) =>
+						file.name === "plugin.js"
+							? { ...file, contents: encoder.encode("export const changed = true;") }
+							: file,
+					),
+				},
+			]) {
+				expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
+				yield* Effect.promise(() =>
+					expectReason(
+						archive([
+							["manifest.json", rawManifest],
+							["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+							...compiledClient.files.map(
+								({ name, contents }) => [`compiled-client/files/${name}`, contents] as const,
+							),
+						]),
+						"compiled-client-invalid",
+					),
+				);
+			}
+		}),
 	);
 
-	it.live(
-		"keeps a compiled JavaScript BOM in the archive and decoded script",
-		() =>
-			Effect.gen(function* () {
-				const javascript = `\ufeff${scriptJavascript}`;
-				const bytes = encoder.encode(javascript);
-				const result = writePluginArchive(
-					cached({ ...scriptFixture, compiledScripts: [{ ...compiledScriptFixture, javascript }] }),
-				);
-				expect(cacheEntries(result)[`compiled-backend/files/${sha256Hex(bytes)}.js`]).toEqual(
-					bytes,
-				);
-				expect((yield* readCache(result)).compiledScripts[0]?.javascript).toBe(javascript);
-			}),
-		testTimeout,
+	it.live("keeps a compiled JavaScript BOM in the archive and decoded script", () =>
+		Effect.gen(function* () {
+			const javascript = `\ufeff${scriptJavascript}`;
+			const bytes = encoder.encode(javascript);
+			const result = writePluginArchive(
+				cached({ ...scriptFixture, compiledScripts: [{ ...compiledScriptFixture, javascript }] }),
+			);
+			expect(cacheEntries(result)[`compiled-backend/files/${sha256Hex(bytes)}.js`]).toEqual(bytes);
+			expect((yield* readCache(result)).compiledScripts[0]?.javascript).toBe(javascript);
+		}),
 	);
 
 	it("rejects invalid UTF-8 in compiled JavaScript despite a matching byte hash", () => {
@@ -484,26 +474,21 @@ describe("plugin archive", () => {
 		);
 	});
 
-	it.live(
-		"preserves a compiled client JavaScript BOM",
-		() =>
-			Effect.gen(function* () {
-				const contents = encoder.encode("\ufeffexport const plugin = true;\n");
-				const compiledClient = clientFixture(
-					compiledClientFixture.files.map((file) =>
-						file.name === "plugin.js" ? { ...file, contents } : file,
-					),
-				);
-				const bytes = writePluginArchive(cached({ ...fixture, compiledClient }));
-				expect(cacheEntries(bytes)["compiled-client/files/plugin.js"]).toEqual(contents);
-				expect(
-					artifactFile(
-						(yield* readCache(bytes)).compiledClient ?? compiledClientFixture,
-						"plugin.js",
-					).contents,
-				).toEqual(contents);
-			}),
-		testTimeout,
+	it.live("preserves a compiled client JavaScript BOM", () =>
+		Effect.gen(function* () {
+			const contents = encoder.encode("\ufeffexport const plugin = true;\n");
+			const compiledClient = clientFixture(
+				compiledClientFixture.files.map((file) =>
+					file.name === "plugin.js" ? { ...file, contents } : file,
+				),
+			);
+			const bytes = writePluginArchive(cached({ ...fixture, compiledClient }));
+			expect(cacheEntries(bytes)["compiled-client/files/plugin.js"]).toEqual(contents);
+			expect(
+				artifactFile((yield* readCache(bytes)).compiledClient ?? compiledClientFixture, "plugin.js")
+					.contents,
+			).toEqual(contents);
+		}),
 	);
 
 	it.live(
@@ -544,7 +529,6 @@ describe("plugin archive", () => {
 					"shared/main.sandbox.ts",
 				]);
 			}),
-		testTimeout,
 	);
 
 	test.each([
@@ -566,30 +550,27 @@ describe("plugin archive", () => {
 		),
 	);
 
-	it.live(
-		"requires every manifest script and rejects duplicate, extra, and missing outputs",
-		() =>
-			Effect.gen(function* () {
-				expectWriteReason({ ...scriptFixture, compiledScripts: [] }, "compiled-script-invalid");
-				expectWriteReason(
-					{
-						...scriptFixture,
-						compiledScripts: [...scriptFixture.compiledScripts, ...scriptFixture.compiledScripts],
-					},
-					"compiled-script-invalid",
-				);
-				expectWriteReason(
-					{
-						...scriptFixture,
-						compiledScripts: [{ ...compiledScriptFixture, entry: "backend/extra.sandbox.ts" }],
-					},
-					"compiled-script-invalid",
-				);
-				yield* Effect.promise(() =>
-					expectReason(archive([["manifest.json", scriptRawManifest]]), "compiled-script-invalid"),
-				);
-			}),
-		testTimeout,
+	it.live("requires every manifest script and rejects duplicate, extra, and missing outputs", () =>
+		Effect.gen(function* () {
+			expectWriteReason({ ...scriptFixture, compiledScripts: [] }, "compiled-script-invalid");
+			expectWriteReason(
+				{
+					...scriptFixture,
+					compiledScripts: [...scriptFixture.compiledScripts, ...scriptFixture.compiledScripts],
+				},
+				"compiled-script-invalid",
+			);
+			expectWriteReason(
+				{
+					...scriptFixture,
+					compiledScripts: [{ ...compiledScriptFixture, entry: "backend/extra.sandbox.ts" }],
+				},
+				"compiled-script-invalid",
+			);
+			yield* Effect.promise(() =>
+				expectReason(archive([["manifest.json", scriptRawManifest]]), "compiled-script-invalid"),
+			);
+		}),
 	);
 
 	it.live(
@@ -664,7 +645,6 @@ describe("plugin archive", () => {
 					expectWriteReason({ ...providerPackage, compiledScripts }, "compiled-script-invalid");
 				}
 			}),
-		testTimeout,
 	);
 
 	it("rejects non-canonical entries and invalid UTF-8 JavaScript", () => {
@@ -707,61 +687,58 @@ describe("plugin archive", () => {
 		);
 	});
 
-	it.live(
-		"writes and reads deterministic compiled client entries with canonical metadata",
-		() =>
-			Effect.gen(function* () {
-				const compiledClient = { ...compiledClientFixture, files: compiledClientFixture.files };
-				const first = writePluginArchive(cached({ ...fixture, compiledClient }));
-				const second = writePluginArchive(
-					cached({
-						...fixture,
-						compiledClient: { ...compiledClient, files: compiledClient.files.toReversed() },
-					}),
-				);
-				expect(first).toEqual(second);
+	it.live("writes and reads deterministic compiled client entries with canonical metadata", () =>
+		Effect.gen(function* () {
+			const compiledClient = { ...compiledClientFixture, files: compiledClientFixture.files };
+			const first = writePluginArchive(cached({ ...fixture, compiledClient }));
+			const second = writePluginArchive(
+				cached({
+					...fixture,
+					compiledClient: { ...compiledClient, files: compiledClient.files.toReversed() },
+				}),
+			);
+			expect(first).toEqual(second);
 
-				const entries = cacheEntries(first);
-				expect(Object.keys(entries)).toEqual([
-					"manifest.json",
-					"compiled-client/files/assets/icon.svg",
-					"compiled-client/files/index.html",
-					"compiled-client/files/plugin.js",
-					"compiled-client/metadata.json",
-					"messages/en.json",
-				]);
-				expect(
-					yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
-						new TextDecoder().decode(entries["compiled-client/metadata.json"]),
-					),
-				).toEqual({
-					packageId,
-					hash: compiledClient.hash,
-					imports: compiledClient.imports,
-					clientDeclarationHash: compiledClient.clientDeclarationHash,
-					files: [
-						{ staticImports: [], name: "assets/icon.svg", contentType: "image/svg+xml" },
-						{ staticImports: [], name: "index.html", contentType: "text/html; charset=utf-8" },
-						{
-							name: "plugin.js",
-							staticImports: ["react"],
-							contentType: "text/javascript; charset=utf-8",
-						},
-					],
-				});
-				expect(entries["compiled-client/files/assets/icon.svg"]).toEqual(
-					new Uint8Array([0xff, 0x00, 0x7f]),
-				);
+			const entries = cacheEntries(first);
+			expect(Object.keys(entries)).toEqual([
+				"manifest.json",
+				"compiled-client/files/assets/icon.svg",
+				"compiled-client/files/index.html",
+				"compiled-client/files/plugin.js",
+				"compiled-client/metadata.json",
+				"messages/en.json",
+			]);
+			expect(
+				yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+					new TextDecoder().decode(entries["compiled-client/metadata.json"]),
+				),
+			).toEqual({
+				packageId,
+				hash: compiledClient.hash,
+				imports: compiledClient.imports,
+				clientDeclarationHash: compiledClient.clientDeclarationHash,
+				files: [
+					{ staticImports: [], name: "assets/icon.svg", contentType: "image/svg+xml" },
+					{ staticImports: [], name: "index.html", contentType: "text/html; charset=utf-8" },
+					{
+						name: "plugin.js",
+						staticImports: ["react"],
+						contentType: "text/javascript; charset=utf-8",
+					},
+				],
+			});
+			expect(entries["compiled-client/files/assets/icon.svg"]).toEqual(
+				new Uint8Array([0xff, 0x00, 0x7f]),
+			);
 
-				const result = yield* readCache(first);
-				expect(result.compiledClient).toEqual({
-					...compiledClient,
-					files: compiledClient.files
-						.slice()
-						.sort((left, right) => compareNames(left.name, right.name)),
-				});
-			}),
-		testTimeout,
+			const result = yield* readCache(first);
+			expect(result.compiledClient).toEqual({
+				...compiledClient,
+				files: compiledClient.files
+					.slice()
+					.sort((left, right) => compareNames(left.name, right.name)),
+			});
+		}),
 	);
 
 	it.live("round trips byte-identical archives across processes and timezones", () =>
@@ -802,45 +779,42 @@ describe("plugin archive", () => {
 		]);
 	});
 
-	it.live(
-		"streams exact compiled scripts and client asset bytes",
-		() =>
-			Effect.gen(function* () {
-				const pluginPackage = { ...scriptFixture, compiledClient: compiledClientFixture };
-				const pluginBytes = writePluginArchive(cached(pluginPackage));
-				const chunks: AsyncIterable<Uint8Array> = {
-					[Symbol.asyncIterator]() {
-						let offset = 0;
-						return {
-							next: (): Promise<IteratorResult<Uint8Array>> => {
-								if (offset >= pluginBytes.byteLength) {
-									return Promise.resolve(
-										Object.assign({ done: true as const }, { value: undefined }),
-									);
-								}
-								const value = pluginBytes.subarray(offset, offset + 7);
-								offset += 7;
-								return Promise.resolve(Object.assign({ done: false as const }, { value }));
-							},
-						};
-					},
-				};
-				const result = yield* readCache(chunks);
-				expect(result.manifest).toEqual(scriptFixture.manifest);
-				expect(result.compiledScripts).toEqual(scriptFixture.compiledScripts);
-				expect(result.compiledClient?.files).toEqual(
-					compiledClientFixture.files
-						.slice()
-						.sort((left, right) => compareNames(left.name, right.name)),
-				);
-				const rewrittenEntries = unzipSync(writePluginArchive(cached(result)));
-				for (const [path, bytes] of Object.entries(unzipSync(pluginBytes))) {
-					if (path !== "cache/manifest.json") {
-						expect(rewrittenEntries[path]).toEqual(bytes);
-					}
+	it.live("streams exact compiled scripts and client asset bytes", () =>
+		Effect.gen(function* () {
+			const pluginPackage = { ...scriptFixture, compiledClient: compiledClientFixture };
+			const pluginBytes = writePluginArchive(cached(pluginPackage));
+			const chunks: AsyncIterable<Uint8Array> = {
+				[Symbol.asyncIterator]() {
+					let offset = 0;
+					return {
+						next: (): Promise<IteratorResult<Uint8Array>> => {
+							if (offset >= pluginBytes.byteLength) {
+								return Promise.resolve(
+									Object.assign({ done: true as const }, { value: undefined }),
+								);
+							}
+							const value = pluginBytes.subarray(offset, offset + 7);
+							offset += 7;
+							return Promise.resolve(Object.assign({ done: false as const }, { value }));
+						},
+					};
+				},
+			};
+			const result = yield* readCache(chunks);
+			expect(result.manifest).toEqual(scriptFixture.manifest);
+			expect(result.compiledScripts).toEqual(scriptFixture.compiledScripts);
+			expect(result.compiledClient?.files).toEqual(
+				compiledClientFixture.files
+					.slice()
+					.sort((left, right) => compareNames(left.name, right.name)),
+			);
+			const rewrittenEntries = unzipSync(writePluginArchive(cached(result)));
+			for (const [path, bytes] of Object.entries(unzipSync(pluginBytes))) {
+				if (path !== "cache/manifest.json") {
+					expect(rewrittenEntries[path]).toEqual(bytes);
 				}
-			}),
-		testTimeout,
+			}
+		}),
 	);
 
 	it("maps a failed external async iterable to the archive error", () => {
@@ -867,33 +841,30 @@ describe("plugin archive", () => {
 		);
 	});
 
-	it.live(
-		"returns a boundary archive accepted by its reader",
-		() =>
-			Effect.gen(function* () {
-				const path = pathAtBytes(PLUGIN_ARCHIVE_LIMITS.maxPathBytes);
-				const bytes = new Uint8Array(PLUGIN_ARCHIVE_LIMITS.maxCompiledClientBytes);
-				const pluginBytes = writePluginArchive(
-					cached({
-						catalogs,
-						manifest: fixture.manifest,
-						compiledClient: clientFixture([
-							{
-								contents: bytes,
-								staticImports: [],
-								contentType: "image/svg+xml",
-								name: path.slice("compiled-client/files/".length),
-							},
-						]),
-					}),
-				);
-				const result = yield* readCache(pluginBytes);
+	it.live("returns a boundary archive accepted by its reader", () =>
+		Effect.gen(function* () {
+			const path = pathAtBytes(PLUGIN_ARCHIVE_LIMITS.maxPathBytes);
+			const bytes = new Uint8Array(PLUGIN_ARCHIVE_LIMITS.maxCompiledClientBytes);
+			const pluginBytes = writePluginArchive(
+				cached({
+					catalogs,
+					manifest: fixture.manifest,
+					compiledClient: clientFixture([
+						{
+							contents: bytes,
+							staticImports: [],
+							contentType: "image/svg+xml",
+							name: path.slice("compiled-client/files/".length),
+						},
+					]),
+				}),
+			);
+			const result = yield* readCache(pluginBytes);
 
-				expect(sha256Hex(result.compiledClient?.files[0]?.contents ?? new Uint8Array(0))).toBe(
-					sha256Hex(bytes),
-				);
-			}),
-		testTimeout,
+			expect(sha256Hex(result.compiledClient?.files[0]?.contents ?? new Uint8Array(0))).toBe(
+				sha256Hex(bytes),
+			);
+		}),
 	);
 
 	it.live("accepts and round trips a compact manifest exactly at the byte limit", () =>
@@ -963,55 +934,49 @@ describe("plugin archive", () => {
 			expectReason(builtBy({ ryotRelease: "11.0.0" }, fixture.manifest), "cache-invalid"));
 	});
 
-	it.live(
-		"rejects a compiled client with a non-canonical file path",
-		() =>
-			Effect.gen(function* () {
-				const file = artifactFile(compiledClientFixture, "plugin.js");
-				const compiledClient = {
-					...compiledClientFixture,
-					files: [{ ...file, name: "../plugin.js" }],
-				};
-				expectWriteReason({ ...fixture, compiledClient }, "path-noncanonical");
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-							["compiled-client/files/../plugin.js", file.contents],
-						]),
-						"path-noncanonical",
-					),
-				);
-			}),
-		testTimeout,
+	it.live("rejects a compiled client with a non-canonical file path", () =>
+		Effect.gen(function* () {
+			const file = artifactFile(compiledClientFixture, "plugin.js");
+			const compiledClient = {
+				...compiledClientFixture,
+				files: [{ ...file, name: "../plugin.js" }],
+			};
+			expectWriteReason({ ...fixture, compiledClient }, "path-noncanonical");
+			yield* Effect.promise(() =>
+				expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+						["compiled-client/files/../plugin.js", file.contents],
+					]),
+					"path-noncanonical",
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"rejects compiled client bytes over the artifact limit in the writer and reader",
-		() =>
-			Effect.gen(function* () {
-				const contents = new Uint8Array(PLUGIN_ARCHIVE_LIMITS.maxCompiledClientBytes + 1);
-				const file = {
-					contents,
-					staticImports: [],
-					name: "index.html",
-					contentType: "text/html; charset=utf-8",
-				};
-				const compiledClient = { ...compiledClientFixture, files: [file] };
-				expectWriteReason({ ...fixture, compiledClient }, "compiled-client-bytes-exceeded");
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-							["compiled-client/files/index.html", contents],
-						]),
-						"compiled-client-bytes-exceeded",
-					),
-				);
-			}),
-		testTimeout,
+	it.live("rejects compiled client bytes over the artifact limit in the writer and reader", () =>
+		Effect.gen(function* () {
+			const contents = new Uint8Array(PLUGIN_ARCHIVE_LIMITS.maxCompiledClientBytes + 1);
+			const file = {
+				contents,
+				staticImports: [],
+				name: "index.html",
+				contentType: "text/html; charset=utf-8",
+			};
+			const compiledClient = { ...compiledClientFixture, files: [file] };
+			expectWriteReason({ ...fixture, compiledClient }, "compiled-client-bytes-exceeded");
+			yield* Effect.promise(() =>
+				expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+						["compiled-client/files/index.html", contents],
+					]),
+					"compiled-client-bytes-exceeded",
+				),
+			);
+		}),
 	);
 
 	it.live(
@@ -1042,88 +1007,78 @@ describe("plugin archive", () => {
 					),
 				);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"rejects incomplete and malformed compiled client metadata",
-		() =>
-			Effect.gen(function* () {
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							["compiled-client/metadata.json", compiledClientMetadata(compiledClientFixture)],
-							[
-								"compiled-client/files/index.html",
-								artifactFile(compiledClientFixture, "index.html").contents,
-							],
-						]),
-						"compiled-client-invalid",
-					),
-				);
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							["compiled-client/metadata.json", encoder.encode('{"format":"wrong"}')],
-						]),
-						"compiled-client-invalid",
-					),
-				);
-			}),
-		testTimeout,
+	it.live("rejects incomplete and malformed compiled client metadata", () =>
+		Effect.gen(function* () {
+			yield* Effect.promise(() =>
+				expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["compiled-client/metadata.json", compiledClientMetadata(compiledClientFixture)],
+						[
+							"compiled-client/files/index.html",
+							artifactFile(compiledClientFixture, "index.html").contents,
+						],
+					]),
+					"compiled-client-invalid",
+				),
+			);
+			yield* Effect.promise(() =>
+				expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["compiled-client/metadata.json", encoder.encode('{"format":"wrong"}')],
+					]),
+					"compiled-client-invalid",
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"rejects unsupported compiled client output content types",
-		() =>
-			Effect.gen(function* () {
-				const originalFile = artifactFile(compiledClientFixture, "plugin.js");
-				const file = {
-					staticImports: [],
-					name: originalFile.name,
-					contents: originalFile.contents,
-					contentType: "application/json",
-				};
-				const compiledClient = { ...compiledClientFixture, files: [file] };
-				expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-							["compiled-client/files/plugin.js", file.contents],
-						]),
-						"compiled-client-invalid",
-					),
-				);
-			}),
-		testTimeout,
+	it.live("rejects unsupported compiled client output content types", () =>
+		Effect.gen(function* () {
+			const originalFile = artifactFile(compiledClientFixture, "plugin.js");
+			const file = {
+				staticImports: [],
+				name: originalFile.name,
+				contents: originalFile.contents,
+				contentType: "application/json",
+			};
+			const compiledClient = { ...compiledClientFixture, files: [file] };
+			expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
+			yield* Effect.promise(() =>
+				expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+						["compiled-client/files/plugin.js", file.contents],
+					]),
+					"compiled-client-invalid",
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"rejects invalid UTF-8 compiled client JavaScript in writer and reader",
-		() =>
-			Effect.gen(function* () {
-				const file = {
-					...artifactFile(compiledClientFixture, "plugin.js"),
-					contents: new Uint8Array([0xff]),
-				};
-				const compiledClient = { ...compiledClientFixture, files: [file] };
-				expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-							["compiled-client/files/plugin.js", file.contents],
-						]),
-						"compiled-client-invalid",
-					),
-				);
-			}),
-		testTimeout,
+	it.live("rejects invalid UTF-8 compiled client JavaScript in writer and reader", () =>
+		Effect.gen(function* () {
+			const file = {
+				...artifactFile(compiledClientFixture, "plugin.js"),
+				contents: new Uint8Array([0xff]),
+			};
+			const compiledClient = { ...compiledClientFixture, files: [file] };
+			expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
+			yield* Effect.promise(() =>
+				expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+						["compiled-client/files/plugin.js", file.contents],
+					]),
+					"compiled-client-invalid",
+				),
+			);
+		}),
 	);
 
 	it("rejects the compressed byte limit", () =>

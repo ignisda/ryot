@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import { testText } from "@ryot-io/kernel-messages/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { useState } from "react";
 
@@ -62,35 +61,29 @@ describe("RadioGroup", () => {
 		expect(tabStops().map((radio) => radio.getAttribute("aria-label"))).toEqual(["Light"]);
 	});
 
-	it.live(
-		"moves selection with the focus on arrow keys and wraps around",
-		() =>
-			Effect.gen(function* () {
-				render(<ThemeChoice initial="light" />);
+	it.live("moves selection with the focus on arrow keys and wraps around", () =>
+		Effect.gen(function* () {
+			render(<ThemeChoice initial="light" />);
 
-				act(() => screen.getByRole("radio", { name: "Light" }).focus());
-				yield* press("Light", "ArrowRight", "Dark");
-				yield* press("Dark", "ArrowDown", "System");
-				yield* press("System", "ArrowRight", "Light");
-				yield* press("Light", "ArrowLeft", "System");
-				yield* press("System", "ArrowUp", "Dark");
-			}),
-		testTimeout,
+			act(() => screen.getByRole("radio", { name: "Light" }).focus());
+			yield* press("Light", "ArrowRight", "Dark");
+			yield* press("Dark", "ArrowDown", "System");
+			yield* press("System", "ArrowRight", "Light");
+			yield* press("Light", "ArrowLeft", "System");
+			yield* press("System", "ArrowUp", "Dark");
+		}),
 	);
 
-	it.live(
-		"never selects or focuses a disabled option",
-		() =>
-			Effect.gen(function* () {
-				render(<ThemeChoice initial="light" disabled="dark" />);
+	it.live("never selects or focuses a disabled option", () =>
+		Effect.gen(function* () {
+			render(<ThemeChoice initial="light" disabled="dark" />);
 
-				fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
-				expect(checked().map((radio) => radio.getAttribute("aria-label"))).toEqual(["Light"]);
+			fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+			expect(checked().map((radio) => radio.getAttribute("aria-label"))).toEqual(["Light"]);
 
-				act(() => screen.getByRole("radio", { name: "Light" }).focus());
-				yield* press("Light", "ArrowRight", "System");
-			}),
-		testTimeout,
+			act(() => screen.getByRole("radio", { name: "Light" }).focus());
+			yield* press("Light", "ArrowRight", "System");
+		}),
 	);
 });
 

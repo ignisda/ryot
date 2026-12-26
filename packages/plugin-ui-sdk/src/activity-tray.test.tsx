@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import { testText } from "@ryot-io/kernel-messages/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { ActivityTray, type ActivityTrayEntry } from "./activity-tray";
@@ -76,52 +75,46 @@ describe("ActivityTray", () => {
 		expect(live[0]?.textContent).toBe("Journal: Logged entry 3 saved");
 	});
 
-	it.live(
-		"updates entries in place and drops removed ones without dismissing them",
-		() =>
-			Effect.gen(function* () {
-				const calls: string[] = [];
-				const entry = (status: string) => ({
-					status,
-					id: "a",
-					source: "Journal",
-					tone: "pending" as const,
-					title: testText("Entry"),
-					onDismiss: () => calls.push("dismiss"),
-				});
-				const view = render(trayWith([entry("Saving…")]));
+	it.live("updates entries in place and drops removed ones without dismissing them", () =>
+		Effect.gen(function* () {
+			const calls: string[] = [];
+			const entry = (status: string) => ({
+				status,
+				id: "a",
+				source: "Journal",
+				tone: "pending" as const,
+				title: testText("Entry"),
+				onDismiss: () => calls.push("dismiss"),
+			});
+			const view = render(trayWith([entry("Saving…")]));
 
-				view.rerender(trayWith([entry("Saved")]));
-				expect(screen.getByRole("article", { name: "Journal: Entry" }).textContent).toContain(
-					"Saved",
-				);
+			view.rerender(trayWith([entry("Saved")]));
+			expect(screen.getByRole("article", { name: "Journal: Entry" }).textContent).toContain(
+				"Saved",
+			);
 
-				view.rerender(trayWith([]));
-				yield* Effect.promise(() => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()));
-				expect(calls).toEqual([]);
-			}),
-		testTimeout,
+			view.rerender(trayWith([]));
+			yield* Effect.promise(() => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()));
+			expect(calls).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"dismisses a timed entry once its timeout passes, even across updates",
-		() =>
-			Effect.gen(function* () {
-				const calls: string[] = [];
-				const entry = (status: string) => ({
-					status,
-					id: "a",
-					timeout: 50,
-					source: "Home",
-					tone: "success" as const,
-					title: testText("Pinned"),
-					onDismiss: () => calls.push("dismiss"),
-				});
-				const view = render(trayWith([entry("Saved")]));
-				view.rerender(trayWith([entry("Saved")]));
-				yield* Effect.promise(() => waitFor(() => expect(calls).toEqual(["dismiss"])));
-			}),
-		testTimeout,
+	it.live("dismisses a timed entry once its timeout passes, even across updates", () =>
+		Effect.gen(function* () {
+			const calls: string[] = [];
+			const entry = (status: string) => ({
+				status,
+				id: "a",
+				timeout: 50,
+				source: "Home",
+				tone: "success" as const,
+				title: testText("Pinned"),
+				onDismiss: () => calls.push("dismiss"),
+			});
+			const view = render(trayWith([entry("Saved")]));
+			view.rerender(trayWith([entry("Saved")]));
+			yield* Effect.promise(() => waitFor(() => expect(calls).toEqual(["dismiss"])));
+		}),
 	);
 
 	it("starts a date from today once saved, and waits while one is being picked", () => {

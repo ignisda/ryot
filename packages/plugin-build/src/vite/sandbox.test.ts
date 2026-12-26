@@ -2,8 +2,7 @@ import { describe, expect } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Result, Schema } from "effect";
 
 import { buildSandboxEsm, buildSandboxEsmPackage } from "./sandbox";
@@ -55,36 +54,30 @@ describe("Sandbox ESM audit", () => {
 		['new Event("vite:preloadError");', "forbidden runtime helper"],
 		["new Event(`vite:preloadError`);", "forbidden runtime helper"],
 		['new Event("vite:\\x70reloadError");', "forbidden runtime helper"],
-	] as const)(
-		"rejects %s",
-		([javascript, message]) =>
-			Effect.sync(() => {
-				const result = auditSandboxEsmOutput(javascript, new Set(["approved"]));
-				expect(Result.isFailure(result) && result.failure.message).toContain(message);
-			}),
-		testTimeout,
+	] as const)("rejects %s", ([javascript, message]) =>
+		Effect.sync(() => {
+			const result = auditSandboxEsmOutput(javascript, new Set(["approved"]));
+			expect(Result.isFailure(result) && result.failure.message).toContain(message);
+		}),
 	);
 
-	it.effect(
-		"allows approved imports and ignores comments, strings, and source-map text",
-		() =>
-			Effect.sync(() => {
-				expect(
-					auditSandboxEsmOutput(
-						[
-							'import value from "approved";',
-							'await import("approved");',
-							'const text = \'Bun require("ignored") import("node:path") /*\';',
-							'const eventName = "vite:preloadError";',
-							'// Bun.file("ignored")',
-							'/* document.getElementsByTagName("ignored") */',
-							'//# sourceMappingURL=data:require("ignored")',
-						].join("\n"),
-						new Set(["approved"]),
-					),
-				).toEqual(Result.succeed(["approved"]));
-			}),
-		testTimeout,
+	it.effect("allows approved imports and ignores comments, strings, and source-map text", () =>
+		Effect.sync(() => {
+			expect(
+				auditSandboxEsmOutput(
+					[
+						'import value from "approved";',
+						'await import("approved");',
+						'const text = \'Bun require("ignored") import("node:path") /*\';',
+						'const eventName = "vite:preloadError";',
+						'// Bun.file("ignored")',
+						'/* document.getElementsByTagName("ignored") */',
+						'//# sourceMappingURL=data:require("ignored")',
+					].join("\n"),
+					new Set(["approved"]),
+				),
+			).toEqual(Result.succeed(["approved"]));
+		}),
 	);
 
 	it.effect(
@@ -103,30 +96,26 @@ describe("Sandbox ESM audit", () => {
 					),
 				).toEqual(Result.succeed(["alpha", "middle", "zeta"]));
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"allows only explicitly approved non-literal dynamic import expressions",
-		() =>
-			Effect.sync(() => {
-				expect(
-					auditSandboxEsmOutput(
-						"await import(payload.moduleUrl);",
-						new Set(),
-						new Set(["payload.moduleUrl"]),
-					),
-				).toEqual(Result.succeed([]));
-				const rejected = auditSandboxEsmOutput(
-					"await import(other.moduleUrl);",
+	it.effect("allows only explicitly approved non-literal dynamic import expressions", () =>
+		Effect.sync(() => {
+			expect(
+				auditSandboxEsmOutput(
+					"await import(payload.moduleUrl);",
 					new Set(),
 					new Set(["payload.moduleUrl"]),
-				);
-				expect(Result.isFailure(rejected) && rejected.failure.message).toContain(
-					"non-literal dynamic import",
-				);
-			}),
-		testTimeout,
+				),
+			).toEqual(Result.succeed([]));
+			const rejected = auditSandboxEsmOutput(
+				"await import(other.moduleUrl);",
+				new Set(),
+				new Set(["payload.moduleUrl"]),
+			);
+			expect(Result.isFailure(rejected) && rejected.failure.message).toContain(
+				"non-literal dynamic import",
+			);
+		}),
 	);
 });
 
@@ -169,52 +158,45 @@ describe("Sandbox ESM build", () => {
 						javascript: "export const value = 1;",
 					});
 				}),
-			testTimeout,
 		);
 	});
 
 	layer(fakeLayer("extra.mjs"))((test) => {
-		test.effect(
-			"rejects unsafe staged entries, unexpected outputs, and audited output",
-			() =>
-				Effect.gen(function* () {
-					const common = {
-						outputFile: "module.mjs",
-						approvedExternalSpecifiers: new Set<string>(),
-						sources: [{ path: "entry.ts", contents: "export {};" }],
-					};
-					const unsafe = yield* Effect.flip(buildSandboxEsm({ ...common, entry: "../entry.ts" }));
-					expect(unsafe.reason).toBe("invalid-input");
-					const unexpected = yield* Effect.flip(buildSandboxEsm({ ...common, entry: "entry.ts" }));
-					expect(unexpected.reason).toBe("invalid-output");
-					yield* (yield* FakeViteBuild).respondWith(() =>
-						Effect.succeed(emitted("module.mjs", 'import "node:path";')),
-					);
-					const audited = yield* Effect.flip(buildSandboxEsm({ ...common, entry: "entry.ts" }));
-					expect(audited.reason).toBe("invalid-output");
-					expect(audited.diagnostics?.[0]?.message).toContain("forbidden runtime import");
-				}),
-			testTimeout,
+		test.effect("rejects unsafe staged entries, unexpected outputs, and audited output", () =>
+			Effect.gen(function* () {
+				const common = {
+					outputFile: "module.mjs",
+					approvedExternalSpecifiers: new Set<string>(),
+					sources: [{ path: "entry.ts", contents: "export {};" }],
+				};
+				const unsafe = yield* Effect.flip(buildSandboxEsm({ ...common, entry: "../entry.ts" }));
+				expect(unsafe.reason).toBe("invalid-input");
+				const unexpected = yield* Effect.flip(buildSandboxEsm({ ...common, entry: "entry.ts" }));
+				expect(unexpected.reason).toBe("invalid-output");
+				yield* (yield* FakeViteBuild).respondWith(() =>
+					Effect.succeed(emitted("module.mjs", 'import "node:path";')),
+				);
+				const audited = yield* Effect.flip(buildSandboxEsm({ ...common, entry: "entry.ts" }));
+				expect(audited.reason).toBe("invalid-output");
+				expect(audited.diagnostics?.[0]?.message).toContain("forbidden runtime import");
+			}),
 		);
 	});
 
 	layer(liveLayer)((test) => {
-		test.effect(
-			"omits trusted dependency maps while preserving their executable exports",
-			() =>
-				Effect.gen(function* () {
-					const result = yield* buildSandboxEsm({
-						sourceMap: false,
-						outputFile: "runtime.mjs",
-						approvedExternalSpecifiers: new Set(),
-						entry: fileURLToPath(new URL("./test-fixtures/default-entry.mjs", import.meta.url)),
-					});
-					expect(result.javascript).not.toContain("sourceMappingURL");
-					const module = yield* importDefaultEntry(result.javascript);
-					expect(module.named).toBe("named");
-					expect(module.default()).toBe("default");
-				}),
-			testTimeout,
+		test.effect("omits trusted dependency maps while preserving their executable exports", () =>
+			Effect.gen(function* () {
+				const result = yield* buildSandboxEsm({
+					sourceMap: false,
+					outputFile: "runtime.mjs",
+					approvedExternalSpecifiers: new Set(),
+					entry: fileURLToPath(new URL("./test-fixtures/default-entry.mjs", import.meta.url)),
+				});
+				expect(result.javascript).not.toContain("sourceMappingURL");
+				const module = yield* importDefaultEntry(result.javascript);
+				expect(module.named).toBe("named");
+				expect(module.default()).toBe("default");
+			}),
 		);
 	});
 });
@@ -269,7 +251,6 @@ describe("Sandbox ESM package build", () => {
 					);
 					expect(unsafe.reason).toBe("invalid-input");
 				}),
-			testTimeout,
 		);
 	});
 });

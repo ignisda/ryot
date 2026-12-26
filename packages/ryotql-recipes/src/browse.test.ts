@@ -13,7 +13,7 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { compileSort } from "@ryot-io/ryotql/sort";
-import { it as effectIt } from "@voila.dev/effect-bun-test";
+import { it as effectIt } from "@ryot-io/testing/effect-test";
 import { Effect, Result } from "effect";
 
 import { type BrowseSchema, loadEntitySchemaBrowse, nameSortTarget } from "./browse";

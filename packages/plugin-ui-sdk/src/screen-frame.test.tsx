@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect } from "bun:test";
 
 import { testText } from "@ryot-io/kernel-messages/testing";
+import { it } from "@ryot-io/testing/effect-test";
 import { act, screen } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { type ReactNode, useRef } from "react";
 
 import { render } from "./i18n.test-support";

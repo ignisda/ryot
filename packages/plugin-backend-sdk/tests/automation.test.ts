@@ -7,8 +7,7 @@ import {
 } from "@ryot-io/plugin-backend-sdk/automation";
 import { signalAutomationInput } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 const signal = (properties: Readonly<Record<string, unknown>>) =>
 	signalAutomationInput({
@@ -44,6 +43,5 @@ describe("signal notifications", () => {
 				expect(failure).toBeInstanceOf(SignalNotificationError);
 				expect(failure.message).toContain("count.changed has invalid properties");
 			}),
-		testTimeout,
 	);
 });

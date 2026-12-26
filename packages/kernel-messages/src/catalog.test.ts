@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { catalogRegistry } from "@ryot-io/i18n/catalog";
 import { format } from "@ryot-io/i18n/format";
 import { KERNEL_NAMESPACE, unavailableMessage } from "@ryot-io/i18n/message";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { kernelLocales, loadKernelCatalog } from "../dist/catalog";

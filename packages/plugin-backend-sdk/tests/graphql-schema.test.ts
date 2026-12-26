@@ -10,8 +10,7 @@ import {
 	validateGraphqlQueries,
 } from "@ryot-io/plugin-backend-sdk/graphql-schema";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it as effectIt } from "@voila.dev/effect-bun-test";
+import { it as effectIt } from "@ryot-io/testing/effect-test";
 import { buildSchema, introspectionFromSchema } from "graphql";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -83,42 +82,36 @@ describe("validateGraphqlQueries", () => {
 });
 
 describe("printGraphqlQuerySchema", () => {
-	effectIt.effect(
-		"keeps only the query side, sorted",
-		() =>
-			Effect.gen(function* () {
-				const responseBody = yield* encodeJson({ data: introspectionFromSchema(buildSchema(sdl)) });
-				expect(yield* printGraphqlQuerySchema(responseBody)).toBe(
-					[
-						"type Bed {\n  id: Int!\n  tags: [String]\n  title: String\n}",
-						"input BedFilter {\n  title: TextFilter\n}",
-						"type Query {\n  bed(id: Int!): Bed\n  beds(where: BedFilter): [Bed!]!\n}",
-						"input TextFilter {\n  _eq: String\n  _ilike: String\n}",
-					].join("\n\n"),
-				);
-			}),
-		testTimeout,
+	effectIt.effect("keeps only the query side, sorted", () =>
+		Effect.gen(function* () {
+			const responseBody = yield* encodeJson({ data: introspectionFromSchema(buildSchema(sdl)) });
+			expect(yield* printGraphqlQuerySchema(responseBody)).toBe(
+				[
+					"type Bed {\n  id: Int!\n  tags: [String]\n  title: String\n}",
+					"input BedFilter {\n  title: TextFilter\n}",
+					"type Query {\n  bed(id: Int!): Bed\n  beds(where: BedFilter): [Bed!]!\n}",
+					"input TextFilter {\n  _eq: String\n  _ilike: String\n}",
+				].join("\n\n"),
+			);
+		}),
 	);
 
-	effectIt.effect(
-		"prunes unreferenced fields and input fields when queries are supplied",
-		() =>
-			Effect.gen(function* () {
-				const responseBody = yield* encodeJson({ data: introspectionFromSchema(buildSchema(sdl)) });
-				const printed = yield* printGraphqlQuerySchema(responseBody, [
-					bedQuery(
-						Schema.NullOr(Schema.Struct({ id: Schema.Int, title: Schema.NullOr(Schema.String) })),
-					),
-				]);
-				expect(printed).toBe(
-					[
-						"type Bed {\n  id: Int!\n  title: String\n}",
-						"input BedFilter {\n  title: TextFilter\n}",
-						"type Query {\n  bed(id: Int!): Bed\n  beds(where: BedFilter): [Bed!]!\n}",
-						"input TextFilter {\n  _eq: String\n}",
-					].join("\n\n"),
-				);
-			}),
-		testTimeout,
+	effectIt.effect("prunes unreferenced fields and input fields when queries are supplied", () =>
+		Effect.gen(function* () {
+			const responseBody = yield* encodeJson({ data: introspectionFromSchema(buildSchema(sdl)) });
+			const printed = yield* printGraphqlQuerySchema(responseBody, [
+				bedQuery(
+					Schema.NullOr(Schema.Struct({ id: Schema.Int, title: Schema.NullOr(Schema.String) })),
+				),
+			]);
+			expect(printed).toBe(
+				[
+					"type Bed {\n  id: Int!\n  title: String\n}",
+					"input BedFilter {\n  title: TextFilter\n}",
+					"type Query {\n  bed(id: Int!): Bed\n  beds(where: BedFilter): [Bed!]!\n}",
+					"input TextFilter {\n  _eq: String\n}",
+				].join("\n\n"),
+			);
+		}),
 	);
 });

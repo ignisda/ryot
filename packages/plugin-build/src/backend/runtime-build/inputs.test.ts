@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunServices } from "@effect/platform-bun";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Path } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
@@ -31,66 +30,60 @@ const limitedPreparation = (
 	});
 
 it.layer(BunServices.layer)("sandboxRuntimeInputs", (test) => {
-	test.effect(
-		"covers deterministic sandbox runtime preparation inputs",
-		() =>
-			Effect.gen(function* () {
-				const path = yield* Path.Path;
-				const compilerDirectory = path.dirname(Bun.fileURLToPath(import.meta.url));
-				const packageDirectory = path.resolve(compilerDirectory, "../../../../../kernel/sandbox");
-				const inputs = yield* sandboxRuntimeInputs(packageDirectory, [
-					"guest/invocation.ts",
-					"protocol/messages.ts",
-				]);
-				for (const expected of [
-					"bun.lock",
-					"package.json",
-					"kernel/sandbox/package.json",
-					"kernel/sandbox/tooling/runtime.ts",
-					"packages/plugin-build/package.json",
-					"packages/plugin-build/src/backend/runtime-build/payload.ts",
-					"packages/plugin-build/src/backend/runtime-build/inputs.ts",
-					"packages/plugin-build/src/backend/runtime-build/registry.ts",
-					"packages/plugin-build/src/backend/runtime-build/source-tree.ts",
-					"kernel/sandbox/src/guest/invocation.ts",
-					"kernel/sandbox/src/protocol/messages.ts",
-					"packages/contract/src/modules/ryotql/language.ts",
-					"packages/ryotql/src/index.ts",
-					"packages/ryotql-recipes/src/codecs.ts",
-					"packages/plugin-backend-sdk/src/runtime-registry.ts",
-					"packages/ts-utils/src/crypto.ts",
-					"packages/plugin-build/src/typescript/session.ts",
-					"packages/plugin-build/src/vite/sandbox.ts",
-				]) {
-					expect(Object.hasOwn(inputs, expected), expected).toBe(true);
-				}
-				const paths = Object.keys(inputs);
-				expect(paths).toEqual([...paths].sort());
-				expect(paths.some((entry) => entry.includes("node_modules"))).toBe(false);
-				expect(paths.some((entry) => entry.endsWith(".generated.ts"))).toBe(false);
-				expect(paths.some((entry) => entry.endsWith(".test.ts"))).toBe(false);
-			}),
-		testTimeout,
+	test.effect("covers deterministic sandbox runtime preparation inputs", () =>
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const compilerDirectory = path.dirname(Bun.fileURLToPath(import.meta.url));
+			const packageDirectory = path.resolve(compilerDirectory, "../../../../../kernel/sandbox");
+			const inputs = yield* sandboxRuntimeInputs(packageDirectory, [
+				"guest/invocation.ts",
+				"protocol/messages.ts",
+			]);
+			for (const expected of [
+				"bun.lock",
+				"package.json",
+				"kernel/sandbox/package.json",
+				"kernel/sandbox/tooling/runtime.ts",
+				"packages/plugin-build/package.json",
+				"packages/plugin-build/src/backend/runtime-build/payload.ts",
+				"packages/plugin-build/src/backend/runtime-build/inputs.ts",
+				"packages/plugin-build/src/backend/runtime-build/registry.ts",
+				"packages/plugin-build/src/backend/runtime-build/source-tree.ts",
+				"kernel/sandbox/src/guest/invocation.ts",
+				"kernel/sandbox/src/protocol/messages.ts",
+				"packages/contract/src/modules/ryotql/language.ts",
+				"packages/ryotql/src/index.ts",
+				"packages/ryotql-recipes/src/codecs.ts",
+				"packages/plugin-backend-sdk/src/runtime-registry.ts",
+				"packages/ts-utils/src/crypto.ts",
+				"packages/plugin-build/src/typescript/session.ts",
+				"packages/plugin-build/src/vite/sandbox.ts",
+			]) {
+				expect(Object.hasOwn(inputs, expected), expected).toBe(true);
+			}
+			const paths = Object.keys(inputs);
+			expect(paths).toEqual([...paths].sort());
+			expect(paths.some((entry) => entry.includes("node_modules"))).toBe(false);
+			expect(paths.some((entry) => entry.endsWith(".generated.ts"))).toBe(false);
+			expect(paths.some((entry) => entry.endsWith(".test.ts"))).toBe(false);
+		}),
 	);
 
-	test.effect(
-		"rejects symbolic links before reading preparation inputs",
-		() =>
-			Effect.gen(function* () {
-				const failure = yield* limitedPreparation(
-					(root, runtimeDirectory) =>
-						Effect.gen(function* () {
-							const fs = yield* FileSystem.FileSystem;
-							const target = `${root}/outside.ts`;
-							yield* fs.writeFileString(target, "export {};");
-							yield* fs.symlink(target, `${runtimeDirectory}/invocation.ts`);
-						}),
-					{},
-				);
-				expect(failure).toMatchObject({ reason: "symbolic-link", _tag: "SourceWalkError" });
-				expect(String(failure)).toContain("invocation.ts");
-			}).pipe(Effect.scoped),
-		testTimeout,
+	test.effect("rejects symbolic links before reading preparation inputs", () =>
+		Effect.gen(function* () {
+			const failure = yield* limitedPreparation(
+				(root, runtimeDirectory) =>
+					Effect.gen(function* () {
+						const fs = yield* FileSystem.FileSystem;
+						const target = `${root}/outside.ts`;
+						yield* fs.writeFileString(target, "export {};");
+						yield* fs.symlink(target, `${runtimeDirectory}/invocation.ts`);
+					}),
+				{},
+			);
+			expect(failure).toMatchObject({ reason: "symbolic-link", _tag: "SourceWalkError" });
+			expect(String(failure)).toContain("invocation.ts");
+		}).pipe(Effect.scoped),
 	);
 
 	test.effect.each([
@@ -122,13 +115,10 @@ it.layer(BunServices.layer)("sandboxRuntimeInputs", (test) => {
 					yield* fs.writeFileString(`${runtimeDirectory}/invocation.ts`, "ab");
 				}),
 		},
-	] as const)(
-		"rejects preparation inputs at the $reason",
-		({ limits, reason, fixture }) =>
-			Effect.gen(function* () {
-				const failure = yield* limitedPreparation(fixture, limits);
-				expect(failure).toMatchObject({ reason, _tag: "SourceWalkError" });
-			}).pipe(Effect.scoped),
-		testTimeout,
+	] as const)("rejects preparation inputs at the $reason", ({ limits, reason, fixture }) =>
+		Effect.gen(function* () {
+			const failure = yield* limitedPreparation(fixture, limits);
+			expect(failure).toMatchObject({ reason, _tag: "SourceWalkError" });
+		}).pipe(Effect.scoped),
 	);
 });

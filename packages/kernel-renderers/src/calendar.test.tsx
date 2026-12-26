@@ -14,10 +14,9 @@ import {
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { castDate, castJson, column, field, jsonPath, literal, table } from "@ryot-io/ryotql";
 import { requireInlineDocument } from "@ryot-io/ryotql-recipes/test-utils";
+import { it } from "@ryot-io/testing/effect-test";
 import { stringContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Schema } from "effect";
 
 import CalendarPage, { MAX_SOURCE_OCCURRENCES } from "./calendar";
@@ -301,110 +300,103 @@ describe("calendar renderer", () => {
 				);
 				expect(within(grid).getByRole("button", { name: /^Saturday 14 March,/ })).toBeTruthy();
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"shares the month window across layout changes while paging a source",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* open({ now: march14, search: "month=2026-03" });
-				yield* answerSources(page, [source("tasks")]);
-				const first = yield* nextOccurrenceRequest(page, "tasks");
-				page.navigate(routeLocation("/v/k/calendar", "month=2026-03&layout=month&panel=details"));
-				yield* Effect.promise(() => screen.findByRole("grid"));
-				yield* waitForMessagePortMacrotask;
-				expect(occurrenceRequests(page, "tasks")).toHaveLength(1);
-				page.replyQuery(first.requestId, {
-					outcome: "success",
-					value: {
-						data: {
-							calendarOccurrences: rows(
-								[occurrence("Alpha", "2026-03-14T00:00:00.000Z", "First")],
-								"cursor-1",
-							),
-						},
+	it.live("shares the month window across layout changes while paging a source", () =>
+		Effect.gen(function* () {
+			const page = yield* open({ now: march14, search: "month=2026-03" });
+			yield* answerSources(page, [source("tasks")]);
+			const first = yield* nextOccurrenceRequest(page, "tasks");
+			page.navigate(routeLocation("/v/k/calendar", "month=2026-03&layout=month&panel=details"));
+			yield* Effect.promise(() => screen.findByRole("grid"));
+			yield* waitForMessagePortMacrotask;
+			expect(occurrenceRequests(page, "tasks")).toHaveLength(1);
+			page.replyQuery(first.requestId, {
+				outcome: "success",
+				value: {
+					data: {
+						calendarOccurrences: rows(
+							[occurrence("Alpha", "2026-03-14T00:00:00.000Z", "First")],
+							"cursor-1",
+						),
 					},
-				});
-				const second = yield* answerOccurrences(page, "tasks", [
-					occurrence("Beta", "2026-03-14T00:00:00.000Z", "Second"),
-				]);
-				const document = yield* encodeJson(second.request);
-				expect(document).toContain("cursor-1");
-				expect(document).toContain("2026-03-01");
-				expect(document).toContain("2026-04-01");
+				},
+			});
+			const second = yield* answerOccurrences(page, "tasks", [
+				occurrence("Beta", "2026-03-14T00:00:00.000Z", "Second"),
+			]);
+			const document = yield* encodeJson(second.request);
+			expect(document).toContain("cursor-1");
+			expect(document).toContain("2026-03-01");
+			expect(document).toContain("2026-04-01");
 
-				page.navigate(routeLocation("/v/k/calendar", "month=2026-03"));
-				const day = yield* daySection("2026-03-14");
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(rowTexts(day)).toEqual<unknown>([
-							stringContaining("AlphaFirst"),
-							stringContaining("BetaSecond"),
-						]),
-					),
-				);
-				yield* waitForMessagePortMacrotask;
-				expect(occurrenceRequests(page, "tasks")).toHaveLength(2);
-				expect(page.queryRequests("calendarSources")).toHaveLength(1);
-			}),
-		testTimeout,
+			page.navigate(routeLocation("/v/k/calendar", "month=2026-03"));
+			const day = yield* daySection("2026-03-14");
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(rowTexts(day)).toEqual<unknown>([
+						stringContaining("AlphaFirst"),
+						stringContaining("BetaSecond"),
+					]),
+				),
+			);
+			yield* waitForMessagePortMacrotask;
+			expect(occurrenceRequests(page, "tasks")).toHaveLength(2);
+			expect(page.queryRequests("calendarSources")).toHaveLength(1);
+		}),
 	);
 
-	it.live(
-		"groups a month by day with date-only items first, dimmed past days and fallbacks",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* open({ now: march14 });
-				yield* answerSources(page, [
-					source("tasks"),
-					source("reminders", { art: null, done: null, precision: "instant" }),
-				]);
-				yield* answerOccurrences(page, "tasks", [
-					occurrence("Alpha", "2026-03-10T00:00:00.000Z", "Step 1", {
-						done: true,
-						art: { type: "remote", url: "https://images.example/alpha.webp" },
-					}),
-					occurrence("Alpha", "2026-03-14T00:00:00.000Z", "Step 2", {
-						art: { type: "local", url: "malformed" },
-					}),
-				]);
-				yield* answerOccurrences(page, "reminders", [
-					occurrence("Beta", "2026-03-14T15:30:00.000Z", "Note 3"),
-					occurrence("Beta", "2026-03-14T09:00:00.000Z", "Note 2"),
-				]);
+	it.live("groups a month by day with date-only items first, dimmed past days and fallbacks", () =>
+		Effect.gen(function* () {
+			const page = yield* open({ now: march14 });
+			yield* answerSources(page, [
+				source("tasks"),
+				source("reminders", { art: null, done: null, precision: "instant" }),
+			]);
+			yield* answerOccurrences(page, "tasks", [
+				occurrence("Alpha", "2026-03-10T00:00:00.000Z", "Step 1", {
+					done: true,
+					art: { type: "remote", url: "https://images.example/alpha.webp" },
+				}),
+				occurrence("Alpha", "2026-03-14T00:00:00.000Z", "Step 2", {
+					art: { type: "local", url: "malformed" },
+				}),
+			]);
+			yield* answerOccurrences(page, "reminders", [
+				occurrence("Beta", "2026-03-14T15:30:00.000Z", "Note 3"),
+				occurrence("Beta", "2026-03-14T09:00:00.000Z", "Note 2"),
+			]);
 
-				const past = yield* daySection("2026-03-10");
-				const today = yield* daySection("2026-03-14");
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(rowTexts(today)).toEqual<unknown>([
-							stringContaining("AlphaStep 2"),
-							stringContaining("BetaNote 2"),
-							stringContaining("BetaNote 3"),
-						]),
-					),
-				);
-				expect(
-					within(today)
-						.getAllByTestId("calendar-time")
-						.map((time) => time.textContent),
-				).toEqual(["", "9:00 AM", "3:30 PM"]);
-				expect(within(today).getByText("Today")).toBeTruthy();
-				expect(within(today).getAllByTestId("calendar-icon-tile")).toHaveLength(3);
-				expect(within(today).queryByRole("img", { name: "Done" })).toBeNull();
+			const past = yield* daySection("2026-03-10");
+			const today = yield* daySection("2026-03-14");
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(rowTexts(today)).toEqual<unknown>([
+						stringContaining("AlphaStep 2"),
+						stringContaining("BetaNote 2"),
+						stringContaining("BetaNote 3"),
+					]),
+				),
+			);
+			expect(
+				within(today)
+					.getAllByTestId("calendar-time")
+					.map((time) => time.textContent),
+			).toEqual(["", "9:00 AM", "3:30 PM"]);
+			expect(within(today).getByText("Today")).toBeTruthy();
+			expect(within(today).getAllByTestId("calendar-icon-tile")).toHaveLength(3);
+			expect(within(today).queryByRole("img", { name: "Done" })).toBeNull();
 
-				const [pastRow] = within(past).getAllByRole("link");
-				expect(pastRow?.hasAttribute("data-past")).toBe(true);
-				expect(within(today).getAllByRole("link")[0]?.hasAttribute("data-past")).toBe(false);
-				expect(within(past).getByRole("img", { name: "Done" })).toBeTruthy();
-				expect(within(past).queryByTestId("calendar-icon-tile")).toBeNull();
-				expect(past.querySelector("img")?.getAttribute("src")).toBe(
-					"https://images.example/alpha.webp",
-				);
-				expect(pastRow?.getAttribute("href")).toContain("id-Alpha");
-			}),
-		testTimeout,
+			const [pastRow] = within(past).getAllByRole("link");
+			expect(pastRow?.hasAttribute("data-past")).toBe(true);
+			expect(within(today).getAllByRole("link")[0]?.hasAttribute("data-past")).toBe(false);
+			expect(within(past).getByRole("img", { name: "Done" })).toBeTruthy();
+			expect(within(past).queryByTestId("calendar-icon-tile")).toBeNull();
+			expect(past.querySelector("img")?.getAttribute("src")).toBe(
+				"https://images.example/alpha.webp",
+			);
+			expect(pastRow?.getAttribute("href")).toContain("id-Alpha");
+		}),
 	);
 
 	it.live(
@@ -460,166 +452,150 @@ describe("calendar renderer", () => {
 				expect(rowTexts(day)).toHaveLength(2);
 				expect(within(day).queryByRole("img", { name: "Done" })).toBeNull();
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"opens the agenda from compact month dot cells and focuses the selected day",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* open({ now: march14, compact: true, search: "layout=month" });
-				yield* answerSources(page, [source("tasks"), source("reminders")]);
-				yield* answerOccurrences(
+	it.live("opens the agenda from compact month dot cells and focuses the selected day", () =>
+		Effect.gen(function* () {
+			const page = yield* open({ now: march14, compact: true, search: "layout=month" });
+			yield* answerSources(page, [source("tasks"), source("reminders")]);
+			yield* answerOccurrences(
+				page,
+				"tasks",
+				["Part 1", "Part 2", "Part 3", "Part 4"].map((caption) =>
+					occurrence("Zeta", "2026-03-25T00:00:00.000Z", caption),
+				),
+			);
+			yield* answerOccurrences(page, "reminders", [
+				occurrence("Beta", "2026-03-25T10:00:00.000Z", "Note 1"),
+			]);
+			const cell = yield* Effect.promise(() =>
+				waitFor(() => {
+					const found = document.querySelector<HTMLElement>(
+						'[role="gridcell"][data-day="2026-03-25"]',
+					);
+					expect(found?.textContent).toContain("+2");
+					if (found === null) {
+						throw new Error("Missing cell");
+					}
+					return found;
+				}),
+			);
+			expect(within(cell).queryAllByRole("link")).toHaveLength(0);
+			const button = within(cell).getByRole("button", { name: /, 5 items$/ });
+			expect(button.querySelectorAll('[aria-hidden="true"] > span')).toHaveLength(3);
+			fireEvent.click(button);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(pageSearches(page).at(-1)?.update).toEqual({ layout: null, month: "2026-03" }),
+				),
+			);
+			const section = yield* daySection("2026-03-25");
+			expect(within(section).getAllByRole("link")).toHaveLength(5);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(section.contains(document.activeElement)).toBe(true)),
+			);
+		}),
+	);
+
+	it.live("shows no counts or partial agenda until a month has loaded", () =>
+		Effect.gen(function* () {
+			const page = yield* open({ now: march14 });
+			yield* answerSources(page, [source("tasks"), source("reminders")]);
+			yield* answerOccurrences(page, "tasks", [
+				occurrence("Alpha", "2026-03-20T00:00:00.000Z", "Step 3"),
+			]);
+			yield* waitForMessagePortMacrotask;
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(sourceChips()).toEqual(["reminders sourceWorkspace", "tasks sourceWorkspace1"]),
+				),
+			);
+			expect(screen.getByText("Loading calendar…")).toBeTruthy();
+			expect(document.querySelector("section[data-day]")).toBeNull();
+
+			yield* answerOccurrences(page, "reminders", []);
+			yield* daySection("2026-03-20");
+			expect(sourceChips()).toEqual(["reminders sourceWorkspace0", "tasks sourceWorkspace1"]);
+		}),
+	);
+
+	it.live("reports one failing source while the others still render", () =>
+		Effect.gen(function* () {
+			const page = yield* open({ now: march14 });
+			yield* answerSources(page, [source("tasks"), source("reminders")]);
+			const failing = yield* nextOccurrenceRequest(page, "reminders");
+			page.replyQuery(failing.requestId, { outcome: "failure", reason: "query-failed" });
+			yield* answerOccurrences(page, "tasks", [
+				occurrence("Alpha", "2026-03-20T00:00:00.000Z", "Step 3"),
+			]);
+			yield* daySection("2026-03-20");
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.getByRole("alert").textContent).toContain(
+						"reminders source couldn't be loaded.",
+					),
+				),
+			);
+		}),
+	);
+
+	it.live("stops paging a source at its occurrence cap and says so", () =>
+		Effect.gen(function* () {
+			const page = yield* open({ now: march14, search: "layout=month" });
+			yield* answerSources(page, [source("tasks")]);
+			const pages = MAX_SOURCE_OCCURRENCES / 100;
+			for (let index = 0; index < pages; index += 1) {
+				const request = yield* answerOccurrences(
 					page,
 					"tasks",
-					["Part 1", "Part 2", "Part 3", "Part 4"].map((caption) =>
-						occurrence("Zeta", "2026-03-25T00:00:00.000Z", caption),
+					Array.from({ length: 100 }, (_, item) =>
+						occurrence(`Record ${index}-${item}`, "2026-03-20T00:00:00.000Z", null),
 					),
+					`cursor-${index + 1}`,
 				);
-				yield* answerOccurrences(page, "reminders", [
-					occurrence("Beta", "2026-03-25T10:00:00.000Z", "Note 1"),
-				]);
-				const cell = yield* Effect.promise(() =>
-					waitFor(() => {
-						const found = document.querySelector<HTMLElement>(
-							'[role="gridcell"][data-day="2026-03-25"]',
-						);
-						expect(found?.textContent).toContain("+2");
-						if (found === null) {
-							throw new Error("Missing cell");
-						}
-						return found;
-					}),
+				expect(request.request.pages?.["calendarOccurrences"]).toEqual(
+					index === 0 ? {} : { after: `cursor-${index}` },
 				);
-				expect(within(cell).queryAllByRole("link")).toHaveLength(0);
-				const button = within(cell).getByRole("button", { name: /, 5 items$/ });
-				expect(button.querySelectorAll('[aria-hidden="true"] > span')).toHaveLength(3);
-				fireEvent.click(button);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(pageSearches(page).at(-1)?.update).toEqual({ layout: null, month: "2026-03" }),
+			}
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					screen.getByText(
+						`Showing the first ${testFormatters.number().format(MAX_SOURCE_OCCURRENCES)} items from tasks source.`,
 					),
-				);
-				const section = yield* daySection("2026-03-25");
-				expect(within(section).getAllByRole("link")).toHaveLength(5);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(section.contains(document.activeElement)).toBe(true)),
-				);
-			}),
-		testTimeout,
+				),
+			);
+			expect(occurrenceRequests(page, "tasks")).toHaveLength(pages);
+			expect(
+				screen.getByRole("button", { name: `+${MAX_SOURCE_OCCURRENCES - 3} more` }),
+			).toBeDefined();
+		}),
 	);
 
-	it.live(
-		"shows no counts or partial agenda until a month has loaded",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* open({ now: march14 });
-				yield* answerSources(page, [source("tasks"), source("reminders")]);
-				yield* answerOccurrences(page, "tasks", [
-					occurrence("Alpha", "2026-03-20T00:00:00.000Z", "Step 3"),
-				]);
-				yield* waitForMessagePortMacrotask;
+	it.live("moves sources into a compact sheet whose switches send visibility changes", () =>
+		Effect.gen(function* () {
+			const page = yield* open({ now: march14, compact: true });
+			yield* answerSources(page, [source("tasks"), source("reminders", { isHidden: true })]);
+			yield* answerOccurrences(page, "tasks", []);
+			expect(screen.queryByRole("region", { name: "Sources" })).toBeNull();
+			fireEvent.click(
 				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(sourceChips()).toEqual(["reminders sourceWorkspace", "tasks sourceWorkspace1"]),
-					),
-				);
-				expect(screen.getByText("Loading calendar…")).toBeTruthy();
-				expect(document.querySelector("section[data-day]")).toBeNull();
-
-				yield* answerOccurrences(page, "reminders", []);
-				yield* daySection("2026-03-20");
-				expect(sourceChips()).toEqual(["reminders sourceWorkspace0", "tasks sourceWorkspace1"]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"reports one failing source while the others still render",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* open({ now: march14 });
-				yield* answerSources(page, [source("tasks"), source("reminders")]);
-				const failing = yield* nextOccurrenceRequest(page, "reminders");
-				page.replyQuery(failing.requestId, { outcome: "failure", reason: "query-failed" });
-				yield* answerOccurrences(page, "tasks", [
-					occurrence("Alpha", "2026-03-20T00:00:00.000Z", "Step 3"),
-				]);
-				yield* daySection("2026-03-20");
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.getByRole("alert").textContent).toContain(
-							"reminders source couldn't be loaded.",
-						),
-					),
-				);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"stops paging a source at its occurrence cap and says so",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* open({ now: march14, search: "layout=month" });
-				yield* answerSources(page, [source("tasks")]);
-				const pages = MAX_SOURCE_OCCURRENCES / 100;
-				for (let index = 0; index < pages; index += 1) {
-					const request = yield* answerOccurrences(
-						page,
-						"tasks",
-						Array.from({ length: 100 }, (_, item) =>
-							occurrence(`Record ${index}-${item}`, "2026-03-20T00:00:00.000Z", null),
-						),
-						`cursor-${index + 1}`,
-					);
-					expect(request.request.pages?.["calendarOccurrences"]).toEqual(
-						index === 0 ? {} : { after: `cursor-${index}` },
-					);
-				}
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						screen.getByText(
-							`Showing the first ${testFormatters.number().format(MAX_SOURCE_OCCURRENCES)} items from tasks source.`,
-						),
-					),
-				);
-				expect(occurrenceRequests(page, "tasks")).toHaveLength(pages);
-				expect(
-					screen.getByRole("button", { name: `+${MAX_SOURCE_OCCURRENCES - 3} more` }),
-				).toBeDefined();
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"moves sources into a compact sheet whose switches send visibility changes",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* open({ now: march14, compact: true });
-				yield* answerSources(page, [source("tasks"), source("reminders", { isHidden: true })]);
-				yield* answerOccurrences(page, "tasks", []);
-				expect(screen.queryByRole("region", { name: "Sources" })).toBeNull();
-				fireEvent.click(
-					yield* Effect.promise(() =>
-						waitFor(() => screen.getByRole("button", { name: "Sources, 1 hidden" })),
-					),
-				);
-				const sheet = yield* Effect.promise(() =>
-					waitFor(() => screen.getByRole("dialog", { name: "Sources" })),
-				);
-				const hidden = within(sheet).getByRole("switch", { name: "reminders source" });
-				expect(hidden.getAttribute("aria-checked")).toBe("false");
-				fireEvent.click(hidden);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(page.calendarSourceVisibilityRequests()).toMatchObject([
-							{ isHidden: false, slug: "reminders" },
-						]),
-					),
-				);
-			}),
-		testTimeout,
+					waitFor(() => screen.getByRole("button", { name: "Sources, 1 hidden" })),
+				),
+			);
+			const sheet = yield* Effect.promise(() =>
+				waitFor(() => screen.getByRole("dialog", { name: "Sources" })),
+			);
+			const hidden = within(sheet).getByRole("switch", { name: "reminders source" });
+			expect(hidden.getAttribute("aria-checked")).toBe("false");
+			fireEvent.click(hidden);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(page.calendarSourceVisibilityRequests()).toMatchObject([
+						{ isHidden: false, slug: "reminders" },
+					]),
+				),
+			);
+		}),
 	);
 
 	for (const [timeZone, midnight, beforeMidnight] of [
@@ -628,68 +604,62 @@ describe("calendar renderer", () => {
 	] as const) {
 		describe(timeZone, () => {
 			useTimeZone(timeZone);
-			it.live(
-				`keeps date-only items on their days and instants on local days in ${timeZone}`,
-				() =>
-					Effect.gen(function* () {
-						const page = yield* open({ now: Date.UTC(2026, 0, 20, 12) });
-						yield* answerSources(page, [
-							source("deadlines"),
-							source("reminders", { precision: "instant" }),
-						]);
-						const deadlines = yield* answerOccurrences(page, "deadlines", [
-							occurrence("Gamma", "2026-01-01T00:00:00.000Z", "Due"),
-							occurrence("Delta", "2026-01-31T00:00:00.000Z", "Due"),
-						]);
-						const reminders = yield* answerOccurrences(page, "reminders", [
-							occurrence("Epsilon", midnight, "Note 11"),
-							occurrence("Epsilon", beforeMidnight, "Note 10"),
-						]);
-						expect(yield* encodeJson(deadlines.request)).toContain("2026-01-01");
-						expect(yield* encodeJson(deadlines.request)).toContain("2026-02-01");
-						expect(yield* encodeJson(reminders.request)).toContain(localMonthStart(2026, 0));
-						expect(rowTexts(yield* daySection("2026-01-01"))).toEqual<unknown>([
-							stringContaining("Gamma"),
-						]);
-						expect(rowTexts(yield* daySection("2026-01-31"))).toEqual<unknown>([
-							stringContaining("Delta"),
-						]);
-						expect(rowTexts(yield* daySection("2026-01-15"))).toEqual<unknown>([
-							stringContaining("Note 11"),
-						]);
-						const previous = yield* daySection("2026-01-14");
-						expect(rowTexts(previous)).toEqual<unknown>([stringContaining("Note 10")]);
-						expect(within(previous).getByTestId("calendar-time").textContent).toBe("11:59 PM");
-						// Nothing happens on the 20th, so the agenda opens at the next day with something on it.
-						expect(arrivals).toEqual(["2026-01-31"]);
-					}),
-				testTimeout,
+			it.live(`keeps date-only items on their days and instants on local days in ${timeZone}`, () =>
+				Effect.gen(function* () {
+					const page = yield* open({ now: Date.UTC(2026, 0, 20, 12) });
+					yield* answerSources(page, [
+						source("deadlines"),
+						source("reminders", { precision: "instant" }),
+					]);
+					const deadlines = yield* answerOccurrences(page, "deadlines", [
+						occurrence("Gamma", "2026-01-01T00:00:00.000Z", "Due"),
+						occurrence("Delta", "2026-01-31T00:00:00.000Z", "Due"),
+					]);
+					const reminders = yield* answerOccurrences(page, "reminders", [
+						occurrence("Epsilon", midnight, "Note 11"),
+						occurrence("Epsilon", beforeMidnight, "Note 10"),
+					]);
+					expect(yield* encodeJson(deadlines.request)).toContain("2026-01-01");
+					expect(yield* encodeJson(deadlines.request)).toContain("2026-02-01");
+					expect(yield* encodeJson(reminders.request)).toContain(localMonthStart(2026, 0));
+					expect(rowTexts(yield* daySection("2026-01-01"))).toEqual<unknown>([
+						stringContaining("Gamma"),
+					]);
+					expect(rowTexts(yield* daySection("2026-01-31"))).toEqual<unknown>([
+						stringContaining("Delta"),
+					]);
+					expect(rowTexts(yield* daySection("2026-01-15"))).toEqual<unknown>([
+						stringContaining("Note 11"),
+					]);
+					const previous = yield* daySection("2026-01-14");
+					expect(rowTexts(previous)).toEqual<unknown>([stringContaining("Note 10")]);
+					expect(within(previous).getByTestId("calendar-time").textContent).toBe("11:59 PM");
+					// Nothing happens on the 20th, so the agenda opens at the next day with something on it.
+					expect(arrivals).toEqual(["2026-01-31"]);
+				}),
 			);
 		});
 	}
-	it.live(
-		"uses the account zone for a timed row next to a date-only row",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* open({
-					now: Date.UTC(2026, 10, 22, 12),
-					timeZone: TimeZone.make("Europe/Stockholm"),
-				});
-				yield* answerSources(page, [source("tasks", { instantAt: "instant" })]);
-				const response = yield* answerOccurrences(page, "tasks", [
-					occurrence("Date only", "2026-11-22T00:00:00.000Z", "Due", { instant: null }),
-					occurrence("Timed appointment", "2026-11-22T00:00:00.000Z", "Scheduled", {
-						instant: "2026-11-23T01:00:00.000Z",
-					}),
-				]);
-				expect(yield* encodeJson(response.request)).toContain("2026-10-31T23:00:00.000Z");
-				expect(rowTexts(yield* daySection("2026-11-22"))).toEqual<unknown>([
-					stringContaining("Date only"),
-				]);
-				const nextDay = yield* daySection("2026-11-23");
-				expect(rowTexts(nextDay)).toEqual<unknown>([stringContaining("Timed appointment")]);
-				expect(within(nextDay).getByTestId("calendar-time").textContent).toBe("2:00 AM");
-			}),
-		testTimeout,
+	it.live("uses the account zone for a timed row next to a date-only row", () =>
+		Effect.gen(function* () {
+			const page = yield* open({
+				now: Date.UTC(2026, 10, 22, 12),
+				timeZone: TimeZone.make("Europe/Stockholm"),
+			});
+			yield* answerSources(page, [source("tasks", { instantAt: "instant" })]);
+			const response = yield* answerOccurrences(page, "tasks", [
+				occurrence("Date only", "2026-11-22T00:00:00.000Z", "Due", { instant: null }),
+				occurrence("Timed appointment", "2026-11-22T00:00:00.000Z", "Scheduled", {
+					instant: "2026-11-23T01:00:00.000Z",
+				}),
+			]);
+			expect(yield* encodeJson(response.request)).toContain("2026-10-31T23:00:00.000Z");
+			expect(rowTexts(yield* daySection("2026-11-22"))).toEqual<unknown>([
+				stringContaining("Date only"),
+			]);
+			const nextDay = yield* daySection("2026-11-23");
+			expect(rowTexts(nextDay)).toEqual<unknown>([stringContaining("Timed appointment")]);
+			expect(within(nextDay).getByTestId("calendar-time").textContent).toBe("2:00 AM");
+		}),
 	);
 });

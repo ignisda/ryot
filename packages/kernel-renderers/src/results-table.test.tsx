@@ -9,9 +9,8 @@ import {
 	waitForMessagePortMacrotask,
 } from "@ryot-io/plugin-client-sdk/testing";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Option, Schema } from "effect";
 
 import { mountBrowsingPage, resultsSettings } from "./fixtures/saved-view";
@@ -127,104 +126,95 @@ describe("results table", () => {
 		["ten", "8.0 out of 10"],
 		["hundred", "80 out of 100"],
 	] as const) {
-		it.live(
-			`renders rating cells in the ${scale} scale and leaves unrated rows empty`,
-			() =>
-				Effect.gen(function* () {
-					const page = mountRatings({
-						weekStart: 1,
-						ratingScale: scale,
-						timeZone: TimeZone.make("UTC"),
-					});
-					answerRatings(page, (yield* nextRequest(page, 1)).requestId);
-					yield* Effect.promise(() => screen.findByRole("img", { name: label }));
-					expect(screen.getAllByRole("img")).toHaveLength(1);
-					const cells = screen.getAllByRole("row")[2]?.querySelectorAll("td");
-					expect(cells?.[1]?.textContent).toBe("");
-				}),
-			testTimeout,
+		it.live(`renders rating cells in the ${scale} scale and leaves unrated rows empty`, () =>
+			Effect.gen(function* () {
+				const page = mountRatings({
+					weekStart: 1,
+					ratingScale: scale,
+					timeZone: TimeZone.make("UTC"),
+				});
+				answerRatings(page, (yield* nextRequest(page, 1)).requestId);
+				yield* Effect.promise(() => screen.findByRole("img", { name: label }));
+				expect(screen.getAllByRole("img")).toHaveLength(1);
+				const cells = screen.getAllByRole("row")[2]?.querySelectorAll("td");
+				expect(cells?.[1]?.textContent).toBe("");
+			}),
 		);
 	}
 
-	it.live(
-		"shares the filtered request across unrelated location and viewport updates",
-		() =>
-			Effect.gen(function* () {
-				const search = `filters=${Buffer.from(yield* encodeJson(noteRule)).toString("base64url")}`;
-				const page = mountFiltered(search);
-				const first = yield* nextRequest(page, 1);
-				page.navigate(routeLocation("/v/entry-log", `${search}&panel=details`), { compact: true });
-				yield* Effect.promise(() =>
-					screen.findByRole("button", { name: "Filters, 1 active filter" }),
-				);
-				yield* waitForMessagePortMacrotask;
-				expect(page.queryRequests("entryLog")).toHaveLength(1);
-				expect(yield* encodeJson(first.request)).toContain("Fin");
-				answerRows(page, first.requestId, [{ note: "Finished" }]);
-				yield* Effect.promise(() => screen.findByText("Finished"));
+	it.live("shares the filtered request across unrelated location and viewport updates", () =>
+		Effect.gen(function* () {
+			const search = `filters=${Buffer.from(yield* encodeJson(noteRule)).toString("base64url")}`;
+			const page = mountFiltered(search);
+			const first = yield* nextRequest(page, 1);
+			page.navigate(routeLocation("/v/entry-log", `${search}&panel=details`), { compact: true });
+			yield* Effect.promise(() =>
+				screen.findByRole("button", { name: "Filters, 1 active filter" }),
+			);
+			yield* waitForMessagePortMacrotask;
+			expect(page.queryRequests("entryLog")).toHaveLength(1);
+			expect(yield* encodeJson(first.request)).toContain("Fin");
+			answerRows(page, first.requestId, [{ note: "Finished" }]);
+			yield* Effect.promise(() => screen.findByText("Finished"));
 
-				page.navigate(routeLocation("/v/entry-log", search), { compact: false });
-				yield* Effect.promise(() =>
-					screen.findByRole("button", { name: "Filters, 1 active filter" }),
-				);
-				yield* waitForMessagePortMacrotask;
-				expect(page.queryRequests("entryLog")).toHaveLength(1);
-				expect(screen.getByText("1 result")).toBeTruthy();
-			}),
-		testTimeout,
+			page.navigate(routeLocation("/v/entry-log", search), { compact: false });
+			yield* Effect.promise(() =>
+				screen.findByRole("button", { name: "Filters, 1 active filter" }),
+			);
+			yield* waitForMessagePortMacrotask;
+			expect(page.queryRequests("entryLog")).toHaveLength(1);
+			expect(screen.getByText("1 result")).toBeTruthy();
+		}),
 	);
 
-	it.live(
-		"applies a rule to the URL and the next query, then clears it from its chip",
-		() =>
-			Effect.gen(function* () {
-				const page = mountFiltered();
-				answerRows(page, (yield* nextRequest(page, 1)).requestId, [{ note: "Finished" }]);
+	it.live("applies a rule to the URL and the next query, then clears it from its chip", () =>
+		Effect.gen(function* () {
+			const page = mountFiltered();
+			answerRows(page, (yield* nextRequest(page, 1)).requestId, [{ note: "Finished" }]);
+			yield* Effect.promise(() =>
+				waitFor(() => screen.getByRole("button", { name: "Filters, 0 active filters" })),
+			);
+			fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+			yield* Effect.promise(() => waitFor(() => screen.getByRole("dialog", { name: "Filters" })));
+			fireEvent.click(screen.getByRole("combobox", { name: /^Add filter/ }));
+			const option = yield* Effect.promise(() => screen.findByRole("option", { name: "Note" }));
+			fireEvent.pointerDown(option, { pointerType: "mouse" });
+			fireEvent.click(option);
+			fireEvent.change(
 				yield* Effect.promise(() =>
-					waitFor(() => screen.getByRole("button", { name: "Filters, 0 active filters" })),
-				);
-				fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
-				yield* Effect.promise(() => waitFor(() => screen.getByRole("dialog", { name: "Filters" })));
-				fireEvent.click(screen.getByRole("combobox", { name: /^Add filter/ }));
-				const option = yield* Effect.promise(() => screen.findByRole("option", { name: "Note" }));
-				fireEvent.pointerDown(option, { pointerType: "mouse" });
-				fireEvent.click(option);
-				fireEvent.change(
-					yield* Effect.promise(() =>
-						waitFor(() => screen.getByRole("textbox", { name: "Note value" })),
-					),
-					{ target: { value: "Fin" } },
-				);
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						const encoded = filtersUpdates(page).at(-1);
-						expect(typeof encoded).toBe("string");
-						expect(decodeJson(Buffer.from(String(encoded), "base64url").toString("utf8"))).toEqual(
-							Option.some(noteRule),
-						);
-					}),
-				);
+					waitFor(() => screen.getByRole("textbox", { name: "Note value" })),
+				),
+				{ target: { value: "Fin" } },
+			);
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					const encoded = filtersUpdates(page).at(-1);
+					expect(typeof encoded).toBe("string");
+					expect(decodeJson(Buffer.from(String(encoded), "base64url").toString("utf8"))).toEqual(
+						Option.some(noteRule),
+					);
+				}),
+			);
 
-				page.navigate(
-					routeLocation(
-						"/v/entry-log",
-						`filters=${Buffer.from(yield* encodeJson(noteRule)).toString("base64url")}`,
-					),
-				);
-				const filtered = yield* nextRequest(page, 2);
-				expect(yield* encodeJson(filtered.request)).toContain("Fin");
-				answerRows(page, filtered.requestId, [{ note: "Finished" }]);
-				fireEvent.click(screen.getByRole("button", { name: "Close" }));
-				yield* Effect.promise(() =>
-					screen.findByRole("button", { name: "Filters, 1 active filter" }),
-				);
-				expect(screen.getByRole("group", { name: "Active filters" }).textContent).toContain(
-					"Note contains Fin",
-				);
+			page.navigate(
+				routeLocation(
+					"/v/entry-log",
+					`filters=${Buffer.from(yield* encodeJson(noteRule)).toString("base64url")}`,
+				),
+			);
+			const filtered = yield* nextRequest(page, 2);
+			expect(yield* encodeJson(filtered.request)).toContain("Fin");
+			answerRows(page, filtered.requestId, [{ note: "Finished" }]);
+			fireEvent.click(screen.getByRole("button", { name: "Close" }));
+			yield* Effect.promise(() =>
+				screen.findByRole("button", { name: "Filters, 1 active filter" }),
+			);
+			expect(screen.getByRole("group", { name: "Active filters" }).textContent).toContain(
+				"Note contains Fin",
+			);
 
-				fireEvent.click(screen.getByRole("button", { name: "Remove Note filter" }));
-				yield* Effect.promise(() => waitFor(() => expect(filtersUpdates(page).at(-1)).toBeNull()));
-			}),
-		testTimeout,
+			fireEvent.click(screen.getByRole("button", { name: "Remove Note filter" }));
+			yield* Effect.promise(() => waitFor(() => expect(filtersUpdates(page).at(-1)).toBeNull()));
+		}),
 	);
 });

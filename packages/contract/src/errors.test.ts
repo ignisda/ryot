@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Cause, Effect, PlatformError, Result, Schema } from "effect";
 
 import {
@@ -65,7 +64,6 @@ it.effect(
 			).toEqual(databaseError);
 			expect(databaseError.columnName).toBe("properties");
 		}),
-	testTimeout,
 );
 
 test("derives validation issue codes and paths from schema issues", () => {

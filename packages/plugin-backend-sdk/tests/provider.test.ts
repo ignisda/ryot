@@ -8,8 +8,7 @@ import {
 	providerRelatedResultSchema,
 } from "@ryot-io/plugin-backend-sdk/provider";
 import { Effect, Option, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 describe("provider related pages", () => {
 	const group = {
@@ -25,45 +24,42 @@ describe("provider related pages", () => {
 		relatedEntityGroups: [{ ...group, coverage: { continuation, status: "more" as const } }],
 	});
 
-	it.effect(
-		"accepts a group continuation up to 4 KiB encoded and rejects larger ones",
-		() =>
-			Effect.gen(function* () {
-				const fits = { cursor: "a".repeat(4 * 1024 - '{"cursor":""}'.length) };
-				expect(
-					yield* Schema.decodeUnknownEffect(providerDetailsResultSchema)(details(fits)),
-				).toMatchObject({
-					relatedEntityGroups: [{ coverage: { status: "more", continuation: fits } }],
-				});
-				expect(
-					(yield* Effect.flip(
-						Schema.decodeUnknownEffect(providerDetailsResultSchema)(
-							details({ cursor: "a".repeat(4 * 1024) }),
-						),
-					)).message,
-				).toContain("at most 4096 bytes");
-				expect(
-					(yield* Effect.flip(
-						Schema.decodeEffect(providerRelatedResultSchema)({
-							entities: [],
-							coverage: { status: "more", continuation: { cursor: "a".repeat(4 * 1024) } },
-						}),
-					)).message,
-				).toContain("at most 4096 bytes");
-				expect(
-					(yield* Effect.flip(
-						Schema.decodeEffect(providerRelatedInputSchema)({
-							properties: {},
-							direction: "outgoing",
-							externalId: "company-1",
-							entitySchemaSlug: "company",
-							relationshipSchemaSlug: "company-to-record",
-							continuation: { cursor: "a".repeat(4 * 1024) },
-						}),
-					)).message,
-				).toContain("at most 4096 bytes");
-			}),
-		testTimeout,
+	it.effect("accepts a group continuation up to 4 KiB encoded and rejects larger ones", () =>
+		Effect.gen(function* () {
+			const fits = { cursor: "a".repeat(4 * 1024 - '{"cursor":""}'.length) };
+			expect(
+				yield* Schema.decodeUnknownEffect(providerDetailsResultSchema)(details(fits)),
+			).toMatchObject({
+				relatedEntityGroups: [{ coverage: { status: "more", continuation: fits } }],
+			});
+			expect(
+				(yield* Effect.flip(
+					Schema.decodeUnknownEffect(providerDetailsResultSchema)(
+						details({ cursor: "a".repeat(4 * 1024) }),
+					),
+				)).message,
+			).toContain("at most 4096 bytes");
+			expect(
+				(yield* Effect.flip(
+					Schema.decodeEffect(providerRelatedResultSchema)({
+						entities: [],
+						coverage: { status: "more", continuation: { cursor: "a".repeat(4 * 1024) } },
+					}),
+				)).message,
+			).toContain("at most 4096 bytes");
+			expect(
+				(yield* Effect.flip(
+					Schema.decodeEffect(providerRelatedInputSchema)({
+						properties: {},
+						direction: "outgoing",
+						externalId: "company-1",
+						entitySchemaSlug: "company",
+						relationshipSchemaSlug: "company-to-record",
+						continuation: { cursor: "a".repeat(4 * 1024) },
+					}),
+				)).message,
+			).toContain("at most 4096 bytes");
+		}),
 	);
 });
 

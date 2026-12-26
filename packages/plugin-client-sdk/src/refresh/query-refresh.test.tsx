@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import type { EntityWatch } from "@ryot-io/plugin-client-contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Fiber } from "effect";
 import { act, useEffect } from "react";
 
@@ -100,142 +99,130 @@ const pageHint = () => {
 };
 
 describe("automatic query refresh", () => {
-	it.live(
-		"resolves a mutation refresh only after a reload that starts behind in-flight work",
-		() =>
-			Effect.gen(function* () {
-				const { clock, render, results, requests } = mountQueries({ initialData: "seed" });
-				render([{ id: "view" }]);
-				act(() => results.get("view")?.refetch());
-				expect(requests).toHaveLength(1);
-				let refreshed = false;
-				yield* Effect.forkChild(
-					clock.client.mutationCompleted.refresh.pipe(
-						Effect.tap(() =>
-							Effect.sync(() => {
-								refreshed = true;
-							}),
-						),
+	it.live("resolves a mutation refresh only after a reload that starts behind in-flight work", () =>
+		Effect.gen(function* () {
+			const { clock, render, results, requests } = mountQueries({ initialData: "seed" });
+			render([{ id: "view" }]);
+			act(() => results.get("view")?.refetch());
+			expect(requests).toHaveLength(1);
+			let refreshed = false;
+			yield* Effect.forkChild(
+				clock.client.mutationCompleted.refresh.pipe(
+					Effect.tap(() =>
+						Effect.sync(() => {
+							refreshed = true;
+						}),
 					),
-				);
-				yield* Effect.promise(() => clock.advance(0));
-				expect(requests).toHaveLength(1);
-				act(() => requests[0]?.resume(Effect.succeed("before-write")));
-				yield* Effect.promise(() => clock.advance(0));
-				expect(requests).toHaveLength(2);
-				expect(refreshed).toBe(false);
-				act(() => requests[1]?.resume(Effect.succeed("after-write")));
-				yield* Effect.promise(() => waitFor(() => expect(refreshed).toBe(true)));
-				expect(results.get("view")?.data).toBe("after-write");
-				expect(requests).toHaveLength(2);
-			}),
-		testTimeout,
+				),
+			);
+			yield* Effect.promise(() => clock.advance(0));
+			expect(requests).toHaveLength(1);
+			act(() => requests[0]?.resume(Effect.succeed("before-write")));
+			yield* Effect.promise(() => clock.advance(0));
+			expect(requests).toHaveLength(2);
+			expect(refreshed).toBe(false);
+			act(() => requests[1]?.resume(Effect.succeed("after-write")));
+			yield* Effect.promise(() => waitFor(() => expect(refreshed).toBe(true)));
+			expect(results.get("view")?.data).toBe("after-write");
+			expect(requests).toHaveLength(2);
+		}),
 	);
 
-	it.live(
-		"completes a mutation refresh when a query's reload dies",
-		() =>
-			Effect.gen(function* () {
-				const { clock, render, requests } = mountQueries({ initialData: "seed" });
-				render([{ id: "view" }]);
-				const refreshed = yield* Effect.forkChild(clock.client.mutationCompleted.refresh);
-				yield* Effect.promise(() => clock.advance(0));
-				expect(requests).toHaveLength(1);
-				act(() => requests[0]?.resume(Effect.die("unexpected document")));
-				yield* Fiber.join(refreshed);
-			}),
-		testTimeout,
+	it.live("completes a mutation refresh when a query's reload dies", () =>
+		Effect.gen(function* () {
+			const { clock, render, requests } = mountQueries({ initialData: "seed" });
+			render([{ id: "view" }]);
+			const refreshed = yield* Effect.forkChild(clock.client.mutationCompleted.refresh);
+			yield* Effect.promise(() => clock.advance(0));
+			expect(requests).toHaveLength(1);
+			act(() => requests[0]?.resume(Effect.die("unexpected document")));
+			yield* Fiber.join(refreshed);
+		}),
 	);
 
-	it.live(
-		"coalesces entity and page demand during initial and follow-up requests",
-		() =>
-			Effect.gen(function* () {
-				const { clock, render, watches, results, requests, hintEntity } = mountQueries();
-				render([{ id: "view" }]);
-				expect(requests).toHaveLength(1);
-				expect(results.get("view")).toMatchObject({ isPending: true, isFetching: true });
-				hintEntity();
-				hintEntity();
-				pageHint();
-				pageHint();
-				yield* Effect.promise(() => clock.advance(500));
-				expect(requests).toHaveLength(1);
-				expect(requests[0]?.signal.aborted).toBe(false);
+	it.live("coalesces entity and page demand during initial and follow-up requests", () =>
+		Effect.gen(function* () {
+			const { clock, render, watches, results, requests, hintEntity } = mountQueries();
+			render([{ id: "view" }]);
+			expect(requests).toHaveLength(1);
+			expect(results.get("view")).toMatchObject({ isPending: true, isFetching: true });
+			hintEntity();
+			hintEntity();
+			pageHint();
+			pageHint();
+			yield* Effect.promise(() => clock.advance(500));
+			expect(requests).toHaveLength(1);
+			expect(requests[0]?.signal.aborted).toBe(false);
 
-				act(() => requests[0]?.resume(Effect.succeed("first")));
-				yield* Effect.promise(() => clock.advance(0));
-				expect(requests).toHaveLength(2);
-				expect(results.get("view")).toMatchObject({
-					data: "first",
-					isPending: false,
-					isFetching: true,
-				});
-				yield* Effect.promise(() => clock.advance(500));
-				expect(requests).toHaveLength(2);
+			act(() => requests[0]?.resume(Effect.succeed("first")));
+			yield* Effect.promise(() => clock.advance(0));
+			expect(requests).toHaveLength(2);
+			expect(results.get("view")).toMatchObject({
+				data: "first",
+				isPending: false,
+				isFetching: true,
+			});
+			yield* Effect.promise(() => clock.advance(500));
+			expect(requests).toHaveLength(2);
 
-				hintEntity();
-				pageHint();
-				yield* Effect.promise(() => clock.advance(250));
-				expect(requests).toHaveLength(2);
-				expect(requests[1]?.signal.aborted).toBe(false);
-				act(() => requests[1]?.resume(Effect.fail(new RyotClientError({ reason: "transport" }))));
-				yield* Effect.promise(() => waitFor(() => expect(results.get("view")?.isError).toBe(true)));
-				expect(results.get("view")?.data).toBe("first");
-				expect(watches[0]?.interests.at(-1)).toEqual({
-					assets: [],
-					visible: ["first"],
-					foreground: ["root"],
-				});
-				yield* Effect.promise(() => clock.advance(0));
-				expect(requests).toHaveLength(3);
-				act(() => requests[2]?.resume(Effect.succeed("current")));
-				yield* Effect.promise(() => clock.advance(1000));
-				expect(requests).toHaveLength(3);
-				expect(results.get("view")).toMatchObject({ data: "current", isFetching: false });
-				expect(watches).toHaveLength(1);
-				expect(watches[0]?.interests.at(-1)).toEqual({
-					assets: [],
-					foreground: ["root"],
-					visible: ["current"],
-				});
-			}),
-		testTimeout,
+			hintEntity();
+			pageHint();
+			yield* Effect.promise(() => clock.advance(250));
+			expect(requests).toHaveLength(2);
+			expect(requests[1]?.signal.aborted).toBe(false);
+			act(() => requests[1]?.resume(Effect.fail(new RyotClientError({ reason: "transport" }))));
+			yield* Effect.promise(() => waitFor(() => expect(results.get("view")?.isError).toBe(true)));
+			expect(results.get("view")?.data).toBe("first");
+			expect(watches[0]?.interests.at(-1)).toEqual({
+				assets: [],
+				visible: ["first"],
+				foreground: ["root"],
+			});
+			yield* Effect.promise(() => clock.advance(0));
+			expect(requests).toHaveLength(3);
+			act(() => requests[2]?.resume(Effect.succeed("current")));
+			yield* Effect.promise(() => clock.advance(1000));
+			expect(requests).toHaveLength(3);
+			expect(results.get("view")).toMatchObject({ data: "current", isFetching: false });
+			expect(watches).toHaveLength(1);
+			expect(watches[0]?.interests.at(-1)).toEqual({
+				assets: [],
+				foreground: ["root"],
+				visible: ["current"],
+			});
+		}),
 	);
 
-	it.live(
-		"lets manual refetch supersede work without consuming in-flight automatic demand",
-		() =>
-			Effect.gen(function* () {
-				const { clock, render, results, requests, hintEntity } = mountQueries({
-					initialData: "seed",
-				});
-				render([{ id: "view" }]);
-				hintEntity();
-				pageHint();
-				yield* Effect.promise(() => clock.advance(250));
-				expect(requests).toHaveLength(1);
-				hintEntity();
-				pageHint();
-				yield* Effect.promise(() => clock.advance(250));
-				act(() => results.get("view")?.refetch());
-				expect(requests).toHaveLength(2);
-				expect(requests[0]?.signal.aborted).toBe(true);
-				act(() => requests[0]?.resume(Effect.succeed("stale")));
-				yield* Effect.promise(() => clock.advance(1000));
-				expect(requests).toHaveLength(2);
-				expect(results.get("view")?.data).toBe("seed");
-				expect(requests[1]?.signal.aborted).toBe(false);
-				act(() => requests[1]?.resume(Effect.succeed("manual")));
-				yield* Effect.promise(() => clock.advance(0));
-				expect(requests).toHaveLength(3);
-				expect(results.get("view")?.data).toBe("manual");
-				act(() => requests[2]?.resume(Effect.succeed("automatic")));
-				yield* Effect.promise(() => clock.advance(1000));
-				expect(requests).toHaveLength(3);
-				expect(results.get("view")?.data).toBe("automatic");
-			}),
-		testTimeout,
+	it.live("lets manual refetch supersede work without consuming in-flight automatic demand", () =>
+		Effect.gen(function* () {
+			const { clock, render, results, requests, hintEntity } = mountQueries({
+				initialData: "seed",
+			});
+			render([{ id: "view" }]);
+			hintEntity();
+			pageHint();
+			yield* Effect.promise(() => clock.advance(250));
+			expect(requests).toHaveLength(1);
+			hintEntity();
+			pageHint();
+			yield* Effect.promise(() => clock.advance(250));
+			act(() => results.get("view")?.refetch());
+			expect(requests).toHaveLength(2);
+			expect(requests[0]?.signal.aborted).toBe(true);
+			act(() => requests[0]?.resume(Effect.succeed("stale")));
+			yield* Effect.promise(() => clock.advance(1000));
+			expect(requests).toHaveLength(2);
+			expect(results.get("view")?.data).toBe("seed");
+			expect(requests[1]?.signal.aborted).toBe(false);
+			act(() => requests[1]?.resume(Effect.succeed("manual")));
+			yield* Effect.promise(() => clock.advance(0));
+			expect(requests).toHaveLength(3);
+			expect(results.get("view")?.data).toBe("manual");
+			act(() => requests[2]?.resume(Effect.succeed("automatic")));
+			yield* Effect.promise(() => clock.advance(1000));
+			expect(requests).toHaveLength(3);
+			expect(results.get("view")?.data).toBe("automatic");
+		}),
 	);
 
 	it.live(
@@ -281,7 +268,6 @@ describe("automatic query refresh", () => {
 				yield* Effect.promise(() => clock.advance(250));
 				expect(requests).toHaveLength(3);
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -318,50 +304,43 @@ describe("automatic query refresh", () => {
 				yield* Effect.promise(() => clock.advance(1000));
 				expect(requests).toHaveLength(2);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"consumes page generations once across shared hidden consumers and remounts",
-		() =>
-			Effect.gen(function* () {
-				const { clock, render, requests } = mountQueries({
-					interested: false,
-					initialData: "seed",
-				});
-				render([{ id: "first" }, { id: "second", active: false }]);
-				pageHint();
-				yield* Effect.promise(() => clock.advance(250));
-				expect(requests).toHaveLength(1);
-				act(() => requests[0]?.resume(Effect.succeed("first")));
-				yield* Effect.promise(() => clock.advance(0));
-				render([
-					{ id: "first", active: false },
-					{ id: "second", active: false },
-				]);
-				pageHint();
-				yield* Effect.promise(() => clock.advance(500));
-				expect(requests).toHaveLength(1);
-				render([{ id: "first" }, { id: "second" }]);
-				yield* Effect.promise(() => clock.advance(249));
-				expect(requests).toHaveLength(1);
-				yield* Effect.promise(() => clock.advance(1));
-				expect(requests).toHaveLength(2);
-				act(() => requests[1]?.resume(Effect.succeed("caught-up")));
-				yield* Effect.promise(() => clock.advance(1000));
-				expect(requests).toHaveLength(2);
-				render([]);
-				render([{ id: "new" }]);
-				yield* Effect.promise(() => clock.advance(500));
-				expect(requests).toHaveLength(2);
-				render([]);
-				pageHint();
-				yield* Effect.promise(() => clock.advance(250));
-				render([{ id: "last" }]);
-				yield* Effect.promise(() => clock.advance(250));
-				expect(requests).toHaveLength(3);
-			}),
-		testTimeout,
+	it.live("consumes page generations once across shared hidden consumers and remounts", () =>
+		Effect.gen(function* () {
+			const { clock, render, requests } = mountQueries({ interested: false, initialData: "seed" });
+			render([{ id: "first" }, { id: "second", active: false }]);
+			pageHint();
+			yield* Effect.promise(() => clock.advance(250));
+			expect(requests).toHaveLength(1);
+			act(() => requests[0]?.resume(Effect.succeed("first")));
+			yield* Effect.promise(() => clock.advance(0));
+			render([
+				{ id: "first", active: false },
+				{ id: "second", active: false },
+			]);
+			pageHint();
+			yield* Effect.promise(() => clock.advance(500));
+			expect(requests).toHaveLength(1);
+			render([{ id: "first" }, { id: "second" }]);
+			yield* Effect.promise(() => clock.advance(249));
+			expect(requests).toHaveLength(1);
+			yield* Effect.promise(() => clock.advance(1));
+			expect(requests).toHaveLength(2);
+			act(() => requests[1]?.resume(Effect.succeed("caught-up")));
+			yield* Effect.promise(() => clock.advance(1000));
+			expect(requests).toHaveLength(2);
+			render([]);
+			render([{ id: "new" }]);
+			yield* Effect.promise(() => clock.advance(500));
+			expect(requests).toHaveLength(2);
+			render([]);
+			pageHint();
+			yield* Effect.promise(() => clock.advance(250));
+			render([{ id: "last" }]);
+			yield* Effect.promise(() => clock.advance(250));
+			expect(requests).toHaveLength(3);
+		}),
 	);
 
 	it.live(
@@ -390,7 +369,6 @@ describe("automatic query refresh", () => {
 				yield* Effect.promise(() => clock.advance(1000));
 				expect(requests).toHaveLength(1);
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -421,6 +399,5 @@ describe("automatic query refresh", () => {
 				yield* Effect.promise(() => clock.advance(1000));
 				expect(requests).toHaveLength(1);
 			}),
-		testTimeout,
 	);
 });

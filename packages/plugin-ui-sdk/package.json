@@ -93,7 +93,6 @@
 		"@effect/platform-bun": "catalog:",
 		"@ryot-io/testing": "workspace:*",
 		"@testing-library/react": "catalog:",
-		"@voila.dev/effect-bun-test": "catalog:",
 		"axe-core": "catalog:",
 		"jsdom": "catalog:"
 	}

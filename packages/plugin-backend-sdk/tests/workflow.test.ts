@@ -7,7 +7,7 @@ import {
 	Effect,
 } from "@ryot-io/plugin-backend-sdk/workflow";
 import { Schema } from "@ryot-io/plugin-kit/effect";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect as RuntimeEffect } from "effect";
 
 const identity = { name: "Batch import", slug: "batch-import" };

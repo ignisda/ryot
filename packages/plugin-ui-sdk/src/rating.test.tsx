@@ -1,9 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import type { RatingScale } from "@ryot-io/contract/modules/events/rating-scale";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it as effectIt } from "@ryot-io/testing/effect-test";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { it as effectIt } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { render } from "./i18n.test-support";
@@ -31,28 +30,25 @@ describe("RatingValue", () => {
 });
 
 describe("RatingInput", () => {
-	effectIt.live(
-		"picks half stars, stores multiples of ten, and clears the rating",
-		() =>
-			Effect.gen(function* () {
-				const results: unknown[] = [];
-				render(<DraftHarness scale="five" results={results} />);
-				expect(screen.getAllByRole("radio")).toHaveLength(10);
-				fireEvent.click(screen.getByRole("radio", { name: "3.5 stars" }));
-				expect(screen.getByRole("radio", { name: "3.5 stars" }).getAttribute("aria-checked")).toBe(
-					"true",
-				);
-				expect(results.at(-1)).toEqual({ rating: 70, valid: true });
-				act(() => screen.getByRole("radio", { name: "3.5 stars" }).focus());
-				fireEvent.keyDown(screen.getByRole("radio", { name: "3.5 stars" }), { key: "ArrowRight" });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(results.at(-1)).toEqual({ rating: 80, valid: true })),
-				);
-				fireEvent.click(screen.getByRole("button", { name: "Clear rating" }));
-				expect(results.at(-1)).toEqual({ valid: true, rating: null });
-				expect(screen.queryByRole("button", { name: "Clear rating" })).toBeNull();
-			}),
-		testTimeout,
+	effectIt.live("picks half stars, stores multiples of ten, and clears the rating", () =>
+		Effect.gen(function* () {
+			const results: unknown[] = [];
+			render(<DraftHarness scale="five" results={results} />);
+			expect(screen.getAllByRole("radio")).toHaveLength(10);
+			fireEvent.click(screen.getByRole("radio", { name: "3.5 stars" }));
+			expect(screen.getByRole("radio", { name: "3.5 stars" }).getAttribute("aria-checked")).toBe(
+				"true",
+			);
+			expect(results.at(-1)).toEqual({ rating: 70, valid: true });
+			act(() => screen.getByRole("radio", { name: "3.5 stars" }).focus());
+			fireEvent.keyDown(screen.getByRole("radio", { name: "3.5 stars" }), { key: "ArrowRight" });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(results.at(-1)).toEqual({ rating: 80, valid: true })),
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Clear rating" }));
+			expect(results.at(-1)).toEqual({ valid: true, rating: null });
+			expect(screen.queryByRole("button", { name: "Clear rating" })).toBeNull();
+		}),
 	);
 
 	it("accepts whole numbers out of 100 and rejects out-of-range or fractional input", () => {

@@ -11,8 +11,8 @@ import {
 	reportingArguments,
 	reportingParameterFields,
 } from "@ryot-io/ryotql-recipes/reporting-parameters";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Schema } from "effect";
 
 import { usePeriodCaption } from "../analytics/reporting";

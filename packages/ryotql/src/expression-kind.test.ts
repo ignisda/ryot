@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import type { ScalarExpression, TableReference } from "@ryot-io/contract/modules/ryotql/authored";
 import { ScalarExpression as ExecutableScalarExpression } from "@ryot-io/contract/modules/ryotql/language";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Result, Schema } from "effect";
 
 import { getCatalogTable } from "./catalog";

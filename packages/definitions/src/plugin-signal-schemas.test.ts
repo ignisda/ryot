@@ -4,8 +4,7 @@ import type { PluginManifest } from "@ryot-io/contract/modules/plugins/manifest"
 import { parsePropertyValues } from "@ryot-io/contract/schema/property-values";
 import { fixtureManifest, fixturePluginIdentity } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Result } from "effect";
 
 import { kernelDefinitionSource } from "./kernel-definitions";
@@ -68,32 +67,29 @@ const signalDefinitions = () => {
 	);
 };
 
-it.effect(
-	"indexes and validates strict actor signal contracts",
-	() =>
-		Effect.gen(function* () {
-			const definition = signalDefinitions().find(({ slug }) => slug === "fixture.actor");
-			assert(definition);
+it.effect("indexes and validates strict actor signal contracts", () =>
+	Effect.gen(function* () {
+		const definition = signalDefinitions().find(({ slug }) => slug === "fixture.actor");
+		assert(definition);
 
-			expect(definition.audiencePolicy).toEqual({ kind: "actor" });
-			expect(
-				yield* parsePropertyValues({
-					kind: "Signal",
-					properties: { message: "ready" },
-					propertiesSchema: definition.propertiesSchema,
-				}),
-			).toEqual({ message: "ready" });
-			expect(
-				Result.isFailure(
-					yield* Effect.result(
-						parsePropertyValues({
-							kind: "Signal",
-							propertiesSchema: definition.propertiesSchema,
-							properties: { message: "ready", unexpected: true },
-						}),
-					),
+		expect(definition.audiencePolicy).toEqual({ kind: "actor" });
+		expect(
+			yield* parsePropertyValues({
+				kind: "Signal",
+				properties: { message: "ready" },
+				propertiesSchema: definition.propertiesSchema,
+			}),
+		).toEqual({ message: "ready" });
+		expect(
+			Result.isFailure(
+				yield* Effect.result(
+					parsePropertyValues({
+						kind: "Signal",
+						propertiesSchema: definition.propertiesSchema,
+						properties: { message: "ready", unexpected: true },
+					}),
 				),
-			).toBe(true);
-		}),
-	testTimeout,
+			),
+		).toBe(true);
+	}),
 );

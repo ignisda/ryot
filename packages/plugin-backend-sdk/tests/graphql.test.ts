@@ -10,8 +10,7 @@ import {
 	graphqlVariable,
 } from "@ryot-io/plugin-backend-sdk/graphql";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 const Image = Schema.Struct({ url: Schema.NullOr(Schema.String) });
 
@@ -82,86 +81,65 @@ describe("defineGraphqlQuery", () => {
 });
 
 describe("graphqlRequest", () => {
-	it.effect(
-		"sends the operation and decodes its data",
-		() =>
-			Effect.gen(function* () {
-				const requests: HttpRequest[] = [];
-				const data = {
-					bed: { id: 1, images: [], description: null, tags: { habit: ["Climber"] } },
-				};
-				const host = { httpCall: responding({ status: 200, body: { data } }, requests) };
-				expect(yield* graphqlRequest(host, endpoint, bedQuery, { id: 1 })).toEqual(data);
-				const [method, url, options] = requests[0] ?? [];
-				expect([method, url, options?.idempotent, options?.headers]).toEqual([
-					"POST",
-					endpoint.url,
-					true,
-					{ Authorization: "key", Accept: "application/json", "Content-Type": "application/json" },
-				]);
-				expect(yield* decodeJson(options?.body)).toEqual({
-					variables: { id: 1 },
-					operationName: "Bed",
-					query: bedQuery.document,
+	it.effect("sends the operation and decodes its data", () =>
+		Effect.gen(function* () {
+			const requests: HttpRequest[] = [];
+			const data = { bed: { id: 1, images: [], description: null, tags: { habit: ["Climber"] } } };
+			const host = { httpCall: responding({ status: 200, body: { data } }, requests) };
+			expect(yield* graphqlRequest(host, endpoint, bedQuery, { id: 1 })).toEqual(data);
+			const [method, url, options] = requests[0] ?? [];
+			expect([method, url, options?.idempotent, options?.headers]).toEqual([
+				"POST",
+				endpoint.url,
+				true,
+				{ Authorization: "key", Accept: "application/json", "Content-Type": "application/json" },
+			]);
+			expect(yield* decodeJson(options?.body)).toEqual({
+				variables: { id: 1 },
+				operationName: "Bed",
+				query: bedQuery.document,
+			});
+		}),
+	);
+
+	it.effect("fails with the errors the service reports, whatever the status", () =>
+		Effect.gen(function* () {
+			const errors = [{ status: 401, message: "Invalid token" }];
+			for (const status of [200, 401]) {
+				const host = { httpCall: responding({ status, body: { errors, data: null } }) };
+				const error = yield* Effect.flip(graphqlRequest(host, endpoint, bedQuery, { id: 1 }));
+				expect(error).toMatchObject({
+					status,
+					errors,
+					_tag: "GraphqlError",
+					message: "Beds GraphQL error: Invalid token",
 				});
-			}),
-		testTimeout,
+			}
+		}),
 	);
 
-	it.effect(
-		"fails with the errors the service reports, whatever the status",
-		() =>
-			Effect.gen(function* () {
-				const errors = [{ status: 401, message: "Invalid token" }];
-				for (const status of [200, 401]) {
-					const host = { httpCall: responding({ status, body: { errors, data: null } }) };
-					const error = yield* Effect.flip(graphqlRequest(host, endpoint, bedQuery, { id: 1 }));
-					expect(error).toMatchObject({
-						status,
-						errors,
-						_tag: "GraphqlError",
-						message: "Beds GraphQL error: Invalid token",
-					});
-				}
-			}),
-		testTimeout,
+	it.effect("keeps the host's message for a failed status without GraphQL errors", () =>
+		Effect.gen(function* () {
+			const host = { httpCall: responding({ status: 403, body: { error: "denied" } }) };
+			const error = yield* Effect.flip(graphqlRequest(host, endpoint, bedQuery, { id: 1 }));
+			expect(error).toMatchObject({ errors: [], status: 403, message: "HTTP 403" });
+		}),
 	);
 
-	it.effect(
-		"keeps the host's message for a failed status without GraphQL errors",
-		() =>
-			Effect.gen(function* () {
-				const host = { httpCall: responding({ status: 403, body: { error: "denied" } }) };
-				const error = yield* Effect.flip(graphqlRequest(host, endpoint, bedQuery, { id: 1 }));
-				expect(error).toMatchObject({ errors: [], status: 403, message: "HTTP 403" });
-			}),
-		testTimeout,
+	it.effect("rejects data the result schema does not accept", () =>
+		Effect.gen(function* () {
+			const host = { httpCall: responding({ status: 200, body: { data: { bed: { id: "1" } } } }) };
+			const error = yield* Effect.flip(graphqlRequest(host, endpoint, bedQuery, { id: 1 }));
+			expect(error).toBeInstanceOf(GraphqlResponseError);
+			expect(error.message).toStartWith("Beds returned an unexpected Bed response");
+		}),
 	);
 
-	it.effect(
-		"rejects data the result schema does not accept",
-		() =>
-			Effect.gen(function* () {
-				const host = {
-					httpCall: responding({ status: 200, body: { data: { bed: { id: "1" } } } }),
-				};
-				const error = yield* Effect.flip(graphqlRequest(host, endpoint, bedQuery, { id: 1 }));
-				expect(error).toBeInstanceOf(GraphqlResponseError);
-				expect(error.message).toStartWith("Beds returned an unexpected Bed response");
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"passes through host failures that carry no response",
-		() =>
-			Effect.gen(function* () {
-				const failure = { message: "denied", data: { code: "destination-denied" } };
-				const host = { httpCall: () => Effect.fail(failure) };
-				expect(yield* Effect.flip(graphqlRequest(host, endpoint, bedQuery, { id: 1 }))).toBe(
-					failure,
-				);
-			}),
-		testTimeout,
+	it.effect("passes through host failures that carry no response", () =>
+		Effect.gen(function* () {
+			const failure = { message: "denied", data: { code: "destination-denied" } };
+			const host = { httpCall: () => Effect.fail(failure) };
+			expect(yield* Effect.flip(graphqlRequest(host, endpoint, bedQuery, { id: 1 }))).toBe(failure);
+		}),
 	);
 });

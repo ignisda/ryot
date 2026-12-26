@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	isLoopbackOrigin,

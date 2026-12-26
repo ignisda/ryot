@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import type { ScalarExpression } from "@ryot-io/contract/modules/ryotql/authored";
 import { assert } from "@ryot-io/testing/assert";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	executableFieldsFixture,

@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { useFocusedFieldVisibility } from "./focused-field";
@@ -42,6 +41,5 @@ describe("focused field visibility", () => {
 				fireEvent(window, new Event("resize"));
 				expect(root.scrollTop).toBe(0);
 			}),
-		testTimeout,
 	);
 });

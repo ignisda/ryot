@@ -10,7 +10,7 @@ import { defineWorkflow } from "@ryot-io/plugin-backend-sdk/workflow";
 import { defineOperationContract } from "@ryot-io/plugin-kit/operations";
 import { defineQueryContract } from "@ryot-io/plugin-kit/ryotql";
 import { PluginPackageId } from "@ryot-io/plugin-kit/schema";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import { assembleDeclaredManifest } from "./declarations";

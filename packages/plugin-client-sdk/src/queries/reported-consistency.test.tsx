@@ -9,8 +9,8 @@ import {
 	reportingParameterFields,
 } from "@ryot-io/ryotql-recipes/reporting-parameters";
 import { rowsResponse } from "@ryot-io/ryotql-recipes/test-utils";
+import { it } from "@ryot-io/testing/effect-test";
 import { waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Schema } from "effect";
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";

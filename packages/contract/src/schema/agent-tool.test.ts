@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import { agentTools, PluginTryInput } from "./agent-tool";
@@ -25,5 +24,4 @@ it.effect(
 			yield* Effect.flip(decode(draft));
 			yield* Effect.flip(decode({ ...draft, query: "items", operation: "log" }));
 		}),
-	testTimeout,
 );

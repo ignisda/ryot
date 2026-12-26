@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { type OAuthFetch, postOAuthForm } from "./endpoint";
@@ -20,16 +19,13 @@ const respondWith =
 		);
 
 describe("OAuth endpoint", () => {
-	it.effect(
-		"falls back to a server error when the body is not JSON",
-		() =>
-			Effect.gen(function* () {
-				const failure = yield* Effect.flip(
-					postOAuthForm(respondWith("<html>gateway</html>", 502), origin, "/token", body),
-				);
+	it.effect("falls back to a server error when the body is not JSON", () =>
+		Effect.gen(function* () {
+			const failure = yield* Effect.flip(
+				postOAuthForm(respondWith("<html>gateway</html>", 502), origin, "/token", body),
+			);
 
-				expect(failure).toMatchObject({ status: 502, code: "server_error" });
-			}),
-		testTimeout,
+			expect(failure).toMatchObject({ status: 502, code: "server_error" });
+		}),
 	);
 });
