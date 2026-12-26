@@ -136,11 +136,6 @@ export class SandboxCompilationFailure extends Schema.TaggedError<
 	diagnostics: Schema.Array(SandboxCompilationDiagnostic),
 }) {}
 
-export const EnqueueSandboxBody = strictStruct({
-	scriptId: SandboxScriptId,
-	context: Schema.optional(Schema.Unknown),
-});
-
 const automationRunSubjectFields = {
 	accountUserId: Schema.NullOr(UserId),
 	type: Schema.Literal("automation-run"),
@@ -237,15 +232,6 @@ export const SandboxExecutionPayload = strictStruct({
 
 export type SandboxExecutionPayload = Schema.Schema.Type<typeof SandboxExecutionPayload>;
 
-const SandboxTiming = Schema.Struct({ totalMs: Schema.Finite, executionMs: Schema.Finite });
-
-const SandboxPendingResult = Schema.Struct({ status: Schema.Literal("pending") });
-
-const SandboxFailedResult = Schema.Struct({
-	error: Schema.String,
-	status: Schema.Literal("failed"),
-});
-
 export const SandboxExecutionError = Schema.Struct({
 	message: Schema.String,
 	kind: SandboxFailureKind,
@@ -257,19 +243,3 @@ export const SandboxExecutionError = Schema.Struct({
 });
 
 export type SandboxExecutionError = Schema.Schema.Type<typeof SandboxExecutionError>;
-
-const SandboxCompletedResult = Schema.Struct({
-	value: Schema.Unknown,
-	logs: Schema.Array(Schema.String),
-	status: Schema.Literal("completed"),
-	timing: Schema.optional(SandboxTiming),
-	error: Schema.NullOr(SandboxExecutionError),
-});
-
-type SandboxCompletedResult = Schema.Schema.Type<typeof SandboxCompletedResult>;
-
-export const SandboxRunResult = Schema.Union([
-	SandboxFailedResult,
-	SandboxPendingResult,
-	SandboxCompletedResult,
-]);

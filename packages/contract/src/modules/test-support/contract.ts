@@ -7,8 +7,8 @@ import { AutomationTrigger } from "../automations/lifecycle";
 import { ListedEntity } from "../entities/schemas";
 import { EntitySchemaReference, RelationshipSchemaReference } from "../plugins/references";
 import { RelationshipScope } from "../relationships/schemas";
-import { SandboxRunResult } from "../scripts/schemas";
 import {
+	SandboxRunResult,
 	TestSupportAutomationTriggerFilter,
 	TestSupportBadRequest,
 	TestSupportConflict,

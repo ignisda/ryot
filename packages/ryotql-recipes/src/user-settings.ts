@@ -1,14 +1,7 @@
 import { TwoFactorStatus } from "@ryot-io/contract/modules/account/schemas";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { UserPreferences } from "@ryot-io/contract/schema/user-preferences";
-import {
-	column,
-	defineRecipe,
-	type Recipe,
-	selectedField,
-	selectedRow,
-	table,
-} from "@ryot-io/ryotql";
+import { column, defineRecipe, selectedField, selectedRow, table } from "@ryot-io/ryotql";
 import { Result, Schema } from "effect";
 
 const user = table("user", "user");

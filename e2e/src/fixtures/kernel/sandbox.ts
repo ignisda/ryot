@@ -1,8 +1,10 @@
 import type { ContractPayload } from "@ryot-io/contract/client";
 import { httpRequestOrigin } from "@ryot-io/contract/modules/plugins/http-origins";
 import type { PluginManifest } from "@ryot-io/contract/modules/plugins/manifest";
-import type { SandboxRunResult } from "@ryot-io/contract/modules/scripts/schemas";
-import type { TestSupportEnqueueSandboxBody } from "@ryot-io/contract/modules/test-support/schemas";
+import type {
+	SandboxRunResult,
+	TestSupportEnqueueSandboxBody,
+} from "@ryot-io/contract/modules/test-support/schemas";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { randomUuid } from "@ryot-io/testing/random";
 import { Effect } from "effect";

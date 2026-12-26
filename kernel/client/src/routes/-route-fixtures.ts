@@ -20,8 +20,9 @@ import {
 	type PluginBridgeCatalog,
 } from "@ryot-io/plugin-client-contract";
 import { testCatalog } from "@ryot-io/plugin-client-sdk/testing";
+import type { Recipe } from "@ryot-io/ryotql";
 import type { PluginClientCatalog } from "@ryot-io/ryotql-recipes/plugin-client-catalog";
-import type { UserSettingsResult } from "@ryot-io/ryotql-recipes/user-settings";
+import type { userSettingsRecipe } from "@ryot-io/ryotql-recipes/user-settings";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 import { Effect, Layer, ManagedRuntime } from "effect";
@@ -70,6 +71,8 @@ import { PhotoImages } from "#/modules/trackers/photo-service";
 import { ClientStorage } from "#/persistence/storage";
 import { makeClientStorage, makeClientStorageStub } from "#/persistence/storage.test-layer";
 import { getRouter } from "#/router";
+
+type UserSettingsResult = Recipe.Success<typeof userSettingsRecipe>;
 
 export const server = ServerOrigin.make("https://ryot.example");
 

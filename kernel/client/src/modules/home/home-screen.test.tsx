@@ -13,8 +13,9 @@ import {
 	defaultUserPreferences,
 	type UserPreferencesPatch,
 } from "@ryot-io/contract/schema/user-preferences";
+import type { Recipe } from "@ryot-io/ryotql";
 import type { PluginClientCatalog } from "@ryot-io/ryotql-recipes/plugin-client-catalog";
-import type { UserSettingsResult } from "@ryot-io/ryotql-recipes/user-settings";
+import type { userSettingsRecipe } from "@ryot-io/ryotql-recipes/user-settings";
 import { MAX_DOCUMENT_QUERIES } from "@ryot-io/ryotql/paging";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { it } from "@voila.dev/effect-bun-test";
@@ -34,6 +35,8 @@ import { HomeLogButton } from "./log-button";
 type Application = typeof ApplicationHome.Type;
 
 type Arrangement = typeof ApplicationArrangement.Type;
+
+type UserSettingsResult = Recipe.Success<typeof userSettingsRecipe>;
 function HomePage(
 	props: Omit<ComponentProps<typeof HomeScreen>, "addingShortcut" | "onAddingShortcutChange">,
 ) {

@@ -20,7 +20,7 @@ import { AutomationTriggerPayload, ExecutionLane } from "../automations/lifecycl
 import { PluginManifest } from "../plugins/manifest";
 import { PluginProviderOperation } from "../plugins/provider-inputs";
 import { PluginMessageCatalogs } from "../plugins/schemas";
-import { EnqueueSandboxBody } from "../scripts/schemas";
+import { SandboxExecutionError } from "../scripts/schemas";
 
 const TestSupportDiagnosticReason = Schema.Union([
 	Schema.Struct({ diagnostic: Schema.String, code: Schema.Literal("invalid-request") }),
@@ -75,9 +75,10 @@ export const TestSupportPluginWriteResult = Schema.Struct({
 export type TestSupportPluginWriteResult = typeof TestSupportPluginWriteResult.Type;
 
 export const TestSupportEnqueueSandboxBody = strictStruct({
-	...EnqueueSandboxBody.fields,
 	lane: ExecutionLane,
 	executingUserId: UserId,
+	scriptId: SandboxScriptId,
+	context: Schema.optional(Schema.Unknown),
 });
 
 export type TestSupportEnqueueSandboxBody = typeof TestSupportEnqueueSandboxBody.Type;
@@ -86,6 +87,31 @@ export const TestSupportEnqueueSandboxResponse = Schema.Struct({
 	jobId: Schema.String,
 	executionId: Schema.String,
 });
+
+const SandboxTiming = Schema.Struct({ totalMs: Schema.Finite, executionMs: Schema.Finite });
+
+const SandboxPendingResult = Schema.Struct({ status: Schema.Literal("pending") });
+
+const SandboxFailedResult = Schema.Struct({
+	error: Schema.String,
+	status: Schema.Literal("failed"),
+});
+
+const SandboxCompletedResult = Schema.Struct({
+	value: Schema.Unknown,
+	logs: Schema.Array(Schema.String),
+	status: Schema.Literal("completed"),
+	timing: Schema.optional(SandboxTiming),
+	error: Schema.NullOr(SandboxExecutionError),
+});
+
+export const SandboxRunResult = Schema.Union([
+	SandboxFailedResult,
+	SandboxPendingResult,
+	SandboxCompletedResult,
+]);
+
+export type SandboxRunResult = Schema.Schema.Type<typeof SandboxRunResult>;
 
 const automationInspectionOffset = Schema.optional(
 	Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
