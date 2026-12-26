@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunFileSystem } from "@effect/platform-bun";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Schema } from "effect";
 
 import { sidecarInboundFrames, sidecarOutboundFrames } from "./frame-codec.test-support";
@@ -29,8 +29,9 @@ const roundTrip = <Frame>(
 	bytes: Uint8Array,
 ) => codec.decode(bytes).pipe(Effect.flatMap(codec.encode));
 
-layer(BunFileSystem.layer)((test) => {
-	test.effect("decodes every fixture as indexed and re-encodes valid ones unchanged", () =>
+withLayer(BunFileSystem.layer).effect(
+	"decodes every fixture as indexed and re-encodes valid ones unchanged",
+	() =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem;
 			const fixtures = yield* decodeIndex(
@@ -58,5 +59,4 @@ layer(BunFileSystem.layer)((test) => {
 				}
 			}
 		}),
-	);
-});
+);

@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { hostSuccess } from "@ryot-io/plugin-backend-sdk/wire";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { makeRecordingTracer } from "@ryot-io/testing/recording-tracer";
 import {
 	Context,
@@ -169,84 +169,82 @@ describe("sandbox observability host functions", () => {
 		expect(totalCollector.logs).toEqual(before);
 	});
 
-	layer(Layer.mergeAll(recordedTelemetryLayer, sandboxGateLayer()))((test) => {
-		test.effect(
-			"emits correlated structured logs and completed child spans under the execution trace",
-			() =>
-				Effect.gen(function* () {
-					const collector = makeSandboxObservabilityCollector();
-					const host = makeObservabilitySandboxApiFunctions(collector);
+	withLayer(Layer.mergeAll(recordedTelemetryLayer, sandboxGateLayer())).effect(
+		"emits correlated structured logs and completed child spans under the execution trace",
+		() =>
+			Effect.gen(function* () {
+				const collector = makeSandboxObservabilityCollector();
+				const host = makeObservabilitySandboxApiFunctions(collector);
 
-					yield* Effect.gen(function* () {
-						const parentSpan = yield* Effect.currentSpan;
-						const log = makeLogHostFunction(host);
-						const span = makeSpanHostFunction(host);
+				yield* Effect.gen(function* () {
+					const parentSpan = yield* Effect.currentSpan;
+					const log = makeLogHostFunction(host);
+					const span = makeSpanHostFunction(host);
 
-						yield* Effect.scoped(
-							Effect.gen(function* () {
-								const gate = yield* SandboxHostCallGate;
-								const registration = yield* gate.register({
-									input,
-									parentSpan,
-									generation: 1,
-									handle: "telemetry",
-									instance: "user/core",
-									apiFunctions: { log, span },
-									files: {
-										harvest: () => Effect.succeed(null),
-										scratchWrite: () => Effect.succeed(null),
-										filesystem: { scratch: false, artifact: false, namedArtifacts: [] },
-										artifactReadRange: (args) =>
-											Effect.succeed({ size: 0, data: "", offset: args.offset }),
-									},
-								});
-								yield* Effect.gen(function* () {
-									for (const [seq, name] of ["log", "span"].entries()) {
-										const result = yield* registration.dispatch({
-											seq,
-											name,
-											generation: 1,
-											type: "hostCall",
-											handle: "telemetry",
-											args: yield* hostCallArgs([]),
-										});
-										expect(result.result).toMatchObject({
-											status: "success",
-											value: { success: true },
-										});
-									}
-								}).pipe(Effect.withSpan("sidecar.transport"));
-							}),
-						);
-					}).pipe(Effect.withSpan("sandbox.execution"));
-
-					const telemetry = yield* RecordedTelemetry;
-					const logEntries = yield* telemetry.logs;
-					const spans = yield* telemetry.spans;
-					const warning = logEntries.find(
-						({ options }) => String(options.message) === "plugin warning",
+					yield* Effect.scoped(
+						Effect.gen(function* () {
+							const gate = yield* SandboxHostCallGate;
+							const registration = yield* gate.register({
+								input,
+								parentSpan,
+								generation: 1,
+								handle: "telemetry",
+								instance: "user/core",
+								apiFunctions: { log, span },
+								files: {
+									harvest: () => Effect.succeed(null),
+									scratchWrite: () => Effect.succeed(null),
+									filesystem: { scratch: false, artifact: false, namedArtifacts: [] },
+									artifactReadRange: (args) =>
+										Effect.succeed({ size: 0, data: "", offset: args.offset }),
+								},
+							});
+							yield* Effect.gen(function* () {
+								for (const [seq, name] of ["log", "span"].entries()) {
+									const result = yield* registration.dispatch({
+										seq,
+										name,
+										generation: 1,
+										type: "hostCall",
+										handle: "telemetry",
+										args: yield* hostCallArgs([]),
+									});
+									expect(result.result).toMatchObject({
+										status: "success",
+										value: { success: true },
+									});
+								}
+							}).pipe(Effect.withSpan("sidecar.transport"));
+						}),
 					);
-					expect(warning?.options.logLevel).toBe("Warn");
-					expect(warning?.annotations).toMatchObject({
-						plugin: "example",
-						executionId: input.executionId,
-						scriptId: input.principal.scriptId,
-					});
+				}).pipe(Effect.withSpan("sandbox.execution"));
 
-					const execution = spans.find((span) => span.name === "sandbox.execution");
-					const hostLog = spans.find((span) => span.name === "sandbox.host.log");
-					const hostSpan = spans.find((span) => span.name === "sandbox.host.span");
-					const pluginSpan = spans.find((span) => span.name === "provider.run");
-					expect(hostLog?.parent.pipe(Option.getOrUndefined)).toBe(execution);
-					expect(hostSpan?.parent.pipe(Option.getOrUndefined)).toBe(execution);
-					expect(pluginSpan?.parent.pipe(Option.getOrUndefined)).toBe(hostSpan);
-					expect(pluginSpan?.status._tag).toBe("Ended");
-					expect(Object.fromEntries(pluginSpan?.attributes ?? [])).toMatchObject({
-						plugin: "example",
-						executionId: input.executionId,
-						scriptId: input.principal.scriptId,
-					});
-				}),
-		);
-	});
+				const telemetry = yield* RecordedTelemetry;
+				const logEntries = yield* telemetry.logs;
+				const spans = yield* telemetry.spans;
+				const warning = logEntries.find(
+					({ options }) => String(options.message) === "plugin warning",
+				);
+				expect(warning?.options.logLevel).toBe("Warn");
+				expect(warning?.annotations).toMatchObject({
+					plugin: "example",
+					executionId: input.executionId,
+					scriptId: input.principal.scriptId,
+				});
+
+				const execution = spans.find((span) => span.name === "sandbox.execution");
+				const hostLog = spans.find((span) => span.name === "sandbox.host.log");
+				const hostSpan = spans.find((span) => span.name === "sandbox.host.span");
+				const pluginSpan = spans.find((span) => span.name === "provider.run");
+				expect(hostLog?.parent.pipe(Option.getOrUndefined)).toBe(execution);
+				expect(hostSpan?.parent.pipe(Option.getOrUndefined)).toBe(execution);
+				expect(pluginSpan?.parent.pipe(Option.getOrUndefined)).toBe(hostSpan);
+				expect(pluginSpan?.status._tag).toBe("Ended");
+				expect(Object.fromEntries(pluginSpan?.attributes ?? [])).toMatchObject({
+					plugin: "example",
+					executionId: input.executionId,
+					scriptId: input.principal.scriptId,
+				});
+			}),
+	);
 });

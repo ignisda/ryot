@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
-import { it } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { compilerPlatformLayer } from "../vite/platform";
@@ -88,31 +88,26 @@ for (const [reference, accepted] of [
 	["react", false],
 	["./runtime.css", false],
 ] satisfies readonly (readonly [string, boolean])[]) {
-	it.layer(emittedRuntime(`export * from ${JSON.stringify(reference)};`))(
-		`runtime output policy: ${reference}`,
-		(test) => {
-			test.effect(accepted ? "accepts the reference" : "rejects the reference", () =>
-				Effect.gen(function* () {
-					const result = yield* buildClientRuntime.pipe(Effect.result);
-					expect(result._tag).toBe(accepted ? "Success" : "Failure");
-				}),
-			);
-		},
+	withLayer(emittedRuntime(`export * from ${JSON.stringify(reference)};`)).effect(
+		`runtime output policy: ${reference} - ${accepted ? "accepts the reference" : "rejects the reference"}`,
+		() =>
+			Effect.gen(function* () {
+				const result = yield* buildClientRuntime.pipe(Effect.result);
+				expect(result._tag).toBe(accepted ? "Success" : "Failure");
+			}),
 	);
 }
 
-it.layer(
+withLayer(
 	emittedRuntime('export * from "./nested/module.js";', "", [
 		{ fileName: "nested/module.js", code: 'export * from "../entry-0.js?query#fragment";' },
 	]),
-)("runtime nested output", (test) => {
-	test.effect("resolves imports relative to the containing file", () =>
-		Effect.gen(function* () {
-			const runtime = yield* buildClientRuntime;
-			expect(runtime.artifact.files.some(({ name }) => name === "nested/module.js")).toBe(true);
-		}),
-	);
-});
+).effect("resolves imports relative to the containing file", () =>
+	Effect.gen(function* () {
+		const runtime = yield* buildClientRuntime;
+		expect(runtime.artifact.files.some(({ name }) => name === "nested/module.js")).toBe(true);
+	}),
+);
 
 for (const [css, accepted] of [
 	['a { background: url("https://example.com/image.png"); }', true],
@@ -120,31 +115,27 @@ for (const [css, accepted] of [
 	['a { background: url("#fragment"); }', true],
 	['@import "./entry-0.js";', false],
 ] satisfies readonly (readonly [string, boolean])[]) {
-	it.layer(emittedRuntime("export default 1;", css))(`runtime CSS policy: ${css}`, (test) => {
-		test.effect(accepted ? "accepts the reference" : "rejects the reference", () =>
+	withLayer(emittedRuntime("export default 1;", css)).effect(
+		`runtime CSS policy: ${css} - ${accepted ? "accepts the reference" : "rejects the reference"}`,
+		() =>
 			Effect.gen(function* () {
 				const result = yield* buildClientRuntime.pipe(Effect.result);
 				expect(result._tag).toBe(accepted ? "Success" : "Failure");
 			}),
-		);
-	});
+	);
 }
 
-it.layer(
+withLayer(
 	emittedRuntime(
 		'const text = `;import "./missing.js"`; /* export * from "./missing.js" */ export default text;',
 		'/* url("./missing.png") */',
 	),
-)("runtime output text", (test) => {
-	test.effect("ignores reference-like text in templates and comments", () =>
-		Effect.gen(function* () {
-			const runtime = yield* buildClientRuntime;
-			expect(
-				runtime.artifact.files.find((file) => file.name === "entry-bootstrap.js"),
-			).toBeDefined();
-		}),
-	);
-});
+).effect("ignores reference-like text in templates and comments", () =>
+	Effect.gen(function* () {
+		const runtime = yield* buildClientRuntime;
+		expect(runtime.artifact.files.find((file) => file.name === "entry-bootstrap.js")).toBeDefined();
+	}),
+);
 
 for (const [extraFiles, accepted] of [
 	[
@@ -160,7 +151,7 @@ for (const [extraFiles, accepted] of [
 		false,
 	],
 ] satisfies readonly (readonly [number, boolean])[]) {
-	it.layer(
+	withLayer(
 		emittedRuntime(
 			"export default 1;",
 			"",
@@ -169,30 +160,28 @@ for (const [extraFiles, accepted] of [
 				fileName: `chunk-${index}.js`,
 			})),
 		),
-	)(`runtime file count with ${extraFiles} extra files`, (test) => {
-		test.effect(accepted ? "accepts the artifact" : "rejects the artifact", () =>
+	).effect(
+		`runtime file count with ${extraFiles} extra files - ${accepted ? "accepts the artifact" : "rejects the artifact"}`,
+		() =>
 			Effect.gen(function* () {
 				const result = yield* buildClientRuntime.pipe(Effect.result);
 				expect(result._tag).toBe(accepted ? "Success" : "Failure");
 			}),
-		);
-	});
+	);
 }
 
-it.layer(emittedRuntime("export default 1;", '@import url("./missing.css");'))(
-	"runtime CSS import",
-	(test) => {
-		test.effect("rejects a real missing stylesheet import", () =>
-			Effect.gen(function* () {
-				const error = yield* buildClientRuntime.pipe(Effect.flip);
-				expect(error.diagnostics[0]?.message).toContain("missing.css");
-			}),
-		);
-	},
+withLayer(emittedRuntime("export default 1;", '@import url("./missing.css");')).effect(
+	"rejects a real missing stylesheet import",
+	() =>
+		Effect.gen(function* () {
+			const error = yield* buildClientRuntime.pipe(Effect.flip);
+			expect(error.diagnostics[0]?.message).toContain("missing.css");
+		}),
 );
 
-it.layer(compilerPlatformLayer)("buildClientRuntime", (test) => {
-	test.effect("builds deterministic registry entries with shared React and SDK chunks", () =>
+withLayer(compilerPlatformLayer).effect(
+	"builds deterministic registry entries with shared React and SDK chunks",
+	() =>
 		Effect.gen(function* () {
 			const first = yield* buildClientRuntime;
 			const second = yield* buildClientRuntime;
@@ -233,5 +222,4 @@ it.layer(compilerPlatformLayer)("buildClientRuntime", (test) => {
 			expect(second.entries).toEqual(first.entries);
 			expect(second.artifact.hash).toBe(first.artifact.hash);
 		}),
-	);
-});
+);

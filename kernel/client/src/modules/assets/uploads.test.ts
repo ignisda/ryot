@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Fiber, Layer } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -104,7 +104,7 @@ describe("uploads", () => {
 
 	let released = false;
 	let started = false;
-	layer(
+	withLayer(
 		uploadsTestLayer({
 			createIntent: () => Effect.succeed(intent),
 			putBytes: () =>
@@ -119,19 +119,17 @@ describe("uploads", () => {
 					),
 				),
 		}),
-	)((test) => {
-		test.effect("interrupts the byte transfer when the scope is torn down", () =>
-			Effect.gen(function* () {
-				const pending = yield* Effect.forkChild(temporaryUpload(scope, request), {
-					startImmediately: true,
-				});
+	).effect("interrupts the byte transfer when the scope is torn down", () =>
+		Effect.gen(function* () {
+			const pending = yield* Effect.forkChild(temporaryUpload(scope, request), {
+				startImmediately: true,
+			});
 
-				expect(started).toBe(true);
-				yield* Fiber.interrupt(pending);
-				expect(released).toBe(true);
-			}),
-		);
-	});
+			expect(started).toBe(true);
+			yield* Fiber.interrupt(pending);
+			expect(released).toBe(true);
+		}),
+	);
 
 	it.live("treats a completion that is not a temporary token as a malformed result", () =>
 		withUploads(

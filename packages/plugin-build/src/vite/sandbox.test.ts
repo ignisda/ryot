@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Result, Schema } from "effect";
 
 import { buildSandboxEsm, buildSandboxEsmPackage } from "./sandbox";
@@ -119,50 +119,51 @@ describe("Sandbox ESM audit", () => {
 	);
 });
 
-describe("Sandbox ESM build", () => {
-	layer(fakeLayer("runtime.mjs"))((test) => {
-		test.effect(
-			"uses external entries directly and normalizes stable distinct source-map paths",
-			() =>
-				Effect.gen(function* () {
-					const result = yield* buildSandboxEsm({
-						outputFile: "runtime.mjs",
-						entry: "/trusted/package/index.js",
-						approvedExternalSpecifiers: new Set(),
-					});
-					const [config] = yield* (yield* FakeViteBuild).builds;
-					const entry =
-						config?.build?.lib && !Array.isArray(config.build.lib) ? config.build.lib.entry : "";
-					expect(entry).toBe("/trusted/package/index.js");
-					const transform = config?.build?.rolldownOptions?.output;
-					const output = Array.isArray(transform) ? transform[0] : transform;
-					const normalize = output?.sourcemapPathTransform;
-					expect(normalize?.("../source/nested/entry.ts", "")).toBe("nested/entry.ts");
-					expect(normalize?.("../generated/entry.ts", "")).toBe("ryot:generated/entry.ts");
-					expect(normalize?.("/one/node_modules/package-a/index.js", "")).toBe(
-						"ryot:external/package-a/index.js",
-					);
-					expect(normalize?.("/two/node_modules/package-b/index.js", "")).toBe(
-						"ryot:external/package-b/index.js",
-					);
-					expect(normalize?.("/one/node_modules/package-a/index.js", "")).toBe(
-						normalize?.("/other/node_modules/package-a/index.js", ""),
-					);
-					const firstIndex = normalize?.("/trusted/first/index.js", "");
-					const secondIndex = normalize?.("/trusted/second/index.js", "");
-					expect(firstIndex).not.toBe(secondIndex);
-					expect(normalize?.("/trusted/first/index.js", "")).toBe(firstIndex);
-					expect(result).toEqual({
-						diagnostics: [],
-						runtimeImports: [],
-						javascript: "export const value = 1;",
-					});
-				}),
-		);
-	});
+const harness = withLayer(liveLayer);
 
-	layer(fakeLayer("extra.mjs"))((test) => {
-		test.effect("rejects unsafe staged entries, unexpected outputs, and audited output", () =>
+describe("Sandbox ESM build", () => {
+	withLayer(fakeLayer("runtime.mjs")).effect(
+		"uses external entries directly and normalizes stable distinct source-map paths",
+		() =>
+			Effect.gen(function* () {
+				const result = yield* buildSandboxEsm({
+					outputFile: "runtime.mjs",
+					entry: "/trusted/package/index.js",
+					approvedExternalSpecifiers: new Set(),
+				});
+				const [config] = yield* (yield* FakeViteBuild).builds;
+				const entry =
+					config?.build?.lib && !Array.isArray(config.build.lib) ? config.build.lib.entry : "";
+				expect(entry).toBe("/trusted/package/index.js");
+				const transform = config?.build?.rolldownOptions?.output;
+				const output = Array.isArray(transform) ? transform[0] : transform;
+				const normalize = output?.sourcemapPathTransform;
+				expect(normalize?.("../source/nested/entry.ts", "")).toBe("nested/entry.ts");
+				expect(normalize?.("../generated/entry.ts", "")).toBe("ryot:generated/entry.ts");
+				expect(normalize?.("/one/node_modules/package-a/index.js", "")).toBe(
+					"ryot:external/package-a/index.js",
+				);
+				expect(normalize?.("/two/node_modules/package-b/index.js", "")).toBe(
+					"ryot:external/package-b/index.js",
+				);
+				expect(normalize?.("/one/node_modules/package-a/index.js", "")).toBe(
+					normalize?.("/other/node_modules/package-a/index.js", ""),
+				);
+				const firstIndex = normalize?.("/trusted/first/index.js", "");
+				const secondIndex = normalize?.("/trusted/second/index.js", "");
+				expect(firstIndex).not.toBe(secondIndex);
+				expect(normalize?.("/trusted/first/index.js", "")).toBe(firstIndex);
+				expect(result).toEqual({
+					diagnostics: [],
+					runtimeImports: [],
+					javascript: "export const value = 1;",
+				});
+			}),
+	);
+
+	withLayer(fakeLayer("extra.mjs")).effect(
+		"rejects unsafe staged entries, unexpected outputs, and audited output",
+		() =>
 			Effect.gen(function* () {
 				const common = {
 					outputFile: "module.mjs",
@@ -180,25 +181,22 @@ describe("Sandbox ESM build", () => {
 				expect(audited.reason).toBe("invalid-output");
 				expect(audited.diagnostics?.[0]?.message).toContain("forbidden runtime import");
 			}),
-		);
-	});
+	);
 
-	layer(liveLayer)((test) => {
-		test.effect("omits trusted dependency maps while preserving their executable exports", () =>
-			Effect.gen(function* () {
-				const result = yield* buildSandboxEsm({
-					sourceMap: false,
-					outputFile: "runtime.mjs",
-					approvedExternalSpecifiers: new Set(),
-					entry: fileURLToPath(new URL("./test-fixtures/default-entry.mjs", import.meta.url)),
-				});
-				expect(result.javascript).not.toContain("sourceMappingURL");
-				const module = yield* importDefaultEntry(result.javascript);
-				expect(module.named).toBe("named");
-				expect(module.default()).toBe("default");
-			}),
-		);
-	});
+	harness.effect("omits trusted dependency maps while preserving their executable exports", () =>
+		Effect.gen(function* () {
+			const result = yield* buildSandboxEsm({
+				sourceMap: false,
+				outputFile: "runtime.mjs",
+				approvedExternalSpecifiers: new Set(),
+				entry: fileURLToPath(new URL("./test-fixtures/default-entry.mjs", import.meta.url)),
+			});
+			expect(result.javascript).not.toContain("sourceMappingURL");
+			const module = yield* importDefaultEntry(result.javascript);
+			expect(module.named).toBe("named");
+			expect(module.default()).toBe("default");
+		}),
+	);
 });
 
 describe("Sandbox ESM package build", () => {
@@ -208,49 +206,45 @@ describe("Sandbox ESM package build", () => {
 		{ path: "second/entry.ts", contents: 'export { value as second } from "../shared/value";' },
 	];
 
-	layer(liveLayer)((test) => {
-		test.effect(
-			"emits one audited module per entry, reads replaced entry contents, and rejects unsafe entries",
-			() =>
-				Effect.gen(function* () {
-					const modules = yield* buildSandboxEsmPackage({
+	harness.effect(
+		"emits one audited module per entry, reads replaced entry contents, and rejects unsafe entries",
+		() =>
+			Effect.gen(function* () {
+				const modules = yield* buildSandboxEsmPackage({
+					sources: packageSources,
+					outputFile: "module.mjs",
+					approvedExternalSpecifiers: new Set(),
+					entries: [
+						{ path: "first/entry.ts" },
+						{ path: "second/entry.ts" },
+						{
+							path: "first/entry.ts",
+							contents: 'export { value as replaced } from "../shared/value";',
+						},
+					],
+				});
+				expect(modules.map(({ entry }) => entry)).toEqual([
+					"first/entry.ts",
+					"second/entry.ts",
+					"first/entry.ts",
+				]);
+				expect(modules[0]?.javascript).toContain("export { value as first }");
+				expect(modules[1]?.javascript).toContain("export { value as second }");
+				expect(modules[2]?.javascript).toContain("export { value as replaced }");
+				for (const module of modules) {
+					expect(module.diagnostics).toEqual([]);
+					expect(module.runtimeImports).toEqual([]);
+					expect(module.javascript).toContain("//# sourceMappingURL=data:application/json;base64,");
+				}
+				const unsafe = yield* Effect.flip(
+					buildSandboxEsmPackage({
 						sources: packageSources,
 						outputFile: "module.mjs",
 						approvedExternalSpecifiers: new Set(),
-						entries: [
-							{ path: "first/entry.ts" },
-							{ path: "second/entry.ts" },
-							{
-								path: "first/entry.ts",
-								contents: 'export { value as replaced } from "../shared/value";',
-							},
-						],
-					});
-					expect(modules.map(({ entry }) => entry)).toEqual([
-						"first/entry.ts",
-						"second/entry.ts",
-						"first/entry.ts",
-					]);
-					expect(modules[0]?.javascript).toContain("export { value as first }");
-					expect(modules[1]?.javascript).toContain("export { value as second }");
-					expect(modules[2]?.javascript).toContain("export { value as replaced }");
-					for (const module of modules) {
-						expect(module.diagnostics).toEqual([]);
-						expect(module.runtimeImports).toEqual([]);
-						expect(module.javascript).toContain(
-							"//# sourceMappingURL=data:application/json;base64,",
-						);
-					}
-					const unsafe = yield* Effect.flip(
-						buildSandboxEsmPackage({
-							sources: packageSources,
-							outputFile: "module.mjs",
-							approvedExternalSpecifiers: new Set(),
-							entries: [{ path: "../first/entry.ts" }],
-						}),
-					);
-					expect(unsafe.reason).toBe("invalid-input");
-				}),
-		);
-	});
+						entries: [{ path: "../first/entry.ts" }],
+					}),
+				);
+				expect(unsafe.reason).toBe("invalid-input");
+			}),
+	);
 });

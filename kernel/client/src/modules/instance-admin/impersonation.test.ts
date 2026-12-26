@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 
 import { OAUTH_NATIVE_APPLICATION_IDS, type StoredTokenSet } from "@ryot-io/contract/oauth";
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Exit, Layer, Ref } from "effect";
 
 import { ServerOrigin } from "#/api/origin";
@@ -136,49 +136,48 @@ const impersonationLayer = (
 	);
 
 describe("Server administration impersonation", () => {
-	layer(impersonationLayer())((test) => {
-		test.effect(
-			"keeps PKCE on the initiating device and returns a same-tab handoff on the web",
-			() =>
-				Effect.gen(function* () {
-					const probe = yield* ImpersonationProbe;
-					const storage = yield* OAuthStorage;
-					const handoff = yield* startImpersonation(
-						yield* InstanceAdminService,
-						yield* OAuthLauncher,
-						"god-session",
-						UserId.make("user-1"),
-						origin,
-					);
-					expect(handoff).toEqual({
-						native: false,
-						url: `${origin}/oauth/impersonate#ticket=one-use-ticket`,
-					});
+	withLayer(impersonationLayer).effect(
+		"keeps PKCE on the initiating device and returns a same-tab handoff on the web",
+		() =>
+			Effect.gen(function* () {
+				const probe = yield* ImpersonationProbe;
+				const storage = yield* OAuthStorage;
+				const handoff = yield* startImpersonation(
+					yield* InstanceAdminService,
+					yield* OAuthLauncher,
+					"god-session",
+					UserId.make("user-1"),
+					origin,
+				);
+				expect(handoff).toEqual({
+					native: false,
+					url: `${origin}/oauth/impersonate#ticket=one-use-ticket`,
+				});
 
-					expect(yield* probe.events).toEqual([
-						{ server: origin, kind: "prepare" },
-						{ value: pending, kind: "pending" },
-						{
-							kind: "admin",
-							sessionId: "god-session",
-							userId: UserId.make("user-1"),
-							authorization: probe.authorization,
-						},
-					]);
-					expect(yield* storage.getTokenSet(origin)).toEqual(originalTokens);
-					expect(probe.authorization).toEqual({
-						nonce: pending.nonce,
-						state: pending.state,
-						clientId: pending.clientId,
-						redirectUri: pending.redirectUri,
-						codeChallenge: plan.codeChallenge,
-					});
-				}),
-		);
-	});
+				expect(yield* probe.events).toEqual([
+					{ server: origin, kind: "prepare" },
+					{ value: pending, kind: "pending" },
+					{
+						kind: "admin",
+						sessionId: "god-session",
+						userId: UserId.make("user-1"),
+						authorization: probe.authorization,
+					},
+				]);
+				expect(yield* storage.getTokenSet(origin)).toEqual(originalTokens);
+				expect(probe.authorization).toEqual({
+					nonce: pending.nonce,
+					state: pending.state,
+					clientId: pending.clientId,
+					redirectUri: pending.redirectUri,
+					codeChallenge: plan.codeChallenge,
+				});
+			}),
+	);
 
-	layer(impersonationLayer({ native: true }))((test) => {
-		test.effect("returns the handoff for a native device to open externally", () =>
+	withLayer(impersonationLayer({ native: true })).effect(
+		"returns the handoff for a native device to open externally",
+		() =>
 			Effect.gen(function* () {
 				expect(
 					yield* startImpersonation(
@@ -190,11 +189,11 @@ describe("Server administration impersonation", () => {
 					),
 				).toEqual({ native: true, url: `${origin}/oauth/impersonate#ticket=one-use-ticket` });
 			}),
-		);
-	});
+	);
 
-	layer(impersonationLayer({ failure: "admin" }))((test) => {
-		test.effect("keeps the existing token set when the admin request fails", () =>
+	withLayer(impersonationLayer({ failure: "admin" })).effect(
+		"keeps the existing token set when the admin request fails",
+		() =>
 			Effect.gen(function* () {
 				const probe = yield* ImpersonationProbe;
 				const storage = yield* OAuthStorage;
@@ -216,6 +215,5 @@ describe("Server administration impersonation", () => {
 				]);
 				expect(yield* storage.getTokenSet(origin)).toEqual(originalTokens);
 			}),
-		);
-	});
+	);
 });

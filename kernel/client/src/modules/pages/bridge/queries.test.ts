@@ -3,7 +3,7 @@ import { describe, expect } from "bun:test";
 import type { ContractPayload, ContractSuccess } from "@ryot-io/contract/client";
 import { RyotQLBadRequest } from "@ryot-io/contract/modules/ryotql/contract";
 import { PluginId, PluginPackageId, PluginRevisionId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { AuthenticatedApi, AuthenticatedApiError } from "#/api/authenticated";
@@ -74,88 +74,86 @@ const failing = (cause: unknown) =>
 const response = { data: {} };
 
 describe("plugin query outcome", () => {
-	layer(queriesLayer(() => Effect.succeed(response)))((test) => {
-		test.effect(
-			"executes the plugin-audience RyotQL endpoint with parameter text in the document's namespace",
-			() =>
-				Effect.gen(function* () {
-					const api = yield* AuthenticatedApi;
-					const outcome = yield* pluginQueryOutcome(api, {
-						scope,
-						storage,
-						namespace: "plugin-1",
-						request: { action: "execute", request: { source: { document, kind: "inline" } } },
-					});
+	const harness = withLayer(() => queriesLayer(() => Effect.succeed(response)));
 
-					expect(yield* (yield* FakeRyotQLApi).requests).toEqual([
-						{
-							payload: {
-								source: {
-									kind: "inline",
-									document: {
-										...document,
-										parameters: {
-											fields: {
-												title: {
-													type: "string",
-													description: "Title",
-													label: { namespace: "plugin-1", key: "parameter.title" },
-												},
+	harness.effect(
+		"executes the plugin-audience RyotQL endpoint with parameter text in the document's namespace",
+		() =>
+			Effect.gen(function* () {
+				const api = yield* AuthenticatedApi;
+				const outcome = yield* pluginQueryOutcome(api, {
+					scope,
+					storage,
+					namespace: "plugin-1",
+					request: { action: "execute", request: { source: { document, kind: "inline" } } },
+				});
+
+				expect(yield* (yield* FakeRyotQLApi).requests).toEqual([
+					{
+						payload: {
+							source: {
+								kind: "inline",
+								document: {
+									...document,
+									parameters: {
+										fields: {
+											title: {
+												type: "string",
+												description: "Title",
+												label: { namespace: "plugin-1", key: "parameter.title" },
 											},
 										},
 									},
 								},
 							},
 						},
-					]);
-					expect(outcome).toEqual({ value: response, outcome: "success" });
-				}),
-		);
-	});
-
-	layer(queriesLayer(() => Effect.succeed(response)))((test) => {
-		test.effect("binds a draft preview's sources to the draft it previews", () =>
-			Effect.gen(function* () {
-				const api = yield* AuthenticatedApi;
-				const draft = {
-					draftRevision: 2,
-					pluginId: PluginId.make("drafted"),
-					revisionId: PluginRevisionId.make("draft-revision"),
-				};
-				const plugin = {
-					scope: "user",
-					query: "items",
-					kind: "plugin",
-					packageId: PluginPackageId.make("test/drafted"),
-				} as const;
-				const outcomes = yield* Effect.forEach(
-					[
-						plugin,
-						{
-							query: "items",
-							kind: "savedView",
-							reference: { slug: "items", kind: "kernel" },
-						} as const,
-					],
-					(source) =>
-						pluginQueryOutcome(api, {
-							draft,
-							scope,
-							storage,
-							namespace: draft.pluginId,
-							request: { action: "execute", request: { source } },
-						}),
-				);
-				expect(yield* (yield* FakeRyotQLApi).requests).toEqual([
-					{ payload: { source: { ...draft, source: plugin, kind: "plugin-draft" } } },
+					},
 				]);
-				expect(outcomes).toEqual([
-					{ value: response, outcome: "success" },
-					{ outcome: "failure", reason: "query-failed" },
-				]);
+				expect(outcome).toEqual({ value: response, outcome: "success" });
 			}),
-		);
-	});
+	);
+
+	harness.effect("binds a draft preview's sources to the draft it previews", () =>
+		Effect.gen(function* () {
+			const api = yield* AuthenticatedApi;
+			const draft = {
+				draftRevision: 2,
+				pluginId: PluginId.make("drafted"),
+				revisionId: PluginRevisionId.make("draft-revision"),
+			};
+			const plugin = {
+				scope: "user",
+				query: "items",
+				kind: "plugin",
+				packageId: PluginPackageId.make("test/drafted"),
+			} as const;
+			const outcomes = yield* Effect.forEach(
+				[
+					plugin,
+					{
+						query: "items",
+						kind: "savedView",
+						reference: { slug: "items", kind: "kernel" },
+					} as const,
+				],
+				(source) =>
+					pluginQueryOutcome(api, {
+						draft,
+						scope,
+						storage,
+						namespace: draft.pluginId,
+						request: { action: "execute", request: { source } },
+					}),
+			);
+			expect(yield* (yield* FakeRyotQLApi).requests).toEqual([
+				{ payload: { source: { ...draft, source: plugin, kind: "plugin-draft" } } },
+			]);
+			expect(outcomes).toEqual([
+				{ value: response, outcome: "success" },
+				{ outcome: "failure", reason: "query-failed" },
+			]);
+		}),
+	);
 
 	const forgotten = Effect.fail(
 		new AuthenticatedApiError({
@@ -163,8 +161,9 @@ describe("plugin query outcome", () => {
 		}),
 	);
 	const replies = [Effect.succeed(response), Effect.succeed(response), forgotten];
-	layer(queriesLayer(() => replies.shift() ?? Effect.succeed(response)))((test) => {
-		test.effect("uploads a large document once, and again when the server no longer holds it", () =>
+	withLayer(queriesLayer(() => replies.shift() ?? Effect.succeed(response))).effect(
+		"uploads a large document once, and again when the server no longer holds it",
+		() =>
 			Effect.gen(function* () {
 				const api = yield* AuthenticatedApi;
 				const kept = makeStorage();
@@ -187,11 +186,11 @@ describe("plugin query outcome", () => {
 				);
 				expect(sources).toEqual(["inline", "remembered", "remembered", "inline"]);
 			}),
-		);
-	});
+	);
 
-	layer(failing(new TypeError("private network detail")))((test) => {
-		test.effect("maps an unexpected failure to transport without leaking its cause", () =>
+	withLayer(failing(new TypeError("private network detail"))).effect(
+		"maps an unexpected failure to transport without leaking its cause",
+		() =>
 			Effect.gen(function* () {
 				const api = yield* AuthenticatedApi;
 				const outcome = yield* pluginQueryOutcome(api, {
@@ -203,6 +202,5 @@ describe("plugin query outcome", () => {
 
 				expect(outcome).toEqual({ outcome: "failure", reason: "transport" });
 			}),
-		);
-	});
+	);
 });

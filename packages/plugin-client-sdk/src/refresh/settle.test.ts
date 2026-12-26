@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -14,8 +14,11 @@ const scheduleLayer = Layer.provide(
 );
 
 describe("createSettleTracker", () => {
-	layer(scheduleLayer)((test) => {
-		test.effect("keeps staged updates invisible until commit and expires them after the ring", () =>
+	const harness = withLayer(scheduleLayer);
+
+	harness.effect(
+		"keeps staged updates invisible until commit and expires them after the ring",
+		() =>
 			Effect.gen(function* () {
 				const schedule = yield* RyotScheduleService;
 				const tracker = createSettleTracker(schedule, 900);
@@ -41,26 +44,23 @@ describe("createSettleTracker", () => {
 				yield* advanceRyotSchedule(1);
 				expect([...tracker.snapshot()]).toEqual([]);
 			}),
-		);
-	});
+	);
 
-	layer(scheduleLayer)((test) => {
-		test.effect("restarts an entity's ring when it settles again", () =>
-			Effect.gen(function* () {
-				const schedule = yield* RyotScheduleService;
-				const tracker = createSettleTracker(schedule, 900);
+	harness.effect("restarts an entity's ring when it settles again", () =>
+		Effect.gen(function* () {
+			const schedule = yield* RyotScheduleService;
+			const tracker = createSettleTracker(schedule, 900);
 
-				tracker.stage({ entityId: "a", reason: "populated" });
-				tracker.commit();
-				yield* advanceRyotSchedule(600);
-				tracker.stage({ entityId: "a", reason: "translated" });
-				tracker.commit();
+			tracker.stage({ entityId: "a", reason: "populated" });
+			tracker.commit();
+			yield* advanceRyotSchedule(600);
+			tracker.stage({ entityId: "a", reason: "translated" });
+			tracker.commit();
 
-				yield* advanceRyotSchedule(600);
-				expect([...tracker.snapshot()]).toEqual([["a", "translating"]]);
-				yield* advanceRyotSchedule(300);
-				expect([...tracker.snapshot()]).toEqual([]);
-			}),
-		);
-	});
+			yield* advanceRyotSchedule(600);
+			expect([...tracker.snapshot()]).toEqual([["a", "translating"]]);
+			yield* advanceRyotSchedule(300);
+			expect([...tracker.snapshot()]).toEqual([]);
+		}),
+	);
 });

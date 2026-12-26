@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { BunServices } from "@effect/platform-bun";
 import { WORKSPACE_VERSION } from "@ryot-io/contract/modules/system/version";
 import { PLUGIN_ARCHIVE_LIMITS, readPluginArchive } from "@ryot-io/plugin-archive";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -891,8 +891,9 @@ it.layer(BunServices.layer)("ryot plugin messages", (test) => {
 	);
 });
 
-layer(BunServices.layer, { excludeTestServices: true })("ryot plugin build --watch", (test) => {
-	test.effect("rebuilds after watched catalog and backend changes", () =>
+withLayer(BunServices.layer).live(
+	"ryot plugin build --watch rebuilds after watched catalog and backend changes",
+	() =>
 		Effect.gen(function* () {
 			const path = yield* Path.Path;
 			const fs = yield* FileSystem.FileSystem;
@@ -937,5 +938,4 @@ layer(BunServices.layer, { excludeTestServices: true })("ryot plugin build --wat
 				}),
 			);
 		}),
-	);
-});
+);

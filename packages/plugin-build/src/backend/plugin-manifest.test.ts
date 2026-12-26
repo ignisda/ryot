@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { it } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { objectContaining, stringContaining } from "@ryot-io/testing/matchers";
 import { Effect } from "effect";
 
@@ -17,25 +17,23 @@ const manifestImporting = (specifier: string) =>
 		pluginPackageCatalog,
 	).pipe(Effect.flip);
 
-it.layer(compilerPlatformLayer)("plugin manifest module", (test) => {
-	test.effect("rejects backend SDK and out-of-region imports", () =>
-		Effect.gen(function* () {
-			for (const specifier of [
-				"@ryot-io/plugin-backend-sdk/http",
-				"../backend/operations/echo.sandbox",
-			]) {
-				expect(yield* manifestImporting(specifier)).toEqual<unknown>(
-					objectContaining({
-						diagnostics: [
-							objectContaining({
-								code: "RYOT_IMPORT",
-								file: "manifest/plugin.ts",
-								message: stringContaining("plugin manifest sources"),
-							}),
-						],
-					}),
-				);
-			}
-		}),
-	);
-});
+withLayer(compilerPlatformLayer).effect("rejects backend SDK and out-of-region imports", () =>
+	Effect.gen(function* () {
+		for (const specifier of [
+			"@ryot-io/plugin-backend-sdk/http",
+			"../backend/operations/echo.sandbox",
+		]) {
+			expect(yield* manifestImporting(specifier)).toEqual<unknown>(
+				objectContaining({
+					diagnostics: [
+						objectContaining({
+							code: "RYOT_IMPORT",
+							file: "manifest/plugin.ts",
+							message: stringContaining("plugin manifest sources"),
+						}),
+					],
+				}),
+			);
+		}
+	}),
+);

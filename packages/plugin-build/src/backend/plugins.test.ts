@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { SandboxScriptMetadata } from "@ryot-io/contract/modules/scripts/schemas";
-import { it } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { objectContaining, stringContaining } from "@ryot-io/testing/matchers";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { Effect, FileSystem, Schema } from "effect";
@@ -712,8 +712,9 @@ export default defineWorkflow({
 });
 `;
 
-it.layer(compilerPlatformLayer)("workflow activity targets", (test) => {
-	test.effect("accepts operations as step.activity targets and rejects any other kind", () =>
+withLayer(compilerPlatformLayer).effect(
+	"accepts operations as step.activity targets and rejects any other kind",
+	() =>
 		Effect.gen(function* () {
 			const compiled = yield* derivePluginSandboxScripts(
 				{ "child.sandbox.ts": activityChild, "parent.sandbox.ts": activityWorkflow },
@@ -738,5 +739,4 @@ it.layer(compilerPlatformLayer)("workflow activity targets", (test) => {
 				}),
 			);
 		}),
-	);
-});
+);

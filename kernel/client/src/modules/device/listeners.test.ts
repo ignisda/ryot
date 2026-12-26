@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import type { PluginListenerHandle } from "@capacitor/core";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Exit, Fiber, Layer, ManagedRuntime } from "effect";
 
 import { listenDeviceEvents } from "#/modules/device/listeners";
@@ -149,8 +149,9 @@ const failureCases = [
 
 for (const [failure, expectedReleased] of failureCases) {
 	const h = harness({ failure });
-	layer(h.layer)((test) => {
-		test.effect(`releases prior listeners when ${failure} fails, then retries and stops once`, () =>
+	withLayer(h.layer).effect(
+		`releases prior listeners when ${failure} fails, then retries and stops once`,
+		() =>
 			Effect.gen(function* () {
 				const service = yield* DeviceService;
 				expect(Exit.isFailure(yield* Effect.exit(service.start))).toBe(true);
@@ -169,8 +170,7 @@ for (const [failure, expectedReleased] of failureCases) {
 				expect(h.foreground).toEqual([false]);
 				expect(h.acquired).toHaveLength(expectedReleased.length + 4);
 			}),
-		);
-	});
+	);
 }
 
 for (const [blocked, expectedReleased] of [
@@ -179,8 +179,9 @@ for (const [blocked, expectedReleased] of [
 	["app", ["app", "received", "action", "dom"]],
 ] as const) {
 	const h = harness({ blocked });
-	layer(h.layer)((test) => {
-		test.effect(`releases the eventual ${blocked} handle when start is interrupted`, () =>
+	withLayer(h.layer).effect(
+		`releases the eventual ${blocked} handle when start is interrupted`,
+		() =>
 			Effect.gen(function* () {
 				const service = yield* DeviceService;
 				const starting = yield* Effect.forkChild(service.start);
@@ -199,101 +200,95 @@ for (const [blocked, expectedReleased] of [
 				yield* service.stop;
 				expect(h.released).toEqual([...previousReleased, "app", "received", "action", "dom"]);
 			}),
-		);
-	});
+	);
 }
 
 const interruptedState = harness({ blocked: "state" });
-layer(interruptedState.layer)((test) => {
-	test.effect(
-		"interrupts initial state acquisition without retaining listeners or publishing late state",
-		() => {
-			const h = interruptedState;
-			return Effect.gen(function* () {
-				const service = yield* DeviceService;
-				const starting = yield* Effect.forkChild(service.start);
-				yield* h.entered;
-				yield* Fiber.interrupt(starting);
-				expect(h.released).toEqual(["app", "received", "action", "dom"]);
-				h.resume();
-				expect(h.foreground).toEqual([]);
-				yield* service.start;
-				expect(h.foreground).toEqual([true]);
-				yield* service.stop;
-				expect(h.released).toEqual([
-					"app",
-					"received",
-					"action",
-					"dom",
-					"app",
-					"received",
-					"action",
-					"dom",
-				]);
-			});
-		},
-	);
-});
+withLayer(interruptedState.layer).effect(
+	"interrupts initial state acquisition without retaining listeners or publishing late state",
+	() => {
+		const h = interruptedState;
+		return Effect.gen(function* () {
+			const service = yield* DeviceService;
+			const starting = yield* Effect.forkChild(service.start);
+			yield* h.entered;
+			yield* Fiber.interrupt(starting);
+			expect(h.released).toEqual(["app", "received", "action", "dom"]);
+			h.resume();
+			expect(h.foreground).toEqual([]);
+			yield* service.start;
+			expect(h.foreground).toEqual([true]);
+			yield* service.stop;
+			expect(h.released).toEqual([
+				"app",
+				"received",
+				"action",
+				"dom",
+				"app",
+				"received",
+				"action",
+				"dom",
+			]);
+		});
+	},
+);
 
 const concurrentRegistration = harness({ blocked: "received" });
-layer(concurrentRegistration.layer)((test) => {
-	test.effect(
-		"serializes concurrent start and stop while a native registration is in flight",
-		() => {
-			const h = concurrentRegistration;
-			return Effect.gen(function* () {
-				const service = yield* DeviceService;
-				const starting = yield* Effect.forkChild(service.start);
-				yield* h.entered;
-				const repeated = yield* Effect.forkChild(service.start, { startImmediately: true });
-				const stopping = yield* Effect.forkChild(service.stop, { startImmediately: true });
-				expect(h.acquired).toEqual(["dom", "action"]);
-				expect(h.released).toEqual([]);
-				h.resume();
-				yield* Fiber.join(starting);
-				yield* Fiber.join(repeated);
-				yield* Fiber.join(stopping);
-				expect(h.acquired).toEqual(["dom", "action", "received", "app"]);
-				expect(h.released).toEqual(["app", "received", "action", "dom"]);
-				yield* service.start;
-				yield* service.stop;
-				expect(h.released).toEqual([
-					"app",
-					"received",
-					"action",
-					"dom",
-					"app",
-					"received",
-					"action",
-					"dom",
-				]);
-			});
-		},
-	);
-});
+withLayer(concurrentRegistration.layer).effect(
+	"serializes concurrent start and stop while a native registration is in flight",
+	() => {
+		const h = concurrentRegistration;
+		return Effect.gen(function* () {
+			const service = yield* DeviceService;
+			const starting = yield* Effect.forkChild(service.start);
+			yield* h.entered;
+			const repeated = yield* Effect.forkChild(service.start, { startImmediately: true });
+			const stopping = yield* Effect.forkChild(service.stop, { startImmediately: true });
+			expect(h.acquired).toEqual(["dom", "action"]);
+			expect(h.released).toEqual([]);
+			h.resume();
+			yield* Fiber.join(starting);
+			yield* Fiber.join(repeated);
+			yield* Fiber.join(stopping);
+			expect(h.acquired).toEqual(["dom", "action", "received", "app"]);
+			expect(h.released).toEqual(["app", "received", "action", "dom"]);
+			yield* service.start;
+			yield* service.stop;
+			expect(h.released).toEqual([
+				"app",
+				"received",
+				"action",
+				"dom",
+				"app",
+				"received",
+				"action",
+				"dom",
+			]);
+		});
+	},
+);
 
 for (const active of [false, true]) {
 	const h = harness({ active });
-	layer(h.layer)((test) => {
-		test.effect(
-			`publishes native initial foreground ${active} and tracks document visibility`,
-			() =>
-				Effect.gen(function* () {
-					const service = yield* DeviceService;
-					yield* service.start;
-					expect(h.foreground).toEqual([active]);
-					h.visibility("hidden");
-					h.visibility("visible");
-					expect(h.foreground).toEqual([active, false, active]);
-					yield* service.stop;
-				}),
-		);
-	});
+	withLayer(h.layer).effect(
+		`publishes native initial foreground ${active} and tracks document visibility`,
+		() =>
+			Effect.gen(function* () {
+				const service = yield* DeviceService;
+				yield* service.start;
+				expect(h.foreground).toEqual([active]);
+				h.visibility("hidden");
+				h.visibility("visible");
+				expect(h.foreground).toEqual([active, false, active]);
+				yield* service.stop;
+			}),
+	);
 }
 
 const webRegistration = harness({ native: false });
-layer(webRegistration.layer)((test) => {
-	test.effect("registers only document visibility on web and releases it on stop", () => {
+withLayer(webRegistration.layer).effect(
+	"registers only document visibility on web and releases it on stop",
+	() => {
 		const h = webRegistration;
 		return Effect.gen(function* () {
 			const service = yield* DeviceService;
@@ -307,12 +302,13 @@ layer(webRegistration.layer)((test) => {
 			h.visibility("visible");
 			expect(h.foreground).toEqual([true, false]);
 		});
-	});
-});
+	},
+);
 
 const failedRemoval = harness({ removeFailure: "app" });
-layer(failedRemoval.layer)((test) => {
-	test.effect("releases remaining listeners when one native removal fails", () => {
+withLayer(failedRemoval.layer).effect(
+	"releases remaining listeners when one native removal fails",
+	() => {
 		const h = failedRemoval;
 		return Effect.gen(function* () {
 			const service = yield* DeviceService;
@@ -320,12 +316,13 @@ layer(failedRemoval.layer)((test) => {
 			yield* service.stop;
 			expect(h.released).toEqual(["app", "received", "action", "dom"]);
 		});
-	});
-});
+	},
+);
 
 const interruptedStop = harness({ blockedRemoval: "app" });
-layer(interruptedStop.layer)((test) => {
-	test.effect("finishes interrupted stop before a queued restart acquires listeners", () =>
+withLayer(interruptedStop.layer).effect(
+	"finishes interrupted stop before a queued restart acquires listeners",
+	() =>
 		Effect.gen(function* () {
 			const h = interruptedStop;
 			const service = yield* DeviceService;
@@ -364,8 +361,7 @@ layer(interruptedStop.layer)((test) => {
 				"dom",
 			]);
 		}),
-	);
-});
+);
 
 it.effect(
 	"constructs the service synchronously and closes its completed registration on disposal",

@@ -8,7 +8,7 @@ import type {
 	PluginHapticKind,
 	PluginNavigationTarget,
 } from "@ryot-io/plugin-client-contract";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
 import { ServerOrigin } from "#/api/origin";
@@ -138,8 +138,9 @@ const harness = (initial: DeviceState = emptyDeviceState) => {
 
 describe("device authority", () => {
 	const hapticRouting = harness();
-	layer(hapticRouting.layer)((test) => {
-		test.effect("accepts ownerless haptics only for active foreground frames", () =>
+	withLayer(hapticRouting.layer).effect(
+		"accepts ownerless haptics only for active foreground frames",
+		() =>
 			Effect.gen(function* () {
 				const service = yield* DeviceService;
 				yield* service.start;
@@ -192,11 +193,11 @@ describe("device authority", () => {
 				).toEqual({ outcome: "failure", reason: "invalid-request" });
 				expect(hapticRouting.scheduled).toEqual([]);
 			}),
-		);
-	});
+	);
 	const revoked = harness();
-	layer(revoked.layer)((test) => {
-		test.effect("clears only the revoked installation and capability, and refuses stale work", () =>
+	withLayer(revoked.layer).effect(
+		"clears only the revoked installation and capability, and refuses stale work",
+		() =>
 			Effect.gen(function* () {
 				const service = yield* DeviceService;
 				yield* service.setScope(scope);
@@ -223,34 +224,32 @@ describe("device authority", () => {
 				).toEqual({ outcome: "success", value: { status: "denied" } });
 				expect(revoked.scheduled).toEqual([1]);
 			}),
-		);
-	});
+	);
 	const uninstalled = harness();
-	layer(uninstalled.layer)((test) => {
-		test.effect(
-			"removes pending notifications and awake demand when an installation disappears",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* DeviceService;
-					yield* service.setScope(scope);
-					yield* service.outcome(
-						scope,
-						contributors,
-						"frame",
-						true,
-						{ pluginId, enabled: true, action: "awake" },
-						() => true,
-					);
-					yield* service.outcome(scope, contributors, "frame", true, schedule, () => true);
-					yield* service.setScope(scope, undefined, () => false);
-					expect(uninstalled.awake).toEqual([true, false]);
-					expect(uninstalled.cancelled).toEqual([1]);
-				}),
-		);
-	});
+	withLayer(uninstalled.layer).effect(
+		"removes pending notifications and awake demand when an installation disappears",
+		() =>
+			Effect.gen(function* () {
+				const service = yield* DeviceService;
+				yield* service.setScope(scope);
+				yield* service.outcome(
+					scope,
+					contributors,
+					"frame",
+					true,
+					{ pluginId, enabled: true, action: "awake" },
+					() => true,
+				);
+				yield* service.outcome(scope, contributors, "frame", true, schedule, () => true);
+				yield* service.setScope(scope, undefined, () => false);
+				expect(uninstalled.awake).toEqual([true, false]);
+				expect(uninstalled.cancelled).toEqual([1]);
+			}),
+	);
 	const scopedAlerts = harness();
-	layer(scopedAlerts.layer)((test) => {
-		test.effect("replaces scoped keys with fresh IDs and ignores stale taps", () =>
+	withLayer(scopedAlerts.layer).effect(
+		"replaces scoped keys with fresh IDs and ignores stale taps",
+		() =>
 			Effect.gen(function* () {
 				const service = yield* DeviceService;
 				let refreshes = 0;
@@ -286,8 +285,7 @@ describe("device authority", () => {
 				expect(scopedAlerts.listens()).toBe(1);
 				unsubscribe();
 			}),
-		);
-	});
+	);
 	const coldTap = harness({
 		nextId: 8,
 		shortcuts: [],
@@ -302,33 +300,32 @@ describe("device authority", () => {
 			},
 		],
 	});
-	layer(coldTap.layer)((test) => {
-		test.effect(
-			"restores cold taps only for the authenticated owner and cancels departing alerts",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* DeviceService;
-					yield* service.start;
-					coldTap.tap(7);
-					expect(coldTap.navigated).toEqual([]);
-					yield* service.setScope(scope, navigatesTo(coldTap.navigated));
-					expect(coldTap.navigated).toEqual([target]);
-					yield* service.setScope(otherScope, navigatesTo(coldTap.navigated));
-					coldTap.tap(7);
-					expect(coldTap.navigated).toEqual([target]);
-					expect(coldTap.cancelled).toEqual([7]);
-					expect(
-						yield* service.outcome(scope, contributors, "frame", true, schedule, () => true),
-					).toEqual({ outcome: "failure", reason: "invalid-request" });
-					expect(
-						yield* service.outcome(otherScope, [], "frame", true, schedule, () => true),
-					).toEqual({ outcome: "failure", reason: "invalid-request" });
-				}),
-		);
-	});
+	withLayer(coldTap.layer).effect(
+		"restores cold taps only for the authenticated owner and cancels departing alerts",
+		() =>
+			Effect.gen(function* () {
+				const service = yield* DeviceService;
+				yield* service.start;
+				coldTap.tap(7);
+				expect(coldTap.navigated).toEqual([]);
+				yield* service.setScope(scope, navigatesTo(coldTap.navigated));
+				expect(coldTap.navigated).toEqual([target]);
+				yield* service.setScope(otherScope, navigatesTo(coldTap.navigated));
+				coldTap.tap(7);
+				expect(coldTap.navigated).toEqual([target]);
+				expect(coldTap.cancelled).toEqual([7]);
+				expect(
+					yield* service.outcome(scope, contributors, "frame", true, schedule, () => true),
+				).toEqual({ outcome: "failure", reason: "invalid-request" });
+				expect(yield* service.outcome(otherScope, [], "frame", true, schedule, () => true)).toEqual(
+					{ outcome: "failure", reason: "invalid-request" },
+				);
+			}),
+	);
 	const awakeDemand = harness();
-	layer(awakeDemand.layer)((test) => {
-		test.effect("aggregates awake demand and keeps scheduled alerts after frame disposal", () =>
+	withLayer(awakeDemand.layer).effect(
+		"aggregates awake demand and keeps scheduled alerts after frame disposal",
+		() =>
 			Effect.gen(function* () {
 				const service = yield* DeviceService;
 				yield* service.start;
@@ -364,8 +361,7 @@ describe("device authority", () => {
 				expect(awakeDemand.cancelled).toEqual([]);
 				expect(awakeDemand.stored().alerts).toHaveLength(1);
 			}),
-		);
-	});
+	);
 	let unreadableWrites = 0;
 	const unreadablePlatform = Layer.succeed(DevicePlatform, {
 		...noopDevicePlatform,
@@ -378,19 +374,17 @@ describe("device authority", () => {
 			}),
 		getDeviceState: Effect.fail(new DeviceStateAccessError({ cause: "corrupt" })),
 	});
-	layer(
+	withLayer(
 		DeviceService.layer.pipe(Layer.provide(unreadablePlatform), Layer.provide(unreadableStorage)),
-	)((test) => {
-		test.effect("does not overwrite unreadable metadata or schedule without durable identity", () =>
-			Effect.gen(function* () {
-				const service = yield* DeviceService;
-				expect(
-					yield* service.outcome(scope, contributors, "frame", true, schedule, () => true),
-				).toEqual({ outcome: "failure", reason: "transport" });
-				expect(unreadableWrites).toBe(0);
-			}),
-		);
-	});
+	).effect("does not overwrite unreadable metadata or schedule without durable identity", () =>
+		Effect.gen(function* () {
+			const service = yield* DeviceService;
+			expect(
+				yield* service.outcome(scope, contributors, "frame", true, schedule, () => true),
+			).toEqual({ outcome: "failure", reason: "transport" });
+			expect(unreadableWrites).toBe(0);
+		}),
+	);
 	const gate = Deferred.makeUnsafe<void>();
 	const entered = Deferred.makeUnsafe<void>();
 	const cancelledDuringScheduling: number[] = [];
@@ -418,42 +412,38 @@ describe("device authority", () => {
 					}),
 			),
 	});
-	layer(
+	withLayer(
 		DeviceService.layer.pipe(
 			Layer.provide(serializationPlatform),
 			Layer.provide(makeClientStorage()),
 		),
-	)((test) => {
-		test.effect(
-			"finishes interrupted native scheduling before cancelling the departing scope",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* DeviceService;
-					yield* service.start;
-					yield* service.setScope(scope, navigatesTo(navigatedDuringScheduling));
-					const saving = yield* Effect.forkChild(
-						service.outcome(scope, contributors, "a", true, schedule, () => true),
-					);
-					yield* Deferred.await(entered);
-					const interrupted = yield* Effect.forkChild(Fiber.interrupt(saving), {
-						startImmediately: true,
-					});
-					const leaving = yield* Effect.forkChild(
-						service.setScope(otherScope, navigatesTo(navigatedDuringScheduling)),
-						{ startImmediately: true },
-					);
-					tapDuringScheduling?.(1);
-					expect(navigatedDuringScheduling).toEqual([]);
-					yield* Deferred.succeed(gate, undefined);
-					yield* Fiber.join(interrupted);
-					yield* Fiber.join(leaving);
-					expect(cancelledDuringScheduling).toEqual([1]);
-				}),
-		);
-	});
+	).effect("finishes interrupted native scheduling before cancelling the departing scope", () =>
+		Effect.gen(function* () {
+			const service = yield* DeviceService;
+			yield* service.start;
+			yield* service.setScope(scope, navigatesTo(navigatedDuringScheduling));
+			const saving = yield* Effect.forkChild(
+				service.outcome(scope, contributors, "a", true, schedule, () => true),
+			);
+			yield* Deferred.await(entered);
+			const interrupted = yield* Effect.forkChild(Fiber.interrupt(saving), {
+				startImmediately: true,
+			});
+			const leaving = yield* Effect.forkChild(
+				service.setScope(otherScope, navigatesTo(navigatedDuringScheduling)),
+				{ startImmediately: true },
+			);
+			tapDuringScheduling?.(1);
+			expect(navigatedDuringScheduling).toEqual([]);
+			yield* Deferred.succeed(gate, undefined);
+			yield* Fiber.join(interrupted);
+			yield* Fiber.join(leaving);
+			expect(cancelledDuringScheduling).toEqual([1]);
+		}),
+	);
 
 	const settingsClosed = Deferred.makeUnsafe<void>();
-	layer(
+	withLayer(
 		DeviceService.layer.pipe(
 			Layer.provide(
 				Layer.succeed(DevicePlatform, {
@@ -463,33 +453,31 @@ describe("device authority", () => {
 			),
 			Layer.provide(makeClientStorage()),
 		),
-	)((test) => {
-		test.effect("keeps serving requests while the person is in alarm settings", () =>
-			Effect.gen(function* () {
-				const service = yield* DeviceService;
-				yield* service.setScope(scope);
-				const allowing = yield* Effect.forkChild(
-					service.outcome(
-						scope,
-						contributors,
-						"frame",
-						true,
-						{ pluginId, action: "allow-exact-alerts" },
-						() => true,
-					),
-					{ startImmediately: true },
-				);
-				expect(
-					yield* service.outcome(scope, contributors, "frame", true, schedule, () => true),
-				).toEqual({ outcome: "success", value: { status: "unsupported" } });
-				yield* Deferred.succeed(settingsClosed, undefined);
-				expect(yield* Fiber.join(allowing)).toEqual({
-					outcome: "success",
-					value: { status: "done" },
-				});
-			}),
-		);
-	});
+	).effect("keeps serving requests while the person is in alarm settings", () =>
+		Effect.gen(function* () {
+			const service = yield* DeviceService;
+			yield* service.setScope(scope);
+			const allowing = yield* Effect.forkChild(
+				service.outcome(
+					scope,
+					contributors,
+					"frame",
+					true,
+					{ pluginId, action: "allow-exact-alerts" },
+					() => true,
+				),
+				{ startImmediately: true },
+			);
+			expect(
+				yield* service.outcome(scope, contributors, "frame", true, schedule, () => true),
+			).toEqual({ outcome: "success", value: { status: "unsupported" } });
+			yield* Deferred.succeed(settingsClosed, undefined);
+			expect(yield* Fiber.join(allowing)).toEqual({
+				outcome: "success",
+				value: { status: "done" },
+			});
+		}),
+	);
 
 	const namings: string[] = [];
 	const flakyChannelPlatform = Layer.succeed(DevicePlatform, {
@@ -502,23 +490,21 @@ describe("device authority", () => {
 					: Effect.void;
 			}),
 	});
-	layer(
+	withLayer(
 		DeviceService.layer.pipe(
 			Layer.provide(flakyChannelPlatform),
 			Layer.provide(makeClientStorage()),
 		),
-	)((test) => {
-		test.effect(
-			"names alert channels again with the latest names before scheduling after a failure",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* DeviceService;
-					yield* service.setScope(scope);
-					yield* service.nameAlertChannels({ silent: Text("Silent"), audible: Text("Audible") });
-					yield* service.outcome(scope, contributors, "frame", true, schedule, () => true);
-					yield* service.outcome(scope, contributors, "frame", true, schedule, () => true);
-					expect(namings).toEqual(["Audible", "Audible"]);
-				}),
-		);
-	});
+	).effect(
+		"names alert channels again with the latest names before scheduling after a failure",
+		() =>
+			Effect.gen(function* () {
+				const service = yield* DeviceService;
+				yield* service.setScope(scope);
+				yield* service.nameAlertChannels({ silent: Text("Silent"), audible: Text("Audible") });
+				yield* service.outcome(scope, contributors, "frame", true, schedule, () => true);
+				yield* service.outcome(scope, contributors, "frame", true, schedule, () => true);
+				expect(namings).toEqual(["Audible", "Audible"]);
+			}),
+	);
 });

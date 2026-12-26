@@ -8,7 +8,7 @@ import {
 	CATALOG_MESSAGES_MODULE,
 	catalogMessagesModule,
 } from "@ryot-io/plugin-kit/messages-module";
-import { it } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
 import { Effect, FileSystem, Layer, Path, Result } from "effect";
 
@@ -107,16 +107,16 @@ const inputAtSize = (size: number) => ({
 	},
 });
 
-it.layer(emittedLayer("export default {};"))("source input capacity", (test) => {
-	test.effect("rejects source input one byte over the combined size boundary", () =>
+withLayer(emittedLayer("export default {};")).effect(
+	"rejects source input one byte over the combined size boundary",
+	() =>
 		Effect.gen(function* () {
 			const error = yield* compileClientPluginModule(
 				inputAtSize(CLIENT_PLUGIN_COMPILER_LIMITS.sourceBytes + 1),
 			).pipe(Effect.flip);
 			expect(error.diagnostics.some(({ code }) => code === "RYOT_CLIENT_SOURCE_SIZE")).toBe(true);
 		}),
-	);
-});
+);
 
 const catalogKeys = Array.from({ length: 2000 }, (_, index) => `home.item-${index}`);
 const messagesInput = (call: string) => {
@@ -194,131 +194,114 @@ for (const [reference, accepted] of [
 	["react", true],
 	["undeclared-package", false],
 ] satisfies readonly (readonly [string, boolean])[]) {
-	it.layer(emittedLayer(`export * from ${JSON.stringify(reference)};`))(
-		`plugin output policy: ${reference}`,
-		(test) => {
-			test.effect(accepted ? "accepts the reference" : "rejects the reference", () =>
-				Effect.gen(function* () {
-					const result = yield* compileClientPluginModule(emittedInput).pipe(Effect.result);
-					expect(result._tag).toBe(accepted ? "Success" : "Failure");
-				}),
-			);
-		},
+	withLayer(emittedLayer(`export * from ${JSON.stringify(reference)};`)).effect(
+		`plugin output policy: ${reference} - ${accepted ? "accepts the reference" : "rejects the reference"}`,
+		() =>
+			Effect.gen(function* () {
+				const result = yield* compileClientPluginModule(emittedInput).pipe(Effect.result);
+				expect(result._tag).toBe(accepted ? "Success" : "Failure");
+			}),
 	);
 }
 
-it.layer(emittedLayer('import value from "./missing.js"; export default value;'))(
-	"emitted static import",
-	(test) => {
-		test.effect("rejects a missing static import", () =>
-			Effect.gen(function* () {
-				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-				expect(error.diagnostics[0]?.message).toContain("missing.js");
-			}),
-		);
-	},
-);
-
-it.layer(emittedLayer('const page = import("./missing.js"); export default page;'))(
-	"emitted dynamic import",
-	(test) => {
-		test.effect("rejects a missing literal dynamic import", () =>
-			Effect.gen(function* () {
-				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-				expect(error.diagnostics[0]?.message).toContain("missing.js");
-			}),
-		);
-	},
-);
-
-it.layer(emittedLayer("const page = import(path); export default page;"))(
-	"emitted expression import",
-	(test) => {
-		test.effect("rejects a non-literal dynamic import", () =>
-			Effect.gen(function* () {
-				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-				expect(error.diagnostics[0]?.message).toContain("non-literal dynamic import");
-			}),
-		);
-	},
-);
-
-it.layer(emittedLayer('export default new URL("./missing.png", import.meta.url);'))(
-	"emitted asset URL",
-	(test) => {
-		test.effect("rejects a missing import.meta asset reference", () =>
-			Effect.gen(function* () {
-				const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-				expect(error.diagnostics[0]?.message).toContain("missing.png");
-			}),
-		);
-	},
-);
-
-it.layer(compilerPlatformLayer)("compiled audio assets", (test) => {
-	test.effect("emits exact binary audio/mpeg bytes for static asset URLs", () =>
+withLayer(emittedLayer('import value from "./missing.js"; export default value;')).effect(
+	"rejects a missing static import",
+	() =>
 		Effect.gen(function* () {
-			const sounds = [
-				{ name: "add-entry", contents: new Uint8Array([0xff, 0x00, 0x49, 0x44, 0x33]) },
-				{ name: "check", contents: new Uint8Array([0x00, 0x01, 0xfe, 0x7f]) },
-				{ name: "timer-started", contents: new Uint8Array([0x49, 0x44, 0x33, 0x00, 0xff]) },
-				{ name: "timer-completed", contents: new Uint8Array([0x80, 0x00, 0xfe, 0x49]) },
-			];
-			const references = sounds
-				.map(({ name }) => `new URL(\`./sounds/${name}.mp3\`, import.meta.url).href`)
-				.join(", ");
-			const { artifact } = yield* compileClientPluginModule({
-				...pluginIdentity,
-				publicExports: { home: { kind: "component", entry: "client/home.tsx" } },
-				files: {
-					...Object.fromEntries(
-						sounds.map(({ name, contents }) => [`client/sounds/${name}.mp3`, contents]),
-					),
-					"client/home.tsx": bytes(
-						`const sources = [${references}]; export default function Home() { return <div>{sources.map((src) => <audio key={src} src={src} />)}</div>; }`,
-					),
-				},
-			});
-			const audioFiles = artifact.files.filter(({ contentType }) => contentType === "audio/mpeg");
-
-			expect(audioFiles).toHaveLength(sounds.length);
-			expect(audioFiles.map(({ contents }) => contents)).toEqual<unknown>(
-				arrayContaining(sounds.map(({ contents }) => contents)),
-			);
-			expect(audioFiles.every(({ name }) => name.endsWith(".mp3"))).toBe(true);
+			const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+			expect(error.diagnostics[0]?.message).toContain("missing.js");
 		}),
-	);
-});
+);
 
-it.layer(compilerPlatformLayer)("nested source region names", (test) => {
-	test.effect("compiles client and shared imports using their canonical top-level region", () =>
+withLayer(emittedLayer('const page = import("./missing.js"); export default page;')).effect(
+	"rejects a missing literal dynamic import",
+	() =>
 		Effect.gen(function* () {
-			const { artifact } = yield* compileClientPluginModule({
-				...emittedInput,
-				files: {
-					"client/base.css": bytes(".nested-region { color: red; }"),
-					"client/shared/styles.css": bytes('@import "../base.css";'),
-					"shared/value.ts": bytes('export const value = "nested-region";'),
-					"client/home.tsx": bytes('export { default } from "./shared/card";'),
-					"shared/client/helper.ts": bytes('export { value } from "../value";'),
-					"shared/shared/helper.ts": bytes('export { value } from "../value";'),
-					"client/client/helper.ts": bytes(
-						'export { value as other } from "../../shared/shared/helper";',
-					),
-					"client/shared/card.tsx": bytes(`
+			const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+			expect(error.diagnostics[0]?.message).toContain("missing.js");
+		}),
+);
+
+withLayer(emittedLayer("const page = import(path); export default page;")).effect(
+	"rejects a non-literal dynamic import",
+	() =>
+		Effect.gen(function* () {
+			const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+			expect(error.diagnostics[0]?.message).toContain("non-literal dynamic import");
+		}),
+);
+
+withLayer(emittedLayer('export default new URL("./missing.png", import.meta.url);')).effect(
+	"rejects a missing import.meta asset reference",
+	() =>
+		Effect.gen(function* () {
+			const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+			expect(error.diagnostics[0]?.message).toContain("missing.png");
+		}),
+);
+
+const harness = withLayer(compilerPlatformLayer);
+
+harness.effect("emits exact binary audio/mpeg bytes for static asset URLs", () =>
+	Effect.gen(function* () {
+		const sounds = [
+			{ name: "add-entry", contents: new Uint8Array([0xff, 0x00, 0x49, 0x44, 0x33]) },
+			{ name: "check", contents: new Uint8Array([0x00, 0x01, 0xfe, 0x7f]) },
+			{ name: "timer-started", contents: new Uint8Array([0x49, 0x44, 0x33, 0x00, 0xff]) },
+			{ name: "timer-completed", contents: new Uint8Array([0x80, 0x00, 0xfe, 0x49]) },
+		];
+		const references = sounds
+			.map(({ name }) => `new URL(\`./sounds/${name}.mp3\`, import.meta.url).href`)
+			.join(", ");
+		const { artifact } = yield* compileClientPluginModule({
+			...pluginIdentity,
+			publicExports: { home: { kind: "component", entry: "client/home.tsx" } },
+			files: {
+				...Object.fromEntries(
+					sounds.map(({ name, contents }) => [`client/sounds/${name}.mp3`, contents]),
+				),
+				"client/home.tsx": bytes(
+					`const sources = [${references}]; export default function Home() { return <div>{sources.map((src) => <audio key={src} src={src} />)}</div>; }`,
+				),
+			},
+		});
+		const audioFiles = artifact.files.filter(({ contentType }) => contentType === "audio/mpeg");
+
+		expect(audioFiles).toHaveLength(sounds.length);
+		expect(audioFiles.map(({ contents }) => contents)).toEqual<unknown>(
+			arrayContaining(sounds.map(({ contents }) => contents)),
+		);
+		expect(audioFiles.every(({ name }) => name.endsWith(".mp3"))).toBe(true);
+	}),
+);
+
+harness.effect("compiles client and shared imports using their canonical top-level region", () =>
+	Effect.gen(function* () {
+		const { artifact } = yield* compileClientPluginModule({
+			...emittedInput,
+			files: {
+				"client/base.css": bytes(".nested-region { color: red; }"),
+				"client/shared/styles.css": bytes('@import "../base.css";'),
+				"shared/value.ts": bytes('export const value = "nested-region";'),
+				"client/home.tsx": bytes('export { default } from "./shared/card";'),
+				"shared/client/helper.ts": bytes('export { value } from "../value";'),
+				"shared/shared/helper.ts": bytes('export { value } from "../value";'),
+				"client/client/helper.ts": bytes(
+					'export { value as other } from "../../shared/shared/helper";',
+				),
+				"client/shared/card.tsx": bytes(`
 import { createElement } from "react";
 import { value } from "../../shared/client/helper";
 import { other } from "../client/helper";
 import "./styles.css";
 export default function Home() { return createElement("span", null, value + other); }
 `),
-				},
-			});
-			expect(text(requiredFile(artifact, "module.js").contents)).toContain("nested-region");
-			expect(text(requiredFile(artifact, "module.css").contents)).toContain(".nested-region");
-		}),
-	);
-});
+			},
+		});
+		expect(text(requiredFile(artifact, "module.js").contents)).toContain("nested-region");
+		expect(text(requiredFile(artifact, "module.css").contents)).toContain(".nested-region");
+	}),
+);
 
 it.layer(emittedLayer("export default {};"))("authored AST import policy", (test) => {
 	test.effect.each([
@@ -655,21 +638,20 @@ it.layer(emittedLayer("export default {};"))("typed plugin dependencies", (test)
 	);
 });
 
-it.layer(compilerPlatformLayer)("authored AST syntax", (test) => {
-	test.effect(
-		"accepts multiline approved imports and inert import text with stable artifacts",
-		() =>
-			Effect.gen(function* () {
-				const input = {
-					...emittedInput,
-					files: {
-						"shared/value.ts": bytes(`
+harness.effect(
+	"accepts multiline approved imports and inert import text with stable artifacts",
+	() =>
+		Effect.gen(function* () {
+			const input = {
+				...emittedInput,
+				files: {
+					"shared/value.ts": bytes(`
 import {
  Option
 } from "@ryot-io/plugin-kit/effect";
 export const value = Option.getOrElse(Option.some("ast-policy"), () => "");
 `),
-						"client/home.tsx": bytes(`
+					"client/home.tsx": bytes(`
 import {
  createElement
 } from "react";
@@ -681,29 +663,26 @@ export default function Home() {
  return createElement("span", null, value + text + PluginId.make("sdk-import"));
 }
 `),
-					},
-				};
-				const first = yield* compileClientPluginModule(input);
-				const second = yield* compileClientPluginModule(input);
-				expect(first.artifact).toEqual(second.artifact);
-				expect(text(requiredFile(first.artifact, "module.js").contents)).toContain("ast-policy");
-			}),
-	);
-});
+				},
+			};
+			const first = yield* compileClientPluginModule(input);
+			const second = yield* compileClientPluginModule(input);
+			expect(first.artifact).toEqual(second.artifact);
+			expect(text(requiredFile(first.artifact, "module.js").contents)).toContain("ast-policy");
+		}),
+);
 
-it.layer(
+withLayer(
 	emittedLayer(
 		"export default 1;",
 		'/* url("./ignored.png") */ .page { background: url("./missing.png"); }',
 	),
-)("emitted CSS asset", (test) => {
-	test.effect("rejects a missing declaration URL without reading comments", () =>
-		Effect.gen(function* () {
-			const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
-			expect(error.diagnostics[0]?.message).toContain("missing.png");
-		}),
-	);
-});
+).effect("rejects a missing declaration URL without reading comments", () =>
+	Effect.gen(function* () {
+		const error = yield* compileClientPluginModule(emittedInput).pipe(Effect.flip);
+		expect(error.diagnostics[0]?.message).toContain("missing.png");
+	}),
+);
 
 it.layer(compilerPlatformLayer)("compileClientPluginModule", (test) => {
 	test.effect(

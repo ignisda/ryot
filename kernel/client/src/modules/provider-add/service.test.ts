@@ -16,7 +16,7 @@ import {
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { createRyotClient } from "@ryot-io/plugin-client-sdk";
 import { createTestRyotAdapter } from "@ryot-io/plugin-client-sdk/testing";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -109,99 +109,95 @@ const providerAddLayer = (offline = false) =>
 	);
 
 describe("ProviderAddService", () => {
-	layer(providerAddLayer())((test) => {
-		test.effect("loads every provider selection across bounded native pages", () =>
-			Effect.gen(function* () {
-				const service = yield* ProviderAddService;
-				const externalIds = [
-					...Array.from({ length: 205 }, (_, index) => `ext-${index}`),
-					"ext-0",
-					"missing",
-				];
-				const rows = Array.from({ length: 207 }, (_, index) => ({
-					externalId: `ext-${index % 205}`,
-					entityId: EntityId.make(`entity-${index}`),
-				}));
-				const requests: PluginExecutionRequest[] = [];
-				const client = createRyotClient(
-					createTestRyotAdapter({
-						query: (request) => {
-							requests.push(request);
-							if (request.source.kind !== "inline") {
-								return Effect.die("Expected inline provider lookup");
-							}
-							const name = "links" in request.source.document.queries ? "links" : "materialized";
-							const query = request.source.document.queries[name];
-							expect(query.output).toMatchObject({ type: "rows", pagination: { limit: 100 } });
-							const offset = Number(request.pages?.[name]?.after ?? 0);
-							const items = rows.slice(offset, offset + 100);
-							const hasMore = offset + 100 < rows.length;
-							return Effect.succeed({
-								data: {
-									[name]: {
-										items,
-										type: "rows",
-										pageInfo: {
-											hasMore,
-											limit: 100,
-											nextCursor: hasMore ? String(offset + 100) : null,
-										},
+	const harness = withLayer(providerAddLayer);
+
+	harness.effect("loads every provider selection across bounded native pages", () =>
+		Effect.gen(function* () {
+			const service = yield* ProviderAddService;
+			const externalIds = [
+				...Array.from({ length: 205 }, (_, index) => `ext-${index}`),
+				"ext-0",
+				"missing",
+			];
+			const rows = Array.from({ length: 207 }, (_, index) => ({
+				externalId: `ext-${index % 205}`,
+				entityId: EntityId.make(`entity-${index}`),
+			}));
+			const requests: PluginExecutionRequest[] = [];
+			const client = createRyotClient(
+				createTestRyotAdapter({
+					query: (request) => {
+						requests.push(request);
+						if (request.source.kind !== "inline") {
+							return Effect.die("Expected inline provider lookup");
+						}
+						const name = "links" in request.source.document.queries ? "links" : "materialized";
+						const query = request.source.document.queries[name];
+						expect(query.output).toMatchObject({ type: "rows", pagination: { limit: 100 } });
+						const offset = Number(request.pages?.[name]?.after ?? 0);
+						const items = rows.slice(offset, offset + 100);
+						const hasMore = offset + 100 < rows.length;
+						return Effect.succeed({
+							data: {
+								[name]: {
+									items,
+									type: "rows",
+									pageInfo: {
+										hasMore,
+										limit: 100,
+										nextCursor: hasMore ? String(offset + 100) : null,
 									},
 								},
-							});
-						},
-					}),
-				);
-				const links = yield* service.loadEntityLinks(client, {
-					providerId,
-					externalIds,
-					entitySchemaSlug,
-					relationshipSlug,
-					librarySchemaSlug,
-					reference: { kind: "local", pluginId: ownerPluginId },
-				});
-				const materialized = yield* service.loadMaterialized(client, {
-					providerId,
-					externalIds,
-					schema: { slug: entitySchemaSlug, owner: { kind: "plugin", pluginId: ownerPluginId } },
-				});
-				expect(links).toEqual(rows);
-				expect([...materialized]).toEqual(externalIds.slice(0, 205));
-				expect(materialized.has("missing")).toBe(false);
-				expect(requests).toHaveLength(6);
-				for (const request of requests) {
-					expect(request.arguments).toEqual({ providerId, externalIds });
-				}
-			}),
-		);
-	});
+							},
+						});
+					},
+				}),
+			);
+			const links = yield* service.loadEntityLinks(client, {
+				providerId,
+				externalIds,
+				entitySchemaSlug,
+				relationshipSlug,
+				librarySchemaSlug,
+				reference: { kind: "local", pluginId: ownerPluginId },
+			});
+			const materialized = yield* service.loadMaterialized(client, {
+				providerId,
+				externalIds,
+				schema: { slug: entitySchemaSlug, owner: { kind: "plugin", pluginId: ownerPluginId } },
+			});
+			expect(links).toEqual(rows);
+			expect([...materialized]).toEqual(externalIds.slice(0, 205));
+			expect(materialized.has("missing")).toBe(false);
+			expect(requests).toHaveLength(6);
+			for (const request of requests) {
+				expect(request.arguments).toEqual({ providerId, externalIds });
+			}
+		}),
+	);
 
-	layer(providerAddLayer())((test) => {
-		test.effect("creates through the editor endpoint and treats server refusals as final", () =>
-			Effect.gen(function* () {
-				const service = yield* ProviderAddService;
-				createFailures.push(
-					new DemoOperationProtected({ reason: { code: "demo-operation-protected" } }),
-					new EntityEditorRefused({ reason: kernelMessage("error.internal.unexpected") }),
-					"offline",
-				);
+	harness.effect("creates through the editor endpoint and treats server refusals as final", () =>
+		Effect.gen(function* () {
+			const service = yield* ProviderAddService;
+			createFailures.push(
+				new DemoOperationProtected({ reason: { code: "demo-operation-protected" } }),
+				new EntityEditorRefused({ reason: kernelMessage("error.internal.unexpected") }),
+				"offline",
+			);
 
-				expect(yield* service.createEntity(scope, createRequest)).toEqual({
-					kind: "invalid",
-					reason: demoProtectionMessage,
-				});
-				expect(yield* service.createEntity(scope, createRequest)).toEqual({
-					kind: "invalid",
-					reason: kernelMessage("client.provider-add.create.refused"),
-				});
-				expect((yield* Effect.flip(service.createEntity(scope, createRequest))).stage).toBe(
-					"create",
-				);
-				expect(yield* service.createEntity(scope, createRequest)).toEqual({
-					kind: "saved",
-					entityId: EntityId.make("entity-created"),
-				});
-			}),
-		);
-	});
+			expect(yield* service.createEntity(scope, createRequest)).toEqual({
+				kind: "invalid",
+				reason: demoProtectionMessage,
+			});
+			expect(yield* service.createEntity(scope, createRequest)).toEqual({
+				kind: "invalid",
+				reason: kernelMessage("client.provider-add.create.refused"),
+			});
+			expect((yield* Effect.flip(service.createEntity(scope, createRequest))).stage).toBe("create");
+			expect(yield* service.createEntity(scope, createRequest)).toEqual({
+				kind: "saved",
+				entityId: EntityId.make("entity-created"),
+			});
+		}),
+	);
 });

@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunServices } from "@effect/platform-bun";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
 import {
@@ -211,8 +211,9 @@ layer(Layer.merge(BunServices.layer, TypeScriptSession.layer))((test) => {
 	);
 });
 
-layer(Layer.merge(BunServices.layer, TypeScriptSession.environmentLayer))((test) =>
-	test.effect("verifies dependencies as environment errors located in their own files", () =>
+withLayer(Layer.merge(BunServices.layer, TypeScriptSession.environmentLayer)).effect(
+	"verifies dependencies as environment errors located in their own files",
+	() =>
 		Effect.gen(function* () {
 			const { dependency, diagnostics } = yield* dependencyProject;
 
@@ -229,5 +230,4 @@ layer(Layer.merge(BunServices.layer, TypeScriptSession.environmentLayer))((test)
 				},
 			]);
 		}),
-	),
 );

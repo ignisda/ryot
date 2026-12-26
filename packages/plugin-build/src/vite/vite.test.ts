@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import type { InlineConfig } from "vite";
 
@@ -45,7 +45,7 @@ const injectedFailure = {
 };
 
 describe("Vite build", () => {
-	layer(
+	withLayer(
 		fakeViteBuildLayer((config) =>
 			Effect.sync(() => {
 				const onLog = config.build?.rolldownOptions?.onLog;
@@ -65,52 +65,51 @@ describe("Vite build", () => {
 				return output;
 			}),
 		),
-	)((test) => {
-		test.effect("enforces protected configuration through an injected Vite service", () =>
-			Effect.gen(function* () {
-				const result = yield* buildWithVite({
-					typeScriptProject,
-					workspace: virtualWorkspace,
-					config: {
-						appType: "spa",
-						root: "/caller-root",
-						envDir: "/caller-env",
-						build: { write: true },
-						publicDir: "/caller-public",
-						configFile: "caller.config.ts",
-					},
-				});
-				const [config] = yield* (yield* FakeViteBuild).builds;
-				expect(protectedConfiguration(config)).toEqual({
-					oxc: false,
-					write: false,
-					envDir: false,
-					publicDir: false,
-					appType: "custom",
-					configFile: false,
-					root: "/virtual/job",
-					rolldownTsconfig: false,
-					postcss: { plugins: [] },
-					outDir: "/virtual/job/output",
-					cacheDir: "/virtual/job/generated/vite-cache",
-				});
-				expect(result.files.map(({ path }) => path)).toEqual(["app.js"]);
-				expect(result.diagnostics).toEqual([
-					{
-						severity: "warning",
-						plugin: "test-plugin",
-						code: "PLUGIN_WARNING",
-						file: "source/entry.ts",
-						message: "captured warning",
-						location: { line: 1, column: 7 },
-					},
-				]);
-			}),
-		);
-	});
+	).effect("enforces protected configuration through an injected Vite service", () =>
+		Effect.gen(function* () {
+			const result = yield* buildWithVite({
+				typeScriptProject,
+				workspace: virtualWorkspace,
+				config: {
+					appType: "spa",
+					root: "/caller-root",
+					envDir: "/caller-env",
+					build: { write: true },
+					publicDir: "/caller-public",
+					configFile: "caller.config.ts",
+				},
+			});
+			const [config] = yield* (yield* FakeViteBuild).builds;
+			expect(protectedConfiguration(config)).toEqual({
+				oxc: false,
+				write: false,
+				envDir: false,
+				publicDir: false,
+				appType: "custom",
+				configFile: false,
+				root: "/virtual/job",
+				rolldownTsconfig: false,
+				postcss: { plugins: [] },
+				outDir: "/virtual/job/output",
+				cacheDir: "/virtual/job/generated/vite-cache",
+			});
+			expect(result.files.map(({ path }) => path)).toEqual(["app.js"]);
+			expect(result.diagnostics).toEqual([
+				{
+					severity: "warning",
+					plugin: "test-plugin",
+					code: "PLUGIN_WARNING",
+					file: "source/entry.ts",
+					message: "captured warning",
+					location: { line: 1, column: 7 },
+				},
+			]);
+		}),
+	);
 
-	layer(fakeViteBuildLayer(() => Effect.succeed(output)))((test) => {
-		test.effect("allows only the generated directory as an alternate Vite root", () =>
+	withLayer(fakeViteBuildLayer(() => Effect.succeed(output))).effect(
+		"allows only the generated directory as an alternate Vite root",
+		() =>
 			Effect.gen(function* () {
 				yield* buildWithVite({
 					config: {},
@@ -127,10 +126,9 @@ describe("Vite build", () => {
 				const builds = yield* (yield* FakeViteBuild).builds;
 				expect(builds.map(({ root }) => root)).toEqual([virtualWorkspace.generatedPath]);
 			}),
-		);
-	});
+	);
 
-	layer(
+	withLayer(
 		fakeViteBuildLayer((config) =>
 			Effect.sync(() => {
 				const onLog = config.build?.rolldownOptions?.onLog;
@@ -145,24 +143,22 @@ describe("Vite build", () => {
 				return output;
 			}),
 		),
-	)((test) => {
-		test.effect("normalizes diagnostics with a generated Vite root", () =>
-			Effect.gen(function* () {
-				const result = yield* buildWithVite({
-					config: {},
-					typeScriptProject,
-					workspace: virtualWorkspace,
-					root: virtualWorkspace.generatedPath,
-				});
-				expect(result.diagnostics).toEqual([
-					{ severity: "warning", message: "generated warning", file: "generated/bootstrap.tsx" },
-					{ severity: "warning", message: "source warning", file: "source/client/index.tsx" },
-				]);
-			}),
-		);
-	});
+	).effect("normalizes diagnostics with a generated Vite root", () =>
+		Effect.gen(function* () {
+			const result = yield* buildWithVite({
+				config: {},
+				typeScriptProject,
+				workspace: virtualWorkspace,
+				root: virtualWorkspace.generatedPath,
+			});
+			expect(result.diagnostics).toEqual([
+				{ severity: "warning", message: "generated warning", file: "generated/bootstrap.tsx" },
+				{ severity: "warning", message: "source warning", file: "source/client/index.tsx" },
+			]);
+		}),
+	);
 
-	layer(
+	withLayer(
 		fakeViteBuildLayer(() =>
 			Effect.fail(
 				new ViteCompilerError({
@@ -172,22 +168,20 @@ describe("Vite build", () => {
 				}),
 			),
 		),
-	)((test) => {
-		test.effect("normalizes the original injected Vite failure", () =>
-			Effect.gen(function* () {
-				const failure = yield* Effect.flip(
-					buildWithVite({ config: {}, typeScriptProject, workspace: virtualWorkspace }),
-				);
-				expect(failure.reason).toBe("vite-build");
-				expect(failure.cause).toBe(injectedFailure);
-				expect(failure.diagnostics?.[0]).toMatchObject({
-					code: "BUILD_FAILURE",
-					file: "source/entry.ts",
-					message: "expected build failure",
-				});
-			}),
-		);
-	});
+	).effect("normalizes the original injected Vite failure", () =>
+		Effect.gen(function* () {
+			const failure = yield* Effect.flip(
+				buildWithVite({ config: {}, typeScriptProject, workspace: virtualWorkspace }),
+			);
+			expect(failure.reason).toBe("vite-build");
+			expect(failure.cause).toBe(injectedFailure);
+			expect(failure.diagnostics?.[0]).toMatchObject({
+				code: "BUILD_FAILURE",
+				file: "source/entry.ts",
+				message: "expected build failure",
+			});
+		}),
+	);
 
 	layer(liveLayer)((test) => {
 		test.effect("builds with the live Vite layer and keeps output in memory", () =>

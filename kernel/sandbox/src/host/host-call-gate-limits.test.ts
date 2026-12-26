@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { hostSuccess } from "@ryot-io/plugin-backend-sdk/wire";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { SANDBOX_LIMITS } from "../protocol/limits";
@@ -10,8 +10,9 @@ import { sandboxGateLayer } from "./gate.test-support";
 import { encodeJson, hostCallArgs } from "./host-call-args.test-support";
 import { SandboxHostCallGate } from "./host-call-gate";
 
-layer(sandboxGateLayer())((test) => {
-	test.effect("enforces exact ASCII and multi-byte JSON request and response byte boundaries", () =>
+withLayer(sandboxGateLayer).effect(
+	"enforces exact ASCII and multi-byte JSON request and response byte boundaries",
+	() =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const gate = yield* SandboxHostCallGate;
@@ -97,5 +98,4 @@ layer(sandboxGateLayer())((test) => {
 				}
 			}),
 		).pipe(Effect.withSpan("sandbox.execution")),
-	);
-});
+);

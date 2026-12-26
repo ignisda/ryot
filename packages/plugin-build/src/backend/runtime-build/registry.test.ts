@@ -1,13 +1,14 @@
 import { expect } from "bun:test";
 
-import { it } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { compilerPlatformLayer } from "../../vite/platform";
 import { compilePluginSandboxSourceEntries } from "../plugins";
 
-it.layer(compilerPlatformLayer)("SDK runtime imports", (test) => {
-	test.effect("bundles SDK helpers and keeps their trusted runtime imports", () =>
+withLayer(compilerPlatformLayer).effect(
+	"bundles SDK helpers and keeps their trusted runtime imports",
+	() =>
 		Effect.gen(function* () {
 			const compiled = yield* compilePluginSandboxSourceEntries(
 				{
@@ -75,5 +76,4 @@ export default defineOperation({ slug: "recipe", name: "Recipe", input: Schema.S
 				["rich.sandbox.ts", []],
 			]);
 		}),
-	);
-});
+);
