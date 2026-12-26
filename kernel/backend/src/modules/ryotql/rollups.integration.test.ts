@@ -1,6 +1,5 @@
 import { expect } from "bun:test";
 
-import { PgClient } from "@effect/sql-pg";
 import type { NamedQuery, Predicate } from "@ryot-io/contract/modules/ryotql/authored";
 import {
 	aggregate,
@@ -22,16 +21,16 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { derivedFake } from "@ryot-io/testing/fakes";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { isObjectRecord, isUnknownArray } from "@ryot-io/ts-utils/predicates";
 import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
 import { makeAppConfigLayer } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
+import { ExecutedStatements, explainingDatabaseLayer } from "#testing/query-plan.test-support";
 
 import { unavailableComputedQueriesLayer } from "./computed.test-support";
 import { RyotQLService } from "./service";
@@ -39,46 +38,6 @@ import { RyotQLService } from "./service";
 const ROWS = 20000;
 
 const ITEMS = 5000;
-
-class ExecutedStatements extends Context.Service<
-	ExecutedStatements,
-	{
-		readonly plan: (
-			matching: (statement: string) => boolean,
-			explain: string,
-		) => Effect.Effect<ReadonlyArray<unknown>, unknown>;
-	}
->()("@ryot-io/kernel-backend/modules/ryotql/rollups.integration.test/ExecutedStatements") {}
-
-const explainingDatabaseLayer = Layer.unwrap(
-	Effect.gen(function* () {
-		const client = yield* PgClient.PgClient;
-		const statements: Array<{ statement: string; params: undefined | ReadonlyArray<unknown> }> = [];
-		const unsafe = (statement: string, params?: ReadonlyArray<unknown>) => {
-			statements.push({ params, statement });
-			return client.unsafe(statement, params);
-		};
-		const session = yield* DatabaseSession.make.pipe(
-			Effect.provideService(PgClient.PgClient, derivedFake(client, { unsafe })),
-		);
-		return Layer.merge(
-			Layer.succeed(DatabaseSession, session),
-			Layer.succeed(ExecutedStatements, {
-				plan: (matching, explain) => {
-					const executed = statements.findLast(({ statement }) => matching(statement));
-					assert(executed);
-					return Effect.map(
-						client.unsafe<{ readonly "QUERY PLAN": unknown }>(
-							`explain ${explain} ${executed.statement}`,
-							executed.params,
-						),
-						(planRows) => planRows.map((row) => row["QUERY PLAN"]),
-					);
-				},
-			}),
-		);
-	}),
-);
 
 const seed = Effect.gen(function* () {
 	const session = yield* DatabaseSession;
@@ -216,11 +175,10 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 							and day >= '2026-01-01T00:00:00Z' and day < '2026-02-01T00:00:00Z'`,
 					),
 				);
-				const plan = yield* (yield* ExecutedStatements).plan(
-					(statement) => statement.includes('"derived_rollup"'),
-					"(format text)",
+				const plan = yield* (yield* ExecutedStatements).plan((statement) =>
+					statement.includes('"derived_rollup"'),
 				);
-				expect(plan.map(String).join("\n")).toContain("derived_rollup_day_idx");
+				expect(plan).toContain("derived_rollup_day_idx");
 			}),
 		testTimeout,
 	);
@@ -245,9 +203,8 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					where r.user_id = 'owner' and r.plugin_id = 'keyed' and r.rollup = 'activity'
 					group by 1, 2, 3 order by total desc, r.dimension2 collate "C", r.dimension1 collate "C" limit 3`),
 				);
-				const [plan] = yield* (yield* ExecutedStatements).plan(
-					(statement) => statement.includes('"aggregateGroups"'),
-					"(analyze, format json)",
+				const plan = yield* (yield* ExecutedStatements).analyze((statement) =>
+					statement.includes('"aggregateGroups"'),
 				);
 				assert(isUnknownArray(plan) && isObjectRecord(plan[0]));
 				expect(scannedRows(plan[0]["Plan"], "entity")).toBeLessThanOrEqual(4);

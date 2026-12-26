@@ -1,6 +1,5 @@
 import { expect } from "bun:test";
 
-import type { NamedQuery } from "@ryot-io/contract/modules/ryotql/authored";
 import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import {
 	aggregate,
@@ -23,7 +22,6 @@ import {
 	projectionProcessing,
 	projectionProcessingMeasures,
 } from "@ryot-io/ryotql-recipes/projection-status";
-import { assert } from "@ryot-io/testing/assert";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
@@ -35,6 +33,7 @@ import { isolatedDatabaseLayer } from "#testing/isolated-database";
 import { seedPluginRevision } from "#testing/plugin-revision";
 
 import { unavailableComputedQueriesLayer } from "./computed.test-support";
+import { executeQueryItems } from "./query.test-support";
 import { RyotQLService } from "./service";
 
 const reference = { kind: "local", pluginId: PluginId.make("folding") } as const;
@@ -96,20 +95,6 @@ const databaseLayer = Layer.merge(
 	Layer.effectDiscard(seed),
 ).pipe(Layer.provideMerge(isolatedDatabaseLayer("ryotql_fold_processing")));
 
-const execute = Effect.fn(function* (query: NamedQuery) {
-	const service = yield* RyotQLService;
-	const response = yield* service.executeForUser(
-		"owner",
-		null,
-		"plugin",
-		{ source: { kind: "inline", document: { queries: { query } } } },
-		"internal",
-	);
-	const result = response.data["query"];
-	assert(result);
-	return result.items;
-});
-
 const subject = table("entity", "subject");
 const event = table("event", "event");
 const batch = table("entity", "batch");
@@ -170,7 +155,7 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 		"reports a read's processing from the folds the kernel routes its events to",
 		() =>
 			Effect.gen(function* () {
-				expect(yield* execute(perSubject)).toEqual([
+				expect(yield* executeQueryItems(perSubject)).toEqual([
 					{ id: "a", processing: "ready" },
 					{ id: "b", processing: "ready" },
 					{ id: "batch", processing: "ready" },
@@ -178,9 +163,9 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					{ id: "d", processing: "ready" },
 					{ id: "part", processing: "pending" },
 				]);
-				expect(yield* execute(allEvents)).toEqual([{ failed: 1, pending: 1 }]);
-				expect(yield* execute(perEvent)).toEqual([{ failed: 1, pending: 1 }]);
-				expect(yield* execute(eventRows)).toEqual([
+				expect(yield* executeQueryItems(allEvents)).toEqual([{ failed: 1, pending: 1 }]);
+				expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 1, pending: 1 }]);
+				expect(yield* executeQueryItems(eventRows)).toEqual([
 					{ id: "a-1", processing: "ready" },
 					{ id: "c-1", processing: "failed" },
 					{ id: "d-1", processing: "ready" },
@@ -189,7 +174,7 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 
 				yield* run(sql`insert into derived_rebuild (user_id, plugin_id, status)
 					values ('owner', 'folding', 'pending')`);
-				expect(yield* execute(perSubject)).toEqual([
+				expect(yield* executeQueryItems(perSubject)).toEqual([
 					{ id: "a", processing: "pending" },
 					{ id: "b", processing: "ready" },
 					{ id: "batch", processing: "ready" },
@@ -197,11 +182,11 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					{ id: "d", processing: "ready" },
 					{ id: "part", processing: "pending" },
 				]);
-				expect(yield* execute(allEvents)).toEqual([{ failed: 1, pending: 2 }]);
-				expect(yield* execute(perEvent)).toEqual([{ failed: 1, pending: 4 }]);
+				expect(yield* executeQueryItems(allEvents)).toEqual([{ failed: 1, pending: 2 }]);
+				expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 1, pending: 4 }]);
 
 				yield* run(sql`update derived_rebuild set status = 'failed'`);
-				expect(yield* execute(perEvent)).toEqual([{ failed: 4, pending: 1 }]);
+				expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 4, pending: 1 }]);
 			}),
 		testTimeout,
 	);

@@ -7,8 +7,7 @@ import {
 	ClientPageDocumentStale,
 	type PreparedClientPage,
 } from "@ryot-io/contract/modules/pages/schemas";
-import { PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
-import { UTC } from "@ryot-io/contract/schema/time-zone";
+import { PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
@@ -18,25 +17,10 @@ import { HttpApiMiddleware, HttpApiTest } from "effect/http-api";
 
 import { makeAuthMiddleware } from "#modules/accounts/auth/service";
 import { rejectingOtherMiddleware } from "#testing/route-middleware";
+import { routeUser } from "#testing/route-user.test-support";
 
 import { PagesRoutesLive } from "./routes";
 import { PagesService } from "./service";
-
-const user = {
-	image: null,
-	name: "User",
-	id: UserId.make("user-1"),
-	email: "user@example.com",
-	accountUserId: UserId.make("user-1"),
-	preferences: {
-		weekStart: null,
-		interfaceLocale: null,
-		contentLanguage: null,
-		reportingTimeZone: UTC,
-		disableIntegrations: false,
-		ratingScale: "hundred" as const,
-	},
-};
 
 const identity = (compositionHash: string): PreparedClientPage["identity"] => ({
 	compositionHash,
@@ -94,9 +78,9 @@ const routesLayer = Layer.unwrap(
 					sent === ""
 						? Effect.fail(new AuthUnauthorized({ reason: { code: "authentication-required" } }))
 						: Effect.succeed({
-								user,
+								user: routeUser,
 								authorization: {
-									userId: user.id,
+									userId: routeUser.id,
 									accessClass: "standard" as const,
 									writeAccess: "unattended" as const,
 									credential: { clientId: "ryot-web", kind: "oauth" as const },

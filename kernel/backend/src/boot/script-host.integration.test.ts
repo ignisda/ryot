@@ -42,7 +42,7 @@ import { ImportSourceStateStore } from "#modules/imports/runtime/source-state-st
 import { ImportRunError } from "#modules/imports/runtime/workflow-errors";
 import { type IntegrationRecord, IntegrationsRepository } from "#modules/integrations/repository";
 import { OAuthConnectionsService } from "#modules/oauth-connections/service";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import type { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
 import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { PluginInstallationRepository } from "#modules/plugins/installations/repository";
 import { RyotQLEngine } from "#modules/ryotql/engine";

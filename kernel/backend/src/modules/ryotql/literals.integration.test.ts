@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import type { NamedQuery, Predicate } from "@ryot-io/contract/modules/ryotql/authored";
+import type { Predicate } from "@ryot-io/contract/modules/ryotql/authored";
 import {
 	and,
 	ascending,
@@ -21,7 +21,6 @@ import {
 	rows,
 	table,
 } from "@ryot-io/ryotql";
-import { assert } from "@ryot-io/testing/assert";
 import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -32,6 +31,7 @@ import { makeAppConfigLayer } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 import { unavailableComputedQueriesLayer } from "./computed.test-support";
+import { executeQueryItems } from "./query.test-support";
 import { RyotQLService } from "./service";
 
 const names = ['a,"b"', "NULL", "x\\y", "{c}", "plain", "it's", ""];
@@ -75,23 +75,9 @@ const entity = table("entity", "entity");
 const properties = column(entity, "properties");
 const always = eq(literal(1), literal(1));
 
-const execute = Effect.fn(function* (query: NamedQuery) {
-	const service = yield* RyotQLService;
-	const response = yield* service.executeForUser(
-		"owner",
-		null,
-		"plugin",
-		{ source: { kind: "inline", document: { queries: { query } } } },
-		"internal",
-	);
-	const result = response.data["query"];
-	assert(result);
-	return result.items;
-});
-
 const idsWhere = (where: Predicate) =>
 	Effect.map(
-		execute(
+		executeQueryItems(
 			rows(entity, {
 				where,
 				orderBy: [ascending(column(entity, "id"))],
@@ -161,7 +147,7 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 		Effect.gen(function* () {
 			expect(yield* idsWhere(isNull(conditional(always, properties, literal(0))))).toEqual(["e7"]);
 			expect(
-				yield* execute(
+				yield* executeQueryItems(
 					rows(entity, {
 						where: eq(column(entity, "id"), literal("e0")),
 						fields: [field("value", conditional(always, literal(1), literal("one")))],

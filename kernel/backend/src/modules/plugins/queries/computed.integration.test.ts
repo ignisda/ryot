@@ -7,12 +7,7 @@ import type { RyotQLResponse } from "@ryot-io/contract/modules/ryotql/language";
 import type { ExecutionRequest } from "@ryot-io/contract/modules/ryotql/request";
 import type { AccessClass } from "@ryot-io/contract/oauth";
 import { PluginPackageId, PluginRevisionId, UserId } from "@ryot-io/contract/schema/brands";
-import {
-	emptySandboxExecutionMetadata,
-	fixtureManifest,
-	manifestCatalogs,
-} from "@ryot-io/contract/testing";
-import type { PluginSourceTree } from "@ryot-io/plugin-archive/source";
+import { emptySandboxExecutionMetadata, fixtureManifest } from "@ryot-io/contract/testing";
 import { SandboxExecutionAuthority } from "@ryot-io/sandbox/host/authority";
 import { SandboxHostFunctions } from "@ryot-io/sandbox/host/host-functions";
 import { assert } from "@ryot-io/testing/assert";
@@ -22,8 +17,6 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
-import { ObjectStorageService } from "#modules/assets/storage/object-storage";
-import { UploadIntentsService } from "#modules/assets/uploads/intents";
 import { RyotQLService } from "#modules/ryotql/service";
 import type { ScriptCall } from "#modules/scripts/executions/calls";
 import { scriptCallResult, scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
@@ -32,45 +25,13 @@ import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
 import { makeAppConfigLayer } from "#testing/effect";
 
-import { PluginSourceBuilder } from "../builds/builder";
+import { makeDraftBuilder } from "../drafts/builder.test-support";
 import { PluginDraftService } from "../drafts/service";
 import { privatePluginServiceLayer } from "../installations/service.test-support";
-import { revisionCompiledScripts } from "../packages/revision.test-support";
-import { recordedAsBuilt } from "../source.test-support";
 import { ComputedQueriesLive } from "./computed";
 
 const owner = UserId.make("owner");
-const manifestEntry = "manifest/plugin.ts";
-const manifests = new Map<string, PluginManifest>();
-
-const sourceOf = (manifest: PluginManifest): PluginSourceTree => {
-	const token = `manifest-${manifests.size}`;
-	manifests.set(token, manifest);
-	return { [manifestEntry]: new TextEncoder().encode(token) };
-};
-
-const builderLayer = Layer.mergeAll(
-	Layer.succeed(
-		PluginSourceBuilder,
-		PluginSourceBuilder.of({
-			build: ({ tree }) => {
-				const manifest = manifests.get(new TextDecoder().decode(tree[manifestEntry]));
-				assert(manifest);
-				return Effect.succeed({
-					warnings: [],
-					dependencySources: [],
-					pluginPackage: recordedAsBuilt({
-						manifest,
-						compiledScripts: revisionCompiledScripts(manifest, "v1"),
-						catalogs: manifestCatalogs(manifest, { "test.fixture": "Values" }),
-					}),
-				});
-			},
-		}),
-	),
-	Layer.mock(UploadIntentsService)({}),
-	Layer.mock(ObjectStorageService)({}),
-);
+const { sourceOf, builderLayer } = makeDraftBuilder("Values");
 
 const entityRows = {
 	from: { table: "entity", alias: "entity" },

@@ -1,6 +1,5 @@
 import { expect } from "bun:test";
 
-import { PgClient } from "@effect/sql-pg";
 import type { NamedQuery } from "@ryot-io/contract/modules/ryotql/authored";
 import {
 	aggregate,
@@ -18,55 +17,21 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { derivedFake } from "@ryot-io/testing/fakes";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
 import { makeAppConfigLayer } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
+import { ExecutedStatements, explainingDatabaseLayer } from "#testing/query-plan.test-support";
 
 import { unavailableComputedQueriesLayer } from "./computed.test-support";
+import { executeQueryItems } from "./query.test-support";
 import { RyotQLService } from "./service";
 
 const LINKS = 20000;
-
-class ExecutedStatements extends Context.Service<
-	ExecutedStatements,
-	{ readonly plan: (matching: (statement: string) => boolean) => Effect.Effect<string, unknown> }
->()("@ryot-io/kernel-backend/modules/ryotql/fold-tables.integration.test/ExecutedStatements") {}
-
-const explainingDatabaseLayer = Layer.unwrap(
-	Effect.gen(function* () {
-		const client = yield* PgClient.PgClient;
-		const statements: Array<{ statement: string; params: undefined | ReadonlyArray<unknown> }> = [];
-		const unsafe = (statement: string, params?: ReadonlyArray<unknown>) => {
-			statements.push({ params, statement });
-			return client.unsafe(statement, params);
-		};
-		const session = yield* DatabaseSession.make.pipe(
-			Effect.provideService(PgClient.PgClient, derivedFake(client, { unsafe })),
-		);
-		return Layer.merge(
-			Layer.succeed(DatabaseSession, session),
-			Layer.succeed(ExecutedStatements, {
-				plan: (matching) => {
-					const executed = statements.findLast(({ statement }) => matching(statement));
-					assert(executed);
-					return Effect.map(
-						client.unsafe<{ readonly "QUERY PLAN": string }>(
-							`explain ${executed.statement}`,
-							executed.params,
-						),
-						(planRows) => planRows.map((row) => row["QUERY PLAN"]).join("\n"),
-					);
-				},
-			}),
-		);
-	}),
-);
 
 const seed = Effect.gen(function* () {
 	const session = yield* DatabaseSession;
@@ -115,20 +80,6 @@ const databaseLayer = Layer.merge(
 	Layer.provideMerge(explainingDatabaseLayer),
 	Layer.provideMerge(isolatedDatabaseLayer("ryotql_fold_tables")),
 );
-
-const execute = Effect.fn(function* (query: NamedQuery) {
-	const service = yield* RyotQLService;
-	const response = yield* service.executeForUser(
-		"owner",
-		null,
-		"plugin",
-		{ source: { kind: "inline", document: { queries: { query } } } },
-		"internal",
-	);
-	const result = response.data["query"];
-	assert(result);
-	return result.items;
-});
 
 const allPages = Effect.fn(function* (query: NamedQuery) {
 	const service = yield* RyotQLService;
@@ -187,7 +138,7 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 		"pages a filtered relationship projection list by its key index with at most an incremental sort",
 		() =>
 			Effect.gen(function* () {
-				expect(yield* execute(openPage)).toEqual([
+				expect(yield* executeQueryItems(openPage)).toEqual([
 					{
 						filterKey: "open",
 						name: "Subject 19998",
@@ -267,7 +218,7 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				]);
 				yield* (yield* ExecutedStatements).plan((statement) => statement.includes('"ryotqlPage"'));
 				expect(
-					yield* execute(
+					yield* executeQueryItems(
 						aggregate(backlog, {
 							measures: [measure("count", { function: "count" })],
 							where: eq(column(backlog, "pluginId"), literal("keyed")),

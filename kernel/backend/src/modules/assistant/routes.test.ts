@@ -2,9 +2,7 @@ import { expect } from "bun:test";
 
 import { AuthMiddleware } from "@ryot-io/contract/auth-middleware";
 import { RyotHttpApi } from "@ryot-io/contract/contract";
-import { UserId } from "@ryot-io/contract/schema/brands";
 import { EntitlementRequired, entitlementRequired } from "@ryot-io/contract/schema/entitlement";
-import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
@@ -13,26 +11,11 @@ import { HttpApiMiddleware, HttpApiTest } from "effect/http-api";
 
 import { makeAuthMiddleware } from "#modules/accounts/auth/service";
 import { rejectingOtherMiddleware } from "#testing/route-middleware";
+import { routeUser } from "#testing/route-user.test-support";
 
 import { AssistantProviderConfiguration } from "./provider-configuration";
 import { AssistantRoutesLive } from "./routes";
 import { AssistantService } from "./service";
-
-const user = {
-	image: null,
-	name: "User",
-	id: UserId.make("user-1"),
-	email: "user@example.com",
-	accountUserId: UserId.make("user-1"),
-	preferences: {
-		weekStart: null,
-		interfaceLocale: null,
-		contentLanguage: null,
-		reportingTimeZone: UTC,
-		disableIntegrations: false,
-		ratingScale: "hundred" as const,
-	},
-};
 
 const client = HttpApiTest.groups(RyotHttpApi, ["assistant"]);
 
@@ -41,9 +24,9 @@ const auth = makeAuthMiddleware(
 		apiKeyUser: () => Effect.die("unused"),
 		oauthUser: () =>
 			Effect.succeed({
-				user,
+				user: routeUser,
 				authorization: {
-					userId: user.id,
+					userId: routeUser.id,
 					accessClass: "standard" as const,
 					writeAccess: "unattended" as const,
 					credential: { clientId: "ryot-web", kind: "oauth" as const },

@@ -4,9 +4,8 @@ import { AuthMiddleware, DemoOperationProtected } from "@ryot-io/contract/auth-m
 import { RyotHttpApi } from "@ryot-io/contract/contract";
 import { RyotQLBadRequest } from "@ryot-io/contract/modules/ryotql/contract";
 import type { AccessClass } from "@ryot-io/contract/oauth";
-import { PluginId, PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
+import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { entitlementRequired, type Entitlements } from "@ryot-io/contract/schema/entitlement";
-import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
 import { column, field, rows, table } from "@ryot-io/ryotql";
 import { reportingParameterFields } from "@ryot-io/ryotql-recipes/reporting-parameters";
@@ -27,6 +26,7 @@ import { entitlementsLayer } from "#platform/entitlements.test-support";
 import { HmacSigner } from "#platform/storage/hmac-signer";
 import { fakeDatabaseSession, makeAppConfigLayer } from "#testing/effect";
 import { rejectingOtherMiddleware } from "#testing/route-middleware";
+import { routeUser } from "#testing/route-user.test-support";
 
 import { unavailableComputedQueriesLayer } from "./computed.test-support";
 import { RyotQLEngine } from "./engine";
@@ -34,31 +34,15 @@ import { RyotQLRoutesLive } from "./routes";
 import { RyotQLService } from "./service";
 import { RyotQLSources } from "./sources";
 
-const user = {
-	image: null,
-	name: "User",
-	id: UserId.make("user-1"),
-	email: "user@example.com",
-	accountUserId: UserId.make("user-1"),
-	preferences: {
-		weekStart: null,
-		interfaceLocale: null,
-		contentLanguage: null,
-		reportingTimeZone: UTC,
-		disableIntegrations: false,
-		ratingScale: "hundred" as const,
-	},
-};
-
 type CredentialKind = "oauth" | "api-key";
 
 const client = HttpApiTest.groups(RyotHttpApi, ["ryotql"]);
 
 const credential = (accessClass: AccessClass, kind: CredentialKind) => ({
-	user,
+	user: routeUser,
 	authorization: {
 		accessClass,
-		userId: user.id,
+		userId: routeUser.id,
 		writeAccess: "unattended" as const,
 		credential:
 			kind === "oauth"

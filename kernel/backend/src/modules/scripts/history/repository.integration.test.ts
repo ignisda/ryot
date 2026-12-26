@@ -1,18 +1,16 @@
 import { describe, expect } from "bun:test";
 
-import { PgClient } from "@effect/sql-pg";
 import { SandboxScriptId } from "@ryot-io/contract/schema/brands";
-import { assert } from "@ryot-io/testing/assert";
-import { derivedFake } from "@ryot-io/testing/fakes";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { isNotNull, sql } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 
 import { revisionDatabaseLayer } from "#modules/plugins/packages/revision.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
+import { ExecutedStatements, explainingDatabaseLayer } from "#testing/query-plan.test-support";
 
 import { ScriptRunRepository } from "./repository";
 
@@ -31,43 +29,6 @@ const run = {
 	sandboxScriptId: SandboxScriptId.make("kernel-script"),
 };
 const outcome = { logs: [], error: null, timing: null, output: "done", failureKind: null };
-
-class ExecutedStatements extends Context.Service<
-	ExecutedStatements,
-	{ readonly plan: (matching: (statement: string) => boolean) => Effect.Effect<string, unknown> }
->()(
-	"@ryot-io/kernel-backend/modules/scripts/history/repository.integration.test/ExecutedStatements",
-) {}
-
-const explainingDatabaseLayer = Layer.unwrap(
-	Effect.gen(function* () {
-		const client = yield* PgClient.PgClient;
-		const statements: Array<{ statement: string; params: undefined | ReadonlyArray<unknown> }> = [];
-		const unsafe = (statement: string, params?: ReadonlyArray<unknown>) => {
-			statements.push({ params, statement });
-			return client.unsafe(statement, params);
-		};
-		const session = yield* DatabaseSession.make.pipe(
-			Effect.provideService(PgClient.PgClient, derivedFake(client, { unsafe })),
-		);
-		return Layer.merge(
-			Layer.succeed(DatabaseSession, session),
-			Layer.succeed(ExecutedStatements, {
-				plan: (matching) => {
-					const executed = statements.findLast(({ statement }) => matching(statement));
-					assert(executed);
-					return Effect.map(
-						client.unsafe<{ readonly "QUERY PLAN": string }>(
-							`explain ${executed.statement}`,
-							executed.params,
-						),
-						(planRows) => planRows.map((row) => row["QUERY PLAN"]).join("\n"),
-					);
-				},
-			}),
-		);
-	}),
-);
 
 describe("ScriptRunRepository", () => {
 	layer(ScriptRunRepository.layer.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {

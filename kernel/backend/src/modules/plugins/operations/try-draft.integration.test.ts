@@ -4,12 +4,7 @@ import type { AutomationPolicyOutput } from "@ryot-io/contract/modules/automatio
 import type { PluginManifest } from "@ryot-io/contract/modules/plugins/manifest";
 import { PluginNotFoundError } from "@ryot-io/contract/modules/plugins/schemas";
 import { PluginPackageId, PluginRevisionId, UserId } from "@ryot-io/contract/schema/brands";
-import {
-	emptySandboxExecutionMetadata,
-	fixtureManifest,
-	manifestCatalogs,
-} from "@ryot-io/contract/testing";
-import type { PluginSourceTree } from "@ryot-io/plugin-archive/source";
+import { emptySandboxExecutionMetadata, fixtureManifest } from "@ryot-io/contract/testing";
 import { column, field, rows, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
@@ -19,8 +14,6 @@ import { eq } from "drizzle-orm";
 import { Context, Effect, Exit, Layer, Ref } from "effect";
 
 import { AuthService } from "#modules/accounts/auth/service";
-import { ObjectStorageService } from "#modules/assets/storage/object-storage";
-import { UploadIntentsService } from "#modules/assets/uploads/intents";
 import { LifecyclePolicies } from "#modules/automations/lifecycle/policies";
 import { ScriptChangesLayer } from "#modules/changes/script-changes";
 import { ChangeSets } from "#modules/changes/service";
@@ -32,48 +25,15 @@ import { scriptCallResult, scriptCallsLayer } from "#modules/scripts/executions/
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
 
-import { PluginSourceBuilder } from "../builds/builder";
 import { PluginConfigRevisions } from "../configuration/revisions";
+import { makeDraftBuilder } from "../drafts/builder.test-support";
 import { PluginDraftService } from "../drafts/service";
 import { PluginInstallationService } from "../installations/service";
 import { privatePluginChangeSetsLayer } from "../installations/service.test-support";
-import { revisionCompiledScripts } from "../packages/revision.test-support";
-import { recordedAsBuilt } from "../source.test-support";
 import { OperationsService } from "./service";
 
 const other = UserId.make("try-draft-other");
-const manifestEntry = "manifest/plugin.ts";
-const manifests = new Map<string, PluginManifest>();
-
-/** A draft whose manifest module the test builder builds into `manifest`. */
-const sourceOf = (manifest: PluginManifest): PluginSourceTree => {
-	const token = `manifest-${manifests.size}`;
-	manifests.set(token, manifest);
-	return { [manifestEntry]: new TextEncoder().encode(token) };
-};
-
-const builderLayer = Layer.mergeAll(
-	Layer.succeed(
-		PluginSourceBuilder,
-		PluginSourceBuilder.of({
-			build: ({ tree }) => {
-				const manifest = manifests.get(new TextDecoder().decode(tree[manifestEntry]));
-				assert(manifest);
-				return Effect.succeed({
-					warnings: [],
-					dependencySources: [],
-					pluginPackage: recordedAsBuilt({
-						manifest,
-						compiledScripts: revisionCompiledScripts(manifest, "v1"),
-						catalogs: manifestCatalogs(manifest, { "test.fixture": "Tracker" }),
-					}),
-				});
-			},
-		}),
-	),
-	Layer.mock(UploadIntentsService)({}),
-	Layer.mock(ObjectStorageService)({}),
-);
+const { sourceOf, builderLayer } = makeDraftBuilder("Tracker");
 
 /** A plugin with a `task` operation over the fixture item type, guarded by a policy on its events. */
 const trackerManifest = (
