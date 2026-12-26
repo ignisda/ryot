@@ -249,8 +249,6 @@ const pickEntityScreen = hostScreen("pick-entity-screen", PickEntityOutcome);
 
 export const PluginBridgePickEntityScreen = pickEntityScreen.request(PickEntityRequest.fields);
 
-export type PluginBridgePickEntityScreen = Schema.Schema.Type<typeof PluginBridgePickEntityScreen>;
-
 export const PluginBridgePickEntityScreenCancel = pickEntityScreen.cancel;
 
 export const PluginBridgePickEntityScreenResult = pickEntityScreen.result;

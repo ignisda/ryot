@@ -20,7 +20,7 @@ const listeners = createListeners();
 const overlays: OverlayEntry[] = [];
 
 export const ShortcutScopeContext = createContext(rootScope);
-export type OverlayBackAdapter = {
+type OverlayBackAdapter = {
 	/** `popover` marks what leaves the screen in use, so it does not count as covering it. */
 	readonly register: (dismiss: () => boolean, options: { readonly popover: boolean }) => () => void;
 };

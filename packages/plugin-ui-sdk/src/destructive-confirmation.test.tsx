@@ -10,13 +10,13 @@ import { useRef, useState } from "react";
 
 import { DestructiveConfirmation } from "./destructive-confirmation";
 import { render } from "./i18n.test-support";
-import { type OverlayBackAdapter, OverlayBackProvider } from "./shortcut";
+import { OverlayBackProvider } from "./shortcut";
 
 type Event = "close" | "confirm";
 
 const createBackAdapter = () => {
 	const handlers: Array<() => boolean> = [];
-	const adapter: OverlayBackAdapter = {
+	const adapter: Parameters<typeof OverlayBackProvider>[0]["adapter"] = {
 		register: (handler) => {
 			handlers.push(handler);
 			return () => {
@@ -34,8 +34,8 @@ function ConfirmationPage(props: {
 	readonly events: Event[];
 	readonly pending?: boolean;
 	readonly errorMessage?: Text;
-	readonly adapter: OverlayBackAdapter;
 	readonly confirmationPhrase?: string;
+	readonly adapter: Parameters<typeof OverlayBackProvider>[0]["adapter"];
 }) {
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const [open, setOpen] = useState(false);

@@ -6,7 +6,7 @@ import { it } from "@voila.dev/effect-bun-test";
 import { type ReactNode, useRef } from "react";
 
 import { render } from "./i18n.test-support";
-import { SCREEN_BAR_HEIGHT, ScreenFrame } from "./screen-frame";
+import { ScreenFrame } from "./screen-frame";
 
 type Observation = {
 	readonly target: Element;
@@ -127,7 +127,7 @@ describe("ScreenFrame", () => {
 		expect(observations).toHaveLength(1);
 		expect(bar().hasAttribute("data-solid")).toBe(false);
 		expect(observation?.root).toBe(screen.getByTestId("scroller"));
-		expect(observation?.rootMargin).toBe(`-${59 + SCREEN_BAR_HEIGHT}px 0px 0px 0px`);
+		expect(observation?.rootMargin).toBe("-113px 0px 0px 0px");
 
 		act(() => observation?.emit(false));
 		expect(bar().hasAttribute("data-solid")).toBe(true);

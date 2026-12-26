@@ -2,7 +2,7 @@ import type { PluginLogicalLocation } from "@ryot-io/plugin-client-contract";
 import type { ViewEntry } from "@ryot-io/plugin-ui-sdk";
 import type { ReactElement } from "react";
 
-export const PLUGIN_SCREEN_STACK_LIMIT = 5;
+const PLUGIN_SCREEN_STACK_LIMIT = 5;
 
 export type ScreenRole = "hidden" | "active" | "beneath" | "leaving";
 

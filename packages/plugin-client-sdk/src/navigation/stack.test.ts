@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { PluginLogicalLocation, PluginRouteLocation } from "@ryot-io/plugin-client-contract";
 import { createElement } from "react";
 
-import { PLUGIN_SCREEN_STACK_LIMIT, type PluginScreen, reconcileStack } from "./stack";
+import { type PluginScreen, reconcileStack } from "./stack";
 
 const Home = () => null;
 const Detail = () => null;
@@ -58,10 +58,10 @@ describe("reconcileStack", () => {
 	});
 
 	it("drops the bottom entry once a push exceeds the retention limit", () => {
-		const full = build(...Array.from({ length: PLUGIN_SCREEN_STACK_LIMIT }, (_, at) => at));
-		const result = reconcileStack(full, entry(PLUGIN_SCREEN_STACK_LIMIT), resolve);
+		const full = build(0, 1, 2, 3, 4);
+		const result = reconcileStack(full, entry(5), resolve);
 
-		expect(result.stack).toHaveLength(PLUGIN_SCREEN_STACK_LIMIT);
+		expect(result.stack).toHaveLength(full.length);
 		expect(result.stack[0]?.key).toBe("k1");
 	});
 });

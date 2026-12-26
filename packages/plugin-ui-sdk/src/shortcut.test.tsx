@@ -7,13 +7,7 @@ import { useRef, useState } from "react";
 import { render } from "./i18n.test-support";
 import { Modal } from "./modal";
 import { returnFocusTo } from "./return-focus";
-import {
-	type OverlayBackAdapter,
-	OverlayBackProvider,
-	useBackGuard,
-	useOverlayScope,
-	useShortcut,
-} from "./shortcut";
+import { OverlayBackProvider, useBackGuard, useOverlayScope, useShortcut } from "./shortcut";
 
 function Page() {
 	const [open, setOpen] = useState(false);
@@ -65,7 +59,7 @@ function Guard(props: { readonly onGuard: () => void }) {
 function GuardedPage(props: {
 	readonly blocked: boolean;
 	readonly onGuard: () => void;
-	readonly adapter: OverlayBackAdapter;
+	readonly adapter: Parameters<typeof OverlayBackProvider>[0]["adapter"];
 }) {
 	return (
 		<OverlayBackProvider adapter={props.adapter}>
@@ -91,7 +85,7 @@ describe("back guard", () => {
 		};
 		const covering: boolean[] = [];
 		const handlers: Array<() => boolean> = [];
-		const adapter: OverlayBackAdapter = {
+		const adapter: Parameters<typeof OverlayBackProvider>[0]["adapter"] = {
 			register: (handler, { popover }) => {
 				handlers.push(handler);
 				covering.push(!popover);

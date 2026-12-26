@@ -16,7 +16,7 @@ import { collectPluginSourceTree } from "./source";
 
 type PushOptions = { readonly cwd: string; readonly check: boolean; readonly server: string };
 
-export class PushError extends Schema.TaggedError<PushError, { readonly brand: unique symbol }>()(
+class PushError extends Schema.TaggedError<PushError, { readonly brand: unique symbol }>()(
 	"PushError",
 	{ message: Schema.String },
 ) {}

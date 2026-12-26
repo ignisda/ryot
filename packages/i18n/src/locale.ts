@@ -22,20 +22,6 @@ const subtagChain = (canonical: string) => {
 const sameScript = (left: string, right: string) =>
 	new Intl.Locale(left).maximize().script === new Intl.Locale(right).maximize().script;
 
-export const parseAcceptLanguage = (header: string): ReadonlyArray<string> =>
-	header
-		.split(",")
-		.map((part, index) => {
-			const [tag = "", ...parameters] = part.trim().split(";");
-			const quality = parameters
-				.map((parameter) => parameter.trim().match(/^q=([01](?:\.\d{0,3})?)$/)?.[1])
-				.find((value) => value !== undefined);
-			return { index, tag: tag.trim(), quality: quality === undefined ? 1 : Number(quality) };
-		})
-		.filter((entry) => entry.tag !== "" && entry.tag !== "*" && entry.quality > 0)
-		.sort((left, right) => right.quality - left.quality || left.index - right.index)
-		.map((entry) => entry.tag);
-
 const matchCatalog = (locale: string, available: ReadonlyArray<string>) => {
 	for (const candidate of subtagChain(locale)) {
 		const match = available.find((entry) => entry === candidate);

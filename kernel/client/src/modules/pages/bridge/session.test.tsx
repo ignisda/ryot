@@ -25,6 +25,7 @@ import {
 	type DeviceStorageRequest,
 	type EditCollectionOutcome,
 	type EditCollectionRequest,
+	type HostScreenRequest,
 	type KernelShortcut,
 	type ManageRemindersOutcome,
 	type ManageRemindersRequest,
@@ -33,7 +34,6 @@ import {
 	type PluginAssetOutcome,
 	type PluginBridgeInit,
 	type PluginBridgeNavigate,
-	type PluginBridgePickEntityScreen,
 	type PluginBridgeReady,
 	type PluginCollectionRequest,
 	type PluginIosLiveActivityOutcome,
@@ -201,9 +201,6 @@ const connect = Effect.fnUntraced(function* (
 		readonly onBackgroundOperation?: Parameters<
 			typeof openPluginBridge
 		>[0]["onBackgroundOperation"];
-		readonly onPickEntity?: (
-			request: PluginBridgePickEntityScreen,
-		) => Effect.Effect<PickEntityOutcome>;
 		readonly onEditCollection?: (
 			request: EditCollectionRequest,
 		) => Effect.Effect<EditCollectionOutcome>;
@@ -213,6 +210,9 @@ const connect = Effect.fnUntraced(function* (
 		readonly onManageReminders?: (
 			request: ManageRemindersRequest,
 		) => Effect.Effect<ManageRemindersOutcome>;
+		readonly onPickEntity?: (
+			request: Extract<HostScreenRequest, { readonly type: "pick-entity-screen" }>,
+		) => Effect.Effect<PickEntityOutcome>;
 	} = {},
 ) {
 	const backs: null[] = [];

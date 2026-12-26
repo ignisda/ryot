@@ -133,10 +133,7 @@ export type MetricFormat = {
 type MetricParts = { readonly unit: string; readonly value: string };
 
 /** Figures, units, ratings and durations in the viewer's locale. */
-export const metricFormat = (
-	t: (message: Message) => Text,
-	formatters: Formatters,
-): MetricFormat => {
+const metricFormat = (t: (message: Message) => Text, formatters: Formatters): MetricFormat => {
 	const formatNumber = (value: number) =>
 		Text(
 			formatters

@@ -11,11 +11,11 @@ import { useRef, useState } from "react";
 import { render } from "./i18n.test-support";
 import { Menu } from "./menu";
 import { Modal } from "./modal";
-import { type OverlayBackAdapter, OverlayBackProvider } from "./shortcut";
+import { OverlayBackProvider } from "./shortcut";
 
 function backHarness() {
 	const handlers: Array<() => boolean> = [];
-	const adapter: OverlayBackAdapter = {
+	const adapter: Parameters<typeof OverlayBackProvider>[0]["adapter"] = {
 		register: (handler) => {
 			handlers.push(handler);
 			return () => {
@@ -28,7 +28,7 @@ function backHarness() {
 
 function NestedOverlays(props: {
 	readonly guarded?: boolean;
-	readonly adapter: OverlayBackAdapter;
+	readonly adapter: Parameters<typeof OverlayBackProvider>[0]["adapter"];
 }) {
 	const trigger = useRef<HTMLButtonElement>(null);
 	const [outer, setOuter] = useState(false);

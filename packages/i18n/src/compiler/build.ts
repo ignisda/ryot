@@ -15,7 +15,7 @@ import {
 	validateCatalogSources,
 } from "./validate";
 
-export class CatalogBuildError extends Schema.TaggedError<
+class CatalogBuildError extends Schema.TaggedError<
 	CatalogBuildError,
 	{ readonly brand: unique symbol }
 >()("CatalogBuildError", { errors: Schema.Int }) {}

@@ -1,12 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import {
-	fallbackChain,
-	parseAcceptLanguage,
-	preferredLocale,
-	textDirection,
-	weekStartForLocale,
-} from "./locale";
+import { fallbackChain, preferredLocale, textDirection, weekStartForLocale } from "./locale";
 
 describe("locale fallback", () => {
 	it("tries regional and language catalogs before English", () => {
@@ -41,14 +35,6 @@ describe("device locale selection", () => {
 	it("keeps the primary valid locale for formatting when there is no matching catalog", () => {
 		expect(preferredLocale(["*", "ja-JP"], catalogs)).toBe("ja-JP");
 		expect(preferredLocale([], catalogs)).toBe("en");
-	});
-
-	it("orders Accept-Language entries by quality", () => {
-		expect(parseAcceptLanguage("de;q=0.5, fr-CH, fr;q=0.9, *;q=0.1, en;q=0")).toEqual([
-			"fr-CH",
-			"fr",
-			"de",
-		]);
 	});
 });
 

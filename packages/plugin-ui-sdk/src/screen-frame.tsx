@@ -4,7 +4,7 @@ import { type ComponentProps, type ReactNode, type RefObject, useEffect, useStat
 
 import { AppIcon } from "./icon";
 
-export const SCREEN_BAR_HEIGHT = 54;
+const SCREEN_BAR_HEIGHT = 54;
 
 type ScreenBarButtonProps = ComponentProps<"button"> & { readonly label: Text };
 

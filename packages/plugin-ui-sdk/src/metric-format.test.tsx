@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { testFormatters, testKernelText } from "@ryot-io/kernel-messages/testing";
+import { testFormatters } from "@ryot-io/kernel-messages/testing";
+import { renderHook } from "@testing-library/react";
 
+import { TestI18n } from "./i18n.test-support";
 import {
 	axisTicks,
 	countUnit,
@@ -10,15 +12,15 @@ import {
 	formatDuration,
 	measureUnit,
 	metricDelta,
-	metricFormat,
 	percentUnit,
+	useMetricFormat,
 } from "./metric-format";
 
-const { formatMetric, formatAxisValue } = metricFormat(testKernelText, testFormatters);
 const plural = (one: string, other: string) => countUnit((count) => (count === 1 ? one : other));
 
 describe("formatMetric", () => {
 	it("renders durations in their largest units", () => {
+		const { formatMetric } = renderHook(useMetricFormat, { wrapper: TestI18n }).result.current;
 		const seconds = durationUnit("seconds");
 		expect<string>(formatMetric(45, seconds)).toBe("45s");
 		expect<string>(formatMetric(750, seconds)).toBe("12m 30s");
@@ -61,6 +63,7 @@ describe("formatClock", () => {
 
 describe("formatAxisValue", () => {
 	it("abbreviates large numbers without count nouns and scales durations", () => {
+		const { formatAxisValue } = renderHook(useMetricFormat, { wrapper: TestI18n }).result.current;
 		expect<string>(formatAxisValue(12500, plural("task", "tasks"))).toBe("12.5K");
 		expect<string>(formatAxisValue(5400, durationUnit("seconds"))).toBe("1.5h");
 		expect<string>(formatAxisValue(30, durationUnit("minutes"))).toBe("30m");

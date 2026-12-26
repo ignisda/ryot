@@ -62,20 +62,15 @@ const continuation = (page: CursorPage, seen: ReadonlySet<string>) => {
 	return nextCursor;
 };
 
-/** Throws when `page` is stale or its sources moved since `first`, the first page of the read. */
-export const validateCursorPage = (page: CursorPage, first: CursorPage = page) => {
-	if (isStale(page, first)) {
-		throw new PaginationError({ reason: "stale-page" });
-	}
-};
-
 /** The cursor after `page`, or null after the last page; shaped as a `getNextPageParam`. */
 export const nextPageCursor = (
 	page: CursorPage,
 	_param?: unknown,
 	pages: readonly CursorPage[] = [page],
 ) => {
-	validateCursorPage(page, pages[0]);
+	if (isStale(page, pages[0] ?? page)) {
+		throw new PaginationError({ reason: "stale-page" });
+	}
 	const next = continuation(page, new Set());
 	if (next instanceof PaginationError) {
 		throw next;

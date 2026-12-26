@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 
 import { Effect } from "effect";
 
-import { nextPageCursor, PaginationError, readAllPages, validateCursorPage } from "./paging";
+import { nextPageCursor, PaginationError, readAllPages } from "./paging";
 
 const page = (items: readonly number[], nextCursor: null | string, revision = 1) => ({
 	items,
@@ -68,7 +68,9 @@ it("fails a stale page or one whose sources moved since the first page", () => {
 			Effect.succeed({ items: [], pageInfo: { stale: true, hasMore: false, nextCursor: null } }),
 		),
 	).toBe("stale-page");
-	expect(() => validateCursorPage(page([2], null, 2), page([1], "next"))).toThrow(PaginationError);
+	expect(() => nextPageCursor(page([2], null, 2), "next", [page([1], "next")])).toThrow(
+		PaginationError,
+	);
 	expect(nextPageCursor(page([2], "third"), "next", [page([1], "next"), page([2], "third")])).toBe(
 		"third",
 	);

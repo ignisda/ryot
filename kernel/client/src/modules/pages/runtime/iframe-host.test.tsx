@@ -17,7 +17,6 @@ import {
 	type ManageRemindersOutcome,
 	type ManageRemindersRequest,
 	type PickEntityOutcome,
-	type PluginBridgePickEntityScreen,
 	type PluginIosLiveActivityOutcome,
 	type PluginLogicalLocation,
 	type PluginOperationRequest,
@@ -101,12 +100,12 @@ function mount(
 		readonly onCheckFreshness?: () => Effect.Effect<boolean, Error>;
 		readonly onCaptureReady?: (capture: undefined | PreviewCapture) => void;
 		readonly onLoadDocument?: () => Effect.Effect<ClientCompositionDocument, Error>;
-		readonly onPickEntity?: (
-			request: PluginBridgePickEntityScreen,
-		) => Effect.Effect<PickEntityOutcome>;
 		readonly onInvokeOperation?: (
 			request: PluginOperationRequest,
 		) => Effect.Effect<PluginOperationDispatchOutcome>;
+		readonly onPickEntity?: (
+			request: Extract<HostScreenRequest, { readonly type: "pick-entity-screen" }>,
+		) => Effect.Effect<PickEntityOutcome>;
 	} = {},
 ) {
 	const backInterceptors = createBackInterceptors();
@@ -147,7 +146,7 @@ function mount(
 	const backgroundRequests: string[] = [];
 	const onPickEntity =
 		options.onPickEntity ??
-		((request: PluginBridgePickEntityScreen) => {
+		((request: Extract<HostScreenRequest, { readonly type: "pick-entity-screen" }>) => {
 			entityPicks.push(request);
 			return Effect.succeed({ kind: "cancelled" as const });
 		});

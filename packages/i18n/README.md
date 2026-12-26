@@ -123,7 +123,7 @@ and the formatter, not any call site.
 ## Locales
 
 `/locale` exports `SOURCE_LOCALE` (`en`), `PSEUDO_LOCALE` (`en-XA`), `canonicalLocale`, the
-`LocaleTag` schema (canonical BCP 47 tags), `parseAcceptLanguage`, `textDirection` with its
+`LocaleTag` schema (canonical BCP 47 tags), `textDirection` with its
 `TextDirection` schema, `languageOfLocale`, and `weekStartForLocale`. `preferredLocale` keeps the
 full tag of the first requested locale with a matching catalog. If none match, it keeps the first
 valid tag. `fallbackChain` tries the locale's base tag and parents in the same script, then the
