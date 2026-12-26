@@ -62,6 +62,17 @@ const decodeCustomListIds = Schema.decodeResult(
 const decodeList = Schema.decodeUnknownResult(AnilistList);
 const decodeReview = Schema.decodeUnknownResult(AnilistReview);
 const decodeFavorite = Schema.decodeUnknownResult(AnilistFavorite);
+function* decodeItems(data: typeof AnilistRoot.Type) {
+	for (const item of data.lists ?? []) {
+		yield decodeList(item);
+	}
+	for (const review of data.reviews ?? []) {
+		yield decodeReview(review);
+	}
+	for (const favorite of data.favourites ?? []) {
+		yield decodeFavorite(favorite);
+	}
+}
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
 const issuePaths = (error: Schema.SchemaError) =>
 	formatIssue(error.issue).issues.map((issue) =>
@@ -88,7 +99,6 @@ const getSeriesTarget = (seriesType: number) => {
 	}
 	return undefined;
 };
-const getFavoriteTarget = (favoriteType: number) => getSeriesTarget(favoriteType - 1);
 const parseAnilistDate = (value: null | string | undefined, timezone: string) =>
 	value ? parseZonedDateTime(value, ["YYYY-MM-DD HH:mm:ss"], timezone) : null;
 const getLifecycle = (status: string | undefined) => {
@@ -116,61 +126,76 @@ export const adaptAnilistExport = (jsonText: string, timezone: string, importedA
 			const groupMap = new Map<string, ImportMediaEntityGroupBuilder>();
 			const animeCustomLists = data.user?.custom_lists?.anime ?? [];
 			const mangaCustomLists = data.user?.custom_lists?.manga ?? [];
-			let itemIndex = 0;
-			for (const rawItem of data.lists ?? []) {
-				const parsed = decodeList(rawItem);
-				if (Result.isFailure(parsed)) {
+			let totalItems = 0;
+			for (const parsed of decodeItems(data)) {
+				const itemIndex = totalItems++;
+				if (parsed._tag === "Failure") {
 					failures.push({
 						itemIndex,
 						context: { issues: issuePaths(parsed.failure) },
 						detail: catalogMessage("import-failure.malformed-item"),
 					});
-					itemIndex += 1;
 					continue;
 				}
 				const item = parsed.success;
-				if (!Number.isSafeInteger(item.progress) || item.progress < 0) {
+				if ("progress" in item && (!Number.isSafeInteger(item.progress) || item.progress < 0)) {
 					failures.push({
 						itemIndex,
 						detail: catalogMessage("import-failure.invalid-value", { field: "progress" }),
 					});
-					itemIndex++;
 					continue;
 				}
-				const target = getSeriesTarget(item.series_type);
+				const favorite = "favourite_id" in item;
+				const id = favorite ? item.favourite_id : item.series_id;
+				const type = favorite ? item.favourite_type : item.series_type;
+				const target = getSeriesTarget(favorite ? type - 1 : type);
 				if (!target) {
 					failures.push({
 						itemIndex,
-						sourceIdentifier: String(item.series_id),
-						detail: catalogMessage("import-failure.unsupported-type", {
-							type: String(item.series_type),
-						}),
+						sourceIdentifier: String(id),
+						detail: catalogMessage("import-failure.unsupported-type", { type: String(type) }),
 					});
-					itemIndex += 1;
 					continue;
 				}
-				const occurredAt = parseAnilistDate(item.updated_at, timezone) ?? importedAt;
-				const volumeProgress = target.entitySchemaSlug === "manga" ? item.progress_volume : 0;
+				const volumeProgress =
+					"progress_volume" in item && target.entitySchemaSlug === "manga"
+						? item.progress_volume
+						: 0;
 				if (!Number.isSafeInteger(volumeProgress) || volumeProgress < 0) {
 					failures.push({
 						itemIndex,
 						detail: catalogMessage("import-failure.invalid-value", { field: "progress" }),
 					});
-					itemIndex++;
 					continue;
 				}
-				const sourceLabel = `${target.sourceLabelPrefix} ${item.series_id}`;
+				const sourceLabel = `${target.sourceLabelPrefix} ${id}`;
 				const group = getOrCreateMediaEntityGroup(
 					groupMap,
 					{
 						sourceLabel,
 						kind: "resolved",
+						externalId: String(id),
 						providerSlug: target.providerSlug,
-						externalId: String(item.series_id),
 						entitySchemaSlug: target.entitySchemaSlug,
 					},
 					itemIndex,
 				);
+				if (favorite) {
+					addCollectionMembership(group, "Favorite");
+					continue;
+				}
+				const occurredAt = parseAnilistDate(item.updated_at, timezone) ?? importedAt;
+				if ("summary" in item) {
+					const event = createReviewEvent({
+						occurredAt,
+						text: `${item.summary}\n\n${item.text}`,
+						rating: normalizeRating(String(item.score), 100),
+					});
+					if (event) {
+						group.events.push(event);
+					}
+					continue;
+				}
 				if (item.progress > 0 || volumeProgress > 0) {
 					group.events.push({
 						occurredAt,
@@ -218,97 +243,7 @@ export const adaptAnilistExport = (jsonText: string, timezone: string, importedA
 						addCollectionMembership(group, listName);
 					}
 				}
-				itemIndex += 1;
 			}
-			for (const rawReview of data.reviews ?? []) {
-				const parsed = decodeReview(rawReview);
-				if (Result.isFailure(parsed)) {
-					failures.push({
-						itemIndex,
-						context: { issues: issuePaths(parsed.failure) },
-						detail: catalogMessage("import-failure.malformed-item"),
-					});
-					itemIndex += 1;
-					continue;
-				}
-				const review = parsed.success;
-				const target = getSeriesTarget(review.series_type);
-				if (!target) {
-					failures.push({
-						itemIndex,
-						sourceIdentifier: String(review.series_id),
-						detail: catalogMessage("import-failure.unsupported-type", {
-							type: String(review.series_type),
-						}),
-					});
-					itemIndex += 1;
-					continue;
-				}
-				const sourceLabel = `${target.sourceLabelPrefix} ${review.series_id}`;
-				const group = getOrCreateMediaEntityGroup(
-					groupMap,
-					{
-						sourceLabel,
-						kind: "resolved",
-						providerSlug: target.providerSlug,
-						externalId: String(review.series_id),
-						entitySchemaSlug: target.entitySchemaSlug,
-					},
-					itemIndex,
-				);
-				const event = createReviewEvent({
-					text: `${review.summary}\n\n${review.text}`,
-					rating: normalizeRating(String(review.score), 100),
-					occurredAt: parseAnilistDate(review.updated_at, timezone) ?? importedAt,
-				});
-				if (event) {
-					group.events.push(event);
-				}
-				itemIndex += 1;
-			}
-			for (const rawFavorite of data.favourites ?? []) {
-				const parsed = decodeFavorite(rawFavorite);
-				if (Result.isFailure(parsed)) {
-					failures.push({
-						itemIndex,
-						context: { issues: issuePaths(parsed.failure) },
-						detail: catalogMessage("import-failure.malformed-item"),
-					});
-					itemIndex += 1;
-					continue;
-				}
-				const favorite = parsed.success;
-				const target = getFavoriteTarget(favorite.favourite_type);
-				if (!target) {
-					failures.push({
-						itemIndex,
-						sourceIdentifier: String(favorite.favourite_id),
-						detail: catalogMessage("import-failure.unsupported-type", {
-							type: String(favorite.favourite_type),
-						}),
-					});
-					itemIndex += 1;
-					continue;
-				}
-				const sourceLabel = `${target.sourceLabelPrefix} ${favorite.favourite_id}`;
-				const group = getOrCreateMediaEntityGroup(
-					groupMap,
-					{
-						sourceLabel,
-						kind: "resolved",
-						providerSlug: target.providerSlug,
-						entitySchemaSlug: target.entitySchemaSlug,
-						externalId: String(favorite.favourite_id),
-					},
-					itemIndex,
-				);
-				addCollectionMembership(group, "Favorite");
-				itemIndex += 1;
-			}
-			return {
-				failures,
-				totalItems: itemIndex,
-				entityGroups: finalizeEntityGroups(groupMap.values()),
-			};
+			return { failures, totalItems, entityGroups: finalizeEntityGroups(groupMap.values()) };
 		}),
 	);

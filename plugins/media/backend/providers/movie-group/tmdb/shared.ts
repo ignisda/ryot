@@ -17,9 +17,8 @@ import {
 	primaryTmdbArtwork,
 	tmdbGet,
 	tmdbLocalizedImages,
-	tmdbSearchDetails,
+	tmdbNamedSearchResults,
 } from "../../../lib/vendors/tmdb";
-import { getImageUrl } from "../../../lib/vendors/tmdb-artwork";
 
 const stripCollectionSuffix = (name: string) =>
 	name.endsWith(" Collection") ? name.slice(0, -" Collection".length) : name;
@@ -39,25 +38,7 @@ export const search = defineProviderOperation("search", (input, host) =>
 			{ language: "en-US", query: input.query, page: String(input.page) },
 			access,
 		);
-		const results = recordsValue(data["results"]);
-		const items = results
-			.flatMap((collection) => {
-				const id = numberValue(collection["id"]);
-				const name = stringValue(collection["name"]);
-				if (id === null || !name) {
-					return [];
-				}
-				const image = getImageUrl(collection["poster_path"]);
-				return [
-					{
-						title: name,
-						externalId: String(Math.trunc(id)),
-						...(image === null ? {} : { imageUrl: image }),
-					},
-				];
-			})
-			.slice(0, input.pageSize);
-		return { items, details: tmdbSearchDetails(input.page, data, results.length) };
+		return tmdbNamedSearchResults(input, data, "cover");
 	}),
 );
 

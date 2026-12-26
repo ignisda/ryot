@@ -19,9 +19,9 @@ import {
 	orderedTranslationCandidates,
 	parseTranslationLanguage,
 	tmdbGet,
-	tmdbSearchDetails,
+	tmdbNamedSearchResults,
 } from "../../../lib/vendors/tmdb";
-import { getImageUrl, tmdbArtwork } from "../../../lib/vendors/tmdb-artwork";
+import { tmdbArtwork } from "../../../lib/vendors/tmdb-artwork";
 
 export const search = defineProviderOperation("search", (input, host) =>
 	getTmdbAccess(host).pipe(
@@ -42,27 +42,7 @@ export const search = defineProviderOperation("search", (input, host) =>
 				),
 			),
 		),
-		Effect.map((data) => {
-			const results = recordsValue(data["results"]);
-			const items = results
-				.flatMap((person) => {
-					const id = numberValue(person["id"]);
-					const name = stringValue(person["name"]);
-					if (id === null || !name) {
-						return [];
-					}
-					const image = getImageUrl(person["profile_path"], "profile");
-					return [
-						{
-							title: name,
-							externalId: String(Math.trunc(id)),
-							...(image === null ? {} : { imageUrl: image }),
-						},
-					];
-				})
-				.slice(0, input.pageSize);
-			return { items, details: tmdbSearchDetails(input.page, data, results.length) };
-		}),
+		Effect.map((data) => tmdbNamedSearchResults(input, data, "profile")),
 	),
 );
 

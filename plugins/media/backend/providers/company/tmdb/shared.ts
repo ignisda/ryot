@@ -14,36 +14,16 @@ import {
 	type TmdbAccess,
 	tmdbGet,
 	type TmdbHost,
-	tmdbSearchDetails,
+	tmdbNamedSearchResults,
 } from "../../../lib/vendors/tmdb";
-import { getImageUrl, tmdbArtwork } from "../../../lib/vendors/tmdb-artwork";
+import { tmdbArtwork } from "../../../lib/vendors/tmdb-artwork";
 
 export const search = defineProviderOperation("search", (input, host) =>
 	getTmdbAccess(host).pipe(
 		Effect.flatMap((access) =>
 			tmdbGet(host, "/search/company", { query: input.query, page: String(input.page) }, access),
 		),
-		Effect.map((data) => {
-			const results = recordsValue(data["results"]);
-			const items = results
-				.flatMap((company) => {
-					const id = numberValue(company["id"]);
-					const name = stringValue(company["name"]);
-					if (id === null || !name) {
-						return [];
-					}
-					const image = getImageUrl(company["logo_path"], "logo");
-					return [
-						{
-							title: name,
-							externalId: String(Math.trunc(id)),
-							...(image === null ? {} : { imageUrl: image }),
-						},
-					];
-				})
-				.slice(0, input.pageSize);
-			return { items, details: tmdbSearchDetails(input.page, data, results.length) };
-		}),
+		Effect.map((data) => tmdbNamedSearchResults(input, data, "logo")),
 	),
 );
 

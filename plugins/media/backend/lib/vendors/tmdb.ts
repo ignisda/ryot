@@ -2,6 +2,7 @@ import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import type {
 	ProviderDetailsRelatedEntity,
 	ProviderResolveInput,
+	ProviderSearchInput,
 } from "@ryot-io/plugin-backend-sdk/provider";
 import { asArray, asRecord, numberValue, stringValue } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect } from "@ryot-io/plugin-kit/effect";
@@ -514,10 +515,33 @@ export const getLocalizedTmdbArtwork = (
 };
 
 /** Search details from a TMDB search response, which pages by its own fixed page size. */
-export const tmdbSearchDetails = (page: number, data: UnknownRecord, resultCount: number) => ({
+const tmdbSearchDetails = (page: number, data: UnknownRecord, resultCount: number) => ({
 	totalItems: numberValue(data["total_results"]) ?? resultCount,
 	nextPage: page < (numberValue(data["total_pages"]) ?? 1) ? page + 1 : null,
 });
+
+export const tmdbNamedSearchResults = (
+	input: ProviderSearchInput,
+	data: UnknownRecord,
+	purpose: "logo" | "cover" | "profile",
+) => {
+	const results = recordsValue(data["results"]);
+	const imageKey = purpose === "cover" ? "poster_path" : `${purpose}_path`;
+	const items = results
+		.flatMap((result) => {
+			const id = numberValue(result["id"]);
+			const title = stringValue(result["name"]);
+			if (id === null || !title) {
+				return [];
+			}
+			const imageUrl = getImageUrl(result[imageKey], purpose);
+			return [
+				{ title, externalId: String(Math.trunc(id)), ...(imageUrl === null ? {} : { imageUrl }) },
+			];
+		})
+		.slice(0, input.pageSize);
+	return { items, details: tmdbSearchDetails(input.page, data, results.length) };
+};
 
 export const searchTmdbTitles = (
 	host: TmdbHost & Pick<ScriptHost, "getUserSettings">,
