@@ -37,8 +37,6 @@ export const CLIENT_COMPOSITION_METADATA_ELEMENT_ID = "ryot-client-composition-m
 
 export const PluginThemeMode = Schema.Literals(["light", "dark"]);
 
-export type PluginThemeMode = Schema.Schema.Type<typeof PluginThemeMode>;
-
 export const PluginThemeSnapshot = strictStruct({ resolvedMode: PluginThemeMode });
 
 export type PluginThemeSnapshot = Schema.Schema.Type<typeof PluginThemeSnapshot>;
@@ -240,10 +238,6 @@ export const PluginBridgePickEntityScreenCancel = strictStruct({
 	type: Schema.Literal("pick-entity-screen-cancel"),
 });
 
-export type PluginBridgePickEntityScreenCancel = Schema.Schema.Type<
-	typeof PluginBridgePickEntityScreenCancel
->;
-
 const hostScreenResult = <Type extends string, Outcome extends Schema.Top>(
 	type: Type,
 	outcome: Outcome,
@@ -264,10 +258,6 @@ export const PluginBridgePickEntityScreenResult = hostScreenResult(
 	PickEntityOutcome,
 );
 
-export type PluginBridgePickEntityScreenResult = Schema.Schema.Type<
-	typeof PluginBridgePickEntityScreenResult
->;
-
 export const EditCollectionRequest = strictStruct({ collectionId: Schema.optional(EntityId) });
 
 export type EditCollectionRequest = Schema.Schema.Type<typeof EditCollectionRequest>;
@@ -277,10 +267,6 @@ export const PluginBridgeEditCollectionScreen = strictStruct({
 	requestId: Schema.String,
 	type: Schema.Literal("edit-collection-screen"),
 });
-
-export type PluginBridgeEditCollectionScreen = Schema.Schema.Type<
-	typeof PluginBridgeEditCollectionScreen
->;
 
 export const EditCollectionOutcome = Schema.Union([
 	strictStruct({ collectionId: EntityId, kind: Schema.Literal("saved") }),
@@ -295,18 +281,10 @@ export const PluginBridgeEditCollectionScreenCancel = strictStruct({
 	type: Schema.Literal("edit-collection-screen-cancel"),
 });
 
-export type PluginBridgeEditCollectionScreenCancel = Schema.Schema.Type<
-	typeof PluginBridgeEditCollectionScreenCancel
->;
-
 export const PluginBridgeEditCollectionScreenResult = hostScreenResult(
 	"edit-collection-screen-result",
 	EditCollectionOutcome,
 );
-
-export type PluginBridgeEditCollectionScreenResult = Schema.Schema.Type<
-	typeof PluginBridgeEditCollectionScreenResult
->;
 
 export const AddToCollectionRequest = strictStruct({
 	entityId: EntityId,
@@ -321,10 +299,6 @@ export const PluginBridgeAddToCollectionScreen = strictStruct({
 	type: Schema.Literal("add-to-collection-screen"),
 });
 
-export type PluginBridgeAddToCollectionScreen = Schema.Schema.Type<
-	typeof PluginBridgeAddToCollectionScreen
->;
-
 export const AddToCollectionOutcome = Schema.Union([
 	strictStruct({ kind: Schema.Literal("saved") }),
 	strictStruct({ kind: Schema.Literal("removed") }),
@@ -338,18 +312,10 @@ export const PluginBridgeAddToCollectionScreenCancel = strictStruct({
 	type: Schema.Literal("add-to-collection-screen-cancel"),
 });
 
-export type PluginBridgeAddToCollectionScreenCancel = Schema.Schema.Type<
-	typeof PluginBridgeAddToCollectionScreenCancel
->;
-
 export const PluginBridgeAddToCollectionScreenResult = hostScreenResult(
 	"add-to-collection-screen-result",
 	AddToCollectionOutcome,
 );
-
-export type PluginBridgeAddToCollectionScreenResult = Schema.Schema.Type<
-	typeof PluginBridgeAddToCollectionScreenResult
->;
 
 export const ManageRemindersRequest = strictStruct({
 	entityId: EntityId,
@@ -364,10 +330,6 @@ export const PluginBridgeManageRemindersScreen = strictStruct({
 	type: Schema.Literal("manage-reminders-screen"),
 });
 
-export type PluginBridgeManageRemindersScreen = Schema.Schema.Type<
-	typeof PluginBridgeManageRemindersScreen
->;
-
 export const ManageRemindersOutcome = Schema.Union([
 	strictStruct({ kind: Schema.Literal("changed") }),
 	strictStruct({ kind: Schema.Literal("cancelled") }),
@@ -380,18 +342,10 @@ export const PluginBridgeManageRemindersScreenCancel = strictStruct({
 	type: Schema.Literal("manage-reminders-screen-cancel"),
 });
 
-export type PluginBridgeManageRemindersScreenCancel = Schema.Schema.Type<
-	typeof PluginBridgeManageRemindersScreenCancel
->;
-
 export const PluginBridgeManageRemindersScreenResult = hostScreenResult(
 	"manage-reminders-screen-result",
 	ManageRemindersOutcome,
 );
-
-export type PluginBridgeManageRemindersScreenResult = Schema.Schema.Type<
-	typeof PluginBridgeManageRemindersScreenResult
->;
 
 export const ReportEntityRequest = strictStruct({ entityId: EntityId });
 
@@ -402,10 +356,6 @@ export const PluginBridgeReportEntityScreen = strictStruct({
 	requestId: Schema.String,
 	type: Schema.Literal("report-entity-screen"),
 });
-
-export type PluginBridgeReportEntityScreen = Schema.Schema.Type<
-	typeof PluginBridgeReportEntityScreen
->;
 
 export const ReportEntityOutcome = Schema.Union([
 	strictStruct({ hidden: Schema.Boolean, kind: Schema.Literal("submitted") }),
@@ -419,18 +369,10 @@ export const PluginBridgeReportEntityScreenCancel = strictStruct({
 	type: Schema.Literal("report-entity-screen-cancel"),
 });
 
-export type PluginBridgeReportEntityScreenCancel = Schema.Schema.Type<
-	typeof PluginBridgeReportEntityScreenCancel
->;
-
 export const PluginBridgeReportEntityScreenResult = hostScreenResult(
 	"report-entity-screen-result",
 	ReportEntityOutcome,
 );
-
-export type PluginBridgeReportEntityScreenResult = Schema.Schema.Type<
-	typeof PluginBridgeReportEntityScreenResult
->;
 
 export const ShareRequest = strictStruct({ target: ShareTarget });
 
@@ -442,8 +384,6 @@ export const PluginBridgeShareScreen = strictStruct({
 	type: Schema.Literal("share-screen"),
 });
 
-export type PluginBridgeShareScreen = Schema.Schema.Type<typeof PluginBridgeShareScreen>;
-
 export const ShareOutcome = strictStruct({ kind: Schema.Literals(["shared", "cancelled"]) });
 
 export type ShareOutcome = Schema.Schema.Type<typeof ShareOutcome>;
@@ -453,15 +393,7 @@ export const PluginBridgeShareScreenCancel = strictStruct({
 	type: Schema.Literal("share-screen-cancel"),
 });
 
-export type PluginBridgeShareScreenCancel = Schema.Schema.Type<
-	typeof PluginBridgeShareScreenCancel
->;
-
 export const PluginBridgeShareScreenResult = hostScreenResult("share-screen-result", ShareOutcome);
-
-export type PluginBridgeShareScreenResult = Schema.Schema.Type<
-	typeof PluginBridgeShareScreenResult
->;
 
 export const ManageCollectionReviewsRequest = strictStruct({ collectionId: EntityId });
 
@@ -474,10 +406,6 @@ export const PluginBridgeManageCollectionReviewsScreen = strictStruct({
 	requestId: Schema.String,
 	type: Schema.Literal("manage-collection-reviews-screen"),
 });
-
-export type PluginBridgeManageCollectionReviewsScreen = Schema.Schema.Type<
-	typeof PluginBridgeManageCollectionReviewsScreen
->;
 
 export const ManageCollectionReviewsOutcome = Schema.Union([
 	strictStruct({ kind: Schema.Literal("changed") }),
@@ -493,18 +421,10 @@ export const PluginBridgeManageCollectionReviewsScreenCancel = strictStruct({
 	type: Schema.Literal("manage-collection-reviews-screen-cancel"),
 });
 
-export type PluginBridgeManageCollectionReviewsScreenCancel = Schema.Schema.Type<
-	typeof PluginBridgeManageCollectionReviewsScreenCancel
->;
-
 export const PluginBridgeManageCollectionReviewsScreenResult = hostScreenResult(
 	"manage-collection-reviews-screen-result",
 	ManageCollectionReviewsOutcome,
 );
-
-export type PluginBridgeManageCollectionReviewsScreenResult = Schema.Schema.Type<
-	typeof PluginBridgeManageCollectionReviewsScreenResult
->;
 
 const AddCollectionMembersRequest = strictStruct({
 	kind: Schema.Literal("add"),
@@ -546,10 +466,6 @@ export const PluginBridgeChangeCollectionMembersScreen = Schema.Union([
 	}),
 ]);
 
-export type PluginBridgeChangeCollectionMembersScreen = Schema.Schema.Type<
-	typeof PluginBridgeChangeCollectionMembersScreen
->;
-
 export const ChangeCollectionMembersOutcome = Schema.Union([
 	strictStruct({ kind: Schema.Literal("changed") }),
 	strictStruct({ kind: Schema.Literal("cancelled") }),
@@ -564,18 +480,10 @@ export const PluginBridgeChangeCollectionMembersScreenCancel = strictStruct({
 	type: Schema.Literal("change-collection-members-screen-cancel"),
 });
 
-export type PluginBridgeChangeCollectionMembersScreenCancel = Schema.Schema.Type<
-	typeof PluginBridgeChangeCollectionMembersScreenCancel
->;
-
 export const PluginBridgeChangeCollectionMembersScreenResult = hostScreenResult(
 	"change-collection-members-screen-result",
 	ChangeCollectionMembersOutcome,
 );
-
-export type PluginBridgeChangeCollectionMembersScreenResult = Schema.Schema.Type<
-	typeof PluginBridgeChangeCollectionMembersScreenResult
->;
 
 export const PluginBridgePageRefresh = strictStruct({ type: Schema.Literal("page-refresh") });
 
@@ -657,5 +565,3 @@ export const PluginBridgeLifecycleClose = strictStruct({
 	type: Schema.Literal("lifecycle-close"),
 	reason: Schema.Literals(["disposed", "failed"]),
 });
-
-export type PluginBridgeLifecycleClose = Schema.Schema.Type<typeof PluginBridgeLifecycleClose>;

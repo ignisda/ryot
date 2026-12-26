@@ -75,10 +75,6 @@ export const PluginBridgeBackgroundOperationAccepted = Schema.Union([
 	strictStruct({ ...backgroundAcceptedFailureFields, ...pluginBridgeBackgroundAcceptedFields }),
 ]);
 
-export type PluginBridgeBackgroundOperationAccepted = Schema.Schema.Type<
-	typeof PluginBridgeBackgroundOperationAccepted
->;
-
 export const BackgroundSubmissionFailureClass = Schema.Literals([
 	...PluginOperationBridgeErrorReason.literals,
 	"app-updated",

@@ -82,8 +82,6 @@ export const ClientPageRenderer = Schema.Union([
 	}),
 ]);
 
-export type ClientPageRenderer = Schema.Schema.Type<typeof ClientPageRenderer>;
-
 export const ClientPageOperationTarget = strictStruct({
 	pluginId: PluginId,
 	contentHash: Schema.String,
