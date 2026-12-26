@@ -42,11 +42,11 @@ export default function WorkoutTemplatePage() {
 }
 
 function PlannedExercise(props: {
-	readonly compact: boolean;
 	readonly imperial: boolean;
 	readonly exercise: undefined | TemplateExercise;
 	readonly occurrence: TemplateOccurrenceProperties;
 }) {
+	const { compact } = useRyotViewport();
 	const displayText = useDisplayText();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
@@ -62,7 +62,7 @@ function PlannedExercise(props: {
 				<AssetArtWell
 					monogram={name}
 					asset={exercise?.images?.[0]}
-					className={clsx("shrink-0", props.compact ? "size-11" : "size-14")}
+					className={clsx("shrink-0", compact ? "size-11" : "size-14")}
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<h3 className="text-body font-semibold text-text wrap-anywhere">{name}</h3>
@@ -135,11 +135,11 @@ function PlannedExercise(props: {
 }
 
 function TemplateDetails(props: { readonly entityId: string }) {
+	const { compact } = useRyotViewport();
 	const displayText = useDisplayText();
 	const text = useFitnessMessages();
 	const message = useFitnessMessageBuilder();
 	const client = useRyot();
-	const { compact } = useRyotViewport();
 	const source = useRyotQuery(templateQuery, props.entityId);
 	const context = useRyotQuery(workoutEditorContextQuery, undefined);
 	const template = source.data?.kind === "ready" ? source.data : undefined;
@@ -283,7 +283,6 @@ function TemplateDetails(props: { readonly entityId: string }) {
 							{segments.map((segment) => {
 								const cards = segment.occurrences.map((occurrence) => (
 									<PlannedExercise
-										compact={compact}
 										imperial={imperial}
 										occurrence={occurrence}
 										key={occurrence.exerciseOrder}

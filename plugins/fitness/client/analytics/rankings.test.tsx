@@ -89,10 +89,7 @@ const mountRankings = (
 	clock: ReturnType<typeof createTestRyotClock>,
 	scope: AnalyticsScope,
 	onOpenWorkouts: (request: WorkoutDrillRequest) => void = () => {},
-) =>
-	mountPage(clock, () => (
-		<AnalyticsRankings scope={scope} compact={false} onOpenWorkouts={onOpenWorkouts} />
-	));
+) => mountPage(clock, () => <AnalyticsRankings scope={scope} onOpenWorkouts={onOpenWorkouts} />);
 
 describe("Fitness analytics rankings", () => {
 	it.live(
@@ -304,7 +301,7 @@ describe("Fitness analytics rankings", () => {
 							>
 								Change scope
 							</button>
-							<AnalyticsRankings scope={scope} compact={false} onOpenWorkouts={() => {}} />
+							<AnalyticsRankings scope={scope} onOpenWorkouts={() => {}} />
 						</>
 					);
 				}

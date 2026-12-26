@@ -1,4 +1,4 @@
-import { PluginLink } from "@ryot-io/plugin-client-sdk/plugin";
+import { PluginLink, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	AssetArtWell,
 	useDisplayText,
@@ -30,12 +30,13 @@ import {
 	joinMeta,
 } from "./format";
 
-function ExerciseArtwork(props: { readonly compact: boolean; readonly card: ExerciseCard }) {
+function ExerciseArtwork(props: { readonly card: ExerciseCard }) {
+	const { compact } = useRyotViewport();
 	return (
 		<AssetArtWell
 			monogram={props.card.exercise.name}
 			asset={props.card.exercise.images?.[0]}
-			className={clsx("shrink-0", props.compact ? "size-11" : "size-14")}
+			className={clsx("shrink-0", compact ? "size-11" : "size-14")}
 		/>
 	);
 }
@@ -69,21 +70,20 @@ const wideColumns = (showOneRm: boolean, showRpe: boolean) => {
 };
 
 export function ExerciseGroups(props: {
-	readonly compact: boolean;
 	readonly imperial: boolean;
 	readonly groups: readonly CardGroup[];
 	readonly workoutStartedAt: null | string;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	return (
-		<div className={clsx("grid items-start gap-4", !props.compact && "grid-cols-2")}>
+		<div className={clsx("grid items-start gap-4", !compact && "grid-cols-2")}>
 			{props.groups.map((group) =>
 				group.kind === "single" ? (
 					<ExerciseCardView
 						card={group.card}
 						key={group.card.key}
-						compact={props.compact}
 						imperial={props.imperial}
 						workoutStartedAt={props.workoutStartedAt}
 					/>
@@ -99,12 +99,11 @@ export function ExerciseGroups(props: {
 								.format(group.cards.map((card) => card.supersetTag ?? "")),
 						})}
 					>
-						<div className={clsx("grid items-start gap-4", !props.compact && "grid-cols-2")}>
+						<div className={clsx("grid items-start gap-4", !compact && "grid-cols-2")}>
 							{group.cards.map((card) => (
 								<ExerciseCardView
 									card={card}
 									key={card.key}
-									compact={props.compact}
 									imperial={props.imperial}
 									workoutStartedAt={props.workoutStartedAt}
 								/>
@@ -132,17 +131,17 @@ function RecordStatusNote(props: { readonly card: ExerciseCard }) {
 }
 
 function ExerciseCardView(props: {
-	readonly compact: boolean;
 	readonly imperial: boolean;
 	readonly card: ExerciseCard;
 	readonly workoutStartedAt: null | string;
 }) {
+	const { compact } = useRyotViewport();
 	const displayText = useDisplayText();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	const timeZone = useAccountTimeZone();
 	const t = useT();
-	const { card, compact } = props;
+	const { card } = props;
 	const meta = formatExerciseMeta(t, {
 		targets: card.exercise.targets.items,
 		equipment: card.exercise.equipment.items,
@@ -206,7 +205,7 @@ function ExerciseCardView(props: {
 					to={{ kind: "entity", entityId: card.exercise.id }}
 					aria-label={text("client.presentation.open", { name: card.exercise.name })}
 				>
-					<ExerciseArtwork card={card} compact={compact} />
+					<ExerciseArtwork card={card} />
 				</PluginLink>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<div className="flex min-w-0 items-center gap-2">
@@ -235,7 +234,7 @@ function ExerciseCardView(props: {
 				</p>
 			))}
 			<RecordStatusNote card={card} />
-			<SetTable card={card} compact={compact} imperial={props.imperial} />
+			<SetTable card={card} imperial={props.imperial} />
 			{card.media ? (
 				<WorkoutMediaViewer
 					images={card.media.images}
@@ -247,15 +246,12 @@ function ExerciseCardView(props: {
 	);
 }
 
-function SetTable(props: {
-	readonly compact: boolean;
-	readonly imperial: boolean;
-	readonly card: ExerciseCard;
-}) {
+function SetTable(props: { readonly imperial: boolean; readonly card: ExerciseCard }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	const t = useT();
-	const { card, compact } = props;
+	const { card } = props;
 	const labels = setLabels(card.sets.map((set) => set.setLot));
 	const showRpe = card.sets.some((set) => set.rpe !== null);
 	const showOneRm =

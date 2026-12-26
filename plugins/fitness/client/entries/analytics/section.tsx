@@ -37,7 +37,6 @@ const decodeWorkoutPreferences = Schema.decodeUnknownResult(WorkoutPreferenceSet
 export default function FitnessAnalyticsSection(props: AnalyticsSectionProps) {
 	const text = useFitnessMessages();
 	const settings = usePluginUserSettings(props.reference.pluginId);
-	const { compact } = useRyotViewport();
 	const recorded = useRyotQuery(fitnessRecordedQuery);
 	if (recorded.data === false) {
 		return <NothingRecorded />;
@@ -60,7 +59,7 @@ export default function FitnessAnalyticsSection(props: AnalyticsSectionProps) {
 					unitSystem: decoded.success.unitSystem,
 					energyUnit: decoded.success.energyUnit,
 				};
-				return <AnalyticsContent scope={props} compact={compact} preferences={preferences} />;
+				return <AnalyticsContent scope={props} preferences={preferences} />;
 			}}
 		</QueryStatus>
 	);
@@ -87,10 +86,10 @@ function NothingRecorded() {
 }
 
 function AnalyticsContent(props: {
-	readonly compact: boolean;
 	readonly scope: AnalyticsScope;
 	readonly preferences: AnalyticsDisplayPreferences;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const [tab, setTab] = useState<"workouts" | "rankings" | "measurements">("workouts");
 	const [request, setRequest] = useDrillRequest<WorkoutDrillRequest>(props.scope);
@@ -99,30 +98,23 @@ function AnalyticsContent(props: {
 		panel = (
 			<AnalyticsWorkouts
 				scope={props.scope}
-				compact={props.compact}
 				onOpenWorkouts={setRequest}
 				preferences={props.preferences}
 			/>
 		);
 	} else if (tab === "rankings") {
-		panel = (
-			<AnalyticsRankings scope={props.scope} compact={props.compact} onOpenWorkouts={setRequest} />
-		);
+		panel = <AnalyticsRankings scope={props.scope} onOpenWorkouts={setRequest} />;
 	} else {
-		panel = <AnalyticsMeasurements scope={props.scope} compact={props.compact} />;
+		panel = <AnalyticsMeasurements scope={props.scope} />;
 	}
 
 	return (
-		<div className={props.compact ? "grid min-w-0 gap-4" : "grid min-w-0 gap-6"}>
-			<AnalyticsSummary
-				scope={props.scope}
-				compact={props.compact}
-				preferences={props.preferences}
-			/>
+		<div className={compact ? "grid min-w-0 gap-4" : "grid min-w-0 gap-6"}>
+			<AnalyticsSummary scope={props.scope} preferences={props.preferences} />
 			<Tabs
 				value={tab}
 				onChange={setTab}
-				className={props.compact ? "gap-4" : "gap-6"}
+				className={compact ? "gap-4" : "gap-6"}
 				label={text("client.analytics.section.tabs-label")}
 				options={[
 					{ value: "workouts", label: text("client.workouts.title") },

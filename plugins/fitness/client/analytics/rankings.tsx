@@ -1,4 +1,4 @@
-import { usePeriodCaption } from "@ryot-io/plugin-client-sdk/plugin";
+import { usePeriodCaption, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	joinMetadata,
 	paginationItems,
@@ -32,16 +32,16 @@ const rankingKindOptions = (text: FitnessText) =>
 	] as const;
 
 export function AnalyticsRankings(props: {
-	readonly compact: boolean;
 	readonly scope: AnalyticsScope;
 	readonly onOpenWorkouts: (request: WorkoutDrillRequest) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const [kind, setKind] = useState<RankingKind>("targets");
 	return (
 		<section
 			aria-label={text("client.analytics.rankings.label")}
-			className={`flex min-w-0 flex-col ${props.compact ? "gap-3" : "gap-4"}`}
+			className={`flex min-w-0 flex-col ${compact ? "gap-3" : "gap-4"}`}
 		>
 			<SegmentedControl
 				fill

@@ -28,7 +28,6 @@ const renderDetails = (
 	mountPluginPage(
 		() => (
 			<WorkoutDetailsView
-				compact={false}
 				workout={workout}
 				proAvailable={false}
 				comparisons={comparisons}
@@ -68,7 +67,6 @@ describe("workout details view", () => {
 				const page = mountPluginPage(
 					() => (
 						<WorkoutDetailsView
-							compact={false}
 							workout={workout}
 							proAvailable={false}
 							settings={{ energyUnit: "kJ", unitSystem: "imperial" }}

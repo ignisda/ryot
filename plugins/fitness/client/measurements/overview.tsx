@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { useDisplayText, useFormatters } from "@ryot-io/plugin-client-sdk/react";
 import type { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { ChartCard, Select } from "@ryot-io/plugin-ui-sdk";
@@ -78,7 +79,6 @@ export function MetricTiles(props: {
 export function MeasurementChart(props: {
 	readonly now: number;
 	readonly range: RangeKey;
-	readonly compact: boolean;
 	readonly timeZone: TimeZone;
 	readonly selected: MetricRow;
 	readonly compare: null | MetricRow;
@@ -86,10 +86,11 @@ export function MeasurementChart(props: {
 	readonly onCompareChange: (metricId: string) => void;
 	readonly window: { readonly endAt: string; readonly startAt: string };
 }) {
+	const { compact } = useRyotViewport();
 	const displayText = useDisplayText();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
-	const { range, others, window, compare, compact, selected, timeZone, onCompareChange } = props;
+	const { range, others, window, compare, selected, timeZone, onCompareChange } = props;
 	const { name, unit, latestAt } = selected.summary;
 	const primary = useMemo(
 		() => ({

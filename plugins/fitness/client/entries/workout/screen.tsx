@@ -43,16 +43,16 @@ export default function WorkoutDetailsPage() {
 }
 
 export function WorkoutDetailsView(props: {
-	readonly compact: boolean;
 	readonly proAvailable: boolean;
 	readonly workout: WorkoutDetails;
 	readonly comparisons?: undefined | readonly WorkoutDetailComparison[];
 	readonly settings: Pick<WorkoutPreferenceSettings, "unitSystem" | "energyUnit">;
 }) {
+	const { compact } = useRyotViewport();
 	const displayText = useDisplayText();
 	const formatters = useFormatters();
 	const text = useFitnessMessages();
-	const { compact, workout, comparisons } = props;
+	const { workout, comparisons } = props;
 	const imperial = props.settings.unitSystem === "imperial";
 	const view = useMemo(() => {
 		const groups = buildExerciseGroups(workout, comparisons);
@@ -77,16 +77,14 @@ export function WorkoutDetailsView(props: {
 			)}
 		>
 			<div className={clsx("mx-auto flex w-full max-w-6xl flex-col", compact ? "gap-5" : "gap-7")}>
-				<WorkoutHeader compact={compact} workout={workout} proAvailable={props.proAvailable} />
+				<WorkoutHeader workout={workout} proAvailable={props.proAvailable} />
 				<WorkoutSummaryRow
-					compact={compact}
 					workout={workout}
 					imperial={imperial}
 					summary={view.summary}
 					energyUnit={props.settings.energyUnit}
 				/>
 				<WorkoutSession
-					compact={compact}
 					muscles={view.muscles}
 					timeline={view.timeline}
 					equipment={view.equipment}
@@ -100,7 +98,6 @@ export function WorkoutDetailsView(props: {
 				<section className="flex flex-col gap-4" aria-label={text("property.exercises")}>
 					<h2 className="text-heading font-semibold text-text">{text("property.exercises")}</h2>
 					<ExerciseGroups
-						compact={compact}
 						imperial={imperial}
 						groups={view.groups}
 						workoutStartedAt={workout.startedAt}
@@ -112,7 +109,6 @@ export function WorkoutDetailsView(props: {
 }
 
 function WorkoutDetailsScreen(props: { readonly entityId: string }) {
-	const { compact } = useRyotViewport();
 	const result = useRyotQuery(workoutDetailsQuery, props);
 	const comparisons = useRyotQuery(workoutDetailsComparisonsQuery, props);
 	return (
@@ -122,7 +118,6 @@ function WorkoutDetailsScreen(props: { readonly entityId: string }) {
 					{(context) => (
 						<WorkoutDetailsBody
 							result={result}
-							compact={compact}
 							proAvailable={context.pro}
 							settings={context.settings}
 							comparisons={comparisons.data}
@@ -135,19 +130,17 @@ function WorkoutDetailsScreen(props: { readonly entityId: string }) {
 }
 
 function WorkoutDetailsBody(props: {
-	readonly compact: boolean;
 	readonly proAvailable: boolean;
 	readonly result: RyotQueryResult<null | WorkoutDetails>;
 	readonly comparisons: undefined | readonly WorkoutDetailComparison[];
 	readonly settings: Pick<WorkoutPreferenceSettings, "unitSystem" | "energyUnit">;
 }) {
 	const text = useFitnessMessages();
-	const { result, compact } = props;
+	const { result } = props;
 	const workout = result.data;
 	if (workout !== undefined && workout !== null) {
 		return (
 			<WorkoutDetailsView
-				compact={compact}
 				workout={workout}
 				settings={props.settings}
 				comparisons={props.comparisons}

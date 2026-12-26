@@ -60,7 +60,6 @@ function Overview() {
 				range="1M"
 				others={[]}
 				compare={null}
-				compact={false}
 				selected={selected}
 				onCompareChange={() => {}}
 				timeZone={TimeZone.make("UTC")}

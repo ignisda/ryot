@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import type { Text } from "@ryot-io/plugin-client-sdk/react";
 import {
 	formatError,
@@ -110,7 +111,6 @@ export function MetricMenu(props: {
 
 export function MetricsTable(props: {
 	readonly range: RangeKey;
-	readonly compact: boolean;
 	readonly sort: MetricSort;
 	readonly timeZone: TimeZone;
 	readonly pinPending: boolean;
@@ -122,9 +122,10 @@ export function MetricsTable(props: {
 	readonly onSortChange: (sort: MetricSort) => void;
 	readonly onPinChange: (metricId: string, pinned: boolean) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
-	const { rows, sort, range, compact, timeZone, onSelect, selectedId, onSortChange } = props;
+	const { rows, sort, range, timeZone, onSelect, selectedId, onSortChange } = props;
 	const metrics = rows.map(({ summary }) => summary);
 	const pinLimitReached = props.pinnedIds.size >= MEASUREMENT_PIN_LIMIT;
 	return (

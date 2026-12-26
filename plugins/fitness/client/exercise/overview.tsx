@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	AssetArtWell,
 	type Text,
@@ -25,34 +26,32 @@ import {
 import { ExerciseMergeFlow, mergeBlockedReason, MergeFailureMessage } from "./merge";
 import { cardHeadingClass, sectionHeadingClass } from "./styles";
 
-export function ExerciseOverview(props: {
-	readonly compact: boolean;
-	readonly exercise: ExerciseRecord;
-}) {
+export function ExerciseOverview(props: { readonly exercise: ExerciseRecord }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	return (
 		<section
 			aria-label={text("client.exercise.overview.label")}
 			className={clsx(
 				"grid gap-5",
-				!props.compact && "grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start",
+				!compact && "grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start",
 			)}
 		>
-			<ExerciseImages compact={props.compact} exercise={props.exercise} />
+			<ExerciseImages exercise={props.exercise} />
 			<MusclesCard exercise={props.exercise} />
 		</section>
 	);
 }
 
 export function ExerciseHeader(props: {
-	readonly compact: boolean;
 	readonly onPostReview: () => void;
 	readonly exercise: ExerciseRecord;
 	readonly draft: undefined | ActiveEditorDraft;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const labels = useExerciseLabels();
-	const { compact, exercise } = props;
+	const { exercise } = props;
 	const meta = [
 		exercise.kind === null ? null : labels.kind(exercise.kind),
 		exercise.mechanic === null ? null : labels.mechanic(exercise.mechanic),
@@ -68,7 +67,6 @@ export function ExerciseHeader(props: {
 			meta={meta.length === 0 ? undefined : meta.map((fact) => <span key={fact}>{fact}</span>)}
 			actions={
 				<ExerciseActions
-					compact={compact}
 					draft={props.draft}
 					exercise={exercise}
 					onPostReview={props.onPostReview}
@@ -114,9 +112,10 @@ export function Instructions(props: { readonly exercise: ExerciseRecord }) {
 	);
 }
 
-function ExerciseImages(props: { readonly compact: boolean; readonly exercise: ExerciseRecord }) {
+function ExerciseImages(props: { readonly exercise: ExerciseRecord }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
-	const { compact, exercise } = props;
+	const { exercise } = props;
 	const images = exercise.images ?? [];
 	const [selected, setSelected] = useState(0);
 	return (
@@ -204,11 +203,11 @@ function MusclesCard(props: { readonly exercise: ExerciseRecord }) {
 }
 
 function ExerciseActions(props: {
-	readonly compact: boolean;
 	readonly onPostReview: () => void;
 	readonly exercise: ExerciseRecord;
 	readonly draft: undefined | ActiveEditorDraft;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const { draft, exercise } = props;
 	const client = useRyot();
@@ -232,10 +231,10 @@ function ExerciseActions(props: {
 				]
 			: [];
 	return (
-		<div className={clsx("flex flex-wrap gap-2", props.compact && "w-full")}>
+		<div className={clsx("flex flex-wrap gap-2", compact && "w-full")}>
 			{draft === undefined ? null : (
 				<Button
-					className={clsx(props.compact && "flex-1")}
+					className={clsx(compact && "flex-1")}
 					onClick={() =>
 						client.navigation.push({
 							...fitnessRoute("/workout-editor"),

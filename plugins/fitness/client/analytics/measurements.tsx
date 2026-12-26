@@ -1,4 +1,4 @@
-import { usePeriodCaption } from "@ryot-io/plugin-client-sdk/plugin";
+import { usePeriodCaption, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	type Compared,
 	paginationItems,
@@ -43,12 +43,9 @@ import {
 
 type SelectedMetric = Pick<MeasurementMetric, "id" | "name" | "unit">;
 
-export function AnalyticsMeasurements(props: {
-	readonly compact: boolean;
-	readonly scope: AnalyticsScope;
-}) {
+export function AnalyticsMeasurements(props: { readonly scope: AnalyticsScope }) {
 	const text = useFitnessMessages();
-	const { scope, compact } = props;
+	const { scope } = props;
 	const [metric, setMetric] = useState<null | SelectedMetric>(null);
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const metricButtonRef = useRef<HTMLButtonElement>(null);
@@ -75,9 +72,7 @@ export function AnalyticsMeasurements(props: {
 						{metric?.name ?? text("client.analytics.measurements.choose-metric")}
 					</span>
 				</Button>
-				{metric === null ? null : (
-					<SelectedMeasurement scope={scope} metric={metric} compact={compact} />
-				)}
+				{metric === null ? null : <SelectedMeasurement scope={scope} metric={metric} />}
 			</section>
 			{pickerOpen ? (
 				<MetricPicker
@@ -99,7 +94,6 @@ function useSelectedReadings(scope: AnalyticsScope, metricId: string) {
 }
 
 function SelectedMeasurement(props: {
-	readonly compact: boolean;
 	readonly scope: AnalyticsScope;
 	readonly metric: SelectedMetric;
 }) {
@@ -120,7 +114,6 @@ function SelectedMeasurement(props: {
 				smooth={smooth}
 				scope={props.scope}
 				metric={props.metric}
-				compact={props.compact}
 				onSmoothChange={setSmooth}
 			/>
 			<ReadingsTable readings={readings} query={readingsQuery} />
@@ -130,7 +123,6 @@ function SelectedMeasurement(props: {
 
 function MeasurementTrendPanel(props: {
 	readonly smooth: boolean;
-	readonly compact: boolean;
 	readonly scope: AnalyticsScope;
 	readonly metric: SelectedMetric;
 	readonly onSmoothChange: (smooth: boolean) => void;
@@ -161,7 +153,6 @@ function MeasurementTrendPanel(props: {
 						trend={data}
 						metric={props.metric}
 						smooth={props.smooth}
-						compact={props.compact}
 						calendar={data.reporting.resolved}
 					/>
 				)}
@@ -172,11 +163,11 @@ function MeasurementTrendPanel(props: {
 
 function TrendChart(props: {
 	readonly smooth: boolean;
-	readonly compact: boolean;
 	readonly metric: SelectedMetric;
 	readonly calendar: ReportingCalendar;
 	readonly trend: Compared<MeasurementTrend>;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const periodCaption = usePeriodCaption();
 	const { formatMetric } = useMetricFormat();
@@ -209,7 +200,7 @@ function TrendChart(props: {
 				<PeriodTrendChart
 					unit={unit}
 					mark="line"
-					compact={props.compact}
+					compact={compact}
 					grouping={current.grouping}
 					timeZone={props.calendar.timeZone}
 					current={chartPoints(model.current)}

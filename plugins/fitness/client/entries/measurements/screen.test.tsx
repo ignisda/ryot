@@ -141,14 +141,7 @@ const queryData = (queries: Record<string, unknown>, metricRows: typeof metrics)
 const logMetrics = [{ unit: "kg", id: "weight", name: "Weight" }];
 
 function ReadingLogPage() {
-	return (
-		<ReadingLog
-			compact={false}
-			metrics={logMetrics}
-			columns={logMetrics}
-			timeZone={TimeZone.make("UTC")}
-		/>
-	);
+	return <ReadingLog metrics={logMetrics} columns={logMetrics} timeZone={TimeZone.make("UTC")} />;
 }
 
 function MeasurementLoggerPage() {

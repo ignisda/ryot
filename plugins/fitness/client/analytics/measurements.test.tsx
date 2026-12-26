@@ -85,7 +85,7 @@ const scopeFor = (owner = "fitness-owner", selected = selection): AnalyticsScope
 
 const mountMeasurements = (clock: ReturnType<typeof createTestRyotClock>, selected = selection) => {
 	const page = mountPluginPage(
-		() => <AnalyticsMeasurements compact={false} scope={scopeFor("fitness-owner", selected)} />,
+		() => <AnalyticsMeasurements scope={scopeFor("fitness-owner", selected)} />,
 		{
 			catalogs: fitnessCatalogs,
 			bootstrap: clock.bootstrap,
@@ -122,7 +122,7 @@ const mountOwnerSwitch = (clock: ReturnType<typeof createTestRyotClock>) =>
 			return (
 				<>
 					<button onClick={() => setOwner("fitness-other")}>Switch owner</button>
-					<AnalyticsMeasurements compact={false} scope={scopeFor(owner)} />
+					<AnalyticsMeasurements scope={scopeFor(owner)} />
 				</>
 			);
 		},

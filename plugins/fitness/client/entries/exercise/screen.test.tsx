@@ -43,7 +43,6 @@ const renderDetails = (details: ReturnType<typeof exerciseDetails>, storedDraft:
 	const page = mountPluginPage(
 		() => (
 			<ExerciseDetailsView
-				compact={false}
 				details={details}
 				ratingScale="five"
 				timeZone={TimeZone.make("UTC")}
@@ -321,7 +320,6 @@ const mountCustomExercise = () => {
 	const page = mountPluginPage(
 		() => (
 			<ExerciseDetailsView
-				compact={false}
 				exercise={exercise}
 				ratingScale="hundred"
 				timeZone={TimeZone.make("UTC")}

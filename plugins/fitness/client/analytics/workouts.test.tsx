@@ -66,7 +66,6 @@ const mountWorkouts = (
 		() => (
 			<AnalyticsWorkouts
 				scope={scope}
-				compact={false}
 				preferences={preferences}
 				onOpenWorkouts={(request) => drillRequests.push(request)}
 			/>

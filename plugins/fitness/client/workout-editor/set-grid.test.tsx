@@ -1,7 +1,11 @@
 import { afterEach, describe, expect } from "bun:test";
 
 import { RyotProvider } from "@ryot-io/plugin-client-sdk/react";
-import { createTestRyotClock, TestI18nProvider } from "@ryot-io/plugin-client-sdk/testing";
+import {
+	createTestRyotClock,
+	TestI18nProvider,
+	TestViewportProvider,
+} from "@ryot-io/plugin-client-sdk/testing";
 import { EntityId, PluginId } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
 import { fireEvent, screen } from "@testing-library/dom";
@@ -31,7 +35,9 @@ const mount = () => {
 		act(() =>
 			root.render(
 				<TestI18nProvider catalogs={fitnessCatalogs}>
-					<RyotProvider runtime={runtime}>{node}</RyotProvider>
+					<RyotProvider runtime={runtime}>
+						<TestViewportProvider>{node}</TestViewportProvider>
+					</RyotProvider>
 				</TestI18nProvider>,
 			),
 		);
@@ -84,7 +90,6 @@ describe("SetGrid", () => {
 			<SetGrid
 				now={0}
 				draft={draft}
-				compact={false}
 				disabled={false}
 				invalid={undefined}
 				previous={new Map()}

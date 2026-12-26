@@ -1,4 +1,4 @@
-import { PluginLink } from "@ryot-io/plugin-client-sdk/plugin";
+import { PluginLink, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { useFormatters, useT } from "@ryot-io/plugin-client-sdk/react";
 import type { Formatters } from "@ryot-io/plugin-client-sdk/react";
 import type { TimeZone } from "@ryot-io/plugin-kit/schema";
@@ -62,10 +62,10 @@ const formatMetric = (
 };
 
 function StatTiles(props: {
-	readonly compact: boolean;
 	readonly details: ExerciseDetails;
 	readonly kind: ExerciseRecord["kind"];
 }) {
+	const { compact } = useRyotViewport();
 	const formatters = useFormatters();
 	const t = useT();
 	const text = useFitnessMessages();
@@ -80,12 +80,12 @@ function StatTiles(props: {
 	return (
 		<MetricGrid
 			variant="tiles"
-			compact={props.compact}
+			compact={compact}
 			metrics={tiles.map((tile) => ({
 				key: tile.label,
 				text: tile.value,
 				label: tile.label,
-				hint: props.compact ? undefined : (tile.detail ?? undefined),
+				hint: compact ? undefined : (tile.detail ?? undefined),
 			}))}
 		/>
 	);
@@ -244,10 +244,8 @@ const personalBestValues = (
 			: formatMetric(formatters, text, (row.distance / row.duration) * 3600, "kmh"),
 });
 
-export function RecentSessions(props: {
-	readonly compact: boolean;
-	readonly details: ExerciseDetails;
-}) {
+export function RecentSessions(props: { readonly details: ExerciseDetails }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	const timeZone = useAccountTimeZone();
@@ -266,7 +264,7 @@ export function RecentSessions(props: {
 						key={session.id}
 						className={clsx(
 							"flex gap-3 p-4",
-							props.compact ? "flex-col" : "items-center justify-between",
+							compact ? "flex-col" : "items-center justify-between",
 						)}
 					>
 						<div className="flex min-w-0 flex-col">
@@ -299,14 +297,14 @@ export function RecentSessions(props: {
 
 export function HistorySection(props: {
 	readonly now: number;
-	readonly compact: boolean;
 	readonly timeZone: TimeZone;
 	readonly details: ExerciseDetails;
 	readonly exercise: ExerciseRecord;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
-	const { now, compact, details, exercise, timeZone } = props;
+	const { now, details, exercise, timeZone } = props;
 	const { totals } = details;
 	if (totals.sets === 0) {
 		return (
@@ -341,14 +339,12 @@ export function HistorySection(props: {
 				</span>
 			</div>
 			<ProcessingNote />
-			<StatTiles compact={compact} details={details} kind={exercise.kind} />
+			<StatTiles details={details} kind={exercise.kind} />
 			<div className={clsx("grid gap-4", !compact && "grid-cols-[minmax(0,2fr)_minmax(0,1fr)]")}>
 				<ProgressChart now={now} details={details} timeZone={timeZone} kind={exercise.kind} />
 				<PersonalBests rows={details.personalBests} />
 			</div>
-			{exercise.kind === "reps_and_weight" ? (
-				<BestWeightByReps compact={compact} details={details} />
-			) : null}
+			{exercise.kind === "reps_and_weight" ? <BestWeightByReps details={details} /> : null}
 		</section>
 	);
 }
@@ -371,7 +367,8 @@ function SessionSet(props: { readonly set: Session["sets"]["items"][number] }) {
 	);
 }
 
-function BestWeightByReps(props: { readonly compact: boolean; readonly details: ExerciseDetails }) {
+function BestWeightByReps(props: { readonly details: ExerciseDetails }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	const rows = bestWeightByReps(props.details.totals);
@@ -385,7 +382,7 @@ function BestWeightByReps(props: { readonly compact: boolean; readonly details: 
 		>
 			<MetricGrid
 				variant="plain"
-				compact={props.compact}
+				compact={compact}
 				metrics={rows.map(({ reps, weight }) => ({
 					key: String(reps),
 					label: text("client.format.reps", { count: reps }),

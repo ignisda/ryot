@@ -111,7 +111,6 @@ const recordedWorkout = (recordStatus: "ready" | "failed" | "pending" = "ready")
 
 const Workout = ({ recordStatus }: { readonly recordStatus?: "ready" | "failed" | "pending" }) => (
 	<WorkoutDetailsView
-		compact={false}
 		proAvailable={false}
 		workout={recordedWorkout(recordStatus)}
 		comparisons={[workoutComparison({ volume: 500 })]}

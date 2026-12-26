@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { type Formatters, useFormatters, useT } from "@ryot-io/plugin-client-sdk/react";
 import { CellInput, Collapse, formatClock, MotionList } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
@@ -108,7 +109,6 @@ export const previousSummary = (
 
 export function SetGrid(props: {
 	readonly now: number;
-	readonly compact: boolean;
 	readonly disabled: boolean;
 	readonly draft: WorkoutEditorDraft;
 	readonly countdownEnabled: boolean;
@@ -126,10 +126,11 @@ export function SetGrid(props: {
 		transform: (set: WorkoutEditorSet) => WorkoutEditorSet,
 	) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	const t = useT();
-	const { draft, compact, occurrence } = props;
+	const { draft, occurrence } = props;
 	const live = draft.mode.kind === "live";
 	const historical = draft.mode.kind === "historical";
 	const fields = requiredWorkoutMeasurementsByKind[occurrence.exerciseKind];

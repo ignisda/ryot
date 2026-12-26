@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { type Compared, type Text, useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
 import { type Metric, metricDelta, MetricGrid, QueryStatus } from "@ryot-io/plugin-ui-sdk";
 
@@ -25,19 +26,15 @@ const processingHint = (text: FitnessText, processing: AnalyticsTotals["processi
 
 export function AnalyticsSummary({
 	scope,
-	compact,
 	preferences,
 }: {
-	readonly compact: boolean;
 	readonly scope: AnalyticsScope;
 	readonly preferences: AnalyticsDisplayPreferences;
 }) {
 	const result = useRyotQuery(analyticsSummaryQuery, scope);
 	return (
 		<QueryStatus query={result} onRetry={result.refetch}>
-			{(summary) => (
-				<SummaryContent summary={summary} compact={compact} preferences={preferences} />
-			)}
+			{(summary) => <SummaryContent summary={summary} preferences={preferences} />}
 		</QueryStatus>
 	);
 }
@@ -61,13 +58,12 @@ const coverage = (
 
 function SummaryContent({
 	summary,
-	compact,
 	preferences,
 }: {
-	readonly compact: boolean;
 	readonly summary: Compared<AnalyticsTotals>;
 	readonly preferences: AnalyticsDisplayPreferences;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const units = useCountUnits();
 	const current = summary.current;

@@ -133,24 +133,22 @@ function FitnessRow({
 	data,
 	reference,
 }: EntityPresentationComponentProps<FitnessPresentationViewData>) {
-	const { compact } = useRyotViewport();
-	return <FitnessPresentation data={data} layout="list" compact={compact} reference={reference} />;
+	return <FitnessPresentation data={data} layout="list" reference={reference} />;
 }
 
 function FitnessCard({
 	data,
 	reference,
 }: EntityPresentationComponentProps<FitnessPresentationViewData>) {
-	const { compact } = useRyotViewport();
-	return <FitnessPresentation data={data} layout="grid" compact={compact} reference={reference} />;
+	return <FitnessPresentation data={data} layout="grid" reference={reference} />;
 }
 
 function FitnessArtwork(props: {
-	readonly compact: boolean;
 	readonly layout: "grid" | "list";
 	readonly reference: EntityReference;
 	readonly data: FitnessPresentationViewData;
 }) {
+	const { compact } = useRyotViewport();
 	const asset = props.data.image ?? undefined;
 	const url = useAssetUrl(asset);
 	return (
@@ -158,8 +156,45 @@ function FitnessArtwork(props: {
 			url={url}
 			monogram={props.data.name}
 			state={fieldSyncState(asset, props.reference)}
-			className={clsx("shrink-0", entityArtworkClassName(props.layout, props.compact))}
+			className={clsx("shrink-0", entityArtworkClassName(props.layout, compact))}
 		/>
+	);
+}
+
+function FitnessPresentation(props: {
+	readonly layout: "grid" | "list";
+	readonly reference: EntityReference;
+	readonly data: FitnessPresentationViewData;
+}) {
+	const { compact } = useRyotViewport();
+	const text = useFitnessMessages();
+	return (
+		<ManagedAssetProvider assets={props.data.batchAssets}>
+			<article
+				data-layout={props.layout}
+				data-entity-id={props.reference.entityId}
+				className={clsx(
+					"min-w-0",
+					props.layout === "grid"
+						? clsx(resultCardClass, "gap-2")
+						: clsx(
+								"flex items-center border-b border-border py-2",
+								compact ? "min-h-28 gap-3" : "min-h-18 gap-3.5",
+							),
+				)}
+			>
+				<PluginLink
+					to={{ kind: "entity", entityId: props.reference.entityId }}
+					aria-label={text("client.presentation.open", { name: props.data.name })}
+					className={props.layout === "grid" ? "block min-w-0" : "block shrink-0"}
+				>
+					<FitnessArtwork data={props.data} layout={props.layout} reference={props.reference} />
+				</PluginLink>
+				<div className="min-w-0 flex-1">
+					<FitnessFacts data={props.data} reference={props.reference} />
+				</div>
+			</article>
+		</ManagedAssetProvider>
 	);
 }
 
@@ -202,48 +237,6 @@ function FitnessFacts(props: {
 				) : null,
 			)}
 		</div>
-	);
-}
-
-function FitnessPresentation(props: {
-	readonly compact: boolean;
-	readonly layout: "grid" | "list";
-	readonly reference: EntityReference;
-	readonly data: FitnessPresentationViewData;
-}) {
-	const text = useFitnessMessages();
-	return (
-		<ManagedAssetProvider assets={props.data.batchAssets}>
-			<article
-				data-layout={props.layout}
-				data-entity-id={props.reference.entityId}
-				className={clsx(
-					"min-w-0",
-					props.layout === "grid"
-						? clsx(resultCardClass, "gap-2")
-						: clsx(
-								"flex items-center border-b border-border py-2",
-								props.compact ? "min-h-28 gap-3" : "min-h-18 gap-3.5",
-							),
-				)}
-			>
-				<PluginLink
-					to={{ kind: "entity", entityId: props.reference.entityId }}
-					aria-label={text("client.presentation.open", { name: props.data.name })}
-					className={props.layout === "grid" ? "block min-w-0" : "block shrink-0"}
-				>
-					<FitnessArtwork
-						data={props.data}
-						layout={props.layout}
-						compact={props.compact}
-						reference={props.reference}
-					/>
-				</PluginLink>
-				<div className="min-w-0 flex-1">
-					<FitnessFacts data={props.data} reference={props.reference} />
-				</div>
-			</article>
-		</ManagedAssetProvider>
 	);
 }
 

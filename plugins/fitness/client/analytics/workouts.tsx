@@ -1,4 +1,8 @@
-import { ShareNumbersButton, usePeriodCaption } from "@ryot-io/plugin-client-sdk/plugin";
+import {
+	ShareNumbersButton,
+	usePeriodCaption,
+	useRyotViewport,
+} from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	type Compared,
 	type RyotQueryResult,
@@ -53,22 +57,20 @@ type TrendQueryResult = RyotQueryResult<Compared<AnalyticsTrend>>;
 
 export function AnalyticsWorkouts({
 	scope,
-	compact,
 	preferences,
 	onOpenWorkouts,
 }: {
-	readonly compact: boolean;
 	readonly scope: AnalyticsScope;
 	readonly preferences: AnalyticsDisplayPreferences;
 	readonly onOpenWorkouts: (request: WorkoutDrillRequest) => void;
 }) {
+	const { compact } = useRyotViewport();
 	const [metric, setMetric] = useState<AnalyticsMetric>("workouts");
 	return (
 		<div className="flex min-w-0 flex-col gap-6">
 			<TrendRegion
 				input={scope}
 				metric={metric}
-				compact={compact}
 				preferences={preferences}
 				onMetricChange={setMetric}
 				onOpenWorkouts={onOpenWorkouts}
@@ -76,14 +78,15 @@ export function AnalyticsWorkouts({
 			<div
 				className={compact ? "grid min-w-0 grid-cols-1 gap-5" : "grid min-w-0 grid-cols-2 gap-5"}
 			>
-				<HourlyRegion input={scope} compact={compact} />
-				<ConsistencyRegion input={scope} compact={compact} />
+				<HourlyRegion input={scope} />
+				<ConsistencyRegion input={scope} />
 			</div>
 		</div>
 	);
 }
 
-function HourlyRegion(props: { readonly compact: boolean; readonly input: AnalyticsScope }) {
+function HourlyRegion(props: { readonly input: AnalyticsScope }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const workoutUnit = useCountUnits()("workout");
 	const result = useRyotQuery(workoutStartsByHourQuery, props.input);
@@ -95,8 +98,8 @@ function HourlyRegion(props: { readonly compact: boolean; readonly input: Analyt
 			<QueryStatus query={result} onRetry={result.refetch}>
 				{(data) => (
 					<HourlyHistogram
+						compact={compact}
 						unit={workoutUnit}
-						compact={props.compact}
 						timeZone={data.reporting.resolved.timeZone}
 						ariaLabel={text("client.analytics.workouts.start-times-label")}
 						buckets={data.hours.map(({ hour, starts }) => ({ hour, value: starts }))}
@@ -107,49 +110,7 @@ function HourlyRegion(props: { readonly compact: boolean; readonly input: Analyt
 	);
 }
 
-function ConsistencyRegion(props: { readonly compact: boolean; readonly input: AnalyticsScope }) {
-	const text = useFitnessMessages();
-	const workoutUnit = useCountUnits()("workout");
-	const periodCaption = usePeriodCaption();
-	const result = useRyotQuery(analyticsConsistencyQuery, props.input);
-	const model =
-		result.data === undefined
-			? null
-			: consistencyModel(result.data, result.data.reporting.resolved);
-	let description = text("client.analytics.workouts.consistency-description");
-	if (model !== null) {
-		description = model.clipped
-			? text("client.analytics.workouts.consistency-description-clipped", {
-					days: REPORTING_BUCKET_LIMIT,
-					period: periodCaption(model.period),
-				})
-			: text("client.analytics.workouts.consistency-description-period", {
-					period: periodCaption(model.period),
-				});
-	}
-	return (
-		<ChartCard description={description} title={text("client.analytics.workouts.consistency")}>
-			<QueryStatus query={result} onRetry={result.refetch}>
-				{(data) =>
-					model === null ? null : (
-						<CalendarHeatmap
-							days={model.days}
-							unit={workoutUnit}
-							compact={props.compact}
-							weekStart={data.reporting.resolved.weekStart}
-							ariaLabel={text("client.analytics.workouts.consistency-label", {
-								period: periodCaption(model.period),
-							})}
-						/>
-					)
-				}
-			</QueryStatus>
-		</ChartCard>
-	);
-}
-
 function TrendRegion(props: {
-	readonly compact: boolean;
 	readonly input: AnalyticsScope;
 	readonly metric: AnalyticsMetric;
 	readonly preferences: AnalyticsDisplayPreferences;
@@ -188,7 +149,6 @@ function TrendRegion(props: {
 			<TrendChart
 				trend={trend}
 				metric={props.metric}
-				compact={props.compact}
 				preferences={props.preferences}
 				onOpenWorkouts={props.onOpenWorkouts}
 				view={{ value: view, onChange: setView }}
@@ -197,14 +157,56 @@ function TrendRegion(props: {
 	);
 }
 
+function ConsistencyRegion(props: { readonly input: AnalyticsScope }) {
+	const { compact } = useRyotViewport();
+	const text = useFitnessMessages();
+	const workoutUnit = useCountUnits()("workout");
+	const periodCaption = usePeriodCaption();
+	const result = useRyotQuery(analyticsConsistencyQuery, props.input);
+	const model =
+		result.data === undefined
+			? null
+			: consistencyModel(result.data, result.data.reporting.resolved);
+	let description = text("client.analytics.workouts.consistency-description");
+	if (model !== null) {
+		description = model.clipped
+			? text("client.analytics.workouts.consistency-description-clipped", {
+					days: REPORTING_BUCKET_LIMIT,
+					period: periodCaption(model.period),
+				})
+			: text("client.analytics.workouts.consistency-description-period", {
+					period: periodCaption(model.period),
+				});
+	}
+	return (
+		<ChartCard description={description} title={text("client.analytics.workouts.consistency")}>
+			<QueryStatus query={result} onRetry={result.refetch}>
+				{(data) =>
+					model === null ? null : (
+						<CalendarHeatmap
+							days={model.days}
+							compact={compact}
+							unit={workoutUnit}
+							weekStart={data.reporting.resolved.weekStart}
+							ariaLabel={text("client.analytics.workouts.consistency-label", {
+								period: periodCaption(model.period),
+							})}
+						/>
+					)
+				}
+			</QueryStatus>
+		</ChartCard>
+	);
+}
+
 function TrendChart(props: {
-	readonly compact: boolean;
 	readonly trend: TrendQueryResult;
 	readonly metric: AnalyticsMetric;
 	readonly preferences: AnalyticsDisplayPreferences;
 	readonly onOpenWorkouts: (request: WorkoutDrillRequest) => void;
 	readonly view: { readonly value: ChartView; readonly onChange: (view: ChartView) => void };
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const units = useCountUnits();
 	const periodCaption = usePeriodCaption();
@@ -239,9 +241,9 @@ function TrendChart(props: {
 					<PeriodTrendChart
 						unit={model.unit}
 						view={props.view}
+						compact={compact}
 						onSelect={openBucket}
 						current={model.current}
-						compact={props.compact}
 						grouping={current.grouping}
 						label={periodCaption(current.period)}
 						timeZone={reporting.resolved.timeZone}

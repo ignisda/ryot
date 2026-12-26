@@ -38,13 +38,13 @@ export function ExerciseCard(
 		readonly occurrence: WorkoutEditorOccurrence;
 	},
 ) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	const t = useT();
 	const list = formatters.list();
 	const { editor, context, occurrence, draft: editorDraft } = props;
 	const { status, actions, overlays, exercises } = editor;
-	const { compact } = useRyotViewport();
 	const exercise = exercises.find(occurrence.exerciseId);
 	const picked = exercises.findPicked(occurrence.exerciseId);
 	const unavailable = exercises.isUnavailable(occurrence.exerciseId);
@@ -267,7 +267,6 @@ export function ExerciseCard(
 						)}
 					</Collapse>
 					<SetGrid
-						compact={compact}
 						draft={editorDraft}
 						previous={previous}
 						disabled={disabled}

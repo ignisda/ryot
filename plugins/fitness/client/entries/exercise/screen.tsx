@@ -57,13 +57,13 @@ export default function ExerciseDetailsPage() {
 
 export function ExerciseDetailsView(props: {
 	readonly now: number;
-	readonly compact: boolean;
 	readonly timeZone: TimeZone;
 	readonly ratingScale: RatingScale;
 	readonly details: ExerciseDetails;
 	readonly exercise: ExerciseRecord;
 }) {
-	const { now, compact, details, exercise, timeZone } = props;
+	const { compact } = useRyotViewport();
+	const { now, details, exercise, timeZone } = props;
 	const draft = useActiveEditorDraft();
 	const formatters = useFormatters();
 	const [reviewRequest, setReviewRequest] = useState(0);
@@ -86,21 +86,14 @@ export function ExerciseDetailsView(props: {
 		<ManagedAssetProvider assets={collectManagedAssetLocators(exercise.images ?? [])}>
 			<div className={clsx("mx-auto flex w-full max-w-6xl flex-col", compact ? "gap-5" : "gap-8")}>
 				<ExerciseHeader
-					compact={compact}
 					exercise={exercise}
 					draft={draft?.unsaved === true ? undefined : draft}
 					onPostReview={() => setReviewRequest((request) => request + 1)}
 				/>
-				<ExerciseOverview compact={compact} exercise={exercise} />
+				<ExerciseOverview exercise={exercise} />
 				{performed ? null : instructions}
-				<HistorySection
-					now={now}
-					compact={compact}
-					details={details}
-					exercise={exercise}
-					timeZone={timeZone}
-				/>
-				{performed ? <RecentSessions compact={compact} details={details} /> : null}
+				<HistorySection now={now} details={details} exercise={exercise} timeZone={timeZone} />
+				{performed ? <RecentSessions details={details} /> : null}
 				{performed ? (
 					<div className={clsx("grid gap-5", !compact && "grid-cols-2 items-start")}>
 						{instructions}
@@ -119,38 +112,30 @@ function ExerciseDetailsScreen(props: {
 	readonly timeZone: TimeZone;
 	readonly ratingScale: RatingScale;
 }) {
-	const { compact } = useRyotViewport();
 	const { timeZone } = props;
 	const result = useRyotQuery(exerciseDetailsQuery, { timeZone, entityId: props.entityId });
 	return (
 		<WorkoutProcessing exerciseId={props.entityId}>
 			<PluginScreenFrame hideTitle title={result.data?.exercise?.name ?? null}>
-				<ExerciseDetailsBody
-					result={result}
-					compact={compact}
-					timeZone={timeZone}
-					ratingScale={props.ratingScale}
-				/>
+				<ExerciseDetailsBody result={result} timeZone={timeZone} ratingScale={props.ratingScale} />
 			</PluginScreenFrame>
 		</WorkoutProcessing>
 	);
 }
 
 function ExerciseDetailsBody(props: {
-	readonly compact: boolean;
 	readonly timeZone: TimeZone;
 	readonly ratingScale: RatingScale;
 	readonly result: RyotQueryResult<ExerciseDetails>;
 }) {
 	const text = useFitnessMessages();
-	const { result, compact, timeZone } = props;
+	const { result, timeZone } = props;
 	const now = useNow(60_000);
 	const details = result.data;
 	if (details?.exercise !== undefined && details.exercise !== null) {
 		return (
 			<ExerciseDetailsView
 				now={now}
-				compact={compact}
 				details={details}
 				timeZone={timeZone}
 				exercise={details.exercise}

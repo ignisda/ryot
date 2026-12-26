@@ -117,34 +117,31 @@ const mountSummary = (
 		timeZone: TimeZone.make("America/New_York"),
 		reference: { kind: "local", pluginId: PluginId.make("fitness-owner") },
 	};
-	return mountPluginPage(
-		() => <AnalyticsSummary scope={scope} compact={false} preferences={preferencesInput} />,
-		{
-			catalogs: fitnessCatalogs,
-			bootstrap: clock.bootstrap,
-			location: routeLocation("/v/analytics"),
-			queryExecution: () => ({
-				weekStart: 1,
-				now: clock.now(),
-				timeZone: TimeZone.make("America/New_York"),
+	return mountPluginPage(() => <AnalyticsSummary scope={scope} preferences={preferencesInput} />, {
+		catalogs: fitnessCatalogs,
+		bootstrap: clock.bootstrap,
+		location: routeLocation("/v/analytics"),
+		queryExecution: () => ({
+			weekStart: 1,
+			now: clock.now(),
+			timeZone: TimeZone.make("America/New_York"),
+		}),
+		page: {
+			...savedViewPageContext({
+				settings: {},
+				savedViewId: "analytics",
+				rendererName: "analytics",
+				view: { icon: "chart", name: "Analytics" },
 			}),
-			page: {
-				...savedViewPageContext({
-					settings: {},
-					savedViewId: "analytics",
-					rendererName: "analytics",
-					view: { icon: "chart", name: "Analytics" },
+			contributors: [
+				pluginContributor({
+					name: "Fitness",
+					pluginId: "fitness-owner",
+					packageId: PLUGIN_PACKAGE_ID,
 				}),
-				contributors: [
-					pluginContributor({
-						name: "Fitness",
-						pluginId: "fitness-owner",
-						packageId: PLUGIN_PACKAGE_ID,
-					}),
-				],
-			},
+			],
 		},
-	);
+	});
 };
 
 describe("Fitness analytics summary UI", () => {

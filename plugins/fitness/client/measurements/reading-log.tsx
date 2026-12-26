@@ -1,3 +1,4 @@
+import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	type Formatters,
 	paginationItems,
@@ -41,11 +42,11 @@ import { MeasurementDialog } from "./reading-composer";
 type LogMetric = { readonly id: string; readonly name: string; readonly unit: null | string };
 
 export function ReadingLog(props: {
-	readonly compact: boolean;
 	readonly timeZone: TimeZone;
 	readonly columns: readonly LogMetric[];
 	readonly metrics: readonly LogMetric[];
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	const { columns, metrics, timeZone } = props;
@@ -94,7 +95,7 @@ export function ReadingLog(props: {
 				<LogPlaceholder onRetry={result.retry} failed={result.isError} />
 			) : (
 				<>
-					{props.compact ? (
+					{compact ? (
 						<ReadingLogList metrics={metrics} sections={sections} timeZone={timeZone} />
 					) : (
 						<ReadingLogTable

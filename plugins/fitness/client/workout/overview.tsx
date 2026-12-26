@@ -1,4 +1,4 @@
-import { PluginLink } from "@ryot-io/plugin-client-sdk/plugin";
+import { PluginLink, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import {
 	type Formatters,
 	type Text,
@@ -50,10 +50,10 @@ import {
 type Stat = { readonly label: Text; readonly value: string; readonly unit?: string | undefined };
 
 export function WorkoutHeader(props: {
-	readonly compact: boolean;
 	readonly proAvailable: boolean;
 	readonly workout: WorkoutDetails;
 }) {
+	const { compact } = useRyotViewport();
 	const formatters = useFormatters();
 	const timeZone = useAccountTimeZone();
 	const { workout } = props;
@@ -64,13 +64,12 @@ export function WorkoutHeader(props: {
 	const time = formatTimeRange(formatters, workout.startedAt, workout.endedAt, timeZone);
 	return (
 		<DetailHeader
+			compact={compact}
 			title={workout.name}
-			compact={props.compact}
 			actions={
 				<WorkoutActions
 					name={workout.name}
 					entityId={workout.id}
-					compact={props.compact}
 					proAvailable={props.proAvailable}
 				/>
 			}
@@ -121,10 +120,10 @@ function LinkedWorkout(props: {
 
 function WorkoutActions(props: {
 	readonly name: string;
-	readonly compact: boolean;
 	readonly entityId: string;
 	readonly proAvailable: boolean;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const client = useRyot();
 	const [adjustingTime, setAdjustingTime] = useState(false);
@@ -136,8 +135,8 @@ function WorkoutActions(props: {
 		);
 	};
 	return (
-		<div className={clsx("flex gap-2", props.compact && "w-full")}>
-			<Button onClick={openEditor("repeat")} className={clsx(props.compact && "flex-1")}>
+		<div className={clsx("flex gap-2", compact && "w-full")}>
+			<Button onClick={openEditor("repeat")} className={clsx(compact && "flex-1")}>
 				{text("client.workout.repeat")}
 			</Button>
 			<Button variant="secondary" onClick={openEditor("edit")}>
@@ -292,12 +291,12 @@ const summaryStats = (
 };
 
 export function WorkoutSummaryRow(props: {
-	readonly compact: boolean;
 	readonly imperial: boolean;
 	readonly energyUnit: EnergyUnit;
 	readonly summary: WorkoutSummary;
 	readonly workout: WorkoutDetails;
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const formatters = useFormatters();
 	const stats = summaryStats(
@@ -310,7 +309,7 @@ export function WorkoutSummaryRow(props: {
 	);
 	return (
 		<section className="flex flex-col gap-3" aria-label={text("client.workouts.summary.label")}>
-			<MetricGrid variant="tiles" compact={props.compact} metrics={stats.headline} />
+			<MetricGrid variant="tiles" compact={compact} metrics={stats.headline} />
 			{stats.details.length === 0 ? null : (
 				<dl className="flex flex-wrap gap-x-6 gap-y-1 text-label">
 					{stats.details.map((stat) => (
@@ -341,11 +340,11 @@ export function WorkoutComment(props: { readonly comment: null | string }) {
 }
 
 export function WorkoutSession(props: {
-	readonly compact: boolean;
 	readonly muscles: readonly MuscleCount[];
 	readonly timeline: null | WorkoutTimeline;
 	readonly equipment: readonly { readonly name: string; readonly exercises: number }[];
 }) {
+	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	if (props.timeline === null && props.muscles.length === 0) {
 		return null;
@@ -355,7 +354,7 @@ export function WorkoutSession(props: {
 			aria-label={text("client.workout.session")}
 			className={clsx(
 				"grid gap-4",
-				!props.compact &&
+				!compact &&
 					props.timeline !== null &&
 					props.muscles.length > 0 &&
 					"grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
