@@ -277,7 +277,6 @@ type EpisodicOverviewInput = {
 	readonly reference: PluginIdentityReference;
 };
 
-/** The episodic counterpart of `mediaFlatRecipes`: everything a parent shares above its episodes. */
 export const mediaEpisodicRecipes = <
 	const SummaryFields extends SelectedSelection,
 	const PresentationFields extends SelectedSelection,

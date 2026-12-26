@@ -20,7 +20,6 @@ export const useMediaEnrichment = (
 	};
 };
 
-/** Says that a refresh or retry could not be started, beside the control that asked for it. */
 export function MediaEnrichmentError() {
 	const text = useMediaMessages();
 	return (

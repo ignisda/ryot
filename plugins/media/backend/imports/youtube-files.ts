@@ -1,6 +1,5 @@
 const PLAYLIST_SUFFIX = "-videos.csv";
 
-/** The files of a Google Takeout export of YouTube that an import reads. */
 export const youtubeTakeoutFile = (fileName: string) => {
 	switch (fileName) {
 		case "subscriptions.csv":

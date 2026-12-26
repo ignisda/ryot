@@ -9,14 +9,12 @@ import { activityProgressUnit, positionLogUnit, unitAmount } from "./draft";
 import { episodeCodeMessage } from "./episodes";
 import { savedAmountMessage } from "./labels";
 
-/** One press that saves activity: what it says before and after, and what it saves. */
 export type TitleMark = {
 	readonly saved: LocalMessage;
 	readonly action: LocalMessage;
 	readonly entry: MediaActivityEntry;
 };
 
-/** The unit and total a quick update of a long title counts in, and how far along it is. */
 export type TitleAmount = {
 	readonly unit: "pages" | "minutes";
 	readonly total: number | undefined;

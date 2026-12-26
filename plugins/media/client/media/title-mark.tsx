@@ -80,7 +80,6 @@ const addToCollection = createRyotMutation<{ readonly entityId: string }, void>(
 	({ input, client }) => client.screens.addToCollection(input).pipe(Effect.asVoid),
 );
 
-/** Everything else a card offers without opening its title. */
 export function TitleCardMenu(props: TitleProps & { readonly tone?: "ghost" | "glass" }) {
 	const { title, logger } = props;
 	const text = useMediaMessages();
@@ -132,7 +131,6 @@ const backlogMark = (entityId: string): TitleMark => ({
 
 type LeadProps = TitleProps & { readonly onLog: (opener: HTMLButtonElement) => void };
 
-/** The bookmark that adds an untracked title to the backlog. */
 export function TitleBacklogButton(props: { readonly title: MarkableTitle }) {
 	const { item, error } = useTitleBacklogItem(props.title);
 	if (item === undefined) {
@@ -193,7 +191,6 @@ export function useTitleLogForm(props: {
 	};
 }
 
-/** The one or two large buttons a title leads with; what they do follows how the title is consumed. */
 export function TitleLeadActions(
 	props: LeadProps & {
 		/** Shown beside the buttons, and out of the way while an amount is being entered. */

@@ -59,7 +59,6 @@ const syncItem = (tile: HomeTile) => ({ ...tile.item, art: tileArt(tile) });
 
 export function HomeRail<Data>(props: {
 	readonly title: Text;
-	/** A line above the tiles that says which titles these are. */
 	readonly caption?: Text | undefined;
 	readonly result: RyotQueryResult<Data>;
 	readonly placement?: undefined | HomeRailPlacement;

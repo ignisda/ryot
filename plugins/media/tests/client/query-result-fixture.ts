@@ -61,7 +61,6 @@ export const watchDayResults = (items: readonly Record<string, unknown>[], hasMo
 	};
 };
 
-/** The headline totals an episodic activity recipe aggregates over the given coverage rows. */
 export const headlineTotals = (coverage: readonly Record<string, unknown>[]) => {
 	const sum = (key: string) =>
 		coverage.reduce((total, row) => total + (typeof row[key] === "number" ? row[key] : 0), 0);

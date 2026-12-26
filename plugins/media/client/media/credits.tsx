@@ -36,7 +36,6 @@ import {
 
 export type MediaCreditsRecipe = MediaEntityRecipe<MediaCursorPage<MediaCreatorCredit>>;
 
-/** The lines below a credited title or name; an absent line is left out. */
 export type MediaCreditLines = (
 	copy: MediaCopy,
 	credit: MediaCreatorCredit,

@@ -57,7 +57,6 @@ export const EpisodicLifecycleStateSchema = Schema.Literals([
 	"complete",
 ]);
 
-/** A title's length in minutes, whichever property its type keeps it in. */
 const titleMinutes = (entity: TableReference) =>
 	coalesce(
 		propertyNumber(entity, "runtime"),

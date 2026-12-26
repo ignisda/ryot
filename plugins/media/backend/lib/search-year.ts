@@ -4,7 +4,6 @@ import type {
 } from "@ryot-io/plugin-backend-sdk/provider";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 
-/** A search whose results may be limited to one release year. */
 export type YearSearchInput = ProviderSearchInput & { readonly year: null | number };
 
 const TITLE_AND_YEAR = /^(?<title>.*\S)\s+[([]?(?<year>(?:18|19|20)\d{2})[)\]]?$/;

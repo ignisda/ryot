@@ -50,7 +50,6 @@ export const linkedVideoId = (text: string) => {
 	return id !== null && VIDEO_ID.test(id) ? id : null;
 };
 
-/** The channel a video is on, as its creator. */
 const videoCreator = ({ video }: NonNullable<Video>) => {
 	const name = stringValue(video["author"]);
 	const externalId = stringValue(video["channelId"]);

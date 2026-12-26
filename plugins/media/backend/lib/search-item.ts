@@ -28,7 +28,6 @@ const plainText = (value: unknown) => {
 	return text.length > DESCRIPTION_LIMIT ? `${text.slice(0, DESCRIPTION_LIMIT).trimEnd()}…` : text;
 };
 
-/** The people a result is by, enough to tell it from its namesakes. */
 export const searchNames = (names: readonly (null | string | undefined)[]) => {
 	const listed = names.flatMap((name) => {
 		const trimmed = name?.trim() ?? "";
@@ -47,7 +46,6 @@ export const searchMinutes = (minutes: null | number | undefined) =>
 		? null
 		: { minutes: Math.round(minutes) };
 
-/** A search result with only the facts its source knows. */
 export const searchItem = (input: {
 	readonly title: string;
 	readonly externalId: string;

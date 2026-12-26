@@ -7,7 +7,6 @@ import type { MediaActivityLogContext } from "../../../shared/activity-log-recip
 import { useMediaMessages } from "../../messages";
 import { activityLogContextQuery } from "./queries";
 
-/** Loads what a title's activity fields need, in the dialog that then shows them. */
 export function ActivityContextDialog(props: {
 	readonly title: Text;
 	readonly entityId: string;

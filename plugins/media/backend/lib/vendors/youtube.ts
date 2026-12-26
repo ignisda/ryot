@@ -187,7 +187,6 @@ export const linkedUrl = (text: string) => {
 	return /\s/.test(link) || !URL.canParse(address) ? null : new URL(address);
 };
 
-/** How a channel is credited with its videos. */
 export const youtubeCreatorCredit = {
 	relationshipSchemaSlug: "person-to-video",
 	relationshipProperties: { roles: [], roleCodes: ["creator"] },

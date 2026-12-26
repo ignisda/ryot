@@ -132,7 +132,6 @@ export const mediaProgressRuleError = (
 	return undefined;
 };
 
-/** The declared properties an activity edit may change on this event. */
 export const mediaActivityPatchableProperties = (
 	entitySchemaSlug: string,
 	eventSchemaSlug: string,

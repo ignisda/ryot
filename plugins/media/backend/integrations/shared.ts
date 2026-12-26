@@ -26,7 +26,6 @@ export const failureResult = (
 	sourceFailure: stage === "source_fetch" ? "source-fetch-failed" : "input-transformation-failed",
 });
 
-/** Progress a service reported through a movie, or through an episode of a show. */
 export const progressResult = (input: {
 	externalId: string;
 	occurredAt: string;

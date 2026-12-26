@@ -138,7 +138,6 @@ const filmFormats: readonly MediaFormat[] = [
 	"physical",
 ];
 
-/** The formats a copy of a title of `entitySchemaSlug` comes in. */
 export const mediaCopyFormats = (entitySchemaSlug: string) =>
 	formatsByKind[entitySchemaSlug] ?? filmFormats;
 

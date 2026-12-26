@@ -137,7 +137,6 @@ export type MediaEpisodicFigureLabels = {
 	readonly episodes: string;
 };
 
-/** What an episodic activity recipe must return once its episode rows carry `Origin`. */
 export type MediaEpisodicActivityValue<Origin> = MediaEpisodicActivityResult<
 	Origin & MediaEpisodicEpisodeValue,
 	Origin & MediaEpisodicWatchDayRow

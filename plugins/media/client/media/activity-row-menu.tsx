@@ -63,7 +63,6 @@ const recordsOfEpisodes = (row: WatchRowSubject, episodeIds: readonly string[]):
 		? { episodeIds, kind: "stored", day: row.dateKey }
 		: { kind: "held", events: row.events.filter(({ entityId }) => episodeIds.includes(entityId)) };
 
-/** Edit and delete for one episode of a watch row that names several. */
 export function MediaActivityEpisodeMenu(props: {
 	readonly episodeId: string;
 	readonly row: WatchRowSubject;
@@ -77,7 +76,6 @@ const isWatchRow = (
 	MediaActivityRowBase & { readonly episodes: readonly { readonly id: string }[] } =>
 	row.type === "watch" && "episodes" in row;
 
-/** Edit and delete for a row that maps to stored records; rows without records get nothing. */
 export function MediaActivityRowMenu(props: { readonly row: MediaActivityRowBase }) {
 	const { row } = props;
 	const events = row.events ?? [];

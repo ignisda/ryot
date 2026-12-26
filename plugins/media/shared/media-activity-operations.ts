@@ -29,7 +29,6 @@ const ProgressPercent = Schema.Finite.pipe(
 	Schema.check(Schema.isLessThanOrEqualTo(100)),
 );
 
-/** An exact time. */
 const TimedWhen = Schema.Struct({
 	finishedOn: IsoTimestamp,
 	kind: Schema.Literal("time"),

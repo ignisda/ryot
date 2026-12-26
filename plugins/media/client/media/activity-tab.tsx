@@ -142,7 +142,6 @@ function MediaActivity<View>(props: {
 	);
 }
 
-/** The activity state mapper, its screen, and the tab that loads it for one entity. */
 export const defineMediaActivityTab = <Result, View, Event>(input: {
 	readonly emptyAction: MediaActivityEmptyAction;
 	readonly view: (result: Result) => View | undefined;

@@ -7,7 +7,6 @@ import type { Catalog } from "./messages.generated";
 
 export type ActivityVerb = "read" | "play" | "watch" | "listen";
 
-/** What a title is called in messages that name its type. */
 export type MediaTitleKind = SelectCodes<Catalog, "activity.row-completion", "kind">;
 
 /**
@@ -41,7 +40,6 @@ type MediaProgressUnit =
 	| { readonly unit: "pages"; readonly field: "pages" }
 	| { readonly unit: "minutes"; readonly field: "runtime" };
 
-/** How far into one episode someone is counts in minutes of its runtime. */
 export const episodeProgressUnit = { unit: "minutes", field: "runtime" } as const;
 
 const commonDetails = {

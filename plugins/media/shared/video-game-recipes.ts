@@ -94,7 +94,6 @@ const videoGameRelatedOverviewQueries = (input: MediaFlatOverviewInput) => ({
 	]),
 });
 
-/** Every game derived from one game, page by page. */
 export const videoGameDerivativesRecipe = (input: {
 	readonly reference: PluginIdentityReference;
 }) =>

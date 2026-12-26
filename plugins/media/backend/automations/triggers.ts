@@ -16,14 +16,12 @@ export const eventTarget = (
 	};
 };
 
-/** Media entity schemas that consumption events are logged on, with their episodes. */
 export const consumedEntitySchemaSlugs = [
 	...builtinMediaEntitySchemaSlugs,
 	"show-episode",
 	"podcast-episode",
 ];
 
-/** Entity schemas with a `complete` event. */
 export const completableEntitySchemaSlugs = [
 	"book",
 	"comic-book",
@@ -41,7 +39,6 @@ export const completableEntitySchemaSlugs = [
 	"video",
 ];
 
-/** Entity schemas with a `review` event. */
 export const reviewableEntitySchemaSlugs = [
 	"person",
 	"company",
@@ -90,7 +87,6 @@ export const creditRelationshipSchemaSlugs = (["company", "person"] as const).fl
 	].map((media) => `${creator}-to-${media}`),
 );
 
-/** Every create, update and delete of each relationship schema in `slugs`. */
 export const relationshipTargets = (slugs: ReadonlyArray<string>) =>
 	slugs.flatMap((relationshipSchemaSlug) =>
 		(["create", "update", "delete"] as const).map((operation) => ({

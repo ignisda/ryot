@@ -139,7 +139,6 @@ type MediaTitleStatus = { readonly label: string; readonly tracked: boolean };
 
 type MediaMarks = { readonly title: MarkableTitle; readonly logger: MediaActivityProfile };
 
-/** The marks and the menu that sit on a card's artwork, over a box shaped like that artwork. */
 export function MediaCardActions(props: {
 	readonly className: string;
 	readonly title: MarkableTitle;

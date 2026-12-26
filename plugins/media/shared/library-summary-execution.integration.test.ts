@@ -250,7 +250,6 @@ type ListPage = {
 
 const asPage = (result: ListPage) => result;
 
-/** One page of a stored library list. */
 const storedPage = (
 	user: MediaUser,
 	kind: ListKind,
@@ -279,7 +278,6 @@ const storedPage = (
 			);
 };
 
-/** Every page of a stored library list, `limit` titles at a time. */
 const storedList = (
 	kind: ListKind,
 	listed: readonly State[],

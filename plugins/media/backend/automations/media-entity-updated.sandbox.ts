@@ -27,7 +27,6 @@ const parentMediaSlugs = new Set([
 /** Episode properties a title's library summary reads; the kernel refolds a title whose own content changes. */
 const summaryProperties = ["airingAt", "publishDate", "episodeNumber"];
 
-/** The most signals one updated entity emits. */
 const SIGNALS_PER_ENTITY = 3;
 
 const isEpisode = (slug: string) => slug === "show-episode" || slug === "podcast-episode";

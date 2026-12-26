@@ -13,7 +13,6 @@ export type HistoryClient = {
 	readonly getVideoHistory: (continuation?: string) => Effect.Effect<unknown, MediaSandboxError>;
 };
 
-/** What reading the history of a signed-in account needs. */
 export const YoutubeAccountSettings = Schema.Struct({
 	timezone: TimeZone,
 	authCookie: Schema.Trim.pipe(

@@ -4,7 +4,6 @@ import { youtubeTakeoutFile } from "./youtube-files";
 type ImportArchive = {
 	/** The setting that holds the uploaded ZIP. */
 	readonly uploadKey: string;
-	/** Files an export is unusable without. */
 	readonly required?: readonly string[];
 	readonly includes: (fileName: string) => boolean;
 };

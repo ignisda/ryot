@@ -110,7 +110,6 @@ export const useMediaGallery = (entity: GallerySubject) => {
 	};
 };
 
-/** A season's or episode's gallery, opened from its artwork or from a button beside its actions. */
 export const useMediaChildGallery = (entity: GallerySubject & EntityAssetFields) => {
 	const text = useMediaMessages();
 	const { open, gallery } = useMediaGallery(entity);

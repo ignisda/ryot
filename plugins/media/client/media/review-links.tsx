@@ -55,7 +55,6 @@ export function MediaReviewLinksScope(props: {
 	);
 }
 
-/** "About your watch on …" for a review that names one of its subject's occurrences. */
 export function MediaReviewOccurrenceNote(props: { readonly event: MediaActivityEventRef }) {
 	const copy = useMediaCopy();
 	const links = useContext(ReviewLinksContext);
@@ -81,14 +80,12 @@ function ResolvedReviewLinks(props: {
 	return <ReviewLinksContext value={links}>{props.children}</ReviewLinksContext>;
 }
 
-/** The review naming one of a row's records, when one does. */
 export const useLinkedReview = (row: MediaActivityRowBase) => {
 	const links = useContext(ReviewLinksContext);
 	const ids = new Set(rowConsumptionEventIds(row));
 	return links?.data?.reviews.find(({ consumptionEventId }) => ids.has(consumptionEventId));
 };
 
-/** Marks a consumption row that a review names and opens that review. */
 export function MediaReviewedLink(props: { readonly review: MediaLinkedReview }) {
 	const { review } = props;
 	const text = useMediaMessages();

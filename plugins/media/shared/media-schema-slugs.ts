@@ -162,7 +162,6 @@ export const mediaFoldEvents = mediaFoldEventSchemaSlugs.map((eventSchemaSlug) =
 	eventSchemaSlug,
 }));
 
-/** The fold every library member schema declares, over the Media history event schemas. */
 export const mediaFolds = mediaLibraryMemberEntitySchemaSlugs.map((entitySchemaSlug) => ({
 	events: mediaFoldEvents,
 	subject: { owner: self, entitySchemaSlug },

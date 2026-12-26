@@ -112,7 +112,6 @@ export const VideoFormatLookupOutput = Schema.Struct({
 	),
 });
 
-/** How many short videos a source lists for one app on one day. */
 export const ImportedShortVideos = Schema.Struct({
 	occurredAt: Schema.String,
 	app: Schema.NonEmptyString,

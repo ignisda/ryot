@@ -20,7 +20,6 @@ type Draft = {
 	readonly count: number | undefined;
 };
 
-/** Sets how many short videos were watched in an app on a day; with `day`, changes that count. */
 export function ShortVideosDialog(props: {
 	readonly today: string;
 	readonly onClose: () => void;

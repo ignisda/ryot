@@ -74,7 +74,6 @@ export const reviewLinksQuery = createRyotQuery<
 	),
 );
 
-/** The occurrence a stored review names, if any. */
 export const linkedOccurrenceId = (event: Pick<MediaActivityEventRef, "properties">) => {
 	const id = event.properties["consumptionEventId"];
 	return typeof id === "string" ? id : null;

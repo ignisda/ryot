@@ -116,7 +116,6 @@ export const episodicScopedCoverageSelection = (input: {
 	};
 };
 
-/** `episodicScopedCoverageSelection` over one container's episodes. */
 export const episodicCoverageSelection = (input: {
 	readonly alias: string;
 	readonly parent: Table;
@@ -130,7 +129,6 @@ export const episodicCoverageSelection = (input: {
 		scope: (episode) => episodeTraversal({ ...input, episode }),
 	});
 
-/** Predicate matching episodes that belong to one parent, however the schema nests them. */
 export const episodicEpisodeMembership = (
 	config: EpisodicKindConfig,
 	episode: Table,

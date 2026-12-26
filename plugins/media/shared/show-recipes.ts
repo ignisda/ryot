@@ -324,7 +324,6 @@ const orderParameters = parameters({
 		},
 	},
 });
-/** Episodes of one show whose provider external id is among the requested ones. */
 const showEpisodesByExternalId = (
 	episode: Table,
 	reference: PluginIdentityReference,

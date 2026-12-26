@@ -2,7 +2,6 @@ import type { PluginEntityEditor } from "@ryot-io/plugin-kit/manifest";
 
 import { mediaEntityEditors } from "../shared/media-entity-editors";
 
-/** What someone knows about a title they write themselves, ahead of the rest of its form. */
 const leadingFields = [
 	"seasonNumber",
 	"episodeNumber",

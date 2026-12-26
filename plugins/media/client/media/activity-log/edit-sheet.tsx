@@ -47,7 +47,6 @@ type EditSheetProps = {
 	readonly triggerRef: RefObject<null | HTMLButtonElement>;
 };
 
-/** Edits one stored completion or progress update with the Log activity fields. */
 export function MediaActivityEditSheet(props: EditSheetProps & { readonly entityId: string }) {
 	const text = useMediaMessages();
 	return (

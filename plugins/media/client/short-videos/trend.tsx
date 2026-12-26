@@ -26,7 +26,6 @@ export const useShortVideoUnit = () => {
 	return useMemo(() => countUnit((count) => text("analytics.unit.short-video", { count })), [text]);
 };
 
-/** The short videos watched over a period, in one app or in all of them. */
 export function ShortVideoTrend(props: {
 	readonly apps: readonly string[];
 	readonly rangeControl?: ReactNode;

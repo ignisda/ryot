@@ -28,7 +28,6 @@ export const showOrderEpisodePage = (
 	};
 };
 
-/** Rows put back in the order their external ids appear in the group. */
 export const orderByExternalIds = <Row extends { readonly externalId: string }>(
 	rows: readonly Row[],
 	externalIds: readonly string[],

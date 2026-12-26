@@ -47,7 +47,6 @@ export const contextTarget = (overrides: Row = {}) => ({
 	...overrides,
 });
 
-/** An episode nobody has started, as far as its position goes. */
 export const unplayed = { runtime: 48, position: null, progressPercent: null };
 
 export const seasonRow = (seasonNumber: number) => ({

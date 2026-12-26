@@ -55,7 +55,6 @@ const textProperty = (ref: MediaActivityEventRef, key: string) => {
 	return typeof value === "string" ? value : undefined;
 };
 
-/** The Log activity draft that shows a stored completion or progress update as it is now. */
 export const activityEditDraft = (input: {
 	readonly today: string;
 	readonly timeZone: TimeZone;

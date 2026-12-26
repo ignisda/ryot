@@ -93,7 +93,6 @@ type Derivative = VideoGameOverview["derivatives"]["items"][number];
 const kindTitle = (kind: string) =>
 	kind === RELATED_KIND ? catalogMessage("video-game.related") : relationPlural(kind);
 
-/** Derived games by relation kind, in display order. */
 const derivativesByKind = (items: readonly Derivative[]) => {
 	const children = new Map<string, Derivative[]>();
 	for (const item of items) {

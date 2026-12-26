@@ -54,7 +54,6 @@ export type MediaProgress = {
 	readonly progressPercent: null | number;
 };
 
-/** Whether recorded progress is at the end of what its own consumption basis measures. */
 export const progressReachesTotal = (properties: Readonly<Record<string, unknown>>) => {
 	const { position, progressPercent, consumptionBasis: basis } = properties;
 	return (

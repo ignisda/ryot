@@ -11,7 +11,6 @@ const searches = [
 	{ search: searchShows, entitySchemaSlug: "show", providerSlug: "show.tmdb" },
 ] as const;
 
-/** The TMDB movie or show a title written by another service means. */
 export const matchTmdbTitle = Effect.fnUntraced(function* (
 	input: { title: string; entitySchemaSlug?: "show" | "movie" | undefined },
 	host: Parameters<typeof searchShows>[1],
