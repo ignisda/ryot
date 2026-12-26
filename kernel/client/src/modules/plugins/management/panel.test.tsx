@@ -3,8 +3,8 @@ import { expect } from "bun:test";
 import { PluginId, PluginRevisionId } from "@ryot-io/contract/schema/brands";
 import { testCatalog } from "@ryot-io/plugin-client-sdk/testing";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { EntitlementsProvider } from "#/modules/entitlements/context";
 import { testI18nWrapper } from "#/modules/i18n/provider.test-support";

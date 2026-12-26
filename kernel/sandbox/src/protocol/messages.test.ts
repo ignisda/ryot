@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunFileSystem } from "@effect/platform-bun";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Schema } from "effect";
 
 import { sidecarInboundFrames, sidecarOutboundFrames } from "./frame-codec.test-support";
@@ -31,36 +30,33 @@ const roundTrip = <Frame>(
 ) => codec.decode(bytes).pipe(Effect.flatMap(codec.encode));
 
 layer(BunFileSystem.layer)((test) => {
-	test.effect(
-		"decodes every fixture as indexed and re-encodes valid ones unchanged",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const fixtures = yield* decodeIndex(
-					yield* fs.readFileString(`${fixtureDirectory}index.json`),
+	test.effect("decodes every fixture as indexed and re-encodes valid ones unchanged", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const fixtures = yield* decodeIndex(
+				yield* fs.readFileString(`${fixtureDirectory}index.json`),
+			);
+			const files = yield* fs.readDirectory(fixtureDirectory);
+			expect(
+				files.filter((file) => file !== "index.json" && file !== "limits.json").sort(),
+			).toEqual(fixtures.map(({ name }) => `${name}.frame`).sort());
+			for (const fixture of fixtures) {
+				const bytes = new Uint8Array(
+					yield* fs.readFile(`${fixtureDirectory}${fixture.name}.frame`),
 				);
-				const files = yield* fs.readDirectory(fixtureDirectory);
-				expect(
-					files.filter((file) => file !== "index.json" && file !== "limits.json").sort(),
-				).toEqual(fixtures.map(({ name }) => `${name}.frame`).sort());
-				for (const fixture of fixtures) {
-					const bytes = new Uint8Array(
-						yield* fs.readFile(`${fixtureDirectory}${fixture.name}.frame`),
+				const result = yield* Effect.result(
+					fixture.direction === "inbound"
+						? roundTrip(sidecarInboundFrames, bytes)
+						: roundTrip(sidecarOutboundFrames, bytes),
+				);
+				if (fixture.expect === "valid") {
+					expect(result._tag === "Success" && result.success, fixture.name).toEqual(bytes);
+				} else {
+					expect(result._tag === "Failure" && result.failure.reason, fixture.name).toBe(
+						fixture.expect,
 					);
-					const result = yield* Effect.result(
-						fixture.direction === "inbound"
-							? roundTrip(sidecarInboundFrames, bytes)
-							: roundTrip(sidecarOutboundFrames, bytes),
-					);
-					if (fixture.expect === "valid") {
-						expect(result._tag === "Success" && result.success, fixture.name).toEqual(bytes);
-					} else {
-						expect(result._tag === "Failure" && result.failure.reason, fixture.name).toBe(
-							fixture.expect,
-						);
-					}
 				}
-			}),
-		testTimeout,
+			}
+		}),
 	);
 });

@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import {
 	HttpClient,
@@ -78,25 +77,20 @@ describe("uploads API", () => {
 				}
 			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
 		},
-		testTimeout,
 	);
 
-	it.live(
-		"maps a rejected transfer status to its numeric cause",
-		() => {
-			const http = stubHttp((request) =>
-				Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 403 }))),
+	it.live("maps a rejected transfer status to its numeric cause", () => {
+		const http = stubHttp((request) =>
+			Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 403 }))),
+		);
+		const runtime = ManagedRuntime.make(http.layer);
+		return Effect.gen(function* () {
+			const error = yield* Effect.promise(() =>
+				runtime.runPromise(Effect.flip(runPutBytes(transfer))),
 			);
-			const runtime = ManagedRuntime.make(http.layer);
-			return Effect.gen(function* () {
-				const error = yield* Effect.promise(() =>
-					runtime.runPromise(Effect.flip(runPutBytes(transfer))),
-				);
 
-				expect(error).toBeInstanceOf(AuthenticatedApiError);
-				expect(error.cause).toBe(403);
-			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
-		},
-		testTimeout,
-	);
+			expect(error).toBeInstanceOf(AuthenticatedApiError);
+			expect(error.cause).toBe(403);
+		}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+	});
 });

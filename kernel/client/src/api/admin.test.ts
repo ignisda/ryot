@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 
@@ -13,30 +12,27 @@ import { FileDownloadError } from "#/modules/downloads/file";
 const origin = ServerOrigin.make("https://ryot.example");
 
 describe("admin API", () => {
-	it.live(
-		"maps native unauthorized and transport failures",
-		() =>
-			Effect.gen(function* () {
-				const api = makeAdminApi(
-					HttpClient.make(() => Effect.die("not used")),
-					{
-						download: (request) =>
-							Effect.fail(
-								request.fileName === "unauthorized.zip"
-									? new FileDownloadError({ cause: 401, status: 401 })
-									: new FileDownloadError({ cause: "offline" }),
-							),
-					},
-				);
-				const unauthorized = yield* Effect.flip(
-					api.download("https://download.test/a", "unauthorized.zip"),
-				);
-				const transport = yield* Effect.flip(api.download("https://download.test/b", "logs.zip"));
+	it.live("maps native unauthorized and transport failures", () =>
+		Effect.gen(function* () {
+			const api = makeAdminApi(
+				HttpClient.make(() => Effect.die("not used")),
+				{
+					download: (request) =>
+						Effect.fail(
+							request.fileName === "unauthorized.zip"
+								? new FileDownloadError({ cause: 401, status: 401 })
+								: new FileDownloadError({ cause: "offline" }),
+						),
+				},
+			);
+			const unauthorized = yield* Effect.flip(
+				api.download("https://download.test/a", "unauthorized.zip"),
+			);
+			const transport = yield* Effect.flip(api.download("https://download.test/b", "logs.zip"));
 
-				expect(unauthorized.cause).toBeInstanceOf(AuthUnauthorized);
-				expect(transport.cause).toBeInstanceOf(FileDownloadError);
-			}),
-		testTimeout,
+			expect(unauthorized.cause).toBeInstanceOf(AuthUnauthorized);
+			expect(transport.cause).toBeInstanceOf(FileDownloadError);
+		}),
 	);
 
 	it.effect(
@@ -68,30 +64,26 @@ describe("admin API", () => {
 				expect(requests[0]?.headers).toMatchObject({ "admin-access-token": "admin-secret" });
 				expect(requests[0]?.headers).not.toHaveProperty("authorization");
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"wraps contract failures without exposing the token",
-		() =>
-			Effect.gen(function* () {
-				const api = makeAdminApi(
-					HttpClient.make((request) =>
-						Effect.fail(
-							new HttpClientError.HttpClientError({
-								reason: new HttpClientError.TransportError({ request, description: "offline" }),
-							}),
-						),
+	it.effect("wraps contract failures without exposing the token", () =>
+		Effect.gen(function* () {
+			const api = makeAdminApi(
+				HttpClient.make((request) =>
+					Effect.fail(
+						new HttpClientError.HttpClientError({
+							reason: new HttpClientError.TransportError({ request, description: "offline" }),
+						}),
 					),
-					{ download: () => Effect.void },
-				);
-				const error = yield* Effect.flip(
-					api.run(origin, "admin-secret", (client) => client.system.health()),
-				);
+				),
+				{ download: () => Effect.void },
+			);
+			const error = yield* Effect.flip(
+				api.run(origin, "admin-secret", (client) => client.system.health()),
+			);
 
-				expect(error.cause).toBeInstanceOf(HttpClientError.HttpClientError);
-				expect(String(error)).not.toContain("admin-secret");
-			}),
-		testTimeout,
+			expect(error.cause).toBeInstanceOf(HttpClientError.HttpClientError);
+			expect(String(error)).not.toContain("admin-secret");
+		}),
 	);
 });

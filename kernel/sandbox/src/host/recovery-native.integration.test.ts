@@ -5,11 +5,10 @@ import { SandboxRunError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Clock, Deferred, Effect, Fiber, Layer, Queue, Schema } from "effect";
 
 import { SANDBOX_LIMITS } from "../protocol/limits";
@@ -330,43 +329,40 @@ const unavailableCrashStoreFailsClosed = Effect.scoped(
 layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 	excludeTestServices: true,
 })((test) => {
-	test.effect(
-		"blocks owner plugin rotation after a crash quarantine",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const track = yield* trackNativeKeys;
-					const supervisor = yield* SandboxSidecarSupervisor.make;
-					const owner = UserId.make(testExecutionId("owner"));
-					const other = UserId.make(testExecutionId("other-owner"));
-					const compiled = yield* compileTightenedNative(crashSource(testExecutionId("fatal")));
-					const crash = asPlugin(
-						nativeInput(compiled, testExecutionId("crash"), { mode: "crash" }),
-						owner,
-					);
-					const rotatedCompiled = yield* compileTestScript(
-						definition(testExecutionId("rotated"), `() => Effect.succeed("healthy")`),
-					);
-					const rotated = asPlugin(
-						nativeInput(rotatedCompiled, testExecutionId("rotated"), { mode: "healthy" }),
-						owner,
-					);
-					const healthy = asPlugin(
-						nativeInput(rotatedCompiled, testExecutionId("healthy"), { mode: "healthy" }),
-						other,
-					);
-					for (const input of [rotated, healthy]) {
-						yield* track(input);
-					}
-					yield* quarantineThroughCrashes(supervisor, crash, track);
-					yield* assertQuarantinedWithoutDispatch(supervisor, [rotated]);
-					expect(yield* runSupervisedNative(supervisor, healthy)).toMatchObject({
-						success: true,
-						value: { output: "healthy" },
-					});
-				}),
-			),
-		testTimeout,
+	test.effect("blocks owner plugin rotation after a crash quarantine", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const track = yield* trackNativeKeys;
+				const supervisor = yield* SandboxSidecarSupervisor.make;
+				const owner = UserId.make(testExecutionId("owner"));
+				const other = UserId.make(testExecutionId("other-owner"));
+				const compiled = yield* compileTightenedNative(crashSource(testExecutionId("fatal")));
+				const crash = asPlugin(
+					nativeInput(compiled, testExecutionId("crash"), { mode: "crash" }),
+					owner,
+				);
+				const rotatedCompiled = yield* compileTestScript(
+					definition(testExecutionId("rotated"), `() => Effect.succeed("healthy")`),
+				);
+				const rotated = asPlugin(
+					nativeInput(rotatedCompiled, testExecutionId("rotated"), { mode: "healthy" }),
+					owner,
+				);
+				const healthy = asPlugin(
+					nativeInput(rotatedCompiled, testExecutionId("healthy"), { mode: "healthy" }),
+					other,
+				);
+				for (const input of [rotated, healthy]) {
+					yield* track(input);
+				}
+				yield* quarantineThroughCrashes(supervisor, crash, track);
+				yield* assertQuarantinedWithoutDispatch(supervisor, [rotated]);
+				expect(yield* runSupervisedNative(supervisor, healthy)).toMatchObject({
+					success: true,
+					value: { output: "healthy" },
+				});
+			}),
+		),
 	);
 
 	test.effect(
@@ -403,18 +399,14 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 					});
 				}),
 			),
-		testTimeout,
 	);
 
-	test.effect(
-		"preserves healthy work through quarantine, probation, and system jobs",
-		() =>
-			Effect.gen(function* () {
-				yield* probationRenewsOnFatalAndClearsOnSuccess;
-				yield* systemJobQuarantineSparesOtherWork;
-				yield* unavailableCrashStoreFailsClosed;
-			}),
-		testTimeout,
+	test.effect("preserves healthy work through quarantine, probation, and system jobs", () =>
+		Effect.gen(function* () {
+			yield* probationRenewsOnFatalAndClearsOnSuccess;
+			yield* systemJobQuarantineSparesOtherWork;
+			yield* unavailableCrashStoreFailsClosed;
+		}),
 	);
 
 	test.effect(
@@ -598,7 +590,6 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 					expect((yield* SandboxSidecarAdmission).snapshot().runs).toBe(0);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -714,6 +705,5 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 					}
 				}),
 			),
-		testTimeout,
 	);
 });

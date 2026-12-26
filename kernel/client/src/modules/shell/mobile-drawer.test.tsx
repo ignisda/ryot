@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import type { ApplicationDestination } from "@ryot-io/contract/modules/applications/schemas";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { useRef, useState } from "react";
 
@@ -91,52 +90,43 @@ const openDrawer = () => {
 };
 
 describe("mobile drawer", () => {
-	it.live(
-		"closes on Escape, restores focus, and releases body scrolling",
-		() =>
-			Effect.gen(function* () {
-				render(<Harness />, { wrapper: wrapper });
-				const { dialog, trigger } = yield* Effect.promise(() => openDrawer());
+	it.live("closes on Escape, restores focus, and releases body scrolling", () =>
+		Effect.gen(function* () {
+			render(<Harness />, { wrapper: wrapper });
+			const { dialog, trigger } = yield* Effect.promise(() => openDrawer());
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(document.body.style.overflowY).toBe("hidden")),
-				);
-				fireEvent.keyDown(dialog, { key: "Escape" });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(document.body.style.overflowY).toBe("hidden")),
+			);
+			fireEvent.keyDown(dialog, { key: "Escape" });
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(document.activeElement === trigger).toBe(true)),
-				);
-				expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull();
-				yield* Effect.promise(() => waitFor(() => expect(document.body.style.overflowY).toBe("")));
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(document.activeElement === trigger).toBe(true)),
+			);
+			expect(screen.queryByRole("dialog", { name: "Navigation" })).toBeNull();
+			yield* Effect.promise(() => waitFor(() => expect(document.body.style.overflowY).toBe("")));
+		}),
 	);
 
-	it.live(
-		"closes before navigating or opening the editor",
-		() =>
-			Effect.gen(function* () {
-				const events: Array<{ readonly event: string; readonly open: boolean }> = [];
-				const record = (event: string) =>
-					events.push({
-						event,
-						open: screen.queryByRole("dialog", { name: "Navigation" }) !== null,
-					});
-				render(<Harness onNavigate={record} onEdit={() => record("edit")} />, { wrapper });
-				yield* Effect.promise(() => openDrawer());
+	it.live("closes before navigating or opening the editor", () =>
+		Effect.gen(function* () {
+			const events: Array<{ readonly event: string; readonly open: boolean }> = [];
+			const record = (event: string) =>
+				events.push({ event, open: screen.queryByRole("dialog", { name: "Navigation" }) !== null });
+			render(<Harness onNavigate={record} onEdit={() => record("edit")} />, { wrapper });
+			yield* Effect.promise(() => openDrawer());
 
-				fireEvent.click(screen.getByRole("link", { name: "Journal" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(events).toEqual([{ open: false, event: "/p/test/journal" }])),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(document.body.style.overflow).toBe("")));
+			fireEvent.click(screen.getByRole("link", { name: "Journal" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(events).toEqual([{ open: false, event: "/p/test/journal" }])),
+			);
+			yield* Effect.promise(() => waitFor(() => expect(document.body.style.overflow).toBe("")));
 
-				yield* Effect.promise(() => openDrawer());
-				fireEvent.click(screen.getByRole("button", { name: "Edit navigation" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(events.at(-1)).toEqual({ open: false, event: "edit" })),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() => openDrawer());
+			fireEvent.click(screen.getByRole("button", { name: "Edit navigation" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(events.at(-1)).toEqual({ open: false, event: "edit" })),
+			);
+		}),
 	);
 });

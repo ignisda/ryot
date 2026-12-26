@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { runInNewContext } from "node:vm";
 
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { createWebAlerts } from "./web-alerts";

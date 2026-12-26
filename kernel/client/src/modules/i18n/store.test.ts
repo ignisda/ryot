@@ -2,8 +2,7 @@ import { describe, expect } from "bun:test";
 
 import type { CompiledCatalog } from "@ryot-io/i18n/catalog";
 import { KERNEL_NAMESPACE } from "@ryot-io/i18n/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -173,7 +172,6 @@ describe("kernel i18n store", () => {
 				yield* Effect.forEach(failing, Fiber.join);
 				expect(store.getSnapshot().pluginCatalogs).toBe("ready");
 			}),
-		testTimeout,
 	);
 
 	it("seeds the remembered preference and settles once its kernel catalog loads or fails", () => {

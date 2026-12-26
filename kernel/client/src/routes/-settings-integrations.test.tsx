@@ -18,9 +18,8 @@ import type { UserPreferencesPatch } from "@ryot-io/contract/schema/user-prefere
 import type { Message } from "@ryot-io/i18n/message";
 import type { IntegrationDetail, IntegrationSummary } from "@ryot-io/ryotql-recipes/integrations";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer, type Option } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -528,291 +527,269 @@ describe("integrations list", () => {
 				yield* Effect.promise(() => waitFor(() => expect(connect.disabled).toBe(true)));
 				yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(8)));
 			}),
-		testTimeout,
 	);
-	it.live(
-		"shows all exact-installation setup reasons before a provider can be chosen",
-		() =>
-			Effect.gen(function* () {
-				mountView(
-					"/settings/integrations",
-					undefined,
-					makeIntegrationQueries({ providers: () => Effect.succeed([blockedProvider]) }),
-				);
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("button", { name: "Connect a service" })),
-				);
-				yield* Effect.promise(() =>
-					screen.findByText(
-						"Add CLIENT_ID in this plugin's configuration. One more setup step is also required.",
-					),
-				);
-				expect(
-					screen
-						.getByRole("button", { name: "Sample Library is unavailable" })
-						.hasAttribute("disabled"),
-				).toBe(true);
-			}),
-		testTimeout,
+	it.live("shows all exact-installation setup reasons before a provider can be chosen", () =>
+		Effect.gen(function* () {
+			mountView(
+				"/settings/integrations",
+				undefined,
+				makeIntegrationQueries({ providers: () => Effect.succeed([blockedProvider]) }),
+			);
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Connect a service" })),
+			);
+			yield* Effect.promise(() =>
+				screen.findByText(
+					"Add CLIENT_ID in this plugin's configuration. One more setup step is also required.",
+				),
+			);
+			expect(
+				screen
+					.getByRole("button", { name: "Sample Library is unavailable" })
+					.hasAttribute("disabled"),
+			).toBe(true);
+		}),
 	);
-	it.live(
-		"keeps demo summaries visible while disabling protected actions",
-		() =>
-			Effect.gen(function* () {
-				mountView(
-					"/settings/integrations",
-					undefined,
-					makeIntegrationQueries({ list: () => listResponse([makeSummary()]) }),
-					makeAuthStub({}, { ...authenticated, accessClass: "demo" }),
-				);
+	it.live("keeps demo summaries visible while disabling protected actions", () =>
+		Effect.gen(function* () {
+			mountView(
+				"/settings/integrations",
+				undefined,
+				makeIntegrationQueries({ list: () => listResponse([makeSummary()]) }),
+				makeAuthStub({}, { ...authenticated, accessClass: "demo" }),
+			);
 
-				yield* Effect.promise(() =>
-					screen.findByRole("link", { name: "Open the Sample Library integration" }),
-				);
-				expect(screen.getByText("This action isn't available in the demo.")).not.toBeNull();
-				expect(
-					screen.getByRole("button", { name: "Connect a service" }).hasAttribute("disabled"),
-				).toBe(true);
-				expect(
-					screen.getByRole("button", { name: "Sync all integrations" }).hasAttribute("disabled"),
-				).toBe(true);
-				expect(
-					screen.getByRole("switch", { name: "Pause integrations" }).hasAttribute("disabled"),
-				).toBe(true);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				screen.findByRole("link", { name: "Open the Sample Library integration" }),
+			);
+			expect(screen.getByText("This action isn't available in the demo.")).not.toBeNull();
+			expect(
+				screen.getByRole("button", { name: "Connect a service" }).hasAttribute("disabled"),
+			).toBe(true);
+			expect(
+				screen.getByRole("button", { name: "Sync all integrations" }).hasAttribute("disabled"),
+			).toBe(true);
+			expect(
+				screen.getByRole("switch", { name: "Pause integrations" }).hasAttribute("disabled"),
+			).toBe(true);
+		}),
 	);
 
-	it.live(
-		"pauses integrations for the account and reverts the switch when saving fails",
-		() =>
-			Effect.gen(function* () {
-				const saved: UserPreferencesPatch[] = [];
-				let current = userSettings;
-				mountView(
-					"/settings/integrations",
-					undefined,
-					makeIntegrationQueries({ settings: () => current }),
-					AuthStub,
-					{
-						updatePreferences: (_scope, request) => {
-							saved.push(request.payload);
-							if (saved.length === 1) {
-								return Effect.fail(new AuthenticatedApiError({ cause: new Error("nope") }));
-							}
-							return Effect.sync(() => {
-								current = {
-									...current,
-									preferences: { ...current.preferences, ...request.payload },
-								};
-							});
-						},
+	it.live("pauses integrations for the account and reverts the switch when saving fails", () =>
+		Effect.gen(function* () {
+			const saved: UserPreferencesPatch[] = [];
+			let current = userSettings;
+			mountView(
+				"/settings/integrations",
+				undefined,
+				makeIntegrationQueries({ settings: () => current }),
+				AuthStub,
+				{
+					updatePreferences: (_scope, request) => {
+						saved.push(request.payload);
+						if (saved.length === 1) {
+							return Effect.fail(new AuthenticatedApiError({ cause: new Error("nope") }));
+						}
+						return Effect.sync(() => {
+							current = { ...current, preferences: { ...current.preferences, ...request.payload } };
+						});
 					},
-				);
+				},
+			);
 
-				const pause = yield* Effect.promise(() =>
-					screen.findByRole("switch", { name: "Pause integrations" }),
-				);
-				expect(pause.getAttribute("aria-checked")).toBe("false");
+			const pause = yield* Effect.promise(() =>
+				screen.findByRole("switch", { name: "Pause integrations" }),
+			);
+			expect(pause.getAttribute("aria-checked")).toBe("false");
 
-				fireEvent.click(pause);
-				yield* Effect.promise(() => screen.findByText("Couldn't update integrations. Try again."));
-				expect(pause.getAttribute("aria-checked")).toBe("false");
+			fireEvent.click(pause);
+			yield* Effect.promise(() => screen.findByText("Couldn't update integrations. Try again."));
+			expect(pause.getAttribute("aria-checked")).toBe("false");
 
-				fireEvent.click(pause);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.queryByText("Couldn't update integrations. Try again.")).toBeNull(),
-					),
-				);
-				expect(
-					screen.getByRole("switch", { name: "Pause integrations" }).getAttribute("aria-checked"),
-				).toBe("true");
-				expect(saved).toEqual([{ disableIntegrations: true }, { disableIntegrations: true }]);
-			}),
-		testTimeout,
+			fireEvent.click(pause);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.queryByText("Couldn't update integrations. Try again.")).toBeNull(),
+				),
+			);
+			expect(
+				screen.getByRole("switch", { name: "Pause integrations" }).getAttribute("aria-checked"),
+			).toBe("true");
+			expect(saved).toEqual([{ disableIntegrations: true }, { disableIntegrations: true }]);
+		}),
 	);
 
-	it.live(
-		"says which integrations are failing and which have received nothing",
-		() =>
-			Effect.gen(function* () {
-				const failed = { status: "failed" } as const;
-				const refused = { ...failed, failureDetail: testMessage("Try the connection again.") };
-				mountView(
-					"/settings/integrations",
-					undefined,
-					makeIntegrationQueries({
-						list: () =>
-							listResponse([
-								namedSummary("Failing", {
-									recentRuns: recentRuns(refused, failed, failed, { status: "completed" }, failed),
+	it.live("says which integrations are failing and which have received nothing", () =>
+		Effect.gen(function* () {
+			const failed = { status: "failed" } as const;
+			const refused = { ...failed, failureDetail: testMessage("Try the connection again.") };
+			mountView(
+				"/settings/integrations",
+				undefined,
+				makeIntegrationQueries({
+					list: () =>
+						listResponse([
+							namedSummary("Failing", {
+								recentRuns: recentRuns(refused, failed, failed, { status: "completed" }, failed),
+							}),
+							namedSummary("Stopped", {
+								isDisabled: true,
+								recentRuns: recentRuns({
+									...failed,
+									autoDisabledAt: "2026-08-20T10:00:00.000Z",
+									failureReason: {
+										code: "input-transformation-failed",
+										detail: testMessage("Try the connection again."),
+									},
 								}),
-								namedSummary("Stopped", {
-									isDisabled: true,
-									recentRuns: recentRuns({
-										...failed,
-										autoDisabledAt: "2026-08-20T10:00:00.000Z",
-										failureReason: {
-											code: "input-transformation-failed",
-											detail: testMessage("Try the connection again."),
-										},
-									}),
-								}),
-								namedSummary("Recovered", {
-									lastFinishedAt: "2026-08-20T10:00:00.000Z",
-									recentRuns: recentRuns({ status: "completed" }, failed),
-								}),
-								namedSummary("Waiting", { lot: "sink" }),
-								namedSummary("Sending", { lot: "push" }),
-							]),
-					}),
-				);
+							}),
+							namedSummary("Recovered", {
+								lastFinishedAt: "2026-08-20T10:00:00.000Z",
+								recentRuns: recentRuns({ status: "completed" }, failed),
+							}),
+							namedSummary("Waiting", { lot: "sink" }),
+							namedSummary("Sending", { lot: "push" }),
+						]),
+				}),
+			);
 
-				yield* Effect.promise(() =>
-					screen.findByRole("link", { name: "Open the Failing integration" }),
-				);
-				expect(rowText("Failing")).toContain("Last 3 syncs failedTry the connection again.");
-				expect(rowText("Stopped")).toContain(
-					"Paused because it kept failingTry the connection again.",
-				);
-				expect(rowText("Recovered")).toContain("Synced");
-				expect(rowText("Recovered")).not.toContain("failed");
-				expect(rowText("Waiting")).toContain("Nothing received yet");
-				expect(rowText("Sending")).toBe("SendingPush");
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				screen.findByRole("link", { name: "Open the Failing integration" }),
+			);
+			expect(rowText("Failing")).toContain("Last 3 syncs failedTry the connection again.");
+			expect(rowText("Stopped")).toContain(
+				"Paused because it kept failingTry the connection again.",
+			);
+			expect(rowText("Recovered")).toContain("Synced");
+			expect(rowText("Recovered")).not.toContain("failed");
+			expect(rowText("Waiting")).toContain("Nothing received yet");
+			expect(rowText("Sending")).toBe("SendingPush");
+		}),
 	);
 
-	it.live(
-		"shows append loading only while loading the next page",
-		() =>
-			Effect.gen(function* () {
-				const afters: (string | undefined)[] = [];
-				const pendingRefresh = Promise.withResolvers<ReturnType<typeof listResponse>>();
-				const pendingNextPage = Promise.withResolvers<ReturnType<typeof listResponse>>();
-				let reads = 0;
-				mountView(
-					"/settings/integrations",
-					{ sync: () => Effect.succeed({ executionId: "exec_1" }) },
-					makeIntegrationQueries({
-						listEffect: (after) => {
-							afters.push(after);
-							reads += 1;
-							if (reads === 1) {
-								return Effect.succeed(listResponse([makeSummary()], true));
-							}
-							if (reads === 2) {
-								return Effect.promise(() => pendingRefresh.promise);
-							}
-							if (reads === 3) {
-								return Effect.promise(() => pendingNextPage.promise);
-							}
-							return Effect.succeed(listResponse([makeSummary()]));
-						},
-					}),
-				);
+	it.live("shows append loading only while loading the next page", () =>
+		Effect.gen(function* () {
+			const afters: (string | undefined)[] = [];
+			const pendingRefresh = Promise.withResolvers<ReturnType<typeof listResponse>>();
+			const pendingNextPage = Promise.withResolvers<ReturnType<typeof listResponse>>();
+			let reads = 0;
+			mountView(
+				"/settings/integrations",
+				{ sync: () => Effect.succeed({ executionId: "exec_1" }) },
+				makeIntegrationQueries({
+					listEffect: (after) => {
+						afters.push(after);
+						reads += 1;
+						if (reads === 1) {
+							return Effect.succeed(listResponse([makeSummary()], true));
+						}
+						if (reads === 2) {
+							return Effect.promise(() => pendingRefresh.promise);
+						}
+						if (reads === 3) {
+							return Effect.promise(() => pendingNextPage.promise);
+						}
+						return Effect.succeed(listResponse([makeSummary()]));
+					},
+				}),
+			);
 
-				const more = yield* Effect.promise(() =>
+			const more = yield* Effect.promise(() =>
+				screen.findByRole("button", { name: "Show more integrations" }),
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Sync all integrations" }));
+			yield* Effect.promise(() => waitFor(() => expect(afters).toEqual([undefined, undefined])));
+			expect(more.hasAttribute("disabled")).toBe(true);
+			expect(more.getAttribute("aria-busy")).toBe(null);
+
+			pendingRefresh.resolve(listResponse([makeSummary({ name: "Refreshed" })], true));
+			yield* Effect.promise(() =>
+				screen.findByRole("link", { name: "Open the Refreshed integration" }),
+			);
+			fireEvent.click(more);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(afters).toEqual([undefined, undefined, "next"])),
+			);
+			expect(more.hasAttribute("disabled")).toBe(true);
+			expect(more.getAttribute("aria-busy")).toBe("true");
+			pendingNextPage.resolve(
+				listResponse([makeSummary({ name: "Older", id: IntegrationId.make("int_3") })]),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.queryByRole("button", { name: "Show more integrations" })).toBeNull(),
+				),
+			);
+		}),
+	);
+
+	it.live("connects a service and opens the new integration", () =>
+		Effect.gen(function* () {
+			const created: CreateIntegrationBody[] = [];
+			const afters: (string | undefined)[] = [];
+			const view = mountView(
+				"/settings/integrations",
+				{
+					create: (_scope, request) => {
+						created.push(request.payload);
+						return Effect.succeed({ id: IntegrationId.make("int_2") });
+					},
+				},
+				makeIntegrationQueries({
+					list: (after) => {
+						afters.push(after);
+						if (after === undefined) {
+							return listResponse([makeSummary()], true);
+						}
+						const older = makeSummary({ name: "Older", id: IntegrationId.make("int_3") });
+						return listResponse(
+							created.length === 0
+								? [older]
+								: [older, makeSummary({ name: "Created", id: IntegrationId.make("int_2") })],
+						);
+					},
+				}),
+			);
+
+			fireEvent.click(
+				yield* Effect.promise(() =>
 					screen.findByRole("button", { name: "Show more integrations" }),
-				);
-				fireEvent.click(screen.getByRole("button", { name: "Sync all integrations" }));
-				yield* Effect.promise(() => waitFor(() => expect(afters).toEqual([undefined, undefined])));
-				expect(more.hasAttribute("disabled")).toBe(true);
-				expect(more.getAttribute("aria-busy")).toBe(null);
+				),
+			);
+			yield* Effect.promise(() => waitFor(() => expect(afters).toEqual([undefined, "next"])));
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Connect a service" })),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.search.create).toBe(true)),
+			);
+			const dialog = yield* Effect.promise(() =>
+				screen.findByRole("dialog", { name: "Connect a service" }),
+			);
 
-				pendingRefresh.resolve(listResponse([makeSummary({ name: "Refreshed" })], true));
-				yield* Effect.promise(() =>
-					screen.findByRole("link", { name: "Open the Refreshed integration" }),
-				);
-				fireEvent.click(more);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(afters).toEqual([undefined, undefined, "next"])),
-				);
-				expect(more.hasAttribute("disabled")).toBe(true);
-				expect(more.getAttribute("aria-busy")).toBe("true");
-				pendingNextPage.resolve(
-					listResponse([makeSummary({ name: "Older", id: IntegrationId.make("int_3") })]),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.queryByRole("button", { name: "Show more integrations" })).toBeNull(),
-					),
-				);
-			}),
-		testTimeout,
-	);
+			fireEvent.click(within(dialog).getByRole("button", { name: "Connect Sample Library" }));
+			fireEvent.change(yield* Effect.promise(() => screen.findByLabelText("Base URL")), {
+				target: { value: "https://sample-library.example" },
+			});
+			fireEvent.change(screen.getByLabelText("API key"), { target: { value: "secret" } });
+			fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-	it.live(
-		"connects a service and opens the new integration",
-		() =>
-			Effect.gen(function* () {
-				const created: CreateIntegrationBody[] = [];
-				const afters: (string | undefined)[] = [];
-				const view = mountView(
-					"/settings/integrations",
-					{
-						create: (_scope, request) => {
-							created.push(request.payload);
-							return Effect.succeed({ id: IntegrationId.make("int_2") });
-						},
-					},
-					makeIntegrationQueries({
-						list: (after) => {
-							afters.push(after);
-							if (after === undefined) {
-								return listResponse([makeSummary()], true);
-							}
-							const older = makeSummary({ name: "Older", id: IntegrationId.make("int_3") });
-							return listResponse(
-								created.length === 0
-									? [older]
-									: [older, makeSummary({ name: "Created", id: IntegrationId.make("int_2") })],
-							);
-						},
-					}),
-				);
+			yield* Effect.promise(() => screen.findByText("Kept hidden"));
+			fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
-				fireEvent.click(
-					yield* Effect.promise(() =>
-						screen.findByRole("button", { name: "Show more integrations" }),
-					),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(afters).toEqual([undefined, "next"])));
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("button", { name: "Connect a service" })),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.search.create).toBe(true)),
-				);
-				const dialog = yield* Effect.promise(() =>
-					screen.findByRole("dialog", { name: "Connect a service" }),
-				);
-
-				fireEvent.click(within(dialog).getByRole("button", { name: "Connect Sample Library" }));
-				fireEvent.change(yield* Effect.promise(() => screen.findByLabelText("Base URL")), {
-					target: { value: "https://sample-library.example" },
-				});
-				fireEvent.change(screen.getByLabelText("API key"), { target: { value: "secret" } });
-				fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-
-				yield* Effect.promise(() => screen.findByText("Kept hidden"));
-				fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-
-				yield* Effect.promise(() => waitFor(() => expect(created).toHaveLength(1)));
-				expect(created[0]?.provider).toEqual(libraryProvider.reference);
-				expect(created[0]?.providerSpecifics).toEqual({
-					apiKey: "secret",
-					baseUrl: "https://sample-library.example",
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.router.state.location.pathname).toMatch(/^\/settings\/integrations\/.+/),
-					),
-				);
-				expect(screen.queryByRole("dialog", { name: "Connect a service" })).toBeNull();
-			}),
-		testTimeout,
+			yield* Effect.promise(() => waitFor(() => expect(created).toHaveLength(1)));
+			expect(created[0]?.provider).toEqual(libraryProvider.reference);
+			expect(created[0]?.providerSpecifics).toEqual({
+				apiKey: "secret",
+				baseUrl: "https://sample-library.example",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.router.state.location.pathname).toMatch(/^\/settings\/integrations\/.+/),
+				),
+			);
+			expect(screen.queryByRole("dialog", { name: "Connect a service" })).toBeNull();
+		}),
 	);
 });
 
@@ -863,70 +840,61 @@ describe("integration detail", () => {
 				);
 				expect(requests).toHaveLength(4);
 			}),
-		testTimeout,
 	);
-	it.live(
-		"does not request or expose protected demo integration detail",
-		() =>
-			Effect.gen(function* () {
-				let gets = 0;
-				mountView(
-					"/settings/integrations/int_1",
-					undefined,
-					makeIntegrationQueries({
-						detail: () => {
-							gets++;
-							return Effect.succeed(
-								makeDetail({ webhookToken: IntegrationWebhookToken.make("webhook-token-1") }),
-							);
-						},
-					}),
-					makeAuthStub({}, { ...authenticated, accessClass: "demo" }),
-				);
+	it.live("does not request or expose protected demo integration detail", () =>
+		Effect.gen(function* () {
+			let gets = 0;
+			mountView(
+				"/settings/integrations/int_1",
+				undefined,
+				makeIntegrationQueries({
+					detail: () => {
+						gets++;
+						return Effect.succeed(
+							makeDetail({ webhookToken: IntegrationWebhookToken.make("webhook-token-1") }),
+						);
+					},
+				}),
+				makeAuthStub({}, { ...authenticated, accessClass: "demo" }),
+			);
 
-				yield* Effect.promise(() => screen.findByText("Integration configuration unavailable"));
-				expect(screen.getByText("This action isn't available in the demo.")).not.toBeNull();
-				expect(gets).toBe(0);
-				expect(screen.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
-				expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
-				expect(screen.queryByRole("button", { name: "Integration actions" })).toBeNull();
-			}),
-		testTimeout,
+			yield* Effect.promise(() => screen.findByText("Integration configuration unavailable"));
+			expect(screen.getByText("This action isn't available in the demo.")).not.toBeNull();
+			expect(gets).toBe(0);
+			expect(screen.queryByRole("textbox", { name: "Webhook URL" })).toBeNull();
+			expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+			expect(screen.queryByRole("button", { name: "Integration actions" })).toBeNull();
+		}),
 	);
 
-	it.live(
-		"shows the webhook URL and recent runs",
-		() =>
-			Effect.gen(function* () {
-				mountView(
-					"/settings/integrations/int_1",
-					undefined,
-					makeIntegrationQueries({
-						runs: () => runsResponse([completedRun]),
-						providers: () => Effect.succeed([sinkProvider]),
-						detail: () =>
-							Effect.succeed(
-								makeDetail({
-									lot: "sink",
-									providerSpecifics: {},
-									provider: "sample-sink",
-									webhookToken: IntegrationWebhookToken.make("webhook-token-1"),
-								}),
-							),
-					}),
-				);
+	it.live("shows the webhook URL and recent runs", () =>
+		Effect.gen(function* () {
+			mountView(
+				"/settings/integrations/int_1",
+				undefined,
+				makeIntegrationQueries({
+					runs: () => runsResponse([completedRun]),
+					providers: () => Effect.succeed([sinkProvider]),
+					detail: () =>
+						Effect.succeed(
+							makeDetail({
+								lot: "sink",
+								providerSpecifics: {},
+								provider: "sample-sink",
+								webhookToken: IntegrationWebhookToken.make("webhook-token-1"),
+							}),
+						),
+				}),
+			);
 
-				yield* Effect.promise(() =>
-					screen.findByRole("heading", { level: 1, name: "Sample Sink" }),
-				);
-				expect(screen.getByRole("textbox", { name: "Webhook URL" })).toHaveProperty(
-					"value",
-					`${window.location.origin}/_i/webhook-token-1`,
-				);
-				expect(screen.getByRole("img", { name: "Completed" })).not.toBeNull();
-				expect(screen.getByText("Logged events: 12 added")).not.toBeNull();
-			}),
-		testTimeout,
+			yield* Effect.promise(() => screen.findByRole("heading", { level: 1, name: "Sample Sink" }));
+			expect(screen.getByRole("textbox", { name: "Webhook URL" })).toHaveProperty(
+				"value",
+				`${window.location.origin}/_i/webhook-token-1`,
+			);
+			expect(screen.getByRole("img", { name: "Completed" })).not.toBeNull();
+			expect(screen.getByText("Logged events: 12 added")).not.toBeNull();
+		}),
 	);
 
 	it.live(
@@ -980,159 +948,142 @@ describe("integration detail", () => {
 				yield* Effect.promise(() => waitFor(() => expect(saved).toHaveLength(1)));
 				expect(saved[0]?.excludedSites).toEqual(["example.com", "bank.example"]);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"resumes a paused integration together with the corrected settings",
-		() =>
-			Effect.gen(function* () {
-				const saved: UpdateIntegrationBody[] = [];
-				mountView(
-					"/settings/integrations/int_1",
-					{
-						update: (_scope, request) => {
-							saved.push(request.payload);
-							return Effect.succeed({ id: IntegrationId.make("int_1") });
-						},
+	it.live("resumes a paused integration together with the corrected settings", () =>
+		Effect.gen(function* () {
+			const saved: UpdateIntegrationBody[] = [];
+			mountView(
+				"/settings/integrations/int_1",
+				{
+					update: (_scope, request) => {
+						saved.push(request.payload);
+						return Effect.succeed({ id: IntegrationId.make("int_1") });
 					},
-					makeIntegrationQueries({
-						detail: () =>
-							Effect.sync(() =>
-								makeDetail(
-									saved.length > 0
-										? {}
-										: {
-												isDisabled: true,
-												recentRuns: recentRuns({
-													status: "failed",
-													autoDisabledAt: "2026-08-20T10:00:00.000Z",
-												}),
-											},
-								),
+				},
+				makeIntegrationQueries({
+					detail: () =>
+						Effect.sync(() =>
+							makeDetail(
+								saved.length > 0
+									? {}
+									: {
+											isDisabled: true,
+											recentRuns: recentRuns({
+												status: "failed",
+												autoDisabledAt: "2026-08-20T10:00:00.000Z",
+											}),
+										},
 							),
-					}),
-				);
+						),
+				}),
+			);
 
-				fireEvent.change(yield* Effect.promise(() => screen.findByLabelText("Base URL")), {
-					target: { value: "https://moved.example" },
-				});
-				screen.getByText("Paused because it kept failing");
-				fireEvent.click(screen.getByRole("button", { name: "Save and resume" }));
-				yield* Effect.promise(() => waitFor(() => expect(saved).toHaveLength(1)));
-				expect(saved[0]).toMatchObject({
-					isDisabled: false,
-					providerSpecifics: { baseUrl: "https://moved.example" },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(screen.queryByText("Paused because it kept failing")).toBeNull()),
-				);
-			}),
-		testTimeout,
+			fireEvent.change(yield* Effect.promise(() => screen.findByLabelText("Base URL")), {
+				target: { value: "https://moved.example" },
+			});
+			screen.getByText("Paused because it kept failing");
+			fireEvent.click(screen.getByRole("button", { name: "Save and resume" }));
+			yield* Effect.promise(() => waitFor(() => expect(saved).toHaveLength(1)));
+			expect(saved[0]).toMatchObject({
+				isDisabled: false,
+				providerSpecifics: { baseUrl: "https://moved.example" },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(screen.queryByText("Paused because it kept failing")).toBeNull()),
+			);
+		}),
 	);
 
-	it.live(
-		"permits setup corrections when existing integration readiness is blocked",
-		() =>
-			Effect.gen(function* () {
-				const saved: UpdateIntegrationBody[] = [];
-				let stored = makeDetail();
-				mountView(
-					"/settings/integrations/int_1",
-					{
-						update: (_scope, request) => {
-							saved.push(request.payload);
-							stored = makeDetail({ name: request.payload.name ?? null });
-							return Effect.succeed({ id: stored.id });
-						},
+	it.live("permits setup corrections when existing integration readiness is blocked", () =>
+		Effect.gen(function* () {
+			const saved: UpdateIntegrationBody[] = [];
+			let stored = makeDetail();
+			mountView(
+				"/settings/integrations/int_1",
+				{
+					update: (_scope, request) => {
+						saved.push(request.payload);
+						stored = makeDetail({ name: request.payload.name ?? null });
+						return Effect.succeed({ id: stored.id });
 					},
-					makeIntegrationQueries({
-						detail: () => Effect.succeed(stored),
-						providers: () => Effect.succeed([blockedProvider]),
-					}),
-				);
+				},
+				makeIntegrationQueries({
+					detail: () => Effect.succeed(stored),
+					providers: () => Effect.succeed([blockedProvider]),
+				}),
+			);
 
-				fireEvent.change(yield* Effect.promise(() => screen.findByLabelText("Name")), {
-					target: { value: "Renamed" },
-				});
-				fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+			fireEvent.change(yield* Effect.promise(() => screen.findByLabelText("Name")), {
+				target: { value: "Renamed" },
+			});
+			fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-				yield* Effect.promise(() => waitFor(() => expect(saved).toHaveLength(1)));
-				expect(saved[0]?.name).toBe("Renamed");
-				yield* Effect.promise(() => screen.findByRole("heading", { level: 1, name: "Renamed" }));
-				fireEvent.change(screen.getByLabelText("Name"), { target: { value: "" } });
-				fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-				yield* Effect.promise(() => waitFor(() => expect(saved[1]?.name).toBe("")));
-			}),
-		testTimeout,
+			yield* Effect.promise(() => waitFor(() => expect(saved).toHaveLength(1)));
+			expect(saved[0]?.name).toBe("Renamed");
+			yield* Effect.promise(() => screen.findByRole("heading", { level: 1, name: "Renamed" }));
+			fireEvent.change(screen.getByLabelText("Name"), { target: { value: "" } });
+			fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+			yield* Effect.promise(() => waitFor(() => expect(saved[1]?.name).toBe("")));
+		}),
 	);
 
-	it.live(
-		"keeps successful detail content when mutation refresh fails",
-		() =>
-			Effect.gen(function* () {
-				let gets = 0;
-				mountView(
-					"/settings/integrations/int_1",
-					{ update: () => Effect.succeed({ id: IntegrationId.make("int_1") }) },
-					makeIntegrationQueries({
-						detail: () => {
-							gets += 1;
-							if (gets === 1) {
-								return Effect.succeed(makeDetail({ name: "Loader integration" }));
-							}
-							if (gets === 2) {
-								return Effect.succeed(makeDetail({ name: "Current integration" }));
-							}
-							return Effect.fail(new AuthenticatedApiError({ cause: new Error("refresh failed") }));
-						},
-					}),
-				);
-
-				yield* Effect.promise(() =>
-					screen.findByRole("heading", { level: 1, name: "Current integration" }),
-				);
-				fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-				yield* Effect.promise(() => waitFor(() => expect(gets).toBe(3)));
-				expect(
-					screen.getByRole("heading", { level: 1, name: "Current integration" }),
-				).not.toBeNull();
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"returns to the list after a confirmed delete",
-		() =>
-			Effect.gen(function* () {
-				const deleted: string[] = [];
-				const view = mountView(
-					"/settings/integrations/int_1",
-					{
-						delete: (_scope, request) => {
-							deleted.push(request.params.integrationId);
-							return Effect.succeed({ id: request.params.integrationId });
-						},
+	it.live("keeps successful detail content when mutation refresh fails", () =>
+		Effect.gen(function* () {
+			let gets = 0;
+			mountView(
+				"/settings/integrations/int_1",
+				{ update: () => Effect.succeed({ id: IntegrationId.make("int_1") }) },
+				makeIntegrationQueries({
+					detail: () => {
+						gets += 1;
+						if (gets === 1) {
+							return Effect.succeed(makeDetail({ name: "Loader integration" }));
+						}
+						if (gets === 2) {
+							return Effect.succeed(makeDetail({ name: "Current integration" }));
+						}
+						return Effect.fail(new AuthenticatedApiError({ cause: new Error("refresh failed") }));
 					},
-					makeIntegrationQueries(),
-				);
+				}),
+			);
 
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("button", { name: "Integration actions" })),
-				);
-				fireEvent.click(
-					yield* Effect.promise(() =>
-						screen.findByRole("menuitem", { name: "Delete integration" }),
-					),
-				);
-				const dialog = yield* Effect.promise(() => screen.findByRole("alertdialog"));
-				fireEvent.click(within(dialog).getByRole("button", { name: "Delete integration" }));
+			yield* Effect.promise(() =>
+				screen.findByRole("heading", { level: 1, name: "Current integration" }),
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+			yield* Effect.promise(() => waitFor(() => expect(gets).toBe(3)));
+			expect(screen.getByRole("heading", { level: 1, name: "Current integration" })).not.toBeNull();
+		}),
+	);
 
-				yield* Effect.promise(() => waitFor(() => expect(deleted).toEqual(["int_1"])));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/settings/integrations")),
-				);
-			}),
-		testTimeout,
+	it.live("returns to the list after a confirmed delete", () =>
+		Effect.gen(function* () {
+			const deleted: string[] = [];
+			const view = mountView(
+				"/settings/integrations/int_1",
+				{
+					delete: (_scope, request) => {
+						deleted.push(request.params.integrationId);
+						return Effect.succeed({ id: request.params.integrationId });
+					},
+				},
+				makeIntegrationQueries(),
+			);
+
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Integration actions" })),
+			);
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("menuitem", { name: "Delete integration" })),
+			);
+			const dialog = yield* Effect.promise(() => screen.findByRole("alertdialog"));
+			fireEvent.click(within(dialog).getByRole("button", { name: "Delete integration" }));
+
+			yield* Effect.promise(() => waitFor(() => expect(deleted).toEqual(["int_1"])));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.pathname).toBe("/settings/integrations")),
+			);
+		}),
 	);
 });

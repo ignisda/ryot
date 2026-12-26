@@ -2,9 +2,8 @@ import { expect } from "bun:test";
 
 import { useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { useState } from "react";
 
@@ -89,65 +88,57 @@ const mount = (
 const headings = () =>
 	screen.getAllByRole("heading", { level: 2 }).map(({ textContent }) => textContent);
 
-it.live(
-	"moves and removes sections, and brings a removed one back where it was",
-	() =>
-		Effect.gen(function* () {
-			const { pages } = mount();
-			const ids = () => pages.get("page")?.draft.sections.map(({ id }) => id);
-			const [down] = yield* Effect.promise(() => screen.findAllByRole("button", { name: /down/i }));
-			fireEvent.click(down);
-			yield* Effect.promise(() => waitFor(() => expect(ids()).toEqual(["words", "list"])));
-			const [actions] = screen.getAllByRole("button", { name: /actions|more/i });
-			fireEvent.click(actions);
-			fireEvent.click(
-				yield* Effect.promise(() => screen.findByRole("menuitem", { name: "Delete" })),
-			);
-			yield* Effect.promise(() => waitFor(() => expect(ids()).toEqual(["list"])));
-			fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-			yield* Effect.promise(() => waitFor(() => expect(ids()).toEqual(["words", "list"])));
-			expect(headings().length).toBeGreaterThan(0);
-			expect(within(document.body).getByText("Start with Piranesi")).toBeTruthy();
-		}),
-	testTimeout,
+it.live("moves and removes sections, and brings a removed one back where it was", () =>
+	Effect.gen(function* () {
+		const { pages } = mount();
+		const ids = () => pages.get("page")?.draft.sections.map(({ id }) => id);
+		const [down] = yield* Effect.promise(() => screen.findAllByRole("button", { name: /down/i }));
+		fireEvent.click(down);
+		yield* Effect.promise(() => waitFor(() => expect(ids()).toEqual(["words", "list"])));
+		const [actions] = screen.getAllByRole("button", { name: /actions|more/i });
+		fireEvent.click(actions);
+		fireEvent.click(yield* Effect.promise(() => screen.findByRole("menuitem", { name: "Delete" })));
+		yield* Effect.promise(() => waitFor(() => expect(ids()).toEqual(["list"])));
+		fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+		yield* Effect.promise(() => waitFor(() => expect(ids()).toEqual(["words", "list"])));
+		expect(headings().length).toBeGreaterThan(0);
+		expect(within(document.body).getByText("Start with Piranesi")).toBeTruthy();
+	}),
 );
 
-it.live(
-	"opens the current draft after a conflict and saves against its revision",
-	() =>
-		Effect.gen(function* () {
-			const { calls, pages, pause } = mount();
-			const title = yield* Effect.promise(() => screen.findByRole("textbox", { name: "Title" }));
-			const stored = pages.get("page");
-			assert(stored);
+it.live("opens the current draft after a conflict and saves against its revision", () =>
+	Effect.gen(function* () {
+		const { calls, pages, pause } = mount();
+		const title = yield* Effect.promise(() => screen.findByRole("textbox", { name: "Title" }));
+		const stored = pages.get("page");
+		assert(stored);
 
-			stored.revision = 1;
-			stored.draft = { ...draft, title: "Spring beds" };
-			fireEvent.change(title, { target: { value: "Local edit" } });
-			yield* pause;
+		stored.revision = 1;
+		stored.draft = { ...draft, title: "Spring beds" };
+		fireEvent.change(title, { target: { value: "Local edit" } });
+		yield* pause;
 
-			const openNewer = yield* Effect.promise(() =>
-				screen.findByRole("button", { name: "Open the newer version" }),
-			);
-			expect(stored.draft.title).toBe("Spring beds");
+		const openNewer = yield* Effect.promise(() =>
+			screen.findByRole("button", { name: "Open the newer version" }),
+		);
+		expect(stored.draft.title).toBe("Spring beds");
 
-			stored.revision = 2;
-			stored.draft = { ...stored.draft, title: "Summer beds" };
-			fireEvent.click(openNewer);
-			yield* Effect.promise(() => screen.findByDisplayValue("Summer beds"));
-			expect(screen.queryByRole("button", { name: "Open the newer version" })).toBeNull();
+		stored.revision = 2;
+		stored.draft = { ...stored.draft, title: "Summer beds" };
+		fireEvent.click(openNewer);
+		yield* Effect.promise(() => screen.findByDisplayValue("Summer beds"));
+		expect(screen.queryByRole("button", { name: "Open the newer version" })).toBeNull();
 
-			fireEvent.change(title, { target: { value: "Summer reading" } });
-			yield* pause;
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(stored.draft.title).toBe("Summer reading");
-					expect(stored.revision).toBe(3);
-				}),
-			);
-			expect(calls).toEqual(["save Local edit", "save Summer reading"]);
-		}),
-	testTimeout,
+		fireEvent.change(title, { target: { value: "Summer reading" } });
+		yield* pause;
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(stored.draft.title).toBe("Summer reading");
+				expect(stored.revision).toBe(3);
+			}),
+		);
+		expect(calls).toEqual(["save Local edit", "save Summer reading"]);
+	}),
 );
 
 it.live(
@@ -191,7 +182,6 @@ it.live(
 				screen.findByDisplayValue("https://example.test/s/page-1#secret"),
 			);
 		}),
-	testTimeout,
 );
 
 function DraftPreview() {
@@ -210,30 +200,27 @@ function PreviewScreen() {
 	);
 }
 
-it.live(
-	"cancels a pending preview when its last consumer closes",
-	() =>
-		Effect.gen(function* () {
-			let previewState = "idle";
-			const layer = makeAuthenticatedApiStub({
-				publishing: {
-					preview: () =>
-						Effect.sync(() => {
-							previewState = "started";
-						}).pipe(
-							Effect.andThen(Effect.never),
-							Effect.onInterrupt(() =>
-								Effect.sync(() => {
-									previewState = "interrupted";
-								}),
-							),
+it.live("cancels a pending preview when its last consumer closes", () =>
+	Effect.gen(function* () {
+		let previewState = "idle";
+		const layer = makeAuthenticatedApiStub({
+			publishing: {
+				preview: () =>
+					Effect.sync(() => {
+						previewState = "started";
+					}).pipe(
+						Effect.andThen(Effect.never),
+						Effect.onInterrupt(() =>
+							Effect.sync(() => {
+								previewState = "interrupted";
+							}),
 						),
-				},
-			});
-			mountHostedTestScreen(<PreviewScreen />, { layer, query: () => Effect.die("unused") });
-			yield* Effect.promise(() => waitFor(() => expect(previewState).toBe("started")));
-			fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
-			yield* Effect.promise(() => waitFor(() => expect(previewState).toBe("interrupted")));
-		}),
-	testTimeout,
+					),
+			},
+		});
+		mountHostedTestScreen(<PreviewScreen />, { layer, query: () => Effect.die("unused") });
+		yield* Effect.promise(() => waitFor(() => expect(previewState).toBe("started")));
+		fireEvent.click(screen.getByRole("button", { name: "Close preview" }));
+		yield* Effect.promise(() => waitFor(() => expect(previewState).toBe("interrupted")));
+	}),
 );

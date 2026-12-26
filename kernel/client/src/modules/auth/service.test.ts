@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -171,26 +170,23 @@ describe("authentication service", () => {
 			),
 		),
 	)((test) => {
-		test.effect(
-			"clears only confirmed deletions, including an account whose session expired",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					const deps = yield* FakeAuthDependencies;
-					yield* auth.settledSession(origin);
-					yield* checkRemoteDeletions(origin);
-					expect(removed).toEqual(["user-2"]);
-					expect(yield* deps.clears).toEqual([]);
-					expect(auth.session(origin).getSnapshot().status).toBe("authenticated");
-					confirmed = true;
-					yield* checkRemoteDeletions(origin);
-					expect(yield* deps.clears).toEqual([
-						"clear-auth",
-						"clear-device:https://example.com:user-1",
-					]);
-					expect(removed).toEqual(["user-2"]);
-				}),
-			testTimeout,
+		test.effect("clears only confirmed deletions, including an account whose session expired", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				const deps = yield* FakeAuthDependencies;
+				yield* auth.settledSession(origin);
+				yield* checkRemoteDeletions(origin);
+				expect(removed).toEqual(["user-2"]);
+				expect(yield* deps.clears).toEqual([]);
+				expect(auth.session(origin).getSnapshot().status).toBe("authenticated");
+				confirmed = true;
+				yield* checkRemoteDeletions(origin);
+				expect(yield* deps.clears).toEqual([
+					"clear-auth",
+					"clear-device:https://example.com:user-1",
+				]);
+				expect(removed).toEqual(["user-2"]);
+			}),
 		);
 	});
 
@@ -201,18 +197,15 @@ describe("authentication service", () => {
 				Effect.succeed({ ...userInfoResponse, impersonation: { expiresAt: 1_800_000_100_000 } }),
 		}),
 	)((test) => {
-		test.effect(
-			"includes impersonation expiry in the authenticated session snapshot",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
+		test.effect("includes impersonation expiry in the authenticated session snapshot", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
 
-					expect(yield* auth.settledSession(origin)).toMatchObject({
-						status: "authenticated",
-						impersonation: { expiresAt: 1_800_000_100_000 },
-					});
-				}),
-			testTimeout,
+				expect(yield* auth.settledSession(origin)).toMatchObject({
+					status: "authenticated",
+					impersonation: { expiresAt: 1_800_000_100_000 },
+				});
+			}),
 		);
 	});
 
@@ -249,7 +242,6 @@ describe("authentication service", () => {
 					expect(yield* dependencies.accessTokenCalls).toBe(2);
 					expect(notifications).toBe(1);
 				}),
-			testTimeout,
 		);
 	});
 
@@ -259,22 +251,19 @@ describe("authentication service", () => {
 			userInfo: () => Effect.promise(() => Promise.resolve(userInfoResponse)),
 		}),
 	)((test) => {
-		test.effect(
-			"shares one UserInfo request across concurrent navigations",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					const results = yield* Effect.all(
-						Array.from({ length: 4 }, () => auth.settledSession(origin)),
-						{ concurrency: "unbounded" },
-					);
+		test.effect("shares one UserInfo request across concurrent navigations", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				const results = yield* Effect.all(
+					Array.from({ length: 4 }, () => auth.settledSession(origin)),
+					{ concurrency: "unbounded" },
+				);
 
-					expect(results.map((result) => result.status)).toEqual(
-						Array.from({ length: 4 }, () => "authenticated"),
-					);
-					expect(yield* (yield* FakeAuthDependencies).userInfoCalls).toBe(1);
-				}),
-			testTimeout,
+				expect(results.map((result) => result.status)).toEqual(
+					Array.from({ length: 4 }, () => "authenticated"),
+				);
+				expect(yield* (yield* FakeAuthDependencies).userInfoCalls).toBe(1);
+			}),
 		);
 	});
 
@@ -284,37 +273,31 @@ describe("authentication service", () => {
 			userInfo: () => Effect.succeed(userInfoResponse),
 		}),
 	)((test) => {
-		test.effect(
-			"demotes a settled session once the stored authorization is gone",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					const dependencies = yield* FakeAuthDependencies;
-					const session = auth.session(origin);
-					expect((yield* auth.settledSession(origin)).status).toBe("authenticated");
+		test.effect("demotes a settled session once the stored authorization is gone", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				const dependencies = yield* FakeAuthDependencies;
+				const session = auth.session(origin);
+				expect((yield* auth.settledSession(origin)).status).toBe("authenticated");
 
-					yield* dependencies.respondToAccessToken(() => Effect.succeed(null));
-					expect(yield* auth.settledSession(origin)).toEqual({ status: "missing" });
-					expect(session.getSnapshot()).toEqual({ status: "missing" });
-					expect(yield* dependencies.userInfoCalls).toBe(1);
-				}),
-			testTimeout,
+				yield* dependencies.respondToAccessToken(() => Effect.succeed(null));
+				expect(yield* auth.settledSession(origin)).toEqual({ status: "missing" });
+				expect(session.getSnapshot()).toEqual({ status: "missing" });
+				expect(yield* dependencies.userInfoCalls).toBe(1);
+			}),
 		);
 	});
 
 	layer(
 		authLayer({ accessToken: () => Effect.fail(new OAuthTokenError({ reason: "invalid-grant" })) }),
 	)((test) => {
-		test.effect(
-			"demotes a settled session when the refresh token is rejected",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					const session = auth.session(origin);
-					expect(yield* auth.settledSession(origin)).toEqual({ status: "missing" });
-					expect(session.getSnapshot()).toEqual({ status: "missing" });
-				}),
-			testTimeout,
+		test.effect("demotes a settled session when the refresh token is rejected", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				const session = auth.session(origin);
+				expect(yield* auth.settledSession(origin)).toEqual({ status: "missing" });
+				expect(session.getSnapshot()).toEqual({ status: "missing" });
+			}),
 		);
 	});
 
@@ -324,31 +307,28 @@ describe("authentication service", () => {
 			userInfo: () => Effect.succeed(userInfoResponse),
 		}),
 	)((test) => {
-		test.effect(
-			"keeps a settled session when the authorization probe fails transiently",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					const dependencies = yield* FakeAuthDependencies;
-					const session = auth.session(origin);
-					let notifications = 0;
-					session.subscribe(() => {
-						notifications += 1;
-					});
-					expect((yield* auth.settledSession(origin)).status).toBe("authenticated");
+		test.effect("keeps a settled session when the authorization probe fails transiently", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				const dependencies = yield* FakeAuthDependencies;
+				const session = auth.session(origin);
+				let notifications = 0;
+				session.subscribe(() => {
+					notifications += 1;
+				});
+				expect((yield* auth.settledSession(origin)).status).toBe("authenticated");
 
-					yield* dependencies.respondToAccessToken(() =>
-						Effect.fail(new OAuthTokenError({ reason: "request-failed" })),
-					);
-					expect(yield* auth.settledSession(origin)).toEqual({
-						accessClass: "standard",
-						status: "authenticated",
-						user: authenticatedUser,
-					});
-					expect(session.getSnapshot().status).toBe("authenticated");
-					expect(notifications).toBe(1);
-				}),
-			testTimeout,
+				yield* dependencies.respondToAccessToken(() =>
+					Effect.fail(new OAuthTokenError({ reason: "request-failed" })),
+				);
+				expect(yield* auth.settledSession(origin)).toEqual({
+					accessClass: "standard",
+					status: "authenticated",
+					user: authenticatedUser,
+				});
+				expect(session.getSnapshot().status).toBe("authenticated");
+				expect(notifications).toBe(1);
+			}),
 		);
 	});
 
@@ -357,15 +337,12 @@ describe("authentication service", () => {
 			accessToken: () => Effect.fail(new OAuthTokenError({ reason: "request-failed" })),
 		}),
 	)((test) => {
-		test.effect(
-			"fails when the probe fails transiently before the session ever settles",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					const error = yield* Effect.flip(auth.settledSession(origin));
-					expect(error.reason).toBe("request-failed");
-				}),
-			testTimeout,
+		test.effect("fails when the probe fails transiently before the session ever settles", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				const error = yield* Effect.flip(auth.settledSession(origin));
+				expect(error.reason).toBe("request-failed");
+			}),
 		);
 	});
 
@@ -375,16 +352,13 @@ describe("authentication service", () => {
 			userInfo: () => Effect.succeed(userInfoResponse),
 		}),
 	)((test) => {
-		test.effect(
-			"re-resolves UserInfo when the caller forces a refresh",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					expect((yield* auth.settledSession(origin)).status).toBe("authenticated");
-					expect((yield* auth.settledSession(origin, true)).status).toBe("authenticated");
-					expect(yield* (yield* FakeAuthDependencies).userInfoCalls).toBe(2);
-				}),
-			testTimeout,
+		test.effect("re-resolves UserInfo when the caller forces a refresh", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				expect((yield* auth.settledSession(origin)).status).toBe("authenticated");
+				expect((yield* auth.settledSession(origin, true)).status).toBe("authenticated");
+				expect(yield* (yield* FakeAuthDependencies).userInfoCalls).toBe(2);
+			}),
 		);
 	});
 
@@ -394,18 +368,15 @@ describe("authentication service", () => {
 			userInfo: () => Effect.succeed(userInfoResponse),
 		}),
 	)((test) => {
-		test.effect(
-			"clears the signed-in user's device storage on sign-out",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					yield* auth.settledSession(origin);
-					yield* auth.signOut(origin);
-					expect(yield* (yield* FakeAuthDependencies).clears).toEqual([
-						"clear-device:https://example.com:user-1",
-					]);
-				}),
-			testTimeout,
+		test.effect("clears the signed-in user's device storage on sign-out", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				yield* auth.settledSession(origin);
+				yield* auth.signOut(origin);
+				expect(yield* (yield* FakeAuthDependencies).clears).toEqual([
+					"clear-device:https://example.com:user-1",
+				]);
+			}),
 		);
 	});
 
@@ -415,21 +386,18 @@ describe("authentication service", () => {
 			userInfo: () => Effect.succeed(userInfoResponse),
 		}),
 	)((test) => {
-		test.effect(
-			"clears the signed-in user's device storage whenever the session is cleared",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					yield* auth.settledSession(origin);
-					yield* auth.clearSession(origin);
-					yield* auth.clearSession(origin);
-					expect(yield* (yield* FakeAuthDependencies).clears).toEqual([
-						"clear-auth",
-						"clear-device:https://example.com:user-1",
-						"clear-auth",
-					]);
-				}),
-			testTimeout,
+		test.effect("clears the signed-in user's device storage whenever the session is cleared", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				yield* auth.settledSession(origin);
+				yield* auth.clearSession(origin);
+				yield* auth.clearSession(origin);
+				expect(yield* (yield* FakeAuthDependencies).clears).toEqual([
+					"clear-auth",
+					"clear-device:https://example.com:user-1",
+					"clear-auth",
+				]);
+			}),
 		);
 	});
 
@@ -439,36 +407,30 @@ describe("authentication service", () => {
 			userInfo: () => Effect.succeed(userInfoResponse),
 		}),
 	)((test) => {
-		test.effect(
-			"clears the signed-in user's device storage when changing servers",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					yield* auth.settledSession(origin);
-					yield* auth.changeServer(origin);
-					expect(yield* (yield* FakeAuthDependencies).clears).toEqual([
-						"clear-auth",
-						"clear-device:https://example.com:user-1",
-						"clear-server",
-					]);
-				}),
-			testTimeout,
+		test.effect("clears the signed-in user's device storage when changing servers", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				yield* auth.settledSession(origin);
+				yield* auth.changeServer(origin);
+				expect(yield* (yield* FakeAuthDependencies).clears).toEqual([
+					"clear-auth",
+					"clear-device:https://example.com:user-1",
+					"clear-server",
+				]);
+			}),
 		);
 	});
 
 	layer(authLayer({ accessToken: () => Effect.succeed(null) }, runtimeClient(true)))((test) => {
-		test.effect(
-			"uses the native callback descriptor for logout",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					yield* auth.settledSession(origin);
-					expect(yield* auth.signOut(origin)).toBe(false);
-					expect(
-						(yield* (yield* FakeAuthDependencies).logouts).map(({ redirectUri }) => redirectUri),
-					).toEqual(["io.ryot.app:/auth/logout/callback"]);
-				}),
-			testTimeout,
+		test.effect("uses the native callback descriptor for logout", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				yield* auth.settledSession(origin);
+				expect(yield* auth.signOut(origin)).toBe(false);
+				expect(
+					(yield* (yield* FakeAuthDependencies).logouts).map(({ redirectUri }) => redirectUri),
+				).toEqual(["io.ryot.app:/auth/logout/callback"]);
+			}),
 		);
 	});
 
@@ -484,15 +446,12 @@ describe("authentication service", () => {
 			),
 		),
 	)((test) => {
-		test.effect(
-			"clears local authentication when native application validation fails",
-			() =>
-				Effect.gen(function* () {
-					const auth = yield* AuthService;
-					expect(yield* auth.signOut(origin)).toBe(false);
-					expect(yield* (yield* FakeAuthDependencies).clears).toEqual(["clear-auth"]);
-				}),
-			testTimeout,
+		test.effect("clears local authentication when native application validation fails", () =>
+			Effect.gen(function* () {
+				const auth = yield* AuthService;
+				expect(yield* auth.signOut(origin)).toBe(false);
+				expect(yield* (yield* FakeAuthDependencies).clears).toEqual(["clear-auth"]);
+			}),
 		);
 	});
 });

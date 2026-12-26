@@ -5,9 +5,8 @@ import type {
 	SearchProviderEntitiesResponse,
 } from "@ryot-io/contract/modules/entity-providers/schemas";
 import { EntityId, EntitySchemaSlug, SandboxProviderId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import {
@@ -65,60 +64,54 @@ const renderPanel = ({
 	);
 
 describe("entity pick panel", () => {
-	it.live(
-		"searches after typing and hides provider results that are already materialized",
-		() =>
-			Effect.gen(function* () {
-				const lookups: unknown[] = [];
-				const searches: SearchProviderEntitiesBody[] = [];
-				renderPanel({
-					selected: [],
-					initialQuery: " ",
-					search: (payload) => {
-						searches.push(payload);
-						return Effect.succeed(searchResponse);
-					},
-					loadMaterialized: (input) => {
-						lookups.push(input);
-						return Effect.succeed(new Set(["teapot"]));
-					},
-				});
+	it.live("searches after typing and hides provider results that are already materialized", () =>
+		Effect.gen(function* () {
+			const lookups: unknown[] = [];
+			const searches: SearchProviderEntitiesBody[] = [];
+			renderPanel({
+				selected: [],
+				initialQuery: " ",
+				search: (payload) => {
+					searches.push(payload);
+					return Effect.succeed(searchResponse);
+				},
+				loadMaterialized: (input) => {
+					lookups.push(input);
+					return Effect.succeed(new Set(["teapot"]));
+				},
+			});
 
-				fireEvent.change(screen.getByRole("textbox", { name: "Search" }), {
-					target: { value: "tea" },
-				});
-				yield* Effect.promise(() => screen.findByRole("button", { name: "Add Teacup" }));
+			fireEvent.change(screen.getByRole("textbox", { name: "Search" }), {
+				target: { value: "tea" },
+			});
+			yield* Effect.promise(() => screen.findByRole("button", { name: "Add Teacup" }));
 
-				expect(screen.queryByText("Teapot")).toBeNull();
-				expect(searches).toMatchObject([{ page: 1, providerId, query: "tea" }]);
-				expect(lookups).toContainEqual({ providerId, externalIds: ["teapot", "teacup"] });
-			}),
-		testTimeout,
+			expect(screen.queryByText("Teapot")).toBeNull();
+			expect(searches).toMatchObject([{ page: 1, providerId, query: "tea" }]);
+			expect(lookups).toContainEqual({ providerId, externalIds: ["teapot", "teacup"] });
+		}),
 	);
 
-	it.live(
-		"imports a provider result and selects the imported entity",
-		() =>
-			Effect.gen(function* () {
-				const selected: EntityId[] = [];
-				const imports: string[] = [];
-				renderPanel({
-					selected,
-					importEntity: (input) => {
-						imports.push(input.externalId);
-						return Effect.succeed({ status: "imported", entityId: EntityId.make("entity-teacup") });
-					},
-				});
+	it.live("imports a provider result and selects the imported entity", () =>
+		Effect.gen(function* () {
+			const selected: EntityId[] = [];
+			const imports: string[] = [];
+			renderPanel({
+				selected,
+				importEntity: (input) => {
+					imports.push(input.externalId);
+					return Effect.succeed({ status: "imported", entityId: EntityId.make("entity-teacup") });
+				},
+			});
 
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("button", { name: "Add Teacup" })),
-				);
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Add Teacup" })),
+			);
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(selected).toEqual([EntityId.make("entity-teacup")])),
-				);
-				expect(imports).toEqual(["teacup"]);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(selected).toEqual([EntityId.make("entity-teacup")])),
+			);
+			expect(imports).toEqual(["teacup"]);
+		}),
 	);
 });

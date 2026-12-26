@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import { hostSuccess } from "@ryot-io/plugin-backend-sdk/wire";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { makeRecordingTracer } from "@ryot-io/testing/recording-tracer";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
 import {
 	Context,
 	Effect,
@@ -248,7 +247,6 @@ describe("sandbox observability host functions", () => {
 						scriptId: input.principal.scriptId,
 					});
 				}),
-			testTimeout,
 		);
 	});
 });

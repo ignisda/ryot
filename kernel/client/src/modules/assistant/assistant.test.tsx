@@ -25,9 +25,8 @@ import type {
 } from "@ryot-io/ryotql-recipes/assistant";
 import type { PluginClientCatalog } from "@ryot-io/ryotql-recipes/plugin-client-catalog";
 import { bindTestRequest, rowsResponse, rowsResult } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { useState } from "react";
 
@@ -195,7 +194,6 @@ for (const decision of ["approve", "decline"] as const) {
 					yield* Effect.promise(view.dispose);
 				}
 			}),
-		testTimeout,
 	);
 }
 
@@ -233,7 +231,6 @@ it.live(
 				yield* Effect.promise(view.dispose);
 			}
 		}),
-	testTimeout,
 );
 
 const activate: AssistantToolCall = {
@@ -277,78 +274,75 @@ const activate: AssistantToolCall = {
 };
 const activation: AssistantCallRecord = { ...record, call: activate, id: activate.id };
 
-it.live(
-	"reviews a plugin activation by what it changes, naming plugins it can't find",
-	() =>
-		Effect.gen(function* () {
-			const view = mountHostedTestScreen(
-				<AssistantApproval
-					state="pending"
-					disabled={false}
-					call={activation}
-					catalog={catalog}
-					conversationId={conversationId}
-				/>,
-				{
-					layer: makeAuthenticatedApiStub(),
-					catalogs: [...catalogs, testCatalog("ledger", { "plugin.name": "Ledger" })],
-					query: (request) =>
-						Effect.succeed(
-							"installations" in bindTestRequest(request).queries
-								? rowsResponse(
-										"installations",
-										[
-											managedInstallation({
-												scope: "system",
-												pluginId: PluginId.make("journal"),
-												installationId: "journal-installation",
-												packageId: PluginPackageId.make("test/journal"),
-												name: { key: "plugin.name", namespace: "journal" },
-											}),
-											managedInstallation({
-												pluginId: PluginId.make("ledger"),
-												packageId: PluginPackageId.make("pushed/ledger"),
-												name: { key: "plugin.name", namespace: "ledger" },
-											}),
-										],
-										{ limit: 100, hasMore: false, nextCursor: null },
-									)
-								: { data: {} },
-						),
-				},
-			);
-			try {
-				const card = yield* Effect.promise(() =>
-					screen.findByRole("region", { name: "Approve Activate a plugin" }),
-				);
-				yield* Effect.promise(() => within(card).findByText("Ledger"));
-				const section = (name: string) =>
-					within(within(card).getByRole("heading", { name }).parentElement ?? card);
-				const changes = section("What's new in this version");
-				for (const text of [
-					"api.example.com",
-					"Can send your data to this site",
-					"Journal",
-					"Ledger",
-					"Uses its data",
-					"Another plugin",
-					"Uses parts of its screens",
-				]) {
-					expect(changes.getAllByText(text).length).toBeGreaterThan(0);
-				}
-				expect(card.textContent).not.toContain("pushed/");
-				expect(card.textContent).not.toContain("draftRevision");
-				expect(within(card).queryByRole("button", { name: "Show raw input" })).toBeNull();
-				expect(
-					within(card).getByText(
-						"Activating doesn't change Home. Ryo asks for separate approval before placing anything there.",
+it.live("reviews a plugin activation by what it changes, naming plugins it can't find", () =>
+	Effect.gen(function* () {
+		const view = mountHostedTestScreen(
+			<AssistantApproval
+				state="pending"
+				disabled={false}
+				call={activation}
+				catalog={catalog}
+				conversationId={conversationId}
+			/>,
+			{
+				layer: makeAuthenticatedApiStub(),
+				catalogs: [...catalogs, testCatalog("ledger", { "plugin.name": "Ledger" })],
+				query: (request) =>
+					Effect.succeed(
+						"installations" in bindTestRequest(request).queries
+							? rowsResponse(
+									"installations",
+									[
+										managedInstallation({
+											scope: "system",
+											pluginId: PluginId.make("journal"),
+											installationId: "journal-installation",
+											packageId: PluginPackageId.make("test/journal"),
+											name: { key: "plugin.name", namespace: "journal" },
+										}),
+										managedInstallation({
+											pluginId: PluginId.make("ledger"),
+											packageId: PluginPackageId.make("pushed/ledger"),
+											name: { key: "plugin.name", namespace: "ledger" },
+										}),
+									],
+									{ limit: 100, hasMore: false, nextCursor: null },
+								)
+							: { data: {} },
 					),
-				).toBeDefined();
-			} finally {
-				yield* Effect.promise(view.dispose);
+			},
+		);
+		try {
+			const card = yield* Effect.promise(() =>
+				screen.findByRole("region", { name: "Approve Activate a plugin" }),
+			);
+			yield* Effect.promise(() => within(card).findByText("Ledger"));
+			const section = (name: string) =>
+				within(within(card).getByRole("heading", { name }).parentElement ?? card);
+			const changes = section("What's new in this version");
+			for (const text of [
+				"api.example.com",
+				"Can send your data to this site",
+				"Journal",
+				"Ledger",
+				"Uses its data",
+				"Another plugin",
+				"Uses parts of its screens",
+			]) {
+				expect(changes.getAllByText(text).length).toBeGreaterThan(0);
 			}
-		}),
-	testTimeout,
+			expect(card.textContent).not.toContain("pushed/");
+			expect(card.textContent).not.toContain("draftRevision");
+			expect(within(card).queryByRole("button", { name: "Show raw input" })).toBeNull();
+			expect(
+				within(card).getByText(
+					"Activating doesn't change Home. Ryo asks for separate approval before placing anything there.",
+				),
+			).toBeDefined();
+		} finally {
+			yield* Effect.promise(view.dispose);
+		}
+	}),
 );
 
 const sentCapture = (id: string, captureId: string) => ({
@@ -363,65 +357,62 @@ const sentCapture = (id: string, captureId: string) => ({
 	},
 });
 
-it.live(
-	"shows a sent capture's image and says when it is no longer available",
-	() =>
-		Effect.gen(function* () {
-			const turn: AssistantTranscriptTurn = {
-				prompt: "",
-				id: turnId,
-				queued: [],
-				failure: null,
-				partial: false,
-				status: "completed",
-				installedWithoutHome: null,
-				createdAt: "2026-11-13T10:00:00.000Z",
-				completedAt: "2026-11-13T10:00:12.000Z",
-				entries: [sentCapture("current", "current"), sentCapture("replaced", "replaced")],
-			};
-			const view = mountHostedTestScreen(
-				<AssistantTurn
-					turn={turn}
-					disabled={false}
-					catalog={catalog}
-					conversationId={conversationId}
-				/>,
-				{
-					query: empty,
-					layer: Layer.mergeAll(
-						makeAuthenticatedApiStub({
-							plugins: {
-								capture: (_scope, request) =>
-									request.params.captureId === "current"
-										? Effect.succeed(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]))
-										: Effect.fail(
-												new AuthenticatedApiError({
-													cause: new PluginNotFoundError({
-														reason: {
-															code: "capture-not-found",
-															captureId: request.params.captureId,
-														},
-													}),
+it.live("shows a sent capture's image and says when it is no longer available", () =>
+	Effect.gen(function* () {
+		const turn: AssistantTranscriptTurn = {
+			prompt: "",
+			id: turnId,
+			queued: [],
+			failure: null,
+			partial: false,
+			status: "completed",
+			installedWithoutHome: null,
+			createdAt: "2026-11-13T10:00:00.000Z",
+			completedAt: "2026-11-13T10:00:12.000Z",
+			entries: [sentCapture("current", "current"), sentCapture("replaced", "replaced")],
+		};
+		const view = mountHostedTestScreen(
+			<AssistantTurn
+				turn={turn}
+				disabled={false}
+				catalog={catalog}
+				conversationId={conversationId}
+			/>,
+			{
+				query: empty,
+				layer: Layer.mergeAll(
+					makeAuthenticatedApiStub({
+						plugins: {
+							capture: (_scope, request) =>
+								request.params.captureId === "current"
+									? Effect.succeed(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]))
+									: Effect.fail(
+											new AuthenticatedApiError({
+												cause: new PluginNotFoundError({
+													reason: {
+														code: "capture-not-found",
+														captureId: request.params.captureId,
+													},
 												}),
-											),
-							},
-						}),
-					),
-				},
-			);
-			try {
-				expect(
-					yield* Effect.promise(() => screen.findByRole("img", { name: "Preview capture" })),
-				).toBeDefined();
-				expect(
-					yield* Effect.promise(() => screen.findByText("This capture is no longer available.")),
-				).toBeDefined();
-				expect(screen.getAllByRole("img", { name: "Preview capture" })).toHaveLength(1);
-			} finally {
-				yield* Effect.promise(view.dispose);
-			}
-		}),
-	testTimeout,
+											}),
+										),
+						},
+					}),
+				),
+			},
+		);
+		try {
+			expect(
+				yield* Effect.promise(() => screen.findByRole("img", { name: "Preview capture" })),
+			).toBeDefined();
+			expect(
+				yield* Effect.promise(() => screen.findByText("This capture is no longer available.")),
+			).toBeDefined();
+			expect(screen.getAllByRole("img", { name: "Preview capture" })).toHaveLength(1);
+		} finally {
+			yield* Effect.promise(view.dispose);
+		}
+	}),
 );
 
 function NewChatComposer(props: { readonly onSubmitted: (id: string) => void }) {
@@ -431,23 +422,20 @@ function NewChatComposer(props: { readonly onSubmitted: (id: string) => void }) 
 	);
 }
 
-it.live(
-	"keeps history readable but replaces the composer without Pro",
-	() =>
-		Effect.gen(function* () {
-			const view = mountHostedTestScreen(<NewChatComposer onSubmitted={() => undefined} />, {
-				query: empty,
-				entitlements: [],
-				layer: makeAuthenticatedApiStub(),
-			});
-			try {
-				yield* Effect.promise(() => screen.findByText("Chatting with Ryo requires Ryot Pro."));
-				expect(screen.queryByRole("textbox")).toBeNull();
-			} finally {
-				yield* Effect.promise(view.dispose);
-			}
-		}),
-	testTimeout,
+it.live("keeps history readable but replaces the composer without Pro", () =>
+	Effect.gen(function* () {
+		const view = mountHostedTestScreen(<NewChatComposer onSubmitted={() => undefined} />, {
+			query: empty,
+			entitlements: [],
+			layer: makeAuthenticatedApiStub(),
+		});
+		try {
+			yield* Effect.promise(() => screen.findByText("Chatting with Ryo requires Ryot Pro."));
+			expect(screen.queryByRole("textbox")).toBeNull();
+		} finally {
+			yield* Effect.promise(view.dispose);
+		}
+	}),
 );
 
 function LateComposer() {
@@ -487,7 +475,6 @@ it.live.each([
 				yield* Effect.promise(view.dispose);
 			}
 		}),
-	testTimeout,
 );
 
 it.live(
@@ -548,161 +535,151 @@ it.live(
 				yield* Effect.promise(view.dispose);
 			}
 		}),
-	testTimeout,
 );
 
-it.live(
-	"replaces Send with Stop while a turn is working",
-	() =>
-		Effect.gen(function* () {
-			const stops: InterruptAssistantTurnBody[] = [];
-			function Working() {
-				const submit = useAssistantSubmit({ conversationId });
-				return (
-					<AssistantComposer
-						submit={submit}
-						disabled={false}
-						placeholder={testText("Reply")}
-						stop={{ pending: false, onStop: () => stops.push({ turnId, conversationId }) }}
-					/>
-				);
-			}
-			const view = mountHostedTestScreen(<Working />, {
-				query: empty,
-				layer: makeAuthenticatedApiStub(),
+it.live("replaces Send with Stop while a turn is working", () =>
+	Effect.gen(function* () {
+		const stops: InterruptAssistantTurnBody[] = [];
+		function Working() {
+			const submit = useAssistantSubmit({ conversationId });
+			return (
+				<AssistantComposer
+					submit={submit}
+					disabled={false}
+					placeholder={testText("Reply")}
+					stop={{ pending: false, onStop: () => stops.push({ turnId, conversationId }) }}
+				/>
+			);
+		}
+		const view = mountHostedTestScreen(<Working />, {
+			query: empty,
+			layer: makeAuthenticatedApiStub(),
+		});
+		try {
+			fireEvent.click(yield* Effect.promise(() => screen.findByRole("button", { name: "Stop" })));
+			expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+			expect(stops).toEqual([{ turnId, conversationId }]);
+		} finally {
+			yield* Effect.promise(view.dispose);
+		}
+	}),
+);
+
+it.live("saves the chosen provider API with the provider", () =>
+	Effect.gen(function* () {
+		const saved: unknown[] = [];
+		const view = mountHostedTestScreen(<AssistantProviderForm disabled={false} />, {
+			query: empty,
+			layer: makeAuthenticatedApiStub({
+				assistant: {
+					providerMetadata: () => Effect.succeed(null),
+					configureProvider: (_scope, request) =>
+						Effect.sync(() => {
+							saved.push(request.payload);
+						}),
+				},
+			}),
+		});
+		try {
+			const baseUrl = yield* Effect.promise(() =>
+				screen.findByRole("textbox", { name: "Base URL" }),
+			);
+			fireEvent.click(screen.getByRole("radio", { name: "Anthropic" }));
+			fireEvent.change(baseUrl, { target: { value: "https://api.anthropic.com" } });
+			fireEvent.change(screen.getByRole("textbox", { name: "Model" }), {
+				target: { value: "claude" },
 			});
-			try {
-				fireEvent.click(yield* Effect.promise(() => screen.findByRole("button", { name: "Stop" })));
-				expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
-				expect(stops).toEqual([{ turnId, conversationId }]);
-			} finally {
-				yield* Effect.promise(view.dispose);
-			}
-		}),
-	testTimeout,
+			fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(saved).toEqual([
+						{
+							model: "claude",
+							api: "anthropic",
+							imageInput: false,
+							contextWindow: 496_000,
+							maxOutputTokens: 32_000,
+							baseUrl: "https://api.anthropic.com",
+						},
+					]),
+				),
+			);
+		} finally {
+			yield* Effect.promise(view.dispose);
+		}
+	}),
 );
 
-it.live(
-	"saves the chosen provider API with the provider",
-	() =>
-		Effect.gen(function* () {
-			const saved: unknown[] = [];
-			const view = mountHostedTestScreen(<AssistantProviderForm disabled={false} />, {
+it.live("answers a question with chosen options and its own words", () =>
+	Effect.gen(function* () {
+		const answers: AnswerAssistantQuestionBody[] = [];
+		const asked: AssistantToolCall = {
+			kind: "tool",
+			arguments: {},
+			tool: "question",
+			modelCallId: "model",
+			requiresApproval: false,
+			id: AssistantToolCallId.make("ask"),
+		};
+		const view = mountHostedTestScreen(
+			<AssistantQuestion
+				disabled={false}
+				conversationId={conversationId}
+				entry={{
+					id: "ask",
+					answers: null,
+					state: "pending",
+					kind: "question",
+					call: { ...record, call: asked, id: asked.id },
+					questions: [
+						{ multiple: true, question: "Which charts?", options: ["Entries", "Tasks"] },
+						{ question: "What title?" },
+					],
+				}}
+			/>,
+			{
 				query: empty,
 				layer: makeAuthenticatedApiStub({
 					assistant: {
-						providerMetadata: () => Effect.succeed(null),
-						configureProvider: (_scope, request) =>
+						answer: (_scope, request) =>
 							Effect.sync(() => {
-								saved.push(request.payload);
+								answers.push(request.payload);
+								return { turnId, conversationId };
 							}),
 					},
 				}),
-			});
-			try {
-				const baseUrl = yield* Effect.promise(() =>
-					screen.findByRole("textbox", { name: "Base URL" }),
-				);
-				fireEvent.click(screen.getByRole("radio", { name: "Anthropic" }));
-				fireEvent.change(baseUrl, { target: { value: "https://api.anthropic.com" } });
-				fireEvent.change(screen.getByRole("textbox", { name: "Model" }), {
-					target: { value: "claude" },
-				});
-				fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(saved).toEqual([
-							{
-								model: "claude",
-								api: "anthropic",
-								imageInput: false,
-								contextWindow: 496_000,
-								maxOutputTokens: 32_000,
-								baseUrl: "https://api.anthropic.com",
-							},
-						]),
-					),
-				);
-			} finally {
-				yield* Effect.promise(view.dispose);
-			}
-		}),
-	testTimeout,
-);
-
-it.live(
-	"answers a question with chosen options and its own words",
-	() =>
-		Effect.gen(function* () {
-			const answers: AnswerAssistantQuestionBody[] = [];
-			const asked: AssistantToolCall = {
-				kind: "tool",
-				arguments: {},
-				tool: "question",
-				modelCallId: "model",
-				requiresApproval: false,
-				id: AssistantToolCallId.make("ask"),
-			};
-			const view = mountHostedTestScreen(
-				<AssistantQuestion
-					disabled={false}
-					conversationId={conversationId}
-					entry={{
-						id: "ask",
-						answers: null,
-						state: "pending",
-						kind: "question",
-						call: { ...record, call: asked, id: asked.id },
-						questions: [
-							{ multiple: true, question: "Which charts?", options: ["Entries", "Tasks"] },
-							{ question: "What title?" },
-						],
-					}}
-				/>,
-				{
-					query: empty,
-					layer: makeAuthenticatedApiStub({
-						assistant: {
-							answer: (_scope, request) =>
-								Effect.sync(() => {
-									answers.push(request.payload);
-									return { turnId, conversationId };
-								}),
-						},
-					}),
-				},
+			},
+		);
+		try {
+			const send = yield* Effect.promise(() =>
+				screen.findByRole("button", { name: "Send answers" }),
 			);
-			try {
-				const send = yield* Effect.promise(() =>
-					screen.findByRole("button", { name: "Send answers" }),
-				);
-				fireEvent.click(screen.getByLabelText("Entries"));
-				fireEvent.click(screen.getByLabelText("Tasks"));
-				fireEvent.change(screen.getByRole("textbox", { name: "Which charts?" }), {
-					target: { value: "Notes" },
-				});
-				expect(send.hasAttribute("disabled")).toBe(true);
-				fireEvent.change(screen.getByRole("textbox", { name: "What title?" }), {
-					target: { value: "Activity" },
-				});
-				fireEvent.click(send);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(answers).toEqual([
-							{
-								turnId,
-								conversationId,
-								toolCallId: asked.id,
-								answers: ["Entries, Tasks, and Notes", "Activity"],
-							},
-						]),
-					),
-				);
-			} finally {
-				yield* Effect.promise(view.dispose);
-			}
-		}),
-	testTimeout,
+			fireEvent.click(screen.getByLabelText("Entries"));
+			fireEvent.click(screen.getByLabelText("Tasks"));
+			fireEvent.change(screen.getByRole("textbox", { name: "Which charts?" }), {
+				target: { value: "Notes" },
+			});
+			expect(send.hasAttribute("disabled")).toBe(true);
+			fireEvent.change(screen.getByRole("textbox", { name: "What title?" }), {
+				target: { value: "Activity" },
+			});
+			fireEvent.click(send);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(answers).toEqual([
+						{
+							turnId,
+							conversationId,
+							toolCallId: asked.id,
+							answers: ["Entries, Tasks, and Notes", "Activity"],
+						},
+					]),
+				),
+			);
+		} finally {
+			yield* Effect.promise(view.dispose);
+		}
+	}),
 );
 
 const transcriptMessage = (
@@ -734,90 +711,80 @@ const transcriptMessage = (
 	},
 });
 
-it.live(
-	"loads earlier messages of a conversation a page at a time",
-	() =>
-		Effect.gen(function* () {
-			const cursors: unknown[] = [];
-			const catalogRuntime = ManagedRuntime.make(makePluginCatalogEventsTestLayer().layer);
-			const view = mountHostedTestScreen(
-				<PluginCatalogProvider
-					runtime={catalogRuntime}
-					initialCatalog={loadedPluginCatalog([])}
-					scope={{ userId: "user-1", serverUrl: ServerOrigin.make("https://example.test") }}
-				>
-					<AssistantConversation
-						disabled={false}
-						onDeleted={() => undefined}
-						onStartNew={() => undefined}
-						conversationId={conversationId}
-						renderFrame={(parts) => <main>{parts.children}</main>}
-					/>
-				</PluginCatalogProvider>,
-				{
-					layer: Layer.mergeAll(
-						makePluginCatalog([]),
-						makeAuthenticatedApiStub({
-							assistant: { providerMetadata: () => Effect.succeed(null) },
-						}),
-					),
-					query: (request) => {
-						const after = request.pages?.["messages"]?.after;
-						cursors.push(after);
-						const older = after === "older";
-						return Effect.succeed({
-							data: {
-								conversation: rowsResult(
-									[
-										{
-											revision: 1,
-											status: "idle",
-											title: "Entries",
-											id: conversationId,
-											createdAt: "2026-11-13T10:00:00.000Z",
-											updatedAt: "2026-11-13T10:00:00.000Z",
-											queued: { items: [], pageInfo: { limit: 20, hasMore: false } },
-										},
-									],
-									{ limit: 2, hasMore: false, nextCursor: null },
-								),
-								messages: rowsResult(
-									older
-										? [
-												transcriptMessage("first-reply", 2, "first", "Up 7%.", 1),
-												transcriptMessage(
-													"first-prompt",
-													1,
-													"first",
-													"How are my entries trending?",
-												),
-											]
-										: [
-												transcriptMessage("second-reply", 4, "second", "Logged.", 3),
-												transcriptMessage("second-prompt", 3, "second", "Log today's entry"),
-											],
-									{ limit: 40, hasMore: !older, nextCursor: older ? null : "older" },
-								),
-							},
-						});
-					},
+it.live("loads earlier messages of a conversation a page at a time", () =>
+	Effect.gen(function* () {
+		const cursors: unknown[] = [];
+		const catalogRuntime = ManagedRuntime.make(makePluginCatalogEventsTestLayer().layer);
+		const view = mountHostedTestScreen(
+			<PluginCatalogProvider
+				runtime={catalogRuntime}
+				initialCatalog={loadedPluginCatalog([])}
+				scope={{ userId: "user-1", serverUrl: ServerOrigin.make("https://example.test") }}
+			>
+				<AssistantConversation
+					disabled={false}
+					onDeleted={() => undefined}
+					onStartNew={() => undefined}
+					conversationId={conversationId}
+					renderFrame={(parts) => <main>{parts.children}</main>}
+				/>
+			</PluginCatalogProvider>,
+			{
+				layer: Layer.mergeAll(
+					makePluginCatalog([]),
+					makeAuthenticatedApiStub({ assistant: { providerMetadata: () => Effect.succeed(null) } }),
+				),
+				query: (request) => {
+					const after = request.pages?.["messages"]?.after;
+					cursors.push(after);
+					const older = after === "older";
+					return Effect.succeed({
+						data: {
+							conversation: rowsResult(
+								[
+									{
+										revision: 1,
+										status: "idle",
+										title: "Entries",
+										id: conversationId,
+										createdAt: "2026-11-13T10:00:00.000Z",
+										updatedAt: "2026-11-13T10:00:00.000Z",
+										queued: { items: [], pageInfo: { limit: 20, hasMore: false } },
+									},
+								],
+								{ limit: 2, hasMore: false, nextCursor: null },
+							),
+							messages: rowsResult(
+								older
+									? [
+											transcriptMessage("first-reply", 2, "first", "Up 7%.", 1),
+											transcriptMessage("first-prompt", 1, "first", "How are my entries trending?"),
+										]
+									: [
+											transcriptMessage("second-reply", 4, "second", "Logged.", 3),
+											transcriptMessage("second-prompt", 3, "second", "Log today's entry"),
+										],
+								{ limit: 40, hasMore: !older, nextCursor: older ? null : "older" },
+							),
+						},
+					});
 				},
-			);
-			try {
-				yield* Effect.promise(() => screen.findByText("Log today's entry"));
-				expect(screen.queryByText("How are my entries trending?")).toBeNull();
-				fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
-				yield* Effect.promise(() => screen.findByText("How are my entries trending?"));
-				expect(
-					screen.getAllByRole("article").map((turn) => turn.querySelector("p")?.textContent),
-				).toEqual(["How are my entries trending?", "Log today's entry"]);
-				expect(screen.queryByRole("button", { name: "Show earlier messages" })).toBeNull();
-				expect(screen.queryByText("Some earlier steps in this reply aren't shown.")).toBeNull();
-				expect(cursors).toContain("older");
-			} finally {
-				yield* Effect.promise(view.dispose);
-				yield* Effect.promise(() => catalogRuntime.dispose());
-			}
-		}),
-	testTimeout,
+			},
+		);
+		try {
+			yield* Effect.promise(() => screen.findByText("Log today's entry"));
+			expect(screen.queryByText("How are my entries trending?")).toBeNull();
+			fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
+			yield* Effect.promise(() => screen.findByText("How are my entries trending?"));
+			expect(
+				screen.getAllByRole("article").map((turn) => turn.querySelector("p")?.textContent),
+			).toEqual(["How are my entries trending?", "Log today's entry"]);
+			expect(screen.queryByRole("button", { name: "Show earlier messages" })).toBeNull();
+			expect(screen.queryByText("Some earlier steps in this reply aren't shown.")).toBeNull();
+			expect(cursors).toContain("older");
+		} finally {
+			yield* Effect.promise(view.dispose);
+			yield* Effect.promise(() => catalogRuntime.dispose());
+		}
+	}),
 );

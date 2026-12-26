@@ -1,10 +1,9 @@
 import { describe, expect } from "bun:test";
 
 import { Capacitor } from "@capacitor/core";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import type { ServerOrigin } from "#/api/origin";
@@ -63,76 +62,64 @@ const fillPasswords = (password: string, confirmation = password) => {
 };
 
 describe("Reset password route", () => {
-	it.live(
-		"validates password length and confirmation before calling the service",
-		() =>
-			Effect.gen(function* () {
-				const view = makeView();
-				const user = yield* Effect.promise(() => fillPasswords("short"));
+	it.live("validates password length and confirmation before calling the service", () =>
+		Effect.gen(function* () {
+			const view = makeView();
+			const user = yield* Effect.promise(() => fillPasswords("short"));
 
-				yield* Effect.promise(() =>
-					user.click(screen.getByRole("button", { name: "Update password" })),
-				);
-				expect(
-					yield* Effect.promise(() => screen.findByText("Password must be at least 8 characters.")),
-				).not.toBeNull();
-				expect(view.calls).toEqual([]);
+			yield* Effect.promise(() =>
+				user.click(screen.getByRole("button", { name: "Update password" })),
+			);
+			expect(
+				yield* Effect.promise(() => screen.findByText("Password must be at least 8 characters.")),
+			).not.toBeNull();
+			expect(view.calls).toEqual([]);
 
-				yield* Effect.promise(() => user.clear(screen.getByLabelText("New password")));
-				yield* Effect.promise(() => user.clear(screen.getByLabelText("Confirm password")));
-				yield* Effect.promise(() =>
-					user.type(screen.getByLabelText("New password"), "new-password"),
-				);
-				yield* Effect.promise(() =>
-					user.type(screen.getByLabelText("Confirm password"), "different-password"),
-				);
-				yield* Effect.promise(() =>
-					user.click(screen.getByRole("button", { name: "Update password" })),
-				);
-				expect(
-					yield* Effect.promise(() => screen.findByText("Passwords don't match.")),
-				).not.toBeNull();
-				expect(view.calls).toEqual([]);
-			}),
-		testTimeout,
+			yield* Effect.promise(() => user.clear(screen.getByLabelText("New password")));
+			yield* Effect.promise(() => user.clear(screen.getByLabelText("Confirm password")));
+			yield* Effect.promise(() => user.type(screen.getByLabelText("New password"), "new-password"));
+			yield* Effect.promise(() =>
+				user.type(screen.getByLabelText("Confirm password"), "different-password"),
+			);
+			yield* Effect.promise(() =>
+				user.click(screen.getByRole("button", { name: "Update password" })),
+			);
+			expect(
+				yield* Effect.promise(() => screen.findByText("Passwords don't match.")),
+			).not.toBeNull();
+			expect(view.calls).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"submits the selected server, token, and password and links back to auth",
-		() =>
-			Effect.gen(function* () {
-				const view = makeView();
-				const user = yield* Effect.promise(() => fillPasswords("new-password"));
+	it.live("submits the selected server, token, and password and links back to auth", () =>
+		Effect.gen(function* () {
+			const view = makeView();
+			const user = yield* Effect.promise(() => fillPasswords("new-password"));
 
-				yield* Effect.promise(() =>
-					user.click(screen.getByRole("button", { name: "Update password" })),
-				);
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Password updated" }));
-				expect(view.calls).toEqual([{ server, token: "reset-secret", password: "new-password" }]);
+			yield* Effect.promise(() =>
+				user.click(screen.getByRole("button", { name: "Update password" })),
+			);
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Password updated" }));
+			expect(view.calls).toEqual([{ server, token: "reset-secret", password: "new-password" }]);
 
-				yield* Effect.promise(() => user.click(screen.getByRole("button", { name: "Sign in" })));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/auth")),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() => user.click(screen.getByRole("button", { name: "Sign in" })));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.pathname).toBe("/auth")),
+			);
+		}),
 	);
 
-	it.live(
-		"redirects a native client without a server through onboarding",
-		() => {
-			const native = Capacitor.isNativePlatform;
-			Capacitor.isNativePlatform = () => true;
-			return Effect.gen(function* () {
-				const view = makeView("/reset-password?token=reset%20secret", null);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/onboarding")),
-				);
-				expect(view.router.state.location.search.redirect).toBe(
-					"/reset-password?token=reset%20secret",
-				);
-			}).pipe(Effect.ensuring(Effect.sync(() => (Capacitor.isNativePlatform = native))));
-		},
-		testTimeout,
-	);
+	it.live("redirects a native client without a server through onboarding", () => {
+		const native = Capacitor.isNativePlatform;
+		Capacitor.isNativePlatform = () => true;
+		return Effect.gen(function* () {
+			const view = makeView("/reset-password?token=reset%20secret", null);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.pathname).toBe("/onboarding")),
+			);
+			expect(view.router.state.location.search.redirect).toBe(
+				"/reset-password?token=reset%20secret",
+			);
+		}).pipe(Effect.ensuring(Effect.sync(() => (Capacitor.isNativePlatform = native))));
+	});
 });

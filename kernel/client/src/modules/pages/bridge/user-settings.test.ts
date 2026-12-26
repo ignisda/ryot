@@ -4,8 +4,7 @@ import type { PreparedClientPage } from "@ryot-io/contract/modules/pages/schemas
 import type { ExecutionRequest } from "@ryot-io/contract/modules/ryotql/request";
 import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { pluginInstallationUserSettingsRecipe } from "@ryot-io/ryotql-recipes/plugin-user-settings";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { AuthenticatedApi, AuthenticatedApiError } from "#/api/authenticated";
@@ -112,71 +111,62 @@ const read = (
 ) => pluginUserSettingsOutcome({ api, scope, contributors, currentScope, request: { pluginId } });
 
 describe("plugin user settings bridge read", () => {
-	it.effect(
-		"reads contributing plugins with defaults and refuses installed non-contributors",
-		() =>
-			Effect.gen(function* () {
-				const { api, executed } = makeApi();
+	it.effect("reads contributing plugins with defaults and refuses installed non-contributors", () =>
+		Effect.gen(function* () {
+			const { api, executed } = makeApi();
 
-				expect(yield* read(api, pluginA)).toEqual({
-					outcome: "success",
-					value: { limit: 5, enabled: true },
-				});
-				expect(yield* read(api, pluginB)).toEqual({ value: {}, outcome: "success" });
-				expect(yield* read(api, pluginC)).toEqual({
-					outcome: "failure",
-					reason: "invalid-request",
-				});
-				expect(executed).toEqual([
-					{
-						scope,
-						request: {
-							arguments: { pluginId: pluginA },
-							source: { kind: "inline", document: pluginInstallationUserSettingsRecipe.document },
-						},
+			expect(yield* read(api, pluginA)).toEqual({
+				outcome: "success",
+				value: { limit: 5, enabled: true },
+			});
+			expect(yield* read(api, pluginB)).toEqual({ value: {}, outcome: "success" });
+			expect(yield* read(api, pluginC)).toEqual({ outcome: "failure", reason: "invalid-request" });
+			expect(executed).toEqual([
+				{
+					scope,
+					request: {
+						arguments: { pluginId: pluginA },
+						source: { kind: "inline", document: pluginInstallationUserSettingsRecipe.document },
 					},
-					{
-						scope,
-						request: {
-							arguments: { pluginId: pluginB },
-							source: { kind: "inline", document: pluginInstallationUserSettingsRecipe.document },
-						},
+				},
+				{
+					scope,
+					request: {
+						arguments: { pluginId: pluginB },
+						source: { kind: "inline", document: pluginInstallationUserSettingsRecipe.document },
 					},
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 
-	it.effect(
-		"refuses requests after a scope switch, including one during the read",
-		() =>
-			Effect.gen(function* () {
-				let current: ApiScope | undefined = otherScope;
-				const switched = makeApi();
-				expect(yield* read(switched.api, pluginA, () => current)).toEqual({
-					outcome: "failure",
-					reason: "invalid-request",
-				});
-				current = undefined;
-				expect(yield* read(switched.api, pluginA, () => current)).toEqual({
-					outcome: "failure",
-					reason: "invalid-request",
-				});
-				expect(switched.executed).toEqual([]);
+	it.effect("refuses requests after a scope switch, including one during the read", () =>
+		Effect.gen(function* () {
+			let current: ApiScope | undefined = otherScope;
+			const switched = makeApi();
+			expect(yield* read(switched.api, pluginA, () => current)).toEqual({
+				outcome: "failure",
+				reason: "invalid-request",
+			});
+			current = undefined;
+			expect(yield* read(switched.api, pluginA, () => current)).toEqual({
+				outcome: "failure",
+				reason: "invalid-request",
+			});
+			expect(switched.executed).toEqual([]);
 
-				current = scope;
-				const during = makeApi({
-					onExecute: () => {
-						current = otherScope;
-					},
-				});
-				expect(yield* read(during.api, pluginA, () => current)).toEqual({
-					outcome: "failure",
-					reason: "invalid-request",
-				});
-				expect(during.executed).toHaveLength(1);
-			}),
-		testTimeout,
+			current = scope;
+			const during = makeApi({
+				onExecute: () => {
+					current = otherScope;
+				},
+			});
+			expect(yield* read(during.api, pluginA, () => current)).toEqual({
+				outcome: "failure",
+				reason: "invalid-request",
+			});
+			expect(during.executed).toHaveLength(1);
+		}),
 	);
 });
 
@@ -239,6 +229,5 @@ describe("account bridge read", () => {
 					reason: "invalid-request",
 				});
 			}),
-		testTimeout,
 	);
 });

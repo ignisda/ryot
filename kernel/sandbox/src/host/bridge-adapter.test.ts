@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
+import { it } from "@ryot-io/testing/effect-test";
 import { objectContaining, stringContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { bindSandboxHostFunctions } from "./bridge-adapter";
@@ -49,133 +48,121 @@ const makeImplementations = (
 });
 
 describe("bindSandboxHostFunctions", () => {
-	it.effect(
-		"preserves boundary reason data in the normal host failure result",
-		() =>
-			Effect.gen(function* () {
-				const bound = bindSandboxHostFunctions(
-					makeImplementations({
-						getPluginConfig: () =>
-							Effect.fail({
-								message: "A required plugin config value is not configured",
-								data: { keys: ["apiToken"], code: "missing-required-config" },
-							}),
-					}),
-					input,
-				);
-				const result = yield* bound.getPluginConfig([{ required: ["apiToken"] }]);
-
-				expect(result).toEqual<unknown>(
-					objectContaining({
-						success: false,
-						error: stringContaining("not configured"),
-						data: objectContaining({ keys: ["apiToken"], code: "missing-required-config" }),
-					}),
-				);
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"binds entitlements and bounded managed asset verification without a user id",
-		() =>
-			Effect.gen(function* () {
-				const calls: unknown[] = [];
-				const implementations = makeImplementations({
-					getEntitlements: (runInput) => {
-						calls.push({ runInput, operation: "getEntitlements" });
-						return Effect.succeed(["pro"] as const);
-					},
-					verifyManagedAssets: (runInput, locators) => {
-						calls.push({ locators, runInput, operation: "verifyManagedAssets" });
-						return Effect.succeed(null);
-					},
-				});
-				const bound = bindSandboxHostFunctions(implementations, input);
-				const locators = Array.from({ length: 500 }, (_, index) => ({
-					type: "local" as const,
-					key: `managed/${index}`,
-				}));
-
-				expect(yield* bound.getEntitlements([])).toEqual({ data: ["pro"], success: true });
-				expect(yield* bound.verifyManagedAssets([locators])).toEqual({ data: null, success: true });
-				expect(yield* bound.verifyManagedAssets([locators, "caller-selected-user"])).toEqual({
-					success: false,
-					error: "verifyManagedAssets received an invalid number of arguments",
-				});
-				expect(
-					yield* bound.verifyManagedAssets([
-						Array.from({ length: 501 }, (_, index) => ({
-							type: "s3" as const,
-							key: `managed/${index}`,
-						})),
-					]),
-				).toMatchObject({ success: false });
-				expect(calls).toEqual([
-					{ runInput: input, operation: "getEntitlements" },
-					{ locators, runInput: input, operation: "verifyManagedAssets" },
-				]);
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"preserves only allowlisted managed asset failure data",
-		() =>
-			Effect.gen(function* () {
-				const implementations = makeImplementations({
-					verifyManagedAssets: (_runInput, locators) =>
+	it.effect("preserves boundary reason data in the normal host failure result", () =>
+		Effect.gen(function* () {
+			const bound = bindSandboxHostFunctions(
+				makeImplementations({
+					getPluginConfig: () =>
 						Effect.fail({
-							message: "Asset verification failed",
-							data: managedAssetFailure(locators[0]?.key),
+							message: "A required plugin config value is not configured",
+							data: { keys: ["apiToken"], code: "missing-required-config" },
 						}),
-				});
-				const bound = bindSandboxHostFunctions(implementations, input);
+				}),
+				input,
+			);
+			const result = yield* bound.getPluginConfig([{ required: ["apiToken"] }]);
 
-				expect(yield* bound.verifyManagedAssets([[{ type: "local", key: "forbidden" }]])).toEqual({
+			expect(result).toEqual<unknown>(
+				objectContaining({
 					success: false,
-					data: { code: "asset-forbidden" },
-					error: "Asset verification failed",
-				});
-				expect(yield* bound.verifyManagedAssets([[{ type: "local", key: "private" }]])).toEqual({
-					success: false,
-					data: { code: "asset-forbidden" },
-					error: "Asset verification failed",
-				});
-				expect(yield* bound.verifyManagedAssets([[{ type: "local", key: "unknown" }]])).toEqual({
-					success: false,
-					error: "Asset verification failed",
-				});
-				expect(yield* bound.verifyManagedAssets([[{ type: "local", key: "boundary" }]])).toEqual({
-					success: false,
-					error: "Asset verification failed",
-					data: { code: "unavailable-operation", operation: "verifyManagedAssets" },
-				});
-			}),
-		testTimeout,
+					error: stringContaining("not configured"),
+					data: objectContaining({ keys: ["apiToken"], code: "missing-required-config" }),
+				}),
+			);
+		}),
 	);
 
-	it.effect(
-		"preserves HTTP failure details from a typed implementation",
-		() =>
-			Effect.gen(function* () {
-				const implementations = makeImplementations({
-					httpCall: () =>
-						Effect.fail({
-							message: "HTTP 429",
-							data: { status: 429, body: "rate limited", headers: { "retry-after": "10" } },
-						}),
-				});
-				const bound = bindSandboxHostFunctions(implementations, input);
-				const result = yield* bound.httpCall(["GET", "https://example.com"]);
+	it.effect("binds entitlements and bounded managed asset verification without a user id", () =>
+		Effect.gen(function* () {
+			const calls: unknown[] = [];
+			const implementations = makeImplementations({
+				getEntitlements: (runInput) => {
+					calls.push({ runInput, operation: "getEntitlements" });
+					return Effect.succeed(["pro"] as const);
+				},
+				verifyManagedAssets: (runInput, locators) => {
+					calls.push({ locators, runInput, operation: "verifyManagedAssets" });
+					return Effect.succeed(null);
+				},
+			});
+			const bound = bindSandboxHostFunctions(implementations, input);
+			const locators = Array.from({ length: 500 }, (_, index) => ({
+				type: "local" as const,
+				key: `managed/${index}`,
+			}));
 
-				expect(result).toEqual({
-					success: false,
-					error: "HTTP 429",
-					data: { status: 429, body: "rate limited", headers: { "retry-after": "10" } },
-				});
-			}),
-		testTimeout,
+			expect(yield* bound.getEntitlements([])).toEqual({ data: ["pro"], success: true });
+			expect(yield* bound.verifyManagedAssets([locators])).toEqual({ data: null, success: true });
+			expect(yield* bound.verifyManagedAssets([locators, "caller-selected-user"])).toEqual({
+				success: false,
+				error: "verifyManagedAssets received an invalid number of arguments",
+			});
+			expect(
+				yield* bound.verifyManagedAssets([
+					Array.from({ length: 501 }, (_, index) => ({
+						type: "s3" as const,
+						key: `managed/${index}`,
+					})),
+				]),
+			).toMatchObject({ success: false });
+			expect(calls).toEqual([
+				{ runInput: input, operation: "getEntitlements" },
+				{ locators, runInput: input, operation: "verifyManagedAssets" },
+			]);
+		}),
+	);
+
+	it.effect("preserves only allowlisted managed asset failure data", () =>
+		Effect.gen(function* () {
+			const implementations = makeImplementations({
+				verifyManagedAssets: (_runInput, locators) =>
+					Effect.fail({
+						message: "Asset verification failed",
+						data: managedAssetFailure(locators[0]?.key),
+					}),
+			});
+			const bound = bindSandboxHostFunctions(implementations, input);
+
+			expect(yield* bound.verifyManagedAssets([[{ type: "local", key: "forbidden" }]])).toEqual({
+				success: false,
+				data: { code: "asset-forbidden" },
+				error: "Asset verification failed",
+			});
+			expect(yield* bound.verifyManagedAssets([[{ type: "local", key: "private" }]])).toEqual({
+				success: false,
+				data: { code: "asset-forbidden" },
+				error: "Asset verification failed",
+			});
+			expect(yield* bound.verifyManagedAssets([[{ type: "local", key: "unknown" }]])).toEqual({
+				success: false,
+				error: "Asset verification failed",
+			});
+			expect(yield* bound.verifyManagedAssets([[{ type: "local", key: "boundary" }]])).toEqual({
+				success: false,
+				error: "Asset verification failed",
+				data: { code: "unavailable-operation", operation: "verifyManagedAssets" },
+			});
+		}),
+	);
+
+	it.effect("preserves HTTP failure details from a typed implementation", () =>
+		Effect.gen(function* () {
+			const implementations = makeImplementations({
+				httpCall: () =>
+					Effect.fail({
+						message: "HTTP 429",
+						data: { status: 429, body: "rate limited", headers: { "retry-after": "10" } },
+					}),
+			});
+			const bound = bindSandboxHostFunctions(implementations, input);
+			const result = yield* bound.httpCall(["GET", "https://example.com"]);
+
+			expect(result).toEqual({
+				success: false,
+				error: "HTTP 429",
+				data: { status: 429, body: "rate limited", headers: { "retry-after": "10" } },
+			});
+		}),
 	);
 
 	it.effect(
@@ -204,40 +191,36 @@ describe("bindSandboxHostFunctions", () => {
 				expect(calls).toBe(1);
 				expect(receivedUserId).toBe("user-1");
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"normalizes transport null only for optional tuple arguments",
-		() =>
-			Effect.gen(function* () {
-				const calls: Array<{ fnName: string; value: unknown }> = [];
-				const implementations = makeImplementations({
-					httpCall: (_runInput, _method, _url, options) => {
-						calls.push({ value: options, fnName: "httpCall" });
-						return Effect.fail({ message: "reached" });
-					},
-					listIntegrations: (_runInput, options) => {
-						calls.push({ value: options, fnName: "listIntegrations" });
-						return Effect.fail({ message: "reached" });
-					},
-				});
-				const bound = bindSandboxHostFunctions(implementations, input);
+	it.effect("normalizes transport null only for optional tuple arguments", () =>
+		Effect.gen(function* () {
+			const calls: Array<{ fnName: string; value: unknown }> = [];
+			const implementations = makeImplementations({
+				httpCall: (_runInput, _method, _url, options) => {
+					calls.push({ value: options, fnName: "httpCall" });
+					return Effect.fail({ message: "reached" });
+				},
+				listIntegrations: (_runInput, options) => {
+					calls.push({ value: options, fnName: "listIntegrations" });
+					return Effect.fail({ message: "reached" });
+				},
+			});
+			const bound = bindSandboxHostFunctions(implementations, input);
 
-				expect(yield* bound.httpCall(["GET", "https://example.com", null])).toEqual({
-					success: false,
-					error: "reached",
-				});
-				expect(yield* bound.listIntegrations([null])).toEqual({ success: false, error: "reached" });
-				expect(yield* bound.getPluginConfig([{ required: [null] }])).toEqual({
-					success: false,
-					error: "0.required.0: Expected string",
-				});
-				expect(calls).toEqual([
-					{ value: undefined, fnName: "httpCall" },
-					{ value: undefined, fnName: "listIntegrations" },
-				]);
-			}),
-		testTimeout,
+			expect(yield* bound.httpCall(["GET", "https://example.com", null])).toEqual({
+				success: false,
+				error: "reached",
+			});
+			expect(yield* bound.listIntegrations([null])).toEqual({ success: false, error: "reached" });
+			expect(yield* bound.getPluginConfig([{ required: [null] }])).toEqual({
+				success: false,
+				error: "0.required.0: Expected string",
+			});
+			expect(calls).toEqual([
+				{ value: undefined, fnName: "httpCall" },
+				{ value: undefined, fnName: "listIntegrations" },
+			]);
+		}),
 	);
 });

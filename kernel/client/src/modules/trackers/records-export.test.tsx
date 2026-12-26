@@ -2,8 +2,8 @@ import { expect } from "bun:test";
 
 import type { TrackerDefinition } from "@ryot-io/contract/modules/applications/trackers";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer, Schema } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";

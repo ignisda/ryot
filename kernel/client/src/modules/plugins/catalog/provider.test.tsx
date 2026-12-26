@@ -8,9 +8,8 @@ import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { RyotProvider } from "@ryot-io/plugin-client-sdk/react";
 import { createTestRyotClock } from "@ryot-io/plugin-client-sdk/testing";
 import type { PluginClientCatalog } from "@ryot-io/ryotql-recipes/plugin-client-catalog";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Layer, ManagedRuntime, Schedule } from "effect";
 import type { ReactNode } from "react";
 
@@ -171,7 +170,6 @@ describe("plugin catalog provider", () => {
 				),
 			);
 		},
-		testTimeout,
 	);
 
 	it.live(
@@ -196,40 +194,36 @@ describe("plugin catalog provider", () => {
 				view.unmount();
 				yield* Effect.promise(() => view.runtime.dispose());
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"keeps one subscription across child rerenders and multiple consumers",
-		() =>
-			Effect.gen(function* () {
-				const view = makeView(
-					() => Effect.die("not used"),
+	it.live("keeps one subscription across child rerenders and multiple consumers", () =>
+		Effect.gen(function* () {
+			const view = makeView(
+				() => Effect.die("not used"),
+				<>
+					<CatalogConsumer name="first" />
+					<CatalogConsumer name="second" />
+				</>,
+			);
+
+			yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(true)));
+			expect(view.events.getSubscriptionCount()).toBe(1);
+
+			view.rerender(
+				view.tree(
 					<>
 						<CatalogConsumer name="first" />
 						<CatalogConsumer name="second" />
+						<CatalogConsumer name="third" />
 					</>,
-				);
+				),
+			);
 
-				yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(true)));
-				expect(view.events.getSubscriptionCount()).toBe(1);
-
-				view.rerender(
-					view.tree(
-						<>
-							<CatalogConsumer name="first" />
-							<CatalogConsumer name="second" />
-							<CatalogConsumer name="third" />
-						</>,
-					),
-				);
-
-				expect(screen.getByText("third:source-hash")).toBeTruthy();
-				expect(view.events.getSubscriptionCount()).toBe(1);
-				view.unmount();
-				yield* Effect.promise(() => view.runtime.dispose());
-			}),
-		testTimeout,
+			expect(screen.getByText("third:source-hash")).toBeTruthy();
+			expect(view.events.getSubscriptionCount()).toBe(1);
+			view.unmount();
+			yield* Effect.promise(() => view.runtime.dispose());
+		}),
 	);
 
 	it.live(
@@ -261,30 +255,26 @@ describe("plugin catalog provider", () => {
 					yield* Effect.promise(() => view.runtime.dispose());
 				}),
 			),
-		testTimeout,
 	);
 
-	it.live(
-		"interrupts an in-flight event refresh when the provider unmounts",
-		() =>
-			Effect.gen(function* () {
-				const started = Deferred.makeUnsafe<void>();
-				const cancelled = Deferred.makeUnsafe<void>();
-				const view = makeView(() =>
-					Effect.acquireRelease(Deferred.succeed(started, undefined), () =>
-						Deferred.succeed(cancelled, undefined),
-					).pipe(Effect.andThen(Effect.never), Effect.scoped),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(true)));
+	it.live("interrupts an in-flight event refresh when the provider unmounts", () =>
+		Effect.gen(function* () {
+			const started = Deferred.makeUnsafe<void>();
+			const cancelled = Deferred.makeUnsafe<void>();
+			const view = makeView(() =>
+				Effect.acquireRelease(Deferred.succeed(started, undefined), () =>
+					Deferred.succeed(cancelled, undefined),
+				).pipe(Effect.andThen(Effect.never), Effect.scoped),
+			);
+			yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(true)));
 
-				act(() => view.events.send());
-				yield* Deferred.await(started);
-				view.removeProvider();
+			act(() => view.events.send());
+			yield* Deferred.await(started);
+			view.removeProvider();
 
-				yield* Deferred.await(cancelled);
-				yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(false)));
-				yield* Effect.promise(() => view.runtime.dispose());
-			}),
-		testTimeout,
+			yield* Deferred.await(cancelled);
+			yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(false)));
+			yield* Effect.promise(() => view.runtime.dispose());
+		}),
 	);
 });

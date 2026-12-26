@@ -12,9 +12,8 @@ import {
 import { kernelCapabilityId } from "@ryot-io/contract/schema/capability";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import type { AssistantCallRecord } from "@ryot-io/ryotql-recipes/assistant";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { makeAuthenticatedApiStub } from "#/api/ports.test-layer";
@@ -116,42 +115,39 @@ const approve = (card: HTMLElement, decisions: readonly DecideAssistantToolCallB
 const detail = (card: HTMLElement, label: string) =>
 	within(card).getByText(label, { selector: "dt" }).nextElementSibling?.textContent;
 
-it.live(
-	"previews a form through its preset and keeps sample answers local",
-	() =>
-		Effect.gen(function* () {
-			const { card, queries, decisions } = yield* mountApproval(
-				proposal(
-					{
-						fields,
-						kind: "form",
-						remove: false,
-						key: "tracker-key",
-						preset: {
-							id: "morning",
-							name: "Morning",
-							rules: [
-								{ when: null, initial: 70, hidden: false, required: true, fieldId: "weight" },
-								{ when: null, hidden: true, initial: null, required: false, fieldId: "note" },
-							],
-						},
+it.live("previews a form through its preset and keeps sample answers local", () =>
+	Effect.gen(function* () {
+		const { card, queries, decisions } = yield* mountApproval(
+			proposal(
+				{
+					fields,
+					kind: "form",
+					remove: false,
+					key: "tracker-key",
+					preset: {
+						id: "morning",
+						name: "Morning",
+						rules: [
+							{ when: null, initial: 70, hidden: false, required: true, fieldId: "weight" },
+							{ when: null, hidden: true, initial: null, required: false, fieldId: "note" },
+						],
 					},
-					{ title: "Body" },
-				),
-			);
-			expect(within(card).getByText("Sets up a form for a tracker")).toBeDefined();
-			expect(detail(card, "Form")).toBe("Morning");
-			const sample = within(card).getByRole("region", { name: "Try it" });
-			const weight = within(sample).getByRole("textbox", { name: "Weight" });
-			expect(weight).toHaveProperty("value", "70");
-			expect(within(sample).queryByRole("textbox", { name: "Note" })).toBeNull();
-			fireEvent.click(within(sample).getByRole("radio", { name: "All questions" }));
-			fireEvent.change(within(sample).getByRole("textbox", { name: "Note" }), {
-				target: { value: "Private sample" },
-			});
-			expect(within(card).queryByText(/tracker-key|morning/)).toBeNull();
-			yield* approve(card, decisions);
-			expect(queries).toEqual([]);
-		}).pipe(Effect.scoped),
-	testTimeout,
+				},
+				{ title: "Body" },
+			),
+		);
+		expect(within(card).getByText("Sets up a form for a tracker")).toBeDefined();
+		expect(detail(card, "Form")).toBe("Morning");
+		const sample = within(card).getByRole("region", { name: "Try it" });
+		const weight = within(sample).getByRole("textbox", { name: "Weight" });
+		expect(weight).toHaveProperty("value", "70");
+		expect(within(sample).queryByRole("textbox", { name: "Note" })).toBeNull();
+		fireEvent.click(within(sample).getByRole("radio", { name: "All questions" }));
+		fireEvent.change(within(sample).getByRole("textbox", { name: "Note" }), {
+			target: { value: "Private sample" },
+		});
+		expect(within(card).queryByText(/tracker-key|morning/)).toBeNull();
+		yield* approve(card, decisions);
+		expect(queries).toEqual([]);
+	}).pipe(Effect.scoped),
 );

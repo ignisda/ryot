@@ -1,10 +1,9 @@
 import { describe, expect } from "bun:test";
 
 import { Capacitor } from "@capacitor/core";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import type { ServerOrigin } from "#/api/origin";
@@ -57,45 +56,39 @@ const enterLocalServer = Effect.fn(function* (user: ReturnType<typeof userEvent.
 });
 
 describe("onboarding route", () => {
-	it.live(
-		"explains local network access before Android asks for it, then connects",
-		() =>
-			asNative(
-				Effect.gen(function* () {
-					const user = userEvent.setup();
-					const answer = { granted: false };
-					const calls = makeView(answer);
+	it.live("explains local network access before Android asks for it, then connects", () =>
+		asNative(
+			Effect.gen(function* () {
+				const user = userEvent.setup();
+				const answer = { granted: false };
+				const calls = makeView(answer);
 
-					yield* enterLocalServer(user);
-					expect(screen.getByText(/This server is on your local network/)).toBeTruthy();
-					expect(calls).toEqual([]);
+				yield* enterLocalServer(user);
+				expect(screen.getByText(/This server is on your local network/)).toBeTruthy();
+				expect(calls).toEqual([]);
 
-					answer.granted = true;
-					yield* Effect.promise(() =>
-						user.click(screen.getByRole("button", { name: "Allow access" })),
-					);
-					expect(calls).toEqual(["request", `connect ${localServer}`]);
-				}),
-			),
-		testTimeout,
+				answer.granted = true;
+				yield* Effect.promise(() =>
+					user.click(screen.getByRole("button", { name: "Allow access" })),
+				);
+				expect(calls).toEqual(["request", `connect ${localServer}`]);
+			}),
+		),
 	);
 
-	it.live(
-		"points to Android settings instead of connecting when access is refused",
-		() =>
-			asNative(
-				Effect.gen(function* () {
-					const user = userEvent.setup();
-					const calls = makeView({ granted: false });
+	it.live("points to Android settings instead of connecting when access is refused", () =>
+		asNative(
+			Effect.gen(function* () {
+				const user = userEvent.setup();
+				const calls = makeView({ granted: false });
 
-					yield* enterLocalServer(user);
-					yield* Effect.promise(() =>
-						user.click(screen.getByRole("button", { name: "Allow access" })),
-					);
-					yield* Effect.promise(() => screen.findByText(/Allow it for Ryot in Android settings/));
-					expect(calls).toEqual(["request"]);
-				}),
-			),
-		testTimeout,
+				yield* enterLocalServer(user);
+				yield* Effect.promise(() =>
+					user.click(screen.getByRole("button", { name: "Allow access" })),
+				);
+				yield* Effect.promise(() => screen.findByText(/Allow it for Ryot in Android settings/));
+				expect(calls).toEqual(["request"]);
+			}),
+		),
 	);
 });

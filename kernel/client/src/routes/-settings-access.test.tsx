@@ -5,9 +5,8 @@ import { ApiKeyId, ConnectedAppId } from "@ryot-io/contract/schema/brands";
 import type { ApiKeyItem } from "@ryot-io/ryotql-recipes/api-keys";
 import type { ConnectedAppsPage } from "@ryot-io/ryotql-recipes/connected-apps";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import type { AuthenticatedApiOverrides } from "#/api/ports.test-layer";
@@ -99,131 +98,115 @@ const mountView = (options: {
 	return { queries };
 };
 
-it.live(
-	"creates a named key and shows its secret once",
-	() =>
-		Effect.gen(function* () {
-			const requests: CreateRequest[] = [];
-			let keys: readonly KeyRow[] = [];
-			mountView({
-				keys: () => keys,
-				created: (request) => {
-					requests.push(request);
-					keys = [makeKey({ name: "Laptop", id: ApiKeyId.make("key_new") })];
-				},
-			});
+it.live("creates a named key and shows its secret once", () =>
+	Effect.gen(function* () {
+		const requests: CreateRequest[] = [];
+		let keys: readonly KeyRow[] = [];
+		mountView({
+			keys: () => keys,
+			created: (request) => {
+				requests.push(request);
+				keys = [makeKey({ name: "Laptop", id: ApiKeyId.make("key_new") })];
+			},
+		});
 
-			const empty = yield* Effect.promise(() => screen.findByText("No API keys yet"));
-			fireEvent.click(within(empty.parentElement ?? document.body).getByRole("button"));
-			const dialog = yield* Effect.promise(() =>
-				screen.findByRole("dialog", { name: "Create API key" }),
-			);
-			fireEvent.click(within(dialog).getByRole("button", { name: "Create key" }));
-			yield* Effect.promise(() => within(dialog).findByText("Enter a name for this key."));
-			expect(requests).toEqual([]);
+		const empty = yield* Effect.promise(() => screen.findByText("No API keys yet"));
+		fireEvent.click(within(empty.parentElement ?? document.body).getByRole("button"));
+		const dialog = yield* Effect.promise(() =>
+			screen.findByRole("dialog", { name: "Create API key" }),
+		);
+		fireEvent.click(within(dialog).getByRole("button", { name: "Create key" }));
+		yield* Effect.promise(() => within(dialog).findByText("Enter a name for this key."));
+		expect(requests).toEqual([]);
 
-			fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "  Laptop " } });
-			fireEvent.click(within(dialog).getByRole("radio", { name: "Never" }));
-			expect(within(dialog).getByText("The key works until you revoke it.")).toBeTruthy();
-			const submit = within(dialog).getByRole("button", { name: "Create key" });
-			yield* Effect.promise(() =>
-				waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false)),
-			);
-			fireEvent.click(submit);
+		fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "  Laptop " } });
+		fireEvent.click(within(dialog).getByRole("radio", { name: "Never" }));
+		expect(within(dialog).getByText("The key works until you revoke it.")).toBeTruthy();
+		const submit = within(dialog).getByRole("button", { name: "Create key" });
+		yield* Effect.promise(() => waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false)));
+		fireEvent.click(submit);
 
-			const revealed = yield* Effect.promise(() =>
-				screen.findByRole("dialog", { name: "Save your API key" }),
-			);
-			expect(within(revealed).getByLabelText("Laptop").textContent).toBe("abc123secretvalue");
-			expect(requests).toEqual([
-				{ payload: { name: "Laptop", expiresInDays: null, writeAccess: "confirm" } },
-			]);
-			fireEvent.click(within(revealed).getByRole("button", { name: "Done" }));
-			yield* Effect.promise(() => screen.findByRole("listitem"));
-			expect(screen.getByText("Laptop")).toBeTruthy();
-			expect(screen.queryByText("abc123secretvalue")).toBeNull();
-		}),
-	testTimeout,
+		const revealed = yield* Effect.promise(() =>
+			screen.findByRole("dialog", { name: "Save your API key" }),
+		);
+		expect(within(revealed).getByLabelText("Laptop").textContent).toBe("abc123secretvalue");
+		expect(requests).toEqual([
+			{ payload: { name: "Laptop", expiresInDays: null, writeAccess: "confirm" } },
+		]);
+		fireEvent.click(within(revealed).getByRole("button", { name: "Done" }));
+		yield* Effect.promise(() => screen.findByRole("listitem"));
+		expect(screen.getByText("Laptop")).toBeTruthy();
+		expect(screen.queryByText("abc123secretvalue")).toBeNull();
+	}),
 );
 
-it.live(
-	"lists key status and revokes a key after confirmation",
-	() =>
-		Effect.gen(function* () {
-			const revoked: ApiKeyId[] = [];
-			mountView({
-				revoked: (id) => revoked.push(id),
-				keys: () => [
-					makeKey({
-						expiresAt: new Date(nowMs + 3 * DAY_MS).toISOString(),
-						lastUsedAt: new Date(nowMs - 2 * 3_600_000).toISOString(),
-					}),
-					makeKey({
-						name: "Old script",
-						id: ApiKeyId.make("key_2"),
-						expiresAt: new Date(nowMs - DAY_MS).toISOString(),
-					}),
-					makeKey({
-						expiresAt: null,
-						name: "Forever",
-						id: ApiKeyId.make("key_3"),
-						createdAt: new Date(nowMs - 2 * DAY_MS).toISOString(),
-					}),
-				],
-			});
+it.live("lists key status and revokes a key after confirmation", () =>
+	Effect.gen(function* () {
+		const revoked: ApiKeyId[] = [];
+		mountView({
+			revoked: (id) => revoked.push(id),
+			keys: () => [
+				makeKey({
+					expiresAt: new Date(nowMs + 3 * DAY_MS).toISOString(),
+					lastUsedAt: new Date(nowMs - 2 * 3_600_000).toISOString(),
+				}),
+				makeKey({
+					name: "Old script",
+					id: ApiKeyId.make("key_2"),
+					expiresAt: new Date(nowMs - DAY_MS).toISOString(),
+				}),
+				makeKey({
+					expiresAt: null,
+					name: "Forever",
+					id: ApiKeyId.make("key_3"),
+					createdAt: new Date(nowMs - 2 * DAY_MS).toISOString(),
+				}),
+			],
+		});
 
-			const keys = yield* Effect.promise(() => screen.findByRole("list", { name: "API keys" }));
-			const [home, old, forever] = within(keys).getAllByRole("listitem");
-			expect(home.textContent).toContain("Allow changes without asking");
-			expect(home.textContent).toContain("Expires soon");
-			expect(home.textContent).toContain("Last used 2 hours ago");
-			expect(old.textContent).toContain("Expired");
-			expect(old.textContent).not.toContain("Expires soon");
-			expect(forever.textContent).toContain("Never expires");
-			expect(forever.textContent).toContain("Never used");
+		const keys = yield* Effect.promise(() => screen.findByRole("list", { name: "API keys" }));
+		const [home, old, forever] = within(keys).getAllByRole("listitem");
+		expect(home.textContent).toContain("Allow changes without asking");
+		expect(home.textContent).toContain("Expires soon");
+		expect(home.textContent).toContain("Last used 2 hours ago");
+		expect(old.textContent).toContain("Expired");
+		expect(old.textContent).not.toContain("Expires soon");
+		expect(forever.textContent).toContain("Never expires");
+		expect(forever.textContent).toContain("Never used");
 
-			fireEvent.click(screen.getByRole("button", { name: "Revoke Old script" }));
-			const confirm = yield* Effect.promise(() =>
-				screen.findByRole("alertdialog", { name: 'Revoke "Old script"?' }),
-			);
-			fireEvent.click(within(confirm).getByRole("button", { name: "Revoke key" }));
-			yield* Effect.promise(() => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()));
-			expect(revoked).toEqual([ApiKeyId.make("key_2")]);
-		}),
-	testTimeout,
+		fireEvent.click(screen.getByRole("button", { name: "Revoke Old script" }));
+		const confirm = yield* Effect.promise(() =>
+			screen.findByRole("alertdialog", { name: 'Revoke "Old script"?' }),
+		);
+		fireEvent.click(within(confirm).getByRole("button", { name: "Revoke key" }));
+		yield* Effect.promise(() => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()));
+		expect(revoked).toEqual([ApiKeyId.make("key_2")]);
+	}),
 );
 
-it.live(
-	"lists connected apps with their access and revokes one after confirmation",
-	() =>
-		Effect.gen(function* () {
-			const revoked: ConnectedAppId[] = [];
-			mountView({ keys: () => [], apps: [claudeApp], revokedApp: (id) => revoked.push(id) });
-			const apps = yield* Effect.promise(() =>
-				screen.findByRole("list", { name: "Connected apps" }),
-			);
-			const [claude] = within(apps).getAllByRole("listitem");
-			expect(claude.textContent).toContain("Ask before each change");
-			expect(claude.textContent).toContain("Never used");
-			fireEvent.click(screen.getByRole("button", { name: "Revoke Claude" }));
-			const confirm = yield* Effect.promise(() =>
-				screen.findByRole("alertdialog", { name: 'Revoke "Claude"?' }),
-			);
-			fireEvent.click(within(confirm).getByRole("button", { name: "Revoke access" }));
-			yield* Effect.promise(() => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()));
-			expect(revoked).toEqual([ConnectedAppId.make("consent-1")]);
-		}),
-	testTimeout,
+it.live("lists connected apps with their access and revokes one after confirmation", () =>
+	Effect.gen(function* () {
+		const revoked: ConnectedAppId[] = [];
+		mountView({ keys: () => [], apps: [claudeApp], revokedApp: (id) => revoked.push(id) });
+		const apps = yield* Effect.promise(() => screen.findByRole("list", { name: "Connected apps" }));
+		const [claude] = within(apps).getAllByRole("listitem");
+		expect(claude.textContent).toContain("Ask before each change");
+		expect(claude.textContent).toContain("Never used");
+		fireEvent.click(screen.getByRole("button", { name: "Revoke Claude" }));
+		const confirm = yield* Effect.promise(() =>
+			screen.findByRole("alertdialog", { name: 'Revoke "Claude"?' }),
+		);
+		fireEvent.click(within(confirm).getByRole("button", { name: "Revoke access" }));
+		yield* Effect.promise(() => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()));
+		expect(revoked).toEqual([ConnectedAppId.make("consent-1")]);
+	}),
 );
 
-it.live(
-	"keeps API keys hidden from demo sessions",
-	() =>
-		Effect.gen(function* () {
-			const { queries } = mountView({ demo: true, keys: () => [makeKey()] });
-			yield* Effect.promise(() => screen.findByText("This action isn't available in the demo."));
-			expect(screen.queryByRole("button", { name: "Create key" })).toBeNull();
-			expect(queries).toEqual([]);
-		}),
-	testTimeout,
+it.live("keeps API keys hidden from demo sessions", () =>
+	Effect.gen(function* () {
+		const { queries } = mountView({ demo: true, keys: () => [makeKey()] });
+		yield* Effect.promise(() => screen.findByText("This action isn't available in the demo."));
+		expect(screen.queryByRole("button", { name: "Create key" })).toBeNull();
+		expect(queries).toEqual([]);
+	}),
 );

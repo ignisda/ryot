@@ -61,7 +61,6 @@
 	"devDependencies": {
 		"@ryot-io/plugin-archive": "workspace:*",
 		"@ryot-io/testing": "workspace:*",
-		"@voila.dev/effect-bun-test": "catalog:",
 		"bun-types": "catalog:"
 	}
 }

@@ -2,9 +2,8 @@ import { expect } from "bun:test";
 
 import type { ContractRequest } from "@ryot-io/contract/client";
 import { createTestRyotClock } from "@ryot-io/plugin-client-sdk/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, ManagedRuntime } from "effect";
 
 import { ServerOrigin } from "#/api/origin";
@@ -78,5 +77,4 @@ it.live(
 			expect(sent.map(({ kind }) => kind)).toEqual(["status", "status", "choose"]);
 			expect(sent.at(-1)).toMatchObject({ country: null, allowed: false });
 		}),
-	testTimeout,
 );

@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -14,42 +13,39 @@ import { makeClientStorage } from "#/persistence/storage.test-layer";
 const origin = ServerOrigin.make("https://example.com");
 
 describe("server service", () => {
-	it.effect(
-		"persists only after a healthy response and checks again when retried",
-		() =>
-			Effect.gen(function* () {
-				let healthChecks = 0;
-				const saved: string[] = [];
-				const dependencies = yield* Layer.build(
-					Layer.mergeAll(
-						makePublicApi({
-							checkHealth: () =>
-								Effect.suspend(() => {
-									healthChecks += 1;
-									return healthChecks === 1
-										? Effect.fail(new PublicApiError({ cause: "unhealthy" }))
-										: Effect.void;
-								}),
-						}),
-						makeClientStorage({
-							setServerSelection: (serverOrigin) =>
-								Effect.sync(() => {
-									saved.push(serverOrigin);
-								}),
-						}),
-					),
-				);
-				const service = yield* Effect.provide(ServerService.make, dependencies);
+	it.effect("persists only after a healthy response and checks again when retried", () =>
+		Effect.gen(function* () {
+			let healthChecks = 0;
+			const saved: string[] = [];
+			const dependencies = yield* Layer.build(
+				Layer.mergeAll(
+					makePublicApi({
+						checkHealth: () =>
+							Effect.suspend(() => {
+								healthChecks += 1;
+								return healthChecks === 1
+									? Effect.fail(new PublicApiError({ cause: "unhealthy" }))
+									: Effect.void;
+							}),
+					}),
+					makeClientStorage({
+						setServerSelection: (serverOrigin) =>
+							Effect.sync(() => {
+								saved.push(serverOrigin);
+							}),
+					}),
+				),
+			);
+			const service = yield* Effect.provide(ServerService.make, dependencies);
 
-				expect(yield* service.selected).toBe<unknown>(window.location.origin);
+			expect(yield* service.selected).toBe<unknown>(window.location.origin);
 
-				expect(yield* service.connect(origin).pipe(Effect.isSuccess)).toBe(false);
-				expect(saved).toEqual([]);
-				expect(yield* service.connect(origin).pipe(Effect.isSuccess)).toBe(true);
-				expect(healthChecks).toBe(2);
-				expect(saved).toEqual([origin]);
-			}).pipe(Effect.scoped),
-		testTimeout,
+			expect(yield* service.connect(origin).pipe(Effect.isSuccess)).toBe(false);
+			expect(saved).toEqual([]);
+			expect(yield* service.connect(origin).pipe(Effect.isSuccess)).toBe(true);
+			expect(healthChecks).toBe(2);
+			expect(saved).toEqual([origin]);
+		}).pipe(Effect.scoped),
 	);
 
 	it.effect(
@@ -89,6 +85,5 @@ describe("server service", () => {
 				yield* service.compatibility(origin);
 				expect(checks).toBe(3);
 			}).pipe(Effect.scoped),
-		testTimeout,
 	);
 });

@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import { PublicApi } from "#/api/public";
@@ -58,47 +57,38 @@ const signIn = (user: ReturnType<typeof userEvent.setup>) =>
 	});
 
 describe("Hosted two-factor management", () => {
-	it.live(
-		"refuses a mismatched frontend origin before sign-in",
-		() =>
-			Effect.gen(function* () {
-				mountTwoFactor("/oauth/two-factor", {}, twoFactorConfig("https://configured.example"));
+	it.live("refuses a mismatched frontend origin before sign-in", () =>
+		Effect.gen(function* () {
+			mountTwoFactor("/oauth/two-factor", {}, twoFactorConfig("https://configured.example"));
 
-				yield* Effect.promise(() => screen.findByText("Wrong server address"));
-				expect(screen.queryByLabelText("Password")).toBeNull();
-			}),
-		testTimeout,
+			yield* Effect.promise(() => screen.findByText("Wrong server address"));
+			expect(screen.queryByLabelText("Password")).toBeNull();
+		}),
 	);
 
-	it.live(
-		"explains that management needs password sign-in",
-		() =>
-			Effect.gen(function* () {
-				mountTwoFactor("/oauth/two-factor", {}, twoFactorConfig(window.location.origin, true));
+	it.live("explains that management needs password sign-in", () =>
+		Effect.gen(function* () {
+			mountTwoFactor("/oauth/two-factor", {}, twoFactorConfig(window.location.origin, true));
 
-				yield* Effect.promise(() => screen.findByText("Two-factor authentication unavailable"));
-				expect(screen.queryByLabelText("Password")).toBeNull();
-			}),
-		testTimeout,
+			yield* Effect.promise(() => screen.findByText("Two-factor authentication unavailable"));
+			expect(screen.queryByLabelText("Password")).toBeNull();
+		}),
 	);
 
-	it.live(
-		"signs out and asks to close the window when opened directly",
-		() =>
-			Effect.gen(function* () {
-				const { user, calls, router } = mountTwoFactor("/oauth/two-factor");
+	it.live("signs out and asks to close the window when opened directly", () =>
+		Effect.gen(function* () {
+			const { user, calls, router } = mountTwoFactor("/oauth/two-factor");
 
-				yield* Effect.promise(() => screen.findByLabelText("Password"));
-				yield* signIn(user);
-				const done = yield* Effect.promise(() => screen.findByRole("button", { name: "Done" }));
-				yield* Effect.promise(() => user.click(done));
+			yield* Effect.promise(() => screen.findByLabelText("Password"));
+			yield* signIn(user);
+			const done = yield* Effect.promise(() => screen.findByRole("button", { name: "Done" }));
+			yield* Effect.promise(() => user.click(done));
 
-				yield* Effect.promise(() =>
-					screen.findByText("You can close this window and return to Ryot."),
-				);
-				expect(calls.at(-1)).toBe("sign-out");
-				expect(router.state.location.pathname).toBe("/oauth/two-factor");
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				screen.findByText("You can close this window and return to Ryot."),
+			);
+			expect(calls.at(-1)).toBe("sign-out");
+			expect(router.state.location.pathname).toBe("/oauth/two-factor");
+		}),
 	);
 });

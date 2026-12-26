@@ -2,9 +2,8 @@ import { describe, expect } from "bun:test";
 
 import type { ApplicationDestination } from "@ryot-io/contract/modules/applications/schemas";
 import { PluginPackageId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import * as axe from "axe-core";
 import { Effect } from "effect";
 
@@ -111,16 +110,13 @@ describe("sidebar navigation", () => {
 		expect(screen.getByRole("link", { name: "Plots" }).getAttribute("aria-current")).toBe("page");
 	});
 
-	it.live(
-		"has no accessibility violations",
-		() =>
-			Effect.gen(function* () {
-				const view = renderSidebar({ activeKey: queue.key });
-				const results = yield* Effect.promise(() =>
-					axe.run(view.container, { rules: { "color-contrast": { enabled: false } } }),
-				);
-				expect(results.violations.map((violation) => violation.id)).toEqual([]);
-			}),
-		testTimeout,
+	it.live("has no accessibility violations", () =>
+		Effect.gen(function* () {
+			const view = renderSidebar({ activeKey: queue.key });
+			const results = yield* Effect.promise(() =>
+				axe.run(view.container, { rules: { "color-contrast": { enabled: false } } }),
+			);
+			expect(results.violations.map((violation) => violation.id)).toEqual([]);
+		}),
 	);
 });

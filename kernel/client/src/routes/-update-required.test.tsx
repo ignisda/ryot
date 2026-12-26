@@ -2,10 +2,9 @@ import { describe, expect } from "bun:test";
 
 import { Capacitor } from "@capacitor/core";
 import { minimumClientVersion } from "@ryot-io/contract/modules/system/version";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import type { ServerOrigin } from "#/api/origin";
@@ -75,30 +74,24 @@ const asNative = <A, E>(effect: Effect.Effect<A, E>) => {
 };
 
 describe("update required route", () => {
-	it.live(
-		"never checks from the web client",
-		() =>
+	it.live("never checks from the web client", () =>
+		Effect.gen(function* () {
+			const view = makeView({ answer: { current: { version: "v12.0.0" } } });
+
+			yield* Effect.promise(findResetPage);
+			expect(view.checks).toEqual([]);
+		}),
+	);
+
+	it.live("skips the check while no server is selected", () =>
+		asNative(
 			Effect.gen(function* () {
-				const view = makeView({ answer: { current: { version: "v12.0.0" } } });
+				const view = makeView({ selected: null, answer: { current: { version: "v12.0.0" } } });
 
 				yield* Effect.promise(findResetPage);
 				expect(view.checks).toEqual([]);
 			}),
-		testTimeout,
-	);
-
-	it.live(
-		"skips the check while no server is selected",
-		() =>
-			asNative(
-				Effect.gen(function* () {
-					const view = makeView({ selected: null, answer: { current: { version: "v12.0.0" } } });
-
-					yield* Effect.promise(findResetPage);
-					expect(view.checks).toEqual([]);
-				}),
-			),
-		testTimeout,
+		),
 	);
 
 	it.live(
@@ -117,101 +110,86 @@ describe("update required route", () => {
 					expect(view.checks).toEqual(["unreachable"]);
 				}),
 			),
-		testTimeout,
 	);
 
-	it.live(
-		"shows the pending compatibility check and reuses the compatible answer",
-		() =>
-			asNative(
-				Effect.gen(function* () {
-					const answered = Promise.withResolvers<void>();
-					const view = makeView({
-						pending: answered.promise,
-						answer: { current: { version: "v11.5.0" } },
-					});
+	it.live("shows the pending compatibility check and reuses the compatible answer", () =>
+		asNative(
+			Effect.gen(function* () {
+				const answered = Promise.withResolvers<void>();
+				const view = makeView({
+					pending: answered.promise,
+					answer: { current: { version: "v11.5.0" } },
+				});
 
-					yield* Effect.promise(() =>
-						screen.findByRole("heading", { name: "Checking server…" }, { timeout: 3000 }),
-					);
-					answered.resolve();
-					yield* Effect.promise(findResetPage);
-					yield* Effect.promise(() =>
-						view.router.navigate({ to: "/reset-password", search: { token: undefined } }),
-					);
-					expect(view.checks).toEqual([{ version: "v11.5.0" }]);
-				}),
-			),
-		testTimeout,
+				yield* Effect.promise(() =>
+					screen.findByRole("heading", { name: "Checking server…" }, { timeout: 3000 }),
+				);
+				answered.resolve();
+				yield* Effect.promise(findResetPage);
+				yield* Effect.promise(() =>
+					view.router.navigate({ to: "/reset-password", search: { token: undefined } }),
+				);
+				expect(view.checks).toEqual([{ version: "v11.5.0" }]);
+			}),
+		),
 	);
 
-	it.live(
-		"asks to update the app when the server's major no longer supports it",
-		() =>
-			asNative(
-				Effect.gen(function* () {
-					const view = makeView({ answer: { current: { version: "v12.0.0" } } });
+	it.live("asks to update the app when the server's major no longer supports it", () =>
+		asNative(
+			Effect.gen(function* () {
+				const view = makeView({ answer: { current: { version: "v12.0.0" } } });
 
-					yield* Effect.promise(() => screen.findByRole("heading", { name: "App update needed" }));
-					expect(
-						screen.getByText(
-							"This server needs a newer version of the app. Update it from your app store.",
-						),
-					).toBeTruthy();
-					expect(view.router.state.location.pathname).toBe("/update-required");
-					expect(view.router.state.location.search).toEqual({ redirect: "/reset-password" });
-					expect(view.checks).toEqual([{ version: "v12.0.0" }]);
-				}),
-			),
-		testTimeout,
+				yield* Effect.promise(() => screen.findByRole("heading", { name: "App update needed" }));
+				expect(
+					screen.getByText(
+						"This server needs a newer version of the app. Update it from your app store.",
+					),
+				).toBeTruthy();
+				expect(view.router.state.location.pathname).toBe("/update-required");
+				expect(view.router.state.location.search).toEqual({ redirect: "/reset-password" });
+				expect(view.checks).toEqual([{ version: "v12.0.0" }]);
+			}),
+		),
 	);
 
-	it.live(
-		"asks to update an older server and continues once it is updated",
-		() =>
-			asNative(
-				Effect.gen(function* () {
-					const answer: { current: ServerAnswer } = { current: { version: "v11.3.0" } };
-					const view = makeView({ answer });
+	it.live("asks to update an older server and continues once it is updated", () =>
+		asNative(
+			Effect.gen(function* () {
+				const answer: { current: ServerAnswer } = { current: { version: "v11.3.0" } };
+				const view = makeView({ answer });
 
-					yield* Effect.promise(() =>
-						screen.findByRole("heading", { name: "Server update needed" }),
-					);
-					expect(
-						screen.getByText(
-							"This app needs a server running Ryot 11.4.0 or later. Ask your server administrator to update it.",
-						),
-					).toBeTruthy();
+				yield* Effect.promise(() => screen.findByRole("heading", { name: "Server update needed" }));
+				expect(
+					screen.getByText(
+						"This app needs a server running Ryot 11.4.0 or later. Ask your server administrator to update it.",
+					),
+				).toBeTruthy();
 
-					answer.current = { version: "v11.4.0" };
-					yield* Effect.promise(() =>
-						userEvent.setup().click(screen.getByRole("button", { name: "Try again" })),
-					);
-					yield* Effect.promise(findResetPage);
-					expect(view.router.state.location.pathname).toBe("/reset-password");
-					expect(view.checks).toEqual([{ version: "v11.3.0" }, { version: "v11.4.0" }]);
-				}),
-			),
-		testTimeout,
+				answer.current = { version: "v11.4.0" };
+				yield* Effect.promise(() =>
+					userEvent.setup().click(screen.getByRole("button", { name: "Try again" })),
+				);
+				yield* Effect.promise(findResetPage);
+				expect(view.router.state.location.pathname).toBe("/reset-password");
+				expect(view.checks).toEqual([{ version: "v11.3.0" }, { version: "v11.4.0" }]);
+			}),
+		),
 	);
 
-	it.live(
-		"changes server from the update screen",
-		() =>
-			asNative(
-				Effect.gen(function* () {
-					const view = makeView({ answer: { current: { version: "v12.0.0" } } });
+	it.live("changes server from the update screen", () =>
+		asNative(
+			Effect.gen(function* () {
+				const view = makeView({ answer: { current: { version: "v12.0.0" } } });
 
-					yield* Effect.promise(() => screen.findByRole("heading", { name: "App update needed" }));
-					yield* Effect.promise(() =>
-						userEvent.setup().click(screen.getByRole("button", { name: "Change server" })),
-					);
-					yield* Effect.promise(() => screen.findByRole("heading", { name: "Choose a server" }));
+				yield* Effect.promise(() => screen.findByRole("heading", { name: "App update needed" }));
+				yield* Effect.promise(() =>
+					userEvent.setup().click(screen.getByRole("button", { name: "Change server" })),
+				);
+				yield* Effect.promise(() => screen.findByRole("heading", { name: "Choose a server" }));
 
-					expect(view.router.state.location.pathname).toBe("/onboarding");
-					expect(view.changedServers).toEqual([server]);
-				}),
-			),
-		testTimeout,
+				expect(view.router.state.location.pathname).toBe("/onboarding");
+				expect(view.changedServers).toEqual([server]);
+			}),
+		),
 	);
 });

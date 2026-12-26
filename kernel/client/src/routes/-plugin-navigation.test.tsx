@@ -35,10 +35,9 @@ import { testCatalog } from "@ryot-io/plugin-client-sdk/testing";
 import type { PluginClientCatalog } from "@ryot-io/ryotql-recipes/plugin-client-catalog";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { anyOf, anything, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -422,96 +421,89 @@ describe("client page routes", () => {
 				expect(view.dataAccess).toHaveLength(1);
 				view.unmount();
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"asks only about the plugins of a page that are still off",
-		() =>
-			Effect.gen(function* () {
-				const [allowed] = catalog;
-				const other = {
-					...allowed,
-					dataAllowed: false,
-					name: testMessage("Other"),
-					activationId: "activation-2",
-					installationId: "installation-2",
-					pluginId: PluginId.make("plugin-2"),
-				};
-				const prepared = preparedSavedView("fixture-view");
-				const [first] = prepared.identity.contributors;
-				assert(first.kind === "plugin");
-				const contributors: typeof prepared.identity.contributors = [
-					first,
-					{ ...first, pluginId: other.pluginId, installationId: other.installationId },
-				];
-				const view = mount({
-					entries: [allowed, other],
-					entry: "/v/k/fixture-view",
-					prepare: () =>
-						Effect.succeed({ ...prepared, identity: { ...prepared.identity, contributors } }),
+	it.live("asks only about the plugins of a page that are still off", () =>
+		Effect.gen(function* () {
+			const [allowed] = catalog;
+			const other = {
+				...allowed,
+				dataAllowed: false,
+				name: testMessage("Other"),
+				activationId: "activation-2",
+				installationId: "installation-2",
+				pluginId: PluginId.make("plugin-2"),
+			};
+			const prepared = preparedSavedView("fixture-view");
+			const [first] = prepared.identity.contributors;
+			assert(first.kind === "plugin");
+			const contributors: typeof prepared.identity.contributors = [
+				first,
+				{ ...first, pluginId: other.pluginId, installationId: other.installationId },
+			];
+			const view = mount({
+				entries: [allowed, other],
+				entry: "/v/k/fixture-view",
+				prepare: () =>
+					Effect.succeed({ ...prepared, identity: { ...prepared.identity, contributors } }),
+			});
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Turn on Other?" }));
+			fireEvent.click(screen.getByTestId("allow-plugin-data"));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.dataAccess).toEqual([
+						{
+							allowed: true,
+							installations: [{ activationId: "activation-2", installationId: "installation-2" }],
+						},
+					]),
+				),
+			);
+			view.unmount();
+		}),
+	);
+
+	it.live("shows a kernel page's picture and saves it only when the person chooses to", () =>
+		Effect.gen(function* () {
+			const view = mount({ entry: "/v/k/fixture-view" });
+			const bridge = yield* connectFixture("Fixture View plugin");
+			const offer = (requestId: string, type: string) =>
+				bridge.port.postMessage({
+					requestId,
+					fileName: "Page.png",
+					action: "export-file",
+					type: "device-request",
+					source: new Blob(["image"], { type }),
 				});
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Turn on Other?" }));
-				fireEvent.click(screen.getByTestId("allow-plugin-data"));
-				yield* Effect.promise(() =>
+			const answered = (requestId: string, status: string) =>
+				Effect.promise(() =>
 					waitFor(() =>
-						expect(view.dataAccess).toEqual([
-							{
-								allowed: true,
-								installations: [{ activationId: "activation-2", installationId: "installation-2" }],
-							},
-						]),
+						expect(bridge.messages).toContainEqual({
+							requestId,
+							value: { status },
+							outcome: "success",
+							type: "device-result",
+						}),
 					),
 				);
-				view.unmount();
-			}),
-		testTimeout,
-	);
 
-	it.live(
-		"shows a kernel page's picture and saves it only when the person chooses to",
-		() =>
-			Effect.gen(function* () {
-				const view = mount({ entry: "/v/k/fixture-view" });
-				const bridge = yield* connectFixture("Fixture View plugin");
-				const offer = (requestId: string, type: string) =>
-					bridge.port.postMessage({
-						requestId,
-						fileName: "Page.png",
-						action: "export-file",
-						type: "device-request",
-						source: new Blob(["image"], { type }),
-					});
-				const answered = (requestId: string, status: string) =>
-					Effect.promise(() =>
-						waitFor(() =>
-							expect(bridge.messages).toContainEqual({
-								requestId,
-								value: { status },
-								outcome: "success",
-								type: "device-result",
-							}),
-						),
-					);
+			offer("document", "text/html");
+			yield* answered("document", "denied");
+			expect(screen.queryByRole("dialog")).toBeNull();
 
-				offer("document", "text/html");
-				yield* answered("document", "denied");
-				expect(screen.queryByRole("dialog")).toBeNull();
+			offer("dismissed", "image/png");
+			const dismissed = yield* Effect.promise(() => screen.findByRole("dialog"));
+			fireEvent.click(within(dismissed).getByRole("button", { name: "Close" }));
+			yield* answered("dismissed", "denied");
+			expect(view.downloads).toEqual([]);
 
-				offer("dismissed", "image/png");
-				const dismissed = yield* Effect.promise(() => screen.findByRole("dialog"));
-				fireEvent.click(within(dismissed).getByRole("button", { name: "Close" }));
-				yield* answered("dismissed", "denied");
-				expect(view.downloads).toEqual([]);
-
-				offer("saved", "image/png");
-				const dialog = yield* Effect.promise(() => screen.findByRole("dialog"));
-				fireEvent.click(within(dialog).getByRole("button", { name: "Save image" }));
-				yield* answered("saved", "done");
-				expect(view.downloads.map(({ fileName }) => fileName)).toEqual(["Page.png"]);
-				view.unmount();
-			}),
-		testTimeout,
+			offer("saved", "image/png");
+			const dialog = yield* Effect.promise(() => screen.findByRole("dialog"));
+			fireEvent.click(within(dialog).getByRole("button", { name: "Save image" }));
+			yield* answered("saved", "done");
+			expect(view.downloads.map(({ fileName }) => fileName)).toEqual(["Page.png"]);
+			view.unmount();
+		}),
 	);
 
 	it.live.each([
@@ -535,197 +527,173 @@ describe("client page routes", () => {
 			title: "Opening Fixture",
 			prepared: preparedFor({ kind: "entity", entityId: EntityId.make("entity-1") }),
 		},
-	])(
-		"uses the same interstitial while preparing $entry",
-		({ entry, title, prepared }) =>
-			Effect.gen(function* () {
-				const preparation = yield* Deferred.make<PreparedClientPage, AuthenticatedApiError>();
-				const view = mount({
-					pendingMs: 0,
-					entry: "/settings/preferences",
-					prepare: () => Deferred.await(preparation),
-				});
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Preferences" }));
-				yield* Effect.forkChild(
-					Effect.promise(() => view.router.navigate({ href: entry })),
-					{ startImmediately: true },
-				);
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Opening your page" }));
-				expect(screen.getAllByRole("main")).toHaveLength(1);
-				expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-				expect(screen.getByRole("status").textContent).toContain("Opening your page");
+	])("uses the same interstitial while preparing $entry", ({ entry, title, prepared }) =>
+		Effect.gen(function* () {
+			const preparation = yield* Deferred.make<PreparedClientPage, AuthenticatedApiError>();
+			const view = mount({
+				pendingMs: 0,
+				entry: "/settings/preferences",
+				prepare: () => Deferred.await(preparation),
+			});
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Preferences" }));
+			yield* Effect.forkChild(
+				Effect.promise(() => view.router.navigate({ href: entry })),
+				{ startImmediately: true },
+			);
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Opening your page" }));
+			expect(screen.getAllByRole("main")).toHaveLength(1);
+			expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+			expect(screen.getByRole("status").textContent).toContain("Opening your page");
 
-				yield* Deferred.succeed(preparation, prepared);
-				yield* Effect.promise(() => screen.findByRole("heading", { name: title }));
-				expect(screen.getAllByRole("main")).toHaveLength(1);
-				expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-				view.unmount();
-			}),
-		testTimeout,
+			yield* Deferred.succeed(preparation, prepared);
+			yield* Effect.promise(() => screen.findByRole("heading", { name: title }));
+			expect(screen.getAllByRole("main")).toHaveLength(1);
+			expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"leads home from an address whose view doesn't exist",
-		() =>
-			Effect.gen(function* () {
-				const view = mount({
-					entry: "/v/k/colections",
-					prepare: () =>
-						Effect.fail(
-							new AuthenticatedApiError({
-								cause: new ClientPagePreparationError({
-									reason: { code: "saved-view-unavailable" },
-								}),
-							}),
-						),
-				});
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Saved view not found" }));
-				expect(screen.getByRole("link", { name: "Go to Home" }).getAttribute("href")).toBe("/home");
-				expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-				view.unmount();
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"keeps saved-view context stable while merging page-search updates",
-		() =>
-			Effect.gen(function* () {
-				let preparations = 0;
-				const view = mount({
-					entry: "/v/k/fixture-view?keep=1",
-					prepare: () => {
-						preparations++;
-						return Effect.succeed(preparedSavedView("fixture-view"));
-					},
-				});
-				const bridge = yield* connectFixture("Fixture View plugin");
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				bridge.port.postMessage({
-					mode: "replace",
-					type: "page-search",
-					update: { sort: "name-desc" },
-				});
-				bridge.port.postMessage({
-					mode: "replace",
-					type: "page-search",
-					update: { layout: "list" },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.router.state.location.search).toMatchObject({
-							keep: 1,
-							layout: "list",
-							sort: "name-desc",
+	it.live("leads home from an address whose view doesn't exist", () =>
+		Effect.gen(function* () {
+			const view = mount({
+				entry: "/v/k/colections",
+				prepare: () =>
+					Effect.fail(
+						new AuthenticatedApiError({
+							cause: new ClientPagePreparationError({ reason: { code: "saved-view-unavailable" } }),
 						}),
 					),
-				);
-				expect(preparations).toBe(1);
-				expect(bridge.messages).not.toContainEqual(objectContaining({ type: "document" }));
-			}),
-		testTimeout,
+			});
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Saved view not found" }));
+			expect(screen.getByRole("link", { name: "Go to Home" }).getAttribute("href")).toBe("/home");
+			expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"opens a page with remembered controls and saves only deliberate changes",
-		() =>
-			Effect.gen(function* () {
-				const view = mountRememberedView("/v/k/fixture-view?keep=1");
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.search()).toEqual({ keep: "1", layout: "grid", sort: "name-desc" }),
-					),
-				);
-				expect(view.hrefs).toEqual(["/v/k/fixture-view"]);
-				const bridge = yield* connectFixture("Fixture View plugin");
-				const replace = (update: Record<string, null | string>, search: Record<string, string>) => {
-					bridge.port.postMessage({ update, mode: "replace", type: "page-search" });
-					return Effect.promise(() => waitFor(() => expect(view.search()).toEqual(search)));
-				};
-				yield* replace(
-					{ filters: null, search: "fern", sort: "name-desc" },
-					{ keep: "1", layout: "grid", search: "fern", sort: "name-desc" },
-				);
-				yield* replace(
-					{ layout: "list" },
-					{ keep: "1", layout: "list", search: "fern", sort: "name-desc" },
-				);
-				yield* replace({ sort: null, search: null, filters: null }, { keep: "1", layout: "list" });
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.updates).toEqual([
-							{ layout: "list", key: "fixture-view" },
-							{ sort: null, key: "fixture-view" },
-						]),
-					),
-				);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"keeps controls from an opened link without saving them",
-		() =>
-			Effect.gen(function* () {
-				const view = mountRememberedView("/v/k/fixture-view?sort=name-asc");
-				const bridge = yield* connectFixture("Fixture View plugin");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.search()).toEqual({ layout: "grid", sort: "name-asc" })),
-				);
-				bridge.port.postMessage({
-					mode: "replace",
-					type: "page-search",
-					update: { filters: null, search: "fern", sort: "name-asc" },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.search()).toEqual({ layout: "grid", search: "fern", sort: "name-asc" }),
-					),
-				);
-				expect(view.updates).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"initializes library add from each saved view and history entry",
-		() =>
-			Effect.gen(function* () {
-				const loadedSchemas = new Set<string>();
-				const view = mount({
-					entry: "/v/k/first-view?add=true&q=first",
-					loadProviders: (_client, schema) =>
-						Effect.sync(() => loadedSchemas.add(schema.slug)).pipe(Effect.andThen(noProviders)),
-					prepare: (_scope, { payload: { target } }) =>
-						target.kind === "saved-view"
-							? Effect.succeed(
-									preparedEntityBrowser(
-										target,
-										target.reference.slug === "first-view" ? "unit" : "other",
-									),
-								)
-							: Effect.die("not used"),
-				});
-				yield* Effect.promise(() => screen.findByDisplayValue("first"));
-				yield* Effect.promise(() =>
-					view.router.navigate({ href: "/v/k/first-view?add=true&q=next" }),
-				);
-				yield* Effect.promise(() => screen.findByDisplayValue("next"));
-
-				const entryKey = historyEntry(view.router.state.location.state).key;
-				yield* Effect.promise(() =>
-					view.router.navigate({
-						replace: true,
-						state: { ryotEntryKey: entryKey },
-						href: "/v/k/second-view?add=true&q=second",
+	it.live("keeps saved-view context stable while merging page-search updates", () =>
+		Effect.gen(function* () {
+			let preparations = 0;
+			const view = mount({
+				entry: "/v/k/fixture-view?keep=1",
+				prepare: () => {
+					preparations++;
+					return Effect.succeed(preparedSavedView("fixture-view"));
+				},
+			});
+			const bridge = yield* connectFixture("Fixture View plugin");
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			bridge.port.postMessage({
+				mode: "replace",
+				type: "page-search",
+				update: { sort: "name-desc" },
+			});
+			bridge.port.postMessage({ mode: "replace", type: "page-search", update: { layout: "list" } });
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.router.state.location.search).toMatchObject({
+						keep: 1,
+						layout: "list",
+						sort: "name-desc",
 					}),
-				);
-				yield* Effect.promise(() => screen.findByDisplayValue("second"));
-				yield* Effect.promise(() =>
-					waitFor(() => expect([...loadedSchemas]).toEqual(["unit", "other"])),
-				);
-			}),
-		testTimeout,
+				),
+			);
+			expect(preparations).toBe(1);
+			expect(bridge.messages).not.toContainEqual(objectContaining({ type: "document" }));
+		}),
+	);
+
+	it.live("opens a page with remembered controls and saves only deliberate changes", () =>
+		Effect.gen(function* () {
+			const view = mountRememberedView("/v/k/fixture-view?keep=1");
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.search()).toEqual({ keep: "1", layout: "grid", sort: "name-desc" }),
+				),
+			);
+			expect(view.hrefs).toEqual(["/v/k/fixture-view"]);
+			const bridge = yield* connectFixture("Fixture View plugin");
+			const replace = (update: Record<string, null | string>, search: Record<string, string>) => {
+				bridge.port.postMessage({ update, mode: "replace", type: "page-search" });
+				return Effect.promise(() => waitFor(() => expect(view.search()).toEqual(search)));
+			};
+			yield* replace(
+				{ filters: null, search: "fern", sort: "name-desc" },
+				{ keep: "1", layout: "grid", search: "fern", sort: "name-desc" },
+			);
+			yield* replace(
+				{ layout: "list" },
+				{ keep: "1", layout: "list", search: "fern", sort: "name-desc" },
+			);
+			yield* replace({ sort: null, search: null, filters: null }, { keep: "1", layout: "list" });
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.updates).toEqual([
+						{ layout: "list", key: "fixture-view" },
+						{ sort: null, key: "fixture-view" },
+					]),
+				),
+			);
+		}),
+	);
+
+	it.live("keeps controls from an opened link without saving them", () =>
+		Effect.gen(function* () {
+			const view = mountRememberedView("/v/k/fixture-view?sort=name-asc");
+			const bridge = yield* connectFixture("Fixture View plugin");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.search()).toEqual({ layout: "grid", sort: "name-asc" })),
+			);
+			bridge.port.postMessage({
+				mode: "replace",
+				type: "page-search",
+				update: { filters: null, search: "fern", sort: "name-asc" },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.search()).toEqual({ layout: "grid", search: "fern", sort: "name-asc" }),
+				),
+			);
+			expect(view.updates).toEqual([]);
+		}),
+	);
+
+	it.live("initializes library add from each saved view and history entry", () =>
+		Effect.gen(function* () {
+			const loadedSchemas = new Set<string>();
+			const view = mount({
+				entry: "/v/k/first-view?add=true&q=first",
+				loadProviders: (_client, schema) =>
+					Effect.sync(() => loadedSchemas.add(schema.slug)).pipe(Effect.andThen(noProviders)),
+				prepare: (_scope, { payload: { target } }) =>
+					target.kind === "saved-view"
+						? Effect.succeed(
+								preparedEntityBrowser(
+									target,
+									target.reference.slug === "first-view" ? "unit" : "other",
+								),
+							)
+						: Effect.die("not used"),
+			});
+			yield* Effect.promise(() => screen.findByDisplayValue("first"));
+			yield* Effect.promise(() =>
+				view.router.navigate({ href: "/v/k/first-view?add=true&q=next" }),
+			);
+			yield* Effect.promise(() => screen.findByDisplayValue("next"));
+
+			const entryKey = historyEntry(view.router.state.location.state).key;
+			yield* Effect.promise(() =>
+				view.router.navigate({
+					replace: true,
+					state: { ryotEntryKey: entryKey },
+					href: "/v/k/second-view?add=true&q=second",
+				}),
+			);
+			yield* Effect.promise(() => screen.findByDisplayValue("second"));
+			yield* Effect.promise(() =>
+				waitFor(() => expect([...loadedSchemas]).toEqual(["unit", "other"])),
+			);
+		}),
 	);
 
 	const unitSchema = { slug: "unit", owner: { kind: "plugin", pluginId: "plugin-1" } } as const;
@@ -751,256 +719,237 @@ describe("client page routes", () => {
 		return bridge;
 	});
 
-	it.live(
-		"uses prepared saved-view metadata and preserves the active provider search",
-		() =>
-			Effect.gen(function* () {
-				const view = mount({
-					entry: "/v/k/fixture-view",
-					loadProviders: noProviders,
-					prepare: prepareEntityBrowser,
-				});
-				const bridge = yield* connectFixture("Fixture View plugin");
-				expect(bridge.init.page?.settings).toMatchObject({ defaultLayout: "list" });
-				expect(view.router.state.location.pathname).toBe("/v/k/fixture-view");
-				bridge.port.postMessage(libraryPick);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.searchStr).toBe("?add=true")),
-				);
-				yield* Effect.promise(() => screen.findByRole("dialog", { name: "Add to library" }));
-				bridge.port.postMessage({ ...libraryPick, requestId: "pick-entity-screen-2" });
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual({
-							outcome: "success",
-							value: { kind: "cancelled" },
-							requestId: "pick-entity-screen-2",
-							type: "pick-entity-screen-result",
-						}),
-					),
-				);
-				expect(screen.getByRole("dialog", { name: "Add to library" })).toBeTruthy();
-				expect(view.router.state.location.searchStr).toBe("?add=true");
-				fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.queryByRole("dialog", { name: "Add to library" })).toBeNull(),
-					),
-				);
-				expect(
-					bridge.messages.filter(
-						(message) =>
-							typeof message === "object" &&
-							message !== null &&
-							"type" in message &&
-							message.type === "pick-entity-screen-result",
-					),
-				).toEqual([
-					{
+	it.live("uses prepared saved-view metadata and preserves the active provider search", () =>
+		Effect.gen(function* () {
+			const view = mount({
+				entry: "/v/k/fixture-view",
+				loadProviders: noProviders,
+				prepare: prepareEntityBrowser,
+			});
+			const bridge = yield* connectFixture("Fixture View plugin");
+			expect(bridge.init.page?.settings).toMatchObject({ defaultLayout: "list" });
+			expect(view.router.state.location.pathname).toBe("/v/k/fixture-view");
+			bridge.port.postMessage(libraryPick);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.searchStr).toBe("?add=true")),
+			);
+			yield* Effect.promise(() => screen.findByRole("dialog", { name: "Add to library" }));
+			bridge.port.postMessage({ ...libraryPick, requestId: "pick-entity-screen-2" });
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual({
 						outcome: "success",
 						value: { kind: "cancelled" },
 						requestId: "pick-entity-screen-2",
 						type: "pick-entity-screen-result",
-					},
-					{
-						outcome: "success",
-						value: { kind: "cancelled" },
-						requestId: "pick-entity-screen-1",
-						type: "pick-entity-screen-result",
-					},
-				]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"keeps the filters search value intact across host search rewrites",
-		() =>
-			Effect.gen(function* () {
-				const filters =
-					"eyJmaWVsZCI6ImxldmVsIiwidmFsdWVzIjpbImJlZ2lubmVyIl0sIm9wZXJhdG9yIjoiYW55T2YifQ";
-				const view = mount({
-					loadProviders: noProviders,
-					prepare: prepareEntityBrowser,
-					entry: `/v/k/fixture-view?filters=${filters}`,
-				});
-				const bridge = yield* connectFixture("Fixture View plugin");
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				expect(view.router.state.location.search).toMatchObject({ filters });
-				bridge.port.postMessage(libraryPick);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.router.state.location.searchStr).toBe(`?filters=${filters}&add=true`),
-					),
-				);
-				yield* Effect.promise(() => screen.findByRole("dialog", { name: "Add to library" }));
-				fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.searchStr).toBe(`?filters=${filters}`)),
-				);
-				const locations = bridge.messages.flatMap((message) =>
-					typeof message === "object" && message !== null && "location" in message
-						? [message.location]
-						: [],
-				);
-				expect(locations.at(-1)).toMatchObject({ search: `filters=${filters}` });
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"does not open provider search from add route state for a plugin-route action",
-		() =>
-			Effect.gen(function* () {
-				const routeAction = {
-					path: "/items/item-1",
-
-					packageId: PluginPackageId.make("test/target"),
-				};
-				const view = mount({
-					entry: "/v/k/fixture-view?add=true",
-					prepare: (_scope, request) => {
-						const target = request.payload.target;
-						if (target.kind !== "saved-view") {
-							return Effect.die("not used");
-						}
-						const prepared = preparedSavedView("internal-id");
-						return Effect.succeed({
-							...prepared,
-							context: {
-								...prepared.context,
-								target,
-								renderer: { kind: "kernel", name: "Entity browser" },
-								view: { icon: "box", name: "Fixture View", createRoute: routeAction },
-								settings: {
-									pageSize: 20,
-									controls: {},
-									tableColumns: null,
-									sourceName: "items",
-									defaultLayout: "list",
-
-									layouts: ["grid", "list"],
-									summary: { image: null, subtitle: null },
-									subject: {
-										entityAlias: "entity",
-										schemas: [{ slug: "unit", owner: { kind: "kernel" } }],
-									},
-								},
-							},
-						});
-					},
-				});
-				yield* connectFixture("Fixture View plugin");
-				expect(view.router.state.location.searchStr).toBe("?add=true");
-				expect(screen.queryByRole("dialog", { name: "Add to library" })).toBeNull();
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"navigates to the schema create route with the query when Create manually is used",
-		() =>
-			Effect.gen(function* () {
-				const view = mount({
-					loadProviders: noProviders,
-					entry: "/p/test/plugin-1?tab=home",
-					entries: [{ ...catalog[0], createRoutes: { unit: "/units/new" } }],
-				});
-				const bridge = yield* openProviderSearch(libraryPick, "sample part two");
-
-				yield* Effect.promise(() => screen.findByRole("dialog", { name: "Add to library" }));
-				fireEvent.click(screen.getByRole("button", { name: "Create manually" }));
-
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						expect(view.router.state.location.pathname).toBe("/p/test/plugin-1/units/new");
-						expect(view.router.state.location.searchStr).toBe("?name=sample+part+two");
 					}),
-				);
-				expect(bridge.messages).toContainEqual({
+				),
+			);
+			expect(screen.getByRole("dialog", { name: "Add to library" })).toBeTruthy();
+			expect(view.router.state.location.searchStr).toBe("?add=true");
+			fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to library" })).toBeNull()),
+			);
+			expect(
+				bridge.messages.filter(
+					(message) =>
+						typeof message === "object" &&
+						message !== null &&
+						"type" in message &&
+						message.type === "pick-entity-screen-result",
+				),
+			).toEqual([
+				{
 					outcome: "success",
+					value: { kind: "cancelled" },
+					requestId: "pick-entity-screen-2",
+					type: "pick-entity-screen-result",
+				},
+				{
+					outcome: "success",
+					value: { kind: "cancelled" },
 					requestId: "pick-entity-screen-1",
 					type: "pick-entity-screen-result",
-					value: { kind: "create-requested" },
-				});
-				expect(screen.queryByRole("dialog", { name: "Add to library" })).toBeNull();
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 
-	it.live(
-		"returns the imported entity ID and closes provider search from a plugin route",
-		() =>
-			Effect.gen(function* () {
-				const providerId = SandboxProviderId.make("provider-1");
-				const entityId = EntityId.make("entity-added");
-				const completed = {
-					status: "completed",
-					data: {
-						id: entityId,
-						name: "Sample",
-						properties: {},
-						providerId: null,
-						populatedAt: null,
-						externalId: "external-1",
-						createdAt: "2026-01-01T00:00:00.000Z",
-						updatedAt: "2026-01-01T00:00:00.000Z",
-						entitySchemaSlug: EntitySchemaSlug.make("unit"),
-						entitySchemaPluginId: PluginId.make("plugin-1"),
-					},
-				} satisfies ImportEntityRunResult;
-				const providerResponse = {
-					providerId,
-					providerName: testMessage("Provider 1"),
-					rootEntitySchemaSlug: EntitySchemaSlug.make("unit"),
-					items: [{ title: "Sample", externalId: "external-1" }],
-				} satisfies SearchProviderEntitiesResponse;
-				const view = mount({
-					entry: "/p/test/plugin-1?tab=home",
-					providerAdd: {
-						loadEntityLinks: () => Effect.succeed([]),
-						pollImport: () => Effect.succeed(completed),
-						search: () => Effect.succeed(providerResponse),
-						startImport: () => Effect.succeed({ jobId: "job-1" }),
-						loadProviders: () =>
-							Effect.succeed({
-								pageInfo: { limit: 100, hasMore: false, nextCursor: null },
-								items: [
-									{
-										providerId,
-										artworkShape: null,
-										searchOptionsSchema: null,
-										providerSlug: "provider-1",
-										providerName: testMessage("Provider 1"),
-										rootEntitySchemaSlug: EntitySchemaSlug.make("unit"),
-									},
-								],
-							}),
-					},
-				});
-				const bridge = yield* openProviderSearch(libraryPick, "Sample");
-				yield* Effect.promise(() => screen.findByRole("dialog", { name: "Add to library" }));
-				yield* Effect.promise(() => screen.findByRole("button", { name: "Add Sample" }));
-				fireEvent.click(screen.getByRole("button", { name: "Add Sample" }));
+	it.live("keeps the filters search value intact across host search rewrites", () =>
+		Effect.gen(function* () {
+			const filters =
+				"eyJmaWVsZCI6ImxldmVsIiwidmFsdWVzIjpbImJlZ2lubmVyIl0sIm9wZXJhdG9yIjoiYW55T2YifQ";
+			const view = mount({
+				loadProviders: noProviders,
+				prepare: prepareEntityBrowser,
+				entry: `/v/k/fixture-view?filters=${filters}`,
+			});
+			const bridge = yield* connectFixture("Fixture View plugin");
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			expect(view.router.state.location.search).toMatchObject({ filters });
+			bridge.port.postMessage(libraryPick);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.router.state.location.searchStr).toBe(`?filters=${filters}&add=true`),
+				),
+			);
+			yield* Effect.promise(() => screen.findByRole("dialog", { name: "Add to library" }));
+			fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.searchStr).toBe(`?filters=${filters}`)),
+			);
+			const locations = bridge.messages.flatMap((message) =>
+				typeof message === "object" && message !== null && "location" in message
+					? [message.location]
+					: [],
+			);
+			expect(locations.at(-1)).toMatchObject({ search: `filters=${filters}` });
+		}),
+	);
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual({
-							outcome: "success",
-							requestId: "pick-entity-screen-1",
-							type: "pick-entity-screen-result",
-							value: { kind: "selected", entityIds: [entityId] },
+	it.live("does not open provider search from add route state for a plugin-route action", () =>
+		Effect.gen(function* () {
+			const routeAction = {
+				path: "/items/item-1",
+
+				packageId: PluginPackageId.make("test/target"),
+			};
+			const view = mount({
+				entry: "/v/k/fixture-view?add=true",
+				prepare: (_scope, request) => {
+					const target = request.payload.target;
+					if (target.kind !== "saved-view") {
+						return Effect.die("not used");
+					}
+					const prepared = preparedSavedView("internal-id");
+					return Effect.succeed({
+						...prepared,
+						context: {
+							...prepared.context,
+							target,
+							renderer: { kind: "kernel", name: "Entity browser" },
+							view: { icon: "box", name: "Fixture View", createRoute: routeAction },
+							settings: {
+								pageSize: 20,
+								controls: {},
+								tableColumns: null,
+								sourceName: "items",
+								defaultLayout: "list",
+
+								layouts: ["grid", "list"],
+								summary: { image: null, subtitle: null },
+								subject: {
+									entityAlias: "entity",
+									schemas: [{ slug: "unit", owner: { kind: "kernel" } }],
+								},
+							},
+						},
+					});
+				},
+			});
+			yield* connectFixture("Fixture View plugin");
+			expect(view.router.state.location.searchStr).toBe("?add=true");
+			expect(screen.queryByRole("dialog", { name: "Add to library" })).toBeNull();
+		}),
+	);
+
+	it.live("navigates to the schema create route with the query when Create manually is used", () =>
+		Effect.gen(function* () {
+			const view = mount({
+				loadProviders: noProviders,
+				entry: "/p/test/plugin-1?tab=home",
+				entries: [{ ...catalog[0], createRoutes: { unit: "/units/new" } }],
+			});
+			const bridge = yield* openProviderSearch(libraryPick, "sample part two");
+
+			yield* Effect.promise(() => screen.findByRole("dialog", { name: "Add to library" }));
+			fireEvent.click(screen.getByRole("button", { name: "Create manually" }));
+
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					expect(view.router.state.location.pathname).toBe("/p/test/plugin-1/units/new");
+					expect(view.router.state.location.searchStr).toBe("?name=sample+part+two");
+				}),
+			);
+			expect(bridge.messages).toContainEqual({
+				outcome: "success",
+				requestId: "pick-entity-screen-1",
+				type: "pick-entity-screen-result",
+				value: { kind: "create-requested" },
+			});
+			expect(screen.queryByRole("dialog", { name: "Add to library" })).toBeNull();
+		}),
+	);
+
+	it.live("returns the imported entity ID and closes provider search from a plugin route", () =>
+		Effect.gen(function* () {
+			const providerId = SandboxProviderId.make("provider-1");
+			const entityId = EntityId.make("entity-added");
+			const completed = {
+				status: "completed",
+				data: {
+					id: entityId,
+					name: "Sample",
+					properties: {},
+					providerId: null,
+					populatedAt: null,
+					externalId: "external-1",
+					createdAt: "2026-01-01T00:00:00.000Z",
+					updatedAt: "2026-01-01T00:00:00.000Z",
+					entitySchemaSlug: EntitySchemaSlug.make("unit"),
+					entitySchemaPluginId: PluginId.make("plugin-1"),
+				},
+			} satisfies ImportEntityRunResult;
+			const providerResponse = {
+				providerId,
+				providerName: testMessage("Provider 1"),
+				rootEntitySchemaSlug: EntitySchemaSlug.make("unit"),
+				items: [{ title: "Sample", externalId: "external-1" }],
+			} satisfies SearchProviderEntitiesResponse;
+			const view = mount({
+				entry: "/p/test/plugin-1?tab=home",
+				providerAdd: {
+					loadEntityLinks: () => Effect.succeed([]),
+					pollImport: () => Effect.succeed(completed),
+					search: () => Effect.succeed(providerResponse),
+					startImport: () => Effect.succeed({ jobId: "job-1" }),
+					loadProviders: () =>
+						Effect.succeed({
+							pageInfo: { limit: 100, hasMore: false, nextCursor: null },
+							items: [
+								{
+									providerId,
+									artworkShape: null,
+									searchOptionsSchema: null,
+									providerSlug: "provider-1",
+									providerName: testMessage("Provider 1"),
+									rootEntitySchemaSlug: EntitySchemaSlug.make("unit"),
+								},
+							],
 						}),
-					),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.queryByRole("dialog", { name: "Add to library" })).toBeNull(),
-					),
-				);
-				expect(view.router.state.location.searchStr).toBe("?tab=home");
-			}),
-		testTimeout,
+				},
+			});
+			const bridge = yield* openProviderSearch(libraryPick, "Sample");
+			yield* Effect.promise(() => screen.findByRole("dialog", { name: "Add to library" }));
+			yield* Effect.promise(() => screen.findByRole("button", { name: "Add Sample" }));
+			fireEvent.click(screen.getByRole("button", { name: "Add Sample" }));
+
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual({
+						outcome: "success",
+						requestId: "pick-entity-screen-1",
+						type: "pick-entity-screen-result",
+						value: { kind: "selected", entityIds: [entityId] },
+					}),
+				),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to library" })).toBeNull()),
+			);
+			expect(view.router.state.location.searchStr).toBe("?tab=home");
+		}),
 	);
 
 	const kindSchema = {
@@ -1009,79 +958,76 @@ describe("client page routes", () => {
 		},
 	} as const;
 
-	it.live(
-		"creates an entity inline through its editor with a stable retry key",
-		() =>
-			Effect.gen(function* () {
-				const requests: EntityEditorSaveRequest[] = [];
-				const entityId = EntityId.make("entity-created");
-				mount({
-					entry: "/p/test/plugin-1?tab=home",
-					providerAdd: {
-						loadProviders: noProviders,
-						loadEntities: () =>
-							Effect.succeed({
-								items: [],
-								pageInfo: { limit: 30, hasMore: false, nextCursor: null },
-							}),
-						loadSchema: () =>
-							Effect.succeed({
-								name: testMessage("Unit"),
-								propertiesSchema: kindSchema,
-								editor: { relationships: [] },
-							}),
-						createEntity: (_scope, request) => {
-							requests.push(request);
-							return requests.length === 1
-								? Effect.succeed({
-										kind: "invalid" as const,
-										reason: kernelMessage("client.provider-add.create.refused"),
-									})
-								: Effect.succeed({ entityId, kind: "saved" as const });
-						},
-					},
-				});
-				const bridge = yield* openProviderSearch(pickRequest, "Compass");
-
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("button", { name: 'Create "Compass"' })),
-				);
-				const form = yield* Effect.promise(() => screen.findByRole("form", { name: "Unit" }));
-				expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "Compass");
-				fireEvent.click(screen.getByRole("button", { name: "Create" }));
-				yield* Effect.promise(() => screen.findByText("Kind is required"));
-				expect(requests).toEqual([]);
-
-				fireEvent.change(screen.getByRole("textbox", { name: "Kind" }), {
-					target: { value: "tool" },
-				});
-				fireEvent.click(screen.getByRole("button", { name: "Create" }));
-				yield* Effect.promise(() => screen.findByText("This item couldn't be created here."));
-				fireEvent.click(screen.getByRole("button", { name: "Create" }));
-
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual({
-							outcome: "success",
-							requestId: "pick-entity-screen-1",
-							type: "pick-entity-screen-result",
-							value: { kind: "selected", entityIds: [entityId] },
+	it.live("creates an entity inline through its editor with a stable retry key", () =>
+		Effect.gen(function* () {
+			const requests: EntityEditorSaveRequest[] = [];
+			const entityId = EntityId.make("entity-created");
+			mount({
+				entry: "/p/test/plugin-1?tab=home",
+				providerAdd: {
+					loadProviders: noProviders,
+					loadEntities: () =>
+						Effect.succeed({
+							items: [],
+							pageInfo: { limit: 30, hasMore: false, nextCursor: null },
 						}),
-					),
-				);
-				expect(form.isConnected).toBe(false);
-				expect(requests).toHaveLength(2);
-				expect(requests[0]?.submission).toEqual<unknown>({
-					action: "save",
-					name: "Compass",
-					relationships: [],
-					entitySchema: unitSchema,
-					target: { kind: "create" },
-					properties: { kind: "tool" },
-				});
-				expect(requests[1]).toEqual(requests[0]);
-			}),
-		testTimeout,
+					loadSchema: () =>
+						Effect.succeed({
+							name: testMessage("Unit"),
+							propertiesSchema: kindSchema,
+							editor: { relationships: [] },
+						}),
+					createEntity: (_scope, request) => {
+						requests.push(request);
+						return requests.length === 1
+							? Effect.succeed({
+									kind: "invalid" as const,
+									reason: kernelMessage("client.provider-add.create.refused"),
+								})
+							: Effect.succeed({ entityId, kind: "saved" as const });
+					},
+				},
+			});
+			const bridge = yield* openProviderSearch(pickRequest, "Compass");
+
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: 'Create "Compass"' })),
+			);
+			const form = yield* Effect.promise(() => screen.findByRole("form", { name: "Unit" }));
+			expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "Compass");
+			fireEvent.click(screen.getByRole("button", { name: "Create" }));
+			yield* Effect.promise(() => screen.findByText("Kind is required"));
+			expect(requests).toEqual([]);
+
+			fireEvent.change(screen.getByRole("textbox", { name: "Kind" }), {
+				target: { value: "tool" },
+			});
+			fireEvent.click(screen.getByRole("button", { name: "Create" }));
+			yield* Effect.promise(() => screen.findByText("This item couldn't be created here."));
+			fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual({
+						outcome: "success",
+						requestId: "pick-entity-screen-1",
+						type: "pick-entity-screen-result",
+						value: { kind: "selected", entityIds: [entityId] },
+					}),
+				),
+			);
+			expect(form.isConnected).toBe(false);
+			expect(requests).toHaveLength(2);
+			expect(requests[0]?.submission).toEqual<unknown>({
+				action: "save",
+				name: "Compass",
+				relationships: [],
+				entitySchema: unitSchema,
+				target: { kind: "create" },
+				properties: { kind: "tool" },
+			});
+			expect(requests[1]).toEqual(requests[0]);
+		}),
 	);
 
 	it.live(
@@ -1131,180 +1077,173 @@ describe("client page routes", () => {
 				);
 				expect(view.router.state.location.pathname).toBe("/p/test/plugin-1");
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"prepares an ordinary plugin route and loads its document into srcdoc",
-		() =>
-			Effect.gen(function* () {
-				const view = mount({ entry: "/p/test/plugin-1/details/one?tab=stats" });
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectReadyFrame(frame);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+	it.live("prepares an ordinary plugin route and loads its document into srcdoc", () =>
+		Effect.gen(function* () {
+			const view = mount({ entry: "/p/test/plugin-1/details/one?tab=stats" });
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectReadyFrame(frame);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
 
-				expect(view.targets).toEqual<unknown>([
-					{
-						search: "tab=stats",
-						path: "/details/one",
-						kind: "plugin-route",
-						packageId: "test/plugin-1",
-					},
-				]);
-				expect(frame.hasAttribute("src")).toBe(false);
-				expect(frame.getAttribute("srcdoc")).toContain('"hash":"composition-plugin-1"');
-				expect(frame.getAttribute("srcdoc")).toContain("<title>document-1</title>");
-				expect(view.getDocumentLoads()).toBe(1);
-				expect(
-					yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(bridge.messages[0]),
-				).toMatchObject({ location: { kind: "route", search: "tab=stats", path: "/details/one" } });
-				bridge.port.postMessage({
-					input: null,
-					operationSlug: "greet",
-					requestId: "operation-1",
-					type: "operation-request",
+			expect(view.targets).toEqual<unknown>([
+				{
+					search: "tab=stats",
+					path: "/details/one",
+					kind: "plugin-route",
 					packageId: "test/plugin-1",
-				});
-				bridge.port.postMessage({
-					input: null,
-					operationSlug: "mutate",
-					requestId: "operation-2",
-					type: "operation-request",
-					packageId: "test/operations-only",
-				});
-				bridge.port.postMessage({
-					input: null,
-					operationSlug: "mutate",
-					requestId: "operation-3",
-					type: "operation-request",
-					packageId: "test/newly-installed",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(view.operations).toHaveLength(2)));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual({
-							outcome: "failure",
-							type: "operation-result",
-							requestId: "operation-3",
-							reason: "operation-failed",
-						}),
-					),
-				);
-				expect(view.operations[0]).toMatchObject({
-					contentHash: "source-plugin-1",
-					request: { input: null, operationSlug: "greet", packageId: "test/plugin-1" },
-				});
-				expect(view.operations[1]).toMatchObject({
-					contentHash: "operations-only-source",
-					request: { input: null, operationSlug: "mutate", packageId: "test/operations-only" },
-				});
-			}),
-		testTimeout,
+				},
+			]);
+			expect(frame.hasAttribute("src")).toBe(false);
+			expect(frame.getAttribute("srcdoc")).toContain('"hash":"composition-plugin-1"');
+			expect(frame.getAttribute("srcdoc")).toContain("<title>document-1</title>");
+			expect(view.getDocumentLoads()).toBe(1);
+			expect(
+				yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(bridge.messages[0]),
+			).toMatchObject({ location: { kind: "route", search: "tab=stats", path: "/details/one" } });
+			bridge.port.postMessage({
+				input: null,
+				operationSlug: "greet",
+				requestId: "operation-1",
+				type: "operation-request",
+				packageId: "test/plugin-1",
+			});
+			bridge.port.postMessage({
+				input: null,
+				operationSlug: "mutate",
+				requestId: "operation-2",
+				type: "operation-request",
+				packageId: "test/operations-only",
+			});
+			bridge.port.postMessage({
+				input: null,
+				operationSlug: "mutate",
+				requestId: "operation-3",
+				type: "operation-request",
+				packageId: "test/newly-installed",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(view.operations).toHaveLength(2)));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual({
+						outcome: "failure",
+						type: "operation-result",
+						requestId: "operation-3",
+						reason: "operation-failed",
+					}),
+				),
+			);
+			expect(view.operations[0]).toMatchObject({
+				contentHash: "source-plugin-1",
+				request: { input: null, operationSlug: "greet", packageId: "test/plugin-1" },
+			});
+			expect(view.operations[1]).toMatchObject({
+				contentHash: "operations-only-source",
+				request: { input: null, operationSlug: "mutate", packageId: "test/operations-only" },
+			});
+		}),
 	);
 
-	it.live(
-		"runs a contributing plugin's background submission in the shell tray",
-		() =>
-			Effect.gen(function* () {
-				const reply =
-					yield* Deferred.make<
-						Effect.Success<ReturnType<PluginOperationsService["Service"]["invoke"]>>
-					>();
-				const entries = catalog.map((entry) => ({ ...entry, installationId: "installation-1" }));
-				const view = mount({
-					entries,
-					invoke: () => Deferred.await(reply),
-					entry: "/p/test/plugin-1/details/one",
+	it.live("runs a contributing plugin's background submission in the shell tray", () =>
+		Effect.gen(function* () {
+			const reply =
+				yield* Deferred.make<
+					Effect.Success<ReturnType<PluginOperationsService["Service"]["invoke"]>>
+				>();
+			const entries = catalog.map((entry) => ({ ...entry, installationId: "installation-1" }));
+			const view = mount({
+				entries,
+				invoke: () => Deferred.await(reply),
+				entry: "/p/test/plugin-1/details/one",
+			});
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectReadyFrame(frame);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			const submit = (requestId: string, packageId: string) =>
+				bridge.port.postMessage({
+					requestId,
+					packageId,
+					input: { entry: 1 },
+					operationSlug: "log",
+					label: { key: "entry.logged" },
+					idempotencyKey: `key-${requestId}`,
+					type: "background-operation-request",
+					submittedAt: "2026-10-19T00:00:00.000Z",
 				});
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			const replyTo = (requestId: string) =>
+				bridge.messages.find(
+					(message) =>
+						typeof message === "object" &&
+						message !== null &&
+						"requestId" in message &&
+						message.requestId === requestId,
 				);
-				const bridge = yield* connectReadyFrame(frame);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				const submit = (requestId: string, packageId: string) =>
-					bridge.port.postMessage({
-						requestId,
-						packageId,
+
+			submit("own", "test/plugin-1");
+			submit("other", "test/operations-only");
+			yield* Effect.promise(() =>
+				waitFor(() => expect([replyTo("own"), replyTo("other")]).not.toContain(undefined)),
+			);
+			expect(replyTo("own")).toMatchObject({
+				requestId: "own",
+				outcome: "success",
+				type: "background-operation-accepted",
+			});
+			expect(replyTo("other")).toEqual({
+				outcome: "failure",
+				requestId: "other",
+				reason: "operation-failed",
+				type: "background-operation-accepted",
+			});
+			const tray = screen.getByRole("region", { name: "Background activity" });
+			const entry = yield* Effect.promise(() =>
+				within(tray).findByRole("article", { name: "Fixture: Logged entry 1" }),
+			);
+			expect(entry.textContent).toContain("Saving…");
+
+			yield* Effect.promise(() => view.router.navigate({ href: "/settings/preferences" }));
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Preferences" }));
+			yield* Deferred.succeed(reply, {
+				outcome: "success",
+				value: { value: null, committed: { events: [] } },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						within(screen.getByRole("region", { name: "Background activity" })).getByRole(
+							"article",
+							{ name: "Fixture: Logged entry 1" },
+						).textContent,
+					).toContain("Saved"),
+				),
+			);
+			const accepted = replyTo("own");
+			expect(bridge.messages).toContainEqual({
+				outcome: { status: "succeeded" },
+				type: "background-operation-settled",
+				submissionId:
+					typeof accepted === "object" && accepted !== null && "value" in accepted
+						? accepted.value
+						: undefined,
+			});
+			expect(view.operations).toEqual<unknown>([
+				{
+					scope: anything(),
+					contentHash: "source-plugin-1",
+					request: {
 						input: { entry: 1 },
 						operationSlug: "log",
-						label: { key: "entry.logged" },
-						idempotencyKey: `key-${requestId}`,
-						type: "background-operation-request",
+						idempotencyKey: "key-own",
+						packageId: "test/plugin-1",
 						submittedAt: "2026-10-19T00:00:00.000Z",
-					});
-				const replyTo = (requestId: string) =>
-					bridge.messages.find(
-						(message) =>
-							typeof message === "object" &&
-							message !== null &&
-							"requestId" in message &&
-							message.requestId === requestId,
-					);
-
-				submit("own", "test/plugin-1");
-				submit("other", "test/operations-only");
-				yield* Effect.promise(() =>
-					waitFor(() => expect([replyTo("own"), replyTo("other")]).not.toContain(undefined)),
-				);
-				expect(replyTo("own")).toMatchObject({
-					requestId: "own",
-					outcome: "success",
-					type: "background-operation-accepted",
-				});
-				expect(replyTo("other")).toEqual({
-					outcome: "failure",
-					requestId: "other",
-					reason: "operation-failed",
-					type: "background-operation-accepted",
-				});
-				const tray = screen.getByRole("region", { name: "Background activity" });
-				const entry = yield* Effect.promise(() =>
-					within(tray).findByRole("article", { name: "Fixture: Logged entry 1" }),
-				);
-				expect(entry.textContent).toContain("Saving…");
-
-				yield* Effect.promise(() => view.router.navigate({ href: "/settings/preferences" }));
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Preferences" }));
-				yield* Deferred.succeed(reply, {
-					outcome: "success",
-					value: { value: null, committed: { events: [] } },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							within(screen.getByRole("region", { name: "Background activity" })).getByRole(
-								"article",
-								{ name: "Fixture: Logged entry 1" },
-							).textContent,
-						).toContain("Saved"),
-					),
-				);
-				const accepted = replyTo("own");
-				expect(bridge.messages).toContainEqual({
-					outcome: { status: "succeeded" },
-					type: "background-operation-settled",
-					submissionId:
-						typeof accepted === "object" && accepted !== null && "value" in accepted
-							? accepted.value
-							: undefined,
-				});
-				expect(view.operations).toEqual<unknown>([
-					{
-						scope: anything(),
-						contentHash: "source-plugin-1",
-						request: {
-							input: { entry: 1 },
-							operationSlug: "log",
-							idempotencyKey: "key-own",
-							packageId: "test/plugin-1",
-							submittedAt: "2026-10-19T00:00:00.000Z",
-						},
 					},
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 
 	it.live(
@@ -1375,68 +1314,64 @@ describe("client page routes", () => {
 				yield* Effect.promise(() => screen.findByText('No matches for "second"'));
 				expect(searches).toEqual(["first", "second"]);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"reuses one composition runtime and bridge for plugin and entity documents",
-		() =>
-			Effect.gen(function* () {
-				const view = mount({ entry: "/p/test/plugin-1/details/one" });
-				const pluginFrame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectReadyFrame(pluginFrame);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				const initialSrcDoc = pluginFrame.getAttribute("srcdoc");
+	it.live("reuses one composition runtime and bridge for plugin and entity documents", () =>
+		Effect.gen(function* () {
+			const view = mount({ entry: "/p/test/plugin-1/details/one" });
+			const pluginFrame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectReadyFrame(pluginFrame);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			const initialSrcDoc = pluginFrame.getAttribute("srcdoc");
 
-				yield* Effect.promise(() => view.router.navigate({ href: "/e/entity-1" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.targets.at(-1)).toEqual<unknown>({ kind: "entity", entityId: "entity-1" }),
+			yield* Effect.promise(() => view.router.navigate({ href: "/e/entity-1" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.targets.at(-1)).toEqual<unknown>({ kind: "entity", entityId: "entity-1" }),
+				),
+			);
+			expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(pluginFrame);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({
+							type: "document",
+							page: objectContaining({ target: objectContaining({ entityId: "entity-1" }) }),
+						}),
 					),
-				);
-				expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(pluginFrame);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({
-								type: "document",
-								page: objectContaining({ target: objectContaining({ entityId: "entity-1" }) }),
-							}),
-						),
-					),
-				);
-				expect(pluginFrame.getAttribute("srcdoc")).toBe(initialSrcDoc);
-				expect(view.getDocumentLoads()).toBe(1);
+				),
+			);
+			expect(pluginFrame.getAttribute("srcdoc")).toBe(initialSrcDoc);
+			expect(view.getDocumentLoads()).toBe(1);
 
-				yield* Effect.promise(() => view.router.navigate({ href: "/e/entity-2" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.targets.at(-1)).toEqual<unknown>({ kind: "entity", entityId: "entity-2" }),
+			yield* Effect.promise(() => view.router.navigate({ href: "/e/entity-2" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.targets.at(-1)).toEqual<unknown>({ kind: "entity", entityId: "entity-2" }),
+				),
+			);
+			expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(pluginFrame);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({
+							type: "document",
+							page: objectContaining({ target: objectContaining({ entityId: "entity-2" }) }),
+						}),
 					),
-				);
-				expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(pluginFrame);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({
-								type: "document",
-								page: objectContaining({ target: objectContaining({ entityId: "entity-2" }) }),
-							}),
-						),
-					),
-				);
+				),
+			);
 
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details/one" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.router.state.location.pathname).toBe("/p/test/plugin-1/details/one"),
-					),
-				);
-				expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(pluginFrame);
-			}),
-		testTimeout,
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details/one" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.router.state.location.pathname).toBe("/p/test/plugin-1/details/one"),
+				),
+			);
+			expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(pluginFrame);
+		}),
 	);
 
 	it.live(
@@ -1482,455 +1417,418 @@ describe("client page routes", () => {
 				expect(view.getDocumentLoads()).toBe(1);
 				view.unmount();
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"gives the pending import run the only main landmark and retains the hidden frame",
-		() =>
-			Effect.gen(function* () {
-				const finishLoad = yield* Deferred.make<void>();
-				const view = mount({
-					pendingMs: 0,
-					entry: "/p/test/plugin-1",
-					ryotql: (scope, request) => {
-						const rows = ryotqlRows(() => [])(scope, request);
-						return "run" in bindTestRequest(request.payload).queries
-							? Deferred.await(finishLoad).pipe(Effect.andThen(rows))
-							: rows;
-					},
-				});
-				const frame = yield* Effect.promise(() => screen.findByTitle("Fixture plugin"));
-				const navigation = yield* Effect.forkChild(
-					Effect.promise(() => view.router.navigate({ href: "/settings/import-data/run-1" })),
-					{ startImmediately: true },
-				);
-				const pending = yield* Effect.promise(() => screen.findByText("Loading this import…"));
-				expect(pending.closest("main")).toBe(screen.getByRole("main"));
-				expect(frame.closest("main")?.getAttribute("aria-hidden")).toBe("true");
+	it.live("gives the pending import run the only main landmark and retains the hidden frame", () =>
+		Effect.gen(function* () {
+			const finishLoad = yield* Deferred.make<void>();
+			const view = mount({
+				pendingMs: 0,
+				entry: "/p/test/plugin-1",
+				ryotql: (scope, request) => {
+					const rows = ryotqlRows(() => [])(scope, request);
+					return "run" in bindTestRequest(request.payload).queries
+						? Deferred.await(finishLoad).pipe(Effect.andThen(rows))
+						: rows;
+				},
+			});
+			const frame = yield* Effect.promise(() => screen.findByTitle("Fixture plugin"));
+			const navigation = yield* Effect.forkChild(
+				Effect.promise(() => view.router.navigate({ href: "/settings/import-data/run-1" })),
+				{ startImmediately: true },
+			);
+			const pending = yield* Effect.promise(() => screen.findByText("Loading this import…"));
+			expect(pending.closest("main")).toBe(screen.getByRole("main"));
+			expect(frame.closest("main")?.getAttribute("aria-hidden")).toBe("true");
 
-				yield* Deferred.succeed(finishLoad, undefined);
-				yield* Fiber.join(navigation);
-				view.unmount();
-			}),
-		testTimeout,
+			yield* Deferred.succeed(finishLoad, undefined);
+			yield* Fiber.join(navigation);
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"keeps a retained composition's document when settings change",
-		() =>
-			Effect.gen(function* () {
-				let defaultLayout = "grid";
-				let preparations = 0;
-				const view = mount({
-					entry: "/p/test/plugin-1/details/one",
-					prepare: (_scope, request) => {
-						const target = request.payload.target;
-						if (target.kind === "home") {
-							return Effect.never;
-						}
-						if (target.kind === "plugin-draft") {
-							return Effect.die("Preview is not used by this fixture");
-						}
-						if (target.kind === "saved-view") {
-							return Effect.succeed(preparedSavedView(target.reference.slug));
-						}
-						const prepared = preparedFor(
-							target,
-							target.kind === "plugin-route" && target.packageId === "test/plugin-2"
-								? "plugin-2"
-								: "plugin-1",
-						);
-						preparations++;
-						return Effect.succeed({
-							...prepared,
-							context: { ...prepared.context, settings: { defaultLayout } },
-						});
-					},
-				});
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectReadyFrame(frame);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				const firstSrcDoc = frame.getAttribute("srcdoc");
+	it.live("keeps a retained composition's document when settings change", () =>
+		Effect.gen(function* () {
+			let defaultLayout = "grid";
+			let preparations = 0;
+			const view = mount({
+				entry: "/p/test/plugin-1/details/one",
+				prepare: (_scope, request) => {
+					const target = request.payload.target;
+					if (target.kind === "home") {
+						return Effect.never;
+					}
+					if (target.kind === "plugin-draft") {
+						return Effect.die("Preview is not used by this fixture");
+					}
+					if (target.kind === "saved-view") {
+						return Effect.succeed(preparedSavedView(target.reference.slug));
+					}
+					const prepared = preparedFor(
+						target,
+						target.kind === "plugin-route" && target.packageId === "test/plugin-2"
+							? "plugin-2"
+							: "plugin-1",
+					);
+					preparations++;
+					return Effect.succeed({
+						...prepared,
+						context: { ...prepared.context, settings: { defaultLayout } },
+					});
+				},
+			});
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectReadyFrame(frame);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			const firstSrcDoc = frame.getAttribute("srcdoc");
 
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details/two" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.router.state.location.pathname).toBe("/p/test/plugin-1/details/two"),
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details/two" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.router.state.location.pathname).toBe("/p/test/plugin-1/details/two"),
+				),
+			);
+			expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(frame);
+			expect(frame.getAttribute("srcdoc")).toBe(firstSrcDoc);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({
+							type: "location",
+							location: objectContaining({ path: "/details/two" }),
+						}),
 					),
-				);
-				expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(frame);
-				expect(frame.getAttribute("srcdoc")).toBe(firstSrcDoc);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({
-								type: "location",
-								location: objectContaining({ path: "/details/two" }),
-							}),
+				),
+			);
+
+			defaultLayout = "list";
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details/three" }));
+			yield* Effect.promise(() => waitFor(() => expect(preparations).toBe(3)));
+			expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(frame);
+			expect(frame.getAttribute("srcdoc")).toBe(firstSrcDoc);
+			expect(view.getDocumentLoads()).toBe(1);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({
+							type: "document",
+							page: objectContaining({ settings: { defaultLayout: "list" } }),
+						}),
+					),
+				),
+			);
+		}),
+	);
+
+	it.live("drops retained composition runtimes when the api scope changes", () =>
+		Effect.gen(function* () {
+			let userId = "user-1";
+			const entries = Array.from({ length: 2 }, (_, index) => ({
+				...catalog[0],
+				installationId: `installation-${index + 1}`,
+				pluginId: PluginId.make(`plugin-${index + 1}`),
+				packageId: PluginPackageId.make(`test/plugin-${index + 1}`),
+				name: { key: "plugin.name", namespace: `plugin-${index + 1}` },
+			}));
+			const view = mount({
+				entries,
+				entry: "/p/test/plugin-1",
+				catalogs: numberedPluginCatalogs(entries.length),
+				auth: makeAuthStub({
+					settledSession: () =>
+						Effect.succeed({
+							status: "authenticated",
+							accessClass: "standard",
+							user: { id: userId, image: null, name: "Test User", email: "user@ryot.example" },
+						}),
+				}),
+			});
+			const first = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Plugin 1 plugin"),
+			);
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-2" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(2)),
+			);
+
+			userId = "user-2";
+			yield* Effect.promise(() => act(() => view.router.invalidate()));
+
+			yield* Effect.promise(() =>
+				waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(1)),
+			);
+			expect(document.querySelector("iframe")).not.toBe(first);
+		}),
+	);
+
+	it.live("keeps a retained composition's document when revisited after a new preparation", () =>
+		Effect.gen(function* () {
+			let preparations = 0;
+			const view = mount({
+				entry: "/p/test/plugin-1",
+				prepare: (_scope, request) => {
+					const target = request.payload.target;
+					if (target.kind !== "plugin-route") {
+						return Effect.die("not used");
+					}
+					preparations++;
+					const prepared = preparedFor(target);
+					return Effect.succeed({
+						...prepared,
+						context: {
+							...prepared.context,
+							renderer: { kind: "plugin", pluginId: "plugin-1", exportName: target.path },
+						},
+					});
+				},
+			});
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectReadyFrame(frame);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			const srcDoc = frame.getAttribute("srcdoc");
+
+			yield* Effect.promise(() => view.router.navigate({ href: "/navigation" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.pathname).toBe("/navigation")),
+			);
+			expect(frame.isConnected).toBe(true);
+
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details" }));
+			yield* Effect.promise(() => waitFor(() => expect(preparations).toBe(2)));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({
+							type: "document",
+							page: objectContaining({ target: objectContaining({ path: "/details" }) }),
+						}),
+					),
+				),
+			);
+			expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(frame);
+			expect(frame.getAttribute("srcdoc")).toBe(srcDoc);
+			expect(view.getDocumentLoads()).toBe(1);
+			expect(bridge.messages).not.toContainEqual({ reason: "disposed", type: "lifecycle-close" });
+		}),
+	);
+
+	it.live("evicts the least recently active frame after retaining three realms", () =>
+		Effect.gen(function* () {
+			const entries = Array.from({ length: 4 }, (_, index) => ({
+				...catalog[0],
+				installationId: `installation-${index + 1}`,
+				pluginId: PluginId.make(`plugin-${index + 1}`),
+				packageId: PluginPackageId.make(`test/plugin-${index + 1}`),
+				name: { key: "plugin.name", namespace: `plugin-${index + 1}` },
+			}));
+			const view = mount({
+				entries,
+				entry: "/p/test/plugin-1",
+				catalogs: numberedPluginCatalogs(entries.length),
+			});
+			const first = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Plugin 1 plugin"),
+			);
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-2" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(2)),
+			);
+			const second = [...document.querySelectorAll("iframe")].find((frame) => frame !== first);
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-3" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(3)),
+			);
+			const third = [...document.querySelectorAll("iframe")].find(
+				(frame) => frame !== first && frame !== second,
+			);
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-4" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(3)),
+			);
+			expect(first.isConnected).toBe(false);
+			expect(second?.isConnected).toBe(true);
+
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-2" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.pathname).toBe("/p/test/plugin-2")),
+			);
+			expect(document.querySelectorAll("iframe")).toHaveLength(3);
+			expect(second?.isConnected).toBe(true);
+
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1" }));
+			yield* Effect.promise(() => waitFor(() => expect(third?.isConnected).toBe(false)));
+			expect(document.querySelectorAll("iframe")).toHaveLength(3);
+			expect(first.isConnected).toBe(false);
+			expect(second?.isConnected).toBe(true);
+		}),
+	);
+
+	it.live("uses freshly prepared operation targets on the retained bridge", () =>
+		Effect.gen(function* () {
+			let preparation = 0;
+			const view = mount({
+				entry: "/p/test/plugin-1/details/one",
+				prepare: (_scope, request) => {
+					const target = request.payload.target;
+					if (target.kind !== "plugin-route") {
+						return Effect.die("not used");
+					}
+					preparation += 1;
+					const prepared = preparedFor(target);
+					if (preparation === 1) {
+						return Effect.succeed(prepared);
+					}
+					const operationTargets = [
+						...prepared.identity.operationTargets.map((operationTarget) =>
+							operationTarget.packageId === "test/operations-only"
+								? { ...operationTarget, contentHash: "operations-only-updated" }
+								: operationTarget,
 						),
-					),
-				);
+						{
+							contentHash: "newly-installed-source",
+							pluginId: PluginId.make("newly-installed-id"),
+							installationId: "newly-installed-installation",
+							packageId: PluginPackageId.make("test/newly-installed"),
+						},
+					];
+					return Effect.succeed({
+						...prepared,
+						identity: { ...prepared.identity, operationTargets },
+					});
+				},
+			});
+			const firstFrame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const firstBridge = yield* connectReadyFrame(firstFrame);
+			yield* Effect.promise(() => waitFor(() => expect(firstBridge.messages).toHaveLength(1)));
 
-				defaultLayout = "list";
-				yield* Effect.promise(() =>
-					view.router.navigate({ href: "/p/test/plugin-1/details/three" }),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(preparations).toBe(3)));
-				expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(frame);
-				expect(frame.getAttribute("srcdoc")).toBe(firstSrcDoc);
-				expect(view.getDocumentLoads()).toBe(1);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({
-								type: "document",
-								page: objectContaining({ settings: { defaultLayout: "list" } }),
-							}),
-						),
-					),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details/two" }));
+			yield* Effect.promise(() => waitFor(() => expect(preparation).toBe(2)));
+			const nextFrame = screen.getByTitle<HTMLIFrameElement>("Fixture plugin");
+			expect(nextFrame).toBe(firstFrame);
+			firstBridge.port.postMessage({
+				input: null,
+				operationSlug: "mutate",
+				type: "operation-request",
+				requestId: "retained-target",
+				packageId: "test/operations-only",
+			});
+			firstBridge.port.postMessage({
+				input: null,
+				requestId: "new-target",
+				operationSlug: "mutate",
+				type: "operation-request",
+				packageId: "test/newly-installed",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(view.operations).toHaveLength(2)));
+			expect(view.operations[0]).toMatchObject({ contentHash: "operations-only-updated" });
+			expect(view.operations[1]).toMatchObject({ contentHash: "newly-installed-source" });
+		}),
 	);
 
-	it.live(
-		"drops retained composition runtimes when the api scope changes",
-		() =>
-			Effect.gen(function* () {
-				let userId = "user-1";
-				const entries = Array.from({ length: 2 }, (_, index) => ({
-					...catalog[0],
-					installationId: `installation-${index + 1}`,
-					pluginId: PluginId.make(`plugin-${index + 1}`),
-					packageId: PluginPackageId.make(`test/plugin-${index + 1}`),
-					name: { key: "plugin.name", namespace: `plugin-${index + 1}` },
-				}));
-				const view = mount({
-					entries,
-					entry: "/p/test/plugin-1",
-					catalogs: numberedPluginCatalogs(entries.length),
-					auth: makeAuthStub({
-						settledSession: () =>
-							Effect.succeed({
-								status: "authenticated",
-								accessClass: "standard",
-								user: { id: userId, image: null, name: "Test User", email: "user@ryot.example" },
-							}),
-					}),
-				});
-				const first = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Plugin 1 plugin"),
-				);
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-2" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(2)),
-				);
+	it.live("uses explicit plugin navigation and merges page search with null deletion", () =>
+		Effect.gen(function* () {
+			const view = mount({ entry: "/p/test/plugin-1?keep=1&dialog=open" });
+			const bridge = yield* connectFixture("Fixture plugin");
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			expect(view.getCatalogLoads()).toBe(1);
+			const initialNavigation = yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(
+				bridge.messages[0],
+			);
+			bridge.port.postMessage({
+				mode: "push",
+				type: "navigate",
+				target: {
+					search: "q=x",
+					path: "/entries",
+					kind: "plugin-route",
+					packageId: "test/plugin-2",
+				},
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.pathname).toBe("/p/test/plugin-2/entries")),
+			);
+			expect(view.router.state.location.state.ryotEntryKey).toEqual<unknown>(anyOf(String));
+			expect(view.router.state.location.state.ryotEntryKey).not.toBe(initialNavigation.key);
+			expect(view.getCatalogLoads()).toBe(1);
 
-				userId = "user-2";
-				yield* Effect.promise(() => act(() => view.router.invalidate()));
-
-				yield* Effect.promise(() =>
-					waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(1)),
-				);
-				expect(document.querySelector("iframe")).not.toBe(first);
-			}),
-		testTimeout,
+			view.unmount();
+			const searchView = mount({ entry: "/p/test/plugin-1?keep=1&dialog=open" });
+			const searchBridge = yield* connectFixture("Fixture plugin");
+			const searchLocations = () =>
+				searchBridge.messages.filter((message) => !Schema.is(PluginBridgeLocale)(message));
+			yield* Effect.promise(() => waitFor(() => expect(searchLocations()).toHaveLength(1)));
+			const initialSearch = yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(
+				searchLocations()[0],
+			);
+			searchBridge.port.postMessage({
+				mode: "replace",
+				type: "page-search",
+				update: { q: "sample", dialog: null },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(searchView.router.state.location.searchStr).toBe("?keep=1&q=sample")),
+			);
+			yield* Effect.promise(() => waitFor(() => expect(searchLocations()).toHaveLength(2)));
+			const replacedSearch = yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(
+				searchLocations()[1],
+			);
+			expect(replacedSearch).toMatchObject({ key: initialSearch.key, index: initialSearch.index });
+		}),
 	);
 
-	it.live(
-		"keeps a retained composition's document when revisited after a new preparation",
-		() =>
-			Effect.gen(function* () {
-				let preparations = 0;
-				const view = mount({
-					entry: "/p/test/plugin-1",
-					prepare: (_scope, request) => {
-						const target = request.payload.target;
-						if (target.kind !== "plugin-route") {
-							return Effect.die("not used");
-						}
-						preparations++;
-						const prepared = preparedFor(target);
-						return Effect.succeed({
-							...prepared,
-							context: {
-								...prepared.context,
-								renderer: { kind: "plugin", pluginId: "plugin-1", exportName: target.path },
-							},
-						});
-					},
-				});
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectReadyFrame(frame);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				const srcDoc = frame.getAttribute("srcdoc");
-
-				yield* Effect.promise(() => view.router.navigate({ href: "/navigation" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/navigation")),
-				);
-				expect(frame.isConnected).toBe(true);
-
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details" }));
-				yield* Effect.promise(() => waitFor(() => expect(preparations).toBe(2)));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({
-								type: "document",
-								page: objectContaining({ target: objectContaining({ path: "/details" }) }),
-							}),
-						),
-					),
-				);
-				expect(screen.getByTitle<HTMLIFrameElement>("Fixture plugin")).toBe(frame);
-				expect(frame.getAttribute("srcdoc")).toBe(srcDoc);
-				expect(view.getDocumentLoads()).toBe(1);
-				expect(bridge.messages).not.toContainEqual({ reason: "disposed", type: "lifecycle-close" });
-			}),
-		testTimeout,
+	it.live("updates a replaced route of the same plugin page in place", () =>
+		Effect.gen(function* () {
+			const view = mount({ entry: "/p/test/plugin-1/items/new" });
+			const bridge = yield* connectFixture("Fixture plugin");
+			const locations = () => bridge.messages.filter(Schema.is(PluginBridgeLocation));
+			yield* Effect.promise(() => waitFor(() => expect(locations()).toHaveLength(1)));
+			const initial = locations()[0];
+			assert(initial);
+			bridge.port.postMessage({
+				mode: "replace",
+				type: "navigate",
+				target: { search: "", path: "/editor", kind: "plugin-route", packageId: "test/plugin-1" },
+			});
+			yield* Effect.promise(() => waitFor(() => expect(view.targets).toHaveLength(2)));
+			bridge.port.postMessage({ mode: "replace", update: { q: "x" }, type: "page-search" });
+			yield* Effect.promise(() => waitFor(() => expect(locations()).toHaveLength(3)));
+			expect(locations().slice(1)).toMatchObject([
+				{ key: initial.key, index: initial.index, location: { search: "", path: "/editor" } },
+				{ key: initial.key, index: initial.index, location: { search: "q=x", path: "/editor" } },
+			]);
+			expect(bridge.messages).not.toContainEqual(objectContaining({ type: "document" }));
+			expect(view.getDocumentLoads()).toBe(1);
+		}),
 	);
 
-	it.live(
-		"evicts the least recently active frame after retaining three realms",
-		() =>
-			Effect.gen(function* () {
-				const entries = Array.from({ length: 4 }, (_, index) => ({
-					...catalog[0],
-					installationId: `installation-${index + 1}`,
-					pluginId: PluginId.make(`plugin-${index + 1}`),
-					packageId: PluginPackageId.make(`test/plugin-${index + 1}`),
-					name: { key: "plugin.name", namespace: `plugin-${index + 1}` },
-				}));
-				const view = mount({
-					entries,
-					entry: "/p/test/plugin-1",
-					catalogs: numberedPluginCatalogs(entries.length),
-				});
-				const first = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Plugin 1 plugin"),
-				);
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-2" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(2)),
-				);
-				const second = [...document.querySelectorAll("iframe")].find((frame) => frame !== first);
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-3" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(3)),
-				);
-				const third = [...document.querySelectorAll("iframe")].find(
-					(frame) => frame !== first && frame !== second,
-				);
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-4" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(document.querySelectorAll("iframe")).toHaveLength(3)),
-				);
-				expect(first.isConnected).toBe(false);
-				expect(second?.isConnected).toBe(true);
+	it.live("prepares entities directly and allows a hidden ready installation", () =>
+		Effect.gen(function* () {
+			const entries = [{ ...catalog[0], isHidden: true }];
+			const view = mount({ entries, entry: "/e/entity-1?tab=activity" });
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectReadyFrame(frame);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
 
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-2" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/p/test/plugin-2")),
-				);
-				expect(document.querySelectorAll("iframe")).toHaveLength(3);
-				expect(second?.isConnected).toBe(true);
-
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1" }));
-				yield* Effect.promise(() => waitFor(() => expect(third?.isConnected).toBe(false)));
-				expect(document.querySelectorAll("iframe")).toHaveLength(3);
-				expect(first.isConnected).toBe(false);
-				expect(second?.isConnected).toBe(true);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"uses freshly prepared operation targets on the retained bridge",
-		() =>
-			Effect.gen(function* () {
-				let preparation = 0;
-				const view = mount({
-					entry: "/p/test/plugin-1/details/one",
-					prepare: (_scope, request) => {
-						const target = request.payload.target;
-						if (target.kind !== "plugin-route") {
-							return Effect.die("not used");
-						}
-						preparation += 1;
-						const prepared = preparedFor(target);
-						if (preparation === 1) {
-							return Effect.succeed(prepared);
-						}
-						const operationTargets = [
-							...prepared.identity.operationTargets.map((operationTarget) =>
-								operationTarget.packageId === "test/operations-only"
-									? { ...operationTarget, contentHash: "operations-only-updated" }
-									: operationTarget,
-							),
-							{
-								contentHash: "newly-installed-source",
-								pluginId: PluginId.make("newly-installed-id"),
-								installationId: "newly-installed-installation",
-								packageId: PluginPackageId.make("test/newly-installed"),
-							},
-						];
-						return Effect.succeed({
-							...prepared,
-							identity: { ...prepared.identity, operationTargets },
-						});
-					},
-				});
-				const firstFrame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const firstBridge = yield* connectReadyFrame(firstFrame);
-				yield* Effect.promise(() => waitFor(() => expect(firstBridge.messages).toHaveLength(1)));
-
-				yield* Effect.promise(() => view.router.navigate({ href: "/p/test/plugin-1/details/two" }));
-				yield* Effect.promise(() => waitFor(() => expect(preparation).toBe(2)));
-				const nextFrame = screen.getByTitle<HTMLIFrameElement>("Fixture plugin");
-				expect(nextFrame).toBe(firstFrame);
-				firstBridge.port.postMessage({
-					input: null,
-					operationSlug: "mutate",
-					type: "operation-request",
-					requestId: "retained-target",
-					packageId: "test/operations-only",
-				});
-				firstBridge.port.postMessage({
-					input: null,
-					requestId: "new-target",
-					operationSlug: "mutate",
-					type: "operation-request",
-					packageId: "test/newly-installed",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(view.operations).toHaveLength(2)));
-				expect(view.operations[0]).toMatchObject({ contentHash: "operations-only-updated" });
-				expect(view.operations[1]).toMatchObject({ contentHash: "newly-installed-source" });
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"uses explicit plugin navigation and merges page search with null deletion",
-		() =>
-			Effect.gen(function* () {
-				const view = mount({ entry: "/p/test/plugin-1?keep=1&dialog=open" });
-				const bridge = yield* connectFixture("Fixture plugin");
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				expect(view.getCatalogLoads()).toBe(1);
-				const initialNavigation = yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(
-					bridge.messages[0],
-				);
-				bridge.port.postMessage({
-					mode: "push",
-					type: "navigate",
-					target: {
-						search: "q=x",
-						path: "/entries",
-						kind: "plugin-route",
-						packageId: "test/plugin-2",
-					},
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.router.state.location.pathname).toBe("/p/test/plugin-2/entries"),
-					),
-				);
-				expect(view.router.state.location.state.ryotEntryKey).toEqual<unknown>(anyOf(String));
-				expect(view.router.state.location.state.ryotEntryKey).not.toBe(initialNavigation.key);
-				expect(view.getCatalogLoads()).toBe(1);
-
-				view.unmount();
-				const searchView = mount({ entry: "/p/test/plugin-1?keep=1&dialog=open" });
-				const searchBridge = yield* connectFixture("Fixture plugin");
-				const searchLocations = () =>
-					searchBridge.messages.filter((message) => !Schema.is(PluginBridgeLocale)(message));
-				yield* Effect.promise(() => waitFor(() => expect(searchLocations()).toHaveLength(1)));
-				const initialSearch = yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(
-					searchLocations()[0],
-				);
-				searchBridge.port.postMessage({
-					mode: "replace",
-					type: "page-search",
-					update: { q: "sample", dialog: null },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(searchView.router.state.location.searchStr).toBe("?keep=1&q=sample"),
-					),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(searchLocations()).toHaveLength(2)));
-				const replacedSearch = yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(
-					searchLocations()[1],
-				);
-				expect(replacedSearch).toMatchObject({
-					key: initialSearch.key,
-					index: initialSearch.index,
-				});
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"updates a replaced route of the same plugin page in place",
-		() =>
-			Effect.gen(function* () {
-				const view = mount({ entry: "/p/test/plugin-1/items/new" });
-				const bridge = yield* connectFixture("Fixture plugin");
-				const locations = () => bridge.messages.filter(Schema.is(PluginBridgeLocation));
-				yield* Effect.promise(() => waitFor(() => expect(locations()).toHaveLength(1)));
-				const initial = locations()[0];
-				assert(initial);
-				bridge.port.postMessage({
-					mode: "replace",
-					type: "navigate",
-					target: { search: "", path: "/editor", kind: "plugin-route", packageId: "test/plugin-1" },
-				});
-				yield* Effect.promise(() => waitFor(() => expect(view.targets).toHaveLength(2)));
-				bridge.port.postMessage({ mode: "replace", update: { q: "x" }, type: "page-search" });
-				yield* Effect.promise(() => waitFor(() => expect(locations()).toHaveLength(3)));
-				expect(locations().slice(1)).toMatchObject([
-					{ key: initial.key, index: initial.index, location: { search: "", path: "/editor" } },
-					{ key: initial.key, index: initial.index, location: { search: "q=x", path: "/editor" } },
-				]);
-				expect(bridge.messages).not.toContainEqual(objectContaining({ type: "document" }));
-				expect(view.getDocumentLoads()).toBe(1);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"prepares entities directly and allows a hidden ready installation",
-		() =>
-			Effect.gen(function* () {
-				const entries = [{ ...catalog[0], isHidden: true }];
-				const view = mount({ entries, entry: "/e/entity-1?tab=activity" });
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectReadyFrame(frame);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-
-				expect(view.targets).toEqual([{ kind: "entity", entityId: EntityId.make("entity-1") }]);
-				expect(
-					yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(bridge.messages[0]),
-				).toMatchObject({
-					location: {
-						kind: "entity",
-						entityId: "entity-1",
-						search: "tab=activity",
-						entitySchemaSlug: "unit",
-					},
-				});
-			}),
-		testTimeout,
+			expect(view.targets).toEqual([{ kind: "entity", entityId: EntityId.make("entity-1") }]);
+			expect(
+				yield* Schema.decodeUnknownEffect(PluginBridgeLocation)(bridge.messages[0]),
+			).toMatchObject({
+				location: {
+					kind: "entity",
+					entityId: "entity-1",
+					search: "tab=activity",
+					entitySchemaSlug: "unit",
+				},
+			});
+		}),
 	);
 });
 
@@ -1999,153 +1897,139 @@ const screenResult = (
 	);
 
 describe("collection host screens", () => {
-	it.live(
-		"creates a collection with member fields from a plugin request",
-		() =>
-			Effect.gen(function* () {
-				const created: unknown[] = [];
-				const { view, frame, bridge } = yield* openPluginFrame(
-					mount({
-						entry: "/p/test/plugin-1/details/one",
-						collections: {
-							create: (_scope, request) => {
-								created.push(request.payload);
-								return Effect.succeed(collectionResponse("collection-2", request.payload.name));
-							},
-						},
-					}),
-				);
-				const loadsBefore = view.getNavigationLoads();
-				bridge.port.postMessage({ requestId: "screen-1", type: "edit-collection-screen" });
-
-				const dialog = yield* Effect.promise(() =>
-					screen.findByRole("dialog", { name: "New collection" }),
-				);
-				expect(frame.hasAttribute("inert")).toBe(true);
-				fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), {
-					target: { value: " Reading " },
-				});
-				fireEvent.click(within(dialog).getByRole("button", { name: "Add field" }));
-				fireEvent.change(within(dialog).getByRole("textbox", { name: "Label" }), {
-					target: { value: "Mood" },
-				});
-				fireEvent.click(within(dialog).getByRole("button", { name: "Create collection" }));
-
-				yield* screenResult(bridge, "edit-collection-screen-result", {
-					kind: "saved",
-					collectionId: "collection-2",
-				});
-				expect(created).toEqual([
-					{ name: "Reading", fields: [{ type: "text", label: "Mood", required: false }] },
-				]);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.getNavigationLoads()).toBeGreaterThan(loadsBefore)),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(frame.hasAttribute("inert")).toBe(false)));
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"deletes an existing collection only after the kernel confirmation",
-		() =>
-			Effect.gen(function* () {
-				const deleted: unknown[] = [];
-				const { bridge } = yield* openPluginFrame(
-					mount({
-						entry: "/p/test/plugin-1/details/one",
-						ryotql: ryotqlRows((query) => (query === "collection" ? [favoritesHeader] : [])),
-						collections: {
-							delete: (_scope, request) => {
-								deleted.push(request.payload);
-								return Effect.succeed({ id: request.payload.collectionId });
-							},
-						},
-					}),
-				);
-				bridge.port.postMessage({
-					requestId: "screen-1",
-					collectionId: "collection-1",
-					type: "edit-collection-screen",
-				});
-				const dialog = yield* Effect.promise(() =>
-					screen.findByRole("dialog", { name: "Edit Favorites" }),
-				);
-				expect(within(dialog).getByRole("textbox", { name: "Label" })).toHaveProperty(
-					"value",
-					"Notes",
-				);
-				fireEvent.click(within(dialog).getByRole("button", { name: "Delete collection" }));
-				expect(deleted).toEqual([]);
-				const confirmation = yield* Effect.promise(() =>
-					screen.findByRole("alertdialog", { name: "Delete Favorites?" }),
-				);
-				fireEvent.click(within(confirmation).getByRole("button", { name: "Delete collection" }));
-
-				yield* screenResult(bridge, "edit-collection-screen-result", { kind: "deleted" });
-				expect(deleted).toEqual([{ collectionId: "collection-1" }]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"creates a collection inline from the picker and adds the entity to it",
-		() =>
-			Effect.gen(function* () {
-				const added: unknown[] = [];
-				let createdName: string | undefined;
-				const view = mount({
+	it.live("creates a collection with member fields from a plugin request", () =>
+		Effect.gen(function* () {
+			const created: unknown[] = [];
+			const { view, frame, bridge } = yield* openPluginFrame(
+				mount({
 					entry: "/p/test/plugin-1/details/one",
-					ryotql: ryotqlRows((query) =>
-						query === "collection" && createdName !== undefined
-							? [{ properties: {}, name: createdName, entityId: "collection-2" }]
-							: [],
-					),
 					collections: {
-						createMembership: (_scope, request) => {
-							added.push(request.payload);
-							return Effect.succeed(membershipResponse({}));
-						},
 						create: (_scope, request) => {
-							createdName = request.payload.name;
+							created.push(request.payload);
 							return Effect.succeed(collectionResponse("collection-2", request.payload.name));
 						},
 					},
-				});
-				const { bridge } = yield* openPluginFrame(view);
-				bridge.port.postMessage({
-					entityId: "unit-1",
-					requestId: "screen-1",
-					type: "add-to-collection-screen",
-				});
-				const picker = yield* Effect.promise(() =>
-					screen.findByRole("dialog", { name: "Collections" }),
-				);
-				yield* Effect.promise(() => within(picker).findByText("You have no collections yet."));
-				fireEvent.change(within(picker).getByRole("textbox", { name: "Search collections" }), {
-					target: { value: "Units" },
-				});
-				fireEvent.click(within(picker).getByRole("button", { name: "Create “Units” and add" }));
-				const editor = yield* Effect.promise(() =>
-					screen.findByRole("dialog", { name: "New collection" }),
-				);
-				expect(within(editor).getByRole("textbox", { name: "Name" })).toHaveProperty(
-					"value",
-					"Units",
-				);
-				fireEvent.click(within(editor).getByRole("button", { name: "Create collection" }));
-				fireEvent.click(yield* Effect.promise(() => screen.findByRole("button", { name: "Done" })));
+				}),
+			);
+			const loadsBefore = view.getNavigationLoads();
+			bridge.port.postMessage({ requestId: "screen-1", type: "edit-collection-screen" });
 
-				yield* screenResult(bridge, "add-to-collection-screen-result", { kind: "saved" });
-				expect(added).toEqual([
-					{
-						properties: {},
-						entityId: "unit-1",
-						mode: "add-if-absent",
-						collectionId: "collection-2",
+			const dialog = yield* Effect.promise(() =>
+				screen.findByRole("dialog", { name: "New collection" }),
+			);
+			expect(frame.hasAttribute("inert")).toBe(true);
+			fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), {
+				target: { value: " Reading " },
+			});
+			fireEvent.click(within(dialog).getByRole("button", { name: "Add field" }));
+			fireEvent.change(within(dialog).getByRole("textbox", { name: "Label" }), {
+				target: { value: "Mood" },
+			});
+			fireEvent.click(within(dialog).getByRole("button", { name: "Create collection" }));
+
+			yield* screenResult(bridge, "edit-collection-screen-result", {
+				kind: "saved",
+				collectionId: "collection-2",
+			});
+			expect(created).toEqual([
+				{ name: "Reading", fields: [{ type: "text", label: "Mood", required: false }] },
+			]);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.getNavigationLoads()).toBeGreaterThan(loadsBefore)),
+			);
+			yield* Effect.promise(() => waitFor(() => expect(frame.hasAttribute("inert")).toBe(false)));
+		}),
+	);
+
+	it.live("deletes an existing collection only after the kernel confirmation", () =>
+		Effect.gen(function* () {
+			const deleted: unknown[] = [];
+			const { bridge } = yield* openPluginFrame(
+				mount({
+					entry: "/p/test/plugin-1/details/one",
+					ryotql: ryotqlRows((query) => (query === "collection" ? [favoritesHeader] : [])),
+					collections: {
+						delete: (_scope, request) => {
+							deleted.push(request.payload);
+							return Effect.succeed({ id: request.payload.collectionId });
+						},
 					},
-				]);
-			}),
-		testTimeout,
+				}),
+			);
+			bridge.port.postMessage({
+				requestId: "screen-1",
+				collectionId: "collection-1",
+				type: "edit-collection-screen",
+			});
+			const dialog = yield* Effect.promise(() =>
+				screen.findByRole("dialog", { name: "Edit Favorites" }),
+			);
+			expect(within(dialog).getByRole("textbox", { name: "Label" })).toHaveProperty(
+				"value",
+				"Notes",
+			);
+			fireEvent.click(within(dialog).getByRole("button", { name: "Delete collection" }));
+			expect(deleted).toEqual([]);
+			const confirmation = yield* Effect.promise(() =>
+				screen.findByRole("alertdialog", { name: "Delete Favorites?" }),
+			);
+			fireEvent.click(within(confirmation).getByRole("button", { name: "Delete collection" }));
+
+			yield* screenResult(bridge, "edit-collection-screen-result", { kind: "deleted" });
+			expect(deleted).toEqual([{ collectionId: "collection-1" }]);
+		}),
+	);
+
+	it.live("creates a collection inline from the picker and adds the entity to it", () =>
+		Effect.gen(function* () {
+			const added: unknown[] = [];
+			let createdName: string | undefined;
+			const view = mount({
+				entry: "/p/test/plugin-1/details/one",
+				ryotql: ryotqlRows((query) =>
+					query === "collection" && createdName !== undefined
+						? [{ properties: {}, name: createdName, entityId: "collection-2" }]
+						: [],
+				),
+				collections: {
+					createMembership: (_scope, request) => {
+						added.push(request.payload);
+						return Effect.succeed(membershipResponse({}));
+					},
+					create: (_scope, request) => {
+						createdName = request.payload.name;
+						return Effect.succeed(collectionResponse("collection-2", request.payload.name));
+					},
+				},
+			});
+			const { bridge } = yield* openPluginFrame(view);
+			bridge.port.postMessage({
+				entityId: "unit-1",
+				requestId: "screen-1",
+				type: "add-to-collection-screen",
+			});
+			const picker = yield* Effect.promise(() =>
+				screen.findByRole("dialog", { name: "Collections" }),
+			);
+			yield* Effect.promise(() => within(picker).findByText("You have no collections yet."));
+			fireEvent.change(within(picker).getByRole("textbox", { name: "Search collections" }), {
+				target: { value: "Units" },
+			});
+			fireEvent.click(within(picker).getByRole("button", { name: "Create “Units” and add" }));
+			const editor = yield* Effect.promise(() =>
+				screen.findByRole("dialog", { name: "New collection" }),
+			);
+			expect(within(editor).getByRole("textbox", { name: "Name" })).toHaveProperty(
+				"value",
+				"Units",
+			);
+			fireEvent.click(within(editor).getByRole("button", { name: "Create collection" }));
+			fireEvent.click(yield* Effect.promise(() => screen.findByRole("button", { name: "Done" })));
+
+			yield* screenResult(bridge, "add-to-collection-screen-result", { kind: "saved" });
+			expect(added).toEqual([
+				{ properties: {}, entityId: "unit-1", mode: "add-if-absent", collectionId: "collection-2" },
+			]);
+		}),
 	);
 });

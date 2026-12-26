@@ -5,9 +5,8 @@ import {
 	type CollectionResponse,
 } from "@ryot-io/contract/modules/collections/schemas";
 import { EntityId, EntitySchemaSlug } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -177,7 +176,6 @@ it.live(
 				yield* Effect.promise(view.dispose);
 			}
 		}),
-	testTimeout,
 );
 
 for (const description of ["", " Updated description "]) {
@@ -216,27 +214,23 @@ for (const description of ["", " Updated description "]) {
 					yield* Effect.promise(view.dispose);
 				}
 			}),
-		testTimeout,
 	);
 }
 
-it.live(
-	"creates the collection when Enter is pressed in the name",
-	() =>
-		Effect.gen(function* () {
-			const view = mountEditor();
-			try {
-				const name = yield* Effect.promise(() => screen.findByRole("textbox", { name: "Name" }));
-				fireEvent.keyDown(name, { key: "Enter" });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.outcomes).toEqual([{ saved: collectionId }])),
-				);
-				expect(view.requests).toEqual([{ fields: [], name: "Draft" }]);
-			} finally {
-				yield* Effect.promise(view.dispose);
-			}
-		}),
-	testTimeout,
+it.live("creates the collection when Enter is pressed in the name", () =>
+	Effect.gen(function* () {
+		const view = mountEditor();
+		try {
+			const name = yield* Effect.promise(() => screen.findByRole("textbox", { name: "Name" }));
+			fireEvent.keyDown(name, { key: "Enter" });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.outcomes).toEqual([{ saved: collectionId }])),
+			);
+			expect(view.requests).toEqual([{ fields: [], name: "Draft" }]);
+		} finally {
+			yield* Effect.promise(view.dispose);
+		}
+	}),
 );
 
 const errors = [
@@ -253,33 +247,27 @@ const errors = [
 ];
 
 for (const { cause, message } of errors) {
-	it.live(
-		`shows the detailed save error: ${message}`,
-		() =>
-			Effect.gen(function* () {
-				const view = mountEditor({
-					existing: true,
-					api: { update: () => Effect.fail(new AuthenticatedApiError({ cause })) },
-				});
-				try {
-					yield* Effect.promise(() => screen.findByRole("dialog", { name: "Edit Favourites" }));
-					fireEvent.click(screen.getByRole("button", { name: "Save collection" }));
-					yield* Effect.promise(() => screen.findByText(message));
-					expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty(
-						"value",
-						"Favourites",
-					);
-					expect(screen.getByRole("button", { name: "Save collection" }).matches(":disabled")).toBe(
-						false,
-					);
-					expect(view.outcomes).toEqual([]);
-					fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-					expect(view.outcomes).toEqual(["closed"]);
-				} finally {
-					yield* Effect.promise(view.dispose);
-				}
-			}),
-		testTimeout,
+	it.live(`shows the detailed save error: ${message}`, () =>
+		Effect.gen(function* () {
+			const view = mountEditor({
+				existing: true,
+				api: { update: () => Effect.fail(new AuthenticatedApiError({ cause })) },
+			});
+			try {
+				yield* Effect.promise(() => screen.findByRole("dialog", { name: "Edit Favourites" }));
+				fireEvent.click(screen.getByRole("button", { name: "Save collection" }));
+				yield* Effect.promise(() => screen.findByText(message));
+				expect(screen.getByRole("textbox", { name: "Name" })).toHaveProperty("value", "Favourites");
+				expect(screen.getByRole("button", { name: "Save collection" }).matches(":disabled")).toBe(
+					false,
+				);
+				expect(view.outcomes).toEqual([]);
+				fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+				expect(view.outcomes).toEqual(["closed"]);
+			} finally {
+				yield* Effect.promise(view.dispose);
+			}
+		}),
 	);
 }
 
@@ -335,7 +323,6 @@ it.live(
 				yield* Effect.promise(view.dispose);
 			}
 		}),
-	testTimeout,
 );
 
 for (const action of ["create", "delete"] as const) {
@@ -395,6 +382,5 @@ for (const action of ["create", "delete"] as const) {
 					yield* Effect.promise(view.dispose);
 				}
 			}),
-		testTimeout,
 	);
 }

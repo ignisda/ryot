@@ -36,7 +36,6 @@
 		"@ryot-io/ts-utils": "workspace:*",
 		"@ryot-io/website": "workspace:*",
 		"@testcontainers/postgresql": "catalog:",
-		"@voila.dev/effect-bun-test": "catalog:",
 		"better-auth": "catalog:",
 		"effect": "catalog:",
 		"effect-playwright": "0.9.0",

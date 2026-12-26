@@ -17,8 +17,8 @@ import type { Recipe } from "@ryot-io/ryotql";
 import type { PluginClientCatalog } from "@ryot-io/ryotql-recipes/plugin-client-catalog";
 import type { userSettingsRecipe } from "@ryot-io/ryotql-recipes/user-settings";
 import { MAX_DOCUMENT_QUERIES } from "@ryot-io/ryotql/paging";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Layer } from "effect";
 import { type ComponentProps, type ReactNode, useEffect, useEffectEvent, useState } from "react";
 

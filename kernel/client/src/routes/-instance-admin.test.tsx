@@ -2,10 +2,9 @@ import { describe, expect } from "bun:test";
 
 import { Capacitor } from "@capacitor/core";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import { AdminApi, AdminApiError, type AdminApiService } from "#/api/admin";
@@ -62,62 +61,55 @@ describe("Server administration route", () => {
 				expect(view.router.state.location.search.redirect).toBe("/instance-admin/migration-report");
 			}).pipe(Effect.ensuring(Effect.sync(() => (Capacitor.isNativePlatform = native))));
 		},
-		testTimeout,
 	);
 
-	it.live(
-		"requires a trimmed token, clears errors on edit, and submits with Enter",
-		() =>
-			Effect.gen(function* () {
-				const user = userEvent.setup();
-				const view = makeView("/instance-admin/users");
-				const token = yield* Effect.promise(() => screen.findByLabelText("Admin access token"));
+	it.live("requires a trimmed token, clears errors on edit, and submits with Enter", () =>
+		Effect.gen(function* () {
+			const user = userEvent.setup();
+			const view = makeView("/instance-admin/users");
+			const token = yield* Effect.promise(() => screen.findByLabelText("Admin access token"));
 
-				yield* Effect.promise(() => user.type(token, "   {Enter}"));
-				const alert = yield* Effect.promise(() => screen.findByRole("alert"));
-				expect(alert.textContent).toBe("Enter an admin access token.");
+			yield* Effect.promise(() => user.type(token, "   {Enter}"));
+			const alert = yield* Effect.promise(() => screen.findByRole("alert"));
+			expect(alert.textContent).toBe("Enter an admin access token.");
 
-				yield* Effect.promise(() => user.type(token, " admin-token "));
-				expect(screen.queryByRole("alert")).toBeNull();
-				yield* Effect.promise(() => user.type(token, "{Enter}"));
+			yield* Effect.promise(() => user.type(token, " admin-token "));
+			expect(screen.queryByRole("alert")).toBeNull();
+			yield* Effect.promise(() => user.type(token, "{Enter}"));
 
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Users" }));
-				expect(
-					yield* Effect.promise(() => view.runtime.runPromise(view.sessions.get("god-session"))),
-				).toEqual({ origin: server, token: "admin-token" });
-				expect(
-					screen
-						.getAllByRole("link", { name: "Back to settings" })
-						.map((link) => link.getAttribute("href")),
-				).toEqual(["/settings/administration", "/settings/administration"]);
-			}),
-		testTimeout,
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Users" }));
+			expect(
+				yield* Effect.promise(() => view.runtime.runPromise(view.sessions.get("god-session"))),
+			).toEqual({ origin: server, token: "admin-token" });
+			expect(
+				screen
+					.getAllByRole("link", { name: "Back to settings" })
+					.map((link) => link.getAttribute("href")),
+			).toEqual(["/settings/administration", "/settings/administration"]);
+		}),
 	);
 
-	it.live(
-		"locks, clears the memory session, and shows the token gate again",
-		() =>
-			Effect.gen(function* () {
-				const user = userEvent.setup();
-				const view = makeView("/instance-admin/users");
-				const token = yield* Effect.promise(() => screen.findByLabelText("Admin access token"));
-				yield* Effect.promise(() => user.type(token, "token{Enter}"));
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Users" }));
+	it.live("locks, clears the memory session, and shows the token gate again", () =>
+		Effect.gen(function* () {
+			const user = userEvent.setup();
+			const view = makeView("/instance-admin/users");
+			const token = yield* Effect.promise(() => screen.findByLabelText("Admin access token"));
+			yield* Effect.promise(() => user.type(token, "token{Enter}"));
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Users" }));
 
-				yield* Effect.promise(() => user.click(screen.getByRole("button", { name: "Lock" })));
-				yield* Effect.promise(() => screen.findByLabelText("Admin access token"));
-				expect(screen.queryByRole("alert")).toBeNull();
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						view.runtime.runPromise(
-							view.sessions
-								.get("god-session")
-								.pipe(Effect.map((session) => expect(session).toBeNull())),
-						),
+			yield* Effect.promise(() => user.click(screen.getByRole("button", { name: "Lock" })));
+			yield* Effect.promise(() => screen.findByLabelText("Admin access token"));
+			expect(screen.queryByRole("alert")).toBeNull();
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					view.runtime.runPromise(
+						view.sessions
+							.get("god-session")
+							.pipe(Effect.map((session) => expect(session).toBeNull())),
 					),
-				);
-			}),
-		testTimeout,
+				),
+			);
+		}),
 	);
 
 	it.live(
@@ -154,6 +146,5 @@ describe("Server administration route", () => {
 				);
 				expect(screen.queryByRole("alert")).toBeNull();
 			}),
-		testTimeout,
 	);
 });

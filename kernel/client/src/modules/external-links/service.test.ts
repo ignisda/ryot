@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { RyotClientError } from "@ryot-io/plugin-client-sdk";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { ExternalLinkPlatform, ExternalLinks } from "#/modules/external-links/service";
@@ -58,23 +57,19 @@ const makeExternalLinks = (events: string[], options?: Parameters<typeof recordi
 	);
 
 describe("external links", () => {
-	it.effect(
-		"rejects invalid requests before touching either platform",
-		() => {
-			const events: string[] = [];
-			return Effect.gen(function* () {
-				const service = yield* makeExternalLinks(events);
-				for (const url of ["/relative", "javascript:alert(1)", "file:///tmp/file"]) {
-					expect(yield* service.outcome({ url })).toEqual({
-						outcome: "failure",
-						reason: "invalid-request",
-					});
-				}
-				expect(events).toEqual([]);
-			});
-		},
-		testTimeout,
-	);
+	it.effect("rejects invalid requests before touching either platform", () => {
+		const events: string[] = [];
+		return Effect.gen(function* () {
+			const service = yield* makeExternalLinks(events);
+			for (const url of ["/relative", "javascript:alert(1)", "file:///tmp/file"]) {
+				expect(yield* service.outcome({ url })).toEqual({
+					outcome: "failure",
+					reason: "invalid-request",
+				});
+			}
+			expect(events).toEqual([]);
+		});
+	});
 
 	for (const options of [
 		{ active: false },
@@ -84,28 +79,24 @@ describe("external links", () => {
 		{ failAt: "policy" },
 		{ failAt: "replace" },
 	] as const) {
-		it.effect(
-			`classifies web launch failure ${JSON.stringify(options)}`,
-			() => {
-				const events: string[] = [];
-				return Effect.gen(function* () {
-					const service = yield* makeExternalLinks(events, options);
-					expect(yield* service.outcome({ url: "https://example.test" })).toEqual({
-						outcome: "failure",
-						reason: "active" in options ? "activation-required" : "link-open-failed",
-					});
-					if ("active" in options) {
-						expect(events).toEqual(["activation"]);
-					} else if ("blocked" in options || options.failAt === "blank") {
-						expect(events).toEqual(["activation", "blank"]);
-					} else {
-						expect(events.at(-1)).toBe("close");
-						expect(events).not.toContain("https://example.test");
-					}
+		it.effect(`classifies web launch failure ${JSON.stringify(options)}`, () => {
+			const events: string[] = [];
+			return Effect.gen(function* () {
+				const service = yield* makeExternalLinks(events, options);
+				expect(yield* service.outcome({ url: "https://example.test" })).toEqual({
+					outcome: "failure",
+					reason: "active" in options ? "activation-required" : "link-open-failed",
 				});
-			},
-			testTimeout,
-		);
+				if ("active" in options) {
+					expect(events).toEqual(["activation"]);
+				} else if ("blocked" in options || options.failAt === "blank") {
+					expect(events).toEqual(["activation", "blank"]);
+				} else {
+					expect(events.at(-1)).toBe("close");
+					expect(events).not.toContain("https://example.test");
+				}
+			});
+		});
 	}
 
 	for (const fail of [false, true]) {
@@ -127,7 +118,6 @@ describe("external links", () => {
 					expect(events).toEqual(["native", "http://example.test"]);
 				});
 			},
-			testTimeout,
 		);
 	}
 });

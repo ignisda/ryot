@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { ProviderEntityBadRequest } from "@ryot-io/contract/modules/entity-providers/schemas";
 import { testFormatters, testKernelText, testText } from "@ryot-io/kernel-messages/testing";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { describeSearchFailure } from "#/modules/provider-add/search-failure";
 import { ProviderAddLoadError } from "#/modules/provider-add/service";

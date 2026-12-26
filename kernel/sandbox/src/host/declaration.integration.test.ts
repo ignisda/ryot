@@ -10,10 +10,9 @@ import { compilePluginPackage } from "@ryot-io/plugin-build/backend/plugin-manif
 import { compilePluginCatalogs } from "@ryot-io/plugin-build/catalogs";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { objectContaining, stringContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
 import { MiB, SANDBOX_LIMITS } from "../protocol/limits";
@@ -131,66 +130,58 @@ const authoredFragment = Effect.fnUntraced(function* (entry: string) {
 });
 
 layer(declarationLayer, { excludeTestServices: true })((test) => {
-	test.effect(
-		"declares the fixture's manifest and definitions as the authored modules do",
-		() =>
-			Effect.gen(function* () {
-				const executor = yield* SandboxExecutor;
-				const compiled = yield* compileFixture;
-				const manifest = yield* executor.run(
-					declarationInput(
-						compiled.manifestModule.javascript,
-						compiled.manifestModule.runtimeImports,
-					),
-				);
-				expect(manifest.error).toBeNull();
-				expect(manifest.value).toEqual(yield* authoredFragment("manifest/plugin.ts"));
-				const entry = "backend/queries/greet.sandbox.ts";
-				const greet = compiled.compiledScripts.find((script) => script.entry === entry);
-				const script = compiled.scripts.find((candidate) => candidate.entry === entry);
-				assert(greet !== undefined && script !== undefined);
-				const query = yield* executor.run(
-					declarationInput(greet.javascript, script.runtimeImports),
-				);
-				expect(query.error).toBeNull();
-				expect(query.value).toEqual(yield* authoredFragment(entry));
-				expect(query.value).toEqual<unknown>(
-					objectContaining({ slug: "greet", kind: "query", title: "Greet" }),
-				);
-			}),
-		testTimeout,
+	test.effect("declares the fixture's manifest and definitions as the authored modules do", () =>
+		Effect.gen(function* () {
+			const executor = yield* SandboxExecutor;
+			const compiled = yield* compileFixture;
+			const manifest = yield* executor.run(
+				declarationInput(
+					compiled.manifestModule.javascript,
+					compiled.manifestModule.runtimeImports,
+				),
+			);
+			expect(manifest.error).toBeNull();
+			expect(manifest.value).toEqual(yield* authoredFragment("manifest/plugin.ts"));
+			const entry = "backend/queries/greet.sandbox.ts";
+			const greet = compiled.compiledScripts.find((script) => script.entry === entry);
+			const script = compiled.scripts.find((candidate) => candidate.entry === entry);
+			assert(greet !== undefined && script !== undefined);
+			const query = yield* executor.run(declarationInput(greet.javascript, script.runtimeImports));
+			expect(query.error).toBeNull();
+			expect(query.value).toEqual(yield* authoredFragment(entry));
+			expect(query.value).toEqual<unknown>(
+				objectContaining({ slug: "greet", kind: "query", title: "Greet" }),
+			);
+		}),
 	);
 
-	test.effect(
-		"binds no host API, so top-level host access fails or reaches no host function",
-		() =>
-			Effect.gen(function* () {
-				const executor = yield* SandboxExecutor;
-				const artifact = yield* executor.run(
-					declarationInput(
-						[
-							'import { Effect } from "@ryot-io/plugin-kit/effect";',
-							'import { readArtifact } from "@ryot-io/plugin-backend-sdk/filesystem";',
-							"await Effect.runPromise(readArtifact);",
-							"export default { metadata: {} };",
-						].join("\n"),
-						["@ryot-io/plugin-kit/effect", "@ryot-io/plugin-backend-sdk/filesystem"],
-					),
-				);
-				expect(artifact.error).toEqual<unknown>(
-					objectContaining({ message: stringContaining("Sandbox artifact grant is unavailable") }),
-				);
-				const fetched = yield* executor.run(
-					declarationInput(
-						'const response = await fetch("https://example.com/");\nexport default { body: await response.text() };\n',
-						fullTierImports,
-					),
-				);
-				expect(fetched.error).toBeNull();
-				expect(fetched.value).toEqual({ kind: "manifest", manifest: { body: "" } });
-				expect(hostCalls).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("binds no host API, so top-level host access fails or reaches no host function", () =>
+		Effect.gen(function* () {
+			const executor = yield* SandboxExecutor;
+			const artifact = yield* executor.run(
+				declarationInput(
+					[
+						'import { Effect } from "@ryot-io/plugin-kit/effect";',
+						'import { readArtifact } from "@ryot-io/plugin-backend-sdk/filesystem";',
+						"await Effect.runPromise(readArtifact);",
+						"export default { metadata: {} };",
+					].join("\n"),
+					["@ryot-io/plugin-kit/effect", "@ryot-io/plugin-backend-sdk/filesystem"],
+				),
+			);
+			expect(artifact.error).toEqual<unknown>(
+				objectContaining({ message: stringContaining("Sandbox artifact grant is unavailable") }),
+			);
+			const fetched = yield* executor.run(
+				declarationInput(
+					'const response = await fetch("https://example.com/");\nexport default { body: await response.text() };\n',
+					fullTierImports,
+				),
+			);
+			expect(fetched.error).toBeNull();
+			expect(fetched.value).toEqual({ kind: "manifest", manifest: { body: "" } });
+			expect(hostCalls).toEqual([]);
+		}),
 	);
 
 	test.effect(
@@ -236,46 +227,37 @@ layer(declarationLayer, { excludeTestServices: true })((test) => {
 					manifest: { value: ["1/1/1970", true, "1970-01-01T00:00:00.000Z"] },
 				});
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"fails a default export that is not JSON",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* (yield* SandboxExecutor).run(
-					declarationInput("export default { metadata: { at: new Map() } };\n"),
-				);
-				expect(result.error).toEqual<unknown>(
-					objectContaining({
-						message: stringContaining("The default export.metadata.at is not JSON"),
-					}),
-				);
-			}),
-		testTimeout,
+	test.effect("fails a default export that is not JSON", () =>
+		Effect.gen(function* () {
+			const result = yield* (yield* SandboxExecutor).run(
+				declarationInput("export default { metadata: { at: new Map() } };\n"),
+			);
+			expect(result.error).toEqual<unknown>(
+				objectContaining({
+					message: stringContaining("The default export.metadata.at is not JSON"),
+				}),
+			);
+		}),
 	);
 
-	test.effect(
-		"bounds the result by the declaration limit rather than the definition limit",
-		() =>
-			Effect.gen(function* () {
-				const executor = yield* SandboxExecutor;
-				const fits = yield* executor.run(
-					paddedInput(SANDBOX_LIMITS.execution.resultBytes + MiB / 2),
-				);
-				expect(fits.error).toBeNull();
-				const oversized = yield* executor.run(
-					paddedInput(SANDBOX_LIMITS.execution.declarationResultBytes),
-				);
-				expect(oversized.error).toEqual<unknown>(
-					objectContaining({
-						message: stringContaining(
-							`Sandbox declaration result exceeds ${SANDBOX_LIMITS.execution.declarationResultBytes} UTF-8 bytes`,
-						),
-					}),
-				);
-			}),
-		testTimeout,
+	test.effect("bounds the result by the declaration limit rather than the definition limit", () =>
+		Effect.gen(function* () {
+			const executor = yield* SandboxExecutor;
+			const fits = yield* executor.run(paddedInput(SANDBOX_LIMITS.execution.resultBytes + MiB / 2));
+			expect(fits.error).toBeNull();
+			const oversized = yield* executor.run(
+				paddedInput(SANDBOX_LIMITS.execution.declarationResultBytes),
+			);
+			expect(oversized.error).toEqual<unknown>(
+				objectContaining({
+					message: stringContaining(
+						`Sandbox declaration result exceeds ${SANDBOX_LIMITS.execution.declarationResultBytes} UTF-8 bytes`,
+					),
+				}),
+			);
+		}),
 	);
 
 	test.effect(
@@ -297,6 +279,5 @@ layer(declarationLayer, { excludeTestServices: true })((test) => {
 					);
 				}
 			}),
-		testTimeout,
 	);
 });

@@ -1,48 +1,44 @@
 import { describe, expect } from "bun:test";
 
 import type { PluginListenerHandle } from "@capacitor/core";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { subscribeEntityWatchLifecycle, subscribeNativeResume } from "./transport";
 
 describe("entity interest live lifecycle", () => {
-	it.live(
-		"subscribes native resume and releases a late listener without later callbacks",
-		() =>
-			Effect.gen(function* () {
-				let events = 0;
-				let resume: undefined | (() => void);
-				let registered: undefined | ((handle: PluginListenerHandle) => void);
-				let removed = 0;
-				const release = subscribeNativeResume(
-					() => {
-						events++;
-					},
-					(notify) => {
-						resume = notify;
-						return Effect.callback<PluginListenerHandle>((resolve) => {
-							registered = (handle) => resolve(Effect.succeed(handle));
-						});
-					},
-				);
+	it.live("subscribes native resume and releases a late listener without later callbacks", () =>
+		Effect.gen(function* () {
+			let events = 0;
+			let resume: undefined | (() => void);
+			let registered: undefined | ((handle: PluginListenerHandle) => void);
+			let removed = 0;
+			const release = subscribeNativeResume(
+				() => {
+					events++;
+				},
+				(notify) => {
+					resume = notify;
+					return Effect.callback<PluginListenerHandle>((resolve) => {
+						registered = (handle) => resolve(Effect.succeed(handle));
+					});
+				},
+			);
 
-				resume?.();
-				expect(events).toBe(1);
-				release();
-				registered?.({
-					remove: () => {
-						removed++;
-						return Promise.resolve();
-					},
-				});
-				yield* Effect.promise(() => Promise.resolve());
-				resume?.();
-				expect(events).toBe(1);
-				expect(removed).toBe(1);
-			}),
-		testTimeout,
+			resume?.();
+			expect(events).toBe(1);
+			release();
+			registered?.({
+				remove: () => {
+					removed++;
+					return Promise.resolve();
+				},
+			});
+			yield* Effect.promise(() => Promise.resolve());
+			resume?.();
+			expect(events).toBe(1);
+			expect(removed).toBe(1);
+		}),
 	);
 
 	it.live(
@@ -91,6 +87,5 @@ describe("entity interest live lifecycle", () => {
 				expect(events).toBe(4);
 				expect(removed).toBe(1);
 			}),
-		testTimeout,
 	);
 });

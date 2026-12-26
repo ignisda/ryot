@@ -10,8 +10,7 @@ import {
 	EntityId,
 } from "@ryot-io/contract/schema/brands";
 import type { EntityUpdate } from "@ryot-io/plugin-client-sdk";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 
 import type { LiveUpdateListeners } from "#/api/live-updates";
@@ -125,28 +124,25 @@ function setup() {
 }
 
 describe("EntityWatchService", () => {
-	it.live(
-		"asks once per batch, splitting it by what each page needs",
-		() =>
-			Effect.gen(function* () {
-				const { asks, advance, service } = setup();
-				service.watch(scope, { visible: ["b"], foreground: ["a", "d"] }, (update) =>
-					updates.push(update),
-				);
-				service.watch(scope, { assets: ["d"], foreground: [], visible: ["c"] }, (update) =>
-					updates.push(update),
-				);
-				service.acquire(scope);
-				yield* Effect.promise(settle);
-				advance(100);
-				yield* Effect.promise(settle);
-				expect(asks).toEqual([
-					{ entityIds: ["d"], interest: "assets" },
-					{ entityIds: ["a"], interest: "foreground" },
-					{ interest: "visible", entityIds: ["b", "c"] },
-				]);
-			}),
-		testTimeout,
+	it.live("asks once per batch, splitting it by what each page needs", () =>
+		Effect.gen(function* () {
+			const { asks, advance, service } = setup();
+			service.watch(scope, { visible: ["b"], foreground: ["a", "d"] }, (update) =>
+				updates.push(update),
+			);
+			service.watch(scope, { assets: ["d"], foreground: [], visible: ["c"] }, (update) =>
+				updates.push(update),
+			);
+			service.acquire(scope);
+			yield* Effect.promise(settle);
+			advance(100);
+			yield* Effect.promise(settle);
+			expect(asks).toEqual([
+				{ entityIds: ["d"], interest: "assets" },
+				{ entityIds: ["a"], interest: "foreground" },
+				{ interest: "visible", entityIds: ["b", "c"] },
+			]);
+		}),
 	);
 
 	it.live(
@@ -176,49 +172,42 @@ describe("EntityWatchService", () => {
 				yield* Effect.promise(settle);
 				expect(asks).toEqual([{ entityIds: ["a"], interest: "assets" }]);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"splits a large ask to the populate limit",
-		() =>
-			Effect.gen(function* () {
-				const { asks, advance, service } = setup();
-				const visible = Array.from({ length: 250 }, (_, index) => `id-${index}`);
-				service.watch(scope, { visible, foreground: [] }, () => undefined);
-				service.acquire(scope);
-				advance(100);
-				yield* Effect.promise(settle);
-				expect(asks.map(({ entityIds }) => entityIds.length)).toEqual([100, 100, 50]);
-			}),
-		testTimeout,
+	it.live("splits a large ask to the populate limit", () =>
+		Effect.gen(function* () {
+			const { asks, advance, service } = setup();
+			const visible = Array.from({ length: 250 }, (_, index) => `id-${index}`);
+			service.watch(scope, { visible, foreground: [] }, () => undefined);
+			service.acquire(scope);
+			advance(100);
+			yield* Effect.promise(settle);
+			expect(asks.map(({ entityIds }) => entityIds.length)).toEqual([100, 100, 50]);
+		}),
 	);
 
-	it.live(
-		"delivers frames only to owners of the entity and asks again after population",
-		() =>
-			Effect.gen(function* () {
-				const { asks, advance, service, connections } = setup();
-				service.watch(scope, { visible: [], foreground: ["a"] }, (update) => updates.push(update));
-				service.acquire(scope);
-				yield* Effect.promise(settle);
-				advance(100);
-				yield* Effect.promise(settle);
-				asks.length = 0;
-				connections[0]?.listeners.onFrame(entityFrame("other", "populated"));
-				expect(updates).toEqual([]);
-				connections[0]?.listeners.onFrame(entityFrame("a", "populated"));
-				expect(updates).toEqual([{ reason: "populated", entityId: EntityId.make("a") }]);
-				advance(100);
-				yield* Effect.promise(settle);
-				expect(asks).toEqual([{ entityIds: ["a"], interest: "foreground" }]);
-				asks.length = 0;
-				connections[0]?.listeners.onFrame(entityFrame("a", "translated"));
-				advance(100);
-				yield* Effect.promise(settle);
-				expect(asks).toEqual([]);
-			}),
-		testTimeout,
+	it.live("delivers frames only to owners of the entity and asks again after population", () =>
+		Effect.gen(function* () {
+			const { asks, advance, service, connections } = setup();
+			service.watch(scope, { visible: [], foreground: ["a"] }, (update) => updates.push(update));
+			service.acquire(scope);
+			yield* Effect.promise(settle);
+			advance(100);
+			yield* Effect.promise(settle);
+			asks.length = 0;
+			connections[0]?.listeners.onFrame(entityFrame("other", "populated"));
+			expect(updates).toEqual([]);
+			connections[0]?.listeners.onFrame(entityFrame("a", "populated"));
+			expect(updates).toEqual([{ reason: "populated", entityId: EntityId.make("a") }]);
+			advance(100);
+			yield* Effect.promise(settle);
+			expect(asks).toEqual([{ entityIds: ["a"], interest: "foreground" }]);
+			asks.length = 0;
+			connections[0]?.listeners.onFrame(entityFrame("a", "translated"));
+			advance(100);
+			yield* Effect.promise(settle);
+			expect(asks).toEqual([]);
+		}),
 	);
 
 	it.live(
@@ -277,43 +266,36 @@ describe("EntityWatchService", () => {
 				expect(refreshes).toBe(3);
 				yield* Fiber.interrupt(fiber);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"stops while unavailable and ignores a replaced connection",
-		() =>
-			Effect.gen(function* () {
-				const { service, connections, setAvailable } = setup();
-				service.watch(scope, { visible: [], foreground: ["a"] }, (update) => updates.push(update));
-				service.acquire(scope);
-				yield* Effect.promise(settle);
-				setAvailable(false);
-				yield* Effect.promise(settle);
-				expect(connections[0]?.interrupted).toBe(true);
-				connections[0]?.listeners.onFrame(entityFrame("a", "populated"));
-				expect(updates).toEqual([]);
-				setAvailable(true);
-				yield* Effect.promise(settle);
-				expect(connections).toHaveLength(2);
-			}),
-		testTimeout,
+	it.live("stops while unavailable and ignores a replaced connection", () =>
+		Effect.gen(function* () {
+			const { service, connections, setAvailable } = setup();
+			service.watch(scope, { visible: [], foreground: ["a"] }, (update) => updates.push(update));
+			service.acquire(scope);
+			yield* Effect.promise(settle);
+			setAvailable(false);
+			yield* Effect.promise(settle);
+			expect(connections[0]?.interrupted).toBe(true);
+			connections[0]?.listeners.onFrame(entityFrame("a", "populated"));
+			expect(updates).toEqual([]);
+			setAvailable(true);
+			yield* Effect.promise(settle);
+			expect(connections).toHaveLength(2);
+		}),
 	);
 
-	it.live(
-		"releases the stream with its last lease",
-		() =>
-			Effect.gen(function* () {
-				const { service, connections } = setup();
-				const first = service.acquire(scope);
-				const second = service.acquire(scope);
-				yield* Effect.promise(settle);
-				first();
-				expect(connections[0]?.interrupted).toBe(false);
-				second();
-				yield* Effect.promise(settle);
-				expect(connections[0]?.interrupted).toBe(true);
-			}),
-		testTimeout,
+	it.live("releases the stream with its last lease", () =>
+		Effect.gen(function* () {
+			const { service, connections } = setup();
+			const first = service.acquire(scope);
+			const second = service.acquire(scope);
+			yield* Effect.promise(settle);
+			first();
+			expect(connections[0]?.interrupted).toBe(false);
+			second();
+			yield* Effect.promise(settle);
+			expect(connections[0]?.interrupted).toBe(true);
+		}),
 	);
 });

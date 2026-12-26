@@ -74,7 +74,6 @@
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
 		"@vitejs/plugin-react": "6.4.0",
-		"@voila.dev/effect-bun-test": "catalog:",
 		"axe-core": "catalog:",
 		"jsdom": "catalog:",
 		"sharp": "catalog:",

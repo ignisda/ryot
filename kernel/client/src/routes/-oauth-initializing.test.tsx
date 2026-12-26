@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect } from "effect";
 
 import { HostedAuthError, type HostedAuthService } from "#/modules/auth/hosted-service";
@@ -18,99 +17,78 @@ const mountInitializing = (
 };
 
 describe("OAuth initialization", () => {
-	it.live(
-		"runs hosted sign-out and navigates to auth after it completes",
-		() =>
-			Effect.gen(function* () {
-				const gate = Deferred.makeUnsafe<void>();
-				let signOuts = 0;
-				const { router } = mountInitializing({
-					initializationStatus: Effect.never,
-					signOutHosted: Effect.sync(() => {
-						signOuts += 1;
-					}).pipe(Effect.andThen(Deferred.await(gate))),
-				});
-				yield* Effect.promise(() =>
-					screen.findByRole("heading", { name: "Preparing your account" }),
-				);
-				yield* Effect.promise(() => screen.findByRole("button", { name: "Sign out" }));
+	it.live("runs hosted sign-out and navigates to auth after it completes", () =>
+		Effect.gen(function* () {
+			const gate = Deferred.makeUnsafe<void>();
+			let signOuts = 0;
+			const { router } = mountInitializing({
+				initializationStatus: Effect.never,
+				signOutHosted: Effect.sync(() => {
+					signOuts += 1;
+				}).pipe(Effect.andThen(Deferred.await(gate))),
+			});
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Preparing your account" }));
+			yield* Effect.promise(() => screen.findByRole("button", { name: "Sign out" }));
 
-				fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+			fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
-				const pending = yield* Effect.promise(() =>
-					screen.findByRole("button", { name: "Signing out…" }),
-				);
-				expect(pending.hasAttribute("disabled")).toBe(true);
-				expect(signOuts).toBe(1);
+			const pending = yield* Effect.promise(() =>
+				screen.findByRole("button", { name: "Signing out…" }),
+			);
+			expect(pending.hasAttribute("disabled")).toBe(true);
+			expect(signOuts).toBe(1);
 
-				yield* Deferred.succeed(gate, undefined);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(router.state.location.pathname).toBe("/auth")),
-				);
-			}),
-		testTimeout,
+			yield* Deferred.succeed(gate, undefined);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(router.state.location.pathname).toBe("/auth")),
+			);
+		}),
 	);
 
-	it.live(
-		"shows an initialization error and lets the user retry",
-		() =>
-			Effect.gen(function* () {
-				let statusCalls = 0;
-				mountInitializing({
-					initializationStatus: Effect.suspend(() => {
-						statusCalls += 1;
-						return statusCalls === 1
-							? Effect.fail(
-									new HostedAuthError({
-										reason: kernelMessage("client.auth.hosted.initialization-failed"),
-									}),
-								)
-							: Effect.never;
-					}),
-				});
-				yield* Effect.promise(() =>
-					screen.findByRole("heading", { name: "Account setup stopped" }),
-				);
-				expect(
-					screen.getByText("Couldn't finish setting up your account. Try again."),
-				).not.toBeNull();
+	it.live("shows an initialization error and lets the user retry", () =>
+		Effect.gen(function* () {
+			let statusCalls = 0;
+			mountInitializing({
+				initializationStatus: Effect.suspend(() => {
+					statusCalls += 1;
+					return statusCalls === 1
+						? Effect.fail(
+								new HostedAuthError({
+									reason: kernelMessage("client.auth.hosted.initialization-failed"),
+								}),
+							)
+						: Effect.never;
+				}),
+			});
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Account setup stopped" }));
+			expect(
+				screen.getByText("Couldn't finish setting up your account. Try again."),
+			).not.toBeNull();
 
-				fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+			fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
-				yield* Effect.promise(() =>
-					screen.findByRole("heading", { name: "Preparing your account" }),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(statusCalls).toBe(2)));
-				expect(
-					screen.queryByText("Couldn't finish setting up your account. Try again."),
-				).toBeNull();
-			}),
-		testTimeout,
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Preparing your account" }));
+			yield* Effect.promise(() => waitFor(() => expect(statusCalls).toBe(2)));
+			expect(screen.queryByText("Couldn't finish setting up your account. Try again.")).toBeNull();
+		}),
 	);
 
-	it.live(
-		"continues when initialization is ready",
-		() =>
-			Effect.gen(function* () {
-				const continuations: string[] = [];
-				mountInitializing(
-					{
-						initializationStatus: Effect.succeed({ status: "ready" }),
-						continueAfterInitialization: (query) =>
-							Effect.sync(() => {
-								continuations.push(query);
-							}),
-					},
-					`/oauth/initializing?${signedOAuthQuery}`,
-				);
+	it.live("continues when initialization is ready", () =>
+		Effect.gen(function* () {
+			const continuations: string[] = [];
+			mountInitializing(
+				{
+					initializationStatus: Effect.succeed({ status: "ready" }),
+					continueAfterInitialization: (query) =>
+						Effect.sync(() => {
+							continuations.push(query);
+						}),
+				},
+				`/oauth/initializing?${signedOAuthQuery}`,
+			);
 
-				yield* Effect.promise(() =>
-					screen.findByRole("heading", { name: "Preparing your account" }),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(continuations).toEqual([signedOAuthQuery])),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Preparing your account" }));
+			yield* Effect.promise(() => waitFor(() => expect(continuations).toEqual([signedOAuthQuery])));
+		}),
 	);
 });

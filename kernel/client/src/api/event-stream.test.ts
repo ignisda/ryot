@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { EVENT_STREAM_HEARTBEAT_INTERVAL } from "@ryot-io/contract/event-stream";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Duration, Effect, Exit, Fiber, Option, Queue } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -36,23 +35,20 @@ const openTestStream = Effect.fnUntraced(function* () {
 });
 
 describe("event stream", () => {
-	it.effect(
-		"closes a stream that misses two heartbeats and keeps one that receives them",
-		() =>
-			Effect.gen(function* () {
-				const { fiber, deliver } = yield* openTestStream();
-				expect(yield* deliver("event: first\ndata: 1\n\n")).toBe("1");
+	it.effect("closes a stream that misses two heartbeats and keeps one that receives them", () =>
+		Effect.gen(function* () {
+			const { fiber, deliver } = yield* openTestStream();
+			expect(yield* deliver("event: first\ndata: 1\n\n")).toBe("1");
 
-				yield* TestClock.adjust(Duration.times(EVENT_STREAM_HEARTBEAT_INTERVAL, 2));
-				expect(yield* deliver(": ping\n\nevent: second\ndata: 2\n\n")).toBe("2");
-				yield* TestClock.adjust(Duration.times(EVENT_STREAM_HEARTBEAT_INTERVAL, 2));
-				expect(fiber.pollUnsafe()).toBeUndefined();
+			yield* TestClock.adjust(Duration.times(EVENT_STREAM_HEARTBEAT_INTERVAL, 2));
+			expect(yield* deliver(": ping\n\nevent: second\ndata: 2\n\n")).toBe("2");
+			yield* TestClock.adjust(Duration.times(EVENT_STREAM_HEARTBEAT_INTERVAL, 2));
+			expect(fiber.pollUnsafe()).toBeUndefined();
 
-				yield* TestClock.adjust(EVENT_STREAM_HEARTBEAT_INTERVAL);
-				const failure = Option.getOrUndefined(Exit.findErrorOption(yield* Fiber.await(fiber)));
-				expect(failure).toBeInstanceOf(EventStreamClosed);
-				expect(failure?.cause).toBe("event stream went idle");
-			}),
-		testTimeout,
+			yield* TestClock.adjust(EVENT_STREAM_HEARTBEAT_INTERVAL);
+			const failure = Option.getOrUndefined(Exit.findErrorOption(yield* Fiber.await(fiber)));
+			expect(failure).toBeInstanceOf(EventStreamClosed);
+			expect(failure?.cause).toBe("event stream went idle");
+		}),
 	);
 });

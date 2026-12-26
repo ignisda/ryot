@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import type { AppProfile } from "@ryot-io/contract/modules/applications/profiles";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { resolveActiveApp } from "#/modules/shell/app-switcher";
 

@@ -28,10 +28,9 @@ import {
 	waitForMessagePortMacrotask,
 } from "@ryot-io/plugin-client-sdk/testing";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Fiber, Layer, ManagedRuntime } from "effect";
 import type { ReactNode } from "react";
 
@@ -362,365 +361,341 @@ function flush() {
 }
 
 describe("PageIframeHost", () => {
-	it.live(
-		"binds the bridge to the current opaque document and accepts its proof once",
-		() =>
-			Effect.gen(function* () {
-				const previous = mount();
-				const oldFrame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const staleProof = frameBootstrapProof(oldFrame);
-				previous.unmount();
+	it.live("binds the bridge to the current opaque document and accepts its proof once", () =>
+		Effect.gen(function* () {
+			const previous = mount();
+			const oldFrame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const staleProof = frameBootstrapProof(oldFrame);
+			previous.unmount();
 
-				const current = mount();
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const proof = frameBootstrapProof(frame);
-				expect(frame.hasAttribute("src")).toBe(false);
-				expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
-				expect(proof.nonce).not.toBe(staleProof.nonce);
-				const unexpected: unknown[] = [];
-				const stale = offerFramePort(frame, staleProof);
-				const otherOrigin = offerFramePort(frame, proof, "https://ryot.example");
-				for (const port of [stale, otherOrigin]) {
-					port.addEventListener("message", (event) => unexpected.push(event.data));
-					port.start();
-				}
+			const current = mount();
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const proof = frameBootstrapProof(frame);
+			expect(frame.hasAttribute("src")).toBe(false);
+			expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+			expect(proof.nonce).not.toBe(staleProof.nonce);
+			const unexpected: unknown[] = [];
+			const stale = offerFramePort(frame, staleProof);
+			const otherOrigin = offerFramePort(frame, proof, "https://ryot.example");
+			for (const port of [stale, otherOrigin]) {
+				port.addEventListener("message", (event) => unexpected.push(event.data));
+				port.start();
+			}
+			try {
+				const bridge = yield* connectFrame(frame);
+				bridge.port.postMessage(bridge.ready);
+				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+
+				const duplicate = offerFramePort(frame, proof);
+				duplicate.addEventListener("message", (event) => unexpected.push(event.data));
+				duplicate.start();
 				try {
-					const bridge = yield* connectFrame(frame);
-					bridge.port.postMessage(bridge.ready);
-					yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-
-					const duplicate = offerFramePort(frame, proof);
-					duplicate.addEventListener("message", (event) => unexpected.push(event.data));
-					duplicate.start();
-					try {
-						current.move({ search: "", kind: "route", path: "/detail" }, 1);
-						yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(2)));
-						yield* waitForMessagePortMacrotask;
-						expect(unexpected).toEqual([]);
-					} finally {
-						duplicate.close();
-					}
+					current.move({ search: "", kind: "route", path: "/detail" }, 1);
+					yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(2)));
+					yield* waitForMessagePortMacrotask;
+					expect(unexpected).toEqual([]);
 				} finally {
-					stale.close();
-					otherOrigin.close();
+					duplicate.close();
 				}
-			}),
-		testTimeout,
+			} finally {
+				stale.close();
+				otherOrigin.close();
+			}
+		}),
 	);
 
-	it.live(
-		"hands the open bridge's capture to a replaced capture receiver",
-		() =>
-			Effect.gen(function* () {
-				const first: (undefined | PreviewCapture)[] = [];
-				const second: (undefined | PreviewCapture)[] = [];
-				const view = mount({ onCaptureReady: (capture) => first.push(capture) });
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(first).toHaveLength(1)));
-				const [capture] = first;
-				expect(capture).toBeDefined();
+	it.live("hands the open bridge's capture to a replaced capture receiver", () =>
+		Effect.gen(function* () {
+			const first: (undefined | PreviewCapture)[] = [];
+			const second: (undefined | PreviewCapture)[] = [];
+			const view = mount({ onCaptureReady: (capture) => first.push(capture) });
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(first).toHaveLength(1)));
+			const [capture] = first;
+			expect(capture).toBeDefined();
 
-				view.setCaptureReady((next) => second.push(next));
-				expect(second).toHaveLength(1);
-				const [replacementCapture] = second;
-				assert(replacementCapture !== undefined);
-				const pending = yield* Effect.forkChild(replacementCapture());
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual({ type: "capture", requestId: "capture-1" }),
+			view.setCaptureReady((next) => second.push(next));
+			expect(second).toHaveLength(1);
+			const [replacementCapture] = second;
+			assert(replacementCapture !== undefined);
+			const pending = yield* Effect.forkChild(replacementCapture());
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual({ type: "capture", requestId: "capture-1" }),
+				),
+			);
+			bridge.port.postMessage({
+				outcome: "success",
+				requestId: "capture-1",
+				type: "capture-result",
+				value: new Blob(["preview"], { type: "image/png" }),
+			});
+			const image = yield* Fiber.join(pending);
+			expect(yield* Effect.promise(() => image.text())).toBe("preview");
+
+			view.unmount();
+			expect(first).toEqual([capture]);
+			expect(second).toEqual([replacementCapture, undefined]);
+		}),
+	);
+
+	it.live("uses one document and bridge while location and global history change", () =>
+		Effect.gen(function* () {
+			const host = mount();
+			yield* Effect.promise(() => flush());
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+
+			host.move({ kind: "route", path: "/details", search: "keep=1&tab=stats" }, 1);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(2)));
+
+			expect(screen.getByTitle("Fixture plugin")).toBe(frame);
+			expect(bridge.init).toMatchObject({ safeAreaTop: 7, safeAreaBottom: 11 });
+			expect(bridge.messages[1]).toMatchObject({
+				index: 1,
+				key: "k1",
+				compact: true,
+				edgeBack: true,
+				location: { kind: "route", path: "/details", search: "keep=1&tab=stats" },
+			});
+		}),
+	);
+
+	it.live("uses the current collection editor callback and cancels requests while inert", () =>
+		Effect.gen(function* () {
+			const host = mount();
+			yield* Effect.promise(() => flush());
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+
+			const edits: EditCollectionRequest[] = [];
+			const screens: Parameters<typeof host.setScreens>[0] = {
+				onEditCollection: (request) =>
+					Effect.sync(() => edits.push(request)).pipe(
+						Effect.as<EditCollectionOutcome>({ kind: "deleted" }),
 					),
-				);
-				bridge.port.postMessage({
+			};
+			host.setScreens(screens);
+			bridge.port.postMessage({
+				requestId: "edit-1",
+				collectionId: "collection-1",
+				type: "edit-collection-screen",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(2)));
+			expect(bridge.messages[1]).toEqual({
+				outcome: "success",
+				requestId: "edit-1",
+				value: { kind: "deleted" },
+				type: "edit-collection-screen-result",
+			});
+
+			host.setScreens({ ...screens, inert: true });
+			expect(frame.hasAttribute("inert")).toBe(true);
+			bridge.port.postMessage({
+				requestId: "edit-2",
+				collectionId: "collection-2",
+				type: "edit-collection-screen",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(3)));
+			expect(bridge.messages[2]).toEqual({
+				outcome: "success",
+				requestId: "edit-2",
+				value: { kind: "cancelled" },
+				type: "edit-collection-screen-result",
+			});
+			expect(edits).toEqual<unknown>([{ collectionId: "collection-1" }]);
+			host.setScreens(screens);
+			expect(frame.hasAttribute("inert")).toBe(false);
+			expect(screen.getByTitle("Fixture plugin")).toBe(frame);
+		}),
+	);
+
+	it.live("refreshes the plugin after changed reminders, but not after cancellation", () =>
+		Effect.gen(function* () {
+			const host = mount();
+			yield* Effect.promise(() => flush());
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+
+			const changedRequests: ManageRemindersRequest[] = [];
+			host.setScreens({
+				onManageReminders: (request) =>
+					Effect.sync(() => changedRequests.push(request)).pipe(
+						Effect.map((): ManageRemindersOutcome => ({ kind: "changed" })),
+					),
+			});
+			bridge.port.postMessage({
+				entityId: "entity-1",
+				parentEntityId: "parent-1",
+				requestId: "reminders-changed",
+				type: "manage-reminders-screen",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({
+							requestId: "reminders-changed",
+							type: "manage-reminders-screen-result",
+						}),
+					),
+				),
+			);
+			expect(bridge.messages).toContainEqual({ type: "page-refresh" });
+			expect(changedRequests).toEqual<unknown>([
+				{ entityId: "entity-1", parentEntityId: "parent-1" },
+			]);
+
+			host.setScreens({
+				onManageReminders: () => Effect.succeed<ManageRemindersOutcome>({ kind: "cancelled" }),
+			});
+			bridge.port.postMessage({
+				entityId: "entity-2",
+				type: "manage-reminders-screen",
+				requestId: "reminders-cancelled",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({
+							requestId: "reminders-cancelled",
+							type: "manage-reminders-screen-result",
+						}),
+					),
+				),
+			);
+			expect(
+				bridge.messages.filter(
+					(message) =>
+						typeof message === "object" &&
+						message !== null &&
+						"type" in message &&
+						message.type === "page-refresh",
+				),
+			).toHaveLength(1);
+		}),
+	);
+
+	it.live("cancels reminders on document replacement and suppresses the late result", () =>
+		Effect.gen(function* () {
+			const release = yield* Deferred.make<ManageRemindersOutcome>();
+			const host = mount();
+			yield* Effect.promise(() => flush());
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			const requests: ManageRemindersRequest[] = [];
+			host.setScreens({
+				onManageReminders: (request) =>
+					Effect.sync(() => requests.push(request)).pipe(
+						Effect.flatMap(() => Effect.uninterruptible(Deferred.await(release))),
+					),
+			});
+			bridge.port.postMessage({
+				entityId: "entity-1",
+				requestId: "reminders-stale",
+				type: "manage-reminders-screen",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(1)));
+			host.replace("page-2");
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({ type: "document", documentKey: "page-2" }),
+					),
+				),
+			);
+			const changed: ManageRemindersOutcome = { kind: "changed" };
+			yield* Deferred.succeed(release, changed);
+			yield* Effect.promise(() => flush());
+
+			expect(
+				bridge.messages.filter(
+					(message) =>
+						typeof message === "object" &&
+						message !== null &&
+						"requestId" in message &&
+						message.requestId === "reminders-stale",
+				),
+			).toEqual([
+				{
 					outcome: "success",
-					requestId: "capture-1",
-					type: "capture-result",
-					value: new Blob(["preview"], { type: "image/png" }),
-				});
-				const image = yield* Fiber.join(pending);
-				expect(yield* Effect.promise(() => image.text())).toBe("preview");
-
-				view.unmount();
-				expect(first).toEqual([capture]);
-				expect(second).toEqual([replacementCapture, undefined]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"uses one document and bridge while location and global history change",
-		() =>
-			Effect.gen(function* () {
-				const host = mount();
-				yield* Effect.promise(() => flush());
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-
-				host.move({ kind: "route", path: "/details", search: "keep=1&tab=stats" }, 1);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(2)));
-
-				expect(screen.getByTitle("Fixture plugin")).toBe(frame);
-				expect(bridge.init).toMatchObject({ safeAreaTop: 7, safeAreaBottom: 11 });
-				expect(bridge.messages[1]).toMatchObject({
-					index: 1,
-					key: "k1",
-					compact: true,
-					edgeBack: true,
-					location: { kind: "route", path: "/details", search: "keep=1&tab=stats" },
-				});
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"uses the current collection editor callback and cancels requests while inert",
-		() =>
-			Effect.gen(function* () {
-				const host = mount();
-				yield* Effect.promise(() => flush());
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-
-				const edits: EditCollectionRequest[] = [];
-				const screens: Parameters<typeof host.setScreens>[0] = {
-					onEditCollection: (request) =>
-						Effect.sync(() => edits.push(request)).pipe(
-							Effect.as<EditCollectionOutcome>({ kind: "deleted" }),
-						),
-				};
-				host.setScreens(screens);
-				bridge.port.postMessage({
-					requestId: "edit-1",
-					collectionId: "collection-1",
-					type: "edit-collection-screen",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(2)));
-				expect(bridge.messages[1]).toEqual({
-					outcome: "success",
-					requestId: "edit-1",
-					value: { kind: "deleted" },
-					type: "edit-collection-screen-result",
-				});
-
-				host.setScreens({ ...screens, inert: true });
-				expect(frame.hasAttribute("inert")).toBe(true);
-				bridge.port.postMessage({
-					requestId: "edit-2",
-					collectionId: "collection-2",
-					type: "edit-collection-screen",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(3)));
-				expect(bridge.messages[2]).toEqual({
-					outcome: "success",
-					requestId: "edit-2",
-					value: { kind: "cancelled" },
-					type: "edit-collection-screen-result",
-				});
-				expect(edits).toEqual<unknown>([{ collectionId: "collection-1" }]);
-				host.setScreens(screens);
-				expect(frame.hasAttribute("inert")).toBe(false);
-				expect(screen.getByTitle("Fixture plugin")).toBe(frame);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"refreshes the plugin after changed reminders, but not after cancellation",
-		() =>
-			Effect.gen(function* () {
-				const host = mount();
-				yield* Effect.promise(() => flush());
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-
-				const changedRequests: ManageRemindersRequest[] = [];
-				host.setScreens({
-					onManageReminders: (request) =>
-						Effect.sync(() => changedRequests.push(request)).pipe(
-							Effect.map((): ManageRemindersOutcome => ({ kind: "changed" })),
-						),
-				});
-				bridge.port.postMessage({
-					entityId: "entity-1",
-					parentEntityId: "parent-1",
-					requestId: "reminders-changed",
-					type: "manage-reminders-screen",
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({
-								requestId: "reminders-changed",
-								type: "manage-reminders-screen-result",
-							}),
-						),
-					),
-				);
-				expect(bridge.messages).toContainEqual({ type: "page-refresh" });
-				expect(changedRequests).toEqual<unknown>([
-					{ entityId: "entity-1", parentEntityId: "parent-1" },
-				]);
-
-				host.setScreens({
-					onManageReminders: () => Effect.succeed<ManageRemindersOutcome>({ kind: "cancelled" }),
-				});
-				bridge.port.postMessage({
-					entityId: "entity-2",
-					type: "manage-reminders-screen",
-					requestId: "reminders-cancelled",
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({
-								requestId: "reminders-cancelled",
-								type: "manage-reminders-screen-result",
-							}),
-						),
-					),
-				);
-				expect(
-					bridge.messages.filter(
-						(message) =>
-							typeof message === "object" &&
-							message !== null &&
-							"type" in message &&
-							message.type === "page-refresh",
-					),
-				).toHaveLength(1);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"cancels reminders on document replacement and suppresses the late result",
-		() =>
-			Effect.gen(function* () {
-				const release = yield* Deferred.make<ManageRemindersOutcome>();
-				const host = mount();
-				yield* Effect.promise(() => flush());
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				const requests: ManageRemindersRequest[] = [];
-				host.setScreens({
-					onManageReminders: (request) =>
-						Effect.sync(() => requests.push(request)).pipe(
-							Effect.flatMap(() => Effect.uninterruptible(Deferred.await(release))),
-						),
-				});
-				bridge.port.postMessage({
-					entityId: "entity-1",
 					requestId: "reminders-stale",
-					type: "manage-reminders-screen",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(1)));
-				host.replace("page-2");
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({ type: "document", documentKey: "page-2" }),
-						),
-					),
-				);
-				const changed: ManageRemindersOutcome = { kind: "changed" };
-				yield* Deferred.succeed(release, changed);
-				yield* Effect.promise(() => flush());
-
-				expect(
-					bridge.messages.filter(
-						(message) =>
-							typeof message === "object" &&
-							message !== null &&
-							"requestId" in message &&
-							message.requestId === "reminders-stale",
-					),
-				).toEqual([
-					{
-						outcome: "success",
-						requestId: "reminders-stale",
-						value: { kind: "cancelled" },
-						type: "manage-reminders-screen-result",
-					},
-				]);
-				expect(bridge.messages).not.toContainEqual({ type: "page-refresh" });
-			}),
-		testTimeout,
+					value: { kind: "cancelled" },
+					type: "manage-reminders-screen-result",
+				},
+			]);
+			expect(bridge.messages).not.toContainEqual({ type: "page-refresh" });
+		}),
 	);
 
-	it.live(
-		"replaces a document without reloading the iframe and clears page-owned state",
-		() =>
-			Effect.gen(function* () {
-				const host = mount();
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const srcDoc = frame.srcdoc;
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				bridge.port.postMessage({ count: 1, covering: 1, type: "overlay-state" });
-				bridge.port.postMessage({ shortcuts: ["A"], type: "page-shortcuts" });
-				yield* Effect.promise(() => waitFor(() => expect(host.backInterceptors.run()).toBe(true)));
-				host.replace("page-2");
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual(
-							objectContaining({
-								type: "document",
-								documentKey: "page-2",
-								page: objectContaining({ target: objectContaining({ path: "page-2" }) }),
-							}),
-						),
+	it.live("replaces a document without reloading the iframe and clears page-owned state", () =>
+		Effect.gen(function* () {
+			const host = mount();
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const srcDoc = frame.srcdoc;
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			bridge.port.postMessage({ count: 1, covering: 1, type: "overlay-state" });
+			bridge.port.postMessage({ shortcuts: ["A"], type: "page-shortcuts" });
+			yield* Effect.promise(() => waitFor(() => expect(host.backInterceptors.run()).toBe(true)));
+			host.replace("page-2");
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual(
+						objectContaining({
+							type: "document",
+							documentKey: "page-2",
+							page: objectContaining({ target: objectContaining({ path: "page-2" }) }),
+						}),
 					),
-				);
-				expect(screen.getByTitle("Fixture plugin")).toBe(frame);
-				expect(frame.srcdoc).toBe(srcDoc);
-				expect(host.documentLoads()).toBe(1);
-				expect(host.backInterceptors.run()).toBe(false);
-			}),
-		testTimeout,
+				),
+			);
+			expect(screen.getByTitle("Fixture plugin")).toBe(frame);
+			expect(frame.srcdoc).toBe(srcDoc);
+			expect(host.documentLoads()).toBe(1);
+			expect(host.backInterceptors.run()).toBe(false);
+		}),
 	);
 
-	it.live(
-		"sizes an inline frame to the content height its document reports",
-		() =>
-			Effect.gen(function* () {
-				mount({ embedded: "inline" });
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				expect(frame.style.height).toBe("0px");
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				bridge.port.postMessage({ height: 480, type: "content-height" });
-				yield* Effect.promise(() => waitFor(() => expect(frame.style.height).toBe("480px")));
-			}),
-		testTimeout,
+	it.live("sizes an inline frame to the content height its document reports", () =>
+		Effect.gen(function* () {
+			mount({ embedded: "inline" });
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			expect(frame.style.height).toBe("0px");
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			bridge.port.postMessage({ height: 480, type: "content-height" });
+			yield* Effect.promise(() => waitFor(() => expect(frame.style.height).toBe("480px")));
+		}),
 	);
 
 	it.live(
@@ -763,29 +738,56 @@ describe("PageIframeHost", () => {
 				expect(frame.hasAttribute("popover")).toBe(false);
 				expect(frame.style.height).toBe("480px");
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"suppresses retained frame effects and refreshes once after a missed mutation",
-		() =>
+	it.live("suppresses retained frame effects and refreshes once after a missed mutation", () =>
+		Effect.gen(function* () {
+			const host = mount();
+			yield* Effect.promise(() => flush());
+			const bridge = yield* connectFrame(
+				yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
+			);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			bridge.port.postMessage({ count: 1, covering: 1, type: "overlay-state" });
+			yield* Effect.promise(() => waitFor(() => expect(host.backInterceptors.run()).toBe(true)));
+
+			host.setActive(false);
+			host.refresh();
+			expect(host.backInterceptors.run()).toBe(false);
+			expect(bridge.messages).not.toContainEqual({ type: "page-refresh" });
+
+			host.setActive(true);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(bridge.messages).toContainEqual({ type: "page-refresh" })),
+			);
+			expect(
+				bridge.messages.filter(
+					(message) =>
+						typeof message === "object" &&
+						message !== null &&
+						Reflect.get(message, "type") === "page-refresh",
+				),
+			).toHaveLength(1);
+		}),
+	);
+
+	it.live("sends one lifecycle page refresh only when the application becomes visible", () =>
+		Effect.scoped(
 			Effect.gen(function* () {
-				const host = mount();
+				const showDocument = yield* documentVisibility;
+				mount();
 				yield* Effect.promise(() => flush());
 				const bridge = yield* connectFrame(
 					yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
 				);
 				bridge.port.postMessage(bridge.ready);
 				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				bridge.port.postMessage({ count: 1, covering: 1, type: "overlay-state" });
-				yield* Effect.promise(() => waitFor(() => expect(host.backInterceptors.run()).toBe(true)));
 
-				host.setActive(false);
-				host.refresh();
-				expect(host.backInterceptors.run()).toBe(false);
+				showDocument("hidden");
 				expect(bridge.messages).not.toContainEqual({ type: "page-refresh" });
 
-				host.setActive(true);
+				showDocument("visible");
 				yield* Effect.promise(() =>
 					waitFor(() => expect(bridge.messages).toContainEqual({ type: "page-refresh" })),
 				);
@@ -798,310 +800,255 @@ describe("PageIframeHost", () => {
 					),
 				).toHaveLength(1);
 			}),
-		testTimeout,
+		),
 	);
 
-	it.live(
-		"sends one lifecycle page refresh only when the application becomes visible",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const showDocument = yield* documentVisibility;
-					mount();
-					yield* Effect.promise(() => flush());
-					const bridge = yield* connectFrame(
-						yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
-					);
-					bridge.port.postMessage(bridge.ready);
-					yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+	it.live("sends the same page refresh on native resume and releases the listener", () =>
+		Effect.gen(function* () {
+			let resume: undefined | (() => void);
+			let released = false;
+			const host = mount({
+				subscribeResume: (resumed) => {
+					resume = resumed;
+					return () => {
+						released = true;
+					};
+				},
+			});
+			yield* Effect.promise(() => flush());
+			const bridge = yield* connectFrame(
+				yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
+			);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
 
-					showDocument("hidden");
-					expect(bridge.messages).not.toContainEqual({ type: "page-refresh" });
+			act(() => resume?.());
+			yield* Effect.promise(() =>
+				waitFor(() => expect(bridge.messages).toContainEqual({ type: "page-refresh" })),
+			);
+			expect(
+				bridge.messages.filter(
+					(message) =>
+						typeof message === "object" &&
+						message !== null &&
+						Reflect.get(message, "type") === "page-refresh",
+				),
+			).toHaveLength(1);
 
-					showDocument("visible");
-					yield* Effect.promise(() =>
-						waitFor(() => expect(bridge.messages).toContainEqual({ type: "page-refresh" })),
-					);
-					expect(
-						bridge.messages.filter(
-							(message) =>
-								typeof message === "object" &&
-								message !== null &&
-								Reflect.get(message, "type") === "page-refresh",
-						),
-					).toHaveLength(1);
-				}),
-			),
-		testTimeout,
+			host.unmount();
+			expect(released).toBe(true);
+		}),
 	);
 
-	it.live(
-		"sends the same page refresh on native resume and releases the listener",
-		() =>
-			Effect.gen(function* () {
-				let resume: undefined | (() => void);
-				let released = false;
-				const host = mount({
-					subscribeResume: (resumed) => {
-						resume = resumed;
-						return () => {
-							released = true;
-						};
-					},
-				});
-				yield* Effect.promise(() => flush());
-				const bridge = yield* connectFrame(
-					yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
-				);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+	it.live("registers iframe Back ownership until the frame reports no overlays", () =>
+		Effect.gen(function* () {
+			const host = mount();
+			yield* Effect.promise(() => flush());
+			const bridge = yield* connectFrame(
+				yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
+			);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			bridge.port.postMessage({ count: 1, covering: 1, type: "overlay-state" });
+			yield* Effect.promise(() => waitFor(() => expect(host.backInterceptors.run()).toBe(true)));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual({
+						requestId: "overlay-1",
+						type: "dismiss-overlay",
+					}),
+				),
+			);
 
-				act(() => resume?.());
-				yield* Effect.promise(() =>
-					waitFor(() => expect(bridge.messages).toContainEqual({ type: "page-refresh" })),
-				);
-				expect(
-					bridge.messages.filter(
-						(message) =>
-							typeof message === "object" &&
-							message !== null &&
-							Reflect.get(message, "type") === "page-refresh",
-					),
-				).toHaveLength(1);
-
-				host.unmount();
-				expect(released).toBe(true);
-			}),
-		testTimeout,
+			bridge.port.postMessage({ requestId: "overlay-1", type: "dismiss-overlay-result" });
+			expect(host.backInterceptors.run()).toBe(true);
+			bridge.port.postMessage({ count: 0, covering: 0, type: "overlay-state" });
+			yield* Effect.promise(() => waitFor(() => expect(host.backInterceptors.run()).toBe(false)));
+		}),
 	);
 
-	it.live(
-		"registers iframe Back ownership until the frame reports no overlays",
-		() =>
-			Effect.gen(function* () {
-				const host = mount();
-				yield* Effect.promise(() => flush());
-				const bridge = yield* connectFrame(
-					yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
-				);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				bridge.port.postMessage({ count: 1, covering: 1, type: "overlay-state" });
-				yield* Effect.promise(() => waitFor(() => expect(host.backInterceptors.run()).toBe(true)));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual({
-							requestId: "overlay-1",
-							type: "dismiss-overlay",
-						}),
-					),
-				);
+	it.live("keeps the current frame mounted when an invalidation reports an update", () =>
+		Effect.gen(function* () {
+			let reloads = 0;
+			let checks = 0;
+			const host = mount({
+				onReloadCurrent: () => {
+					reloads += 1;
+				},
+				onCheckFreshness: () => {
+					checks += 1;
+					return Effect.succeed(false);
+				},
+			});
+			yield* Effect.promise(() => flush());
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
 
-				bridge.port.postMessage({ requestId: "overlay-1", type: "dismiss-overlay-result" });
-				expect(host.backInterceptors.run()).toBe(true);
-				bridge.port.postMessage({ count: 0, covering: 0, type: "overlay-state" });
-				yield* Effect.promise(() => waitFor(() => expect(host.backInterceptors.run()).toBe(false)));
-			}),
-		testTimeout,
+			host.move(home, 0, 1);
+
+			const notice = yield* Effect.promise(() =>
+				screen.findByText("Reload to get the latest version. Unsaved changes will be lost."),
+			);
+			expect(notice.getAttribute("role")).toBe("status");
+			expect(checks).toBe(1);
+			expect(screen.getByTitle("Fixture plugin")).toBe(frame);
+			expect(reloads).toBe(0);
+			fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+			expect(reloads).toBe(1);
+		}),
 	);
 
-	it.live(
-		"keeps the current frame mounted when an invalidation reports an update",
-		() =>
-			Effect.gen(function* () {
-				let reloads = 0;
-				let checks = 0;
-				const host = mount({
-					onReloadCurrent: () => {
-						reloads += 1;
-					},
-					onCheckFreshness: () => {
-						checks += 1;
-						return Effect.succeed(false);
-					},
-				});
-				yield* Effect.promise(() => flush());
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-
-				host.move(home, 0, 1);
-
-				const notice = yield* Effect.promise(() =>
-					screen.findByText("Reload to get the latest version. Unsaved changes will be lost."),
-				);
-				expect(notice.getAttribute("role")).toBe("status");
-				expect(checks).toBe(1);
-				expect(screen.getByTitle("Fixture plugin")).toBe(frame);
-				expect(reloads).toBe(0);
-				fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-				expect(reloads).toBe(1);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"accepts background submissions only from an active, interactive, current frame",
-		() =>
-			Effect.gen(function* () {
-				const host = mount({ onCheckFreshness: () => Effect.succeed(false) });
-				yield* Effect.promise(() => flush());
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-				const submit = (key: string) =>
-					bridge.port.postMessage({
-						input: null,
-						idempotencyKey: key,
-						operationSlug: "log",
-						packageId: "test/fixture",
-						requestId: `request-${key}`,
-						label: { key: "entry.logged" },
-						type: "background-operation-request",
-						submittedAt: "2026-10-19T00:00:00.000Z",
-					});
-				const reply = (key: string) =>
-					bridge.messages.find(
-						(message) =>
-							typeof message === "object" &&
-							message !== null &&
-							"requestId" in message &&
-							message.requestId === `request-${key}`,
-					);
-
-				submit("active");
-				yield* Effect.promise(() => waitFor(() => expect(reply("active")).toBeDefined()));
-				expect(reply("active")).toEqual({
-					outcome: "success",
-					value: "submission-active",
-					requestId: "request-active",
-					type: "background-operation-accepted",
-				});
-
-				host.setActive(false);
-				submit("inactive");
-				yield* Effect.promise(() => waitFor(() => expect(reply("inactive")).toBeDefined()));
-				expect(reply("inactive")).toEqual(refusedBackground("inactive"));
-
-				host.setScreens({ inert: true });
-				submit("inert");
-				yield* Effect.promise(() => waitFor(() => expect(reply("inert")).toBeDefined()));
-				expect(reply("inert")).toEqual(refusedBackground("inert"));
-
-				host.setScreens({});
-				host.move(home, 0, 1);
-				yield* Effect.promise(() =>
-					screen.findByText("Reload to get the latest version. Unsaved changes will be lost."),
-				);
-				submit("update-pending");
-				yield* Effect.promise(() => waitFor(() => expect(reply("update-pending")).toBeDefined()));
-				expect(reply("update-pending")).toEqual(refusedBackground("update-pending"));
-				expect(host.backgroundRequests).toEqual(["active"]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"keeps the bridge mounted and reports a clear failure when an operation is stale",
-		() =>
-			Effect.gen(function* () {
-				let reloads = 0;
-				mount({
-					onReloadCurrent: () => {
-						reloads += 1;
-					},
-					onInvokeOperation: () => Effect.succeed({ outcome: "stale-session" }),
-				});
-				yield* Effect.promise(() => flush());
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
-
+	it.live("accepts background submissions only from an active, interactive, current frame", () =>
+		Effect.gen(function* () {
+			const host = mount({ onCheckFreshness: () => Effect.succeed(false) });
+			yield* Effect.promise(() => flush());
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+			const submit = (key: string) =>
 				bridge.port.postMessage({
 					input: null,
-					operationSlug: "mutate",
+					idempotencyKey: key,
+					operationSlug: "log",
 					packageId: "test/fixture",
-					type: "operation-request",
-					requestId: "stale-operation",
+					requestId: `request-${key}`,
+					label: { key: "entry.logged" },
+					type: "background-operation-request",
+					submittedAt: "2026-10-19T00:00:00.000Z",
 				});
+			const reply = (key: string) =>
+				bridge.messages.find(
+					(message) =>
+						typeof message === "object" &&
+						message !== null &&
+						"requestId" in message &&
+						message.requestId === `request-${key}`,
+				);
 
-				yield* Effect.promise(() =>
-					screen.findByText("Reload to get the latest version. Unsaved changes will be lost."),
-				);
-				expect(screen.getByTitle("Fixture plugin")).toBe(frame);
-				expect(reloads).toBe(0);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(bridge.messages).toContainEqual({
-							outcome: "failure",
-							type: "operation-result",
-							reason: "operation-failed",
-							requestId: "stale-operation",
-						}),
-					),
-				);
-			}),
-		testTimeout,
+			submit("active");
+			yield* Effect.promise(() => waitFor(() => expect(reply("active")).toBeDefined()));
+			expect(reply("active")).toEqual({
+				outcome: "success",
+				value: "submission-active",
+				requestId: "request-active",
+				type: "background-operation-accepted",
+			});
+
+			host.setActive(false);
+			submit("inactive");
+			yield* Effect.promise(() => waitFor(() => expect(reply("inactive")).toBeDefined()));
+			expect(reply("inactive")).toEqual(refusedBackground("inactive"));
+
+			host.setScreens({ inert: true });
+			submit("inert");
+			yield* Effect.promise(() => waitFor(() => expect(reply("inert")).toBeDefined()));
+			expect(reply("inert")).toEqual(refusedBackground("inert"));
+
+			host.setScreens({});
+			host.move(home, 0, 1);
+			yield* Effect.promise(() =>
+				screen.findByText("Reload to get the latest version. Unsaved changes will be lost."),
+			);
+			submit("update-pending");
+			yield* Effect.promise(() => waitFor(() => expect(reply("update-pending")).toBeDefined()));
+			expect(reply("update-pending")).toEqual(refusedBackground("update-pending"));
+			expect(host.backgroundRequests).toEqual(["active"]);
+		}),
 	);
 
-	it.live(
-		"reprepares the page when the bridge fails",
-		() =>
-			Effect.gen(function* () {
-				let parentReloads = 0;
-				const host = mount({
-					onReloadCurrent: () => {
-						parentReloads += 1;
-					},
-				});
-				yield* Effect.promise(() => flush());
-				const frame = yield* Effect.promise(() =>
-					screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
-				);
-				const bridge = yield* connectFrame(frame);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+	it.live("keeps the bridge mounted and reports a clear failure when an operation is stale", () =>
+		Effect.gen(function* () {
+			let reloads = 0;
+			mount({
+				onReloadCurrent: () => {
+					reloads += 1;
+				},
+				onInvokeOperation: () => Effect.succeed({ outcome: "stale-session" }),
+			});
+			yield* Effect.promise(() => flush());
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
 
-				bridge.port.postMessage({ reason: "failed", type: "lifecycle-close" });
+			bridge.port.postMessage({
+				input: null,
+				operationSlug: "mutate",
+				packageId: "test/fixture",
+				type: "operation-request",
+				requestId: "stale-operation",
+			});
 
-				yield* Effect.promise(() => screen.findByText("This plugin stopped working."));
-				expect(screen.getByText("Recovery paths")).toBeTruthy();
-				expect(screen.queryByTitle("Fixture plugin")).toBeNull();
-				fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-				expect(screen.queryByTitle("Fixture plugin")).toBeNull();
-				expect(parentReloads).toBe(1);
-				host.unmount();
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				screen.findByText("Reload to get the latest version. Unsaved changes will be lost."),
+			);
+			expect(screen.getByTitle("Fixture plugin")).toBe(frame);
+			expect(reloads).toBe(0);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(bridge.messages).toContainEqual({
+						outcome: "failure",
+						type: "operation-result",
+						reason: "operation-failed",
+						requestId: "stale-operation",
+					}),
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"offers a retry without rendering a frame when the document cannot load",
-		() =>
-			Effect.gen(function* () {
-				let reloads = 0;
-				mount({
-					onReloadCurrent: () => {
-						reloads++;
-					},
-					onLoadDocument: () =>
-						Effect.fail(new AuthenticatedApiError({ cause: new Error("stale document") })),
-				});
-				yield* Effect.promise(() => screen.findByText("This plugin stopped working."));
-				expect(screen.getByText("Recovery paths")).toBeTruthy();
-				expect(screen.queryByTitle("Fixture plugin")).toBeNull();
-				fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-				expect(reloads).toBe(1);
-			}),
-		testTimeout,
+	it.live("reprepares the page when the bridge fails", () =>
+		Effect.gen(function* () {
+			let parentReloads = 0;
+			const host = mount({
+				onReloadCurrent: () => {
+					parentReloads += 1;
+				},
+			});
+			yield* Effect.promise(() => flush());
+			const frame = yield* Effect.promise(() =>
+				screen.findByTitle<HTMLIFrameElement>("Fixture plugin"),
+			);
+			const bridge = yield* connectFrame(frame);
+			bridge.port.postMessage(bridge.ready);
+			yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+
+			bridge.port.postMessage({ reason: "failed", type: "lifecycle-close" });
+
+			yield* Effect.promise(() => screen.findByText("This plugin stopped working."));
+			expect(screen.getByText("Recovery paths")).toBeTruthy();
+			expect(screen.queryByTitle("Fixture plugin")).toBeNull();
+			fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+			expect(screen.queryByTitle("Fixture plugin")).toBeNull();
+			expect(parentReloads).toBe(1);
+			host.unmount();
+		}),
+	);
+
+	it.live("offers a retry without rendering a frame when the document cannot load", () =>
+		Effect.gen(function* () {
+			let reloads = 0;
+			mount({
+				onReloadCurrent: () => {
+					reloads++;
+				},
+				onLoadDocument: () =>
+					Effect.fail(new AuthenticatedApiError({ cause: new Error("stale document") })),
+			});
+			yield* Effect.promise(() => screen.findByText("This plugin stopped working."));
+			expect(screen.getByText("Recovery paths")).toBeTruthy();
+			expect(screen.queryByTitle("Fixture plugin")).toBeNull();
+			fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+			expect(reloads).toBe(1);
+		}),
 	);
 });

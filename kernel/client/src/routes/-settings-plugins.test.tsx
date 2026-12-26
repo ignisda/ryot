@@ -7,9 +7,8 @@ import {
 import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { testCatalog } from "@ryot-io/plugin-client-sdk/testing";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Layer } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -223,7 +222,6 @@ it.live(
 				},
 			]);
 		}),
-	testTimeout,
 );
 
 const staleReview = () =>
@@ -294,7 +292,6 @@ it.live(
 				{ install: { config: {}, uploadToken: "upload_2", approved: { changes: reviews[1] } } },
 			]);
 		}),
-	testTimeout,
 );
 
 it.live(
@@ -361,56 +358,52 @@ it.live(
 			yield* Effect.promise(() => screen.findByText("Plugin updated."));
 			expect(updates).toEqual([{ region: "us" }]);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"checks a fresh upload while the configure step waits, then asks for review again",
-	() =>
-		Effect.gen(function* () {
-			const inspected = yield* Deferred.make<void>();
-			const uploads: unknown[] = [];
-			const changed = [
-				...inspection.review.changes,
-				{ kind: "site" as const, origin: "https://uploads.example.com" },
-			];
-			mountView({
-				install: () => staleReview(),
-				inspect: (_scope, request) => {
-					uploads.push(request.payload.uploadToken);
-					return uploads.length === 1
-						? Effect.succeed(inspection)
-						: Deferred.await(inspected).pipe(
-								Effect.as({ ...inspection, review: { ...inspection.review, changes: changed } }),
-							);
-				},
-			});
-			const wizard = yield* chooseArchive("Install plugin");
+it.live("checks a fresh upload while the configure step waits, then asks for review again", () =>
+	Effect.gen(function* () {
+		const inspected = yield* Deferred.make<void>();
+		const uploads: unknown[] = [];
+		const changed = [
+			...inspection.review.changes,
+			{ kind: "site" as const, origin: "https://uploads.example.com" },
+		];
+		mountView({
+			install: () => staleReview(),
+			inspect: (_scope, request) => {
+				uploads.push(request.payload.uploadToken);
+				return uploads.length === 1
+					? Effect.succeed(inspection)
+					: Deferred.await(inspected).pipe(
+							Effect.as({ ...inspection, review: { ...inspection.review, changes: changed } }),
+						);
+			},
+		});
+		const wizard = yield* chooseArchive("Install plugin");
 
-			yield* Effect.promise(() => wizard.findByText("Whiskey Shelf"));
-			fireEvent.click(
-				wizard.getByLabelText("I understand these risks and trust this plugin's publisher."),
-			);
-			fireEvent.click(wizard.getByRole("button", { name: "Continue" }));
-			fireEvent.change(yield* Effect.promise(() => wizard.findByLabelText("Region")), {
-				target: { value: "eu" },
-			});
-			fireEvent.click(wizard.getByRole("button", { name: "Install plugin" }));
+		yield* Effect.promise(() => wizard.findByText("Whiskey Shelf"));
+		fireEvent.click(
+			wizard.getByLabelText("I understand these risks and trust this plugin's publisher."),
+		);
+		fireEvent.click(wizard.getByRole("button", { name: "Continue" }));
+		fireEvent.change(yield* Effect.promise(() => wizard.findByLabelText("Region")), {
+			target: { value: "eu" },
+		});
+		fireEvent.click(wizard.getByRole("button", { name: "Install plugin" }));
 
-			const checking = yield* Effect.promise(() =>
-				wizard.findByRole("button", { name: "Checking archive…" }),
-			);
-			expect(checking.hasAttribute("disabled")).toBe(true);
-			expect(wizard.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(true);
-			yield* Deferred.succeed(inspected, undefined);
+		const checking = yield* Effect.promise(() =>
+			wizard.findByRole("button", { name: "Checking archive…" }),
+		);
+		expect(checking.hasAttribute("disabled")).toBe(true);
+		expect(wizard.getByRole("button", { name: "Back" }).hasAttribute("disabled")).toBe(true);
+		yield* Deferred.succeed(inspected, undefined);
 
-			yield* Effect.promise(() => wizard.findByText("uploads.example.com"));
-			expect(
-				wizard.getByText("The changes you reviewed are out of date. Review them again."),
-			).toBeTruthy();
-			expect(uploads).toEqual(["upload_1", "upload_2"]);
-		}),
-	testTimeout,
+		yield* Effect.promise(() => wizard.findByText("uploads.example.com"));
+		expect(
+			wizard.getByText("The changes you reviewed are out of date. Review them again."),
+		).toBeTruthy();
+		expect(uploads).toEqual(["upload_1", "upload_2"]);
+	}),
 );
 
 it.live(
@@ -469,37 +462,33 @@ it.live(
 				{ payload: { reviewRevision: 3 }, params: { pendingActivationId: "pending-activation" } },
 			]);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"declines a pending activation at the review revision it shows",
-	() =>
-		Effect.gen(function* () {
-			const declines: unknown[] = [];
-			let pending = [pendingActivation()];
-			mountView(
-				{
-					declineActivation: (_scope, request) =>
-						Effect.sync(() => {
-							declines.push(request.params);
-							pending = [];
-						}),
-				},
-				() => pending,
-			);
+it.live("declines a pending activation at the review revision it shows", () =>
+	Effect.gen(function* () {
+		const declines: unknown[] = [];
+		let pending = [pendingActivation()];
+		mountView(
+			{
+				declineActivation: (_scope, request) =>
+					Effect.sync(() => {
+						declines.push(request.params);
+						pending = [];
+					}),
+			},
+			() => pending,
+		);
 
-			fireEvent.click(
-				yield* Effect.promise(() => screen.findByRole("button", { name: "Decline Whiskey Shelf" })),
-			);
+		fireEvent.click(
+			yield* Effect.promise(() => screen.findByRole("button", { name: "Decline Whiskey Shelf" })),
+		);
 
-			yield* Effect.promise(() => screen.findByText("Changes declined."));
-			yield* Effect.promise(() =>
-				waitFor(() => {
-					expect(screen.queryByRole("heading", { name: "Waiting for approval" })).toBeNull();
-				}),
-			);
-			expect(declines).toEqual([{ reviewRevision: 2, pendingActivationId: "pending-activation" }]);
-		}),
-	testTimeout,
+		yield* Effect.promise(() => screen.findByText("Changes declined."));
+		yield* Effect.promise(() =>
+			waitFor(() => {
+				expect(screen.queryByRole("heading", { name: "Waiting for approval" })).toBeNull();
+			}),
+		);
+		expect(declines).toEqual([{ reviewRevision: 2, pendingActivationId: "pending-activation" }]);
+	}),
 );

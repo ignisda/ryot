@@ -4,8 +4,7 @@ import {
 	PLUGIN_CATALOG_CONNECTED_EVENT,
 	PLUGIN_CATALOG_INVALIDATED_EVENT,
 } from "@ryot-io/contract/modules/plugins/contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Fiber, Layer, ManagedRuntime, Schedule } from "effect";
 
 import { ServerOrigin } from "#/api/origin";
@@ -164,153 +163,117 @@ describe("plugin catalog events service", () => {
 				),
 			);
 		},
-		testTimeout,
 	);
 
-	it.live(
-		"reconnects with a fresh token when the stream ends",
-		() => {
-			const { runtime, streams, requests, setToken } = makeRuntime({ token: "token-1" });
-			const { events, listeners } = recordEvents();
-			const subscription = runtime.runFork(
-				Effect.flatMap(PluginCatalogEventsService, (service) =>
-					service.subscribe(scope, listeners),
-				),
+	it.live("reconnects with a fresh token when the stream ends", () => {
+		const { runtime, streams, requests, setToken } = makeRuntime({ token: "token-1" });
+		const { events, listeners } = recordEvents();
+		const subscription = runtime.runFork(
+			Effect.flatMap(PluginCatalogEventsService, (service) => service.subscribe(scope, listeners)),
+		);
+
+		return Effect.gen(function* () {
+			yield* Effect.promise(() => waitUntil(() => streams.length === 1, "stream was never opened"));
+			setToken("token-2");
+			streams[0]?.end();
+
+			yield* Effect.promise(() =>
+				waitUntil(() => streams.length === 2, "stream was never reopened"),
 			);
-
-			return Effect.gen(function* () {
-				yield* Effect.promise(() =>
-					waitUntil(() => streams.length === 1, "stream was never opened"),
-				);
-				setToken("token-2");
-				streams[0]?.end();
-
-				yield* Effect.promise(() =>
-					waitUntil(() => streams.length === 2, "stream was never reopened"),
-				);
-				expect(requests[1]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-2")}`);
-				streams[1]?.send(connectedFrame("version-2"));
-				yield* Effect.promise(() =>
-					waitUntil(() => events.length === 1, "reconnected stream never reported its version"),
-				);
-				expect(events).toEqual(["connected:version-2"]);
-			}).pipe(
-				Effect.ensuring(
-					Fiber.interrupt(subscription).pipe(
-						Effect.andThen(Effect.promise(() => runtime.dispose())),
-					),
-				),
+			expect(requests[1]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-2")}`);
+			streams[1]?.send(connectedFrame("version-2"));
+			yield* Effect.promise(() =>
+				waitUntil(() => events.length === 1, "reconnected stream never reported its version"),
 			);
-		},
-		testTimeout,
-	);
+			expect(events).toEqual(["connected:version-2"]);
+		}).pipe(
+			Effect.ensuring(
+				Fiber.interrupt(subscription).pipe(Effect.andThen(Effect.promise(() => runtime.dispose()))),
+			),
+		);
+	});
 
-	it.live(
-		"reconnects when the server rejects the stream",
-		() => {
-			const { runtime, streams, requests } = makeRuntime({ token: "token-1", rejectAttempts: 2 });
-			const subscription = runtime.runFork(
-				Effect.flatMap(PluginCatalogEventsService, (service) => service.subscribe(scope, ignored)),
+	it.live("reconnects when the server rejects the stream", () => {
+		const { runtime, streams, requests } = makeRuntime({ token: "token-1", rejectAttempts: 2 });
+		const subscription = runtime.runFork(
+			Effect.flatMap(PluginCatalogEventsService, (service) => service.subscribe(scope, ignored)),
+		);
+
+		return Effect.gen(function* () {
+			yield* Effect.promise(() =>
+				waitUntil(() => streams.length === 1, "rejected stream was never retried"),
 			);
+			expect(requests).toHaveLength(3);
+		}).pipe(
+			Effect.ensuring(
+				Fiber.interrupt(subscription).pipe(Effect.andThen(Effect.promise(() => runtime.dispose()))),
+			),
+		);
+	});
 
-			return Effect.gen(function* () {
-				yield* Effect.promise(() =>
-					waitUntil(() => streams.length === 1, "rejected stream was never retried"),
-				);
-				expect(requests).toHaveLength(3);
-			}).pipe(
-				Effect.ensuring(
-					Fiber.interrupt(subscription).pipe(
-						Effect.andThen(Effect.promise(() => runtime.dispose())),
-					),
-				),
-			);
-		},
-		testTimeout,
-	);
-
-	it.live(
-		"aborts the stream on interruption and stops reconnecting",
-		() =>
-			Effect.gen(function* () {
-				const { runtime, streams, requests } = makeRuntime({ token: "token-1" });
-				const subscription = runtime.runFork(
-					Effect.flatMap(PluginCatalogEventsService, (service) =>
-						service.subscribe(scope, ignored),
-					),
-				);
-
-				yield* Effect.promise(() =>
-					waitUntil(() => streams.length === 1, "stream was never opened"),
-				);
-				yield* Fiber.interrupt(subscription);
-				expect(streams[0]?.aborted).toBe(true);
-
-				yield* Effect.sleep("50 millis");
-				expect(requests).toHaveLength(1);
-				yield* Effect.promise(() => runtime.dispose());
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"force-refreshes once and retries once after an unauthorized response",
-		() => {
-			const { runtime, streams, requests, tokenRequests } = makeRuntime({
-				token: "token-1",
-				refreshedToken: "token-2",
-				responseStatuses: [401, 200],
-			});
+	it.live("aborts the stream on interruption and stops reconnecting", () =>
+		Effect.gen(function* () {
+			const { runtime, streams, requests } = makeRuntime({ token: "token-1" });
 			const subscription = runtime.runFork(
 				Effect.flatMap(PluginCatalogEventsService, (service) => service.subscribe(scope, ignored)),
 			);
 
-			return Effect.gen(function* () {
-				yield* Effect.promise(() =>
-					waitUntil(() => streams.length === 1, "refreshed stream was never opened"),
-				);
-				expect(requests).toHaveLength(2);
-				expect(requests[0]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-1")}`);
-				expect(requests[1]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-2")}`);
-				expect(tokenRequests).toEqual([false, true]);
-			}).pipe(
-				Effect.ensuring(
-					Fiber.interrupt(subscription).pipe(
-						Effect.andThen(Effect.promise(() => runtime.dispose())),
-					),
-				),
-			);
-		},
-		testTimeout,
+			yield* Effect.promise(() => waitUntil(() => streams.length === 1, "stream was never opened"));
+			yield* Fiber.interrupt(subscription);
+			expect(streams[0]?.aborted).toBe(true);
+
+			yield* Effect.sleep("50 millis");
+			expect(requests).toHaveLength(1);
+			yield* Effect.promise(() => runtime.dispose());
+		}),
 	);
 
-	it.live(
-		"stops after a second unauthorized response",
-		() => {
-			const { runtime, requests, tokenRequests } = makeRuntime({
-				token: "token-1",
-				refreshedToken: "token-2",
-				responseStatuses: [401, 401],
-			});
-			const subscription = runtime.runFork(
-				Effect.flatMap(PluginCatalogEventsService, (service) => service.subscribe(scope, ignored)),
-			);
+	it.live("force-refreshes once and retries once after an unauthorized response", () => {
+		const { runtime, streams, requests, tokenRequests } = makeRuntime({
+			token: "token-1",
+			refreshedToken: "token-2",
+			responseStatuses: [401, 200],
+		});
+		const subscription = runtime.runFork(
+			Effect.flatMap(PluginCatalogEventsService, (service) => service.subscribe(scope, ignored)),
+		);
 
-			return Effect.gen(function* () {
-				yield* Effect.promise(() =>
-					waitUntil(() => requests.length === 2, "unauthorized stream was never retried"),
-				);
-				yield* Effect.sleep("20 millis");
-				expect(requests).toHaveLength(2);
-				expect(tokenRequests).toEqual([false, true]);
-			}).pipe(
-				Effect.ensuring(
-					Fiber.interrupt(subscription).pipe(
-						Effect.andThen(Effect.promise(() => runtime.dispose())),
-					),
-				),
+		return Effect.gen(function* () {
+			yield* Effect.promise(() =>
+				waitUntil(() => streams.length === 1, "refreshed stream was never opened"),
 			);
-		},
-		testTimeout,
-	);
+			expect(requests).toHaveLength(2);
+			expect(requests[0]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-1")}`);
+			expect(requests[1]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-2")}`);
+			expect(tokenRequests).toEqual([false, true]);
+		}).pipe(
+			Effect.ensuring(
+				Fiber.interrupt(subscription).pipe(Effect.andThen(Effect.promise(() => runtime.dispose()))),
+			),
+		);
+	});
+
+	it.live("stops after a second unauthorized response", () => {
+		const { runtime, requests, tokenRequests } = makeRuntime({
+			token: "token-1",
+			refreshedToken: "token-2",
+			responseStatuses: [401, 401],
+		});
+		const subscription = runtime.runFork(
+			Effect.flatMap(PluginCatalogEventsService, (service) => service.subscribe(scope, ignored)),
+		);
+
+		return Effect.gen(function* () {
+			yield* Effect.promise(() =>
+				waitUntil(() => requests.length === 2, "unauthorized stream was never retried"),
+			);
+			yield* Effect.sleep("20 millis");
+			expect(requests).toHaveLength(2);
+			expect(tokenRequests).toEqual([false, true]);
+		}).pipe(
+			Effect.ensuring(
+				Fiber.interrupt(subscription).pipe(Effect.andThen(Effect.promise(() => runtime.dispose()))),
+			),
+		);
+	});
 });

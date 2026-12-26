@@ -1,8 +1,8 @@
 import { expect } from "bun:test";
 
 import type { TrackerPhotos } from "@ryot-io/contract/modules/applications/trackers";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 import { useState } from "react";
 

@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it as fullIt, type TestContext } from "@voila.dev/effect-bun-test";
+import { it as fullIt, type TestContext } from "@ryot-io/testing/effect-test";
 import { Effect, type Scope } from "effect";
 
 import { type E2eServices, provideE2eServices, TestName } from "./e2e-runtime";
@@ -16,7 +15,7 @@ export const it = Object.assign(
 		live: <A, E>(
 			name: string,
 			self: (context: TestContext) => Effect.Effect<A, E, Scope.Scope | E2eServices>,
-			timeout = testTimeout,
+			timeout?: number,
 		) =>
 			fullIt.live(
 				name,

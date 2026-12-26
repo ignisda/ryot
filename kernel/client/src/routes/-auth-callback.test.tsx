@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { makePendingAuthorization } from "#/modules/auth/oauth-storage.test-support";
@@ -73,71 +72,59 @@ const settledPath = (router: ReturnType<typeof mountCallback>["router"]) =>
 	);
 
 describe("OAuth callback", () => {
-	it.live(
-		"exchanges the code against the expected web client and drops callback parameters",
-		() =>
-			Effect.gen(function* () {
-				const { router, exchanges } = mountCallback("/auth/callback?code=code-1&state=state", {
-					destination: "/settings/preferences",
-				});
-				const location = yield* Effect.promise(() => settledPath(router));
-				expect(exchanges).toEqual([
-					{
-						code: "code-1",
-						state: "state",
-						origin: window.location.origin,
-						redirectUri: `${window.location.origin}/auth/callback`,
-						clientIds: ["ryot-web", "ryot-demo-web", "ryot-impersonation-web"],
-					},
-				]);
-				expect(location.pathname).toBe("/settings/preferences");
-				expect(location.searchStr).toBe("");
-			}),
-		testTimeout,
+	it.live("exchanges the code against the expected web client and drops callback parameters", () =>
+		Effect.gen(function* () {
+			const { router, exchanges } = mountCallback("/auth/callback?code=code-1&state=state", {
+				destination: "/settings/preferences",
+			});
+			const location = yield* Effect.promise(() => settledPath(router));
+			expect(exchanges).toEqual([
+				{
+					code: "code-1",
+					state: "state",
+					origin: window.location.origin,
+					redirectUri: `${window.location.origin}/auth/callback`,
+					clientIds: ["ryot-web", "ryot-demo-web", "ryot-impersonation-web"],
+				},
+			]);
+			expect(location.pathname).toBe("/settings/preferences");
+			expect(location.searchStr).toBe("");
+		}),
 	);
 
-	it.live(
-		"permits only the native client and registered redirect on native",
-		() =>
-			Effect.gen(function* () {
-				const { router, exchanges } = mountCallback("/auth/callback?code=code-1&state=state", {
-					native: true,
-				});
-				yield* Effect.promise(() => settledPath(router));
-				expect(exchanges).toEqual([
-					{
-						code: "code-1",
-						state: "state",
-						origin: server,
-						redirectUri: "io.ryot.app:/auth/callback",
-						clientIds: ["ryot-native", "ryot-impersonation-native"],
-					},
-				]);
-			}),
-		testTimeout,
+	it.live("permits only the native client and registered redirect on native", () =>
+		Effect.gen(function* () {
+			const { router, exchanges } = mountCallback("/auth/callback?code=code-1&state=state", {
+				native: true,
+			});
+			yield* Effect.promise(() => settledPath(router));
+			expect(exchanges).toEqual([
+				{
+					code: "code-1",
+					state: "state",
+					origin: server,
+					redirectUri: "io.ryot.app:/auth/callback",
+					clientIds: ["ryot-native", "ryot-impersonation-native"],
+				},
+			]);
+		}),
 	);
 
-	it.live(
-		"consumes an authorization error by state",
-		() =>
-			Effect.gen(function* () {
-				const { rejected } = mountCallback("/auth/callback?error=access_denied&state=state");
-				yield* Effect.promise(() => screen.findByText("Couldn't complete sign-in"));
-				expect(screen.getByRole("button", { name: "Sign in" })).not.toBeNull();
-				expect(rejected).toEqual(["state"]);
-			}),
-		testTimeout,
+	it.live("consumes an authorization error by state", () =>
+		Effect.gen(function* () {
+			const { rejected } = mountCallback("/auth/callback?error=access_denied&state=state");
+			yield* Effect.promise(() => screen.findByText("Couldn't complete sign-in"));
+			expect(screen.getByRole("button", { name: "Sign in" })).not.toBeNull();
+			expect(rejected).toEqual(["state"]);
+		}),
 	);
 
-	it.live(
-		"clears native OAuth tokens after a marked impersonation logout callback",
-		() =>
-			Effect.gen(function* () {
-				const { cleared } = mountCallback("/auth/logout/callback?state=impersonation", {
-					native: true,
-				});
-				yield* Effect.promise(() => waitFor(() => expect(cleared).toEqual([server])));
-			}),
-		testTimeout,
+	it.live("clears native OAuth tokens after a marked impersonation logout callback", () =>
+		Effect.gen(function* () {
+			const { cleared } = mountCallback("/auth/logout/callback?state=impersonation", {
+				native: true,
+			});
+			yield* Effect.promise(() => waitFor(() => expect(cleared).toEqual([server])));
+		}),
 	);
 });

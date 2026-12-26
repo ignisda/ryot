@@ -2,10 +2,9 @@ import { describe, expect } from "bun:test";
 
 import type { Message } from "@ryot-io/i18n/message";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import type { AuthMode, TwoFactorMethod } from "#/modules/auth/flow";
@@ -100,64 +99,55 @@ describe("credentials form", () => {
 		);
 	});
 
-	it.live(
-		"keeps the email and clears the password when switching to signup",
-		() =>
-			Effect.gen(function* () {
-				const { user, modeChanges } = renderCredentialsForm();
-				const email = screen.getByLabelText<HTMLInputElement>("Email address");
-				const password = screen.getByLabelText<HTMLInputElement>("Password");
+	it.live("keeps the email and clears the password when switching to signup", () =>
+		Effect.gen(function* () {
+			const { user, modeChanges } = renderCredentialsForm();
+			const email = screen.getByLabelText<HTMLInputElement>("Email address");
+			const password = screen.getByLabelText<HTMLInputElement>("Password");
 
-				yield* Effect.promise(() => user.type(email, "user@example.com"));
-				yield* Effect.promise(() => user.type(password, "Sup3rSecret"));
-				yield* Effect.promise(() =>
-					user.click(modeSwitcher().getByRole("radio", { name: "Sign up" })),
-				);
+			yield* Effect.promise(() => user.type(email, "user@example.com"));
+			yield* Effect.promise(() => user.type(password, "Sup3rSecret"));
+			yield* Effect.promise(() =>
+				user.click(modeSwitcher().getByRole("radio", { name: "Sign up" })),
+			);
 
-				expect(modeChanges).toEqual(["signup"]);
-				expect(email.value).toBe("user@example.com");
-				expect(password.value).toBe("");
-			}),
-		testTimeout,
+			expect(modeChanges).toEqual(["signup"]);
+			expect(email.value).toBe("user@example.com");
+			expect(password.value).toBe("");
+		}),
 	);
 
-	it.live(
-		"moves focus to the password field when Enter is pressed in the email field",
-		() =>
-			Effect.gen(function* () {
-				const { user, submissions } = renderCredentialsForm();
+	it.live("moves focus to the password field when Enter is pressed in the email field", () =>
+		Effect.gen(function* () {
+			const { user, submissions } = renderCredentialsForm();
 
-				yield* Effect.promise(() =>
-					user.type(screen.getByLabelText("Email address"), "user@example.com{Enter}"),
-				);
+			yield* Effect.promise(() =>
+				user.type(screen.getByLabelText("Email address"), "user@example.com{Enter}"),
+			);
 
-				expect(document.activeElement).toBe(screen.getByLabelText("Password"));
-				expect(submissions).toEqual([]);
-			}),
-		testTimeout,
+			expect(document.activeElement).toBe(screen.getByLabelText("Password"));
+			expect(submissions).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"shows a submission error until the password changes",
-		() =>
-			Effect.gen(function* () {
-				const { user } = renderCredentialsForm({
-					submitError: kernelMessage("client.auth.hosted.sign-in-failed"),
-				});
+	it.live("shows a submission error until the password changes", () =>
+		Effect.gen(function* () {
+			const { user } = renderCredentialsForm({
+				submitError: kernelMessage("client.auth.hosted.sign-in-failed"),
+			});
 
-				yield* Effect.promise(() =>
-					user.type(screen.getByLabelText("Email address"), "user@example.com"),
-				);
-				yield* Effect.promise(() => user.type(screen.getByLabelText("Password"), "Sup3rSecret"));
-				yield* Effect.promise(() => user.click(submitButton()));
+			yield* Effect.promise(() =>
+				user.type(screen.getByLabelText("Email address"), "user@example.com"),
+			);
+			yield* Effect.promise(() => user.type(screen.getByLabelText("Password"), "Sup3rSecret"));
+			yield* Effect.promise(() => user.click(submitButton()));
 
-				expect(screen.getByRole("alert").textContent).toBe("Couldn't sign in. Try again.");
+			expect(screen.getByRole("alert").textContent).toBe("Couldn't sign in. Try again.");
 
-				yield* Effect.promise(() => user.type(screen.getByLabelText("Password"), "!"));
+			yield* Effect.promise(() => user.type(screen.getByLabelText("Password"), "!"));
 
-				expect(screen.queryByRole("alert")).toBeNull();
-			}),
-		testTimeout,
+			expect(screen.queryByRole("alert")).toBeNull();
+		}),
 	);
 });
 
@@ -173,24 +163,18 @@ const typeShortPassword = (mode: AuthMode) =>
 	});
 
 describe("password rules", () => {
-	it.live(
-		"lets someone sign in with a password shorter than new ones may be",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* typeShortPassword("login")).toBe(false);
-				expect(screen.queryByRole("alert")).toBeNull();
-			}),
-		testTimeout,
+	it.live("lets someone sign in with a password shorter than new ones may be", () =>
+		Effect.gen(function* () {
+			expect(yield* typeShortPassword("login")).toBe(false);
+			expect(screen.queryByRole("alert")).toBeNull();
+		}),
 	);
 
-	it.live(
-		"holds a new password to the minimum length",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* typeShortPassword("signup")).toBe(true);
-				expect(screen.getByRole("alert").textContent).toContain("at least 8");
-			}),
-		testTimeout,
+	it.live("holds a new password to the minimum length", () =>
+		Effect.gen(function* () {
+			expect(yield* typeShortPassword("signup")).toBe(true);
+			expect(screen.getByRole("alert").textContent).toContain("at least 8");
+		}),
 	);
 });
 
@@ -217,41 +201,33 @@ describe("two-factor form", () => {
 		expect(backupCode.getAttribute("inputmode")).toBe("text");
 	});
 
-	it.live(
-		"offers a method switch only when more than one method exists",
-		() =>
-			Effect.gen(function* () {
-				const single = renderTwoFactorForm({ methods: ["totp"] });
+	it.live("offers a method switch only when more than one method exists", () =>
+		Effect.gen(function* () {
+			const single = renderTwoFactorForm({ methods: ["totp"] });
 
-				expect(screen.queryByRole("button", { name: "Use a backup code" })).toBeNull();
+			expect(screen.queryByRole("button", { name: "Use a backup code" })).toBeNull();
 
-				single.view.unmount();
-				const { user, methodChanges } = renderTwoFactorForm();
-				yield* Effect.promise(() =>
-					user.click(screen.getByRole("button", { name: "Use a backup code" })),
-				);
+			single.view.unmount();
+			const { user, methodChanges } = renderTwoFactorForm();
+			yield* Effect.promise(() =>
+				user.click(screen.getByRole("button", { name: "Use a backup code" })),
+			);
 
-				expect(methodChanges).toEqual(["backupCode"]);
-			}),
-		testTimeout,
+			expect(methodChanges).toEqual(["backupCode"]);
+		}),
 	);
 
-	it.live(
-		"shows a submission error and clears the code",
-		() =>
-			Effect.gen(function* () {
-				const { user } = renderTwoFactorForm({
-					submitError: kernelMessage("client.auth.hosted.code-verify-failed"),
-				});
+	it.live("shows a submission error and clears the code", () =>
+		Effect.gen(function* () {
+			const { user } = renderTwoFactorForm({
+				submitError: kernelMessage("client.auth.hosted.code-verify-failed"),
+			});
 
-				yield* Effect.promise(() =>
-					user.type(screen.getByLabelText("Authenticator code"), "123456"),
-				);
-				yield* Effect.promise(() => user.click(screen.getByRole("button", { name: "Verify" })));
+			yield* Effect.promise(() => user.type(screen.getByLabelText("Authenticator code"), "123456"));
+			yield* Effect.promise(() => user.click(screen.getByRole("button", { name: "Verify" })));
 
-				expect(screen.getByRole("alert").textContent).toBe("Couldn't verify that code. Try again.");
-				expect(screen.getByLabelText<HTMLInputElement>("Authenticator code").value).toBe("");
-			}),
-		testTimeout,
+			expect(screen.getByRole("alert").textContent).toBe("Couldn't verify that code. Try again.");
+			expect(screen.getByLabelText<HTMLInputElement>("Authenticator code").value).toBe("");
+		}),
 	);
 });

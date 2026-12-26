@@ -4,8 +4,8 @@ import type {
 	PublishedContent,
 	PublishedSection,
 } from "@ryot-io/contract/modules/publishing/schemas";
+import { it } from "@ryot-io/testing/effect-test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { testI18nWrapper } from "#/modules/i18n/provider.test-support";

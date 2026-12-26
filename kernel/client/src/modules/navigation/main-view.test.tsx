@@ -1,6 +1,6 @@
 import { afterEach, describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import {
 	createMemoryHistory,
 	createRootRoute,
@@ -12,7 +12,6 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { useState } from "react";
 
@@ -99,92 +98,80 @@ const heading = (name: string) =>
 	Effect.promise(() => waitFor(() => screen.getByRole("heading", { name })));
 
 describe("MainViewProvider", () => {
-	it.live(
-		"starts different content at the top with focus on the main view",
-		() =>
-			Effect.gen(function* () {
-				const router = mount("/items/a");
-				yield* heading("Item a");
-				expect(document.activeElement).toBe(document.body);
-				const reused = scrollMain(400);
-				scrollDocument(200);
-				screen.getByRole("button", { name: "Act" }).focus();
+	it.live("starts different content at the top with focus on the main view", () =>
+		Effect.gen(function* () {
+			const router = mount("/items/a");
+			yield* heading("Item a");
+			expect(document.activeElement).toBe(document.body);
+			const reused = scrollMain(400);
+			scrollDocument(200);
+			screen.getByRole("button", { name: "Act" }).focus();
 
-				yield* navigate(router, "/items/b");
-				yield* heading("Item b");
+			yield* navigate(router, "/items/b");
+			yield* heading("Item b");
 
-				expect(mainContent()).toBe(reused);
-				expect(reused.scrollTop).toBe(0);
-				expect(document.documentElement.scrollTop).toBe(0);
-				expect(document.activeElement).toBe(reused);
-			}),
-		testTimeout,
+			expect(mainContent()).toBe(reused);
+			expect(reused.scrollTop).toBe(0);
+			expect(document.documentElement.scrollTop).toBe(0);
+			expect(document.activeElement).toBe(reused);
+		}),
 	);
 
-	it.live(
-		"keeps scroll and focus when only the location of the same content changes",
-		() =>
-			Effect.gen(function* () {
-				const router = mount("/items/a");
-				yield* heading("Item a");
-				const main = scrollMain(400);
-				scrollDocument(200);
-				const action = screen.getByRole("button", { name: "Act" });
-				action.focus();
+	it.live("keeps scroll and focus when only the location of the same content changes", () =>
+		Effect.gen(function* () {
+			const router = mount("/items/a");
+			yield* heading("Item a");
+			const main = scrollMain(400);
+			scrollDocument(200);
+			const action = screen.getByRole("button", { name: "Act" });
+			action.focus();
 
-				yield* navigate(router, "/items/a?tab=stats");
-				yield* Effect.promise(() =>
-					waitFor(() => expect(router.state.resolvedLocation?.searchStr).toBe("?tab=stats")),
-				);
+			yield* navigate(router, "/items/a?tab=stats");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(router.state.resolvedLocation?.searchStr).toBe("?tab=stats")),
+			);
 
-				expect(main.scrollTop).toBe(400);
-				expect(document.documentElement.scrollTop).toBe(200);
-				expect(document.activeElement).toBe(action);
-			}),
-		testTimeout,
+			expect(main.scrollTop).toBe(400);
+			expect(document.documentElement.scrollTop).toBe(200);
+			expect(document.activeElement).toBe(action);
+		}),
 	);
 
-	it.live(
-		"restores the scroll position of the entry returned to",
-		() =>
-			Effect.gen(function* () {
-				const router = mount("/items/a");
-				yield* heading("Item a");
-				scrollMain(400);
-				scrollDocument(200);
-				yield* navigate(router, "/embedded/one");
-				yield* heading("Embedded one");
-				expect(mainContent().scrollTop).toBe(0);
-				expect(document.documentElement.scrollTop).toBe(0);
+	it.live("restores the scroll position of the entry returned to", () =>
+		Effect.gen(function* () {
+			const router = mount("/items/a");
+			yield* heading("Item a");
+			scrollMain(400);
+			scrollDocument(200);
+			yield* navigate(router, "/embedded/one");
+			yield* heading("Embedded one");
+			expect(mainContent().scrollTop).toBe(0);
+			expect(document.documentElement.scrollTop).toBe(0);
 
-				act(() => router.history.back());
-				yield* heading("Item a");
+			act(() => router.history.back());
+			yield* heading("Item a");
 
-				yield* Effect.promise(() => waitFor(() => expect(mainContent().scrollTop).toBe(400)));
-				expect(document.documentElement.scrollTop).toBe(200);
-				expect(document.activeElement).toBe(mainContent());
-			}),
-		testTimeout,
+			yield* Effect.promise(() => waitFor(() => expect(mainContent().scrollTop).toBe(400)));
+			expect(document.documentElement.scrollTop).toBe(200);
+			expect(document.activeElement).toBe(mainContent());
+		}),
 	);
 
-	it.live(
-		"leaves navigation inside a claimed main view to its owner",
-		() =>
-			Effect.gen(function* () {
-				const router = mount("/embedded/one");
-				yield* heading("Embedded one");
-				fireEvent.click(screen.getByRole("button", { name: "Claim" }));
-				expect(document.activeElement).toBe(document.body);
-				const main = scrollMain(400);
-				const action = screen.getByRole("button", { name: "Act" });
-				action.focus();
+	it.live("leaves navigation inside a claimed main view to its owner", () =>
+		Effect.gen(function* () {
+			const router = mount("/embedded/one");
+			yield* heading("Embedded one");
+			fireEvent.click(screen.getByRole("button", { name: "Claim" }));
+			expect(document.activeElement).toBe(document.body);
+			const main = scrollMain(400);
+			const action = screen.getByRole("button", { name: "Act" });
+			action.focus();
 
-				yield* navigate(router, "/embedded/two");
-				yield* heading("Embedded two");
+			yield* navigate(router, "/embedded/two");
+			yield* heading("Embedded two");
 
-				expect(main.scrollTop).toBe(400);
-				expect(document.activeElement).toBe(action);
-			}),
-		testTimeout,
+			expect(main.scrollTop).toBe(400);
+			expect(document.activeElement).toBe(action);
+		}),
 	);
 });

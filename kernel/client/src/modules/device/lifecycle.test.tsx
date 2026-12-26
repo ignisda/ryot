@@ -3,10 +3,9 @@ import { expect } from "bun:test";
 import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import type { PluginNavigationTarget } from "@ryot-io/plugin-client-contract";
 import { testCatalog } from "@ryot-io/plugin-client-sdk/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
 import { ServerOrigin } from "#/api/origin";
@@ -23,99 +22,96 @@ const storage = (read: () => DeviceState, write: (state: DeviceState) => void) =
 		setDeviceState: (state) => Effect.sync(() => write(state)),
 	});
 
-it.live(
-	"does not cancel alerts when navigation replaces an equivalent scope object",
-	() =>
-		Effect.gen(function* () {
-			let stored: DeviceState = emptyDeviceState;
-			const cancelled: number[] = [];
-			const platform = Layer.succeed(DevicePlatform, {
-				...noopDevicePlatform,
-				schedule: () => Effect.succeed({ status: "scheduled" }),
-				cancel: (id) =>
-					Effect.sync(() => {
-						cancelled.push(id);
-					}),
-			});
-			const runtime = ManagedRuntime.make(
-				DeviceService.layer.pipe(
-					Layer.provide(platform),
-					Layer.provide(
-						storage(
-							() => stored,
-							(state) => (stored = state),
-						),
+it.live("does not cancel alerts when navigation replaces an equivalent scope object", () =>
+	Effect.gen(function* () {
+		let stored: DeviceState = emptyDeviceState;
+		const cancelled: number[] = [];
+		const platform = Layer.succeed(DevicePlatform, {
+			...noopDevicePlatform,
+			schedule: () => Effect.succeed({ status: "scheduled" }),
+			cancel: (id) =>
+				Effect.sync(() => {
+					cancelled.push(id);
+				}),
+		});
+		const runtime = ManagedRuntime.make(
+			DeviceService.layer.pipe(
+				Layer.provide(platform),
+				Layer.provide(
+					storage(
+						() => stored,
+						(state) => (stored = state),
 					),
 				),
-			);
-			const scope = { userId: "user-1", serverUrl: ServerOrigin.make("https://one.test") };
-			const pluginId = PluginId.make("other");
-			const packageId = PluginPackageId.make("ryot/other");
-			const contributors = [
-				{
-					pluginId,
-					packageId,
-					kind: "plugin",
-					contentHash: "hash",
-					revisionId: "revision",
-					installationId: "installation-1",
-				},
-			] as const;
-			const catalog = [
-				{ installationId: "installation-1", capabilities: ["scheduled-alerts"] },
-			] as const;
-			const view = render(
+			),
+		);
+		const scope = { userId: "user-1", serverUrl: ServerOrigin.make("https://one.test") };
+		const pluginId = PluginId.make("other");
+		const packageId = PluginPackageId.make("ryot/other");
+		const contributors = [
+			{
+				pluginId,
+				packageId,
+				kind: "plugin",
+				contentHash: "hash",
+				revisionId: "revision",
+				installationId: "installation-1",
+			},
+		] as const;
+		const catalog = [
+			{ installationId: "installation-1", capabilities: ["scheduled-alerts"] },
+		] as const;
+		const view = render(
+			<DeviceScope
+				scope={scope}
+				catalog={catalog}
+				runtime={runtime}
+				navigation={{ open: () => {}, hrefOf: () => undefined }}
+			/>,
+		);
+		try {
+			yield* runtime
+				.runSync(DeviceService)
+				.outcome(
+					scope,
+					contributors,
+					"frame",
+					true,
+					{
+						pluginId,
+						body: "",
+						key: "timer",
+						audible: true,
+						action: "schedule",
+						title: "Timer complete",
+						deadline: "2030-01-01T00:00:00.000Z",
+						target: { packageId, search: "", path: "/editor", kind: "plugin-route" },
+					},
+					() => true,
+				);
+			view.rerender(
 				<DeviceScope
-					scope={scope}
 					catalog={catalog}
 					runtime={runtime}
+					scope={{ ...scope }}
 					navigation={{ open: () => {}, hrefOf: () => undefined }}
 				/>,
 			);
-			try {
-				yield* runtime
-					.runSync(DeviceService)
-					.outcome(
-						scope,
-						contributors,
-						"frame",
-						true,
-						{
-							pluginId,
-							body: "",
-							key: "timer",
-							audible: true,
-							action: "schedule",
-							title: "Timer complete",
-							deadline: "2030-01-01T00:00:00.000Z",
-							target: { packageId, search: "", path: "/editor", kind: "plugin-route" },
-						},
-						() => true,
-					);
-				view.rerender(
-					<DeviceScope
-						catalog={catalog}
-						runtime={runtime}
-						scope={{ ...scope }}
-						navigation={{ open: () => {}, hrefOf: () => undefined }}
-					/>,
-				);
-				expect(cancelled).toEqual([]);
-				view.rerender(
-					<DeviceScope
-						catalog={catalog}
-						runtime={runtime}
-						scope={{ ...scope, userId: "user-2" }}
-						navigation={{ open: () => {}, hrefOf: () => undefined }}
-					/>,
-				);
-				expect(cancelled).toEqual([1]);
-			} finally {
-				cleanup();
-				yield* runtime.disposeEffect;
-			}
-		}),
-	testTimeout,
+			expect(cancelled).toEqual([]);
+			view.rerender(
+				<DeviceScope
+					catalog={catalog}
+					runtime={runtime}
+					scope={{ ...scope, userId: "user-2" }}
+					navigation={{ open: () => {}, hrefOf: () => undefined }}
+				/>,
+			);
+			expect(cancelled).toEqual([1]);
+		} finally {
+			cleanup();
+			yield* runtime.disposeEffect;
+		}
+	}),
 );
 
 it.live(
@@ -227,5 +223,4 @@ it.live(
 				yield* restored.disposeEffect;
 			}
 		}),
-	testTimeout,
 );

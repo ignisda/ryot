@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import type { ServerOrigin } from "#/api/origin";
@@ -57,54 +56,41 @@ const mountAuth = (plan: OAuthLaunchPlan, path = "/auth") => {
 };
 
 describe("OAuth launch", () => {
-	it.live(
-		"opens web sign-in and preserves the requested protected page",
-		() =>
-			Effect.gen(function* () {
-				const plan = makePlan(null);
-				const mounted = mountAuth(plan, "/settings/account");
+	it.live("opens web sign-in and preserves the requested protected page", () =>
+		Effect.gen(function* () {
+			const plan = makePlan(null);
+			const mounted = mountAuth(plan, "/settings/account");
 
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Opening sign-in" }));
-				yield* Effect.promise(() => waitFor(() => expect(mounted.launched).toEqual([plan])));
-				expect(mounted.router.state.location.search).toMatchObject({
-					redirect: "/settings/account",
-				});
-				expect(screen.queryByRole("button", { name: "Change server" })).toBeNull();
-			}),
-		testTimeout,
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Opening sign-in" }));
+			yield* Effect.promise(() => waitFor(() => expect(mounted.launched).toEqual([plan])));
+			expect(mounted.router.state.location.search).toMatchObject({ redirect: "/settings/account" });
+			expect(screen.queryByRole("button", { name: "Change server" })).toBeNull();
+		}),
 	);
 
-	it.live(
-		"waits for a native tap before opening sign-in",
-		() =>
-			Effect.gen(function* () {
-				const plan = makePlan("io.ryot.app.dev");
-				const mounted = mountAuth(plan);
+	it.live("waits for a native tap before opening sign-in", () =>
+		Effect.gen(function* () {
+			const plan = makePlan("io.ryot.app.dev");
+			const mounted = mountAuth(plan);
 
-				yield* Effect.promise(() => screen.findByRole("heading", { name: "Sign in to Ryot" }));
-				expect(screen.getByText("Server: ryot.example")).not.toBeNull();
-				expect(mounted.launched).toEqual([]);
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Sign in to Ryot" }));
+			expect(screen.getByText("Server: ryot.example")).not.toBeNull();
+			expect(mounted.launched).toEqual([]);
 
-				fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-				yield* Effect.promise(() => waitFor(() => expect(mounted.launched).toEqual([plan])));
-			}),
-		testTimeout,
+			fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+			yield* Effect.promise(() => waitFor(() => expect(mounted.launched).toEqual([plan])));
+		}),
 	);
 
-	it.live(
-		"lets a native user change server before signing in",
-		() =>
-			Effect.gen(function* () {
-				const mounted = mountAuth(makePlan("io.ryot.app.dev"));
+	it.live("lets a native user change server before signing in", () =>
+		Effect.gen(function* () {
+			const mounted = mountAuth(makePlan("io.ryot.app.dev"));
 
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("button", { name: "Change server" })),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(mounted.changedServers).toEqual([server])),
-				);
-				expect(mounted.launched).toEqual([]);
-			}),
-		testTimeout,
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Change server" })),
+			);
+			yield* Effect.promise(() => waitFor(() => expect(mounted.changedServers).toEqual([server])));
+			expect(mounted.launched).toEqual([]);
+		}),
 	);
 });

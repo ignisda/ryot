@@ -3,9 +3,8 @@ import { describe, expect } from "bun:test";
 import type { RyotClient } from "@ryot-io/plugin-client-sdk";
 import { useRyot, useRyotSchedule } from "@ryot-io/plugin-client-sdk/react";
 import type { RyotSchedule } from "@ryot-io/plugin-client-sdk/schedule";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { render, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { StrictMode, useEffect } from "react";
 
@@ -119,30 +118,25 @@ describe("committed kernel SDK runtime", () => {
 				view.unmount();
 			}).pipe(Effect.ensuring(runtime.disposeEffect));
 		},
-		testTimeout,
 	);
 
-	it.live(
-		"closes scheduled work when the application is disposed with the layout mounted",
-		() => {
-			const runtime = makeRuntime();
-			return Effect.gen(function* () {
-				const getLogin = clientLoginFor(runtime, theme, () => undefined);
-				const probe = makeProbe();
-				const view = render(
-					<KernelRyotProvider login={getLogin(scope)}>
-						<probe.Probe />
-					</KernelRyotProvider>,
-				);
-				yield* Effect.promise(() => screen.findByTestId("runtime-probe"));
-				yield* runtime.disposeEffect;
-				expect(probe.exits).toEqual(probe.starts.map((start) => start.schedule));
-				expect(probe.delayed).toEqual([]);
-				view.unmount();
-			}).pipe(Effect.ensuring(runtime.disposeEffect));
-		},
-		testTimeout,
-	);
+	it.live("closes scheduled work when the application is disposed with the layout mounted", () => {
+		const runtime = makeRuntime();
+		return Effect.gen(function* () {
+			const getLogin = clientLoginFor(runtime, theme, () => undefined);
+			const probe = makeProbe();
+			const view = render(
+				<KernelRyotProvider login={getLogin(scope)}>
+					<probe.Probe />
+				</KernelRyotProvider>,
+			);
+			yield* Effect.promise(() => screen.findByTestId("runtime-probe"));
+			yield* runtime.disposeEffect;
+			expect(probe.exits).toEqual(probe.starts.map((start) => start.schedule));
+			expect(probe.delayed).toEqual([]);
+			view.unmount();
+		}).pipe(Effect.ensuring(runtime.disposeEffect));
+	});
 
 	it.live(
 		"creates a usable runtime after StrictMode effect replay and releases it on unmount",
@@ -168,6 +162,5 @@ describe("committed kernel SDK runtime", () => {
 				expect(probe.delayed).toEqual([]);
 			}).pipe(Effect.ensuring(runtime.disposeEffect));
 		},
-		testTimeout,
 	);
 });

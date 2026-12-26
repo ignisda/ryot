@@ -56,10 +56,9 @@ import {
 	testBridgeLocale,
 	testCatalog,
 } from "@ryot-io/plugin-client-sdk/testing";
+import { it } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -383,40 +382,37 @@ const readyFor = (init: PluginBridgeInit): PluginBridgeReady => ({
 });
 
 describe("bridge page screens", () => {
-	it.live(
-		"awaits a correlated persistence flush and retains failure as a blocked transition",
-		() =>
-			Effect.gen(function* () {
-				const { init, session, received, pluginPort, screenStates } = yield* connect();
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
-				pluginPort.postMessage({ enabled: true, type: "persistence-state" });
-				pluginPort.postMessage({
-					index: 0,
-					key: "k0",
-					type: "screen-state",
-					hasPreviousScreen: false,
-				});
-				yield* Effect.promise(() => waitFor(() => expect(screenStates).toHaveLength(1)));
-				const pending = yield* Effect.forkChild(session.requestFlush(), { startImmediately: true });
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({ requestId: "flush-1", type: "flush-request" }),
-					),
-				);
-				pluginPort.postMessage({ flushed: true, requestId: "wrong", type: "flush-result" });
-				pluginPort.postMessage({ flushed: false, type: "flush-result", requestId: "flush-1" });
-				expect(yield* Fiber.join(pending)).toBe(false);
-				const retry = yield* Effect.forkChild(session.requestFlush(), { startImmediately: true });
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({ requestId: "flush-2", type: "flush-request" }),
-					),
-				);
-				pluginPort.postMessage({ flushed: true, type: "flush-result", requestId: "flush-2" });
-				expect(yield* Fiber.join(retry)).toBe(true);
-			}),
-		testTimeout,
+	it.live("awaits a correlated persistence flush and retains failure as a blocked transition", () =>
+		Effect.gen(function* () {
+			const { init, session, received, pluginPort, screenStates } = yield* connect();
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
+			pluginPort.postMessage({ enabled: true, type: "persistence-state" });
+			pluginPort.postMessage({
+				index: 0,
+				key: "k0",
+				type: "screen-state",
+				hasPreviousScreen: false,
+			});
+			yield* Effect.promise(() => waitFor(() => expect(screenStates).toHaveLength(1)));
+			const pending = yield* Effect.forkChild(session.requestFlush(), { startImmediately: true });
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({ requestId: "flush-1", type: "flush-request" }),
+				),
+			);
+			pluginPort.postMessage({ flushed: true, requestId: "wrong", type: "flush-result" });
+			pluginPort.postMessage({ flushed: false, type: "flush-result", requestId: "flush-1" });
+			expect(yield* Fiber.join(pending)).toBe(false);
+			const retry = yield* Effect.forkChild(session.requestFlush(), { startImmediately: true });
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({ requestId: "flush-2", type: "flush-request" }),
+				),
+			);
+			pluginPort.postMessage({ flushed: true, type: "flush-result", requestId: "flush-2" });
+			expect(yield* Fiber.join(retry)).toBe(true);
+		}),
 	);
 	it.live(
 		"correlates capture results, accepts only PNG images and keeps only kernel failure reasons",
@@ -488,406 +484,370 @@ describe("bridge page screens", () => {
 					expect((yield* Fiber.join(failed)).reason).toEqual(expected);
 				}
 			}),
-		testTimeout,
 	);
-	it.effect(
-		"fails a capture the frame never answers",
-		() =>
-			Effect.gen(function* () {
-				const { init, session, received, pluginPort } = yield* connect();
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
-				const failed = yield* Effect.forkChild(Effect.flip(session.requestCapture()), {
-					startImmediately: true,
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({ type: "capture", requestId: "capture-1" }),
-					),
-				);
-				yield* TestClock.adjust("30 seconds");
-				expect((yield* Fiber.join(failed)).reason).toEqual(
-					kernelMessage("error.plugins.capture-failed"),
-				);
-			}),
-		testTimeout,
+	it.effect("fails a capture the frame never answers", () =>
+		Effect.gen(function* () {
+			const { init, session, received, pluginPort } = yield* connect();
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
+			const failed = yield* Effect.forkChild(Effect.flip(session.requestCapture()), {
+				startImmediately: true,
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(received).toContainEqual({ type: "capture", requestId: "capture-1" })),
+			);
+			yield* TestClock.adjust("30 seconds");
+			expect((yield* Fiber.join(failed)).reason).toEqual(
+				kernelMessage("error.plugins.capture-failed"),
+			);
+		}),
 	);
-	it.live(
-		"validates external-link requests and correlates bounded launch outcomes",
-		() =>
-			Effect.gen(function* () {
-				const calls: unknown[] = [];
-				const { init, received, failures, pluginPort } = yield* connect({
-					onExternalLink: (request) =>
-						Effect.sync(() => {
-							calls.push(request);
-							return request.url.endsWith("/blocked")
-								? { outcome: "failure" as const, reason: "link-open-failed" as const }
-								: { outcome: "success" as const, value: { outcome: "success" as const } };
-						}),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
-				for (const [requestId, url, outcome] of [
-					["invalid", "javascript:alert(1)", { outcome: "failure", reason: "invalid-request" }],
-					[
-						"success",
-						"https://example.test",
-						{ outcome: "success", value: { outcome: "success" as const } },
-					],
-					[
-						"blocked",
-						"https://example.test/blocked",
-						{ outcome: "failure", reason: "link-open-failed" },
-					],
-				] as const) {
-					pluginPort.postMessage({ url, requestId, type: "external-link-request" });
-					yield* Effect.promise(() =>
-						waitFor(() =>
-							expect(received).toContainEqual({
-								...outcome,
-								requestId,
-								type: "external-link-result",
-							}),
-						),
-					);
-				}
-				expect(calls).toEqual([
-					{ url: "https://example.test" },
-					{ url: "https://example.test/blocked" },
-				]);
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"delivers the latest document when navigation changes before handshake completes",
-		() =>
-			Effect.gen(function* () {
-				const { init, session, received, pluginPort } = yield* connect();
-				const page = {
-					view: null,
-					settings: {},
-					contributors: [],
-					route: { params: {} },
-					renderer: { name: "fixture", kind: "kernel" as const },
-					target: {
-						search: "",
-						path: "/records",
-						kind: "plugin-route" as const,
-						packageId: PluginPackageId.make("test/fixture"),
-					},
-				};
-				session.sendDocument("records", page, nav(detail, 1));
-				pluginPort.postMessage(readyFor(init));
+	it.live("validates external-link requests and correlates bounded launch outcomes", () =>
+		Effect.gen(function* () {
+			const calls: unknown[] = [];
+			const { init, received, failures, pluginPort } = yield* connect({
+				onExternalLink: (request) =>
+					Effect.sync(() => {
+						calls.push(request);
+						return request.url.endsWith("/blocked")
+							? { outcome: "failure" as const, reason: "link-open-failed" as const }
+							: { outcome: "success" as const, value: { outcome: "success" as const } };
+					}),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
+			for (const [requestId, url, outcome] of [
+				["invalid", "javascript:alert(1)", { outcome: "failure", reason: "invalid-request" }],
+				[
+					"success",
+					"https://example.test",
+					{ outcome: "success", value: { outcome: "success" as const } },
+				],
+				[
+					"blocked",
+					"https://example.test/blocked",
+					{ outcome: "failure", reason: "link-open-failed" },
+				],
+			] as const) {
+				pluginPort.postMessage({ url, requestId, type: "external-link-request" });
 				yield* Effect.promise(() =>
 					waitFor(() =>
 						expect(received).toContainEqual({
-							page,
-							type: "document",
-							documentKey: "records",
-							navigation: at(detail, 1),
+							...outcome,
+							requestId,
+							type: "external-link-result",
 						}),
 					),
 				);
-				expect(received).toHaveLength(1);
-			}),
-		testTimeout,
+			}
+			expect(calls).toEqual([
+				{ url: "https://example.test" },
+				{ url: "https://example.test/blocked" },
+			]);
+			expect(failures).toEqual([]);
+		}),
 	);
-	it.live(
-		"replaces the document on the same port and cancels old page requests",
-		() =>
-			Effect.gen(function* () {
-				let aborted = false;
-				const { init, session, received, pluginPort, overlayStates, pageShortcuts } =
-					yield* connect({
-						onRyotQL: () =>
-							Effect.promise((signal) => {
-								signal.addEventListener("abort", () => {
-									aborted = true;
-								});
-								// @effect-diagnostics-next-line newPromise:off -- This test keeps the injected host request pending to verify cancellation or admission.
-								return new Promise<never>(() => {});
+
+	it.live("delivers the latest document when navigation changes before handshake completes", () =>
+		Effect.gen(function* () {
+			const { init, session, received, pluginPort } = yield* connect();
+			const page = {
+				view: null,
+				settings: {},
+				contributors: [],
+				route: { params: {} },
+				renderer: { name: "fixture", kind: "kernel" as const },
+				target: {
+					search: "",
+					path: "/records",
+					kind: "plugin-route" as const,
+					packageId: PluginPackageId.make("test/fixture"),
+				},
+			};
+			session.sendDocument("records", page, nav(detail, 1));
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						page,
+						type: "document",
+						documentKey: "records",
+						navigation: at(detail, 1),
+					}),
+				),
+			);
+			expect(received).toHaveLength(1);
+		}),
+	);
+	it.live("replaces the document on the same port and cancels old page requests", () =>
+		Effect.gen(function* () {
+			let aborted = false;
+			const { init, session, received, pluginPort, overlayStates, pageShortcuts } = yield* connect({
+				onRyotQL: () =>
+					Effect.promise((signal) => {
+						signal.addEventListener("abort", () => {
+							aborted = true;
+						});
+						// @effect-diagnostics-next-line newPromise:off -- This test keeps the injected host request pending to verify cancellation or admission.
+						return new Promise<never>(() => {});
+					}),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
+			pluginPort.postMessage({
+				action: "execute",
+				type: "ryotql-request",
+				requestId: "old-query",
+				request: { source: { document, kind: "inline" } },
+			});
+			pluginPort.postMessage({ count: 1, covering: 1, type: "overlay-state" });
+			pluginPort.postMessage({ shortcuts: ["A"], type: "page-shortcuts" });
+			yield* Effect.promise(() => waitFor(() => expect(pageShortcuts).toContainEqual(["A"])));
+			const page = {
+				view: null,
+				settings: {},
+				contributors: [],
+				route: { params: {} },
+				renderer: { name: "fixture", kind: "kernel" as const },
+				target: {
+					search: "",
+					path: "/records",
+					kind: "plugin-route" as const,
+					packageId: PluginPackageId.make("test/fixture"),
+				},
+			};
+			session.sendDocument("records", page, nav());
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						page,
+						type: "document",
+						navigation: at(),
+						documentKey: "records",
+					}),
+				),
+			);
+			expect(aborted).toBe(true);
+			expect(overlayStates.at(-1)).toBe(0);
+			expect(pageShortcuts.at(-1)).toEqual([]);
+		}),
+	);
+
+	it.live("interrupts a pending provider search on cancel and suppresses its result", () =>
+		Effect.gen(function* () {
+			const interrupted: null[] = [];
+			const { init, received, pluginPort, entityPicks } = yield* connect({
+				onPickEntity: () =>
+					Effect.never.pipe(
+						Effect.onInterrupt(() =>
+							Effect.sync(() => {
+								interrupted.push(null);
 							}),
-					});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
-				pluginPort.postMessage({
-					action: "execute",
-					type: "ryotql-request",
-					requestId: "old-query",
-					request: { source: { document, kind: "inline" } },
-				});
-				pluginPort.postMessage({ count: 1, covering: 1, type: "overlay-state" });
-				pluginPort.postMessage({ shortcuts: ["A"], type: "page-shortcuts" });
-				yield* Effect.promise(() => waitFor(() => expect(pageShortcuts).toContainEqual(["A"])));
-				const page = {
-					view: null,
-					settings: {},
-					contributors: [],
-					route: { params: {} },
-					renderer: { name: "fixture", kind: "kernel" as const },
-					target: {
-						search: "",
-						path: "/records",
-						kind: "plugin-route" as const,
-						packageId: PluginPackageId.make("test/fixture"),
-					},
-				};
-				session.sendDocument("records", page, nav());
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							page,
-							type: "document",
-							navigation: at(),
-							documentKey: "records",
-						}),
-					),
-				);
-				expect(aborted).toBe(true);
-				expect(overlayStates.at(-1)).toBe(0);
-				expect(pageShortcuts.at(-1)).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"interrupts a pending provider search on cancel and suppresses its result",
-		() =>
-			Effect.gen(function* () {
-				const interrupted: null[] = [];
-				const { init, received, pluginPort, entityPicks } = yield* connect({
-					onPickEntity: () =>
-						Effect.never.pipe(
-							Effect.onInterrupt(() =>
-								Effect.sync(() => {
-									interrupted.push(null);
-								}),
-							),
 						),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
-				pluginPort.postMessage({
-					initialQuery: "Sample",
-					type: "pick-entity-screen",
-					requestId: "pick-entity-screen-1",
-					schema: { slug: "record", owner: { kind: "plugin", pluginId: "fixture-installation" } },
-					library: {
-						entryActions: [],
-						librarySchemaSlug: "fixture-library",
-						relationshipSlug: "in-fixture-library",
-					},
-				});
-				yield* Effect.promise(() => waitFor(() => expect(entityPicks).toHaveLength(1)));
-				pluginPort.postMessage({
-					requestId: "pick-entity-screen-1",
-					type: "pick-entity-screen-cancel",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(interrupted).toHaveLength(1)));
-				expect(received).toEqual([at()]);
-			}),
-		testTimeout,
+					),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
+			pluginPort.postMessage({
+				initialQuery: "Sample",
+				type: "pick-entity-screen",
+				requestId: "pick-entity-screen-1",
+				schema: { slug: "record", owner: { kind: "plugin", pluginId: "fixture-installation" } },
+				library: {
+					entryActions: [],
+					librarySchemaSlug: "fixture-library",
+					relationshipSlug: "in-fixture-library",
+				},
+			});
+			yield* Effect.promise(() => waitFor(() => expect(entityPicks).toHaveLength(1)));
+			pluginPort.postMessage({
+				requestId: "pick-entity-screen-1",
+				type: "pick-entity-screen-cancel",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(interrupted).toHaveLength(1)));
+			expect(received).toEqual([at()]);
+		}),
 	);
 
-	it.live(
-		"sanitizes a collection screen outcome that carries more than its kind",
-		() =>
-			Effect.gen(function* () {
-				const diagnostics: unknown[] = [];
-				const saved = { kind: "saved" as const, properties: { note: "x" } };
-				const { init, received, failures, pluginPort } = yield* connect({
-					onAddToCollection: () => Effect.succeed(saved),
-					onDiagnostic: (diagnostic) => diagnostics.push(diagnostic.type),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
-				pluginPort.postMessage({
-					entityId: "entity-1",
-					type: "add-to-collection-screen",
-					requestId: "add-to-collection-screen-1",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				expect(received[1]).toEqual({
-					outcome: "failure",
-					reason: "malformed-result",
-					requestId: "add-to-collection-screen-1",
-					type: "add-to-collection-screen-result",
-				});
-				expect(diagnostics).toEqual(["add-to-collection-screen"]);
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
+	it.live("sanitizes a collection screen outcome that carries more than its kind", () =>
+		Effect.gen(function* () {
+			const diagnostics: unknown[] = [];
+			const saved = { kind: "saved" as const, properties: { note: "x" } };
+			const { init, received, failures, pluginPort } = yield* connect({
+				onAddToCollection: () => Effect.succeed(saved),
+				onDiagnostic: (diagnostic) => diagnostics.push(diagnostic.type),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
+			pluginPort.postMessage({
+				entityId: "entity-1",
+				type: "add-to-collection-screen",
+				requestId: "add-to-collection-screen-1",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			expect(received[1]).toEqual({
+				outcome: "failure",
+				reason: "malformed-result",
+				requestId: "add-to-collection-screen-1",
+				type: "add-to-collection-screen-result",
+			});
+			expect(diagnostics).toEqual(["add-to-collection-screen"]);
+			expect(failures).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"keeps one pending host screen per frame across screen types",
-		() =>
-			Effect.gen(function* () {
-				const release = yield* Deferred.make<void>();
-				const { init, received, pluginPort, collectionAdds, collectionEdits } = yield* connect({
+	it.live("keeps one pending host screen per frame across screen types", () =>
+		Effect.gen(function* () {
+			const release = yield* Deferred.make<void>();
+			const { init, received, pluginPort, collectionAdds, collectionEdits } = yield* connect({
+				onEditCollection: () =>
+					Deferred.await(release).pipe(Effect.as({ kind: "deleted" as const })),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
+			pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen" });
+			yield* Effect.promise(() => waitFor(() => expect(collectionEdits).toHaveLength(1)));
+
+			pluginPort.postMessage({
+				requestId: "add-1",
+				entityId: "entity-1",
+				type: "add-to-collection-screen",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			expect(received[1]).toEqual({
+				requestId: "add-1",
+				outcome: "success",
+				value: { kind: "cancelled" },
+				type: "add-to-collection-screen-result",
+			});
+			expect(collectionEdits).toHaveLength(1);
+			expect(collectionAdds).toEqual([]);
+
+			yield* Deferred.succeed(release, undefined);
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
+			expect(received[2]).toEqual({
+				outcome: "success",
+				requestId: "edit-1",
+				value: { kind: "deleted" },
+				type: "edit-collection-screen-result",
+			});
+			pluginPort.postMessage({
+				requestId: "add-2",
+				entityId: "entity-1",
+				type: "add-to-collection-screen",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(collectionAdds).toHaveLength(1)));
+		}),
+	);
+
+	it.live("interrupts a collection screen only on its own plugin cancel message", () =>
+		Effect.gen(function* () {
+			const interrupted: string[] = [];
+			const pendingScreen = (name: string) =>
+				Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted.push(name))));
+			const { init, received, pluginPort, collectionAdds, collectionEdits } = yield* connect({
+				onEditCollection: () => pendingScreen("edit"),
+				onAddToCollection: () => pendingScreen("add"),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
+
+			pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen" });
+			yield* Effect.promise(() => waitFor(() => expect(collectionEdits).toHaveLength(1)));
+			pluginPort.postMessage({ requestId: "edit-1", type: "add-to-collection-screen-cancel" });
+			pluginPort.postMessage({ requestId: "edit-1", type: "pick-entity-screen-cancel" });
+			yield* Effect.promise(() => delay(20));
+			expect(interrupted).toEqual([]);
+			pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen-cancel" });
+			yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit"])));
+
+			pluginPort.postMessage({
+				requestId: "add-1",
+				entityId: "entity-1",
+				type: "add-to-collection-screen",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(collectionAdds).toHaveLength(1)));
+			pluginPort.postMessage({ requestId: "add-1", type: "add-to-collection-screen-cancel" });
+			yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit", "add"])));
+			yield* Effect.promise(() => delay(20));
+			expect(received).toEqual([at()]);
+		}),
+	);
+
+	it.live("cancels collection screens on document navigation and close without stale replies", () =>
+		Effect.gen(function* () {
+			const interrupted: string[] = [];
+			const release = yield* Deferred.make<void>();
+			const { init, session, received, pluginPort, collectionAdds, collectionEdits } =
+				yield* connect({
+					onAddToCollection: () =>
+						Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted.push("add")))),
 					onEditCollection: () =>
-						Deferred.await(release).pipe(Effect.as({ kind: "deleted" as const })),
+						Effect.uninterruptible(Deferred.await(release)).pipe(
+							Effect.as({ kind: "deleted" as const }),
+							Effect.onInterrupt(() => Effect.sync(() => interrupted.push("edit"))),
+						),
 				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
-				pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen" });
-				yield* Effect.promise(() => waitFor(() => expect(collectionEdits).toHaveLength(1)));
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
 
-				pluginPort.postMessage({
-					requestId: "add-1",
-					entityId: "entity-1",
-					type: "add-to-collection-screen",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				expect(received[1]).toEqual({
-					requestId: "add-1",
-					outcome: "success",
-					value: { kind: "cancelled" },
-					type: "add-to-collection-screen-result",
-				});
-				expect(collectionEdits).toHaveLength(1);
-				expect(collectionAdds).toEqual([]);
+			pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen" });
+			yield* Effect.promise(() => waitFor(() => expect(collectionEdits).toHaveLength(1)));
+			const page = {
+				view: null,
+				settings: {},
+				contributors: [],
+				route: { params: {} },
+				renderer: { name: "fixture", kind: "kernel" as const },
+				target: {
+					search: "",
+					path: "/other",
+					kind: "plugin-route" as const,
+					packageId: PluginPackageId.make("test/fixture"),
+				},
+			};
+			session.sendDocument("page-2", page, nav());
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			yield* Deferred.succeed(release, undefined);
+			yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit"])));
 
-				yield* Deferred.succeed(release, undefined);
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
-				expect(received[2]).toEqual({
-					outcome: "success",
-					requestId: "edit-1",
-					value: { kind: "deleted" },
-					type: "edit-collection-screen-result",
-				});
-				pluginPort.postMessage({
-					requestId: "add-2",
-					entityId: "entity-1",
-					type: "add-to-collection-screen",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(collectionAdds).toHaveLength(1)));
-			}),
-		testTimeout,
+			pluginPort.postMessage({
+				requestId: "add-1",
+				entityId: "entity-1",
+				type: "add-to-collection-screen",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(collectionAdds).toHaveLength(1)));
+			session.close();
+			yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit", "add"])));
+			yield* Effect.promise(() => delay(20));
+			expect(received).toEqual([
+				at(),
+				{ page, type: "document", navigation: at(), documentKey: "page-2" },
+				{ reason: "disposed", type: "lifecycle-close" },
+			]);
+		}),
 	);
 
-	it.live(
-		"interrupts a collection screen only on its own plugin cancel message",
-		() =>
-			Effect.gen(function* () {
-				const interrupted: string[] = [];
-				const pendingScreen = (name: string) =>
-					Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted.push(name))));
-				const { init, received, pluginPort, collectionAdds, collectionEdits } = yield* connect({
-					onEditCollection: () => pendingScreen("edit"),
-					onAddToCollection: () => pendingScreen("add"),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
+	it.live("registers only allowlisted page shortcuts and sends presses back down", () =>
+		Effect.gen(function* () {
+			const { init, session, received, pluginPort, pageShortcuts } = yield* connect();
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
 
-				pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen" });
-				yield* Effect.promise(() => waitFor(() => expect(collectionEdits).toHaveLength(1)));
-				pluginPort.postMessage({ requestId: "edit-1", type: "add-to-collection-screen-cancel" });
-				pluginPort.postMessage({ requestId: "edit-1", type: "pick-entity-screen-cancel" });
-				yield* Effect.promise(() => delay(20));
-				expect(interrupted).toEqual([]);
-				pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen-cancel" });
-				yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit"])));
+			pluginPort.postMessage({
+				type: "page-shortcuts",
+				shortcuts: ["A", "/", "A", "Mod+K", "a", "Escape"],
+			});
+			yield* Effect.promise(() => waitFor(() => expect(pageShortcuts).toHaveLength(1)));
+			expect(pageShortcuts[0]).toEqual(["/", "A"]);
 
-				pluginPort.postMessage({
-					requestId: "add-1",
-					entityId: "entity-1",
-					type: "add-to-collection-screen",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(collectionAdds).toHaveLength(1)));
-				pluginPort.postMessage({ requestId: "add-1", type: "add-to-collection-screen-cancel" });
-				yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit", "add"])));
-				yield* Effect.promise(() => delay(20));
-				expect(received).toEqual([at()]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"cancels collection screens on document navigation and close without stale replies",
-		() =>
-			Effect.gen(function* () {
-				const interrupted: string[] = [];
-				const release = yield* Deferred.make<void>();
-				const { init, session, received, pluginPort, collectionAdds, collectionEdits } =
-					yield* connect({
-						onAddToCollection: () =>
-							Effect.never.pipe(
-								Effect.onInterrupt(() => Effect.sync(() => interrupted.push("add"))),
-							),
-						onEditCollection: () =>
-							Effect.uninterruptible(Deferred.await(release)).pipe(
-								Effect.as({ kind: "deleted" as const }),
-								Effect.onInterrupt(() => Effect.sync(() => interrupted.push("edit"))),
-							),
-					});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
-
-				pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen" });
-				yield* Effect.promise(() => waitFor(() => expect(collectionEdits).toHaveLength(1)));
-				const page = {
-					view: null,
-					settings: {},
-					contributors: [],
-					route: { params: {} },
-					renderer: { name: "fixture", kind: "kernel" as const },
-					target: {
-						search: "",
-						path: "/other",
-						kind: "plugin-route" as const,
-						packageId: PluginPackageId.make("test/fixture"),
-					},
-				};
-				session.sendDocument("page-2", page, nav());
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				yield* Deferred.succeed(release, undefined);
-				yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit"])));
-
-				pluginPort.postMessage({
-					requestId: "add-1",
-					entityId: "entity-1",
-					type: "add-to-collection-screen",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(collectionAdds).toHaveLength(1)));
-				session.close();
-				yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit", "add"])));
-				yield* Effect.promise(() => delay(20));
-				expect(received).toEqual([
-					at(),
-					{ page, type: "document", navigation: at(), documentKey: "page-2" },
-					{ reason: "disposed", type: "lifecycle-close" },
-				]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"registers only allowlisted page shortcuts and sends presses back down",
-		() =>
-			Effect.gen(function* () {
-				const { init, session, received, pluginPort, pageShortcuts } = yield* connect();
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
-
-				pluginPort.postMessage({
-					type: "page-shortcuts",
-					shortcuts: ["A", "/", "A", "Mod+K", "a", "Escape"],
-				});
-				yield* Effect.promise(() => waitFor(() => expect(pageShortcuts).toHaveLength(1)));
-				expect(pageShortcuts[0]).toEqual(["/", "A"]);
-
-				session.sendShortcut("A");
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({ shortcut: "A", type: "page-shortcut-press" }),
-					),
-				);
-			}),
-		testTimeout,
+			session.sendShortcut("A");
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({ shortcut: "A", type: "page-shortcut-press" }),
+				),
+			);
+		}),
 	);
 });
 
@@ -979,35 +939,31 @@ describe("bridge entity interest", () => {
 					{ entityId: "b", reason: "translated", type: "entity-updated" },
 				]);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"does not spend request slots or fail the iframe when interest transport fails",
-		() =>
-			Effect.gen(function* () {
-				let declarations = 0;
-				const bridge = yield* connect({
-					watchEntities: () => {
-						declarations++;
-						throw new Error("offline");
-					},
+	it.live("does not spend request slots or fail the iframe when interest transport fails", () =>
+		Effect.gen(function* () {
+			let declarations = 0;
+			const bridge = yield* connect({
+				watchEntities: () => {
+					declarations++;
+					throw new Error("offline");
+				},
+			});
+			bridge.pluginPort.postMessage(readyFor(bridge.init));
+			yield* Effect.promise(() => waitFor(() => expect(bridge.readies).toHaveLength(1)));
+			for (let i = 0; i < CLIENT_BRIDGE_MAX_PENDING_REQUESTS; i++) {
+				bridge.pluginPort.postMessage({
+					input: {},
+					type: "operation-request",
+					requestId: `request-${i}`,
+					operationSlug: "operation",
 				});
-				bridge.pluginPort.postMessage(readyFor(bridge.init));
-				yield* Effect.promise(() => waitFor(() => expect(bridge.readies).toHaveLength(1)));
-				for (let i = 0; i < CLIENT_BRIDGE_MAX_PENDING_REQUESTS; i++) {
-					bridge.pluginPort.postMessage({
-						input: {},
-						type: "operation-request",
-						requestId: `request-${i}`,
-						operationSlug: "operation",
-					});
-				}
-				bridge.pluginPort.postMessage({ visible: [], foreground: ["a"], type: "entity-watches" });
-				yield* Effect.promise(() => waitFor(() => expect(declarations).toBe(1)));
-				expect(bridge.failures).toEqual([]);
-			}),
-		testTimeout,
+			}
+			bridge.pluginPort.postMessage({ visible: [], foreground: ["a"], type: "entity-watches" });
+			yield* Effect.promise(() => waitFor(() => expect(declarations).toBe(1)));
+			expect(bridge.failures).toEqual([]);
+		}),
 	);
 });
 
@@ -1021,263 +977,230 @@ const pluginContributor = (pluginId: string) => ({
 });
 
 describe("plugin bridge", () => {
-	it.live(
-		"allows one acknowledged overlay dismissal at a time and preserves aggregate order",
-		() =>
-			Effect.gen(function* () {
-				const { init, session, received, pluginPort, overlayStates } = yield* connect();
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-				pluginPort.postMessage({ count: 2, covering: 2, type: "overlay-state" });
-				yield* Effect.promise(() => waitFor(() => expect(overlayStates).toContain(2)));
+	it.live("allows one acknowledged overlay dismissal at a time and preserves aggregate order", () =>
+		Effect.gen(function* () {
+			const { init, session, received, pluginPort, overlayStates } = yield* connect();
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+			pluginPort.postMessage({ count: 2, covering: 2, type: "overlay-state" });
+			yield* Effect.promise(() => waitFor(() => expect(overlayStates).toContain(2)));
 
-				expect(session.requestOverlayDismiss()).toBe(true);
-				expect(session.requestOverlayDismiss()).toBe(true);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							received.filter(
-								(message) => Reflect.get(Object(message), "type") === "dismiss-overlay",
-							),
-						).toHaveLength(1),
-					),
-				);
-				pluginPort.postMessage({ requestId: "overlay-1", type: "dismiss-overlay-result" });
-				pluginPort.postMessage({ count: 1, covering: 1, type: "overlay-state" });
-				yield* Effect.promise(() => waitFor(() => expect(overlayStates.at(-1)).toBe(1)));
+			expect(session.requestOverlayDismiss()).toBe(true);
+			expect(session.requestOverlayDismiss()).toBe(true);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						received.filter(
+							(message) => Reflect.get(Object(message), "type") === "dismiss-overlay",
+						),
+					).toHaveLength(1),
+				),
+			);
+			pluginPort.postMessage({ requestId: "overlay-1", type: "dismiss-overlay-result" });
+			pluginPort.postMessage({ count: 1, covering: 1, type: "overlay-state" });
+			yield* Effect.promise(() => waitFor(() => expect(overlayStates.at(-1)).toBe(1)));
 
-				expect(session.requestOverlayDismiss()).toBe(true);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({ requestId: "overlay-2", type: "dismiss-overlay" }),
-					),
-				);
-			}),
-		testTimeout,
+			expect(session.requestOverlayDismiss()).toBe(true);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({ requestId: "overlay-2", type: "dismiss-overlay" }),
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"fails a document whose overlay dismissal is not acknowledged within the bound",
-		() =>
-			Effect.gen(function* () {
-				let expire: undefined | (() => void);
-				const { init, session, failures, pluginPort } = yield* connect({
-					scheduleOverlayDismissTimeout: (onTimeout) => {
-						expire = onTimeout;
-						return () => {
-							expire = undefined;
-						};
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				pluginPort.postMessage({ count: 1, covering: 1, type: "overlay-state" });
-				yield* Effect.promise(() =>
-					waitFor(() => expect(session.requestOverlayDismiss()).toBe(true)),
-				);
+	it.live("fails a document whose overlay dismissal is not acknowledged within the bound", () =>
+		Effect.gen(function* () {
+			let expire: undefined | (() => void);
+			const { init, session, failures, pluginPort } = yield* connect({
+				scheduleOverlayDismissTimeout: (onTimeout) => {
+					expire = onTimeout;
+					return () => {
+						expire = undefined;
+					};
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			pluginPort.postMessage({ count: 1, covering: 1, type: "overlay-state" });
+			yield* Effect.promise(() =>
+				waitFor(() => expect(session.requestOverlayDismiss()).toBe(true)),
+			);
 
-				expire?.();
+			expire?.();
 
-				expect(failures).toHaveLength(1);
-				expect(session.requestOverlayDismiss()).toBe(false);
-			}),
-		testTimeout,
+			expect(failures).toHaveLength(1);
+			expect(session.requestOverlayDismiss()).toBe(false);
+		}),
 	);
 
-	it.live(
-		"routes explicit plugin Back through an owned overlay before navigation",
-		() =>
-			Effect.gen(function* () {
-				const { init, backs, received, pluginPort } = yield* connect();
-				pluginPort.postMessage(readyFor(init));
-				pluginPort.postMessage({ count: 1, covering: 1, type: "overlay-state" });
-				pluginPort.postMessage({ type: "navigate-back" });
+	it.live("routes explicit plugin Back through an owned overlay before navigation", () =>
+		Effect.gen(function* () {
+			const { init, backs, received, pluginPort } = yield* connect();
+			pluginPort.postMessage(readyFor(init));
+			pluginPort.postMessage({ count: 1, covering: 1, type: "overlay-state" });
+			pluginPort.postMessage({ type: "navigate-back" });
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({ requestId: "overlay-1", type: "dismiss-overlay" }),
-					),
-				);
-				expect(backs).toEqual([]);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({ requestId: "overlay-1", type: "dismiss-overlay" }),
+				),
+			);
+			expect(backs).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"ignores screen readiness that no longer matches the latest navigation",
-		() =>
-			Effect.gen(function* () {
-				const { init, readies, session, pluginPort, screenStates } = yield* connect();
+	it.live("ignores screen readiness that no longer matches the latest navigation", () =>
+		Effect.gen(function* () {
+			const { init, readies, session, pluginPort, screenStates } = yield* connect();
 
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
-				session.sendLocation(nav(detail, 1));
-				pluginPort.postMessage({
-					index: 0,
-					key: "k0",
-					type: "screen-state",
-					hasPreviousScreen: true,
-				});
-				pluginPort.postMessage({
-					index: 1,
-					key: "k1",
-					type: "screen-state",
-					hasPreviousScreen: false,
-				});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
+			session.sendLocation(nav(detail, 1));
+			pluginPort.postMessage({
+				index: 0,
+				key: "k0",
+				type: "screen-state",
+				hasPreviousScreen: true,
+			});
+			pluginPort.postMessage({
+				index: 1,
+				key: "k1",
+				type: "screen-state",
+				hasPreviousScreen: false,
+			});
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screenStates).toEqual([{ index: 1, key: "k1", hasPreviousScreen: false }]),
-					),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screenStates).toEqual([{ index: 1, key: "k1", hasPreviousScreen: false }]),
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"fails a ready from another session or another artifact",
-		() =>
-			Effect.gen(function* () {
-				const other = yield* connect();
-				other.pluginPort.postMessage({ ...readyFor(other.init), sessionId: "other-session" });
-				yield* Effect.promise(() => waitFor(() => expect(other.failures).toHaveLength(1)));
+	it.live("fails a ready from another session or another artifact", () =>
+		Effect.gen(function* () {
+			const other = yield* connect();
+			other.pluginPort.postMessage({ ...readyFor(other.init), sessionId: "other-session" });
+			yield* Effect.promise(() => waitFor(() => expect(other.failures).toHaveLength(1)));
 
-				const mismatched = yield* connect();
-				mismatched.pluginPort.postMessage({
-					...readyFor(mismatched.init),
-					compositionHash: "other-composition",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(mismatched.failures).toHaveLength(1)));
+			const mismatched = yield* connect();
+			mismatched.pluginPort.postMessage({
+				...readyFor(mismatched.init),
+				compositionHash: "other-composition",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(mismatched.failures).toHaveLength(1)));
 
-				expect(other.readies).toEqual([]);
-				expect(mismatched.readies).toEqual([]);
-			}),
-		testTimeout,
+			expect(other.readies).toEqual([]);
+			expect(mismatched.readies).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"fails a malformed, wrong-version, or out-of-order first message",
-		() =>
-			Effect.gen(function* () {
-				const malformed = yield* connect();
-				malformed.pluginPort.postMessage({ sessionId: malformed.init.sessionId });
-				yield* Effect.promise(() => waitFor(() => expect(malformed.failures).toHaveLength(1)));
+	it.live("fails a malformed, wrong-version, or out-of-order first message", () =>
+		Effect.gen(function* () {
+			const malformed = yield* connect();
+			malformed.pluginPort.postMessage({ sessionId: malformed.init.sessionId });
+			yield* Effect.promise(() => waitFor(() => expect(malformed.failures).toHaveLength(1)));
 
-				const outdated = yield* connect();
-				outdated.pluginPort.postMessage({ ...readyFor(outdated.init), bridgeVersion: 0 });
-				yield* Effect.promise(() => waitFor(() => expect(outdated.failures).toHaveLength(1)));
+			const outdated = yield* connect();
+			outdated.pluginPort.postMessage({ ...readyFor(outdated.init), bridgeVersion: 0 });
+			yield* Effect.promise(() => waitFor(() => expect(outdated.failures).toHaveLength(1)));
 
-				const premature = yield* connect();
-				premature.pluginPort.postMessage({ mode: "push", target: home, type: "navigate" });
-				yield* Effect.promise(() => waitFor(() => expect(premature.failures).toHaveLength(1)));
+			const premature = yield* connect();
+			premature.pluginPort.postMessage({ mode: "push", target: home, type: "navigate" });
+			yield* Effect.promise(() => waitFor(() => expect(premature.failures).toHaveLength(1)));
 
-				expect(premature.navigations).toEqual([]);
-			}),
-		testTimeout,
+			expect(premature.navigations).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"honors lifecycle closure before activation without replying with a failure",
-		() =>
-			Effect.gen(function* () {
-				const disposed = yield* connect();
-				disposed.pluginPort.postMessage({ reason: "disposed", type: "lifecycle-close" });
-				yield* Effect.promise(() => waitFor(() => expect(disposed.failures).toHaveLength(1)));
+	it.live("honors lifecycle closure before activation without replying with a failure", () =>
+		Effect.gen(function* () {
+			const disposed = yield* connect();
+			disposed.pluginPort.postMessage({ reason: "disposed", type: "lifecycle-close" });
+			yield* Effect.promise(() => waitFor(() => expect(disposed.failures).toHaveLength(1)));
 
-				const failed = yield* connect();
-				failed.pluginPort.postMessage({ reason: "failed", type: "lifecycle-close" });
-				yield* Effect.promise(() => waitFor(() => expect(failed.failures).toHaveLength(1)));
+			const failed = yield* connect();
+			failed.pluginPort.postMessage({ reason: "failed", type: "lifecycle-close" });
+			yield* Effect.promise(() => waitFor(() => expect(failed.failures).toHaveLength(1)));
 
-				expect(disposed.received).toEqual([]);
-				expect(failed.received).toEqual([]);
-			}),
-		testTimeout,
+			expect(disposed.received).toEqual([]);
+			expect(failed.received).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"stops the handshake timeout once the plugin is ready",
-		() =>
-			Effect.gen(function* () {
-				const { init, readies, failures, pluginPort } = yield* connect({ timeoutMs: 10 });
+	it.live("stops the handshake timeout once the plugin is ready", () =>
+		Effect.gen(function* () {
+			const { init, readies, failures, pluginPort } = yield* connect({ timeoutMs: 10 });
 
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
-				yield* Effect.promise(() => delay(40));
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
+			yield* Effect.promise(() => delay(40));
 
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
+			expect(failures).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"delivers only the latest pre-ready location, then every later location",
-		() =>
-			Effect.gen(function* () {
-				const { init, session, readies, received, pluginPort } = yield* connect();
-				const latest = { kind: "route", path: "/details/2", search: "tab=stats" } as const;
+	it.live("delivers only the latest pre-ready location, then every later location", () =>
+		Effect.gen(function* () {
+			const { init, session, readies, received, pluginPort } = yield* connect();
+			const latest = { kind: "route", path: "/details/2", search: "tab=stats" } as const;
 
-				session.sendLocation(nav(detail, 1));
-				session.sendLocation(nav(latest, 2));
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at(latest, 2)])));
-				expect(readies).toHaveLength(1);
+			session.sendLocation(nav(detail, 1));
+			session.sendLocation(nav(latest, 2));
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at(latest, 2)])));
+			expect(readies).toHaveLength(1);
 
-				session.sendLocation(nav(entity, 3));
-				session.sendLocation(nav(home, 4));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(received).toEqual([at(latest, 2), at(entity, 3), at(home, 4)])),
-				);
-			}),
-		testTimeout,
+			session.sendLocation(nav(entity, 3));
+			session.sendLocation(nav(home, 4));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(received).toEqual([at(latest, 2), at(entity, 3), at(home, 4)])),
+			);
+		}),
 	);
 
-	it.live(
-		"latches a pre-ready theme change and sends later themes on the active channel",
-		() =>
-			Effect.gen(function* () {
-				const { init, readies, session, received, pluginPort } = yield* connect();
+	it.live("latches a pre-ready theme change and sends later themes on the active channel", () =>
+		Effect.gen(function* () {
+			const { init, readies, session, received, pluginPort } = yield* connect();
 
-				session.sendTheme(darkTheme);
-				pluginPort.postMessage(readyFor(init));
+			session.sendTheme(darkTheme);
+			pluginPort.postMessage(readyFor(init));
 
-				yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
-				expect(received).toEqual([at(), { mode: "dark", type: "theme" }]);
+			yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
+			expect(received).toEqual([at(), { mode: "dark", type: "theme" }]);
 
-				session.sendTheme(lightTheme);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toEqual([
-							at(),
-							{ mode: "dark", type: "theme" },
-							{ mode: "light", type: "theme" },
-						]),
-					),
-				);
-			}),
-		testTimeout,
+			session.sendTheme(lightTheme);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toEqual([
+						at(),
+						{ mode: "dark", type: "theme" },
+						{ mode: "light", type: "theme" },
+					]),
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"latches a pre-ready locale change and sends later locales on the active channel",
-		() =>
-			Effect.gen(function* () {
-				const { init, readies, session, received, pluginPort } = yield* connect();
-				const pt = { ...englishLocale, locale: "pt" };
-				const ar: PluginBridgeLocaleState = { ...englishLocale, dir: "rtl", locale: "ar" };
+	it.live("latches a pre-ready locale change and sends later locales on the active channel", () =>
+		Effect.gen(function* () {
+			const { init, readies, session, received, pluginPort } = yield* connect();
+			const pt = { ...englishLocale, locale: "pt" };
+			const ar: PluginBridgeLocaleState = { ...englishLocale, dir: "rtl", locale: "ar" };
 
-				session.sendLocale(pt);
-				pluginPort.postMessage(readyFor(init));
+			session.sendLocale(pt);
+			pluginPort.postMessage(readyFor(init));
 
-				yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
-				expect(received).toEqual([at(), { ...pt, type: "locale" }]);
+			yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
+			expect(received).toEqual([at(), { ...pt, type: "locale" }]);
 
-				session.sendLocale(ar);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toEqual([at(), { ...pt, type: "locale" }, { ...ar, type: "locale" }]),
-					),
-				);
-			}),
-		testTimeout,
+			session.sendLocale(ar);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toEqual([at(), { ...pt, type: "locale" }, { ...ar, type: "locale" }]),
+				),
+			);
+		}),
 	);
 
 	it("sends every registered catalog in the locale's fallback chain", () => {
@@ -1356,697 +1279,645 @@ describe("plugin bridge", () => {
 		).toEqual([KERNEL_NAMESPACE, "plugin-1", "plugin-2"]);
 	});
 
-	it.live(
-		"cancels only matching asset work, releases admission, and ignores late results",
-		() =>
-			Effect.gen(function* () {
-				const signals: AbortSignal[] = [];
-				const calls: Array<ReturnType<typeof deferred<PluginAssetOutcome>>> = [];
-				const { init, received, failures, pluginPort } = yield* connect({
-					onAssets: () =>
-						Effect.promise((signal) => {
-							signals.push(signal);
-							const call = deferred<PluginAssetOutcome>();
-							calls.push(call);
-							return call.promise;
-						}),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("cancels only matching asset work, releases admission, and ignores late results", () =>
+		Effect.gen(function* () {
+			const signals: AbortSignal[] = [];
+			const calls: Array<ReturnType<typeof deferred<PluginAssetOutcome>>> = [];
+			const { init, received, failures, pluginPort } = yield* connect({
+				onAssets: () =>
+					Effect.promise((signal) => {
+						signals.push(signal);
+						const call = deferred<PluginAssetOutcome>();
+						calls.push(call);
+						return call.promise;
+					}),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
-				for (let index = 0; index < CLIENT_BRIDGE_MAX_PENDING_REQUESTS; index += 1) {
-					pluginPort.postMessage({
-						type: "asset-request",
-						requestId: `asset-${index}`,
-						assets: [{ type: "local", key: `permanent/asset-${index}.png` }],
-					});
-				}
-				yield* Effect.promise(() =>
-					waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS)),
-				);
-
-				pluginPort.postMessage({ requestId: "unknown", type: "asset-cancel" });
-				pluginPort.postMessage({ requestId: "asset-0", type: "asset-cancel" });
-				pluginPort.postMessage({ requestId: "asset-0", type: "asset-cancel" });
-				yield* Effect.promise(() => waitFor(() => expect(signals[0]?.aborted).toBe(true)));
-
+			for (let index = 0; index < CLIENT_BRIDGE_MAX_PENDING_REQUESTS; index += 1) {
 				pluginPort.postMessage({
 					type: "asset-request",
-					requestId: "replacement",
-					assets: [{ type: "s3", key: "permanent/replacement.png" }],
+					requestId: `asset-${index}`,
+					assets: [{ type: "local", key: `permanent/asset-${index}.png` }],
 				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS + 1)),
-				);
+			}
+			yield* Effect.promise(() =>
+				waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS)),
+			);
 
-				calls[0]?.resolve({ value: [], outcome: "success" });
-				calls.at(-1)?.resolve({ value: [], outcome: "success" });
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							value: [],
-							outcome: "success",
-							type: "asset-result",
-							requestId: "replacement",
-						}),
-					),
-				);
+			pluginPort.postMessage({ requestId: "unknown", type: "asset-cancel" });
+			pluginPort.postMessage({ requestId: "asset-0", type: "asset-cancel" });
+			pluginPort.postMessage({ requestId: "asset-0", type: "asset-cancel" });
+			yield* Effect.promise(() => waitFor(() => expect(signals[0]?.aborted).toBe(true)));
 
-				expect(received).not.toContainEqual(objectContaining({ requestId: "asset-0" }));
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
-	);
+			pluginPort.postMessage({
+				type: "asset-request",
+				requestId: "replacement",
+				assets: [{ type: "s3", key: "permanent/replacement.png" }],
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS + 1)),
+			);
 
-	it.live(
-		"sends only lifecycle close after teardown or a failed handshake",
-		() =>
-			Effect.gen(function* () {
-				const torndown = yield* connect();
-				torndown.session.close();
-				torndown.session.sendLocation(nav(detail, 1));
-				torndown.pluginPort.postMessage(readyFor(torndown.init));
-
-				const failed = yield* connect({ timeoutMs: 10 });
-				yield* Effect.promise(() => waitFor(() => expect(failed.failures).toHaveLength(1)));
-				failed.session.sendLocation(nav(detail, 1));
-
-				yield* Effect.promise(() => delay(10));
-
-				expect(torndown.received).toEqual([{ reason: "disposed", type: "lifecycle-close" }]);
-				expect(torndown.readies).toEqual([]);
-				expect(torndown.failures).toEqual([]);
-				expect(failed.received).toEqual([{ reason: "failed", type: "lifecycle-close" }]);
-				expect(failed.readies).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"honors peer disposal, aborts work, and ignores late admissions",
-		() =>
-			Effect.gen(function* () {
-				let signal: undefined | AbortSignal;
-				const call = deferred<PluginOperationOutcome>();
-				const { init, received, pluginPort, navigations } = yield* connect({
-					onOperation: () =>
-						Effect.promise((requestSignal) => {
-							signal = requestSignal;
-							return call.promise;
-						}),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-				pluginPort.postMessage({
-					input: null,
-					requestId: "request-1",
-					operationSlug: "greet",
-					type: "operation-request",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(signal).toBeDefined()));
-
-				pluginPort.postMessage({ reason: "disposed", type: "lifecycle-close" });
-				yield* Effect.promise(() => waitFor(() => expect(signal?.aborted).toBe(true)));
-				pluginPort.postMessage({ mode: "push", target: home, type: "navigate" });
-				call.resolve({ outcome: "success", value: { value: "late", committed: { events: [] } } });
-				yield* Effect.promise(() => delay(10));
-
-				expect(navigations).toEqual([]);
-				expect(received).toEqual([at()]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"forwards collection reorder requests and preserves stale outcomes",
-		() =>
-			Effect.gen(function* () {
-				const calls: PluginCollectionRequest[] = [];
-				const { init, received, pluginPort } = yield* connect({
-					onCollection: (request) => {
-						calls.push(request);
-						return Effect.succeed({ outcome: "failure", reason: "collection-stale" });
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
-
-				const input = {
-					expectedRevision: 4,
-					entityId: "entity-1",
-					collectionId: "collection-1",
-					destination: { entityId: "entity-2", kind: "before" as const },
-				};
-				pluginPort.postMessage({
-					input,
-					requestId: "reorder-1",
-					type: "collection-request",
-					action: "reorder-membership",
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							outcome: "failure",
-							requestId: "reorder-1",
-							type: "collection-result",
-							reason: "collection-stale",
-						}),
-					),
-				);
-				expect(calls).toEqual<unknown>([{ input, action: "reorder-membership" }]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"round-trips an entity editor save without the transport fields",
-		() =>
-			Effect.gen(function* () {
-				const calls: EntityEditorSaveRequest[] = [];
-				const { init, received, failures, pluginPort } = yield* connect({
-					onEntitySave: (request) => {
-						calls.push(request);
-						return Effect.succeed({
-							outcome: "success",
-							value: { kind: "saved", entityId: EntityId.make("entity-1") },
-						});
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-
-				const save = {
-					idempotencyKey: "form-1",
-					submittedAt: "2026-10-19T00:00:00.000Z",
-					submission: {
-						name: "Item",
-						properties: {},
-						relationships: [],
-						action: "save" as const,
-						target: { kind: "create" as const },
-						entitySchema: { slug: "item", owner: { pluginId: "fixture", kind: "plugin" as const } },
-					},
-				};
-				pluginPort.postMessage({
-					...save,
-					requestId: "save-1",
-					type: "entity-editor-save-request",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				expect(received[1]).toEqual({
-					outcome: "success",
-					requestId: "save-1",
-					type: "entity-editor-save-result",
-					value: { kind: "saved", entityId: "entity-1" },
-				});
-				expect(calls).toEqual<unknown>([save]);
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"round-trips storage requests and sanitizes invalid outcomes",
-		() =>
-			Effect.gen(function* () {
-				const calls: DeviceStorageRequest[] = [];
-				const outcomes: DeviceStorageOutcome[] = [
-					{ outcome: "success", value: { order: "aired" } },
-					{ reason: "quota", outcome: "failure" },
-					// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- verifies runtime detail redaction
-					{ reason: "private", outcome: "failure" } as unknown as DeviceStorageOutcome,
-				];
-				const { init, received, failures, pluginPort } = yield* connect({
-					onDeviceStorage: (request) => {
-						calls.push(request);
-						const outcome = outcomes.shift();
-						return outcome === undefined ? Effect.die("unexpected") : Effect.succeed(outcome);
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-
-				const request = {
-					key: "order",
-					pluginId: "fixture",
-					type: "device-storage-request" as const,
-				};
-				pluginPort.postMessage({ ...request, action: "get", requestId: "storage-1" });
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				expect(received[1]).toEqual({
-					outcome: "success",
-					requestId: "storage-1",
-					value: { order: "aired" },
-					type: "device-storage-result",
-				});
-
-				pluginPort.postMessage({ ...request, value: 1, action: "set", requestId: "storage-2" });
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
-				expect(received[2]).toEqual({
-					reason: "quota",
-					outcome: "failure",
-					requestId: "storage-2",
-					type: "device-storage-result",
-				});
-
-				pluginPort.postMessage({ ...request, action: "remove", requestId: "storage-3" });
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(4)));
-				expect(received[3]).toEqual({
-					outcome: "failure",
-					reason: "transport",
-					requestId: "storage-3",
-					type: "device-storage-result",
-				});
-				expect(calls).toEqual<unknown>([
-					{ key: "order", action: "get", pluginId: "fixture" },
-					{ value: 1, key: "order", action: "set", pluginId: "fixture" },
-					{ key: "order", action: "remove", pluginId: "fixture" },
-				]);
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"round-trips an upload and hands the source to the host untouched",
-		() =>
-			Effect.gen(function* () {
-				const calls: PluginUploadRequest[] = [];
-				const token = { token: "upload-token", expiresAt: "2026-01-01T00:15:00.000Z" };
-				const { init, received, pluginPort } = yield* connect({
-					onUpload: (request) => {
-						calls.push(request);
-						return Effect.succeed({ outcome: "success", value: { token, action: "temporary" } });
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-
-				pluginPort.postMessage({
-					action: "temporary",
-					fileName: "items.csv",
-					requestId: "upload-1",
-					type: "upload-request",
-					contentType: "text/csv",
-					source: new Blob(["id,title"], { type: "text/csv" }),
-				});
-
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							outcome: "success",
-							requestId: "upload-1",
-							type: "upload-result",
-							value: { token, action: "temporary" },
-						}),
-					),
-				);
-				expect(calls).toHaveLength(1);
-				const uploaded = calls[0];
-				if (uploaded.action !== "temporary") {
-					throw new Error("Expected a temporary upload");
-				}
-				expect(uploaded).toMatchObject({ fileName: "items.csv", contentType: "text/csv" });
-				expect(uploaded.source).toBeInstanceOf(Blob);
-				expect(yield* Effect.promise(() => uploaded.source.text())).toBe("id,title");
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"rejects a malformed device-storage success without sending private fields",
-		() =>
-			Effect.gen(function* () {
-				const diagnostics: unknown[] = [];
-				const storage: DeviceStorageOutcome = { value: null, outcome: "success" };
-				Reflect.set(storage, "value", { credential: "private", invalid: () => undefined });
-				const { init, received, failures, pluginPort } = yield* connect({
-					onDeviceStorage: () => Effect.succeed(storage),
-					onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-				pluginPort.postMessage({ ...capabilityRequests["device-storage"], requestId: "bad" });
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				expect(received[1]).toEqual({
-					requestId: "bad",
-					outcome: "failure",
-					reason: "transport",
-					type: "device-storage-result",
-				});
-				expect(failures).toEqual([]);
-				expect(diagnostics).toHaveLength(1);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"preserves a classified operation failure and diagnoses an unexpected defect",
-		() =>
-			Effect.gen(function* () {
-				const diagnostics: unknown[] = [];
-				let defects = false;
-				const { init, received, failures, pluginPort } = yield* connect({
-					onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
-					onOperation: () =>
-						defects
-							? Effect.die(new Error("private defect"))
-							: Effect.succeed({ outcome: "failure", reason: "operation-failed" }),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-				pluginPort.postMessage({ ...capabilityRequests.operation, requestId: "classified" });
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				expect(received[1]).toEqual({
-					outcome: "failure",
-					requestId: "classified",
-					type: "operation-result",
-					reason: "operation-failed",
-				});
-				expect(diagnostics).toEqual([]);
-				defects = true;
-				pluginPort.postMessage({ ...capabilityRequests.operation, requestId: "defect" });
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
-				expect(received[2]).toEqual({
-					outcome: "failure",
-					requestId: "defect",
-					reason: "transport",
-					type: "operation-result",
-				});
-				expect(diagnostics).toHaveLength(1);
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"interrupts every pending capability when the bridge closes",
-		() =>
-			Effect.gen(function* () {
-				const diagnostics: unknown[] = [];
-				const started: string[] = [];
-				const interrupted: string[] = [];
-				const pendingWork = (capability: (typeof capabilities)[number]) => () =>
-					Effect.sync(() => {
-						started.push(capability);
-					}).pipe(
-						Effect.andThen(Effect.never),
-						Effect.ensuring(
-							Effect.sync(() => {
-								interrupted.push(capability);
-							}),
-						),
-					);
-				const { init, session, received, pluginPort } = yield* connect({
-					onAssets: pendingWork("asset"),
-					onRyotQL: pendingWork("ryotql"),
-					onUpload: pendingWork("upload"),
-					onOperation: pendingWork("operation"),
-					onCollection: pendingWork("collection"),
-					onDeviceStorage: pendingWork("device-storage"),
-					onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
-				for (const capability of capabilities) {
-					pluginPort.postMessage({ ...capabilityRequests[capability], requestId: capability });
-				}
-				const expected = [...capabilities].sort();
-				yield* Effect.promise(() => waitFor(() => expect([...started].sort()).toEqual(expected)));
-				session.close();
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						expect([...interrupted].sort()).toEqual(expected);
-						expect(received).toEqual([at(), { reason: "disposed", type: "lifecycle-close" }]);
+			calls[0]?.resolve({ value: [], outcome: "success" });
+			calls.at(-1)?.resolve({ value: [], outcome: "success" });
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						value: [],
+						outcome: "success",
+						type: "asset-result",
+						requestId: "replacement",
 					}),
-				);
-				expect(diagnostics).toEqual([]);
-			}),
-		testTimeout,
+				),
+			);
+
+			expect(received).not.toContainEqual(objectContaining({ requestId: "asset-0" }));
+			expect(failures).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"maps synchronous operation and query failures to transport results",
-		() =>
-			Effect.gen(function* () {
-				const { init, received, pluginPort } = yield* connect({
-					onRyotQL: () => {
-						throw new Error("query failed synchronously");
-					},
-					onOperation: () => {
-						throw new Error("operation failed synchronously");
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("sends only lifecycle close after teardown or a failed handshake", () =>
+		Effect.gen(function* () {
+			const torndown = yield* connect();
+			torndown.session.close();
+			torndown.session.sendLocation(nav(detail, 1));
+			torndown.pluginPort.postMessage(readyFor(torndown.init));
 
-				pluginPort.postMessage({
-					input: null,
-					operationSlug: "greet",
-					requestId: "operation-1",
-					type: "operation-request",
-				});
-				pluginPort.postMessage({
-					action: "execute",
-					requestId: "query-1",
-					type: "ryotql-request",
-					request: { source: { document, kind: "inline" } },
-				});
+			const failed = yield* connect({ timeoutMs: 10 });
+			yield* Effect.promise(() => waitFor(() => expect(failed.failures).toHaveLength(1)));
+			failed.session.sendLocation(nav(detail, 1));
 
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
-				expect(received).toContainEqual({
-					outcome: "failure",
-					reason: "transport",
-					requestId: "operation-1",
-					type: "operation-result",
-				});
-				expect(received).toContainEqual({
-					outcome: "failure",
-					reason: "transport",
-					requestId: "query-1",
-					type: "ryotql-result",
-				});
-			}),
-		testTimeout,
+			yield* Effect.promise(() => delay(10));
+
+			expect(torndown.received).toEqual([{ reason: "disposed", type: "lifecycle-close" }]);
+			expect(torndown.readies).toEqual([]);
+			expect(torndown.failures).toEqual([]);
+			expect(failed.received).toEqual([{ reason: "failed", type: "lifecycle-close" }]);
+			expect(failed.readies).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"maps an invalid operation success to malformed-result and keeps the session alive",
-		() =>
-			Effect.gen(function* () {
-				let calls = 0;
-				const malformedOutcome: PluginOperationOutcome = {
-					outcome: "success",
-					value: { value: null, committed: { events: [] } },
-				};
-				// Model an untyped callback violating its declared return type at runtime.
-				Reflect.set(malformedOutcome, "value", () => undefined);
-				const { init, received, failures, pluginPort } = yield* connect({
-					onOperation: () => {
-						calls += 1;
-						return Effect.succeed(
-							calls === 1
-								? malformedOutcome
-								: { outcome: "success", value: { value: "ok", committed: { events: [] } } },
-						);
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("honors peer disposal, aborts work, and ignores late admissions", () =>
+		Effect.gen(function* () {
+			let signal: undefined | AbortSignal;
+			const call = deferred<PluginOperationOutcome>();
+			const { init, received, pluginPort, navigations } = yield* connect({
+				onOperation: () =>
+					Effect.promise((requestSignal) => {
+						signal = requestSignal;
+						return call.promise;
+					}),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+			pluginPort.postMessage({
+				input: null,
+				requestId: "request-1",
+				operationSlug: "greet",
+				type: "operation-request",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(signal).toBeDefined()));
 
-				pluginPort.postMessage({
-					input: null,
-					requestId: "request-1",
-					operationSlug: "greet",
-					type: "operation-request",
-				});
+			pluginPort.postMessage({ reason: "disposed", type: "lifecycle-close" });
+			yield* Effect.promise(() => waitFor(() => expect(signal?.aborted).toBe(true)));
+			pluginPort.postMessage({ mode: "push", target: home, type: "navigate" });
+			call.resolve({ outcome: "success", value: { value: "late", committed: { events: [] } } });
+			yield* Effect.promise(() => delay(10));
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							outcome: "failure",
-							requestId: "request-1",
-							type: "operation-result",
-							reason: "malformed-result",
+			expect(navigations).toEqual([]);
+			expect(received).toEqual([at()]);
+		}),
+	);
+
+	it.live("forwards collection reorder requests and preserves stale outcomes", () =>
+		Effect.gen(function* () {
+			const calls: PluginCollectionRequest[] = [];
+			const { init, received, pluginPort } = yield* connect({
+				onCollection: (request) => {
+					calls.push(request);
+					return Effect.succeed({ outcome: "failure", reason: "collection-stale" });
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
+
+			const input = {
+				expectedRevision: 4,
+				entityId: "entity-1",
+				collectionId: "collection-1",
+				destination: { entityId: "entity-2", kind: "before" as const },
+			};
+			pluginPort.postMessage({
+				input,
+				requestId: "reorder-1",
+				type: "collection-request",
+				action: "reorder-membership",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						outcome: "failure",
+						requestId: "reorder-1",
+						type: "collection-result",
+						reason: "collection-stale",
+					}),
+				),
+			);
+			expect(calls).toEqual<unknown>([{ input, action: "reorder-membership" }]);
+		}),
+	);
+
+	it.live("round-trips an entity editor save without the transport fields", () =>
+		Effect.gen(function* () {
+			const calls: EntityEditorSaveRequest[] = [];
+			const { init, received, failures, pluginPort } = yield* connect({
+				onEntitySave: (request) => {
+					calls.push(request);
+					return Effect.succeed({
+						outcome: "success",
+						value: { kind: "saved", entityId: EntityId.make("entity-1") },
+					});
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+
+			const save = {
+				idempotencyKey: "form-1",
+				submittedAt: "2026-10-19T00:00:00.000Z",
+				submission: {
+					name: "Item",
+					properties: {},
+					relationships: [],
+					action: "save" as const,
+					target: { kind: "create" as const },
+					entitySchema: { slug: "item", owner: { pluginId: "fixture", kind: "plugin" as const } },
+				},
+			};
+			pluginPort.postMessage({ ...save, requestId: "save-1", type: "entity-editor-save-request" });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			expect(received[1]).toEqual({
+				outcome: "success",
+				requestId: "save-1",
+				type: "entity-editor-save-result",
+				value: { kind: "saved", entityId: "entity-1" },
+			});
+			expect(calls).toEqual<unknown>([save]);
+			expect(failures).toEqual([]);
+		}),
+	);
+
+	it.live("round-trips storage requests and sanitizes invalid outcomes", () =>
+		Effect.gen(function* () {
+			const calls: DeviceStorageRequest[] = [];
+			const outcomes: DeviceStorageOutcome[] = [
+				{ outcome: "success", value: { order: "aired" } },
+				{ reason: "quota", outcome: "failure" },
+				// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- verifies runtime detail redaction
+				{ reason: "private", outcome: "failure" } as unknown as DeviceStorageOutcome,
+			];
+			const { init, received, failures, pluginPort } = yield* connect({
+				onDeviceStorage: (request) => {
+					calls.push(request);
+					const outcome = outcomes.shift();
+					return outcome === undefined ? Effect.die("unexpected") : Effect.succeed(outcome);
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+
+			const request = {
+				key: "order",
+				pluginId: "fixture",
+				type: "device-storage-request" as const,
+			};
+			pluginPort.postMessage({ ...request, action: "get", requestId: "storage-1" });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			expect(received[1]).toEqual({
+				outcome: "success",
+				requestId: "storage-1",
+				value: { order: "aired" },
+				type: "device-storage-result",
+			});
+
+			pluginPort.postMessage({ ...request, value: 1, action: "set", requestId: "storage-2" });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
+			expect(received[2]).toEqual({
+				reason: "quota",
+				outcome: "failure",
+				requestId: "storage-2",
+				type: "device-storage-result",
+			});
+
+			pluginPort.postMessage({ ...request, action: "remove", requestId: "storage-3" });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(4)));
+			expect(received[3]).toEqual({
+				outcome: "failure",
+				reason: "transport",
+				requestId: "storage-3",
+				type: "device-storage-result",
+			});
+			expect(calls).toEqual<unknown>([
+				{ key: "order", action: "get", pluginId: "fixture" },
+				{ value: 1, key: "order", action: "set", pluginId: "fixture" },
+				{ key: "order", action: "remove", pluginId: "fixture" },
+			]);
+			expect(failures).toEqual([]);
+		}),
+	);
+
+	it.live("round-trips an upload and hands the source to the host untouched", () =>
+		Effect.gen(function* () {
+			const calls: PluginUploadRequest[] = [];
+			const token = { token: "upload-token", expiresAt: "2026-01-01T00:15:00.000Z" };
+			const { init, received, pluginPort } = yield* connect({
+				onUpload: (request) => {
+					calls.push(request);
+					return Effect.succeed({ outcome: "success", value: { token, action: "temporary" } });
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+
+			pluginPort.postMessage({
+				action: "temporary",
+				fileName: "items.csv",
+				requestId: "upload-1",
+				type: "upload-request",
+				contentType: "text/csv",
+				source: new Blob(["id,title"], { type: "text/csv" }),
+			});
+
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						outcome: "success",
+						requestId: "upload-1",
+						type: "upload-result",
+						value: { token, action: "temporary" },
+					}),
+				),
+			);
+			expect(calls).toHaveLength(1);
+			const uploaded = calls[0];
+			if (uploaded.action !== "temporary") {
+				throw new Error("Expected a temporary upload");
+			}
+			expect(uploaded).toMatchObject({ fileName: "items.csv", contentType: "text/csv" });
+			expect(uploaded.source).toBeInstanceOf(Blob);
+			expect(yield* Effect.promise(() => uploaded.source.text())).toBe("id,title");
+		}),
+	);
+
+	it.live("rejects a malformed device-storage success without sending private fields", () =>
+		Effect.gen(function* () {
+			const diagnostics: unknown[] = [];
+			const storage: DeviceStorageOutcome = { value: null, outcome: "success" };
+			Reflect.set(storage, "value", { credential: "private", invalid: () => undefined });
+			const { init, received, failures, pluginPort } = yield* connect({
+				onDeviceStorage: () => Effect.succeed(storage),
+				onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+			pluginPort.postMessage({ ...capabilityRequests["device-storage"], requestId: "bad" });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			expect(received[1]).toEqual({
+				requestId: "bad",
+				outcome: "failure",
+				reason: "transport",
+				type: "device-storage-result",
+			});
+			expect(failures).toEqual([]);
+			expect(diagnostics).toHaveLength(1);
+		}),
+	);
+
+	it.live("preserves a classified operation failure and diagnoses an unexpected defect", () =>
+		Effect.gen(function* () {
+			const diagnostics: unknown[] = [];
+			let defects = false;
+			const { init, received, failures, pluginPort } = yield* connect({
+				onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+				onOperation: () =>
+					defects
+						? Effect.die(new Error("private defect"))
+						: Effect.succeed({ outcome: "failure", reason: "operation-failed" }),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+			pluginPort.postMessage({ ...capabilityRequests.operation, requestId: "classified" });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			expect(received[1]).toEqual({
+				outcome: "failure",
+				requestId: "classified",
+				type: "operation-result",
+				reason: "operation-failed",
+			});
+			expect(diagnostics).toEqual([]);
+			defects = true;
+			pluginPort.postMessage({ ...capabilityRequests.operation, requestId: "defect" });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
+			expect(received[2]).toEqual({
+				outcome: "failure",
+				requestId: "defect",
+				reason: "transport",
+				type: "operation-result",
+			});
+			expect(diagnostics).toHaveLength(1);
+			expect(failures).toEqual([]);
+		}),
+	);
+
+	it.live("interrupts every pending capability when the bridge closes", () =>
+		Effect.gen(function* () {
+			const diagnostics: unknown[] = [];
+			const started: string[] = [];
+			const interrupted: string[] = [];
+			const pendingWork = (capability: (typeof capabilities)[number]) => () =>
+				Effect.sync(() => {
+					started.push(capability);
+				}).pipe(
+					Effect.andThen(Effect.never),
+					Effect.ensuring(
+						Effect.sync(() => {
+							interrupted.push(capability);
 						}),
 					),
 				);
-				pluginPort.postMessage({
-					input: null,
-					requestId: "request-2",
-					operationSlug: "greet",
-					type: "operation-request",
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							outcome: "success",
-							requestId: "request-2",
-							type: "operation-result",
-							value: { value: "ok", committed: { events: [] } },
-						}),
-					),
-				);
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
+			const { init, session, received, pluginPort } = yield* connect({
+				onAssets: pendingWork("asset"),
+				onRyotQL: pendingWork("ryotql"),
+				onUpload: pendingWork("upload"),
+				onOperation: pendingWork("operation"),
+				onCollection: pendingWork("collection"),
+				onDeviceStorage: pendingWork("device-storage"),
+				onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toEqual([at()])));
+			for (const capability of capabilities) {
+				pluginPort.postMessage({ ...capabilityRequests[capability], requestId: capability });
+			}
+			const expected = [...capabilities].sort();
+			yield* Effect.promise(() => waitFor(() => expect([...started].sort()).toEqual(expected)));
+			session.close();
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					expect([...interrupted].sort()).toEqual(expected);
+					expect(received).toEqual([at(), { reason: "disposed", type: "lifecycle-close" }]);
+				}),
+			);
+			expect(diagnostics).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"maps an invalid callback failure reason to transport",
-		() =>
-			Effect.gen(function* () {
-				const { init, received, pluginPort } = yield* connect({
-					onOperation: () =>
-						Effect.succeed(
-							// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- injects an invalid runtime boundary value
-							{
-								outcome: "failure",
-								reason: "private-failure",
-							} as unknown as PluginOperationOutcome,
-						),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("maps synchronous operation and query failures to transport results", () =>
+		Effect.gen(function* () {
+			const { init, received, pluginPort } = yield* connect({
+				onRyotQL: () => {
+					throw new Error("query failed synchronously");
+				},
+				onOperation: () => {
+					throw new Error("operation failed synchronously");
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
-				pluginPort.postMessage({
-					input: null,
-					requestId: "request-1",
-					operationSlug: "greet",
-					type: "operation-request",
-				});
+			pluginPort.postMessage({
+				input: null,
+				operationSlug: "greet",
+				requestId: "operation-1",
+				type: "operation-request",
+			});
+			pluginPort.postMessage({
+				action: "execute",
+				requestId: "query-1",
+				type: "ryotql-request",
+				request: { source: { document, kind: "inline" } },
+			});
 
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				expect(received[1]).toEqual({
-					outcome: "failure",
-					reason: "transport",
-					requestId: "request-1",
-					type: "operation-result",
-				});
-			}),
-		testTimeout,
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
+			expect(received).toContainEqual({
+				outcome: "failure",
+				reason: "transport",
+				requestId: "operation-1",
+				type: "operation-result",
+			});
+			expect(received).toContainEqual({
+				outcome: "failure",
+				reason: "transport",
+				requestId: "query-1",
+				type: "ryotql-result",
+			});
+		}),
 	);
 
-	it.live(
-		"settles two concurrent calls out of order, each exactly once",
-		() =>
-			Effect.gen(function* () {
-				const calls: Array<ReturnType<typeof deferred<PluginOperationOutcome>>> = [];
-				const { init, received, pluginPort } = yield* connect({
-					onOperation: () => {
-						const call = deferred<PluginOperationOutcome>();
-						calls.push(call);
-						return Effect.promise(() => call.promise);
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("maps an invalid operation success to malformed-result and keeps the session alive", () =>
+		Effect.gen(function* () {
+			let calls = 0;
+			const malformedOutcome: PluginOperationOutcome = {
+				outcome: "success",
+				value: { value: null, committed: { events: [] } },
+			};
+			// Model an untyped callback violating its declared return type at runtime.
+			Reflect.set(malformedOutcome, "value", () => undefined);
+			const { init, received, failures, pluginPort } = yield* connect({
+				onOperation: () => {
+					calls += 1;
+					return Effect.succeed(
+						calls === 1
+							? malformedOutcome
+							: { outcome: "success", value: { value: "ok", committed: { events: [] } } },
+					);
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
-				pluginPort.postMessage({
-					input: "a",
-					requestId: "request-a",
-					operationSlug: "greet",
-					type: "operation-request",
-				});
-				pluginPort.postMessage({
-					input: "b",
-					requestId: "request-b",
-					operationSlug: "greet",
-					type: "operation-request",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(calls).toHaveLength(2)));
+			pluginPort.postMessage({
+				input: null,
+				requestId: "request-1",
+				operationSlug: "greet",
+				type: "operation-request",
+			});
 
-				calls[1]?.resolve({
-					outcome: "success",
-					value: { value: "b-value", committed: { events: [] } },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							outcome: "success",
-							requestId: "request-b",
-							type: "operation-result",
-							value: { value: "b-value", committed: { events: [] } },
-						}),
-					),
-				);
-
-				calls[0]?.resolve({
-					outcome: "success",
-					value: { value: "a-value", committed: { events: [] } },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							outcome: "success",
-							requestId: "request-a",
-							type: "operation-result",
-							value: { value: "a-value", committed: { events: [] } },
-						}),
-					),
-				);
-
-				expect(received).toHaveLength(3);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						outcome: "failure",
+						requestId: "request-1",
+						type: "operation-result",
+						reason: "malformed-result",
+					}),
+				),
+			);
+			pluginPort.postMessage({
+				input: null,
+				requestId: "request-2",
+				operationSlug: "greet",
+				type: "operation-request",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						outcome: "success",
+						requestId: "request-2",
+						type: "operation-result",
+						value: { value: "ok", committed: { events: [] } },
+					}),
+				),
+			);
+			expect(failures).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"fails the session when aggregate pending requests exceed the admission limit",
-		() =>
-			Effect.gen(function* () {
-				const signals: AbortSignal[] = [];
-				const { init, received, failures, pluginPort } = yield* connect({
-					onRyotQL: () =>
-						Effect.promise((signal) => {
-							signals.push(signal);
-							// @effect-diagnostics-next-line newPromise:off -- This test keeps the injected host request pending to verify cancellation or admission.
-							return new Promise<never>(() => {});
-						}),
-					onOperation: () =>
-						Effect.promise((signal) => {
-							signals.push(signal);
-							// @effect-diagnostics-next-line newPromise:off -- This test keeps the injected host request pending to verify cancellation or admission.
-							return new Promise<never>(() => {});
-						}),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("maps an invalid callback failure reason to transport", () =>
+		Effect.gen(function* () {
+			const { init, received, pluginPort } = yield* connect({
+				onOperation: () =>
+					Effect.succeed(
+						// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- injects an invalid runtime boundary value
+						{ outcome: "failure", reason: "private-failure" } as unknown as PluginOperationOutcome,
+					),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
-				for (let index = 0; index < CLIENT_BRIDGE_MAX_PENDING_REQUESTS; index += 1) {
-					if (index % 2 === 0) {
-						pluginPort.postMessage({
-							input: null,
-							operationSlug: "greet",
-							type: "operation-request",
-							requestId: `request-${index}`,
-						});
-					} else {
-						pluginPort.postMessage({
-							action: "execute",
-							type: "ryotql-request",
-							requestId: `request-${index}`,
-							request: { source: { document, kind: "inline" } },
-						});
-					}
+			pluginPort.postMessage({
+				input: null,
+				requestId: "request-1",
+				operationSlug: "greet",
+				type: "operation-request",
+			});
+
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			expect(received[1]).toEqual({
+				outcome: "failure",
+				reason: "transport",
+				requestId: "request-1",
+				type: "operation-result",
+			});
+		}),
+	);
+
+	it.live("settles two concurrent calls out of order, each exactly once", () =>
+		Effect.gen(function* () {
+			const calls: Array<ReturnType<typeof deferred<PluginOperationOutcome>>> = [];
+			const { init, received, pluginPort } = yield* connect({
+				onOperation: () => {
+					const call = deferred<PluginOperationOutcome>();
+					calls.push(call);
+					return Effect.promise(() => call.promise);
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+
+			pluginPort.postMessage({
+				input: "a",
+				requestId: "request-a",
+				operationSlug: "greet",
+				type: "operation-request",
+			});
+			pluginPort.postMessage({
+				input: "b",
+				requestId: "request-b",
+				operationSlug: "greet",
+				type: "operation-request",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(calls).toHaveLength(2)));
+
+			calls[1]?.resolve({
+				outcome: "success",
+				value: { value: "b-value", committed: { events: [] } },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						outcome: "success",
+						requestId: "request-b",
+						type: "operation-result",
+						value: { value: "b-value", committed: { events: [] } },
+					}),
+				),
+			);
+
+			calls[0]?.resolve({
+				outcome: "success",
+				value: { value: "a-value", committed: { events: [] } },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						outcome: "success",
+						requestId: "request-a",
+						type: "operation-result",
+						value: { value: "a-value", committed: { events: [] } },
+					}),
+				),
+			);
+
+			expect(received).toHaveLength(3);
+		}),
+	);
+
+	it.live("fails the session when aggregate pending requests exceed the admission limit", () =>
+		Effect.gen(function* () {
+			const signals: AbortSignal[] = [];
+			const { init, received, failures, pluginPort } = yield* connect({
+				onRyotQL: () =>
+					Effect.promise((signal) => {
+						signals.push(signal);
+						// @effect-diagnostics-next-line newPromise:off -- This test keeps the injected host request pending to verify cancellation or admission.
+						return new Promise<never>(() => {});
+					}),
+				onOperation: () =>
+					Effect.promise((signal) => {
+						signals.push(signal);
+						// @effect-diagnostics-next-line newPromise:off -- This test keeps the injected host request pending to verify cancellation or admission.
+						return new Promise<never>(() => {});
+					}),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+
+			for (let index = 0; index < CLIENT_BRIDGE_MAX_PENDING_REQUESTS; index += 1) {
+				if (index % 2 === 0) {
+					pluginPort.postMessage({
+						input: null,
+						operationSlug: "greet",
+						type: "operation-request",
+						requestId: `request-${index}`,
+					});
+				} else {
+					pluginPort.postMessage({
+						action: "execute",
+						type: "ryotql-request",
+						requestId: `request-${index}`,
+						request: { source: { document, kind: "inline" } },
+					});
 				}
-				yield* Effect.promise(() =>
-					waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS)),
-				);
+			}
+			yield* Effect.promise(() =>
+				waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS)),
+			);
 
-				pluginPort.postMessage({
-					action: "execute",
-					requestId: "overflow",
-					type: "ryotql-request",
-					request: { source: { document, kind: "inline" } },
-				});
-				yield* Effect.promise(() => waitFor(() => expect(failures).toHaveLength(1)));
+			pluginPort.postMessage({
+				action: "execute",
+				requestId: "overflow",
+				type: "ryotql-request",
+				request: { source: { document, kind: "inline" } },
+			});
+			yield* Effect.promise(() => waitFor(() => expect(failures).toHaveLength(1)));
 
-				expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS);
-				expect(signals.every((signal) => signal.aborted)).toBe(true);
-				expect(received).toEqual([at(), { reason: "failed", type: "lifecycle-close" }]);
-			}),
-		testTimeout,
+			expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS);
+			expect(signals.every((signal) => signal.aborted)).toBe(true);
+			expect(received).toEqual([at(), { reason: "failed", type: "lifecycle-close" }]);
+		}),
 	);
 
 	it.live(
@@ -2105,171 +1976,155 @@ describe("plugin bridge", () => {
 
 				expect(received).toEqual([at(), { reason: "failed", type: "lifecycle-close" }]);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"fails the session before invoking an operation with extra identity fields",
-		() =>
-			Effect.gen(function* () {
-				const { init, received, failures, pluginPort, operationCalls } = yield* connect();
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("fails the session before invoking an operation with extra identity fields", () =>
+		Effect.gen(function* () {
+			const { init, received, failures, pluginPort, operationCalls } = yield* connect();
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
-				pluginPort.postMessage({
-					input: null,
-					requestId: "request-1",
-					operationSlug: "greet",
-					type: "operation-request",
-					installationId: "installation-2",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(failures).toHaveLength(1)));
+			pluginPort.postMessage({
+				input: null,
+				requestId: "request-1",
+				operationSlug: "greet",
+				type: "operation-request",
+				installationId: "installation-2",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(failures).toHaveLength(1)));
 
-				expect(operationCalls).toEqual([]);
-				expect(received).toEqual([at(), { reason: "failed", type: "lifecycle-close" }]);
-			}),
-		testTimeout,
+			expect(operationCalls).toEqual([]);
+			expect(received).toEqual([at(), { reason: "failed", type: "lifecycle-close" }]);
+		}),
 	);
 
-	it.live(
-		"aborts pending signals on close and posts nothing after a late resolution",
-		() =>
-			Effect.gen(function* () {
-				let signal: undefined | AbortSignal;
-				const call = deferred<PluginOperationOutcome>();
-				const { init, session, received, pluginPort } = yield* connect({
-					onOperation: () =>
-						Effect.promise((requestSignal) => {
-							signal = requestSignal;
-							return call.promise;
-						}),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("aborts pending signals on close and posts nothing after a late resolution", () =>
+		Effect.gen(function* () {
+			let signal: undefined | AbortSignal;
+			const call = deferred<PluginOperationOutcome>();
+			const { init, session, received, pluginPort } = yield* connect({
+				onOperation: () =>
+					Effect.promise((requestSignal) => {
+						signal = requestSignal;
+						return call.promise;
+					}),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
-				pluginPort.postMessage({
-					input: null,
-					requestId: "request-1",
-					operationSlug: "greet",
-					type: "operation-request",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(signal).toBeDefined()));
+			pluginPort.postMessage({
+				input: null,
+				requestId: "request-1",
+				operationSlug: "greet",
+				type: "operation-request",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(signal).toBeDefined()));
 
-				session.close();
-				expect(signal?.aborted).toBe(true);
+			session.close();
+			expect(signal?.aborted).toBe(true);
 
-				call.resolve({
-					outcome: "success",
-					value: { value: "too-late", committed: { events: [] } },
-				});
-				yield* Effect.promise(() => delay(10));
+			call.resolve({ outcome: "success", value: { value: "too-late", committed: { events: [] } } });
+			yield* Effect.promise(() => delay(10));
 
-				expect(received).toEqual([at(), { reason: "disposed", type: "lifecycle-close" }]);
-			}),
-		testTimeout,
+			expect(received).toEqual([at(), { reason: "disposed", type: "lifecycle-close" }]);
+		}),
 	);
 
-	it.live(
-		"rejects duplicate in-flight IDs across query and operation requests",
-		() =>
-			Effect.gen(function* () {
-				const query = deferred<PluginRyotQLOutcome>();
-				const operationCalls: PluginOperationRequest[] = [];
-				const { init, received, pluginPort } = yield* connect({
-					onRyotQL: () => Effect.promise(() => query.promise),
-					onOperation: (request) => {
-						operationCalls.push(request);
-						return Effect.succeed({
-							outcome: "success",
-							value: { value: null, committed: { events: [] } },
-						});
-					},
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-
-				pluginPort.postMessage({
-					action: "execute",
-					requestId: "shared-id",
-					type: "ryotql-request",
-					request: { source: { document, kind: "inline" } },
-				});
-				pluginPort.postMessage({
-					input: null,
-					requestId: "shared-id",
-					operationSlug: "greet",
-					type: "operation-request",
-				});
-				yield* Effect.promise(() => delay(10));
-
-				expect(operationCalls).toEqual([]);
-				query.resolve({ outcome: "success", value: { data: {} } });
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"cancels matching RyotQL work, releases admission, and ignores cancellation races",
-		() =>
-			Effect.gen(function* () {
-				const signals: AbortSignal[] = [];
-				const calls: Array<ReturnType<typeof deferred<PluginRyotQLOutcome>>> = [];
-				const { init, received, failures, pluginPort } = yield* connect({
-					onRyotQL: () =>
-						Effect.promise((signal) => {
-							signals.push(signal);
-							const call = deferred<PluginRyotQLOutcome>();
-							calls.push(call);
-							return call.promise;
-						}),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-
-				for (let index = 0; index < CLIENT_BRIDGE_MAX_PENDING_REQUESTS; index += 1) {
-					pluginPort.postMessage({
-						action: "execute",
-						type: "ryotql-request",
-						requestId: `query-${index}`,
-						request: { source: { document, kind: "inline" } },
+	it.live("rejects duplicate in-flight IDs across query and operation requests", () =>
+		Effect.gen(function* () {
+			const query = deferred<PluginRyotQLOutcome>();
+			const operationCalls: PluginOperationRequest[] = [];
+			const { init, received, pluginPort } = yield* connect({
+				onRyotQL: () => Effect.promise(() => query.promise),
+				onOperation: (request) => {
+					operationCalls.push(request);
+					return Effect.succeed({
+						outcome: "success",
+						value: { value: null, committed: { events: [] } },
 					});
-				}
-				yield* Effect.promise(() =>
-					waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS)),
-				);
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
-				pluginPort.postMessage({ requestId: "unknown", type: "ryotql-cancel" });
-				pluginPort.postMessage({ requestId: "query-0", type: "ryotql-cancel" });
-				pluginPort.postMessage({ requestId: "query-0", type: "ryotql-cancel" });
-				yield* Effect.promise(() => waitFor(() => expect(signals[0]?.aborted).toBe(true)));
+			pluginPort.postMessage({
+				action: "execute",
+				requestId: "shared-id",
+				type: "ryotql-request",
+				request: { source: { document, kind: "inline" } },
+			});
+			pluginPort.postMessage({
+				input: null,
+				requestId: "shared-id",
+				operationSlug: "greet",
+				type: "operation-request",
+			});
+			yield* Effect.promise(() => delay(10));
+
+			expect(operationCalls).toEqual([]);
+			query.resolve({ outcome: "success", value: { data: {} } });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+		}),
+	);
+
+	it.live("cancels matching RyotQL work, releases admission, and ignores cancellation races", () =>
+		Effect.gen(function* () {
+			const signals: AbortSignal[] = [];
+			const calls: Array<ReturnType<typeof deferred<PluginRyotQLOutcome>>> = [];
+			const { init, received, failures, pluginPort } = yield* connect({
+				onRyotQL: () =>
+					Effect.promise((signal) => {
+						signals.push(signal);
+						const call = deferred<PluginRyotQLOutcome>();
+						calls.push(call);
+						return call.promise;
+					}),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+
+			for (let index = 0; index < CLIENT_BRIDGE_MAX_PENDING_REQUESTS; index += 1) {
 				pluginPort.postMessage({
 					action: "execute",
 					type: "ryotql-request",
-					requestId: "replacement",
+					requestId: `query-${index}`,
 					request: { source: { document, kind: "inline" } },
 				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS + 1)),
-				);
+			}
+			yield* Effect.promise(() =>
+				waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS)),
+			);
 
-				calls[0]?.resolve({ outcome: "success", value: { data: {} } });
-				calls.at(-1)?.resolve({ outcome: "success", value: { data: {} } });
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(received).toContainEqual({
-							outcome: "success",
-							value: { data: {} },
-							type: "ryotql-result",
-							requestId: "replacement",
-						}),
-					),
-				);
+			pluginPort.postMessage({ requestId: "unknown", type: "ryotql-cancel" });
+			pluginPort.postMessage({ requestId: "query-0", type: "ryotql-cancel" });
+			pluginPort.postMessage({ requestId: "query-0", type: "ryotql-cancel" });
+			yield* Effect.promise(() => waitFor(() => expect(signals[0]?.aborted).toBe(true)));
+			pluginPort.postMessage({
+				action: "execute",
+				type: "ryotql-request",
+				requestId: "replacement",
+				request: { source: { document, kind: "inline" } },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS + 1)),
+			);
 
-				expect(received).not.toContainEqual(objectContaining({ requestId: "query-0" }));
-				expect(failures).toEqual([]);
-			}),
-		testTimeout,
+			calls[0]?.resolve({ outcome: "success", value: { data: {} } });
+			calls.at(-1)?.resolve({ outcome: "success", value: { data: {} } });
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(received).toContainEqual({
+						outcome: "success",
+						value: { data: {} },
+						type: "ryotql-result",
+						requestId: "replacement",
+					}),
+				),
+			);
+
+			expect(received).not.toContainEqual(objectContaining({ requestId: "query-0" }));
+			expect(failures).toEqual([]);
+		}),
 	);
 });
 
@@ -2316,140 +2171,131 @@ describe("bridge background submissions", () => {
 		return { handler, bindings };
 	};
 
-	it.live(
-		"posts acceptance before starting and settles only the accepting document",
-		() =>
-			Effect.gen(function* () {
-				const events: string[] = [];
-				const recorder = recordingReservation(events);
-				const { init, session, received, pluginPort } = yield* connect({
-					onBackgroundOperation: recorder.handler,
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+	it.live("posts acceptance before starting and settles only the accepting document", () =>
+		Effect.gen(function* () {
+			const events: string[] = [];
+			const recorder = recordingReservation(events);
+			const { init, session, received, pluginPort } = yield* connect({
+				onBackgroundOperation: recorder.handler,
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
-				pluginPort.postMessage(backgroundRequest);
-				yield* Effect.promise(() => waitFor(() => expect(events).toContain("start:1")));
-				expect(events).toEqual(["request:key-1:entry.logged", "start:1"]);
-				expect(received[1]).toEqual({
+			pluginPort.postMessage(backgroundRequest);
+			yield* Effect.promise(() => waitFor(() => expect(events).toContain("start:1")));
+			expect(events).toEqual(["request:key-1:entry.logged", "start:1"]);
+			expect(received[1]).toEqual({
+				outcome: "success",
+				value: "submission-1",
+				requestId: "background-1",
+				type: "background-operation-accepted",
+			});
+
+			recorder.bindings[0]?.settle("submission-1", { status: "succeeded" });
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
+			expect(received[2]).toEqual({
+				submissionId: "submission-1",
+				outcome: { status: "succeeded" },
+				type: "background-operation-settled",
+			});
+
+			session.sendDocument("page-1", backgroundPage, nav());
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(4)));
+			recorder.bindings[0]?.settle("submission-1", {
+				status: "failed",
+				message: rejection,
+				reason: "operation-rejected",
+			});
+			pluginPort.postMessage({ ...backgroundRequest, requestId: "background-2" });
+			yield* Effect.promise(() => waitFor(() => expect(events).toContain("start:2")));
+			expect(recorder.bindings[1]?.session).toBe(recorder.bindings[0]?.session);
+			recorder.bindings[1]?.settle("submission-2", {
+				status: "failed",
+				message: rejection,
+				reason: "operation-rejected",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(6)));
+			expect(received.slice(4)).toEqual([
+				{
 					outcome: "success",
-					value: "submission-1",
-					requestId: "background-1",
+					value: "submission-2",
+					requestId: "background-2",
 					type: "background-operation-accepted",
-				});
-
-				recorder.bindings[0]?.settle("submission-1", { status: "succeeded" });
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(3)));
-				expect(received[2]).toEqual({
-					submissionId: "submission-1",
-					outcome: { status: "succeeded" },
+				},
+				{
+					submissionId: "submission-2",
 					type: "background-operation-settled",
-				});
+					outcome: { status: "failed", message: rejection, reason: "operation-rejected" },
+				},
+			]);
 
-				session.sendDocument("page-1", backgroundPage, nav());
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(4)));
-				recorder.bindings[0]?.settle("submission-1", {
-					status: "failed",
-					message: rejection,
-					reason: "operation-rejected",
-				});
-				pluginPort.postMessage({ ...backgroundRequest, requestId: "background-2" });
-				yield* Effect.promise(() => waitFor(() => expect(events).toContain("start:2")));
-				expect(recorder.bindings[1]?.session).toBe(recorder.bindings[0]?.session);
-				recorder.bindings[1]?.settle("submission-2", {
-					status: "failed",
-					message: rejection,
-					reason: "operation-rejected",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(6)));
-				expect(received.slice(4)).toEqual([
-					{
-						outcome: "success",
-						value: "submission-2",
-						requestId: "background-2",
-						type: "background-operation-accepted",
-					},
-					{
-						submissionId: "submission-2",
-						type: "background-operation-settled",
-						outcome: { status: "failed", message: rejection, reason: "operation-rejected" },
-					},
-				]);
-
-				session.close();
-				recorder.bindings[1]?.settle("submission-2", { status: "succeeded" });
-				yield* Effect.promise(() => delay(20));
-				expect(received).toHaveLength(7);
-				expect(received.at(-1)).toEqual({ reason: "disposed", type: "lifecycle-close" });
-			}),
-		testTimeout,
+			session.close();
+			recorder.bindings[1]?.settle("submission-2", { status: "succeeded" });
+			yield* Effect.promise(() => delay(20));
+			expect(received).toHaveLength(7);
+			expect(received.at(-1)).toEqual({ reason: "disposed", type: "lifecycle-close" });
+		}),
 	);
 
-	it.live(
-		"cancels a reservation whose acceptance reply was suppressed by a document swap",
-		() =>
-			Effect.gen(function* () {
-				const events: string[] = [];
-				const release = yield* Deferred.make<void>();
-				const { init, session, received, pluginPort } = yield* connect({
-					onBackgroundOperation: (request) =>
-						Deferred.await(release).pipe(
-							Effect.as({
-								outcome: "success" as const,
-								reservation: {
-									submissionId: "submission-1",
-									start: () => events.push(`start:${request.idempotencyKey}`),
-									cancel: () => events.push(`cancel:${request.idempotencyKey}`),
-								},
-							}),
-						),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-
-				pluginPort.postMessage(backgroundRequest);
-				yield* Effect.promise(() => delay(10));
-				session.sendDocument("page-2", backgroundPage, nav());
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				yield* Deferred.succeed(release, undefined);
-				yield* Effect.promise(() => delay(20));
-
-				expect(events).toEqual([]);
-				expect(received).toHaveLength(2);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"keeps the message of a foreground operation rejection",
-		() =>
-			Effect.gen(function* () {
-				const { init, received, pluginPort } = yield* connect({
-					onOperation: () =>
-						Effect.succeed({
-							message: rejection,
-							outcome: "failure" as const,
-							reason: "operation-rejected" as const,
+	it.live("cancels a reservation whose acceptance reply was suppressed by a document swap", () =>
+		Effect.gen(function* () {
+			const events: string[] = [];
+			const release = yield* Deferred.make<void>();
+			const { init, session, received, pluginPort } = yield* connect({
+				onBackgroundOperation: (request) =>
+					Deferred.await(release).pipe(
+						Effect.as({
+							outcome: "success" as const,
+							reservation: {
+								submissionId: "submission-1",
+								start: () => events.push(`start:${request.idempotencyKey}`),
+								cancel: () => events.push(`cancel:${request.idempotencyKey}`),
+							},
 						}),
-				});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-				pluginPort.postMessage({
-					input: null,
-					operationSlug: "greet",
-					requestId: "operation-1",
-					type: "operation-request",
-				});
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
-				expect(received[1]).toEqual({
-					outcome: "failure",
-					message: rejection,
-					requestId: "operation-1",
-					type: "operation-result",
-					reason: "operation-rejected",
-				});
-			}),
-		testTimeout,
+					),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+
+			pluginPort.postMessage(backgroundRequest);
+			yield* Effect.promise(() => delay(10));
+			session.sendDocument("page-2", backgroundPage, nav());
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			yield* Deferred.succeed(release, undefined);
+			yield* Effect.promise(() => delay(20));
+
+			expect(events).toEqual([]);
+			expect(received).toHaveLength(2);
+		}),
+	);
+
+	it.live("keeps the message of a foreground operation rejection", () =>
+		Effect.gen(function* () {
+			const { init, received, pluginPort } = yield* connect({
+				onOperation: () =>
+					Effect.succeed({
+						message: rejection,
+						outcome: "failure" as const,
+						reason: "operation-rejected" as const,
+					}),
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+			pluginPort.postMessage({
+				input: null,
+				operationSlug: "greet",
+				requestId: "operation-1",
+				type: "operation-request",
+			});
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
+			expect(received[1]).toEqual({
+				outcome: "failure",
+				message: rejection,
+				requestId: "operation-1",
+				type: "operation-result",
+				reason: "operation-rejected",
+			});
+		}),
 	);
 });
 
@@ -2477,90 +2323,83 @@ describe("plugin draft frames", () => {
 		],
 	};
 
-	it.live(
-		"reads through the draft and opens no kernel screens",
-		() =>
-			Effect.gen(function* () {
-				const calls: PluginRyotQLRequest[] = [];
-				const { init, received, failures, pluginPort, entityPicks, collectionAdds } =
-					yield* connect({
-						page: draftPage,
-						onRyotQL: (request) => {
-							calls.push(request);
-							return Effect.succeed({ outcome: "success", value: { data: {} } });
-						},
-					});
-				pluginPort.postMessage(readyFor(init));
-				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-				const inline = { document, kind: "inline" } as const;
-				const plugin = {
-					scope: "user",
-					query: "items",
-					kind: "plugin",
-					packageId: PluginPackageId.make("test/drafted"),
-				} as const;
-				const refused = [
-					{ query: "items", kind: "savedView", reference: { slug: "all", kind: "kernel" } },
-				];
-				const requests = [
-					{ action: "execute", request: { source: inline } },
-					{ action: "describe", request: { source: plugin } },
-					...refused.map((source) => ({ action: "execute", request: { source } })),
-					{ type: "pick-entity-screen", schema: { slug: "item", owner: { kind: "kernel" } } },
-					{ entityId: "entity-1", type: "add-to-collection-screen" },
-				];
-				for (const [index, request] of requests.entries()) {
-					pluginPort.postMessage({ type: "ryotql-request", ...request, requestId: `${index}` });
-				}
-				yield* Effect.promise(() =>
-					waitFor(() => expect(received).toHaveLength(requests.length + 1)),
-				);
-				expect(failures).toEqual([]);
-				expect(calls).toEqual<unknown>([
-					{ action: "execute", request: { source: inline } },
-					{ action: "describe", request: { source: plugin } },
-				]);
-				for (const index of refused.keys()) {
-					expect(received).toContainEqual({
-						outcome: "failure",
-						type: "ryotql-result",
-						reason: "query-failed",
-						requestId: `${index + 2}`,
-					});
-				}
-				expect(entityPicks).toEqual([]);
-				expect(collectionAdds).toEqual([]);
-			}),
-		testTimeout,
+	it.live("reads through the draft and opens no kernel screens", () =>
+		Effect.gen(function* () {
+			const calls: PluginRyotQLRequest[] = [];
+			const { init, received, failures, pluginPort, entityPicks, collectionAdds } = yield* connect({
+				page: draftPage,
+				onRyotQL: (request) => {
+					calls.push(request);
+					return Effect.succeed({ outcome: "success", value: { data: {} } });
+				},
+			});
+			pluginPort.postMessage(readyFor(init));
+			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+			const inline = { document, kind: "inline" } as const;
+			const plugin = {
+				scope: "user",
+				query: "items",
+				kind: "plugin",
+				packageId: PluginPackageId.make("test/drafted"),
+			} as const;
+			const refused = [
+				{ query: "items", kind: "savedView", reference: { slug: "all", kind: "kernel" } },
+			];
+			const requests = [
+				{ action: "execute", request: { source: inline } },
+				{ action: "describe", request: { source: plugin } },
+				...refused.map((source) => ({ action: "execute", request: { source } })),
+				{ type: "pick-entity-screen", schema: { slug: "item", owner: { kind: "kernel" } } },
+				{ entityId: "entity-1", type: "add-to-collection-screen" },
+			];
+			for (const [index, request] of requests.entries()) {
+				pluginPort.postMessage({ type: "ryotql-request", ...request, requestId: `${index}` });
+			}
+			yield* Effect.promise(() =>
+				waitFor(() => expect(received).toHaveLength(requests.length + 1)),
+			);
+			expect(failures).toEqual([]);
+			expect(calls).toEqual<unknown>([
+				{ action: "execute", request: { source: inline } },
+				{ action: "describe", request: { source: plugin } },
+			]);
+			for (const index of refused.keys()) {
+				expect(received).toContainEqual({
+					outcome: "failure",
+					type: "ryotql-result",
+					reason: "query-failed",
+					requestId: `${index + 2}`,
+				});
+			}
+			expect(entityPicks).toEqual([]);
+			expect(collectionAdds).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"fails a frame that sends a draft source itself",
-		() =>
-			Effect.gen(function* () {
-				for (const frame of [{}, { page: draftPage }]) {
-					const calls: PluginRyotQLRequest[] = [];
-					const { init, received, failures, pluginPort } = yield* connect({
-						...frame,
-						onRyotQL: (request) => {
-							calls.push(request);
-							return Effect.succeed({ outcome: "success", value: { data: {} } });
-						},
-					});
-					pluginPort.postMessage(readyFor(init));
-					yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
-					pluginPort.postMessage({
-						action: "execute",
-						requestId: "draft",
-						type: "ryotql-request",
-						request: {
-							source: { ...draft, kind: "plugin-draft", source: { document, kind: "inline" } },
-						},
-					});
-					yield* Effect.promise(() => waitFor(() => expect(failures).toHaveLength(1)));
-					expect(calls).toEqual([]);
-				}
-			}),
-		testTimeout,
+	it.live("fails a frame that sends a draft source itself", () =>
+		Effect.gen(function* () {
+			for (const frame of [{}, { page: draftPage }]) {
+				const calls: PluginRyotQLRequest[] = [];
+				const { init, received, failures, pluginPort } = yield* connect({
+					...frame,
+					onRyotQL: (request) => {
+						calls.push(request);
+						return Effect.succeed({ outcome: "success", value: { data: {} } });
+					},
+				});
+				pluginPort.postMessage(readyFor(init));
+				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
+				pluginPort.postMessage({
+					action: "execute",
+					requestId: "draft",
+					type: "ryotql-request",
+					request: {
+						source: { ...draft, kind: "plugin-draft", source: { document, kind: "inline" } },
+					},
+				});
+				yield* Effect.promise(() => waitFor(() => expect(failures).toHaveLength(1)));
+				expect(calls).toEqual([]);
+			}
+		}),
 	);
 });

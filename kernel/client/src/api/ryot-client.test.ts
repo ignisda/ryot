@@ -10,8 +10,7 @@ import {
 import { CollectionConflict } from "@ryot-io/contract/modules/collections/schemas";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
 import type { PluginThemeSnapshot } from "@ryot-io/plugin-client-contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -77,32 +76,27 @@ const source = new Blob(["id,title"], { type: "text/csv" });
 const uploadRequest = { source, fileName: "items.csv", contentType: "text/csv" };
 
 describe("kernel Ryot client", () => {
-	it.live(
-		"classifies collection reorder conflicts",
-		() =>
-			Effect.gen(function* () {
-				for (const [code, reason] of [["order-stale", "collection-stale"]] as const) {
-					const runtime = ManagedRuntime.make(
-						Layer.mergeAll(
-							makeEntityWatchService(),
-							makePublicApi(),
-							uploadsTestLayer(),
-							makeAuthenticatedApiStub({
-								collections: {
-									reorderMembership: () => fails(new CollectionConflict({ reason: { code } })),
-								},
-							}),
-						),
-					);
-					const result = yield* Effect.result(
-						createKernelRyotClient(runtime, scope, theme).collections.reorderMembership(
-							reorderInput,
-						),
-					).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
-					expect(result).toMatchObject({ failure: { reason } });
-				}
-			}),
-		testTimeout,
+	it.live("classifies collection reorder conflicts", () =>
+		Effect.gen(function* () {
+			for (const [code, reason] of [["order-stale", "collection-stale"]] as const) {
+				const runtime = ManagedRuntime.make(
+					Layer.mergeAll(
+						makeEntityWatchService(),
+						makePublicApi(),
+						uploadsTestLayer(),
+						makeAuthenticatedApiStub({
+							collections: {
+								reorderMembership: () => fails(new CollectionConflict({ reason: { code } })),
+							},
+						}),
+					),
+				);
+				const result = yield* Effect.result(
+					createKernelRyotClient(runtime, scope, theme).collections.reorderMembership(reorderInput),
+				).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+				expect(result).toMatchObject({ failure: { reason } });
+			}
+		}),
 	);
 
 	it.live(
@@ -150,7 +144,6 @@ describe("kernel Ryot client", () => {
 				expect(updates).toEqual([{ entityId: "a", reason: "translated" }]);
 			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
 		},
-		testTimeout,
 	);
 	const managedAssets = [
 		{ type: "local", key: "permanent/local.png" },
@@ -169,42 +162,38 @@ describe("kernel Ryot client", () => {
 		},
 	] as const;
 
-	it.live(
-		"resolves managed assets through the authenticated upload port",
-		() => {
-			const calls: Array<{ readonly request: unknown; readonly scope: typeof scope }> = [];
-			const runtime = ManagedRuntime.make(
-				Layer.mergeAll(
-					makeEntityWatchService(),
-					makePublicApi(),
-					uploadsTestLayer(),
-					makeAuthenticatedApiStub({
-						uploads: {
-							resolveDownloads: (receivedScope, request) => {
-								calls.push({ request, scope: receivedScope });
-								return Effect.succeed(
-									managedAssets.map((asset, index) => ({
-										asset,
-										expiresAt: managedAssetResolutions[index]?.expiresAt ?? "",
-										downloadUrl:
-											index === 0
-												? "/uploads/local/download?key=permanent/local.png"
-												: "https://s3.example/permanent/remote.png",
-									})),
-								);
-							},
+	it.live("resolves managed assets through the authenticated upload port", () => {
+		const calls: Array<{ readonly request: unknown; readonly scope: typeof scope }> = [];
+		const runtime = ManagedRuntime.make(
+			Layer.mergeAll(
+				makeEntityWatchService(),
+				makePublicApi(),
+				uploadsTestLayer(),
+				makeAuthenticatedApiStub({
+					uploads: {
+						resolveDownloads: (receivedScope, request) => {
+							calls.push({ request, scope: receivedScope });
+							return Effect.succeed(
+								managedAssets.map((asset, index) => ({
+									asset,
+									expiresAt: managedAssetResolutions[index]?.expiresAt ?? "",
+									downloadUrl:
+										index === 0
+											? "/uploads/local/download?key=permanent/local.png"
+											: "https://s3.example/permanent/remote.png",
+								})),
+							);
 						},
-					}),
-				),
-			);
-			return Effect.gen(function* () {
-				const client = createKernelRyotClient(runtime, scope, theme);
-				expect(yield* client.assets.resolve(managedAssets)).toEqual(managedAssetResolutions);
-				expect(calls).toEqual([{ scope, request: { payload: { assets: [...managedAssets] } } }]);
-			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
-		},
-		testTimeout,
-	);
+					},
+				}),
+			),
+		);
+		return Effect.gen(function* () {
+			const client = createKernelRyotClient(runtime, scope, theme);
+			expect(yield* client.assets.resolve(managedAssets)).toEqual(managedAssetResolutions);
+			expect(calls).toEqual([{ scope, request: { payload: { assets: [...managedAssets] } } }]);
+		}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+	});
 
 	for (const failure of [
 		new AuthUnauthorized({ reason: { code: "authentication-required" } }),
@@ -212,53 +201,45 @@ describe("kernel Ryot client", () => {
 		new UploadBadRequest({ reason: { code: "asset-forbidden" } }),
 		new UploadInternalError({ reason: { code: "unexpected-error" } }),
 	]) {
-		it.live(
-			`classifies ${failure._tag} as asset-failed`,
-			() => {
-				const runtime = ManagedRuntime.make(
-					Layer.mergeAll(
-						makeEntityWatchService(),
-						makePublicApi(),
-						uploadsTestLayer(),
-						makeAuthenticatedApiStub({ uploads: { resolveDownloads: () => fails(failure) } }),
+		it.live(`classifies ${failure._tag} as asset-failed`, () => {
+			const runtime = ManagedRuntime.make(
+				Layer.mergeAll(
+					makeEntityWatchService(),
+					makePublicApi(),
+					uploadsTestLayer(),
+					makeAuthenticatedApiStub({ uploads: { resolveDownloads: () => fails(failure) } }),
+				),
+			);
+			return Effect.gen(function* () {
+				const client = createKernelRyotClient(runtime, scope, theme);
+				expect(
+					yield* Effect.flip(
+						client.assets.resolve([{ type: "local", key: "permanent/local.png" }]),
 					),
-				);
-				return Effect.gen(function* () {
-					const client = createKernelRyotClient(runtime, scope, theme);
-					expect(
-						yield* Effect.flip(
-							client.assets.resolve([{ type: "local", key: "permanent/local.png" }]),
-						),
-					).toMatchObject({ reason: "asset-failed" });
-				}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
-			},
-			testTimeout,
-		);
+				).toMatchObject({ reason: "asset-failed" });
+			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+		});
 	}
 });
 
 describe("kernel temporary uploads", () => {
-	it.live(
-		"classifies a declared intent failure as operation-failed and skips the transfer",
-		() => {
-			const events: string[] = [];
-			const runtime = makeUploadsRuntime(events, {
-				putBytes: Effect.succeed(uploadToken),
-				createIntent: fails(
-					new UploadBadRequest({
-						reason: { contentType: "text/csv", code: "unsupported-file-type" },
-					}),
-				),
+	it.live("classifies a declared intent failure as operation-failed and skips the transfer", () => {
+		const events: string[] = [];
+		const runtime = makeUploadsRuntime(events, {
+			putBytes: Effect.succeed(uploadToken),
+			createIntent: fails(
+				new UploadBadRequest({
+					reason: { contentType: "text/csv", code: "unsupported-file-type" },
+				}),
+			),
+		});
+		return Effect.gen(function* () {
+			const client = createKernelRyotClient(runtime, scope, theme);
+			expect(yield* Effect.flip(client.uploads.uploadTemporary(uploadRequest))).toMatchObject({
+				reason: "operation-failed",
 			});
-			return Effect.gen(function* () {
-				const client = createKernelRyotClient(runtime, scope, theme);
-				expect(yield* Effect.flip(client.uploads.uploadTemporary(uploadRequest))).toMatchObject({
-					reason: "operation-failed",
-				});
 
-				expect(events).toEqual(["create-intent:items.csv"]);
-			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
-		},
-		testTimeout,
-	);
+			expect(events).toEqual(["create-intent:items.csv"]);
+		}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+	});
 });

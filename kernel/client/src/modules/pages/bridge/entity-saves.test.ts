@@ -11,8 +11,7 @@ import {
 	PluginPackageId,
 } from "@ryot-io/contract/schema/brands";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { AuthenticatedApi, AuthenticatedApiError } from "#/api/authenticated";
@@ -72,47 +71,41 @@ const outcome = (request: EntityEditorSaveRequest) =>
 
 describe("plugin entity saves", () => {
 	layer(entitiesApi)((test) => {
-		test.effect(
-			"refuses schemas whose owner does not contribute to the document",
-			() =>
-				Effect.gen(function* () {
-					calls.length = 0;
-					for (const owner of [
-						{ kind: "plugin" as const, pluginId: PluginId.make("plugin-2") },
-						{ kind: "kernel" as const },
-					]) {
-						expect(yield* outcome(requestFor(owner))).toEqual({
-							outcome: "failure",
-							reason: "invalid-request",
-						});
-					}
-					expect(calls).toEqual([]);
-				}),
-			testTimeout,
+		test.effect("refuses schemas whose owner does not contribute to the document", () =>
+			Effect.gen(function* () {
+				calls.length = 0;
+				for (const owner of [
+					{ kind: "plugin" as const, pluginId: PluginId.make("plugin-2") },
+					{ kind: "kernel" as const },
+				]) {
+					expect(yield* outcome(requestFor(owner))).toEqual({
+						outcome: "failure",
+						reason: "invalid-request",
+					});
+				}
+				expect(calls).toEqual([]);
+			}),
 		);
 
-		test.effect(
-			"saves for a contributing owner and classifies endpoint failures",
-			() =>
-				Effect.gen(function* () {
-					calls.length = 0;
-					const request = requestFor({ kind: "plugin", pluginId: contributor });
-					expect(yield* outcome(request)).toEqual<unknown>({
-						outcome: "success",
-						value: { kind: "saved", entityId: "entity-1" },
-					});
-					expect(calls).toEqual([request]);
+		test.effect("saves for a contributing owner and classifies endpoint failures", () =>
+			Effect.gen(function* () {
+				calls.length = 0;
+				const request = requestFor({ kind: "plugin", pluginId: contributor });
+				expect(yield* outcome(request)).toEqual<unknown>({
+					outcome: "success",
+					value: { kind: "saved", entityId: "entity-1" },
+				});
+				expect(calls).toEqual([request]);
 
-					failures.push(
-						new EntityEditorRefused({ reason: kernelMessage("error.internal.unexpected") }),
-						new DemoOperationProtected({ reason: { code: "demo-operation-protected" } }),
-						new Error("network"),
-					);
-					for (const reason of ["entity-save-failed", "entity-save-failed", "transport"]) {
-						expect(yield* outcome(request)).toEqual<unknown>({ reason, outcome: "failure" });
-					}
-				}),
-			testTimeout,
+				failures.push(
+					new EntityEditorRefused({ reason: kernelMessage("error.internal.unexpected") }),
+					new DemoOperationProtected({ reason: { code: "demo-operation-protected" } }),
+					new Error("network"),
+				);
+				for (const reason of ["entity-save-failed", "entity-save-failed", "transport"]) {
+					expect(yield* outcome(request)).toEqual<unknown>({ reason, outcome: "failure" });
+				}
+			}),
 		);
 	});
 });

@@ -4,10 +4,9 @@ import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import { SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
+import { layer } from "@ryot-io/testing/effect-test";
 import { anyOf, arrayContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Deferred, Effect, FileSystem, Layer, Path, Schema } from "effect";
 
 import { MiB, SANDBOX_LIMITS } from "../protocol/limits";
@@ -347,149 +346,136 @@ layer(Layer.provideMerge(nativeServiceLayer, BunCrypto.layerSecureRandom), {
 				}),
 			);
 		},
-		testTimeout,
 	);
 
-	test.effect(
-		"rejects module and snapshot tampering",
-		() => {
-			const ownerId = UserId.make(testExecutionId("native-service-owner"));
-			const tamperedExecutionId = testExecutionId("native-service-tampered-module");
-			const unsupportedExecutionId = testExecutionId("native-service-unsupported-format");
-			return withRecoveryCleanup(
-				[tamperedExecutionId, unsupportedExecutionId],
-				Effect.gen(function* () {
-					const service = yield* SandboxExecutor;
-					const control = yield* NativeServiceControl;
-					control.calls.length = 0;
-					const compiled = yield* compileTestScript(hostDefinitionSource);
-					const tamperedInput = makeRunInput(
-						compiled,
-						tamperedExecutionId,
-						{ count: 1, key: "unused" },
-						ownerId,
-					);
-					const tampered = yield* Effect.flip(
-						service.run({ ...tamperedInput, compiledCode: `${tamperedInput.compiledCode} ` }),
-					);
-					expect(tampered).toMatchObject({
-						kind: "missing-artifact",
-						message: "Sandbox compiled module does not match its pinned artifact",
-					});
+	test.effect("rejects module and snapshot tampering", () => {
+		const ownerId = UserId.make(testExecutionId("native-service-owner"));
+		const tamperedExecutionId = testExecutionId("native-service-tampered-module");
+		const unsupportedExecutionId = testExecutionId("native-service-unsupported-format");
+		return withRecoveryCleanup(
+			[tamperedExecutionId, unsupportedExecutionId],
+			Effect.gen(function* () {
+				const service = yield* SandboxExecutor;
+				const control = yield* NativeServiceControl;
+				control.calls.length = 0;
+				const compiled = yield* compileTestScript(hostDefinitionSource);
+				const tamperedInput = makeRunInput(
+					compiled,
+					tamperedExecutionId,
+					{ count: 1, key: "unused" },
+					ownerId,
+				);
+				const tampered = yield* Effect.flip(
+					service.run({ ...tamperedInput, compiledCode: `${tamperedInput.compiledCode} ` }),
+				);
+				expect(tampered).toMatchObject({
+					kind: "missing-artifact",
+					message: "Sandbox compiled module does not match its pinned artifact",
+				});
 
-					const unsupportedInput = makeRunInput(
-						compiled,
-						unsupportedExecutionId,
-						{ count: 1, key: "unused" },
-						ownerId,
-					);
-					const unsupported = yield* Effect.flip(
-						service.run({ ...unsupportedInput, compiledFormat: compiled.format + 1 }),
-					);
-					expect(unsupported).toMatchObject({
-						kind: "missing-artifact",
-						message: "Sandbox compiled module does not match its pinned artifact",
-					});
-					expect(control.calls).toEqual([]);
-				}),
-			);
-		},
-		testTimeout,
-	);
+				const unsupportedInput = makeRunInput(
+					compiled,
+					unsupportedExecutionId,
+					{ count: 1, key: "unused" },
+					ownerId,
+				);
+				const unsupported = yield* Effect.flip(
+					service.run({ ...unsupportedInput, compiledFormat: compiled.format + 1 }),
+				);
+				expect(unsupported).toMatchObject({
+					kind: "missing-artifact",
+					message: "Sandbox compiled module does not match its pinned artifact",
+				});
+				expect(control.calls).toEqual([]);
+			}),
+		);
+	});
 
-	test.effect(
-		"requires execution-bound grants for files and HTTP",
-		() => {
-			const ownerId = UserId.make(testExecutionId("native-service-owner"));
-			const grantedExecutionId = testExecutionId("native-service-granted-artifact");
-			const deniedExecutionId = testExecutionId("native-service-missing-artifact-grant");
-			return withRecoveryCleanup(
-				[grantedExecutionId, deniedExecutionId],
-				Effect.gen(function* () {
-					const service = yield* SandboxExecutor;
-					const fs = yield* FileSystem.FileSystem;
-					const path = yield* Path.Path;
-					const root = yield* NativeServiceTempRoot;
-					const artifactPath = path.join(root, "trusted-artifact.txt");
-					yield* fs.writeFileString(artifactPath, "trusted artifact contents");
-					const compiled = yield* compileTestScript(artifactDefinitionSource);
-					expect(compiled.manifest.capabilities).toContain("artifact-read");
+	test.effect("requires execution-bound grants for files and HTTP", () => {
+		const ownerId = UserId.make(testExecutionId("native-service-owner"));
+		const grantedExecutionId = testExecutionId("native-service-granted-artifact");
+		const deniedExecutionId = testExecutionId("native-service-missing-artifact-grant");
+		return withRecoveryCleanup(
+			[grantedExecutionId, deniedExecutionId],
+			Effect.gen(function* () {
+				const service = yield* SandboxExecutor;
+				const fs = yield* FileSystem.FileSystem;
+				const path = yield* Path.Path;
+				const root = yield* NativeServiceTempRoot;
+				const artifactPath = path.join(root, "trusted-artifact.txt");
+				yield* fs.writeFileString(artifactPath, "trusted artifact contents");
+				const compiled = yield* compileTestScript(artifactDefinitionSource);
+				expect(compiled.manifest.capabilities).toContain("artifact-read");
 
-					const granted = yield* service.run(
-						makeRunInput(compiled, grantedExecutionId, {}, ownerId, { artifactPath }),
-					);
-					const denied = yield* service.run(makeRunInput(compiled, deniedExecutionId, {}, ownerId));
-					expect(granted).toMatchObject({
-						error: null,
-						success: true,
-						value: { output: "trusted artifact contents" },
-					});
-					expect(denied).toMatchObject({
+				const granted = yield* service.run(
+					makeRunInput(compiled, grantedExecutionId, {}, ownerId, { artifactPath }),
+				);
+				const denied = yield* service.run(makeRunInput(compiled, deniedExecutionId, {}, ownerId));
+				expect(granted).toMatchObject({
+					error: null,
+					success: true,
+					value: { output: "trusted artifact contents" },
+				});
+				expect(denied).toMatchObject({
+					success: false,
+					error: {
+						phase: "execute",
+						data: { code: "missing-artifact-grant" },
+						message: "Sandbox artifact grant is unavailable",
+					},
+				});
+			}),
+		);
+	});
+
+	test.effect("enforces invocation context and result caps", () => {
+		const ownerId = UserId.make(testExecutionId("native-service-owner"));
+		const executionIds: string[] = [];
+		const nextExecutionId = () => {
+			const executionId = testExecutionId("native-service-caps");
+			executionIds.push(executionId);
+			return executionId;
+		};
+		return withRecoveryCleanup(
+			executionIds,
+			Effect.gen(function* () {
+				const service = yield* SandboxExecutor;
+				const compiled = yield* compileTestScript(capsDefinitionSource);
+				const resultBytes = 4 * 1024 * 1024;
+				const contextBytes = 64 * 1024;
+				const run = (context: { pad: string; unit: string; tail: number; count: number }) =>
+					service.run(makeRunInput(compiled, nextExecutionId(), context, ownerId));
+
+				const envelopeBytes = encodedBytes(yield* encodeJson({ output: "" }));
+				for (const unit of ["a", "🙂", '"']) {
+					const unitBytes = encodedBytes(yield* encodeJson(unit)) - 2;
+					const count = Math.floor((resultBytes - envelopeBytes) / unitBytes);
+					const tail = resultBytes - envelopeBytes - count * unitBytes;
+					const exact = yield* run({ unit, tail, count, pad: "" });
+					expect(exact.success).toBe(true);
+					expect(exact.value).toEqual({ output: unit.repeat(count) + "a".repeat(tail) });
+					expect(encodedBytes(yield* encodeJson(exact.value))).toBe(resultBytes);
+					expect(yield* run({ unit, count, pad: "", tail: tail + 1 })).toMatchObject({
+						value: null,
 						success: false,
-						error: {
-							phase: "execute",
-							data: { code: "missing-artifact-grant" },
-							message: "Sandbox artifact grant is unavailable",
-						},
+						error: { phase: "output" },
 					});
-				}),
-			);
-		},
-		testTimeout,
-	);
 
-	test.effect(
-		"enforces invocation context and result caps",
-		() => {
-			const ownerId = UserId.make(testExecutionId("native-service-owner"));
-			const executionIds: string[] = [];
-			const nextExecutionId = () => {
-				const executionId = testExecutionId("native-service-caps");
-				executionIds.push(executionId);
-				return executionId;
-			};
-			return withRecoveryCleanup(
-				executionIds,
-				Effect.gen(function* () {
-					const service = yield* SandboxExecutor;
-					const compiled = yield* compileTestScript(capsDefinitionSource);
-					const resultBytes = 4 * 1024 * 1024;
-					const contextBytes = 64 * 1024;
-					const run = (context: { pad: string; unit: string; tail: number; count: number }) =>
-						service.run(makeRunInput(compiled, nextExecutionId(), context, ownerId));
-
-					const envelopeBytes = encodedBytes(yield* encodeJson({ output: "" }));
-					for (const unit of ["a", "🙂", '"']) {
-						const unitBytes = encodedBytes(yield* encodeJson(unit)) - 2;
-						const count = Math.floor((resultBytes - envelopeBytes) / unitBytes);
-						const tail = resultBytes - envelopeBytes - count * unitBytes;
-						const exact = yield* run({ unit, tail, count, pad: "" });
-						expect(exact.success).toBe(true);
-						expect(exact.value).toEqual({ output: unit.repeat(count) + "a".repeat(tail) });
-						expect(encodedBytes(yield* encodeJson(exact.value))).toBe(resultBytes);
-						expect(yield* run({ unit, count, pad: "", tail: tail + 1 })).toMatchObject({
-							value: null,
-							success: false,
-							error: { phase: "output" },
-						});
-
-						const base = { tail: 0, pad: "", count: 0, unit: "a" };
-						const padBytes = contextBytes - encodedBytes(yield* encodeContext(base));
-						const padCount = Math.floor(padBytes / unitBytes);
-						const pad = unit.repeat(padCount) + "a".repeat(padBytes - padCount * unitBytes);
-						expect(encodedBytes(yield* encodeContext({ ...base, pad }))).toBe(contextBytes);
-						expect(yield* run({ ...base, pad })).toMatchObject({
-							success: true,
-							value: { output: "" },
-						});
-						const oversized = yield* Effect.flip(run({ ...base, pad: `${pad}a` }));
-						expect(oversized).toMatchObject({ kind: "invalid-input" });
-					}
-				}),
-			);
-		},
-		testTimeout,
-	);
+					const base = { tail: 0, pad: "", count: 0, unit: "a" };
+					const padBytes = contextBytes - encodedBytes(yield* encodeContext(base));
+					const padCount = Math.floor(padBytes / unitBytes);
+					const pad = unit.repeat(padCount) + "a".repeat(padBytes - padCount * unitBytes);
+					expect(encodedBytes(yield* encodeContext({ ...base, pad }))).toBe(contextBytes);
+					expect(yield* run({ ...base, pad })).toMatchObject({
+						success: true,
+						value: { output: "" },
+					});
+					const oversized = yield* Effect.flip(run({ ...base, pad: `${pad}a` }));
+					expect(oversized).toMatchObject({ kind: "invalid-input" });
+				}
+			}),
+		);
+	});
 
 	test.effect(
 		"accepts a context up to the bound its run declares and none past the default bound",
@@ -524,232 +510,211 @@ layer(Layer.provideMerge(nativeServiceLayer, BunCrypto.layerSecureRandom), {
 				}),
 			);
 		},
-		testTimeout,
 	);
 
-	test.effect(
-		"rejects an invocation over the request byte limit before dispatch",
-		() => {
-			const ownerId = UserId.make(testExecutionId("native-service-owner"));
-			const executionId = testExecutionId("native-service-request-cap");
-			return withRecoveryCleanup(
-				[executionId],
-				Effect.gen(function* () {
-					const compiled = yield* compileTestScript(capsDefinitionSource);
-					const service = yield* SandboxExecutor;
-					const input = makeRunInput(
-						compiled,
-						executionId,
-						{ tail: 0, pad: "", count: 0, unit: "a" },
-						ownerId,
-					);
+	test.effect("rejects an invocation over the request byte limit before dispatch", () => {
+		const ownerId = UserId.make(testExecutionId("native-service-owner"));
+		const executionId = testExecutionId("native-service-request-cap");
+		return withRecoveryCleanup(
+			[executionId],
+			Effect.gen(function* () {
+				const compiled = yield* compileTestScript(capsDefinitionSource);
+				const service = yield* SandboxExecutor;
+				const input = makeRunInput(
+					compiled,
+					executionId,
+					{ tail: 0, pad: "", count: 0, unit: "a" },
+					ownerId,
+				);
 
-					const error = yield* Effect.flip(
-						service.run({ ...input, startedAt: "x".repeat(SANDBOX_LIMITS.execution.requestBytes) }),
-					);
+				const error = yield* Effect.flip(
+					service.run({ ...input, startedAt: "x".repeat(SANDBOX_LIMITS.execution.requestBytes) }),
+				);
 
-					expect(error).toMatchObject({
-						kind: "invalid-input",
-						message: "Sandbox invocation exceeds its byte limit",
-					});
-				}),
-			);
-		},
-		testTimeout,
-	);
+				expect(error).toMatchObject({
+					kind: "invalid-input",
+					message: "Sandbox invocation exceeds its byte limit",
+				});
+			}),
+		);
+	});
 
-	test.effect(
-		"resolves authority once per run for placement and every host call",
-		() => {
-			const ownerId = UserId.make(testExecutionId("native-service-owner"));
-			const executionIds = [
-				testExecutionId("native-service-authority-granted"),
-				testExecutionId("native-service-authority-revoked"),
-			];
-			return withRecoveryCleanup(
-				executionIds,
-				Effect.gen(function* () {
-					const service = yield* SandboxExecutor;
-					const control = yield* NativeServiceControl;
-					const repeated = yield* compileTestScript(repeatedHostCallsDefinitionSource);
-					const [grantedId = "", revokedId = ""] = executionIds;
+	test.effect("resolves authority once per run for placement and every host call", () => {
+		const ownerId = UserId.make(testExecutionId("native-service-owner"));
+		const executionIds = [
+			testExecutionId("native-service-authority-granted"),
+			testExecutionId("native-service-authority-revoked"),
+		];
+		return withRecoveryCleanup(
+			executionIds,
+			Effect.gen(function* () {
+				const service = yield* SandboxExecutor;
+				const control = yield* NativeServiceControl;
+				const repeated = yield* compileTestScript(repeatedHostCallsDefinitionSource);
+				const [grantedId = "", revokedId = ""] = executionIds;
 
-					control.calls.length = 0;
-					control.authority.resolutions = 0;
-					const granted = yield* service.run(makeRunInput(repeated, grantedId, {}, ownerId));
-					expect(granted).toMatchObject({ success: true, value: { output: ["ok", "ok", "ok"] } });
-					expect(control.calls).toHaveLength(3);
-					expect(control.authority.resolutions).toBe(1);
+				control.calls.length = 0;
+				control.authority.resolutions = 0;
+				const granted = yield* service.run(makeRunInput(repeated, grantedId, {}, ownerId));
+				expect(granted).toMatchObject({ success: true, value: { output: ["ok", "ok", "ok"] } });
+				expect(control.calls).toHaveLength(3);
+				expect(control.authority.resolutions).toBe(1);
 
-					control.calls.length = 0;
-					control.authority.resolutions = 0;
-					control.authority.failAfter = 0;
-					const revoked = yield* Effect.flip(
-						service
-							.run(makeRunInput(repeated, revokedId, {}, ownerId))
-							.pipe(
-								Effect.ensuring(
-									Effect.sync(() => (control.authority.failAfter = Number.POSITIVE_INFINITY)),
-								),
+				control.calls.length = 0;
+				control.authority.resolutions = 0;
+				control.authority.failAfter = 0;
+				const revoked = yield* Effect.flip(
+					service
+						.run(makeRunInput(repeated, revokedId, {}, ownerId))
+						.pipe(
+							Effect.ensuring(
+								Effect.sync(() => (control.authority.failAfter = Number.POSITIVE_INFINITY)),
 							),
-					);
-					expect(revoked).toMatchObject({ kind: "invalid-input", message: "authority revoked" });
-					expect(control.calls).toEqual([]);
-					expect(control.authority.resolutions).toBe(1);
-				}),
-			);
-		},
-		testTimeout,
-	);
+						),
+				);
+				expect(revoked).toMatchObject({ kind: "invalid-input", message: "authority revoked" });
+				expect(control.calls).toEqual([]);
+				expect(control.authority.resolutions).toBe(1);
+			}),
+		);
+	});
 
-	test.effect(
-		"settles granted executions inline without elevating permissions",
-		() => {
-			const ownerId = UserId.make(testExecutionId("native-service-owner"));
-			const executionIds = [
-				testExecutionId("native-service-granted-inline"),
-				testExecutionId("native-service-granted-named"),
-			];
-			return withRecoveryCleanup(
-				executionIds,
-				Effect.gen(function* () {
-					const service = yield* SandboxExecutor;
-					const control = yield* NativeServiceControl;
-					const fs = yield* FileSystem.FileSystem;
-					const path = yield* Path.Path;
-					const root = yield* NativeServiceTempRoot;
-					control.calls.length = 0;
-					const artifactPath = path.join(root, "granted-inline-artifact.txt");
-					yield* fs.writeFileString(artifactPath, "granted inline artifact");
-					const compiled = yield* compileTestScript(grantedInlineDefinitionSource);
-					expect(compiled.manifest.capabilities).toEqual<unknown>(
-						arrayContaining(["artifact-read", "getCachedValue"]),
-					);
-					const settled: Array<ReadonlyArray<unknown>> = [];
-					const runGranted = (executionId: string, named: boolean) =>
-						service.run({
-							...makeRunInput(compiled, executionId, { named }, ownerId, { artifactPath }),
-							lane: "background",
-							replayJournal: emptyPinnedJournal,
-							workflowExecutionId: `${executionId}-workflow`,
-							inlineDurableHost: {
-								capabilities: ["getCachedValue"],
-								settle: (requests) =>
-									Effect.sync(() => {
-										settled.push(requests);
-										return requests.map(() => ({ value: "settled", state: "success" as const }));
-									}),
-							},
-						});
-
-					const [inlineExecutionId = "", namedExecutionId = ""] = executionIds;
-					const inline = yield* runGranted(inlineExecutionId, false);
-					expect(inline).toMatchObject({
-						success: true,
-						value: {
-							state: "completed",
-							output: {
-								output: { named: null, cached: "settled", artifact: "granted inline artifact" },
-							},
+	test.effect("settles granted executions inline without elevating permissions", () => {
+		const ownerId = UserId.make(testExecutionId("native-service-owner"));
+		const executionIds = [
+			testExecutionId("native-service-granted-inline"),
+			testExecutionId("native-service-granted-named"),
+		];
+		return withRecoveryCleanup(
+			executionIds,
+			Effect.gen(function* () {
+				const service = yield* SandboxExecutor;
+				const control = yield* NativeServiceControl;
+				const fs = yield* FileSystem.FileSystem;
+				const path = yield* Path.Path;
+				const root = yield* NativeServiceTempRoot;
+				control.calls.length = 0;
+				const artifactPath = path.join(root, "granted-inline-artifact.txt");
+				yield* fs.writeFileString(artifactPath, "granted inline artifact");
+				const compiled = yield* compileTestScript(grantedInlineDefinitionSource);
+				expect(compiled.manifest.capabilities).toEqual<unknown>(
+					arrayContaining(["artifact-read", "getCachedValue"]),
+				);
+				const settled: Array<ReadonlyArray<unknown>> = [];
+				const runGranted = (executionId: string, named: boolean) =>
+					service.run({
+						...makeRunInput(compiled, executionId, { named }, ownerId, { artifactPath }),
+						lane: "background",
+						replayJournal: emptyPinnedJournal,
+						workflowExecutionId: `${executionId}-workflow`,
+						inlineDurableHost: {
+							capabilities: ["getCachedValue"],
+							settle: (requests) =>
+								Effect.sync(() => {
+									settled.push(requests);
+									return requests.map(() => ({ value: "settled", state: "success" as const }));
+								}),
 						},
 					});
-					expect(inline.inline).toHaveLength(1);
-					expect(settled).toEqual([
-						[
-							{
-								index: 0,
-								kind: "host",
-								name: "getCachedValue",
-								args: { args: ["inline-key"], capability: "getCachedValue" },
-							},
-						],
-					]);
 
-					const named = yield* runGranted(namedExecutionId, true);
-					expect(named).toMatchObject({
-						success: true,
-						value: { state: "completed", output: { output: { named: "missing-artifact-grant" } } },
-					});
-					expect(control.calls).toEqual([]);
-				}),
-			);
-		},
-		testTimeout,
-	);
+				const [inlineExecutionId = "", namedExecutionId = ""] = executionIds;
+				const inline = yield* runGranted(inlineExecutionId, false);
+				expect(inline).toMatchObject({
+					success: true,
+					value: {
+						state: "completed",
+						output: {
+							output: { named: null, cached: "settled", artifact: "granted inline artifact" },
+						},
+					},
+				});
+				expect(inline.inline).toHaveLength(1);
+				expect(settled).toEqual([
+					[
+						{
+							index: 0,
+							kind: "host",
+							name: "getCachedValue",
+							args: { args: ["inline-key"], capability: "getCachedValue" },
+						},
+					],
+				]);
 
-	test.effect(
-		"gives an integrated isolate no ambient authority",
-		() => {
-			const ownerId = UserId.make(testExecutionId("native-service-owner"));
-			const executionId = testExecutionId("native-service-ambient-authority");
-			const fullExecutionId = testExecutionId("native-service-ambient-full");
-			return withRecoveryCleanup(
-				[executionId, fullExecutionId],
-				Effect.gen(function* () {
-					const compiled = yield* compileTestScript(neighbourDefinitionSource);
-					const { kind, name, slug } = compiled.manifest;
-					const javascript = ambientAuthorityModule(yield* encodeJson({ kind, name, slug }));
-					const result = yield* (yield* SandboxExecutor).run(
-						makeRunInput(
-							{ ...compiled, javascript, manifest: { ...compiled.manifest, runtimeImports: [] } },
-							executionId,
-							{},
-							ownerId,
-						),
-					);
-					expect(result).toMatchObject({ value: [], success: true });
-					const full = yield* (yield* SandboxExecutor).run(
-						makeRunInput(
-							{
-								...compiled,
-								javascript,
-								manifest: {
-									...compiled.manifest,
-									runtimeImports: ["@ryot-io/plugin-backend-sdk/youtubei"],
-								},
+				const named = yield* runGranted(namedExecutionId, true);
+				expect(named).toMatchObject({
+					success: true,
+					value: { state: "completed", output: { output: { named: "missing-artifact-grant" } } },
+				});
+				expect(control.calls).toEqual([]);
+			}),
+		);
+	});
+
+	test.effect("gives an integrated isolate no ambient authority", () => {
+		const ownerId = UserId.make(testExecutionId("native-service-owner"));
+		const executionId = testExecutionId("native-service-ambient-authority");
+		const fullExecutionId = testExecutionId("native-service-ambient-full");
+		return withRecoveryCleanup(
+			[executionId, fullExecutionId],
+			Effect.gen(function* () {
+				const compiled = yield* compileTestScript(neighbourDefinitionSource);
+				const { kind, name, slug } = compiled.manifest;
+				const javascript = ambientAuthorityModule(yield* encodeJson({ kind, name, slug }));
+				const result = yield* (yield* SandboxExecutor).run(
+					makeRunInput(
+						{ ...compiled, javascript, manifest: { ...compiled.manifest, runtimeImports: [] } },
+						executionId,
+						{},
+						ownerId,
+					),
+				);
+				expect(result).toMatchObject({ value: [], success: true });
+				const full = yield* (yield* SandboxExecutor).run(
+					makeRunInput(
+						{
+							...compiled,
+							javascript,
+							manifest: {
+								...compiled.manifest,
+								runtimeImports: ["@ryot-io/plugin-backend-sdk/youtubei"],
 							},
-							fullExecutionId,
-							{},
-							ownerId,
-						),
-					);
-					expect(full).toMatchObject({
-						success: true,
-						value: ["global:fetch", "global:Request", "global:Response"],
-					});
-				}),
-			);
-		},
-		testTimeout,
-	);
-	test.effect(
-		"harvests an activity's scratch chunks from its output",
-		() => {
-			const ownerId = UserId.make(testExecutionId("native-service-owner"));
-			const activityExecutionId = testExecutionId("native-service-activity-scratch");
-			const scriptExecutionId = testExecutionId("native-service-script-scratch");
-			return withRecoveryCleanup(
-				[activityExecutionId, scriptExecutionId],
-				Effect.gen(function* () {
-					const service = yield* SandboxExecutor;
-					const compiled = yield* compileTestScript(activityScratchSource);
-					const grants = { artifactOwnerExecutionId: testExecutionId("native-service-owner-run") };
-					const activity = yield* service.run({
-						...makeRunInput(compiled, activityExecutionId, {}, ownerId, grants),
-						harvestRoot: "output",
-					});
-					const script = yield* service.run(
-						makeRunInput(compiled, scriptExecutionId, {}, ownerId, grants),
-					);
-					expect(activity).toMatchObject({
-						success: true,
-						harvest: { chunkHandles: [anyOf(String)] },
-						value: { output: { chunkFiles: ["chunk.json"] } },
-					});
-					expect(script).toMatchObject({ success: true, harvest: null });
-				}),
-			);
-		},
-		testTimeout,
-	);
+						},
+						fullExecutionId,
+						{},
+						ownerId,
+					),
+				);
+				expect(full).toMatchObject({
+					success: true,
+					value: ["global:fetch", "global:Request", "global:Response"],
+				});
+			}),
+		);
+	});
+	test.effect("harvests an activity's scratch chunks from its output", () => {
+		const ownerId = UserId.make(testExecutionId("native-service-owner"));
+		const activityExecutionId = testExecutionId("native-service-activity-scratch");
+		const scriptExecutionId = testExecutionId("native-service-script-scratch");
+		return withRecoveryCleanup(
+			[activityExecutionId, scriptExecutionId],
+			Effect.gen(function* () {
+				const service = yield* SandboxExecutor;
+				const compiled = yield* compileTestScript(activityScratchSource);
+				const grants = { artifactOwnerExecutionId: testExecutionId("native-service-owner-run") };
+				const activity = yield* service.run({
+					...makeRunInput(compiled, activityExecutionId, {}, ownerId, grants),
+					harvestRoot: "output",
+				});
+				const script = yield* service.run(
+					makeRunInput(compiled, scriptExecutionId, {}, ownerId, grants),
+				);
+				expect(activity).toMatchObject({
+					success: true,
+					harvest: { chunkHandles: [anyOf(String)] },
+					value: { output: { chunkFiles: ["chunk.json"] } },
+				});
+				expect(script).toMatchObject({ success: true, harvest: null });
+			}),
+		);
+	});
 });

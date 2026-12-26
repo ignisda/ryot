@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -46,45 +45,38 @@ layer(SandboxStateStore.memoryLayer)((test) => {
 				yield* TestClock.adjust(Duration.millis(2));
 				expect(yield* store.acquire([keys[1] ?? ""], "rotation")).toBe("probation");
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"removes strikes outside the ten-minute window before counting",
-		() =>
-			Effect.gen(function* () {
-				const store = yield* makeSandboxCrashStore;
-				const keys = yield* identities;
-				yield* store.strike(keys, "expired-crash");
-				yield* TestClock.adjust(Duration.millis(CRASH_WINDOW_MS + 1));
-				yield* store.strike(keys, "crash-1");
-				yield* store.strike(keys, "crash-2");
-				expect(yield* store.acquire(keys, "run")).toBe("allowed");
-			}),
-		testTimeout,
+	test.effect("removes strikes outside the ten-minute window before counting", () =>
+		Effect.gen(function* () {
+			const store = yield* makeSandboxCrashStore;
+			const keys = yield* identities;
+			yield* store.strike(keys, "expired-crash");
+			yield* TestClock.adjust(Duration.millis(CRASH_WINDOW_MS + 1));
+			yield* store.strike(keys, "crash-1");
+			yield* store.strike(keys, "crash-2");
+			expect(yield* store.acquire(keys, "run")).toBe("allowed");
+		}),
 	);
 
-	test.effect(
-		"allows one probation owner and preserves probation after cancellation",
-		() =>
-			Effect.gen(function* () {
-				const store = yield* makeSandboxCrashStore;
-				const keys = yield* identities;
-				yield* startProbation(store, keys);
-				const results = yield* Effect.all(
-					[store.acquire(keys, "first"), store.acquire(keys, "second")],
-					{ concurrency: "unbounded" },
-				);
-				expect(results.filter((result) => result === "probation")).toHaveLength(1);
-				expect(results.filter((result) => result === "blocked")).toHaveLength(1);
-				const owner = results[0] === "probation" ? "first" : "second";
-				expect(yield* store.survived(keys, "foreign")).toBe("stale");
-				expect(yield* store.acquire(keys, "third")).toBe("blocked");
-				yield* store.release(keys, owner);
-				expect(yield* store.acquire(keys, "third")).toBe("probation");
-				yield* store.survived(keys, "third");
-				expect(yield* store.acquire(keys, "fourth")).toBe("allowed");
-			}),
-		testTimeout,
+	test.effect("allows one probation owner and preserves probation after cancellation", () =>
+		Effect.gen(function* () {
+			const store = yield* makeSandboxCrashStore;
+			const keys = yield* identities;
+			yield* startProbation(store, keys);
+			const results = yield* Effect.all(
+				[store.acquire(keys, "first"), store.acquire(keys, "second")],
+				{ concurrency: "unbounded" },
+			);
+			expect(results.filter((result) => result === "probation")).toHaveLength(1);
+			expect(results.filter((result) => result === "blocked")).toHaveLength(1);
+			const owner = results[0] === "probation" ? "first" : "second";
+			expect(yield* store.survived(keys, "foreign")).toBe("stale");
+			expect(yield* store.acquire(keys, "third")).toBe("blocked");
+			yield* store.release(keys, owner);
+			expect(yield* store.acquire(keys, "third")).toBe("probation");
+			yield* store.survived(keys, "third");
+			expect(yield* store.acquire(keys, "fourth")).toBe("allowed");
+		}),
 	);
 });

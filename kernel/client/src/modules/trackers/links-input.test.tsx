@@ -3,8 +3,8 @@ import { expect } from "bun:test";
 import type { HistoryRow } from "@ryot-io/contract/modules/applications/history";
 import type { TrackerLinks } from "@ryot-io/contract/modules/applications/trackers";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { type ReactNode, useState } from "react";
 

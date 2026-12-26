@@ -2,8 +2,7 @@ import { describe, expect } from "bun:test";
 
 import { OAUTH_NATIVE_APPLICATION_IDS, type StoredTokenSet } from "@ryot-io/contract/oauth";
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Exit, Layer, Ref } from "effect";
 
 import { ServerOrigin } from "#/api/origin";
@@ -175,55 +174,48 @@ describe("Server administration impersonation", () => {
 						codeChallenge: plan.codeChallenge,
 					});
 				}),
-			testTimeout,
 		);
 	});
 
 	layer(impersonationLayer({ native: true }))((test) => {
-		test.effect(
-			"returns the handoff for a native device to open externally",
-			() =>
-				Effect.gen(function* () {
-					expect(
-						yield* startImpersonation(
-							yield* InstanceAdminService,
-							yield* OAuthLauncher,
-							"god-session",
-							UserId.make("user-1"),
-							origin,
-						),
-					).toEqual({ native: true, url: `${origin}/oauth/impersonate#ticket=one-use-ticket` });
-				}),
-			testTimeout,
+		test.effect("returns the handoff for a native device to open externally", () =>
+			Effect.gen(function* () {
+				expect(
+					yield* startImpersonation(
+						yield* InstanceAdminService,
+						yield* OAuthLauncher,
+						"god-session",
+						UserId.make("user-1"),
+						origin,
+					),
+				).toEqual({ native: true, url: `${origin}/oauth/impersonate#ticket=one-use-ticket` });
+			}),
 		);
 	});
 
 	layer(impersonationLayer({ failure: "admin" }))((test) => {
-		test.effect(
-			"keeps the existing token set when the admin request fails",
-			() =>
-				Effect.gen(function* () {
-					const probe = yield* ImpersonationProbe;
-					const storage = yield* OAuthStorage;
-					const exit = yield* Effect.exit(
-						startImpersonation(
-							yield* InstanceAdminService,
-							yield* OAuthLauncher,
-							"god-session",
-							UserId.make("user-1"),
-							origin,
-						),
-					);
+		test.effect("keeps the existing token set when the admin request fails", () =>
+			Effect.gen(function* () {
+				const probe = yield* ImpersonationProbe;
+				const storage = yield* OAuthStorage;
+				const exit = yield* Effect.exit(
+					startImpersonation(
+						yield* InstanceAdminService,
+						yield* OAuthLauncher,
+						"god-session",
+						UserId.make("user-1"),
+						origin,
+					),
+				);
 
-					expect(Exit.isFailure(exit)).toBe(true);
-					expect((yield* probe.events).map(({ kind }) => kind)).toEqual([
-						"prepare",
-						"pending",
-						"admin",
-					]);
-					expect(yield* storage.getTokenSet(origin)).toEqual(originalTokens);
-				}),
-			testTimeout,
+				expect(Exit.isFailure(exit)).toBe(true);
+				expect((yield* probe.events).map(({ kind }) => kind)).toEqual([
+					"prepare",
+					"pending",
+					"admin",
+				]);
+				expect(yield* storage.getTokenSet(origin)).toEqual(originalTokens);
+			}),
 		);
 	});
 });

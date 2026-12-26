@@ -4,9 +4,8 @@ import type { ContractRequest } from "@ryot-io/contract/client";
 import { ApplicationConflict } from "@ryot-io/contract/modules/applications/schemas";
 import { testText } from "@ryot-io/kernel-messages/testing";
 import { ActivityTray } from "@ryot-io/plugin-ui-sdk";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -66,20 +65,17 @@ const mountTray = Effect.fnUntraced(function* (
 	return { toast, reverts };
 });
 
-it.live(
-	"undoes the offered change and reports it",
-	() =>
-		Effect.gen(function* () {
-			const { toast, reverts } = yield* mountTray(() => Effect.void);
-			expect(within(toast).getByText("Saved")).toBeTruthy();
-			fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
-			yield* Effect.promise(() => within(toast).findByText("Undone"));
-			expect(within(toast).queryByRole("button", { name: "Undo" })).toBeNull();
-			expect(reverts.map(({ revision, applicationId }) => ({ revision, applicationId }))).toEqual([
-				{ revision: 4, applicationId: "garden" },
-			]);
-		}).pipe(Effect.scoped),
-	testTimeout,
+it.live("undoes the offered change and reports it", () =>
+	Effect.gen(function* () {
+		const { toast, reverts } = yield* mountTray(() => Effect.void);
+		expect(within(toast).getByText("Saved")).toBeTruthy();
+		fireEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+		yield* Effect.promise(() => within(toast).findByText("Undone"));
+		expect(within(toast).queryByRole("button", { name: "Undo" })).toBeNull();
+		expect(reverts.map(({ revision, applicationId }) => ({ revision, applicationId }))).toEqual([
+			{ revision: 4, applicationId: "garden" },
+		]);
+	}).pipe(Effect.scoped),
 );
 
 it.live(
@@ -106,5 +102,4 @@ it.live(
 			expect(reverts).toHaveLength(2);
 			expect(reverts[1]).toEqual(reverts[0]);
 		}).pipe(Effect.scoped),
-	testTimeout,
 );

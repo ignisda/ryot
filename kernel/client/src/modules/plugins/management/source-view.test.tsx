@@ -3,9 +3,8 @@ import { afterEach, expect } from "bun:test";
 import { RyotProvider } from "@ryot-io/plugin-client-sdk/react";
 import { createTestRyotClock } from "@ryot-io/plugin-client-sdk/testing";
 import { bindTestRequest, rowsResponse } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import type { ReactNode } from "react";
 
@@ -70,25 +69,22 @@ const renderSource = (children: ReactNode) => {
 const listedPaths = (list: HTMLElement) =>
 	Array.from(list.querySelectorAll("li"), (item) => item.textContent.trim());
 
-it.live(
-	"lists a workspace's files in order a page at a time and opens the chosen one",
-	() =>
-		Effect.gen(function* () {
-			const opened: string[] = [];
-			const requests = renderSource(
-				<PluginSourceFiles pluginId="draft-plugin" onOpen={(path) => opened.push(path)} />,
-			);
-			const list = yield* Effect.promise(() => screen.findByRole("list", { name: "Files" }));
-			expect(listedPaths(list)).toEqual(paths.slice(0, PAGE_SIZE));
-			fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-			yield* Effect.promise(() => waitFor(() => expect(listedPaths(list)).toEqual(paths)));
-			expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-			fireEvent.click(screen.getByRole("button", { name: "manifest/plugin.ts" }));
-			expect(opened).toEqual(["manifest/plugin.ts"]);
-			expect(requests).toEqual([
-				{ pluginId: "draft-plugin", files: { limit: PAGE_SIZE } },
-				{ pluginId: "draft-plugin", files: { limit: PAGE_SIZE, after: `${PAGE_SIZE}` } },
-			]);
-		}),
-	testTimeout,
+it.live("lists a workspace's files in order a page at a time and opens the chosen one", () =>
+	Effect.gen(function* () {
+		const opened: string[] = [];
+		const requests = renderSource(
+			<PluginSourceFiles pluginId="draft-plugin" onOpen={(path) => opened.push(path)} />,
+		);
+		const list = yield* Effect.promise(() => screen.findByRole("list", { name: "Files" }));
+		expect(listedPaths(list)).toEqual(paths.slice(0, PAGE_SIZE));
+		fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+		yield* Effect.promise(() => waitFor(() => expect(listedPaths(list)).toEqual(paths)));
+		expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "manifest/plugin.ts" }));
+		expect(opened).toEqual(["manifest/plugin.ts"]);
+		expect(requests).toEqual([
+			{ pluginId: "draft-plugin", files: { limit: PAGE_SIZE } },
+			{ pluginId: "draft-plugin", files: { limit: PAGE_SIZE, after: `${PAGE_SIZE}` } },
+		]);
+	}),
 );

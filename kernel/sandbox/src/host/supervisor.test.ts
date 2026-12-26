@@ -5,10 +5,9 @@ import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecy
 import { sandboxSubjectUserId } from "@ryot-io/contract/modules/scripts/schemas";
 import { SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { layer } from "@voila.dev/effect-bun-test";
 import {
 	Clock,
 	Context,
@@ -678,7 +677,7 @@ const withReadyFrame = (harness: HarnessService, change: (frame: ReadyFrame) => 
 const supervisorTest = <A, E>(
 	name: string,
 	effect: () => Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof dependencyLayer>>,
-) => layer(Layer.fresh(dependencyLayer))((test) => test.effect(name, effect, testTimeout));
+) => layer(Layer.fresh(dependencyLayer))((test) => test.effect(name, effect));
 
 supervisorTest("starts lazy tiers once and stops them only when idle", () =>
 	withSupervisor(({ harness, admission, supervisor }) =>

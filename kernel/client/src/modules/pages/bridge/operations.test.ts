@@ -12,8 +12,7 @@ import {
 } from "@ryot-io/contract/modules/plugins/schemas";
 import { EntityId, EventId, PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -86,7 +85,6 @@ describe("plugin operations service", () => {
 							},
 						]);
 					}),
-				testTimeout,
 			);
 		},
 	);
@@ -97,27 +95,24 @@ describe("plugin operations service", () => {
 	};
 
 	layer(operationsLayer(() => Effect.succeed({ committed, result: { greeted: "hi" } })))((test) => {
-		test.effect(
-			"maps a successful response to a success outcome",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* PluginOperationsService;
-					const outcome = yield* service.invoke({
-						scope,
-						contentHash: "source-hash",
-						request: {
-							input: null,
-							operationSlug: "greet",
-							packageId: PluginPackageId.make("test/fixture"),
-						},
-					});
+		test.effect("maps a successful response to a success outcome", () =>
+			Effect.gen(function* () {
+				const service = yield* PluginOperationsService;
+				const outcome = yield* service.invoke({
+					scope,
+					contentHash: "source-hash",
+					request: {
+						input: null,
+						operationSlug: "greet",
+						packageId: PluginPackageId.make("test/fixture"),
+					},
+				});
 
-					expect(outcome).toEqual({
-						outcome: "success",
-						value: { committed, value: { greeted: "hi" } },
-					});
-				}),
-			testTimeout,
+				expect(outcome).toEqual({
+					outcome: "success",
+					value: { committed, value: { greeted: "hi" } },
+				});
+			}),
 		);
 	});
 
@@ -128,24 +123,21 @@ describe("plugin operations service", () => {
 			}),
 		),
 	)((test) => {
-		test.effect(
-			"returns a kernel-only stale session result for a changed source revision",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* PluginOperationsService;
-					const outcome = yield* service.invoke({
-						scope,
-						contentHash: "source-hash",
-						request: {
-							input: null,
-							operationSlug: "greet",
-							packageId: PluginPackageId.make("test/fixture"),
-						},
-					});
+		test.effect("returns a kernel-only stale session result for a changed source revision", () =>
+			Effect.gen(function* () {
+				const service = yield* PluginOperationsService;
+				const outcome = yield* service.invoke({
+					scope,
+					contentHash: "source-hash",
+					request: {
+						input: null,
+						operationSlug: "greet",
+						packageId: PluginPackageId.make("test/fixture"),
+					},
+				});
 
-					expect(outcome).toEqual({ outcome: "stale-session" });
-				}),
-			testTimeout,
+				expect(outcome).toEqual({ outcome: "stale-session" });
+			}),
 		);
 	});
 
@@ -154,28 +146,25 @@ describe("plugin operations service", () => {
 			new PluginConflictError({ reason: { code: "changes-conflict", conflict: "entity-stale" } }),
 		),
 	)((test) => {
-		test.effect(
-			"classifies a stale change baseline as a changes-conflict failure",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* PluginOperationsService;
-					const outcome = yield* service.invoke({
-						scope,
-						contentHash: "source-hash",
-						request: {
-							input: null,
-							operationSlug: "greet",
-							packageId: PluginPackageId.make("test/fixture"),
-						},
-					});
+		test.effect("classifies a stale change baseline as a changes-conflict failure", () =>
+			Effect.gen(function* () {
+				const service = yield* PluginOperationsService;
+				const outcome = yield* service.invoke({
+					scope,
+					contentHash: "source-hash",
+					request: {
+						input: null,
+						operationSlug: "greet",
+						packageId: PluginPackageId.make("test/fixture"),
+					},
+				});
 
-					expect(outcome).toEqual({
-						outcome: "failure",
-						conflict: "entity-stale",
-						reason: "changes-conflict",
-					});
-				}),
-			testTimeout,
+				expect(outcome).toEqual({
+					outcome: "failure",
+					conflict: "entity-stale",
+					reason: "changes-conflict",
+				});
+			}),
 		);
 	});
 
@@ -194,24 +183,21 @@ describe("plugin operations service", () => {
 
 	for (const cause of declaredFailures) {
 		layer(failing(cause))((test) => {
-			test.effect(
-				`classifies ${cause._tag} as a declared platform operation failure`,
-				() =>
-					Effect.gen(function* () {
-						const service = yield* PluginOperationsService;
-						const outcome = yield* service.invoke({
-							scope,
-							contentHash: "source-hash",
-							request: {
-								input: null,
-								operationSlug: "greet",
-								packageId: PluginPackageId.make("test/fixture"),
-							},
-						});
+			test.effect(`classifies ${cause._tag} as a declared platform operation failure`, () =>
+				Effect.gen(function* () {
+					const service = yield* PluginOperationsService;
+					const outcome = yield* service.invoke({
+						scope,
+						contentHash: "source-hash",
+						request: {
+							input: null,
+							operationSlug: "greet",
+							packageId: PluginPackageId.make("test/fixture"),
+						},
+					});
 
-						expect(outcome).toEqual({ outcome: "failure", reason: "operation-failed" });
-					}),
-				testTimeout,
+					expect(outcome).toEqual({ outcome: "failure", reason: "operation-failed" });
+				}),
 			);
 		});
 	}
@@ -226,32 +212,7 @@ describe("plugin operations service", () => {
 
 	for (const { cause, message } of rejections) {
 		layer(failing(cause))((test) => {
-			test.effect(
-				`carries the ${cause._tag} message as an operation-rejected failure`,
-				() =>
-					Effect.gen(function* () {
-						const service = yield* PluginOperationsService;
-						const outcome = yield* service.invoke({
-							scope,
-							contentHash: "source-hash",
-							request: {
-								input: null,
-								operationSlug: "greet",
-								packageId: PluginPackageId.make("test/fixture"),
-							},
-						});
-
-						expect(outcome).toEqual({ message, outcome: "failure", reason: "operation-rejected" });
-					}),
-				testTimeout,
-			);
-		});
-	}
-
-	layer(failing(new TypeError("network down")))((test) => {
-		test.effect(
-			"classifies an unrelated cause as a transport failure without leaking it",
-			() =>
+			test.effect(`carries the ${cause._tag} message as an operation-rejected failure`, () =>
 				Effect.gen(function* () {
 					const service = yield* PluginOperationsService;
 					const outcome = yield* service.invoke({
@@ -264,41 +225,57 @@ describe("plugin operations service", () => {
 						},
 					});
 
-					expect(outcome).toEqual({ outcome: "failure", reason: "transport" });
-					expect(outcome).not.toHaveProperty("cause");
-					expect(
-						yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(outcome),
-					).not.toContain("network down");
+					expect(outcome).toEqual({ message, outcome: "failure", reason: "operation-rejected" });
 				}),
-			testTimeout,
+			);
+		});
+	}
+
+	layer(failing(new TypeError("network down")))((test) => {
+		test.effect("classifies an unrelated cause as a transport failure without leaking it", () =>
+			Effect.gen(function* () {
+				const service = yield* PluginOperationsService;
+				const outcome = yield* service.invoke({
+					scope,
+					contentHash: "source-hash",
+					request: {
+						input: null,
+						operationSlug: "greet",
+						packageId: PluginPackageId.make("test/fixture"),
+					},
+				});
+
+				expect(outcome).toEqual({ outcome: "failure", reason: "transport" });
+				expect(outcome).not.toHaveProperty("cause");
+				expect(
+					yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(outcome),
+				).not.toContain("network down");
+			}),
 		);
 	});
 });
 
 layer(failing(new ReadOnlyFrame({ reason: { code: "read-only-frame" } })))((test) => {
-	test.effect(
-		"preserves a read-only frame refusal for display",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginOperationsService;
-				expect(
-					yield* service.invoke({
-						contentHash: "hash",
-						scope: { ...scope, readOnlyFrame: true },
-						request: {
-							input: null,
-							operationSlug: "write",
-							packageId: PluginPackageId.make("test/fixture"),
-						},
-					}),
-				).toEqual({ outcome: "failure", reason: "read-only-frame" });
-				expect(yield* (yield* FakePluginsApi).requests).toEqual([
-					{
-						payload: { payload: null, contentHash: "hash" },
-						params: { name: "fixture", publisher: "test", operationSlug: "write" },
+	test.effect("preserves a read-only frame refusal for display", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginOperationsService;
+			expect(
+				yield* service.invoke({
+					contentHash: "hash",
+					scope: { ...scope, readOnlyFrame: true },
+					request: {
+						input: null,
+						operationSlug: "write",
+						packageId: PluginPackageId.make("test/fixture"),
 					},
-				]);
-			}),
-		testTimeout,
+				}),
+			).toEqual({ outcome: "failure", reason: "read-only-frame" });
+			expect(yield* (yield* FakePluginsApi).requests).toEqual([
+				{
+					payload: { payload: null, contentHash: "hash" },
+					params: { name: "fixture", publisher: "test", operationSlug: "write" },
+				},
+			]);
+		}),
 	);
 });

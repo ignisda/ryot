@@ -5,9 +5,8 @@ import { type RyotClientAdapter, RyotClientError } from "@ryot-io/plugin-client-
 import { RyotProvider } from "@ryot-io/plugin-client-sdk/react";
 import { createTestRyotClock } from "@ryot-io/plugin-client-sdk/testing";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { testI18nWrapper } from "#/modules/i18n/provider.test-support";
@@ -109,67 +108,61 @@ const mountManager = (
 	};
 };
 
-it.live(
-	"adds membership details without closing the manager",
-	() =>
-		Effect.gen(function* () {
-			const view = mountManager({ membershipFields: noteFields });
-			try {
-				yield* Effect.promise(() =>
-					screen.findByRole("dialog", { name: "Collections for Example item" }),
-				);
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("button", { name: "Favourites" })),
-				);
-				const notes = yield* Effect.promise(() => screen.findByRole("textbox", { name: /Notes/ }));
-				fireEvent.change(notes, { target: { value: "First note" } });
-				fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
-				yield* Effect.promise(() => screen.findByRole("button", { name: /Favourites\s*Added/ }));
-				expect(view.outcomes).toEqual([]);
-				expect(view.requests).toEqual([
-					{
-						action: "upsert-membership",
-						input: {
-							entityId: "entity-1",
-							mode: "add-if-absent",
-							collectionId: "collection-1",
-							properties: { notes: "First note" },
-						},
+it.live("adds membership details without closing the manager", () =>
+	Effect.gen(function* () {
+		const view = mountManager({ membershipFields: noteFields });
+		try {
+			yield* Effect.promise(() =>
+				screen.findByRole("dialog", { name: "Collections for Example item" }),
+			);
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Favourites" })),
+			);
+			const notes = yield* Effect.promise(() => screen.findByRole("textbox", { name: /Notes/ }));
+			fireEvent.change(notes, { target: { value: "First note" } });
+			fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
+			yield* Effect.promise(() => screen.findByRole("button", { name: /Favourites\s*Added/ }));
+			expect(view.outcomes).toEqual([]);
+			expect(view.requests).toEqual([
+				{
+					action: "upsert-membership",
+					input: {
+						entityId: "entity-1",
+						mode: "add-if-absent",
+						collectionId: "collection-1",
+						properties: { notes: "First note" },
 					},
-				]);
-				fireEvent.click(screen.getByRole("button", { name: "Done" }));
-				expect(view.outcomes).toEqual(["saved"]);
-			} finally {
-				yield* Effect.promise(view.disposeView);
-			}
-		}),
-	testTimeout,
+				},
+			]);
+			fireEvent.click(screen.getByRole("button", { name: "Done" }));
+			expect(view.outcomes).toEqual(["saved"]);
+		} finally {
+			yield* Effect.promise(view.disposeView);
+		}
+	}),
 );
 
-it.live(
-	"keeps membership inputs after a failed save and reports the change only on Done",
-	() =>
-		Effect.gen(function* () {
-			const view = mountManager({ failFirstSave: true, membershipFields: noteFields });
-			try {
-				fireEvent.click(
-					yield* Effect.promise(() => screen.findByRole("button", { name: "Favourites" })),
-				);
-				const notes = yield* Effect.promise(() => screen.findByRole("textbox", { name: /Notes/ }));
-				fireEvent.change(notes, { target: { value: "Keep this note" } });
-				fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
-				yield* Effect.promise(() => screen.findByText("The item couldn't be added. Try again."));
-				expect(notes.getAttribute("value")).toBe("Keep this note");
-				expect(view.outcomes).toEqual([]);
-				fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
-				yield* Effect.promise(() => screen.findByRole("button", { name: /Favourites\s*Added/ }));
-				fireEvent.click(screen.getByRole("button", { name: "Done" }));
-				expect(view.outcomes).toEqual(["saved"]);
-			} finally {
-				yield* Effect.promise(view.disposeView);
-			}
-		}),
-	testTimeout,
+it.live("keeps membership inputs after a failed save and reports the change only on Done", () =>
+	Effect.gen(function* () {
+		const view = mountManager({ failFirstSave: true, membershipFields: noteFields });
+		try {
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Favourites" })),
+			);
+			const notes = yield* Effect.promise(() => screen.findByRole("textbox", { name: /Notes/ }));
+			fireEvent.change(notes, { target: { value: "Keep this note" } });
+			fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
+			yield* Effect.promise(() => screen.findByText("The item couldn't be added. Try again."));
+			expect(notes.getAttribute("value")).toBe("Keep this note");
+			expect(view.outcomes).toEqual([]);
+			fireEvent.click(screen.getByRole("button", { name: "Add to collection" }));
+			yield* Effect.promise(() => screen.findByRole("button", { name: /Favourites\s*Added/ }));
+			fireEvent.click(screen.getByRole("button", { name: "Done" }));
+			expect(view.outcomes).toEqual(["saved"]);
+		} finally {
+			yield* Effect.promise(view.disposeView);
+		}
+	}),
 );
 
 it.live(
@@ -211,5 +204,4 @@ it.live(
 				yield* Effect.promise(viewed.disposeView);
 			}
 		}),
-	testTimeout,
 );

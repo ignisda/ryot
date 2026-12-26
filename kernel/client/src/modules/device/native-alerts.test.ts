@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import type { PluginDeviceRequest } from "@ryot-io/plugin-client-contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { DateTime, Effect } from "effect";
 
 import {
@@ -29,29 +28,26 @@ const request: Extract<PluginDeviceRequest, { action: "schedule" }> = {
 	},
 };
 
-it.effect(
-	"cancels both pending and delivered instances of a native alert",
-	() =>
-		Effect.gen(function* () {
-			const pending: unknown[] = [];
-			const delivered: unknown[] = [];
-			yield* cancelNativeAlert(
-				{
-					cancel: (input) => {
-						pending.push(input);
-						return Promise.resolve();
-					},
-					removeDeliveredNotificationsById: (input) => {
-						delivered.push(input);
-						return Promise.resolve();
-					},
+it.effect("cancels both pending and delivered instances of a native alert", () =>
+	Effect.gen(function* () {
+		const pending: unknown[] = [];
+		const delivered: unknown[] = [];
+		yield* cancelNativeAlert(
+			{
+				cancel: (input) => {
+					pending.push(input);
+					return Promise.resolve();
 				},
-				7,
-			);
-			expect(pending).toEqual([{ notifications: [{ id: 7 }] }]);
-			expect(delivered).toEqual([{ ids: [7] }]);
-		}),
-	testTimeout,
+				removeDeliveredNotificationsById: (input) => {
+					delivered.push(input);
+					return Promise.resolve();
+				},
+			},
+			7,
+		);
+		expect(pending).toEqual([{ notifications: [{ id: 7 }] }]);
+		expect(delivered).toEqual([{ ids: [7] }]);
+	}),
 );
 
 const harness = (options: { exact?: boolean; denied?: boolean } = {}) => {
@@ -78,161 +74,134 @@ const harness = (options: { exact?: boolean; denied?: boolean } = {}) => {
 	return { calls, adapter, updates, prompted: () => prompted };
 };
 
-it.effect(
-	"uses inexact Android scheduling without opening system settings",
-	() =>
-		Effect.gen(function* () {
-			const h = harness();
-			expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
-				status: "inexact",
-				canAllowExact: true,
-			});
-			expect(h.calls).toEqual([
-				{
-					notifications: [
-						{
-							id: 7,
-							body: "",
-							sound: "default",
-							foreground: false,
-							title: "Timer complete",
-							isExactMandatory: false,
-							isExactNotification: false,
-							channelId: "scheduled-audible",
-							schedule: {
-								repeats: false,
-								allowWhileIdle: true,
-								at: DateTime.toDateUtc(DateTime.makeUnsafe(request.deadline)),
-							},
+it.effect("uses inexact Android scheduling without opening system settings", () =>
+	Effect.gen(function* () {
+		const h = harness();
+		expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
+			status: "inexact",
+			canAllowExact: true,
+		});
+		expect(h.calls).toEqual([
+			{
+				notifications: [
+					{
+						id: 7,
+						body: "",
+						sound: "default",
+						foreground: false,
+						title: "Timer complete",
+						isExactMandatory: false,
+						isExactNotification: false,
+						channelId: "scheduled-audible",
+						schedule: {
+							repeats: false,
+							allowWhileIdle: true,
+							at: DateTime.toDateUtc(DateTime.makeUnsafe(request.deadline)),
 						},
-					],
-				},
-			]);
-			expect(h.prompted()).toBe(1);
-		}),
-	testTimeout,
+					},
+				],
+			},
+		]);
+		expect(h.prompted()).toBe(1);
+	}),
 );
 
-it.effect(
-	"upgrades to exact scheduling through the non-prompting update path",
-	() =>
-		Effect.gen(function* () {
-			const h = harness({ exact: true });
-			expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
-				status: "scheduled",
-			});
-			expect(h.calls[0]?.notifications[0]?.isExactNotification).toBe(false);
-			expect(h.updates[0]?.notifications[0]?.isExactNotification).toBe(true);
-		}),
-	testTimeout,
+it.effect("upgrades to exact scheduling through the non-prompting update path", () =>
+	Effect.gen(function* () {
+		const h = harness({ exact: true });
+		expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
+			status: "scheduled",
+		});
+		expect(h.calls[0]?.notifications[0]?.isExactNotification).toBe(false);
+		expect(h.updates[0]?.notifications[0]?.isExactNotification).toBe(true);
+	}),
 );
 
-it.effect(
-	"reports what the person chose in the exact alarm settings",
-	() =>
-		Effect.gen(function* () {
-			for (const [exact_alarm, status] of [
-				["granted", "done"],
-				["denied", "denied"],
-			] as const) {
-				expect(
-					yield* allowExactNativeAlerts({
-						changeExactNotificationSetting: () => Promise.resolve({ exact_alarm }),
-					}),
-				).toEqual({ status });
-			}
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"does not schedule after notification permission is denied",
-	() =>
-		Effect.gen(function* () {
-			const h = harness({ denied: true });
-			expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
-				status: "denied",
-			});
-			expect(h.calls).toEqual([]);
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"does not repeat a declined OS prompt on timer reconciliation",
-	() =>
-		Effect.gen(function* () {
-			const h = harness();
-			h.adapter.checkPermissions = () => Promise.resolve({ display: "prompt-with-rationale" });
-			expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
-				status: "denied",
-			});
-			expect(h.prompted()).toBe(0);
-			expect(h.calls).toEqual([]);
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"rechecks plugin approval after the OS prompt",
-	() =>
-		Effect.gen(function* () {
-			const h = harness();
+it.effect("reports what the person chose in the exact alarm settings", () =>
+	Effect.gen(function* () {
+		for (const [exact_alarm, status] of [
+			["granted", "done"],
+			["denied", "denied"],
+		] as const) {
 			expect(
-				yield* scheduleNativeAlert(h.adapter, true, 7, request, () => h.prompted() === 0),
-			).toEqual({ status: "denied" });
-			expect(h.prompted()).toBe(1);
-			expect(h.calls).toEqual([]);
-		}),
-	testTimeout,
+				yield* allowExactNativeAlerts({
+					changeExactNotificationSetting: () => Promise.resolve({ exact_alarm }),
+				}),
+			).toEqual({ status });
+		}
+	}),
 );
 
-it.effect(
-	"reports permission revocation during scheduling without requesting exact access",
-	() =>
-		Effect.gen(function* () {
-			const h = harness({ exact: true });
-			h.adapter.update = (input) => {
-				h.updates.push(input);
-				h.adapter.checkExactNotificationSetting = () => Promise.resolve({ exact_alarm: "denied" });
-				return Promise.resolve({ notifications: [{ id: 7 }] });
-			};
-			expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
-				status: "inexact",
-				canAllowExact: true,
-			});
-		}),
-	testTimeout,
+it.effect("does not schedule after notification permission is denied", () =>
+	Effect.gen(function* () {
+		const h = harness({ denied: true });
+		expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
+			status: "denied",
+		});
+		expect(h.calls).toEqual([]);
+	}),
 );
 
-it.effect(
-	"sends muted Android alerts to the quiet channel without a sound",
-	() =>
-		Effect.gen(function* () {
-			const h = harness({ exact: true });
-			expect(
-				yield* scheduleNativeAlert(h.adapter, true, 7, { ...request, audible: false }, () => true),
-			).toEqual({ status: "scheduled" });
-			expect(h.calls[0]?.notifications[0]).toMatchObject({
-				sound: undefined,
-				channelId: "scheduled-silent",
-			});
-		}),
-	testTimeout,
+it.effect("does not repeat a declined OS prompt on timer reconciliation", () =>
+	Effect.gen(function* () {
+		const h = harness();
+		h.adapter.checkPermissions = () => Promise.resolve({ display: "prompt-with-rationale" });
+		expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
+			status: "denied",
+		});
+		expect(h.prompted()).toBe(0);
+		expect(h.calls).toEqual([]);
+	}),
 );
 
-it.effect(
-	"leaves iOS muted alerts without a sound and never checks Android alarm settings",
-	() =>
-		Effect.gen(function* () {
-			const h = harness();
-			h.adapter.checkExactNotificationSetting = () => {
-				throw new Error("Android only");
-			};
-			expect(
-				yield* scheduleNativeAlert(h.adapter, false, 7, { ...request, audible: false }, () => true),
-			).toEqual({ status: "scheduled" });
-			expect(h.calls[0]?.notifications[0]?.sound).toBeUndefined();
-		}),
-	testTimeout,
+it.effect("rechecks plugin approval after the OS prompt", () =>
+	Effect.gen(function* () {
+		const h = harness();
+		expect(
+			yield* scheduleNativeAlert(h.adapter, true, 7, request, () => h.prompted() === 0),
+		).toEqual({ status: "denied" });
+		expect(h.prompted()).toBe(1);
+		expect(h.calls).toEqual([]);
+	}),
+);
+
+it.effect("reports permission revocation during scheduling without requesting exact access", () =>
+	Effect.gen(function* () {
+		const h = harness({ exact: true });
+		h.adapter.update = (input) => {
+			h.updates.push(input);
+			h.adapter.checkExactNotificationSetting = () => Promise.resolve({ exact_alarm: "denied" });
+			return Promise.resolve({ notifications: [{ id: 7 }] });
+		};
+		expect(yield* scheduleNativeAlert(h.adapter, true, 7, request, () => true)).toEqual({
+			status: "inexact",
+			canAllowExact: true,
+		});
+	}),
+);
+
+it.effect("sends muted Android alerts to the quiet channel without a sound", () =>
+	Effect.gen(function* () {
+		const h = harness({ exact: true });
+		expect(
+			yield* scheduleNativeAlert(h.adapter, true, 7, { ...request, audible: false }, () => true),
+		).toEqual({ status: "scheduled" });
+		expect(h.calls[0]?.notifications[0]).toMatchObject({
+			sound: undefined,
+			channelId: "scheduled-silent",
+		});
+	}),
+);
+
+it.effect("leaves iOS muted alerts without a sound and never checks Android alarm settings", () =>
+	Effect.gen(function* () {
+		const h = harness();
+		h.adapter.checkExactNotificationSetting = () => {
+			throw new Error("Android only");
+		};
+		expect(
+			yield* scheduleNativeAlert(h.adapter, false, 7, { ...request, audible: false }, () => true),
+		).toEqual({ status: "scheduled" });
+		expect(h.calls[0]?.notifications[0]?.sound).toBeUndefined();
+	}),
 );

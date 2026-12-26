@@ -7,8 +7,8 @@ import type {
 } from "@ryot-io/contract/modules/applications/schemas";
 import type { TrackerDefinition } from "@ryot-io/contract/modules/applications/trackers";
 import { PluginPackageId } from "@ryot-io/contract/schema/brands";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import type { AuthenticatedApiError } from "#/api/authenticated";

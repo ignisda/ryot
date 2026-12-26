@@ -8,8 +8,7 @@ import type { PreparedClientPage } from "@ryot-io/contract/modules/pages/schemas
 import { EntityId, PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
 import type { PluginEnrichmentRequest } from "@ryot-io/plugin-client-contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { AuthenticatedApi, AuthenticatedApiError } from "#/api/authenticated";
@@ -53,29 +52,63 @@ const outcome = (request: PluginEnrichmentRequest) =>
 
 describe("plugin entity enrichment", () => {
 	layer(entitiesApi)((test) => {
-		test.effect(
-			"refuses plugins that do not contribute to the document",
-			() =>
-				Effect.gen(function* () {
-					calls.length = 0;
-					expect(
-						yield* outcome({
-							entityId,
-							action: "retry",
-							operation: "population",
-							pluginId: PluginId.make("plugin-2"),
-						}),
-					).toEqual({ outcome: "failure", reason: "invalid-request" });
-					expect(calls).toEqual([]);
-				}),
-			testTimeout,
+		test.effect("refuses plugins that do not contribute to the document", () =>
+			Effect.gen(function* () {
+				calls.length = 0;
+				expect(
+					yield* outcome({
+						entityId,
+						action: "retry",
+						operation: "population",
+						pluginId: PluginId.make("plugin-2"),
+					}),
+				).toEqual({ outcome: "failure", reason: "invalid-request" });
+				expect(calls).toEqual([]);
+			}),
 		);
 
-		test.effect(
-			"forwards enrichment requests and maps failures",
-			() =>
-				Effect.gen(function* () {
-					calls.length = 0;
+		test.effect("forwards enrichment requests and maps failures", () =>
+			Effect.gen(function* () {
+				calls.length = 0;
+				expect(
+					yield* outcome({
+						entityId,
+						action: "retry",
+						pluginId: contributor,
+						operation: "population",
+					}),
+				).toEqual({ outcome: "success", value: { enrichmentRequestId: "enrichment-job" } });
+				expect(calls).toEqual([
+					{
+						params: { entityId },
+						payload: { action: "retry", pluginId: contributor, operation: "population" },
+					},
+				]);
+				expect(
+					yield* outcome({
+						entityId,
+						action: "retry",
+						pluginId: contributor,
+						operation: "translation",
+					}),
+				).toEqual({ outcome: "success", value: { enrichmentRequestId: "enrichment-job" } });
+				expect(calls.at(-1)).toEqual({
+					params: { entityId },
+					payload: { action: "retry", pluginId: contributor, operation: "translation" },
+				});
+
+				failures.push(
+					new EntityNotFound({ reason: { entityId, code: "entity-not-found" } }),
+					new EntityEnrichmentRefused({ reason: { code: "provider-unavailable" } }),
+					new AuthUnauthorized({ reason: { code: "authentication-required" } }),
+					new Error("offline"),
+				);
+				for (const reason of [
+					"invalid-request",
+					"invalid-request",
+					"invalid-request",
+					"transport",
+				] as const) {
 					expect(
 						yield* outcome({
 							entityId,
@@ -83,49 +116,9 @@ describe("plugin entity enrichment", () => {
 							pluginId: contributor,
 							operation: "population",
 						}),
-					).toEqual({ outcome: "success", value: { enrichmentRequestId: "enrichment-job" } });
-					expect(calls).toEqual([
-						{
-							params: { entityId },
-							payload: { action: "retry", pluginId: contributor, operation: "population" },
-						},
-					]);
-					expect(
-						yield* outcome({
-							entityId,
-							action: "retry",
-							pluginId: contributor,
-							operation: "translation",
-						}),
-					).toEqual({ outcome: "success", value: { enrichmentRequestId: "enrichment-job" } });
-					expect(calls.at(-1)).toEqual({
-						params: { entityId },
-						payload: { action: "retry", pluginId: contributor, operation: "translation" },
-					});
-
-					failures.push(
-						new EntityNotFound({ reason: { entityId, code: "entity-not-found" } }),
-						new EntityEnrichmentRefused({ reason: { code: "provider-unavailable" } }),
-						new AuthUnauthorized({ reason: { code: "authentication-required" } }),
-						new Error("offline"),
-					);
-					for (const reason of [
-						"invalid-request",
-						"invalid-request",
-						"invalid-request",
-						"transport",
-					] as const) {
-						expect(
-							yield* outcome({
-								entityId,
-								action: "retry",
-								pluginId: contributor,
-								operation: "population",
-							}),
-						).toEqual({ reason, outcome: "failure" });
-					}
-				}),
-			testTimeout,
+					).toEqual({ reason, outcome: "failure" });
+				}
+			}),
 		);
 	});
 });

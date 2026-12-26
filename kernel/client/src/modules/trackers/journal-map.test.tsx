@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { TestKernelI18nProvider } from "#/modules/i18n/provider.test-support";
 

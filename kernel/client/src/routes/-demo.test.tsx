@@ -2,9 +2,8 @@ import { describe, expect } from "bun:test";
 
 import type { AccessClass } from "@ryot-io/contract/oauth";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import { HostedAuthError } from "#/modules/auth/hosted-service";
@@ -97,43 +96,36 @@ describe("demo entry route", () => {
 				expect(mounted.hostedCallCount()).toBe(0);
 				expect(mounted.prepared).toEqual([]);
 			}),
-		testTimeout,
 	);
 
 	it.live.each([
 		["demo", "ryot-demo-web"],
 		["standard", "ryot-web"],
-	] as const)(
-		"uses the %s hosted mode to launch %s",
-		([mode, clientId]) =>
-			Effect.gen(function* () {
-				const mounted = mountDemo({ mode });
+	] as const)("uses the %s hosted mode to launch %s", ([mode, clientId]) =>
+		Effect.gen(function* () {
+			const mounted = mountDemo({ mode });
 
-				yield* Effect.promise(() => waitFor(() => expect(mounted.launched).toHaveLength(1)));
-				expect(mounted.hostedCallCount()).toBe(1);
-				expect(mounted.prepared).toHaveLength(1);
-				expect(mounted.prepared[0]?.client).toMatchObject({
-					clientId,
-					nativeApplicationId: null,
-					callbackUri: `${window.location.origin}/auth/callback`,
-				});
-				expect(mounted.launched[0]?.client.clientId).toBe(clientId);
-			}),
-		testTimeout,
+			yield* Effect.promise(() => waitFor(() => expect(mounted.launched).toHaveLength(1)));
+			expect(mounted.hostedCallCount()).toBe(1);
+			expect(mounted.prepared).toHaveLength(1);
+			expect(mounted.prepared[0]?.client).toMatchObject({
+				clientId,
+				nativeApplicationId: null,
+				callbackUri: `${window.location.origin}/auth/callback`,
+			});
+			expect(mounted.launched[0]?.client.clientId).toBe(clientId);
+		}),
 	);
 
-	it.live(
-		"routes native invocation through ordinary authentication",
-		() =>
-			Effect.gen(function* () {
-				const mounted = mountDemo({ native: true });
+	it.live("routes native invocation through ordinary authentication", () =>
+		Effect.gen(function* () {
+			const mounted = mountDemo({ native: true });
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(mounted.router.state.location.pathname).toBe("/auth")),
-				);
-				expect(mounted.hostedCallCount()).toBe(0);
-				expect(mounted.prepared).toEqual([undefined]);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(mounted.router.state.location.pathname).toBe("/auth")),
+			);
+			expect(mounted.hostedCallCount()).toBe(0);
+			expect(mounted.prepared).toEqual([undefined]);
+		}),
 	);
 });

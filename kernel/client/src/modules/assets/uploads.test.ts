@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Effect, Fiber, Layer } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -46,67 +45,61 @@ const withUploads = Effect.fnUntraced(function* <A, E>(
 }, Effect.scoped);
 
 describe("uploads", () => {
-	it.live(
-		"hides a sized temporary intent and its byte transfer behind one token",
-		() =>
-			Effect.gen(function* () {
-				const transfers: unknown[] = [];
+	it.live("hides a sized temporary intent and its byte transfer behind one token", () =>
+		Effect.gen(function* () {
+			const transfers: unknown[] = [];
 
-				yield* withUploads(
-					{
-						putBytes: (_scope, transfer) => {
-							transfers.push(transfer);
-							return Effect.succeed(token);
-						},
-						createIntent: (_scope, apiRequest) => {
-							expect(apiRequest.payload).toEqual({
-								size: 8,
-								kind: "temporary",
-								fileName: "items.csv",
-								contentType: "text/csv",
-							});
-							return Effect.succeed(intent);
-						},
-					},
-					Effect.map(temporaryUpload(scope, request), (value) =>
-						expect(value).toEqual<unknown>({ token, action: "temporary" }),
-					),
-				);
-
-				expect(transfers).toEqual([
-					{
-						source: request.source,
-						contentType: "text/csv",
-						headers: { "content-type": "text/csv" },
-						uploadUrl: "uploads/intents/intent-1?ticket=signed",
-					},
-				]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"creates a permanent asset through the same intent and byte transfer path",
-		() =>
-			withUploads(
+			yield* withUploads(
 				{
+					putBytes: (_scope, transfer) => {
+						transfers.push(transfer);
+						return Effect.succeed(token);
+					},
 					createIntent: (_scope, apiRequest) => {
-						expect(apiRequest.payload.kind).toBe("permanent");
+						expect(apiRequest.payload).toEqual({
+							size: 8,
+							kind: "temporary",
+							fileName: "items.csv",
+							contentType: "text/csv",
+						});
 						return Effect.succeed(intent);
 					},
-					putBytes: (_scope, transfer) => {
-						expect(transfer.source).toBe(request.source);
-						return Effect.succeed({ type: "local" as const, key: "permanent/items.csv" });
-					},
 				},
-				Effect.map(permanentUpload(scope), (value) =>
-					expect(value).toEqual<unknown>({
-						action: "permanent",
-						asset: { type: "local", key: "permanent/items.csv" },
-					}),
+				Effect.map(temporaryUpload(scope, request), (value) =>
+					expect(value).toEqual<unknown>({ token, action: "temporary" }),
 				),
+			);
+
+			expect(transfers).toEqual([
+				{
+					source: request.source,
+					contentType: "text/csv",
+					headers: { "content-type": "text/csv" },
+					uploadUrl: "uploads/intents/intent-1?ticket=signed",
+				},
+			]);
+		}),
+	);
+
+	it.live("creates a permanent asset through the same intent and byte transfer path", () =>
+		withUploads(
+			{
+				createIntent: (_scope, apiRequest) => {
+					expect(apiRequest.payload.kind).toBe("permanent");
+					return Effect.succeed(intent);
+				},
+				putBytes: (_scope, transfer) => {
+					expect(transfer.source).toBe(request.source);
+					return Effect.succeed({ type: "local" as const, key: "permanent/items.csv" });
+				},
+			},
+			Effect.map(permanentUpload(scope), (value) =>
+				expect(value).toEqual<unknown>({
+					action: "permanent",
+					asset: { type: "local", key: "permanent/items.csv" },
+				}),
 			),
-		testTimeout,
+		),
 	);
 
 	let released = false;
@@ -127,73 +120,61 @@ describe("uploads", () => {
 				),
 		}),
 	)((test) => {
-		test.effect(
-			"interrupts the byte transfer when the scope is torn down",
-			() =>
-				Effect.gen(function* () {
-					const pending = yield* Effect.forkChild(temporaryUpload(scope, request), {
-						startImmediately: true,
-					});
+		test.effect("interrupts the byte transfer when the scope is torn down", () =>
+			Effect.gen(function* () {
+				const pending = yield* Effect.forkChild(temporaryUpload(scope, request), {
+					startImmediately: true,
+				});
 
-					expect(started).toBe(true);
-					yield* Fiber.interrupt(pending);
-					expect(released).toBe(true);
-				}),
-			testTimeout,
+				expect(started).toBe(true);
+				yield* Fiber.interrupt(pending);
+				expect(released).toBe(true);
+			}),
 		);
 	});
 
-	it.live(
-		"treats a completion that is not a temporary token as a malformed result",
-		() =>
-			withUploads(
+	it.live("treats a completion that is not a temporary token as a malformed result", () =>
+		withUploads(
+			{
+				createIntent: () => Effect.succeed(intent),
+				putBytes: () => Effect.succeed({ type: "local" as const, key: "permanent/items.csv" }),
+			},
+			Effect.map(temporaryUploadOutcome(scope, request), (value) =>
+				expect(value).toEqual<unknown>({ outcome: "failure", reason: "malformed-result" }),
+			),
+		),
+	);
+
+	it.live("treats a completion that is not a permanent locator as a malformed result", () =>
+		withUploads(
+			{ putBytes: () => Effect.succeed(token), createIntent: () => Effect.succeed(intent) },
+			Effect.map(permanentUploadOutcome(scope), (value) =>
+				expect(value).toEqual<unknown>({ outcome: "failure", reason: "malformed-result" }),
+			),
+		),
+	);
+
+	it.live("separates a declared upload rejection from a transport failure", () =>
+		Effect.gen(function* () {
+			yield* withUploads(
 				{
 					createIntent: () => Effect.succeed(intent),
-					putBytes: () => Effect.succeed({ type: "local" as const, key: "permanent/items.csv" }),
+					putBytes: () => Effect.fail(new AuthenticatedApiError({ cause: 500 })),
 				},
 				Effect.map(temporaryUploadOutcome(scope, request), (value) =>
-					expect(value).toEqual<unknown>({ outcome: "failure", reason: "malformed-result" }),
+					expect(value).toEqual<unknown>({ outcome: "failure", reason: "operation-failed" }),
 				),
-			),
-		testTimeout,
-	);
+			);
 
-	it.live(
-		"treats a completion that is not a permanent locator as a malformed result",
-		() =>
-			withUploads(
-				{ putBytes: () => Effect.succeed(token), createIntent: () => Effect.succeed(intent) },
-				Effect.map(permanentUploadOutcome(scope), (value) =>
-					expect(value).toEqual<unknown>({ outcome: "failure", reason: "malformed-result" }),
+			yield* withUploads(
+				{
+					createIntent: () => Effect.succeed(intent),
+					putBytes: () => Effect.fail(new AuthenticatedApiError({ cause: new Error("offline") })),
+				},
+				Effect.map(temporaryUploadOutcome(scope, request), (value) =>
+					expect(value).toEqual<unknown>({ outcome: "failure", reason: "transport" }),
 				),
-			),
-		testTimeout,
-	);
-
-	it.live(
-		"separates a declared upload rejection from a transport failure",
-		() =>
-			Effect.gen(function* () {
-				yield* withUploads(
-					{
-						createIntent: () => Effect.succeed(intent),
-						putBytes: () => Effect.fail(new AuthenticatedApiError({ cause: 500 })),
-					},
-					Effect.map(temporaryUploadOutcome(scope, request), (value) =>
-						expect(value).toEqual<unknown>({ outcome: "failure", reason: "operation-failed" }),
-					),
-				);
-
-				yield* withUploads(
-					{
-						createIntent: () => Effect.succeed(intent),
-						putBytes: () => Effect.fail(new AuthenticatedApiError({ cause: new Error("offline") })),
-					},
-					Effect.map(temporaryUploadOutcome(scope, request), (value) =>
-						expect(value).toEqual<unknown>({ outcome: "failure", reason: "transport" }),
-					),
-				);
-			}),
-		testTimeout,
+			);
+		}),
 	);
 });

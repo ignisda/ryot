@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { record, scopeSources, settings, t } from "./fixtures.test-support";
 import { libraryViews } from "./views";

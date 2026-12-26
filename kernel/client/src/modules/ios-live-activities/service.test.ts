@@ -6,8 +6,7 @@ import type {
 	IosLiveActivityContent,
 	PluginIosLiveActivityRequest,
 } from "@ryot-io/plugin-client-contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Deferred, Effect, Fiber } from "effect";
 
 import { ServerOrigin } from "#/api/origin";
@@ -77,61 +76,51 @@ const harness = (
 };
 
 describe("iOS Live Activity authority", () => {
-	it.effect(
-		"ends the revoked installation and refuses stale requests",
-		() =>
-			Effect.gen(function* () {
-				const state = harness();
-				const service = yield* state.service;
-				yield* service.setScope(scope, [
-					installation,
-					{ ...installation, installationId: "second" },
-				]);
-				yield* service.revoke(scope, installation.installationId);
-				expect(state.retained.at(-1)).toEqual(state.retained[0]?.slice(1));
-				expect(yield* service.outcome(scope, contributors, true, request, () => false)).toEqual({
-					outcome: "success",
-					value: { status: "denied" },
-				});
-				expect(state.calls).toEqual([]);
-			}),
-		testTimeout,
+	it.effect("ends the revoked installation and refuses stale requests", () =>
+		Effect.gen(function* () {
+			const state = harness();
+			const service = yield* state.service;
+			yield* service.setScope(scope, [installation, { ...installation, installationId: "second" }]);
+			yield* service.revoke(scope, installation.installationId);
+			expect(state.retained.at(-1)).toEqual(state.retained[0]?.slice(1));
+			expect(yield* service.outcome(scope, contributors, true, request, () => false)).toEqual({
+				outcome: "success",
+				value: { status: "denied" },
+			});
+			expect(state.calls).toEqual([]);
+		}),
 	);
 
-	it.effect(
-		"rejects foreign contributors, installations, scopes, and inactive starts",
-		() => {
-			const state = harness();
-			return Effect.gen(function* () {
-				const service = yield* state.service;
-				yield* service.setScope(scope, [installation]);
-				expect(yield* service.outcome(scope, [], true, request, () => true)).toEqual({
-					outcome: "failure",
-					reason: "invalid-request",
-				});
-				expect(
-					yield* service.outcome(
-						{ ...scope, userId: "other" },
-						contributors,
-						true,
-						request,
-						() => true,
-					),
-				).toEqual({ outcome: "failure", reason: "invalid-request" });
-				expect(yield* service.outcome(scope, contributors, false, request, () => true)).toEqual({
-					outcome: "success",
-					value: { status: "foreground-required" },
-				});
-				yield* service.setScope(scope, [{ ...installation, installationId: "replacement" }]);
-				expect(yield* service.outcome(scope, contributors, true, request, () => true)).toEqual({
-					outcome: "failure",
-					reason: "invalid-request",
-				});
-				expect(state.calls).toEqual([]);
+	it.effect("rejects foreign contributors, installations, scopes, and inactive starts", () => {
+		const state = harness();
+		return Effect.gen(function* () {
+			const service = yield* state.service;
+			yield* service.setScope(scope, [installation]);
+			expect(yield* service.outcome(scope, [], true, request, () => true)).toEqual({
+				outcome: "failure",
+				reason: "invalid-request",
 			});
-		},
-		testTimeout,
-	);
+			expect(
+				yield* service.outcome(
+					{ ...scope, userId: "other" },
+					contributors,
+					true,
+					request,
+					() => true,
+				),
+			).toEqual({ outcome: "failure", reason: "invalid-request" });
+			expect(yield* service.outcome(scope, contributors, false, request, () => true)).toEqual({
+				outcome: "success",
+				value: { status: "foreground-required" },
+			});
+			yield* service.setScope(scope, [{ ...installation, installationId: "replacement" }]);
+			expect(yield* service.outcome(scope, contributors, true, request, () => true)).toEqual({
+				outcome: "failure",
+				reason: "invalid-request",
+			});
+			expect(state.calls).toEqual([]);
+		});
+	});
 
 	it.effect(
 		"derives opaque owners and clears native ownership on logout and catalog removal",
@@ -159,82 +148,70 @@ describe("iOS Live Activity authority", () => {
 				});
 			});
 		},
-		testTimeout,
 	);
 
-	it.effect(
-		"does not publish a request whose scope changed during native reconciliation",
-		() => {
-			let block = false;
-			return Effect.gen(function* () {
-				const started = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const state = harness({
-					retain: () =>
-						block
-							? Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
-							: Effect.void,
-				});
-				const service = yield* state.service;
-				yield* service.setScope(scope, [installation]);
-				block = true;
-				const pending = yield* Effect.forkChild(
-					service.outcome(scope, contributors, true, request, () => true),
-				);
-				yield* Deferred.await(started);
-				const logout = yield* Effect.forkChild(service.setScope(undefined));
-				yield* Effect.yieldNow;
-				block = false;
-				yield* Deferred.succeed(release, undefined);
-				expect(yield* Fiber.join(pending)).toEqual({
-					outcome: "failure",
-					reason: "invalid-request",
-				});
-				yield* Fiber.join(logout);
-				expect(state.calls).toEqual([]);
+	it.effect("does not publish a request whose scope changed during native reconciliation", () => {
+		let block = false;
+		return Effect.gen(function* () {
+			const started = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const state = harness({
+				retain: () =>
+					block
+						? Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release)))
+						: Effect.void,
 			});
-		},
-		testTimeout,
-	);
+			const service = yield* state.service;
+			yield* service.setScope(scope, [installation]);
+			block = true;
+			const pending = yield* Effect.forkChild(
+				service.outcome(scope, contributors, true, request, () => true),
+			);
+			yield* Deferred.await(started);
+			const logout = yield* Effect.forkChild(service.setScope(undefined));
+			yield* Effect.yieldNow;
+			block = false;
+			yield* Deferred.succeed(release, undefined);
+			expect(yield* Fiber.join(pending)).toEqual({ outcome: "failure", reason: "invalid-request" });
+			yield* Fiber.join(logout);
+			expect(state.calls).toEqual([]);
+		});
+	});
 
-	it.effect(
-		"bounds UTF-8 content and classifies native failures",
-		() => {
-			const state = harness({ fail: true });
-			return Effect.gen(function* () {
-				const service = yield* state.service;
-				yield* service.setScope(scope, [installation]);
-				const text = "界".repeat(96);
-				expect(
-					yield* service.outcome(
-						scope,
-						contributors,
-						true,
-						{
-							...request,
-							content: {
-								...content,
-								title: text,
-								status: text,
-								detail: "界".repeat(160),
-								primary: { text, label: text, kind: "text" },
-								secondary: { text, label: text, kind: "text" },
-								metrics: [
-									{ label: text, value: text },
-									{ label: text, value: text },
-								],
-							},
+	it.effect("bounds UTF-8 content and classifies native failures", () => {
+		const state = harness({ fail: true });
+		return Effect.gen(function* () {
+			const service = yield* state.service;
+			yield* service.setScope(scope, [installation]);
+			const text = "界".repeat(96);
+			expect(
+				yield* service.outcome(
+					scope,
+					contributors,
+					true,
+					{
+						...request,
+						content: {
+							...content,
+							title: text,
+							status: text,
+							detail: "界".repeat(160),
+							primary: { text, label: text, kind: "text" },
+							secondary: { text, label: text, kind: "text" },
+							metrics: [
+								{ label: text, value: text },
+								{ label: text, value: text },
+							],
 						},
-						() => true,
-					),
-				).toEqual({ outcome: "failure", reason: "invalid-request" });
-				expect(state.calls).toEqual([]);
-				expect(yield* service.outcome(scope, contributors, true, request, () => true)).toEqual({
-					outcome: "failure",
-					reason: "transport",
-				});
+					},
+					() => true,
+				),
+			).toEqual({ outcome: "failure", reason: "invalid-request" });
+			expect(state.calls).toEqual([]);
+			expect(yield* service.outcome(scope, contributors, true, request, () => true)).toEqual({
+				outcome: "failure",
+				reason: "transport",
 			});
-		},
-		testTimeout,
-	);
+		});
+	});
 });

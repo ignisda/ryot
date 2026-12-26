@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Option } from "effect";
 
 import {
@@ -63,19 +62,16 @@ describe("OAuth return capture", () => {
 		expect(replaced).toEqual([]);
 	});
 
-	it.effect(
-		"hands out a recorded fragment only once",
-		() =>
-			Effect.gen(function* () {
-				const capture = makeOAuthReturnCapture(() => undefined);
-				const { history } = makeHistory();
-				yield* capture.record(
-					captureOAuthReturnFragment(location("/settings/oauth-return", "#status=failed"), history),
-				);
+	it.effect("hands out a recorded fragment only once", () =>
+		Effect.gen(function* () {
+			const capture = makeOAuthReturnCapture(() => undefined);
+			const { history } = makeHistory();
+			yield* capture.record(
+				captureOAuthReturnFragment(location("/settings/oauth-return", "#status=failed"), history),
+			);
 
-				expect(Option.getOrUndefined(yield* capture.take)).toEqual({ status: "failed" });
-				expect(Option.isNone(yield* capture.take)).toBe(true);
-			}),
-		testTimeout,
+			expect(Option.getOrUndefined(yield* capture.take)).toEqual({ status: "failed" });
+			expect(Option.isNone(yield* capture.take)).toBe(true);
+		}),
 	);
 });

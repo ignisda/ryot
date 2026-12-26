@@ -4,8 +4,7 @@ import type { ContractPayload, ContractRequest, ContractSuccess } from "@ryot-io
 import type { PluginRevisionClient } from "@ryot-io/contract/modules/plugins/schemas";
 import type { PluginThemeSnapshot } from "@ryot-io/plugin-client-contract";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Deferred, Effect, Fiber, Layer, ManagedRuntime, Schedule } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -148,46 +147,41 @@ describe("plugin catalog service", () => {
 				});
 			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
 		},
-		testTimeout,
 	);
 
-	it.live(
-		"fetches each revision's client data once per server, sharing a fetch in flight",
-		() => {
-			const response = page([row], { hasMore: false, nextCursor: null });
-			const gate = Deferred.makeUnsafe<void>();
-			const { ryot, calls, runtime, revisionRequests } = makeCatalogRuntime(
-				[response, response, response, response],
-				() => Deferred.await(gate).pipe(Effect.as(revisionClient)),
+	it.live("fetches each revision's client data once per server, sharing a fetch in flight", () => {
+		const response = page([row], { hasMore: false, nextCursor: null });
+		const gate = Deferred.makeUnsafe<void>();
+		const { ryot, calls, runtime, revisionRequests } = makeCatalogRuntime(
+			[response, response, response, response],
+			() => Deferred.await(gate).pipe(Effect.as(revisionClient)),
+		);
+		const load = (loadScope: ApiScope) =>
+			Effect.promise(() =>
+				runtime.runPromise(
+					Effect.flatMap(PluginCatalogService, (service) => service.load(ryot, loadScope)),
+				),
 			);
-			const load = (loadScope: ApiScope) =>
-				Effect.promise(() =>
-					runtime.runPromise(
-						Effect.flatMap(PluginCatalogService, (service) => service.load(ryot, loadScope)),
-					),
-				);
 
-			return Effect.gen(function* () {
-				const parallel = yield* Effect.forkChild(
-					Effect.all([load(scope), load(scope)], { concurrency: "unbounded" }),
-				);
-				yield* Effect.suspend(() =>
-					calls.length === 2 ? Effect.void : Effect.fail("loads have not queried yet"),
-				).pipe(Effect.retry(Schedule.spaced("2 millis")));
-				yield* Effect.sleep("20 millis");
-				yield* Deferred.succeed(gate, undefined);
-				const loaded = yield* Fiber.join(parallel);
-				expect(loaded.map(({ entries }) => entries)).toEqual<unknown>([[entry], [entry]]);
-				expect((yield* load(scope)).entries).toEqual<unknown>([entry]);
-				expect((yield* load(otherServer)).entries).toEqual<unknown>([entry]);
-				expect(revisionRequests).toEqual([
-					`${scope.serverUrl} source-hash`,
-					`${otherServer.serverUrl} source-hash`,
-				]);
-			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
-		},
-		testTimeout,
-	);
+		return Effect.gen(function* () {
+			const parallel = yield* Effect.forkChild(
+				Effect.all([load(scope), load(scope)], { concurrency: "unbounded" }),
+			);
+			yield* Effect.suspend(() =>
+				calls.length === 2 ? Effect.void : Effect.fail("loads have not queried yet"),
+			).pipe(Effect.retry(Schedule.spaced("2 millis")));
+			yield* Effect.sleep("20 millis");
+			yield* Deferred.succeed(gate, undefined);
+			const loaded = yield* Fiber.join(parallel);
+			expect(loaded.map(({ entries }) => entries)).toEqual<unknown>([[entry], [entry]]);
+			expect((yield* load(scope)).entries).toEqual<unknown>([entry]);
+			expect((yield* load(otherServer)).entries).toEqual<unknown>([entry]);
+			expect(revisionRequests).toEqual([
+				`${scope.serverUrl} source-hash`,
+				`${otherServer.serverUrl} source-hash`,
+			]);
+		}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+	});
 
 	it.live(
 		"lists a plugin without client data its fetch failed for and retries it on the next load",
@@ -236,6 +230,5 @@ describe("plugin catalog service", () => {
 				]);
 			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
 		},
-		testTimeout,
 	);
 });

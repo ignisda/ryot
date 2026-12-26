@@ -10,8 +10,7 @@ import {
 	PluginPackageId,
 	SavedViewId,
 } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { AuthenticatedApi, type AuthenticatedApiError } from "#/api/authenticated";
@@ -88,30 +87,24 @@ const recordingLayer = (
 describe("calendar source visibility outcome", () => {
 	const accepted: unknown[] = [];
 	layer(recordingLayer(accepted))((test) => {
-		test.effect(
-			"forwards a request from the kernel calendar document",
-			() =>
-				Effect.gen(function* () {
-					expect(yield* outcome(calendarPage)).toEqual({ value: null, outcome: "success" });
-					expect(accepted).toEqual([{ payload: request }]);
-				}),
-			testTimeout,
+		test.effect("forwards a request from the kernel calendar document", () =>
+			Effect.gen(function* () {
+				expect(yield* outcome(calendarPage)).toEqual({ value: null, outcome: "success" });
+				expect(accepted).toEqual([{ payload: request }]);
+			}),
 		);
 	});
 
 	const rejected: unknown[] = [];
 	layer(recordingLayer(rejected))((test) => {
-		test.effect(
-			"rejects plugin pages and other kernel renderers without calling the server",
-			() =>
-				Effect.gen(function* () {
-					const invalid = { outcome: "failure", reason: "invalid-request" };
-					expect(yield* outcome(pluginPage)).toEqual<unknown>(invalid);
-					expect(yield* outcome(kernelSavedView("Entity browser"))).toEqual<unknown>(invalid);
-					expect(yield* outcome(kernelEntityPage)).toEqual<unknown>(invalid);
-					expect(rejected).toEqual([]);
-				}),
-			testTimeout,
+		test.effect("rejects plugin pages and other kernel renderers without calling the server", () =>
+			Effect.gen(function* () {
+				const invalid = { outcome: "failure", reason: "invalid-request" };
+				expect(yield* outcome(pluginPage)).toEqual<unknown>(invalid);
+				expect(yield* outcome(kernelSavedView("Entity browser"))).toEqual<unknown>(invalid);
+				expect(yield* outcome(kernelEntityPage)).toEqual<unknown>(invalid);
+				expect(rejected).toEqual([]);
+			}),
 		);
 	});
 });

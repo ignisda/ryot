@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
@@ -26,119 +25,104 @@ const requestUrl = (input: Parameters<typeof fetch>[0]) => {
 };
 
 describe("hosted auth service demo sign-in", () => {
-	it.live.each(["demo", "standard"] as const)(
-		"accepts the %s mode",
-		(mode) =>
-			Effect.gen(function* () {
-				const requests: Array<{ url: string; init?: RequestInit }> = [];
-				const request = requestDemoSignIn((input, init) => {
-					requests.push({ init, url: requestUrl(input) });
-					return Promise.resolve(Response.json({ mode }));
-				}, "https://ryot.example");
+	it.live.each(["demo", "standard"] as const)("accepts the %s mode", (mode) =>
+		Effect.gen(function* () {
+			const requests: Array<{ url: string; init?: RequestInit }> = [];
+			const request = requestDemoSignIn((input, init) => {
+				requests.push({ init, url: requestUrl(input) });
+				return Promise.resolve(Response.json({ mode }));
+			}, "https://ryot.example");
 
-				expect(yield* request).toEqual({ mode });
-				expect(requests).toHaveLength(1);
-				expect(requests[0]?.url).toBe("https://ryot.example/api/auth/demo/sign-in");
-				expect(requests[0]?.init).toMatchObject({
-					body: "{}",
-					method: "POST",
-					cache: "no-store",
-					credentials: "same-origin",
-				});
-			}),
-		testTimeout,
+			expect(yield* request).toEqual({ mode });
+			expect(requests).toHaveLength(1);
+			expect(requests[0]?.url).toBe("https://ryot.example/api/auth/demo/sign-in");
+			expect(requests[0]?.init).toMatchObject({
+				body: "{}",
+				method: "POST",
+				cache: "no-store",
+				credentials: "same-origin",
+			});
+		}),
 	);
 
-	it.live(
-		"rejects an unavailable response without exposing its payload",
-		() =>
-			Effect.gen(function* () {
-				const request = requestDemoSignIn(
-					() => Promise.resolve(Response.json({ email: "demo@ryot.example" }, { status: 403 })),
-					"https://ryot.example",
-				);
+	it.live("rejects an unavailable response without exposing its payload", () =>
+		Effect.gen(function* () {
+			const request = requestDemoSignIn(
+				() => Promise.resolve(Response.json({ email: "demo@ryot.example" }, { status: 403 })),
+				"https://ryot.example",
+			);
 
-				expect(yield* Effect.flip(request)).toMatchObject({
-					_tag: "HostedAuthError",
-					reason: kernelMessage("client.auth.hosted.demo-open-failed"),
-				});
-			}),
-		testTimeout,
+			expect(yield* Effect.flip(request)).toMatchObject({
+				_tag: "HostedAuthError",
+				reason: kernelMessage("client.auth.hosted.demo-open-failed"),
+			});
+		}),
 	);
 });
 
 describe("hosted auth initialization status", () => {
-	it.live.each(["initializing", "ready"] as const)(
-		"accepts the %s status",
-		(status) =>
-			Effect.gen(function* () {
-				const requests: Array<{ url: string; init?: RequestInit }> = [];
-				const request = requestInitializationStatus((input, init) => {
-					requests.push({ init, url: requestUrl(input) });
-					return Promise.resolve(Response.json({ status }));
-				}, "https://ryot.example");
+	it.live.each(["initializing", "ready"] as const)("accepts the %s status", (status) =>
+		Effect.gen(function* () {
+			const requests: Array<{ url: string; init?: RequestInit }> = [];
+			const request = requestInitializationStatus((input, init) => {
+				requests.push({ init, url: requestUrl(input) });
+				return Promise.resolve(Response.json({ status }));
+			}, "https://ryot.example");
 
-				expect(yield* request).toEqual({ status });
-				expect(requests).toHaveLength(1);
-				expect(requests[0]?.url).toBe("https://ryot.example/api/auth/initialization-status");
-				expect(requests[0]?.init).toMatchObject({
-					method: "GET",
-					cache: "no-store",
-					credentials: "same-origin",
-				});
-			}),
-		testTimeout,
+			expect(yield* request).toEqual({ status });
+			expect(requests).toHaveLength(1);
+			expect(requests[0]?.url).toBe("https://ryot.example/api/auth/initialization-status");
+			expect(requests[0]?.init).toMatchObject({
+				method: "GET",
+				cache: "no-store",
+				credentials: "same-origin",
+			});
+		}),
 	);
 
-	it.live(
-		"rejects an expired sign-in session",
-		() =>
-			Effect.gen(function* () {
-				const request = requestInitializationStatus(
-					() => Promise.resolve(Response.json({}, { status: 401 })),
-					"https://ryot.example",
-				);
+	it.live("rejects an expired sign-in session", () =>
+		Effect.gen(function* () {
+			const request = requestInitializationStatus(
+				() => Promise.resolve(Response.json({}, { status: 401 })),
+				"https://ryot.example",
+			);
 
-				expect(yield* Effect.flip(request)).toMatchObject({
-					_tag: "HostedAuthError",
-					reason: kernelMessage("client.auth.hosted.session-ended"),
-				});
-			}),
-		testTimeout,
+			expect(yield* Effect.flip(request)).toMatchObject({
+				_tag: "HostedAuthError",
+				reason: kernelMessage("client.auth.hosted.session-ended"),
+			});
+		}),
 	);
 });
 
 describe("hosted impersonation redemption", () => {
-	it.live(
-		"redeems the one-use ticket with same-origin credentials",
-		() =>
-			Effect.gen(function* () {
-				const requests: Array<{ readonly url: string; readonly init?: RequestInit }> = [];
-				let body: Promise<unknown> = Promise.resolve(undefined);
-				const result = yield* requestImpersonationRedeem(
-					(input, init) => {
-						body = new Request(input, init).json();
-						requests.push({ init, url: requestUrl(input) });
-						return Promise.resolve(
-							Response.json({ authorizationUrl: "https://identity.example/authorize" }),
-						);
-					},
-					"https://ryot.example",
-					"one-use-ticket",
-				);
+	it.live("redeems the one-use ticket with same-origin credentials", () =>
+		Effect.gen(function* () {
+			const requests: Array<{ readonly url: string; readonly init?: RequestInit }> = [];
+			let body: Promise<unknown> = Promise.resolve(undefined);
+			const result = yield* requestImpersonationRedeem(
+				(input, init) => {
+					body = new Request(input, init).json();
+					requests.push({ init, url: requestUrl(input) });
+					return Promise.resolve(
+						Response.json({ authorizationUrl: "https://identity.example/authorize" }),
+					);
+				},
+				"https://ryot.example",
+				"one-use-ticket",
+			);
 
-				expect(result).toEqual({ authorizationUrl: "https://identity.example/authorize" });
-				expect(requests).toHaveLength(1);
-				expect(requests[0]?.url).toBe("https://ryot.example/api/auth/impersonation/redeem");
-				expect(requests[0]?.init).toMatchObject({
-					method: "POST",
-					cache: "no-store",
-					credentials: "same-origin",
-					headers: { "content-type": "application/json" },
-				});
-				expect(yield* Effect.promise(() => body)).toEqual({ ticket: "one-use-ticket" });
-			}),
-		testTimeout,
+			expect(result).toEqual({ authorizationUrl: "https://identity.example/authorize" });
+			expect(requests).toHaveLength(1);
+			expect(requests[0]?.url).toBe("https://ryot.example/api/auth/impersonation/redeem");
+			expect(requests[0]?.init).toMatchObject({
+				method: "POST",
+				cache: "no-store",
+				credentials: "same-origin",
+				headers: { "content-type": "application/json" },
+			});
+			expect(yield* Effect.promise(() => body)).toEqual({ ticket: "one-use-ticket" });
+		}),
 	);
 });
 
@@ -161,34 +145,31 @@ describe("hosted auth TOTP enrollment", () => {
 });
 
 describe("hosted consent details", () => {
-	it.live(
-		"sends the signed query to the same-origin verification endpoint",
-		() =>
-			Effect.gen(function* () {
-				const requests: Array<{ url: string; init?: RequestInit }> = [];
-				const details = {
-					scopes: ["ryot:read"],
-					clientName: "Registered app",
-					redirectOrigin: "https://client.example",
-				} as const;
-				const result = yield* requestConsentDetails(
-					(input, init) => {
-						requests.push({ init, url: requestUrl(input) });
-						return Promise.resolve(Response.json(details));
-					},
-					"https://ryot.example",
-					"client_id=client&sig=signature",
-				);
-				expect(result).toEqual(details);
-				expect(requests).toHaveLength(1);
-				expect(requests[0]?.url).toBe("https://ryot.example/api/auth/oauth2/consent-details");
-				expect(requests[0]?.init?.method).toBe("POST");
-				expect(requests[0]?.init?.credentials).toBe("same-origin");
-				expect(requests[0]?.init?.cache).toBe("no-store");
-				expect(requests[0]?.init?.body).toBe('{"oauth_query":"client_id=client&sig=signature"}');
-				expect(requests[0]?.init?.headers).toEqual({ "content-type": "application/json" });
-			}),
-		testTimeout,
+	it.live("sends the signed query to the same-origin verification endpoint", () =>
+		Effect.gen(function* () {
+			const requests: Array<{ url: string; init?: RequestInit }> = [];
+			const details = {
+				scopes: ["ryot:read"],
+				clientName: "Registered app",
+				redirectOrigin: "https://client.example",
+			} as const;
+			const result = yield* requestConsentDetails(
+				(input, init) => {
+					requests.push({ init, url: requestUrl(input) });
+					return Promise.resolve(Response.json(details));
+				},
+				"https://ryot.example",
+				"client_id=client&sig=signature",
+			);
+			expect(result).toEqual(details);
+			expect(requests).toHaveLength(1);
+			expect(requests[0]?.url).toBe("https://ryot.example/api/auth/oauth2/consent-details");
+			expect(requests[0]?.init?.method).toBe("POST");
+			expect(requests[0]?.init?.credentials).toBe("same-origin");
+			expect(requests[0]?.init?.cache).toBe("no-store");
+			expect(requests[0]?.init?.body).toBe('{"oauth_query":"client_id=client&sig=signature"}');
+			expect(requests[0]?.init?.headers).toEqual({ "content-type": "application/json" });
+		}),
 	);
 
 	it.live.each([
@@ -208,7 +189,6 @@ describe("hosted consent details", () => {
 				);
 				expect(error.code).toBe(code);
 			}),
-		testTimeout,
 	);
 });
 

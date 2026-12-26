@@ -5,8 +5,8 @@ import { EntitySchemaSlug, PluginId } from "@ryot-io/contract/schema/brands";
 import { testFormatters, testKernelText } from "@ryot-io/kernel-messages/testing";
 import { displayValueText } from "@ryot-io/plugin-ui-sdk/table";
 import type { LibrarySearchResult } from "@ryot-io/ryotql-recipes/saved-views";
+import { it } from "@ryot-io/testing/effect-test";
 import { arrayContaining } from "@ryot-io/testing/matchers";
-import { it } from "@voila.dev/effect-bun-test";
 import { Result } from "effect";
 
 import {

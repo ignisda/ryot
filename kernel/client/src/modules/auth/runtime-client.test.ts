@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { ServerOrigin } from "#/api/origin";
@@ -32,22 +31,18 @@ describe("runtime OAuth client", () => {
 					logoutUri: `${applicationId}:/auth/logout/callback`,
 				});
 			}),
-		testTimeout,
 	);
 
 	it.live.each([
 		Effect.succeed("io.ryot.unknown"),
 		Effect.fail(new RuntimeOAuthClientError({ cause: new Error("unavailable") })),
-	])(
-		"rejects an unreadable or unknown native application",
-		(getApplicationId) =>
-			Effect.gen(function* () {
-				const client = yield* makeRuntimeOAuthClient({ getApplicationId, isNative: () => true });
+	])("rejects an unreadable or unknown native application", (getApplicationId) =>
+		Effect.gen(function* () {
+			const client = yield* makeRuntimeOAuthClient({ getApplicationId, isNative: () => true });
 
-				expect(yield* Effect.flip(client.forServer(origin))).toMatchObject({
-					_tag: "RuntimeOAuthClientError",
-				});
-			}),
-		testTimeout,
+			expect(yield* Effect.flip(client.forServer(origin))).toMatchObject({
+				_tag: "RuntimeOAuthClientError",
+			});
+		}),
 	);
 });

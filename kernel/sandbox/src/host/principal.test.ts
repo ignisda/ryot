@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { type SandboxPrincipal, sandboxUserIsolationIdentity } from "./principal";
 

@@ -1,9 +1,8 @@
 import { describe, expect } from "bun:test";
 
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { testI18nWrapper } from "#/modules/i18n/provider.test-support";
@@ -54,57 +53,46 @@ const report: InstanceAdminMigrationReport = {
 };
 
 describe("MigrationReportView", () => {
-	it.live(
-		"expands a coded warning to reveal its per-record detail and total",
-		() =>
-			Effect.gen(function* () {
-				render(
-					<MigrationReportView
-						unauthorized={() => undefined}
-						load={() => Effect.succeed(report)}
-					/>,
-					{ wrapper: testI18nWrapper() },
-				);
+	it.live("expands a coded warning to reveal its per-record detail and total", () =>
+		Effect.gen(function* () {
+			render(
+				<MigrationReportView unauthorized={() => undefined} load={() => Effect.succeed(report)} />,
+				{ wrapper: testI18nWrapper() },
+			);
 
-				const toggle = yield* Effect.promise(() =>
-					screen.findByRole("button", { name: /Skipped malformed item/ }),
-				);
-				expect(toggle.getAttribute("aria-expanded")).toBe("false");
-				expect(screen.queryByText("Record one")).toBeNull();
+			const toggle = yield* Effect.promise(() =>
+				screen.findByRole("button", { name: /Skipped malformed item/ }),
+			);
+			expect(toggle.getAttribute("aria-expanded")).toBe("false");
+			expect(screen.queryByText("Record one")).toBeNull();
 
-				fireEvent.click(toggle);
+			fireEvent.click(toggle);
 
-				expect(toggle.getAttribute("aria-expanded")).toBe("true");
-				expect(screen.getByText("Record one")).toBeTruthy();
-				expect(screen.getByText("ent_1")).toBeTruthy();
-				expect(
-					screen.getByText(/and 1,233 more, queryable in migration_report_detail/),
-				).toBeTruthy();
-			}),
-		testTimeout,
+			expect(toggle.getAttribute("aria-expanded")).toBe("true");
+			expect(screen.getByText("Record one")).toBeTruthy();
+			expect(screen.getByText("ent_1")).toBeTruthy();
+			expect(screen.getByText(/and 1,233 more, queryable in migration_report_detail/)).toBeTruthy();
+		}),
 	);
 
-	it.live(
-		"relocks on unauthorized without showing a retry state",
-		() =>
-			Effect.gen(function* () {
-				let relocks = 0;
-				render(
-					<MigrationReportView
-						unauthorized={() => {
-							relocks += 1;
-						}}
-						load={() =>
-							Effect.fail(new AuthUnauthorized({ reason: { code: "admin-access-required" } }))
-						}
-					/>,
-					{ wrapper: testI18nWrapper() },
-				);
+	it.live("relocks on unauthorized without showing a retry state", () =>
+		Effect.gen(function* () {
+			let relocks = 0;
+			render(
+				<MigrationReportView
+					unauthorized={() => {
+						relocks += 1;
+					}}
+					load={() =>
+						Effect.fail(new AuthUnauthorized({ reason: { code: "admin-access-required" } }))
+					}
+				/>,
+				{ wrapper: testI18nWrapper() },
+			);
 
-				yield* Effect.promise(() => waitFor(() => expect(relocks).toBe(1)));
-				expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-				expect(screen.queryByRole("heading", { name: "Migration report" })).toBeNull();
-			}),
-		testTimeout,
+			yield* Effect.promise(() => waitFor(() => expect(relocks).toBe(1)));
+			expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+			expect(screen.queryByRole("heading", { name: "Migration report" })).toBeNull();
+		}),
 	);
 });

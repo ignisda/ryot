@@ -10,8 +10,7 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { createRyotClient } from "@ryot-io/plugin-client-sdk";
 import { createTestRyotAdapter } from "@ryot-io/plugin-client-sdk/testing";
 import { bindTestRequest, rowsResponse } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
@@ -205,34 +204,31 @@ const managedResponse = (
 };
 
 layer(PluginManagementService.layer.pipe(Layer.provideMerge(dependencies)))((test) => {
-	test.effect(
-		"keeps installations when a pending review can't be read",
-		() =>
-			Effect.gen(function* () {
-				const installation = managedInstallation();
-				const pageInfo = { limit: 100, hasMore: false, nextCursor: null };
-				const client = createRyotClient(
-					createTestRyotAdapter({
-						query: (request) =>
-							Effect.succeed(
-								"activations" in bindTestRequest(request).queries
-									? rowsResponse(
-											"activations",
-											[{ ...pendingActivation(), review: { changes: "unreadable" } }],
-											pageInfo,
-										)
-									: managedResponse(request, [installation], pageInfo),
-							),
-					}),
-				);
-				expect(yield* (yield* PluginManagementService).load(client)).toEqual({
-					publisher,
-					pendingActivations: [],
-					installations: [installation],
-					workspaces: [pluginWorkspace({ isActivated: false })],
-				});
-			}),
-		testTimeout,
+	test.effect("keeps installations when a pending review can't be read", () =>
+		Effect.gen(function* () {
+			const installation = managedInstallation();
+			const pageInfo = { limit: 100, hasMore: false, nextCursor: null };
+			const client = createRyotClient(
+				createTestRyotAdapter({
+					query: (request) =>
+						Effect.succeed(
+							"activations" in bindTestRequest(request).queries
+								? rowsResponse(
+										"activations",
+										[{ ...pendingActivation(), review: { changes: "unreadable" } }],
+										pageInfo,
+									)
+								: managedResponse(request, [installation], pageInfo),
+						),
+				}),
+			);
+			expect(yield* (yield* PluginManagementService).load(client)).toEqual({
+				publisher,
+				pendingActivations: [],
+				installations: [installation],
+				workspaces: [pluginWorkspace({ isActivated: false })],
+			});
+		}),
 	);
 
 	test.effect(
@@ -257,52 +253,45 @@ layer(PluginManagementService.layer.pipe(Layer.provideMerge(dependencies)))((tes
 					},
 				]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"marks only a replaced review as stale when approval is refused",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginManagementService;
-				const stale = yield* Effect.flip(
-					service.execute(scope, {
-						kind: "approve",
-						activation: pendingActivation({ id: "replaced" }),
-					}),
-				);
-				const withdrawn = yield* Effect.flip(
-					service.execute(scope, {
-						kind: "approve",
-						activation: pendingActivation({ id: "withdrawn" }),
-					}),
-				);
-				expect([stale.reviewStale, stale.detail]).toEqual([
-					true,
-					kernelMessage("client.plugins.error.activation-review-stale"),
-				]);
-				expect([withdrawn.reviewStale, withdrawn.detail]).toEqual([
-					false,
-					kernelMessage("client.plugins.error.pending-activation-not-found"),
-				]);
-			}),
-		testTimeout,
+	test.effect("marks only a replaced review as stale when approval is refused", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginManagementService;
+			const stale = yield* Effect.flip(
+				service.execute(scope, {
+					kind: "approve",
+					activation: pendingActivation({ id: "replaced" }),
+				}),
+			);
+			const withdrawn = yield* Effect.flip(
+				service.execute(scope, {
+					kind: "approve",
+					activation: pendingActivation({ id: "withdrawn" }),
+				}),
+			);
+			expect([stale.reviewStale, stale.detail]).toEqual([
+				true,
+				kernelMessage("client.plugins.error.activation-review-stale"),
+			]);
+			expect([withdrawn.reviewStale, withdrawn.detail]).toEqual([
+				false,
+				kernelMessage("client.plugins.error.pending-activation-not-found"),
+			]);
+		}),
 	);
 
-	test.effect(
-		"discards a draft at the draft revision that was shown",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginManagementService;
-				yield* service.execute(scope, { kind: "discard", workspace: pluginWorkspace() });
-				expect((yield* (yield* Commands).calls).slice(-1)).toEqual([
-					{
-						method: "discard",
-						request: { headers: {}, params: { draftRevision: 3, pluginId: "private-owner" } },
-					},
-				]);
-			}),
-		testTimeout,
+	test.effect("discards a draft at the draft revision that was shown", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginManagementService;
+			yield* service.execute(scope, { kind: "discard", workspace: pluginWorkspace() });
+			expect((yield* (yield* Commands).calls).slice(-1)).toEqual([
+				{
+					method: "discard",
+					request: { headers: {}, params: { draftRevision: 3, pluginId: "private-owner" } },
+				},
+			]);
+		}),
 	);
 
 	test.effect(
@@ -350,21 +339,17 @@ layer(PluginManagementService.layer.pipe(Layer.provideMerge(dependencies)))((tes
 					},
 				]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps the build's diagnostics with a failed build",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginManagementService;
-				const failure = yield* Effect.flip(service.inspect(scope, { uploadToken: "build-failed" }));
-				expect(failure.diagnostics).toEqual(inspectionFailures["build-failed"].diagnostics);
-				expect(
-					(yield* Effect.flip(service.inspect(scope, { uploadToken: "build-unavailable" })))
-						.diagnostics,
-				).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("keeps the build's diagnostics with a failed build", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginManagementService;
+			const failure = yield* Effect.flip(service.inspect(scope, { uploadToken: "build-failed" }));
+			expect(failure.diagnostics).toEqual(inspectionFailures["build-failed"].diagnostics);
+			expect(
+				(yield* Effect.flip(service.inspect(scope, { uploadToken: "build-unavailable" })))
+					.diagnostics,
+			).toEqual([]);
+		}),
 	);
 });
