@@ -44,7 +44,7 @@ import { SandboxExecutionAuthorityLive } from "../authorization/authority";
 import {
 	ScriptExecutionPrincipal,
 	type ScriptInstallationInitialization,
-	type ScriptPluginRevision,
+	ScriptPluginRevision,
 } from "../authorization/principal";
 import { SandboxRepository } from "./repository";
 
@@ -69,7 +69,7 @@ type World = {
 };
 
 const bootstrapPackage = (slug: string, version: string, packageId: PluginPackageId) => {
-	const value = revisionPackage(slug, version, `${slug}-entity`, packageId);
+	const value = revisionPackage(slug, version, `${slug}-${version}-entity`, packageId);
 	return {
 		...value,
 		manifest: {
@@ -639,6 +639,105 @@ const persistKernel = Effect.fn(function* (slug: string, compiledCode: string) {
 describe("single-statement script pin resolution", () => {
 	layer(SandboxExecutionAuthorityLive.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
 		test.effect(
+			"resolves children from a serialized pin after the plugin is updated",
+			() =>
+				Effect.gen(function* () {
+					const repository = yield* SandboxRepository;
+					const world = yield* createWorld("system");
+					const root = yield* repository.getScriptPin(world.scripts.task);
+					assert(root?.pluginRevision);
+					const codec = Schema.fromJsonString(ScriptPluginRevision);
+					const pluginRevision = yield* Schema.decodeEffect(codec)(
+						yield* Schema.encodeEffect(codec)(root.pluginRevision),
+					);
+
+					yield* supersede(world);
+					expect(
+						(yield* repository.getSchemaScope(pluginRevision.revisionId)).entitySchemaSlugs,
+					).toEqual([`${world.slug}-v1-entity`]);
+					const child = yield* repository.resolveWorkflowCallScript(
+						{ pluginRevision },
+						{
+							index: 0,
+							name: "child",
+							kind: "child",
+							args: { input: {}, workflowSlug: `${world.slug}-flow` },
+						},
+					);
+					assert(child);
+					expect(child.kind).toBe("workflow");
+					expect(child.contentHash).toBe(`${world.slug}.workflow-v1`);
+					expect(
+						(yield* repository.getScriptPin(child.scriptId, pluginRevision))?.pluginRevision,
+					).toEqual(root.pluginRevision);
+				}),
+			testTimeout,
+		);
+
+		test.effect(
+			"rejects foreign providers and unresolved environment configuration",
+			() =>
+				Effect.gen(function* () {
+					const repository = yield* SandboxRepository;
+					const world = yield* createWorld("system");
+					const foreign = yield* createWorld("system");
+					yield* run((db) =>
+						db
+							.update(schema.sandboxProvider)
+							.set({ pluginId: foreign.pluginId })
+							.where(eq(schema.sandboxProvider.pluginId, world.pluginId)),
+					);
+					expect(yield* repository.getScriptPin(world.scripts.details)).toBeNull();
+					yield* setPlugin(world, { environmentConfigRevisionId: null });
+					expect(yield* repository.getScriptPin(world.scripts.task)).toBeNull();
+				}),
+			testTimeout,
+		);
+
+		test.effect(
+			"rejects a revision whose sandbox authority belongs to another package",
+			() =>
+				Effect.gen(function* () {
+					const world = yield* createWorld("system");
+					const revisionId = yield* randomUuid;
+					const [original] = yield* run((db) =>
+						db
+							.select()
+							.from(schema.pluginRevision)
+							.where(eq(schema.pluginRevision.id, world.revisionId)),
+					);
+					assert(original);
+					yield* run((db) =>
+						db
+							.insert(schema.pluginRevision)
+							.values({
+								...original,
+								id: revisionId,
+								contentHash: revisionId,
+								sandboxAuthority: {
+									...original.sandboxAuthority,
+									packageId: PluginPackageId.make("test/other"),
+								},
+							}),
+					);
+					yield* run((db) =>
+						db
+							.update(schema.sandboxScript)
+							.set({ pluginRevisionId: revisionId })
+							.where(eq(schema.sandboxScript.id, world.scripts.task)),
+					);
+					yield* setPlugin(world, {
+						activeRevisionId: revisionId,
+						environmentConfigRevisionId: null,
+					});
+					yield* resolveEnvironmentConfigs;
+					yield* activeConfigId(world);
+					expect(yield* (yield* SandboxRepository).getScriptPin(world.scripts.task)).toBeNull();
+				}),
+			testTimeout,
+		);
+
+		test.effect(
 			"resolves every subject, pin and initialization from current persisted rows",
 			() =>
 				Effect.gen(function* () {
@@ -681,6 +780,8 @@ describe("single-statement script pin resolution", () => {
 									expect(pin.pluginRevision).toMatchObject({
 										scope: world.scope,
 										revisionId: world.revisionId,
+										userBootstrapScriptSlugs: [`${world.slug}.task`],
+										ownerId: world.scope === "user" ? world.userId : null,
 										configRevisionId:
 											mode.exact === "pinned" ? expected.configRevisionId : configRevisionId,
 									});
