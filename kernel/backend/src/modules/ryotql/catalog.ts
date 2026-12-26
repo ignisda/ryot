@@ -51,7 +51,6 @@ type CatalogSource = (context: {
 
 export const sourceJoinAlias = (alias: string) => `${alias}_joined`;
 
-/** The authority a query runs under, as callers supply it. */
 export type RyotQLAuthorityScope = (
 	| UserExecutionScope
 	| PluginExecutionScope

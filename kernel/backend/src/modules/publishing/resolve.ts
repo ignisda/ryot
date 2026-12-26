@@ -391,7 +391,6 @@ export const makePageResolver = Effect.gen(function* () {
 		return { sorts: sort, filters: filter };
 	});
 
-	/** The covers each installed plugin declares, by plugin. */
 	const coverDeclarations = Effect.fnUntraced(function* (library: UserCatalog) {
 		const ready = library.plugins.filter(
 			(plugin) => plugin.isDefinitionEffective && plugin.health === "ready",
@@ -446,7 +445,6 @@ export const makePageResolver = Effect.gen(function* () {
 		return ids.flatMap((id) => found.get(id) ?? []);
 	});
 
-	/** Reads the wanted fields of a batch of items of one entity schema. */
 	const readFields = Effect.fnUntraced(function* (
 		viewer: Viewer,
 		ids: readonly string[],

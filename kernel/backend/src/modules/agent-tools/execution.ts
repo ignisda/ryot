@@ -85,7 +85,6 @@ export const declinedWrite = "declined";
 
 const WRITE_CONFIRMATION_EXPIRY = "24 hours";
 
-/** The deferred an execution awaits for the decision on its write at `index`. */
 export const agentWriteDecision = (executionId: string, index: number): DeferredCompletion => ({
 	executionId,
 	deferredName: `write-${index}`,
@@ -511,7 +510,6 @@ export const removePendingWrite = Effect.fn("removePendingWrite")(function* (
 	}
 });
 
-/** The write an execution waits for its caller to confirm, if it waits for one. */
 export const readPendingWrite = Effect.fn("readPendingWrite")(function* (executionId: string) {
 	const stored = yield* (yield* TransientValues).get(pendingWriteKey(executionId));
 	return stored === null ? null : Option.getOrNull(Schema.decodeOption(PendingWriteJson)(stored));

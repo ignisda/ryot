@@ -253,7 +253,6 @@ const writeAs = (pluginId: string, scriptSlug: string, entitySchemaSlug: string,
 		});
 	});
 
-/** The names of the items each plugin owns. */
 const storedItems = (pluginIds: ReadonlyArray<string>) =>
 	Effect.flatMap(DatabaseSession, (session) =>
 		Effect.forEach(pluginIds, (pluginId) =>

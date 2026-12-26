@@ -51,7 +51,6 @@ export const savedEntity = (result: CommitResult) => {
 	return saved ? Effect.succeed(saved.entity) : Effect.die("A commit saved no entity");
 };
 
-/** What an import item's commit records: its event outcomes and the IDs of what it saved. */
 export const ImportItemCommitted = Schema.Struct({
 	events: CreateEventsResponse,
 	entities: Schema.Array(Schema.Struct({ entityId: EntityId, itemIdentity: Schema.String })),

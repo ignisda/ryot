@@ -341,7 +341,6 @@ const referenceField = (kind: "entity-id" | "relationship-id") =>
 		label: { key: "test.text" },
 	}) as const;
 
-/** An event-only item naming its subject by `runKey`. */
 const runKeyNote = (
 	operationId: string,
 	runKey: string,
@@ -366,7 +365,6 @@ const runKeyNote = (
 	],
 });
 
-/** An item creating an entity under the run key `created`. */
 const runKeyCreated = (operationId: string) => ({
 	events: [],
 	itemIndex: 0,

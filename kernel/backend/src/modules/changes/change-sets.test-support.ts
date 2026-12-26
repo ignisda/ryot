@@ -152,7 +152,6 @@ export const recordingChangeSets = (
 		),
 	});
 
-/** `ChangeSets` over the caller's database layer, with optional failing notification admission. */
 export const changeSetsLayerWithNotificationFailure = (failAdmission: boolean) =>
 	ChangeSets.layer.pipe(
 		Layer.provideMerge(
@@ -257,12 +256,10 @@ export const createEvents = (input: {
 		}),
 	).pipe(Effect.map((result) => toCreateEventsResponse(result.outcomes)));
 
-/** The command of a script writer, carrying its principal. */
 export type ScriptCommand = DomainLifecycleCommand & {
 	readonly writeContext: ScriptExecutionPrincipal;
 };
 
-/** Commits a script's change set under its command's principal, answering what it committed. */
 export const commitScriptChanges = (changes: undefined | ChangeSet, command: ScriptCommand) =>
 	Effect.flatMap(ChangeSets, (sets) =>
 		sets.commit(changes ?? {}, command, {

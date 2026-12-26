@@ -16,7 +16,6 @@ import { workflowExecution } from "#schema/tables/workflow-executions";
 
 import { boundScriptRunOutcome, type ScriptRunOutcome } from "./outcome";
 
-/** A run as its owner records it before it executes. */
 type NewScriptRun = Pick<
 	ScriptRun,
 	| "id"

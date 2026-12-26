@@ -55,7 +55,6 @@ export const makePluginMessageCatalogs = Effect.gen(function* () {
 	return { forUser };
 });
 
-/** The message catalogs of the plugins the requesting person has, for the APIs that serve them. */
 export const currentUserPluginMessages = Effect.fnUntraced(function* (locale: string) {
 	const user = yield* CurrentUser;
 	const catalogs = yield* makePluginMessageCatalogs;

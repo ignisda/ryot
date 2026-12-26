@@ -31,7 +31,6 @@ const AssistantTurnRuntimeLive = AssistantTurnRuntime.layer.pipe(
 export const AssistantWorkflowDefinitionsLive = AssistantWorkflowLive.pipe(
 	Layer.provide(AssistantTurnRuntimeLive),
 );
-/** The approvals the writes of a turn's `execute` calls wait on. */
 export const AssistantWriteApprovalsLive = Layer.effect(
 	AgentWriteApprovals,
 	Effect.map(AssistantTurnRuntime, (runtime) =>

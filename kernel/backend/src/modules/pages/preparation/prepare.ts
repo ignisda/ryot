@@ -155,7 +155,6 @@ const matchPluginRoute = (client: PluginClient, path: string) => {
 	);
 };
 
-/** The export a plugin's client routes `path` to, with its route parameters. */
 export const resolvePluginRoute = (
 	plugin: Pick<AvailablePlugin, "id">,
 	client: PluginClient,

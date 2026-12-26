@@ -911,7 +911,6 @@ export const makeAssistantTurnRuntime = Effect.fn(function* ({
 		);
 		return null;
 	});
-	/** Records the result of an `execute` call's child execution. */
 	const recordExecution = Effect.fn("AssistantTurnRuntime.recordExecution")(function* (
 		payload: AssistantTurnPayload,
 		callId: string,

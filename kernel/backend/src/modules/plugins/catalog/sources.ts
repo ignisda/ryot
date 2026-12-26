@@ -49,7 +49,6 @@ export type IntegrationSource = SourceFields & {
 	readonly capability: "push" | "sync" | "browser" | "webhook";
 };
 
-/** A plugin import source a user uploads files or payloads to. */
 export type UploadSource = SourceFields & {
 	readonly capability: "upload";
 	readonly workflowSlug: string;
@@ -84,7 +83,6 @@ const capabilityByLot = {
 	browser: "browser",
 } as const satisfies Record<PluginIntegrationProvider["lot"], IntegrationSource["capability"]>;
 
-/** The integration lot a provider with `capability` runs as. */
 export const integrationLot = {
 	push: "push",
 	sync: "yank",

@@ -423,7 +423,6 @@ export class AuthRepository extends Context.Service<AuthRepository>()(
 				return rows.length > 0;
 			});
 
-			// Returns the ids of the impersonation sessions it ended.
 			const deleteSessions = Effect.fnUntraced(function* (matches: SQL | undefined) {
 				const sessions = yield* database.run((db) =>
 					db

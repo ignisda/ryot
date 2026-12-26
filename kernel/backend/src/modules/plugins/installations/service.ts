@@ -145,7 +145,6 @@ type PluginUpload = Pick<
 	"locator" | "derivative"
 >;
 
-/** A revision a person reviews: what it declares, runs and imports, and its messages. */
 type ReviewedRevision = ActivationCandidate &
 	Pick<NormalizedPlugin, "catalogs"> & { readonly scripts: ReadonlyArray<PluginScriptDescriptor> };
 
@@ -1451,7 +1450,6 @@ export class PluginInstallationService extends Context.Service<PluginInstallatio
 					),
 			);
 
-			/** Queues the rebuild job when the plugin's active revision was built for another release. */
 			const queueRebuildIfStale = Effect.fn("PluginInstallationService.queueRebuildIfStale")(
 				function* (pluginId: string) {
 					const built = yield* repository.findBuiltRelease(pluginId);

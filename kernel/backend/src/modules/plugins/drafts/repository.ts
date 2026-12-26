@@ -49,11 +49,9 @@ const fileRows = (pluginId: string, tree: PluginSourceTree, paths: ReadonlyArray
 				];
 	});
 
-/** The source hash of the revision `revisionId` names. */
 const revisionSourceHash = (revisionId: SQLWrapper) =>
 	sql`(select ${schema.pluginRevision.sourceHash} from ${schema.pluginRevision} where ${schema.pluginRevision.id} = ${revisionId})`;
 
-/** The content hash of the revision `revisionId` names. */
 const revisionContentHash = (revisionId: SQLWrapper) =>
 	sql<
 		null | string

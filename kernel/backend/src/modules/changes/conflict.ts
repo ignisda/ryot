@@ -67,7 +67,6 @@ const unlessConflict =
 const mutationConflict = (error: { readonly reason: { readonly code: string } }) =>
 	error.reason.code === "mutation-conflict" ? { code: "mutation-conflict" as const } : null;
 
-/** The `catchTags` cases that turn the commit failures that are conflicts into `CommitConflict`. */
 export const commitConflicts = {
 	EventStale: (error: EventStale) => conflict(error.reason),
 	EntityStale: (error: EntityStale) => conflict(error.reason),

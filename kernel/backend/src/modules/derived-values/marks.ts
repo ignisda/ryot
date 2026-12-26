@@ -491,10 +491,6 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 				);
 			});
 
-			/**
-			 * Queues fold jobs of up to `size` subjects of one fold, to run in `lane` and no earlier than
-			 * `runAt`.
-			 */
 			const enqueue = Effect.fn("FoldMarks.enqueue")(function* (
 				resolved: ReadonlyArray<ResolvedFold>,
 				options: { readonly runAt?: Date; readonly size?: number; readonly lane: ExecutionLane },

@@ -24,7 +24,6 @@ export const pluginSourceBuilderTestLayer = PluginSourceBuilder.layer.pipe(
 	Layer.provideMerge(BunServices.layer),
 );
 
-/** A builder that answers every build with `build`. */
 export const pluginSourceBuilderLayer = (build: PluginSourceBuilder["Service"]["build"]) =>
 	Layer.succeed(PluginSourceBuilder, PluginSourceBuilder.of({ build }));
 

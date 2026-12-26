@@ -12,7 +12,6 @@ export const PluginRevisionRebuildJob = makeJobKind("plugin-revision-rebuild", {
 export const queuePluginRevisionRebuild = (jobs: JobQueue["Service"]) =>
 	jobs.enqueue(PluginRevisionRebuildJob, {}, { key: PluginRevisionRebuildJob.name });
 
-/** Queues the rebuild job when any of `builtReleases` is not the server's release. */
 export const queueStaleBuildRebuild = Effect.fn("queueStaleBuildRebuild")(function* (
 	jobs: JobQueue["Service"],
 	builtReleases: Iterable<string>,

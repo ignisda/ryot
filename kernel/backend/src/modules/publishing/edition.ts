@@ -51,7 +51,6 @@ export const publishedRows = (
 				: (stored.get(imageSource({ image, size: imageSize(section) })) ?? null),
 	}));
 
-/** Turns resolved sections into what visitors read. */
 export const makePageEditions = Effect.fnUntraced(function* (
 	repo: Effect.Success<typeof makePublishingRepository>,
 ) {

@@ -40,7 +40,6 @@ export const scriptRunFailure = (error: Pick<SandboxRunError, "data" | "kind" | 
 	return { failureKind, error: { message: error.message, code: error.data?.code ?? failureKind } };
 };
 
-/** A finished sandbox call as a run records it. */
 export const sandboxScriptRunOutcome = (result: {
 	readonly value: unknown;
 	readonly logs: ReadonlyArray<string>;

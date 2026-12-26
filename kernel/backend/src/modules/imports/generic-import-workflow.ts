@@ -421,7 +421,6 @@ type GenericImportSource = {
 const sameOwner = (left: DefinitionOwner, right: DefinitionOwner) =>
 	definitionOwnerPluginId(left) === definitionOwnerPluginId(right);
 
-/** The owner of the definitions the item names. */
 const itemOwner = (item: GenericImportWriteItem, source: GenericImportSource) =>
 	source.revision === null ? (item.owner ?? source.owner) : source.owner;
 

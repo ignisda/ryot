@@ -1129,7 +1129,6 @@ export class PluginRepository extends Context.Service<PluginRepository>()(
 				return row?.builtRelease ?? null;
 			});
 
-			/** Records that rebuilding the plugin's active revision under `release` failed. */
 			const recordRebuildFailure = Effect.fn("PluginRepository.recordRebuildFailure")(
 				function* (input: {
 					readonly release: string;

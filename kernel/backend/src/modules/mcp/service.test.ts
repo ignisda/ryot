@@ -297,7 +297,6 @@ const ElicitationRequest = Schema.Struct({
 	params: Schema.Struct({ message: Schema.String }),
 });
 
-/** Calls a tool in a sessionful connection and answers the elicitation it sends. */
 const confirmSessionful = Effect.fn(function* (
 	request: Effect.Success<ReturnType<typeof makeHarness>>["request"],
 	session: string,

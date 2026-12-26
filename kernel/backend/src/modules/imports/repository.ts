@@ -2099,7 +2099,6 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				yield* database.run((db) => db.delete(schema.importRun).where(owned(scope)));
 				return true;
 			});
-			/** The recorded outcomes of the operations, by operation ID. */
 			const getOutcomes = Effect.fn("ImportsRepository.getOutcomes")(function* (
 				scope: IngestionScope,
 				operationIds: ReadonlyArray<string>,

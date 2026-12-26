@@ -153,7 +153,6 @@ type Newcomer = {
 	readonly connected: boolean;
 };
 
-/** Counts how an import or an integration's sync ended. */
 export function recordRun(
 	counts: UsageCounts,
 	run: {

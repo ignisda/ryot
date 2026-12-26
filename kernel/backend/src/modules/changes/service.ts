@@ -1352,7 +1352,6 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 					kept: [...validated.kept, ...groups.flatMap(({ kept }) => kept)],
 				};
 			});
-			/** Persists every entity save as one set, answering each saved entity under its item identity. */
 			const persistSaves = Effect.fnUntraced(function* (
 				prepared: PreparedChanges,
 				transaction: WriteTransaction,
