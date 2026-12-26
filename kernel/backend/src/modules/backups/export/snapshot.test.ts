@@ -30,7 +30,7 @@ import { AuthRepository } from "#modules/accounts/auth/repository";
 import { ApplicationsRepository } from "#modules/applications/repository";
 import { ManagedAssetsService } from "#modules/assets/storage/managed-assets";
 import { BackupStaging } from "#modules/backups/staging";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { EntitiesRepository } from "#modules/entities/repository";
 import { EventsRepository } from "#modules/events/repository";
 import { IntegrationsRepository } from "#modules/integrations/repository";
@@ -524,7 +524,7 @@ const privateRecordsExportLayer = (unreadable: ReadonlyArray<UnreadablePrivatePl
 								: [],
 						),
 				}),
-				Layer.mock(DefinitionRepository, {
+				makeDefinitionRepositoryTestLayer({
 					getUserSnapshot: (_userId, options) =>
 						Effect.sync(() => {
 							expect(options.listed).toBe(true);
@@ -826,7 +826,7 @@ const eventPagesExportLayer = withExportReads((reads) =>
 					listCalendarSourceOverrides: () => Effect.succeed([]),
 					listReferencedInstallationIds: () => Effect.succeed([]),
 				}),
-				Layer.mock(DefinitionRepository, {
+				makeDefinitionRepositoryTestLayer({
 					getUserSnapshot: () =>
 						Effect.succeed(
 							buildDefinitionSnapshot(

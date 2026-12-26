@@ -13,7 +13,7 @@ import { Effect, Layer } from "effect";
 import { WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { makeAppConfigLayer, workflowAccountsTestLayer } from "#testing/effect";
 import {
@@ -62,7 +62,7 @@ const rootCase = (
 			ingestionTestDatabase(),
 			makeAppConfigLayer({ fileStorage: { localTempDir: tmpdir() } }),
 			BunFileSystem.layer,
-			Layer.mock(DefinitionRepository)({}),
+			makeDefinitionRepositoryTestLayer(),
 			Layer.succeed(WorkflowInstance, instance),
 			makeWorkflowEngineTestLayer({ activityExecute: executeTestActivity }),
 			Layer.mock(ImportsRepository)({

@@ -8,7 +8,7 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Cause, Context, Effect, Exit, Layer } from "effect";
 
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
@@ -40,7 +40,7 @@ const ingestionService = (timeoutMs: number, validatorHash = "validator") =>
 						Effect.map(({ session }) => ({ session, validatorHash })),
 					),
 				).pipe(Layer.provide(BunServices.layer)),
-				Layer.mock(DefinitionRepository)({
+				makeDefinitionRepositoryTestLayer({
 					readKernelSource: Effect.sync(heavyDefinitionBaseline),
 				}),
 				Layer.succeed(PluginRevisionActivation, { activated: () => Effect.void }),

@@ -29,7 +29,7 @@ import { Context, Effect, Layer, Ref } from "effect";
 import { withLifecycleBatchPlanning } from "#modules/automations/lifecycle.test-support";
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { LifecyclePlanner } from "#modules/automations/lifecycle/planning";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { EntitiesRepository } from "#modules/entities/repository";
 import { EventsRepository } from "#modules/events/repository";
 import type { PreparedUserRelationship } from "#modules/relationships/prepared-mutations";
@@ -121,7 +121,7 @@ const makeDefinitionsLayer = (
 	deniedOperationsBySchema: Readonly<Record<string, ReadonlyArray<"clear" | "merge">>> = {},
 	sourceOverrides: Partial<DefinitionSource> = {},
 ) =>
-	Layer.mock(DefinitionRepository)({
+	makeDefinitionRepositoryTestLayer({
 		findUserEntitySchemas: () =>
 			Effect.succeed(
 				buildDefinitionSnapshot({

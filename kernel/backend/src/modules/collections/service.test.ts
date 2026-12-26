@@ -45,7 +45,7 @@ import type { Changes, RelationshipEvent } from "#modules/changes/changes";
 import { CommitConflict } from "#modules/changes/conflict";
 import { type CommitResult, emptyCommitResult } from "#modules/changes/receipts";
 import { ChangeSets } from "#modules/changes/service";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { EntitiesRepository } from "#modules/entities/repository";
 import type { DomainLifecycleCommand } from "#modules/entities/write-context";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
@@ -290,7 +290,7 @@ const makeServiceLayer = (
 						}),
 					...options.collections,
 				}),
-				Layer.mock(DefinitionRepository)({
+				makeDefinitionRepositoryTestLayer({
 					findGlobalRelationshipSchema: () => Effect.succeed(memberOfSchema),
 					findGlobalEntitySchema: () =>
 						Effect.succeed({

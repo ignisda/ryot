@@ -15,21 +15,15 @@ import { eq, inArray } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Context, DateTime, Effect, Layer, Ref } from "effect";
 
-import { DefinitionRepository } from "#modules/definitions/repository";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { WriteTransaction } from "#platform/db/write-transaction";
 import * as tables from "#schema/tables/combined";
 import { fakeDatabaseSession } from "#testing/effect";
-import type { MockOverrides } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 import { EntitiesRepository } from "./repository";
-
-const mockPluginRuntime = Layer.mock(PluginRuntimeResolver);
-
-const makePluginRuntime = (overrides: MockOverrides<typeof mockPluginRuntime> = {}) =>
-	mockPluginRuntime({ ...overrides });
 
 const tool = (id: string, name: string, kind: string, userId: null | UserId) => ({
 	id,
@@ -39,13 +33,16 @@ const tool = (id: string, name: string, kind: string, userId: null | UserId) => 
 	entitySchemaSlug: "tool",
 });
 
-const repositoryWithDatabase = (db: object, pluginRuntime = makePluginRuntime()) => {
+const repositoryWithDatabase = (
+	db: object,
+	pluginRuntime = makePluginRuntimeResolverTestLayer(),
+) => {
 	const database = db;
 	return Layer.merge(
 		EntitiesRepository.layer.pipe(
 			Layer.provide(
 				Layer.mergeAll(
-					Layer.mock(DefinitionRepository)({}),
+					makeDefinitionRepositoryTestLayer(),
 					pluginRuntime,
 					fakeDatabaseSession(database),
 				),
@@ -173,7 +170,9 @@ layer(lockRecordingLayer())((test) => {
 });
 
 const entityRepositoriesLayer = EntitiesRepository.layer.pipe(
-	Layer.provide(Layer.mergeAll(Layer.mock(DefinitionRepository)({}), makePluginRuntime())),
+	Layer.provide(
+		Layer.mergeAll(makeDefinitionRepositoryTestLayer(), makePluginRuntimeResolverTestLayer()),
+	),
 	Layer.provideMerge(isolatedDatabaseLayer("entities_repository_writes")),
 );
 
@@ -326,7 +325,9 @@ const portableQuery = {
 
 layer(
 	EntitiesRepository.layer.pipe(
-		Layer.provide(Layer.mergeAll(Layer.mock(DefinitionRepository)({}), makePluginRuntime())),
+		Layer.provide(
+			Layer.mergeAll(makeDefinitionRepositoryTestLayer(), makePluginRuntimeResolverTestLayer()),
+		),
 		Layer.provideMerge(isolatedDatabaseLayer("entities_repository_user_batch_reads")),
 	),
 )((test) => {
@@ -368,7 +369,7 @@ layer(
 	EntitiesRepository.layer.pipe(
 		Layer.provide(
 			Layer.mergeAll(
-				Layer.mock(DefinitionRepository)({
+				makeDefinitionRepositoryTestLayer({
 					findUserEntitySchemas: () =>
 						Effect.succeed(
 							buildDefinitionSnapshot({
@@ -389,7 +390,7 @@ layer(
 							}).entitySchemas,
 						),
 				}),
-				makePluginRuntime(),
+				makePluginRuntimeResolverTestLayer(),
 			),
 		),
 		Layer.provideMerge(isolatedDatabaseLayer("entities_repository_import_match")),

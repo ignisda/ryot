@@ -9,7 +9,7 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import { ContentReportsRepository } from "#modules/content-reports/repository";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { ScriptCalls } from "#modules/scripts/executions/calls";
 import {
 	realSandboxLayer,
@@ -63,7 +63,7 @@ const searchLayer = (source: string) =>
 					Layer.mock(ContentReportsRepository)({
 						hiddenExternalIds: () => Effect.succeed(new Set()),
 					}),
-					Layer.mock(PluginRuntimeResolver)({
+					makePluginRuntimeResolverTestLayer({
 						resolveConfigKeyLabels: (_revisionId, keys) =>
 							Effect.succeed(keys.map((key) => (key === "apiKey" ? "Example API key" : key))),
 						resolveUserSearchScript: () =>

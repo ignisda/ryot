@@ -22,7 +22,7 @@ import {
 } from "#modules/changes/change-sets.test-support";
 import { kernelWriter } from "#modules/changes/changes";
 import { DomainWriteChecks } from "#modules/entities/write-context";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
 import { DatabaseSession } from "#platform/db/session";
@@ -58,7 +58,7 @@ const operationsLayer = EntityImportWorkflowOperationsLive.pipe(
 			Layer.mock(ProviderAssetRepository)({}),
 			Layer.mock(DatabaseSession)({}),
 			Layer.mock(ScriptExecutionService)({}),
-			Layer.mock(PluginRuntimeResolver)({}),
+			makePluginRuntimeResolverTestLayer(),
 			Layer.mock(DomainWriteChecks)({}),
 			recordingChangeSets((commit) => Effect.sync(() => void commits.push(commit))),
 		),

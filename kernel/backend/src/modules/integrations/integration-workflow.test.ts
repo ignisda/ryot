@@ -19,7 +19,7 @@ import { fakeCommit } from "#modules/changes/change-sets.test-support";
 import { kernelWriter } from "#modules/changes/changes";
 import { emptyCommitResult } from "#modules/changes/receipts";
 import { ChangeSets } from "#modules/changes/service";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { IngestionCaptures } from "#modules/imports/capture-service";
 import { IngestionExecution } from "#modules/imports/execution-service";
 import {
@@ -80,7 +80,7 @@ const rootCase = (
 		const instance = WorkflowInstance.initial(ProcessIntegrationRunWorkflow, payload.runId);
 		instance.suspended = failure === "suspend";
 		const dependencies = Layer.mergeAll(
-			Layer.mock(DefinitionRepository)({}),
+			makeDefinitionRepositoryTestLayer(),
 			Layer.mock(SourceCatalog)({ findIntegrationName: () => Effect.succeed(null) }),
 			Layer.mock(IngestionCaptures)({}),
 			mutationAdmissionTestLayer,

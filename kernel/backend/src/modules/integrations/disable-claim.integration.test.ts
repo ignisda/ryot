@@ -13,7 +13,7 @@ import { IngestionRetirement } from "#modules/imports/retirement-service";
 import { ImportsService } from "#modules/imports/service";
 import { OAuthConnectionsService } from "#modules/oauth-connections/service";
 import { IngestionReadinessService } from "#modules/plugins/catalog/readiness-service";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { SourceCatalog } from "#modules/plugins/catalog/sources";
 import { entitlementsLayer } from "#platform/entitlements.test-support";
 import { JobQueue } from "#platform/jobs/queue";
@@ -52,7 +52,7 @@ const makeLayer = (
 				Layer.mock(IngestionReadinessService)({}),
 				entitlementsLayer([]),
 				SourceCatalog.layer.pipe(Layer.provide(databaseLayer)),
-				Layer.mock(PluginRuntimeResolver)({}),
+				makePluginRuntimeResolverTestLayer(),
 				Layer.mock(ImportsService, {}),
 				Layer.mock(OAuthConnectionsService, {}),
 				makeWorkflowEngineTestLayer(),

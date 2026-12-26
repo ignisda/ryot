@@ -21,7 +21,8 @@ import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Ref } from "effect"
 
 import { EventSchemaReader } from "#modules/definitions/event-schemas";
 import { EntitiesRepository } from "#modules/entities/repository";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import type { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { TransientValues } from "#platform/transient-values";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
@@ -125,7 +126,7 @@ const serviceLayerOver = <E>(
 								: null,
 						),
 				}),
-				Layer.mock(PluginRuntimeResolver)({
+				makePluginRuntimeResolverTestLayer({
 					findProviderAvailableToUser: () =>
 						Effect.succeed(
 							options.activeProvider === undefined ? provider : options.activeProvider,

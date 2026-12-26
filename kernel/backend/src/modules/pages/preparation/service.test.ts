@@ -21,16 +21,13 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { EntitiesRepository } from "#modules/entities/repository";
 import { ClientArtifactGrantService } from "#modules/pages/bundles/grant-service";
 import { ImageClientArtifacts } from "#modules/pages/bundles/image-artifacts";
 import { ClientArtifactStore } from "#modules/pages/bundles/store";
-import {
-	type AvailablePlugin,
-	type DraftPlugin,
-	PluginRuntimeResolver,
-} from "#modules/plugins/catalog/runtime-resolver";
+import type { AvailablePlugin, DraftPlugin } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { SavedViewsRepository } from "#modules/saved-views/repository";
 import { DatabaseSession } from "#platform/db/session";
 
@@ -108,7 +105,7 @@ const plugin = {
 	},
 };
 
-const draftPlugin: DraftPlugin = {
+const draftPlugin = {
 	...plugin,
 	installationId: null,
 	contentHash: "draft-hash",
@@ -118,7 +115,7 @@ const draftPlugin: DraftPlugin = {
 		...plugin.manifest,
 		client: { ...plugin.manifest.client, routes: { "/": "main", "/items/$id": "alternate" } },
 	},
-};
+} satisfies DraftPlugin;
 const draftTarget = {
 	draftRevision: 3,
 	path: "/items/one",
@@ -252,7 +249,7 @@ const recordingDependenciesLayer = Layer.effectContext(
 const pagesLayer = PagesService.layer.pipe(
 	Layer.provideMerge(
 		Layer.mergeAll(
-			Layer.mock(DefinitionRepository)({ findUserEntitySchemas: () => Effect.succeed({}) }),
+			makeDefinitionRepositoryTestLayer({ findUserEntitySchemas: () => Effect.succeed({}) }),
 			Layer.mock(DatabaseSession)({}),
 			Layer.succeed(
 				EntitiesRepository,
@@ -287,42 +284,34 @@ const pagesLayer = PagesService.layer.pipe(
 					);
 				}),
 			),
-			Layer.effectContext(
+			Layer.unwrap(
 				Effect.gen(function* () {
 					const available = yield* Ref.make<ReadonlyArray<AvailablePlugin>>([plugin]);
 					const builtDraftRevision = yield* Ref.make(draftTarget.draftRevision);
-					return Context.make(
-						PluginRuntimeResolver,
-						PluginRuntimeResolver.of(
-							partialFake<PluginRuntimeResolver["Service"]>({
-								listPluginsAvailableToUser: () => Ref.get(available),
-								revisionCatalogs: (revisionId: string) =>
-									Effect.succeed(revisionId === draftPlugin.pluginRevisionId ? { en: {} } : {}),
-								resolveUserPackage: (_userId: unknown, packageId: string) =>
-									Effect.map(Ref.get(available), (current) => {
-										const selected = current.find((entry) => entry.packageId === packageId);
-										return selected
-											? { kind: "effective" as const, pluginId: PluginId.make(selected.id) }
-											: { kind: "absent" as const };
-									}),
-								findDraftPlugin: (input: {
-									userId: UserId;
-									pluginId: string;
-									revisionId: string;
-									draftRevision: number;
-								}) =>
-									Effect.map(Ref.get(builtDraftRevision), (draftRevision) =>
-										input.userId === draftPlugin.ownerUserId &&
-										input.pluginId === draftPlugin.id &&
-										input.revisionId === draftPlugin.pluginRevisionId &&
-										input.draftRevision === draftRevision
-											? draftPlugin
-											: null,
-									),
-							}),
-						),
-					).pipe(
-						Context.add(AvailablePlugins, {
+					return Layer.merge(
+						makePluginRuntimeResolverTestLayer({
+							listPluginsAvailableToUser: () =>
+								Effect.map(Ref.get(available), (plugins) => [...plugins]),
+							revisionCatalogs: (revisionId) =>
+								Effect.succeed(revisionId === draftPlugin.pluginRevisionId ? { en: {} } : {}),
+							resolveUserPackage: (_userId, packageId) =>
+								Effect.map(Ref.get(available), (current) => {
+									const selected = current.find((entry) => entry.packageId === packageId);
+									return selected
+										? { kind: "effective" as const, pluginId: PluginId.make(selected.id) }
+										: { kind: "absent" as const };
+								}),
+							findDraftPlugin: (input) =>
+								Effect.map(Ref.get(builtDraftRevision), (draftRevision) =>
+									input.userId === draftPlugin.ownerUserId &&
+									input.pluginId === draftPlugin.id &&
+									input.revisionId === draftPlugin.pluginRevisionId &&
+									input.draftRevision === draftRevision
+										? draftPlugin
+										: null,
+								),
+						}),
+						Layer.succeed(AvailablePlugins, {
 							revoke: Ref.set(available, []),
 							set: (plugins) => Ref.set(available, plugins),
 							buildDraft: (draftRevision) => Ref.set(builtDraftRevision, draftRevision),

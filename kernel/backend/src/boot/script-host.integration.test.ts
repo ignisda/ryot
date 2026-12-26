@@ -32,7 +32,7 @@ import { Context, Effect, Layer, Option, Ref, Result } from "effect";
 import { AuthRepository } from "#modules/accounts/auth/repository";
 import { ManagedAssetsService } from "#modules/assets/storage/managed-assets";
 import { DefinitionCatalog } from "#modules/definitions/catalog";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import {
 	ingestionTestRevision,
 	ingestionTestSource,
@@ -43,6 +43,7 @@ import { ImportRunError } from "#modules/imports/runtime/workflow-errors";
 import { type IntegrationRecord, IntegrationsRepository } from "#modules/integrations/repository";
 import { OAuthConnectionsService } from "#modules/oauth-connections/service";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { PluginInstallationRepository } from "#modules/plugins/installations/repository";
 import { RyotQLEngine } from "#modules/ryotql/engine";
 import type { ScriptRunInput } from "#modules/scripts/authorization/capabilities";
@@ -331,7 +332,7 @@ const hostFunctionsLayer = (
 					pluginConfigLookups: Ref.get(pluginConfigLookups),
 					oauthTokenInvalidations: Ref.get(oauthTokenInvalidations),
 				}),
-				Layer.mock(DefinitionRepository)({
+				makeDefinitionRepositoryTestLayer({
 					getSnapshotForContext: () => Ref.get(snapshot),
 					findUserEntitySchemas: () => Effect.map(Ref.get(snapshot), (all) => all.entitySchemas),
 					findUserRelationshipSchemas: () =>
@@ -415,7 +416,7 @@ const hostFunctionsLayer = (
 							),
 						),
 				}),
-				Layer.mock(PluginRuntimeResolver)({
+				makePluginRuntimeResolverTestLayer({
 					lockCatalog: () => Effect.void,
 					resolvePluginConfigContext: (input) =>
 						append(pluginConfigLookups, input).pipe(

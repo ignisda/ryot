@@ -22,6 +22,7 @@ import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import type { RecordedCommit } from "#modules/changes/change-sets.test-support";
 import { DefinitionCatalog } from "#modules/definitions/catalog";
 import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
 import { EntitiesRepository } from "#modules/entities/repository";
 import {
@@ -29,6 +30,7 @@ import {
 	DomainWriteChecksLive,
 } from "#modules/entities/write-context";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import {
 	installRevisionPackage,
 	revisionDatabaseLayer,
@@ -238,9 +240,9 @@ const rootPopulationLayer = Layer.unwrap(
 				requesterIds: () => Effect.succeed([]),
 			}),
 			DomainWriteChecksLive,
-			Layer.mock(DefinitionRepository)({ ...definitionMethods, readPinnedRows }),
+			makeDefinitionRepositoryTestLayer({ ...definitionMethods, readPinnedRows }),
 			workflowAccountsTestLayer,
-			Layer.mock(PluginRuntimeResolver)({}),
+			makePluginRuntimeResolverTestLayer(),
 			Layer.mock(EntityImportWorkflowOperations)({
 				saveAssets: () => Effect.void,
 				completeProviderEntityImport: () => Effect.void,

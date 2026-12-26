@@ -19,7 +19,7 @@ import type { SQLWrapper } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Context, Effect, Exit, Layer, Ref, Schema } from "effect";
 
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import {
 	explicitExecutionId,
 	sourceExecutionId,
@@ -28,7 +28,7 @@ import type { EnrichmentRequestInput } from "#modules/entities/enrichment/reposi
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
 import { enrichmentRequestRow } from "#modules/entities/enrichment/requests.test-support";
 import { DomainWriteChecksLive } from "#modules/entities/write-context";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { emptySchemaScope } from "#modules/scripts/authorization/principal.test-support";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { DatabaseSession } from "#platform/db/session";
@@ -333,7 +333,7 @@ const makeServiceLayer = (
 						Effect.as({ entityId: input.entityId, language: input.language }),
 					),
 			});
-			const runtime = Layer.mock(PluginRuntimeResolver)({
+			const runtime = makePluginRuntimeResolverTestLayer({
 				lockCatalog: () => Effect.void,
 				resolveUserTranslateScript: () =>
 					Ref.get(activePrincipal).pipe(
@@ -459,7 +459,7 @@ const makeServiceLayer = (
 									return row;
 								}),
 						}),
-						Layer.mock(DefinitionRepository, {
+						makeDefinitionRepositoryTestLayer({
 							findUserEntitySchemas: () =>
 								Effect.succeed({
 									[definitionKey(

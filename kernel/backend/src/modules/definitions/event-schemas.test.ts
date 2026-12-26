@@ -12,8 +12,8 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
-import { DefinitionRepository } from "#modules/definitions/repository";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { DatabaseSession } from "#platform/db/session";
 
 import { EventSchemaReader } from "./event-schemas";
@@ -50,7 +50,7 @@ const snapshot = buildDefinitionSnapshot({
 const repositoryLayer = EventSchemaReader.layer.pipe(
 	Layer.provideMerge(Layer.mock(DatabaseSession)({})),
 	Layer.provideMerge(
-		Layer.mock(DefinitionRepository)({
+		makeDefinitionRepositoryTestLayer({
 			findUserEntitySchemas: (_userId, references) =>
 				Effect.succeed(
 					Object.fromEntries(
@@ -63,7 +63,7 @@ const repositoryLayer = EventSchemaReader.layer.pipe(
 				),
 		}),
 	),
-	Layer.provideMerge(Layer.mock(PluginRuntimeResolver)({})),
+	Layer.provideMerge(makePluginRuntimeResolverTestLayer()),
 );
 
 layer(repositoryLayer)((test) => {

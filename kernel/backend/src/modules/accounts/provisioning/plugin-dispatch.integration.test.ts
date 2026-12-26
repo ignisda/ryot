@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import {
 	PluginBootstrapEntities,
 	type PluginBootstrapEntitiesInput,
@@ -139,7 +140,7 @@ const layerFor = (installed: Array<ReturnType<typeof systemInstallation>>) =>
 			completeSystem: () => Effect.succeed(true),
 			completeNoEntries: () => Effect.succeed([]),
 		}),
-		Layer.mock(PluginRuntimeResolver)({
+		makePluginRuntimeResolverTestLayer({
 			resolveUserInstallationBootstraps: () => Effect.succeed(installed),
 			resolveInstallationBootstrap: () =>
 				Effect.die("dispatchAll must not resolve installations one at a time"),

@@ -16,7 +16,8 @@ import { Context, Deferred, Effect, Fiber, Layer, Ref } from "effect";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import type { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import type { PluginRevision, StoredPluginIdentity } from "#modules/plugins/packages/types";
 import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
 
@@ -169,7 +170,7 @@ const makeLayer = (
 							},
 						}),
 						mutationAdmissionTestLayer,
-						Layer.mock(PluginRuntimeResolver)({
+						makePluginRuntimeResolverTestLayer({
 							listPrivateCronSchedules:
 								options.listPrivateCronSchedules ?? (() => Effect.succeed([])),
 							resolveActivePluginCron: (options.resolveActivePluginCron ?? resolveFromCatalog)(
@@ -486,7 +487,7 @@ const makePrivateCronLayer = (
 			Layer.mergeAll(
 				mutationAdmissionTestLayer,
 				makeAppConfigLayer({ scheduler: { infrequentCronJobsSchedule: "0 0 * * *" } }),
-				Layer.mock(PluginRuntimeResolver)({
+				makePluginRuntimeResolverTestLayer({
 					listSystemCronSchedules: () => Effect.succeed([]),
 					listPrivateCronSchedules: () => Effect.succeed([...schedules]),
 					resolvePrivatePluginCron: ({ cronSlug, installationId }) => {

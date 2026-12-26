@@ -13,7 +13,7 @@ import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
 import { ArchivePrivatePluginRecord } from "#modules/backups/archive/schemas";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { ServerRelease } from "#platform/build-info";
 import { DatabaseSession } from "#platform/db/session";
 import { JobQueue } from "#platform/jobs/queue";
@@ -83,7 +83,7 @@ const makeLayer = (input?: { readonly definitions?: DefinitionSnapshot }) => {
 		Layer.provide(
 			Layer.mergeAll(
 				Layer.mock(JobQueue)({ enqueue: () => Effect.succeed(true) }),
-				Layer.mock(DefinitionRepository)({
+				makeDefinitionRepositoryTestLayer({
 					getGlobalSnapshot: Effect.succeed(input?.definitions ?? snapshot.definitions),
 				}),
 			),

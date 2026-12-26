@@ -7,7 +7,7 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer, Ref, Result } from "effect";
 
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { revisionDatabaseLayer } from "#modules/plugins/packages/revision.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
@@ -72,7 +72,7 @@ const collectionQueriesLayer = Layer.unwrap(
 			}),
 		};
 		const repository = CollectionsRepository.layer.pipe(
-			Layer.provideMerge(Layer.mock(DefinitionRepository)({})),
+			Layer.provideMerge(makeDefinitionRepositoryTestLayer()),
 			Layer.provideMerge(fakeDatabaseSession(database)),
 		);
 		return Layer.merge(repository, Layer.succeed(CollectionQueries, { entries: Ref.get(entries) }));

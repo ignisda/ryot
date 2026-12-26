@@ -8,16 +8,17 @@ import { Context, Effect, Layer, Ref } from "effect";
 
 import { FoldMarks } from "#modules/derived-values/marks";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { makeUserPluginRevision } from "#modules/scripts/authorization/principal.test-support";
 import type { ScriptCall } from "#modules/scripts/executions/calls";
 import { scriptCallResult, scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
 import { ScriptChanges } from "#modules/scripts/executions/script-changes";
-import { SandboxRepository } from "#modules/scripts/registry/repository";
+import type { SandboxRepository } from "#modules/scripts/registry/repository";
 import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { SandboxWorkflowReferenceRepository } from "#modules/scripts/registry/workflow-references";
 
 import { PluginCatalogInvalidator } from "../catalog/events";
-import { PluginRuntimeResolver } from "../catalog/runtime-resolver";
+import type { PluginRuntimeResolver } from "../catalog/runtime-resolver";
 import { PluginBootstrapEntities, type PluginBootstrapEntitiesInput } from "./bootstrap-entities";
 import {
 	pluginInstallationBootstrapExecutionId,
@@ -213,7 +214,7 @@ const workflowLayer = (input: {
 								Effect.andThen(pushOrder(`ensure:${ensured.entrySlug}`)),
 							),
 					}),
-					Layer.mock(PluginRuntimeResolver)({
+					makePluginRuntimeResolverTestLayer({
 						lockCatalog: () => Effect.void,
 						resolveInstallationBootstrap: () => Ref.get(bootstrap),
 					}),

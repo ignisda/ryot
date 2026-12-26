@@ -61,6 +61,7 @@ import { DefinitionRepository } from "#modules/definitions/repository";
 import { EventMutations } from "#modules/events/mutations";
 import { EventsRepository } from "#modules/events/repository";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { PluginConfigEncryptionKey } from "#modules/plugins/configuration/encryption-key";
 import { PluginConfigRevisions } from "#modules/plugins/configuration/revisions";
 import { revisionPackage } from "#modules/plugins/packages/revision.test-support";
@@ -261,7 +262,7 @@ const entitiesLayer = (options: TestOptions = {}) =>
 								DefinitionRepository.layer,
 							)
 						: Layer.merge(
-								Layer.mock(PluginRuntimeResolver)({
+								makePluginRuntimeResolverTestLayer({
 									lockCatalog: () => Ref.update(catalogLocks, (count) => count + 1),
 								}),
 								Layer.effect(

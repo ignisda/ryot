@@ -49,6 +49,7 @@ import { EventMutations } from "#modules/events/mutations";
 import { EventsRepository } from "#modules/events/repository";
 import { PluginCatalogInvalidatorLive } from "#modules/plugins/catalog/events";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { PluginConfigEncryptionKey } from "#modules/plugins/configuration/encryption-key";
 import { PluginConfigRevisions } from "#modules/plugins/configuration/revisions";
 import { PluginIngestionFence } from "#modules/plugins/packages/ingestion-fence";
@@ -457,7 +458,7 @@ export const relationshipDatabaseLayer = (
 				options.omitSchemaBeforeWrite ||
 				options.mutableRelationshipSchema
 					? Layer.merge(
-							Layer.mock(PluginRuntimeResolver)({
+							makePluginRuntimeResolverTestLayer({
 								lockCatalog: () => Ref.set(schemaActivated, options.activateSchemaOnWrite ?? false),
 							}),
 							Layer.effect(

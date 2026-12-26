@@ -37,7 +37,7 @@ import { ingestionTestRevision, ingestionTestRun } from "#modules/imports/ingest
 import { ImportsRepository } from "#modules/imports/repository";
 import { IntegrationsRepository } from "#modules/integrations/repository";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { ScriptExecutionPrincipal } from "#modules/scripts/authorization/principal";
 import { emptySchemaScope } from "#modules/scripts/authorization/principal.test-support";
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
@@ -116,7 +116,7 @@ const referencesLayer = (repositories: Layer.Layer<ImportsRepository | Integrati
 			mutationAdmissionTestLayer,
 			captureDependencies,
 			repositories,
-			Layer.mock(PluginRuntimeResolver)({}),
+			makePluginRuntimeResolverTestLayer(),
 		),
 	);
 
@@ -130,7 +130,7 @@ const populationReferencesLayer = (
 			mutationAdmissionTestLayer,
 			captureDependencies,
 			unownedRepositories,
-			Layer.mock(PluginRuntimeResolver)({
+			makePluginRuntimeResolverTestLayer({
 				populatesEntitySchema: ({ provider, entitySchemaSlug }) =>
 					Effect.succeed(provider.rootEntitySchemaSlug === entitySchemaSlug),
 				findProviderAvailableToUser: (_userId, providerId) =>
@@ -399,7 +399,7 @@ layer(
 				executionAuthorityLayer,
 				sandboxRepositoryLayer,
 				unusedEngineLayer,
-				Layer.mock(PluginRuntimeResolver)({}),
+				makePluginRuntimeResolverTestLayer(),
 				mockIntegrationsRepository({}),
 				mockImportsRepository({ getIngestionRunControl: () => Effect.succeed(ingestionTestRun()) }),
 				Layer.mock(ExecutionFileStore)({
@@ -496,7 +496,7 @@ const slugResolvingReferencesLayer = Layer.provide(
 		mutationAdmissionTestLayer,
 		captureDependencies,
 		unownedRepositories,
-		Layer.mock(PluginRuntimeResolver)({
+		makePluginRuntimeResolverTestLayer({
 			findProviderAvailableToUserByReference: () =>
 				Effect.succeed({
 					slug: "group.alpha",

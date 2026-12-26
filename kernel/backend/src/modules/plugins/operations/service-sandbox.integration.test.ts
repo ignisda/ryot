@@ -18,6 +18,7 @@ import { Headers } from "effect/http";
 
 import { AuthService } from "#modules/accounts/auth/service";
 import { IntegrationsRepository } from "#modules/integrations/repository";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { ScriptCalls } from "#modules/scripts/executions/calls";
 import {
 	realSandboxLayer,
@@ -30,7 +31,6 @@ import { entitlementsLayer } from "#platform/entitlements.test-support";
 import { sandboxWorkflowReference } from "#schema/tables/core";
 import { workflowExecution, workflowStep } from "#schema/tables/workflow-executions";
 
-import { PluginRuntimeResolver } from "../catalog/runtime-resolver";
 import { PluginDraftRepository } from "../drafts/repository";
 import { PluginRepository } from "../packages/repository";
 import { OperationsService } from "./service";
@@ -140,7 +140,7 @@ const fakeLayer = Layer.unwrap(
 						},
 					}),
 			}),
-			Layer.mock(PluginRuntimeResolver)({
+			makePluginRuntimeResolverTestLayer({
 				lockCatalog: () => Effect.void,
 				findOperationAvailableToUser: () => Effect.succeed(resolved),
 				resolveUserPackage: () =>

@@ -45,12 +45,12 @@ import { ScriptChangesLayer } from "#modules/changes/script-changes";
 import { type ChangeSetFailure, ChangeSets } from "#modules/changes/service";
 import { EntityUserDataBadRequest } from "#modules/entities/user-data/errors";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
 import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { entitlementsLayer } from "#platform/entitlements.test-support";
 
-import { PluginRuntimeResolver } from "../catalog/runtime-resolver";
 import { PluginDraftRepository } from "../drafts/repository";
 import type { PluginInstallationHydratedState } from "../installations/repository";
 import { PluginRepository } from "../packages/repository";
@@ -252,7 +252,7 @@ const makeLayer = (input: {
 								})
 							: Effect.fail(new AuthUnauthorized({ reason: { code: "authentication-required" } })),
 				}),
-				Layer.mock(PluginRuntimeResolver)({
+				makePluginRuntimeResolverTestLayer({
 					lockCatalog: () => recordEvent("lock"),
 					findOperationAvailableToUser: ({ userId, pluginId, operationSlug }) =>
 						Ref.update(state.availableLookups, (count) => count + 1).pipe(

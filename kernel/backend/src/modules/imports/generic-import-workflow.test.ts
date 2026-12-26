@@ -21,10 +21,10 @@ import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { fakeCommit } from "#modules/changes/change-sets.test-support";
 import { ChangeSets } from "#modules/changes/service";
 import { CollectionsService } from "#modules/collections/service";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { EntityImportWorkflowOperations } from "#modules/entities/providers/operations-workflow";
 import { EntitiesRepository } from "#modules/entities/repository";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import type { ScriptPluginRevision } from "#modules/scripts/authorization/principal";
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
 import { JobQueue } from "#platform/jobs/queue";
@@ -92,7 +92,7 @@ const applyCase = (
 					Effect.fail(new EntityBadRequest({ reason: { code: "mutation-conflict" } })),
 				),
 			}),
-			Layer.mock(PluginRuntimeResolver)({
+			makePluginRuntimeResolverTestLayer({
 				findPluginAvailableToUser: () =>
 					Effect.succeed({
 						id: "plugin-1",
@@ -179,7 +179,7 @@ const applyCase = (
 							),
 					),
 			}),
-			Layer.mock(DefinitionRepository)({
+			makeDefinitionRepositoryTestLayer({
 				getSnapshotForContext: () =>
 					Effect.sync(() => {
 						definitionReads++;

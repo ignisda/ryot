@@ -15,7 +15,7 @@ import { Cause, Context, Effect, Exit, Layer, Option, Ref, Result, Stream } from
 import { unexpected } from "#lib/domain/logged-rejection";
 import { ObjectStorageService } from "#modules/assets/storage/object-storage";
 import { UploadIntentsService } from "#modules/assets/uploads/intents";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { FoldMarks } from "#modules/derived-values/marks";
 import { NotificationAdmissions } from "#modules/notifications/admission";
 import { fixturePluginSource } from "#modules/plugins/source.test-support";
@@ -348,7 +348,7 @@ export const installationLayer = (options: FakeInstallationOptions = {}) => {
 							return yield* Effect.void;
 						}),
 				}),
-				Layer.mock(DefinitionRepository)({
+				makeDefinitionRepositoryTestLayer({
 					getGlobalSnapshot: Effect.map(Ref.get(systemPlugins), (plugins) =>
 						validateDefinitionSet(kernelDefinitionSource(), [...plugins]),
 					),

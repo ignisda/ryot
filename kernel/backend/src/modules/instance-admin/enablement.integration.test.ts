@@ -14,7 +14,7 @@ import { AuthRepository } from "#modules/accounts/auth/repository";
 import { AuthService } from "#modules/accounts/auth/service";
 import { UserLifecycleService } from "#modules/accounts/lifecycle/service";
 import { type CatalogFold, DefinitionCatalog } from "#modules/definitions/catalog";
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { FoldMarks } from "#modules/derived-values/marks";
 import { DatabaseSession } from "#platform/db/session";
 import { user } from "#schema/tables/auth";
@@ -57,7 +57,7 @@ const testLayer = InstanceAdminService.layer.pipe(
 					});
 				}),
 			).pipe(Layer.provide(AuthRepository.layer)),
-			Layer.succeed(DefinitionRepository, partialFake<DefinitionRepository["Service"]>({})),
+			makeDefinitionRepositoryTestLayer(),
 			Layer.succeed(UserLifecycleService, partialFake<UserLifecycleService["Service"]>({})),
 			makeAppConfigLayer(),
 		),

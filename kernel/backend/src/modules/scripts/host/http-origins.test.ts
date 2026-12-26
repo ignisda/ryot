@@ -18,7 +18,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ImportSourceStateStore } from "#modules/imports/runtime/source-state-store";
 import { ImportRunError } from "#modules/imports/runtime/workflow-errors";
 import { IntegrationsRepository } from "#modules/integrations/repository";
-import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import {
 	makeSubjectRunInput,
 	makeUserPluginRevision,
@@ -91,7 +91,7 @@ const originsLayer = (options: {
 							? Effect.succeed(options.activeNetwork)
 							: (options.networkAccess ?? Effect.succeed(network)),
 				}),
-				Layer.mock(PluginRuntimeResolver)({
+				makePluginRuntimeResolverTestLayer({
 					resolvePluginConfigContext: () => Effect.succeed(options.config ?? {}),
 					findPluginAvailableToUser: () => {
 						const manifest = fixtureManifest();

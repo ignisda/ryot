@@ -16,7 +16,7 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Cause, Context, Effect, Exit, Layer, Option, Ref } from "effect";
 
-import { DefinitionRepository } from "#modules/definitions/repository";
+import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { databaseLayer, type MockOverrides } from "#testing/effect";
 
@@ -196,7 +196,7 @@ const makeLayer = (input?: {
 							);
 						}),
 				}),
-				Layer.mock(DefinitionRepository)({
+				makeDefinitionRepositoryTestLayer({
 					readKernelSource: Effect.succeed(kernelDefinitionSource()),
 				}),
 				Layer.succeed(PluginRevisionActivation, {

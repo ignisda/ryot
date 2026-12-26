@@ -15,10 +15,8 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { Cause, Context, Effect, Exit, Layer, Option, Predicate, Ref } from "effect";
 
 import { ContentReportsRepository } from "#modules/content-reports/repository";
-import {
-	PluginRuntimeResolver,
-	UnsupportedProviderOperationError,
-} from "#modules/plugins/catalog/runtime-resolver";
+import { UnsupportedProviderOperationError } from "#modules/plugins/catalog/runtime-resolver";
+import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import { makeUserPrincipal } from "#modules/scripts/authorization/principal.test-support";
 import type { ScriptCall } from "#modules/scripts/executions/calls";
 import { scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
@@ -137,7 +135,7 @@ const makeLayer = (input?: {
 				Layer.mock(ContentReportsRepository)({
 					hiddenExternalIds: () => Effect.succeed(new Set(input?.hidden)),
 				}),
-				Layer.mock(PluginRuntimeResolver)({
+				makePluginRuntimeResolverTestLayer({
 					resolveUserSearchScript: () =>
 						input?.searchError
 							? Effect.fail(
