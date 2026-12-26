@@ -49,23 +49,19 @@ const makeView = (
 
 const fillPasswords = (password: string, confirmation = password) => {
 	const user = userEvent.setup();
-	return Effect.runPromise(
-		Effect.gen(function* () {
-			const input = yield* Effect.promise(() => screen.findByLabelText("New password"));
-			yield* Effect.promise(() => user.type(input, password));
-			yield* Effect.promise(() =>
-				user.type(screen.getByLabelText("Confirm password"), confirmation),
-			);
-			return user;
-		}),
-	);
+	return Effect.gen(function* () {
+		const input = yield* Effect.promise(() => screen.findByLabelText("New password"));
+		yield* Effect.promise(() => user.type(input, password));
+		yield* Effect.promise(() => user.type(screen.getByLabelText("Confirm password"), confirmation));
+		return user;
+	});
 };
 
 describe("Reset password route", () => {
 	it.live("validates password length and confirmation before calling the service", () =>
 		Effect.gen(function* () {
 			const view = makeView();
-			const user = yield* Effect.promise(() => fillPasswords("short"));
+			const user = yield* fillPasswords("short");
 
 			yield* Effect.promise(() =>
 				user.click(screen.getByRole("button", { name: "Update password" })),
@@ -94,7 +90,7 @@ describe("Reset password route", () => {
 	it.live("submits the selected server, token, and password and links back to auth", () =>
 		Effect.gen(function* () {
 			const view = makeView();
-			const user = yield* Effect.promise(() => fillPasswords("new-password"));
+			const user = yield* fillPasswords("new-password");
 
 			yield* Effect.promise(() =>
 				user.click(screen.getByRole("button", { name: "Update password" })),

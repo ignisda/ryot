@@ -81,11 +81,9 @@ const openDrawer = () => {
 	const trigger = screen.getByRole("button", { name: "Open navigation" });
 	trigger.focus();
 	fireEvent.click(trigger);
-	return Effect.runPromise(
-		Effect.map(
-			Effect.promise(() => screen.findByRole("dialog", { name: "Navigation" })),
-			(dialog) => ({ dialog, trigger }),
-		),
+	return Effect.map(
+		Effect.promise(() => screen.findByRole("dialog", { name: "Navigation" })),
+		(dialog) => ({ dialog, trigger }),
 	);
 };
 
@@ -93,7 +91,7 @@ describe("mobile drawer", () => {
 	it.live("closes on Escape, restores focus, and releases body scrolling", () =>
 		Effect.gen(function* () {
 			render(<Harness />, { wrapper: wrapper });
-			const { dialog, trigger } = yield* Effect.promise(() => openDrawer());
+			const { dialog, trigger } = yield* openDrawer();
 
 			yield* Effect.promise(() =>
 				waitFor(() => expect(document.body.style.overflowY).toBe("hidden")),
@@ -114,7 +112,7 @@ describe("mobile drawer", () => {
 			const record = (event: string) =>
 				events.push({ event, open: screen.queryByRole("dialog", { name: "Navigation" }) !== null });
 			render(<Harness onNavigate={record} onEdit={() => record("edit")} />, { wrapper });
-			yield* Effect.promise(() => openDrawer());
+			yield* openDrawer();
 
 			fireEvent.click(screen.getByRole("link", { name: "Journal" }));
 			yield* Effect.promise(() =>
@@ -122,7 +120,7 @@ describe("mobile drawer", () => {
 			);
 			yield* Effect.promise(() => waitFor(() => expect(document.body.style.overflow).toBe("")));
 
-			yield* Effect.promise(() => openDrawer());
+			yield* openDrawer();
 			fireEvent.click(screen.getByRole("button", { name: "Edit navigation" }));
 			yield* Effect.promise(() =>
 				waitFor(() => expect(events.at(-1)).toEqual({ open: false, event: "edit" })),

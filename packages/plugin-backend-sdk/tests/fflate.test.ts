@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect } from "bun:test";
 
 import {
 	gzipSync,
@@ -12,6 +12,7 @@ import {
 } from "@ryot-io/plugin-backend-sdk/filesystem";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { zipSync } from "fflate";
 
 let activeBinding: undefined | SandboxFilesystemBinding;
@@ -29,8 +30,9 @@ afterEach(() => {
 	activeBinding = undefined;
 });
 
-test("pages a large admitted archive and replays expanded ranges without whole artifact reads", () =>
-	Effect.runPromise(
+it.live(
+	"pages a large admitted archive and replays expanded ranges without whole artifact reads",
+	() =>
 		Effect.gen(function* () {
 			const content = new Uint8Array(8 * 1024 * 1024);
 			for (let index = 0; index < content.length; index++) {
@@ -98,140 +100,131 @@ test("pages a large admitted archive and replays expanded ranges without whole a
 			).toBe("ZIP entry exceeds declared size");
 			expect(Math.max(...requests)).toBeLessThanOrEqual(65557);
 		}),
-	));
+);
 
-test("bounds directory metadata even when entry names are large", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const archive = zipSync(
-				Object.fromEntries(
-					Array.from({ length: 5 }, (_, index) => [
-						`${index}${"a".repeat(59999)}`,
-						new Uint8Array(),
-					]),
-				),
+it.live("bounds directory metadata even when entry names are large", () =>
+	Effect.gen(function* () {
+		const archive = zipSync(
+			Object.fromEntries(
+				Array.from({ length: 5 }, (_, index) => [`${index}${"a".repeat(59999)}`, new Uint8Array()]),
+			),
+		);
+		activeBinding = makeBinding({
+			readArtifactRange: (offset: number, length: number) =>
+				Promise.resolve({ size: archive.length, bytes: archive.slice(offset, offset + length) }),
+		});
+		const first = yield* listZipEntries({});
+		expect(first.entries).toHaveLength(4);
+		assert(first.next !== null);
+		const second = yield* listZipEntries({ after: first.next });
+		expect(second.entries).toHaveLength(1);
+		expect(second.next).toBeNull();
+	}),
+);
+
+it.live("streams expanded gzip ranges, replays them, and uses exact artifact grants", () =>
+	Effect.gen(function* () {
+		const content = new Uint8Array(8 * 1024 * 1024);
+		for (let index = 0; index < content.length; index++) {
+			content[index] = index % 251;
+		}
+		const compressed = gzipSync(content);
+		const artifactKeys: Array<string | undefined> = [];
+		const readLengths: number[] = [];
+		const namedArtifacts = new Map<string, Uint8Array>([["provider-export.gz", compressed]]);
+		activeBinding = makeBinding({
+			readArtifactRange: (offset: number, length: number, key?: string) => {
+				artifactKeys.push(key);
+				readLengths.push(length);
+				const artifact = key === undefined ? compressed : namedArtifacts.get(key);
+				return artifact
+					? Promise.resolve({
+							size: artifact.length,
+							bytes: artifact.slice(offset, offset + length),
+						})
+					: Promise.reject(new Error("Sandbox artifact grant is unavailable"));
+			},
+		});
+
+		const offset = 5 * 1024 * 1024 + 17;
+		const page = yield* readGzipRange({ offset, length: 4096, key: "provider-export.gz" });
+		expect(page.bytes).toEqual(content.slice(offset, offset + 4096));
+		expect(page.next).toBe(offset + 4096);
+		expect(yield* readGzipRange({ offset, length: 4096, key: "provider-export.gz" })).toEqual(page);
+		const last = yield* readGzipRange({
+			length: 32,
+			key: "provider-export.gz",
+			offset: content.length - 17,
+		});
+		expect(last).toEqual({ next: null, bytes: content.slice(-17) });
+		const namedReadCount = artifactKeys.length;
+		expect(yield* readGzipRange({ offset: 0, length: 32 })).toEqual({
+			next: 32,
+			bytes: content.slice(0, 32),
+		});
+		const missing = yield* Effect.flip(
+			readGzipRange({ offset: 0, length: 1, key: "provider-export.gz.backup" }),
+		);
+		expect(missing.message).toBe("Sandbox artifact grant is unavailable");
+		expect(artifactKeys.slice(0, namedReadCount).every((key) => key === "provider-export.gz")).toBe(
+			true,
+		);
+		expect(artifactKeys.slice(namedReadCount, -1).every((key) => key === undefined)).toBe(true);
+		expect(artifactKeys.at(-1)).toBe("provider-export.gz.backup");
+		expect(readLengths.every((length) => length <= 65536)).toBe(true);
+	}),
+);
+
+it.live("rejects invalid gzip ranges and malformed gzip data", () =>
+	Effect.gen(function* () {
+		const compressed = gzipSync(new Uint8Array([1, 2, 3]));
+		let calls = 0;
+		activeBinding = makeBinding({
+			readArtifactRange: (offset: number, length: number) => {
+				calls++;
+				return Promise.resolve({
+					size: compressed.length,
+					bytes: compressed.slice(offset, offset + length),
+				});
+			},
+		});
+		for (const [offset, length] of [
+			[-1, 1],
+			[Number.MAX_SAFE_INTEGER + 1, 1],
+			[0, 0],
+			[0, 1024 * 1024 + 1],
+			[0.5, 1],
+		] as const) {
+			expect((yield* Effect.flip(readGzipRange({ offset, length }))).message).toBe(
+				"Invalid GZIP range",
 			);
-			activeBinding = makeBinding({
-				readArtifactRange: (offset: number, length: number) =>
-					Promise.resolve({ size: archive.length, bytes: archive.slice(offset, offset + length) }),
-			});
-			const first = yield* listZipEntries({});
-			expect(first.entries).toHaveLength(4);
-			assert(first.next !== null);
-			const second = yield* listZipEntries({ after: first.next });
-			expect(second.entries).toHaveLength(1);
-			expect(second.next).toBeNull();
-		}),
-	));
+		}
+		expect(calls).toBe(0);
+		expect((yield* Effect.flip(readGzipRange({ offset: 4, length: 1 }))).message).toBe(
+			"GZIP range is past the expanded data end",
+		);
 
-test("streams expanded gzip ranges, replays them, and uses exact artifact grants", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const content = new Uint8Array(8 * 1024 * 1024);
-			for (let index = 0; index < content.length; index++) {
-				content[index] = index % 251;
-			}
-			const compressed = gzipSync(content);
-			const artifactKeys: Array<string | undefined> = [];
-			const readLengths: number[] = [];
-			const namedArtifacts = new Map<string, Uint8Array>([["provider-export.gz", compressed]]);
-			activeBinding = makeBinding({
-				readArtifactRange: (offset: number, length: number, key?: string) => {
-					artifactKeys.push(key);
-					readLengths.push(length);
-					const artifact = key === undefined ? compressed : namedArtifacts.get(key);
-					return artifact
-						? Promise.resolve({
-								size: artifact.length,
-								bytes: artifact.slice(offset, offset + length),
-							})
-						: Promise.reject(new Error("Sandbox artifact grant is unavailable"));
-				},
-			});
+		compressed[0] = 0;
+		expect((yield* Effect.flip(readGzipRange({ offset: 0, length: 1 }))).message).toBe(
+			"invalid gzip data",
+		);
+	}),
+);
 
-			const offset = 5 * 1024 * 1024 + 17;
-			const page = yield* readGzipRange({ offset, length: 4096, key: "provider-export.gz" });
-			expect(page.bytes).toEqual(content.slice(offset, offset + 4096));
-			expect(page.next).toBe(offset + 4096);
-			expect(yield* readGzipRange({ offset, length: 4096, key: "provider-export.gz" })).toEqual(
-				page,
-			);
-			const last = yield* readGzipRange({
-				length: 32,
-				key: "provider-export.gz",
-				offset: content.length - 17,
-			});
-			expect(last).toEqual({ next: null, bytes: content.slice(-17) });
-			const namedReadCount = artifactKeys.length;
-			expect(yield* readGzipRange({ offset: 0, length: 32 })).toEqual({
-				next: 32,
-				bytes: content.slice(0, 32),
-			});
-			const missing = yield* Effect.flip(
-				readGzipRange({ offset: 0, length: 1, key: "provider-export.gz.backup" }),
-			);
-			expect(missing.message).toBe("Sandbox artifact grant is unavailable");
-			expect(
-				artifactKeys.slice(0, namedReadCount).every((key) => key === "provider-export.gz"),
-			).toBe(true);
-			expect(artifactKeys.slice(namedReadCount, -1).every((key) => key === undefined)).toBe(true);
-			expect(artifactKeys.at(-1)).toBe("provider-export.gz.backup");
-			expect(readLengths.every((length) => length <= 65536)).toBe(true);
-		}),
-	));
-
-test("rejects invalid gzip ranges and malformed gzip data", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const compressed = gzipSync(new Uint8Array([1, 2, 3]));
-			let calls = 0;
-			activeBinding = makeBinding({
-				readArtifactRange: (offset: number, length: number) => {
-					calls++;
-					return Promise.resolve({
-						size: compressed.length,
-						bytes: compressed.slice(offset, offset + length),
-					});
-				},
-			});
-			for (const [offset, length] of [
-				[-1, 1],
-				[Number.MAX_SAFE_INTEGER + 1, 1],
-				[0, 0],
-				[0, 1024 * 1024 + 1],
-				[0.5, 1],
-			] as const) {
-				expect((yield* Effect.flip(readGzipRange({ offset, length }))).message).toBe(
-					"Invalid GZIP range",
-				);
-			}
-			expect(calls).toBe(0);
-			expect((yield* Effect.flip(readGzipRange({ offset: 4, length: 1 }))).message).toBe(
-				"GZIP range is past the expanded data end",
-			);
-
-			compressed[0] = 0;
-			expect((yield* Effect.flip(readGzipRange({ offset: 0, length: 1 }))).message).toBe(
-				"invalid gzip data",
-			);
-		}),
-	));
-
-test("rejects malformed archives and over-limit output pages", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			activeBinding = makeBinding({
-				readArtifactRange: () => Promise.resolve({ size: 30, bytes: new Uint8Array(30) }),
-			});
-			expect((yield* Effect.flip(listZipEntries({}))).message).toBe("ZIP directory was not found");
-			expect(
-				(yield* Effect.flip(
-					readZipEntryRange({
-						offset: 0,
-						length: 1024 * 1024 + 1,
-						entry: { size: 0, name: "a", compression: 8, localOffset: 0, compressedSize: 0 },
-					}),
-				)).message,
-			).toBe("Invalid ZIP entry range");
-		}),
-	));
+it.live("rejects malformed archives and over-limit output pages", () =>
+	Effect.gen(function* () {
+		activeBinding = makeBinding({
+			readArtifactRange: () => Promise.resolve({ size: 30, bytes: new Uint8Array(30) }),
+		});
+		expect((yield* Effect.flip(listZipEntries({}))).message).toBe("ZIP directory was not found");
+		expect(
+			(yield* Effect.flip(
+				readZipEntryRange({
+					offset: 0,
+					length: 1024 * 1024 + 1,
+					entry: { size: 0, name: "a", compression: 8, localOffset: 0, compressedSize: 0 },
+				}),
+			)).message,
+		).toBe("Invalid ZIP entry range");
+	}),
+);

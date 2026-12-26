@@ -115,11 +115,9 @@ const makeRuntime = (
 };
 
 const waitUntil = (predicate: () => boolean, message: string) =>
-	Effect.runPromise(
-		Effect.suspend(() => (predicate() ? Effect.void : Effect.fail(message))).pipe(
-			Effect.retry({ times: 500, schedule: Schedule.spaced("2 millis") }),
-			Effect.orDie,
-		),
+	Effect.suspend(() => (predicate() ? Effect.void : Effect.fail(message))).pipe(
+		Effect.retry({ times: 500, schedule: Schedule.spaced("2 millis") }),
+		Effect.orDie,
 	);
 
 describe("plugin catalog events service", () => {
@@ -135,24 +133,18 @@ describe("plugin catalog events service", () => {
 			);
 
 			return Effect.gen(function* () {
-				yield* Effect.promise(() =>
-					waitUntil(() => streams.length === 1, "stream was never opened"),
-				);
+				yield* waitUntil(() => streams.length === 1, "stream was never opened");
 				expect(requests[0]?.url).toBe(`${serverOrigin}/api/plugins/events`);
 				expect(requests[0]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-1")}`);
 				expect(requests[0]?.headers.accept).toBe("text/event-stream");
 
 				streams[0]?.send(connectedFrame("version-1"));
-				yield* Effect.promise(() =>
-					waitUntil(() => events.length === 1, "connection was never routed"),
-				);
+				yield* waitUntil(() => events.length === 1, "connection was never routed");
 				streams[0]?.send(": ping\n\n");
 				streams[0]?.send(`${frame("unrelated")}event: ${PLUGIN_CATALOG_INVALIDATED_EVENT}`);
 				streams[0]?.send("\nid: 7\nretry: 5000\ndata:");
 				streams[0]?.send("\n\n");
-				yield* Effect.promise(() =>
-					waitUntil(() => events.length === 2, "catalog invalidation was never routed"),
-				);
+				yield* waitUntil(() => events.length === 2, "catalog invalidation was never routed");
 				yield* Effect.sleep("20 millis");
 				expect(events).toEqual(["connected:version-1", "invalidated"]);
 			}).pipe(
@@ -173,18 +165,14 @@ describe("plugin catalog events service", () => {
 		);
 
 		return Effect.gen(function* () {
-			yield* Effect.promise(() => waitUntil(() => streams.length === 1, "stream was never opened"));
+			yield* waitUntil(() => streams.length === 1, "stream was never opened");
 			setToken("token-2");
 			streams[0]?.end();
 
-			yield* Effect.promise(() =>
-				waitUntil(() => streams.length === 2, "stream was never reopened"),
-			);
+			yield* waitUntil(() => streams.length === 2, "stream was never reopened");
 			expect(requests[1]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-2")}`);
 			streams[1]?.send(connectedFrame("version-2"));
-			yield* Effect.promise(() =>
-				waitUntil(() => events.length === 1, "reconnected stream never reported its version"),
-			);
+			yield* waitUntil(() => events.length === 1, "reconnected stream never reported its version");
 			expect(events).toEqual(["connected:version-2"]);
 		}).pipe(
 			Effect.ensuring(
@@ -200,9 +188,7 @@ describe("plugin catalog events service", () => {
 		);
 
 		return Effect.gen(function* () {
-			yield* Effect.promise(() =>
-				waitUntil(() => streams.length === 1, "rejected stream was never retried"),
-			);
+			yield* waitUntil(() => streams.length === 1, "rejected stream was never retried");
 			expect(requests).toHaveLength(3);
 		}).pipe(
 			Effect.ensuring(
@@ -218,7 +204,7 @@ describe("plugin catalog events service", () => {
 				Effect.flatMap(PluginCatalogEventsService, (service) => service.subscribe(scope, ignored)),
 			);
 
-			yield* Effect.promise(() => waitUntil(() => streams.length === 1, "stream was never opened"));
+			yield* waitUntil(() => streams.length === 1, "stream was never opened");
 			yield* Fiber.interrupt(subscription);
 			expect(streams[0]?.aborted).toBe(true);
 
@@ -239,9 +225,7 @@ describe("plugin catalog events service", () => {
 		);
 
 		return Effect.gen(function* () {
-			yield* Effect.promise(() =>
-				waitUntil(() => streams.length === 1, "refreshed stream was never opened"),
-			);
+			yield* waitUntil(() => streams.length === 1, "refreshed stream was never opened");
 			expect(requests).toHaveLength(2);
 			expect(requests[0]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-1")}`);
 			expect(requests[1]?.headers.authorization).toBe(`Bearer ${tokenForUser("token-2")}`);
@@ -264,9 +248,7 @@ describe("plugin catalog events service", () => {
 		);
 
 		return Effect.gen(function* () {
-			yield* Effect.promise(() =>
-				waitUntil(() => requests.length === 2, "unauthorized stream was never retried"),
-			);
+			yield* waitUntil(() => requests.length === 2, "unauthorized stream was never retried");
 			yield* Effect.sleep("20 millis");
 			expect(requests).toHaveLength(2);
 			expect(tokenRequests).toEqual([false, true]);

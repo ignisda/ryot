@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { configureApprovedDependencyRuntime } from "@ryot-io/plugin-backend-sdk/dependency-runtime";
 import {
@@ -8,6 +8,7 @@ import {
 } from "@ryot-io/plugin-backend-sdk/youtubei";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { promiseRejection } from "@ryot-io/testing/effect-assertions";
+import { it } from "@ryot-io/testing/effect-test";
 
 configureApprovedDependencyRuntime(<A>(operation: () => Promise<A>) => operation());
 
@@ -28,41 +29,40 @@ const makeFetchHarness = Effect.gen(function* () {
 });
 
 describe("Youtubei sandbox adapter", () => {
-	test("replaces input headers and normalizes init method and body", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const { fetch, requests } = yield* makeFetchHarness;
-				const input = new Request("https://example.com/resource", {
-					method: "POST",
-					body: "old body",
-					headers: { "x-old": "remove", "content-type": "old/type" },
-				});
+	it.live("replaces input headers and normalizes init method and body", () =>
+		Effect.gen(function* () {
+			const { fetch, requests } = yield* makeFetchHarness;
+			const input = new Request("https://example.com/resource", {
+				method: "POST",
+				body: "old body",
+				headers: { "x-old": "remove", "content-type": "old/type" },
+			});
 
-				yield* Effect.promise(() =>
-					fetch(input, {
-						method: "put",
-						headers: [["X-New", "  replacement  "]],
-						body: new URLSearchParams({ lang: "en", query: "a b" }),
-					}),
-				);
+			yield* Effect.promise(() =>
+				fetch(input, {
+					method: "put",
+					headers: [["X-New", "  replacement  "]],
+					body: new URLSearchParams({ lang: "en", query: "a b" }),
+				}),
+			);
 
-				expect(requests).toEqual([
-					[
-						"PUT",
-						"https://example.com/resource",
-						{
-							body: "lang=en&query=a+b",
-							headers: {
-								"x-new": "replacement",
-								"content-type": "application/x-www-form-urlencoded;charset=UTF-8",
-							},
+			expect(requests).toEqual([
+				[
+					"PUT",
+					"https://example.com/resource",
+					{
+						body: "lang=en&query=a+b",
+						headers: {
+							"x-new": "replacement",
+							"content-type": "application/x-www-form-urlencoded;charset=UTF-8",
 						},
-					],
-				]);
-			}),
-		));
+					},
+				],
+			]);
+		}),
+	);
 
-	test.each([
+	it.live.each([
 		{ name: "string", expected: "text", body: () => "text" },
 		{ expected: "", body: () => "", name: "empty string" },
 		{ name: "buffer", expected: "buffer", body: () => new TextEncoder().encode("buffer").buffer },
@@ -83,114 +83,109 @@ describe("Youtubei sandbox adapter", () => {
 				}),
 		},
 	])("sends admitted $name bodies", ({ body, expected }) =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const { fetch, requests } = yield* makeFetchHarness;
+		Effect.gen(function* () {
+			const { fetch, requests } = yield* makeFetchHarness;
 
-				yield* Effect.promise(() =>
-					fetch("https://example.com/resource", { body: body(), method: "POST" }),
-				);
+			yield* Effect.promise(() =>
+				fetch("https://example.com/resource", { body: body(), method: "POST" }),
+			);
 
-				expect(requests).toHaveLength(1);
-				expect(requests[0]).toMatchObject([
-					"POST",
-					"https://example.com/resource",
-					{ body: expected },
-				]);
-			}),
-		),
+			expect(requests).toHaveLength(1);
+			expect(requests[0]).toMatchObject([
+				"POST",
+				"https://example.com/resource",
+				{ body: expected },
+			]);
+		}),
 	);
 
-	test("preserves an input request body without init overrides", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const { fetch, requests } = yield* makeFetchHarness;
-				yield* Effect.promise(() =>
-					fetch(
-						new Request("https://example.com/resource", {
-							method: "POST",
-							body: "input body",
-							headers: { "x-input": "keep", "content-type": "application/custom" },
-						}),
-					),
-				);
-				expect(requests).toEqual([
-					[
-						"POST",
-						"https://example.com/resource",
-						{
-							body: "input body",
-							headers: { "x-input": "keep", "content-type": "application/custom" },
-						},
-					],
-				]);
-			}),
-		));
-
-	test("propagates a rejected stream read without calling the host", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const { fetch, requests } = yield* makeFetchHarness;
-				const failure = new Error("body read failed");
-				const body = new ReadableStream<Uint8Array>({
-					start(controller) {
-						controller.error(failure);
+	it.live("preserves an input request body without init overrides", () =>
+		Effect.gen(function* () {
+			const { fetch, requests } = yield* makeFetchHarness;
+			yield* Effect.promise(() =>
+				fetch(
+					new Request("https://example.com/resource", {
+						method: "POST",
+						body: "input body",
+						headers: { "x-input": "keep", "content-type": "application/custom" },
+					}),
+				),
+			);
+			expect(requests).toEqual([
+				[
+					"POST",
+					"https://example.com/resource",
+					{
+						body: "input body",
+						headers: { "x-input": "keep", "content-type": "application/custom" },
 					},
-				});
+				],
+			]);
+		}),
+	);
 
-				const error = yield* promiseRejection(() =>
-					fetch("https://example.com/resource", { body, method: "POST" }),
-				);
-				expect(error).toMatchObject({ cause: failure });
-				expect(requests).toEqual([]);
-			}),
-		));
+	it.live("propagates a rejected stream read without calling the host", () =>
+		Effect.gen(function* () {
+			const { fetch, requests } = yield* makeFetchHarness;
+			const failure = new Error("body read failed");
+			const body = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.error(failure);
+				},
+			});
 
-	test("requests YouTube Music and YouTube history as the signed-in account", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const requests: {
-					url: string;
-					body: string | undefined;
-					headers: undefined | Record<string, string>;
-				}[] = [];
-				const host = {
-					httpCall: (_method, url, options) =>
-						Effect.sync(() => {
-							requests.push({ url, body: options?.body, headers: options?.headers });
-							return {
-								status: 200,
-								body: '{"contents":{"history":true}}',
-								headers: { "content-type": "application/json" },
-							};
-						}),
-				} satisfies YoutubeiHost;
-				const client = yield* createYoutubeHistoryClient(host, "SAPISID=value", "Asia/Kolkata");
+			const error = yield* promiseRejection(() =>
+				fetch("https://example.com/resource", { body, method: "POST" }),
+			);
+			expect(error).toMatchObject({ cause: failure });
+			expect(requests).toEqual([]);
+		}),
+	);
 
-				yield* client.getMusicHistory();
-				yield* client.getVideoHistory();
-				yield* client.getVideoHistory("next-page");
+	it.live("requests YouTube Music and YouTube history as the signed-in account", () =>
+		Effect.gen(function* () {
+			const requests: {
+				url: string;
+				body: string | undefined;
+				headers: undefined | Record<string, string>;
+			}[] = [];
+			const host = {
+				httpCall: (_method, url, options) =>
+					Effect.sync(() => {
+						requests.push({ url, body: options?.body, headers: options?.headers });
+						return {
+							status: 200,
+							body: '{"contents":{"history":true}}',
+							headers: { "content-type": "application/json" },
+						};
+					}),
+			} satisfies YoutubeiHost;
+			const client = yield* createYoutubeHistoryClient(host, "SAPISID=value", "Asia/Kolkata");
 
-				for (const { url, headers: sent } of requests) {
-					expect(new URL(url).pathname).toBe("/youtubei/v1/browse");
-					const headers = new Headers(sent);
-					expect(headers.get("origin")).toBe("https://www.youtube.com");
-					expect(headers.get("cookie")).toBe("SAPISID=value");
-					expect(headers.get("authorization")).toMatch(/^SAPISIDHASH /);
-				}
-				const context = { client: { utcOffsetMinutes: 330, timeZone: "Asia/Kolkata" } };
-				const bodies = yield* Effect.forEach(requests, ({ body }) =>
-					Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(body ?? "{}"),
-				);
-				expect(bodies).toMatchObject([
-					{ context, params: "oggECgIIAQ%3D%3D", browseId: "FEmusic_history" },
-					{ context, browseId: "FEhistory" },
-					{ context, continuation: "next-page" },
-				]);
-			}),
-		));
+			yield* client.getMusicHistory();
+			yield* client.getVideoHistory();
+			yield* client.getVideoHistory("next-page");
 
-	test.each([
+			for (const { url, headers: sent } of requests) {
+				expect(new URL(url).pathname).toBe("/youtubei/v1/browse");
+				const headers = new Headers(sent);
+				expect(headers.get("origin")).toBe("https://www.youtube.com");
+				expect(headers.get("cookie")).toBe("SAPISID=value");
+				expect(headers.get("authorization")).toMatch(/^SAPISIDHASH /);
+			}
+			const context = { client: { utcOffsetMinutes: 330, timeZone: "Asia/Kolkata" } };
+			const bodies = yield* Effect.forEach(requests, ({ body }) =>
+				Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(body ?? "{}"),
+			);
+			expect(bodies).toMatchObject([
+				{ context, params: "oggECgIIAQ%3D%3D", browseId: "FEmusic_history" },
+				{ context, browseId: "FEhistory" },
+				{ context, continuation: "next-page" },
+			]);
+		}),
+	);
+
+	it.live.each([
 		{
 			expectedOrigin: "https://www.youtube.com",
 			url: "https://www.youtube.com/youtubei/v1/browse",
@@ -198,42 +193,39 @@ describe("Youtubei sandbox adapter", () => {
 		{ expectedOrigin: null, url: "https://example.com/resource" },
 		{ expectedOrigin: null, url: "https://www.youtube.com.example.com/resource" },
 	])("scopes the authentication origin for $url", ({ url, expectedOrigin }) =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const origins: (null | string)[] = [];
-				const host = {
-					httpCall: (_method, _url, options) =>
-						Effect.sync(() => {
-							origins.push(new Headers(options?.headers).get("origin"));
-							return { body: "{}", status: 200, headers: {} };
-						}),
-				} satisfies YoutubeiHost;
-				const client = yield* createYoutubeClient(host, undefined, {
-					retrievePlayer: false,
-					retrieveInnertubeConfig: false,
-				});
+		Effect.gen(function* () {
+			const origins: (null | string)[] = [];
+			const host = {
+				httpCall: (_method, _url, options) =>
+					Effect.sync(() => {
+						origins.push(new Headers(options?.headers).get("origin"));
+						return { body: "{}", status: 200, headers: {} };
+					}),
+			} satisfies YoutubeiHost;
+			const client = yield* createYoutubeClient(host, undefined, {
+				retrievePlayer: false,
+				retrieveInnertubeConfig: false,
+			});
 
-				yield* Effect.promise(() => client.session.http.fetch(new URL(url)));
+			yield* Effect.promise(() => client.session.http.fetch(new URL(url)));
 
-				expect(origins).toEqual([expectedOrigin]);
-			}),
-		),
+			expect(origins).toEqual([expectedOrigin]);
+		}),
 	);
 
-	test("does not turn a pending host failure into an HTTP response", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const pending = Symbol("pending");
-				const host = { httpCall: () => Effect.die(pending) } satisfies YoutubeiHost;
-				const client = yield* createYoutubeClient(host, undefined, {
-					retrievePlayer: false,
-					retrieveInnertubeConfig: false,
-				});
+	it.live("does not turn a pending host failure into an HTTP response", () =>
+		Effect.gen(function* () {
+			const pending = Symbol("pending");
+			const host = { httpCall: () => Effect.die(pending) } satisfies YoutubeiHost;
+			const client = yield* createYoutubeClient(host, undefined, {
+				retrievePlayer: false,
+				retrieveInnertubeConfig: false,
+			});
 
-				const failure = yield* promiseRejection(() =>
-					client.actions.execute("/pending", { value: 1 }),
-				);
-				expect(failure).toBe(pending);
-			}),
-		));
+			const failure = yield* promiseRejection(() =>
+				client.actions.execute("/pending", { value: 1 }),
+			);
+			expect(failure).toBe(pending);
+		}),
+	);
 });

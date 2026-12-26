@@ -108,8 +108,7 @@ const pick = (file: File) =>
 
 const png = () => new File(["abc"], "beach.png", { type: "image/png" });
 
-const stored = (view: ReturnType<typeof mountInput>) =>
-	Effect.runPromise(view.store.list(apiScopeKey(testScope)));
+const stored = (view: ReturnType<typeof mountInput>) => view.store.list(apiScopeKey(testScope));
 
 const toggle = () => fireEvent.click(screen.getByRole("button", { name: "Toggle" }));
 
@@ -126,7 +125,7 @@ it.live("queues a photo under its final id, then uploads the original and a canv
 		expect(view.thumbnails).toEqual(["dGh1bWI="]);
 		expect(view.changes).toEqual([{ ids: [id], kind: "photos" }]);
 		expect(view.reads).toEqual([`${id}:thumbnail`]);
-		expect(yield* Effect.promise(() => stored(view))).toEqual([]);
+		expect(yield* stored(view)).toEqual([]);
 	}),
 );
 
@@ -179,7 +178,7 @@ it.live("removes a failed upload from the answer and from this device", () =>
 		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 		const id = view.uploads[0]?.id;
 		expect(view.changes).toEqual([{ ids: [id], kind: "photos" }, undefined]);
-		const left = yield* Effect.promise(() => stored(view)).pipe(
+		const left = yield* stored(view).pipe(
 			Effect.repeat({ times: 20, until: (photos) => photos.length === 0 }),
 		);
 		expect(left).toEqual([]);
@@ -216,7 +215,7 @@ it.live("keeps a photo waiting while offline and uploads it once the connection 
 			screen.getByText("This photo uploads when you're back online.", { selector: "p" }),
 		).toBeTruthy();
 		expect(view.uploads).toEqual([]);
-		const [queued] = yield* Effect.promise(() => stored(view));
+		const [queued] = yield* stored(view);
 		expect(queued.entryId).toBe("entry-1");
 		expect(view.changes).toEqual([{ kind: "photos", ids: [queued.id] }]);
 		yield* Effect.promise(() => waitFor(() => expect(view.unsettled).toEqual([true, false])));
@@ -225,7 +224,7 @@ it.live("keeps a photo waiting while offline and uploads it once the connection 
 		window.dispatchEvent(new Event("online"));
 		yield* Effect.promise(() => screen.findByRole("img", { name: "Photo 1 of 1" }));
 		expect(view.uploads.map((upload) => upload.id)).toEqual([queued.id]);
-		expect(yield* Effect.promise(() => stored(view))).toEqual([]);
+		expect(yield* stored(view)).toEqual([]);
 	}),
 );
 

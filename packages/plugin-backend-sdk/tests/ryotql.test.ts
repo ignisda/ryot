@@ -1,8 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { executeRyotqlRecipe } from "@ryot-io/plugin-backend-sdk/core";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { entityReadRecipe, type PluginExecutionRequest } from "@ryot-io/plugin-kit/ryotql";
+import { it } from "@ryot-io/testing/effect-test";
 
 const rowsResponse = {
 	data: {
@@ -28,32 +29,34 @@ const rowsResponse = {
 };
 
 describe("RyotQL sandbox SDK", () => {
-	it("executes and decodes a prepared recipe", () => {
-		const recipe = entityReadRecipe;
-		const executeRyotql = (request: PluginExecutionRequest) => {
-			expect(request).toEqual({
-				arguments: { entityIds: ["entity-1"] },
-				source: { kind: "inline", document: recipe.document },
-			});
-			return Effect.succeed(rowsResponse);
-		};
+	it.effect("executes and decodes a prepared recipe", () =>
+		Effect.gen(function* () {
+			const recipe = entityReadRecipe;
+			const executeRyotql = (request: PluginExecutionRequest) => {
+				expect(request).toEqual({
+					arguments: { entityIds: ["entity-1"] },
+					source: { kind: "inline", document: recipe.document },
+				});
+				return Effect.succeed(rowsResponse);
+			};
 
-		return expect(
-			Effect.runPromise(executeRyotqlRecipe(executeRyotql, recipe, { entityIds: ["entity-1"] })),
-		).resolves.toMatchObject({ items: [{ id: "entity-1", properties: { pages: 320 } }] });
-	});
+			const result = yield* executeRyotqlRecipe(executeRyotql, recipe, { entityIds: ["entity-1"] });
+			expect(result).toMatchObject({ items: [{ id: "entity-1", properties: { pages: 320 } }] });
+		}),
+	);
 
-	it("lifts recipe decoder failures into Effect", () => {
-		const recipe = entityReadRecipe;
+	it.effect("lifts recipe decoder failures into Effect", () =>
+		Effect.gen(function* () {
+			const recipe = entityReadRecipe;
 
-		return expect(
-			Effect.runPromise(
+			const error = yield* Effect.flip(
 				executeRyotqlRecipe(
 					() => Effect.succeed({ data: { entities: { type: "aggregate" } } }),
 					recipe,
 					{ entityIds: ["entity-1"] },
 				),
-			),
-		).rejects.toBeTruthy();
-	});
+			);
+			expect(error).toBeTruthy();
+		}),
+	);
 });

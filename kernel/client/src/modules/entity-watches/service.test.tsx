@@ -34,14 +34,11 @@ afterEach(() => {
 	return Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
 });
 
-const settle = () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			for (let i = 0; i < 20; i++) {
-				yield* Effect.promise(() => Promise.resolve());
-			}
-		}),
-	);
+const settle = Effect.gen(function* () {
+	for (let i = 0; i < 20; i++) {
+		yield* Effect.promise(() => Promise.resolve());
+	}
+});
 
 function setup() {
 	let now = 0;
@@ -134,9 +131,9 @@ describe("EntityWatchService", () => {
 				updates.push(update),
 			);
 			service.acquire(scope);
-			yield* Effect.promise(settle);
+			yield* settle;
 			advance(100);
-			yield* Effect.promise(settle);
+			yield* settle;
 			expect(asks).toEqual([
 				{ entityIds: ["d"], interest: "assets" },
 				{ entityIds: ["a"], interest: "foreground" },
@@ -153,23 +150,23 @@ describe("EntityWatchService", () => {
 				const owner = service.watch(scope, { foreground: [], visible: ["a"] }, () => undefined);
 				service.acquire(scope);
 				advance(100);
-				yield* Effect.promise(settle);
+				yield* settle;
 				asks.length = 0;
 				owner.update({ foreground: [], visible: ["a"] });
 				advance(100);
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(asks).toEqual([]);
 				owner.update({ visible: [], foreground: ["a"] });
 				advance(100);
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(asks).toEqual([{ entityIds: ["a"], interest: "foreground" }]);
 				asks.length = 0;
 				owner.update({ visible: [], assets: ["a"], foreground: [] });
 				advance(100);
-				yield* Effect.promise(settle);
+				yield* settle;
 				owner.update({ visible: [], foreground: ["a"] });
 				advance(100);
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(asks).toEqual([{ entityIds: ["a"], interest: "assets" }]);
 			}),
 	);
@@ -181,7 +178,7 @@ describe("EntityWatchService", () => {
 			service.watch(scope, { visible, foreground: [] }, () => undefined);
 			service.acquire(scope);
 			advance(100);
-			yield* Effect.promise(settle);
+			yield* settle;
 			expect(asks.map(({ entityIds }) => entityIds.length)).toEqual([100, 100, 50]);
 		}),
 	);
@@ -191,21 +188,21 @@ describe("EntityWatchService", () => {
 			const { asks, advance, service, connections } = setup();
 			service.watch(scope, { visible: [], foreground: ["a"] }, (update) => updates.push(update));
 			service.acquire(scope);
-			yield* Effect.promise(settle);
+			yield* settle;
 			advance(100);
-			yield* Effect.promise(settle);
+			yield* settle;
 			asks.length = 0;
 			connections[0]?.listeners.onFrame(entityFrame("other", "populated"));
 			expect(updates).toEqual([]);
 			connections[0]?.listeners.onFrame(entityFrame("a", "populated"));
 			expect(updates).toEqual([{ reason: "populated", entityId: EntityId.make("a") }]);
 			advance(100);
-			yield* Effect.promise(settle);
+			yield* settle;
 			expect(asks).toEqual([{ entityIds: ["a"], interest: "foreground" }]);
 			asks.length = 0;
 			connections[0]?.listeners.onFrame(entityFrame("a", "translated"));
 			advance(100);
-			yield* Effect.promise(settle);
+			yield* settle;
 			expect(asks).toEqual([]);
 		}),
 	);
@@ -227,26 +224,26 @@ describe("EntityWatchService", () => {
 						),
 					),
 				);
-				yield* Effect.promise(settle);
+				yield* settle;
 				connections[0]?.listeners.onConnected();
 				advance(100);
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(refreshes).toBe(0);
 				asks.length = 0;
 				connections[0]?.fail();
-				yield* Effect.promise(settle);
+				yield* settle;
 				advance(999);
 				expect(connections).toHaveLength(1);
 				advance(1);
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(connections).toHaveLength(2);
 				connections[1]?.listeners.onConnected();
 				advance(100);
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(refreshes).toBe(1);
 				expect(asks).toEqual([{ entityIds: ["a"], interest: "visible" }]);
 				connections[1]?.listeners.onFrame({ type: "derived-data-updated" });
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(refreshes).toBe(2);
 				connections[1]?.listeners.onFrame({
 					revision: 3,
@@ -254,7 +251,7 @@ describe("EntityWatchService", () => {
 					turnId: AssistantTurnId.make("turn"),
 					conversationId: AssistantConversationId.make("conversation"),
 				});
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(refreshes).toBe(3);
 				connections[0]?.listeners.onFrame({
 					revision: 4,
@@ -262,7 +259,7 @@ describe("EntityWatchService", () => {
 					turnId: AssistantTurnId.make("turn"),
 					conversationId: AssistantConversationId.make("conversation"),
 				});
-				yield* Effect.promise(settle);
+				yield* settle;
 				expect(refreshes).toBe(3);
 				yield* Fiber.interrupt(fiber);
 			}),
@@ -273,14 +270,14 @@ describe("EntityWatchService", () => {
 			const { service, connections, setAvailable } = setup();
 			service.watch(scope, { visible: [], foreground: ["a"] }, (update) => updates.push(update));
 			service.acquire(scope);
-			yield* Effect.promise(settle);
+			yield* settle;
 			setAvailable(false);
-			yield* Effect.promise(settle);
+			yield* settle;
 			expect(connections[0]?.interrupted).toBe(true);
 			connections[0]?.listeners.onFrame(entityFrame("a", "populated"));
 			expect(updates).toEqual([]);
 			setAvailable(true);
-			yield* Effect.promise(settle);
+			yield* settle;
 			expect(connections).toHaveLength(2);
 		}),
 	);
@@ -290,11 +287,11 @@ describe("EntityWatchService", () => {
 			const { service, connections } = setup();
 			const first = service.acquire(scope);
 			const second = service.acquire(scope);
-			yield* Effect.promise(settle);
+			yield* settle;
 			first();
 			expect(connections[0]?.interrupted).toBe(false);
 			second();
-			yield* Effect.promise(settle);
+			yield* settle;
 			expect(connections[0]?.interrupted).toBe(true);
 		}),
 	);

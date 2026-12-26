@@ -328,12 +328,10 @@ const readCache = (input: Uint8Array | AsyncIterable<Uint8Array>) =>
 	);
 
 const expectReason = (bytes: Uint8Array, reason: PluginArchiveErrorReason) =>
-	Effect.runPromise(
-		Effect.flip(readPluginArchive(bytes, serverRelease)).pipe(
-			Effect.map((error) => {
-				expect(error).toMatchObject({ reason });
-			}),
-		),
+	Effect.flip(readPluginArchive(bytes, serverRelease)).pipe(
+		Effect.map((error) => {
+			expect(error).toMatchObject({ reason });
+		}),
 	);
 
 const expectArchiveWriteReason = (input: PluginArchiveInput, reason: PluginArchiveErrorReason) => {
@@ -399,17 +397,15 @@ describe("plugin archive", () => {
 						{ manifest, catalogs, compiledClient: compiledClientFixture },
 						"compiled-client-invalid",
 					);
-					yield* Effect.promise(() =>
-						expectReason(
-							archive([
-								["manifest.json", encoder.encode(manifestJson)],
-								["compiled-client/metadata.json", compiledClientMetadata(compiledClientFixture)],
-								...compiledClientFixture.files.map(
-									({ name, contents }) => [`compiled-client/files/${name}`, contents] as const,
-								),
-							]),
-							"compiled-client-invalid",
-						),
+					yield* expectReason(
+						archive([
+							["manifest.json", encoder.encode(manifestJson)],
+							["compiled-client/metadata.json", compiledClientMetadata(compiledClientFixture)],
+							...compiledClientFixture.files.map(
+								({ name, contents }) => [`compiled-client/files/${name}`, contents] as const,
+							),
+						]),
+						"compiled-client-invalid",
 					);
 				}
 			}),
@@ -430,17 +426,15 @@ describe("plugin archive", () => {
 				},
 			]) {
 				expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-							...compiledClient.files.map(
-								({ name, contents }) => [`compiled-client/files/${name}`, contents] as const,
-							),
-						]),
-						"compiled-client-invalid",
-					),
+				yield* expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+						...compiledClient.files.map(
+							({ name, contents }) => [`compiled-client/files/${name}`, contents] as const,
+						),
+					]),
+					"compiled-client-invalid",
 				);
 			}
 		}),
@@ -458,7 +452,7 @@ describe("plugin archive", () => {
 		}),
 	);
 
-	it("rejects invalid UTF-8 in compiled JavaScript despite a matching byte hash", () => {
+	it.live("rejects invalid UTF-8 in compiled JavaScript despite a matching byte hash", () => {
 		const bytes = new Uint8Array([0xff]);
 		const hash = sha256Hex(bytes);
 		const metadata = encoder.encode(
@@ -567,8 +561,9 @@ describe("plugin archive", () => {
 				},
 				"compiled-script-invalid",
 			);
-			yield* Effect.promise(() =>
-				expectReason(archive([["manifest.json", scriptRawManifest]]), "compiled-script-invalid"),
+			yield* expectReason(
+				archive([["manifest.json", scriptRawManifest]]),
+				"compiled-script-invalid",
 			);
 		}),
 	);
@@ -675,7 +670,7 @@ describe("plugin archive", () => {
 			"compiled-script-bytes-exceeded",
 		));
 
-	it("rejects compiled script metadata whose JavaScript hash was tampered", () => {
+	it.live("rejects compiled script metadata whose JavaScript hash was tampered", () => {
 		const tamperedJavascript = encoder.encode(scriptJavascript.replace("fixture", "tampered"));
 		return expectReason(
 			archive([
@@ -817,7 +812,7 @@ describe("plugin archive", () => {
 		}),
 	);
 
-	it("maps a failed external async iterable to the archive error", () => {
+	it.live("maps a failed external async iterable to the archive error", () => {
 		let first = true;
 		const input: AsyncIterable<Uint8Array> = {
 			// The input models a Promise-based transport failing after its first chunk.
@@ -833,12 +828,10 @@ describe("plugin archive", () => {
 				};
 			},
 		};
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const error = yield* Effect.flip(readPluginArchive(input, serverRelease));
-				expect(error).toMatchObject({ reason: "malformed-zip" });
-			}),
-		);
+		return Effect.gen(function* () {
+			const error = yield* Effect.flip(readPluginArchive(input, serverRelease));
+			expect(error).toMatchObject({ reason: "malformed-zip" });
+		});
 	});
 
 	it.live("returns a boundary archive accepted by its reader", () =>
@@ -930,8 +923,9 @@ describe("plugin archive", () => {
 			}),
 		);
 
-		it("rejects a cache that a different release built", () =>
-			expectReason(builtBy({ ryotRelease: "11.0.0" }, fixture.manifest), "cache-invalid"));
+		it.live("rejects a cache that a different release built", () =>
+			expectReason(builtBy({ ryotRelease: "11.0.0" }, fixture.manifest), "cache-invalid"),
+		);
 	});
 
 	it.live("rejects a compiled client with a non-canonical file path", () =>
@@ -942,15 +936,13 @@ describe("plugin archive", () => {
 				files: [{ ...file, name: "../plugin.js" }],
 			};
 			expectWriteReason({ ...fixture, compiledClient }, "path-noncanonical");
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-						["compiled-client/files/../plugin.js", file.contents],
-					]),
-					"path-noncanonical",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+					["compiled-client/files/../plugin.js", file.contents],
+				]),
+				"path-noncanonical",
 			);
 		}),
 	);
@@ -966,15 +958,13 @@ describe("plugin archive", () => {
 			};
 			const compiledClient = { ...compiledClientFixture, files: [file] };
 			expectWriteReason({ ...fixture, compiledClient }, "compiled-client-bytes-exceeded");
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-						["compiled-client/files/index.html", contents],
-					]),
-					"compiled-client-bytes-exceeded",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+					["compiled-client/files/index.html", contents],
+				]),
+				"compiled-client-bytes-exceeded",
 			);
 		}),
 	);
@@ -994,44 +984,38 @@ describe("plugin archive", () => {
 				);
 				const compiledClient = { ...compiledClientFixture, files };
 				expectWriteReason({ ...fixture, compiledClient }, "compiled-client-file-count-exceeded");
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-							...files.map(
-								({ name, contents }) => [`compiled-client/files/${name}`, contents] as const,
-							),
-						]),
-						"compiled-client-file-count-exceeded",
-					),
+				yield* expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+						...files.map(
+							({ name, contents }) => [`compiled-client/files/${name}`, contents] as const,
+						),
+					]),
+					"compiled-client-file-count-exceeded",
 				);
 			}),
 	);
 
 	it.live("rejects incomplete and malformed compiled client metadata", () =>
 		Effect.gen(function* () {
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						["compiled-client/metadata.json", compiledClientMetadata(compiledClientFixture)],
-						[
-							"compiled-client/files/index.html",
-							artifactFile(compiledClientFixture, "index.html").contents,
-						],
-					]),
-					"compiled-client-invalid",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					["compiled-client/metadata.json", compiledClientMetadata(compiledClientFixture)],
+					[
+						"compiled-client/files/index.html",
+						artifactFile(compiledClientFixture, "index.html").contents,
+					],
+				]),
+				"compiled-client-invalid",
 			);
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						["compiled-client/metadata.json", encoder.encode('{"format":"wrong"}')],
-					]),
-					"compiled-client-invalid",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					["compiled-client/metadata.json", encoder.encode('{"format":"wrong"}')],
+				]),
+				"compiled-client-invalid",
 			);
 		}),
 	);
@@ -1047,15 +1031,13 @@ describe("plugin archive", () => {
 			};
 			const compiledClient = { ...compiledClientFixture, files: [file] };
 			expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-						["compiled-client/files/plugin.js", file.contents],
-					]),
-					"compiled-client-invalid",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+					["compiled-client/files/plugin.js", file.contents],
+				]),
+				"compiled-client-invalid",
 			);
 		}),
 	);
@@ -1068,24 +1050,23 @@ describe("plugin archive", () => {
 			};
 			const compiledClient = { ...compiledClientFixture, files: [file] };
 			expectWriteReason({ ...fixture, compiledClient }, "compiled-client-invalid");
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
-						["compiled-client/files/plugin.js", file.contents],
-					]),
-					"compiled-client-invalid",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					["compiled-client/metadata.json", compiledClientMetadata(compiledClient)],
+					["compiled-client/files/plugin.js", file.contents],
+				]),
+				"compiled-client-invalid",
 			);
 		}),
 	);
 
-	it("rejects the compressed byte limit", () =>
+	it.live("rejects the compressed byte limit", () =>
 		expectReason(
 			new Uint8Array(PLUGIN_ARCHIVE_LIMITS.maxCompressedBytes + 1),
 			"compressed-bytes-exceeded",
-		));
+		),
+	);
 
 	it("rejects writer compressed output independently of all uncompressed limits", () => {
 		const compiledScripts = Array.from(
@@ -1123,7 +1104,7 @@ describe("plugin archive", () => {
 		);
 	}, 120_000);
 
-	it("rejects the entry count limit", () => {
+	it.live("rejects the entry count limit", () => {
 		const entries: Array<readonly [string, Uint8Array]> = [["manifest.json", rawManifest]];
 		for (let index = 0; index < PLUGIN_ARCHIVE_LIMITS.maxEntryCount; index += 1) {
 			entries.push([
@@ -1134,22 +1115,24 @@ describe("plugin archive", () => {
 		return expectReason(archive(entries), "entry-count-exceeded");
 	});
 
-	it("rejects the path byte limit", () =>
+	it.live("rejects the path byte limit", () =>
 		expectReason(
 			archive([
 				["manifest.json", rawManifest],
 				[pathAtBytes(PLUGIN_ARCHIVE_LIMITS.maxPathBytes + 1), new Uint8Array(0)],
 			]),
 			"path-bytes-exceeded",
-		));
+		),
+	);
 
-	it("rejects the manifest byte limit", () =>
+	it.live("rejects the manifest byte limit", () =>
 		expectReason(
 			archive([["manifest.json", new Uint8Array(PLUGIN_ARCHIVE_LIMITS.maxManifestBytes + 1)]]),
 			"manifest-bytes-exceeded",
-		));
+		),
+	);
 
-	it("rejects the compiled backend byte limit while streaming", () =>
+	it.live("rejects the compiled backend byte limit while streaming", () =>
 		expectReason(
 			archive([
 				["manifest.json", rawManifest],
@@ -1159,20 +1142,21 @@ describe("plugin archive", () => {
 				],
 			]),
 			"compiled-script-bytes-exceeded",
-		));
+		),
+	);
 
-	test.each([
-		[
-			"compiled-backend/metadata.json",
-			PLUGIN_ARCHIVE_LIMITS.maxCompiledBackendMetadataBytes,
-			"compiled-script-metadata-bytes-exceeded",
-		],
-		[
-			"compiled-client/metadata.json",
-			PLUGIN_ARCHIVE_LIMITS.maxCompiledClientMetadataBytes,
-			"compiled-client-metadata-bytes-exceeded",
-		],
-	] as const)("rejects oversized metadata %s while streaming", (path, limit, reason) =>
+	it.live.each([
+		{
+			path: "compiled-backend/metadata.json",
+			reason: "compiled-script-metadata-bytes-exceeded",
+			limit: PLUGIN_ARCHIVE_LIMITS.maxCompiledBackendMetadataBytes,
+		},
+		{
+			path: "compiled-client/metadata.json",
+			reason: "compiled-client-metadata-bytes-exceeded",
+			limit: PLUGIN_ARCHIVE_LIMITS.maxCompiledClientMetadataBytes,
+		},
+	] as const)("rejects oversized metadata $path while streaming", ({ path, limit, reason }) =>
 		expectReason(
 			archive([
 				["manifest.json", rawManifest],
@@ -1182,7 +1166,7 @@ describe("plugin archive", () => {
 		),
 	);
 
-	it("rejects aggregate compiled backend bytes while streaming", () => {
+	it.live("rejects aggregate compiled backend bytes while streaming", () => {
 		const entries: Array<readonly [string, Uint8Array]> = [["manifest.json", rawManifest]];
 		for (let index = 0; index < 33; index++) {
 			entries.push([
@@ -1193,7 +1177,7 @@ describe("plugin archive", () => {
 		return expectReason(archive(entries), "compiled-script-bytes-exceeded");
 	});
 
-	it("rejects the total uncompressed byte limit", () => {
+	it.live("rejects the total uncompressed byte limit", () => {
 		const entries: Array<readonly [string, Uint8Array]> = [
 			["manifest.json", rawManifest],
 			...metadataWithTotalBytes(
@@ -1203,35 +1187,39 @@ describe("plugin archive", () => {
 		return expectReason(archive(entries), "total-uncompressed-bytes-exceeded");
 	});
 
-	test.each([
-		[
-			"directory-entry",
-			[
+	it.live.each([
+		{
+			reason: "directory-entry",
+			entries: [
 				["manifest.json", rawManifest],
 				["backend/", new Uint8Array(0)],
 			],
-		],
-		[
-			"unexpected-entry",
-			[
+		},
+		{
+			reason: "unexpected-entry",
+			entries: [
 				["manifest.json", rawManifest],
 				["frontend/a.ts", new Uint8Array(0)],
 			],
-		],
-		[
-			"path-noncanonical",
-			[
+		},
+		{
+			reason: "path-noncanonical",
+			entries: [
 				["manifest.json", rawManifest],
 				["backend\\a.ts", new Uint8Array(0)],
 			],
-		],
-		["manifest-invalid", [["manifest.json", encoder.encode('{"ryotRelease":"11.1.0"}')]]],
-	] as const)("rejects %s", (reason, entries) => expectReason(archive(entries), reason));
+		},
+		{
+			reason: "manifest-invalid",
+			entries: [["manifest.json", encoder.encode('{"ryotRelease":"11.1.0"}')]],
+		},
+	] as const)("rejects $reason", ({ reason, entries }) => expectReason(archive(entries), reason));
 
-	it("rejects an archive without its record", () =>
-		expectReason(zip([["source/manifest/plugin.ts", manifestSourceBytes]]), "missing-manifest"));
+	it.live("rejects an archive without its record", () =>
+		expectReason(zip([["source/manifest/plugin.ts", manifestSourceBytes]]), "missing-manifest"),
+	);
 
-	it("rejects duplicate compiled entries", () =>
+	it.live("rejects duplicate compiled entries", () =>
 		expectReason(
 			archive([
 				["manifest.json", rawManifest],
@@ -1239,9 +1227,10 @@ describe("plugin archive", () => {
 				[`compiled-backend/files/${scriptJavascriptHash}.js`, new Uint8Array(0)],
 			]),
 			"duplicate-entry",
-		));
+		),
+	);
 
-	it("rejects non-UTF-8 paths", () => {
+	it.live("rejects non-UTF-8 paths", () => {
 		const bytes = mutateHeaders(
 			archive([["manifest.json", rawManifest]]),
 			(view, offset) => view.setUint8(offset + 30, 0xff),
@@ -1250,7 +1239,7 @@ describe("plugin archive", () => {
 		return expectReason(bytes, "path-non-utf8");
 	});
 
-	it("rejects encrypted entries", () => {
+	it.live("rejects encrypted entries", () => {
 		const bytes = mutateHeaders(
 			archive([["manifest.json", rawManifest]]),
 			(view, offset) => view.setUint16(offset + 6, view.getUint16(offset + 6, true) | 1, true),
@@ -1259,7 +1248,7 @@ describe("plugin archive", () => {
 		return expectReason(bytes, "encrypted-entry");
 	});
 
-	it("rejects unsupported compression", () => {
+	it.live("rejects unsupported compression", () => {
 		const bytes = mutateHeaders(
 			archive([["manifest.json", rawManifest]]),
 			(view, offset) => view.setUint16(offset + 8, 12, true),
@@ -1268,8 +1257,9 @@ describe("plugin archive", () => {
 		return expectReason(bytes, "unsupported-compression");
 	});
 
-	it("rejects malformed ZIP data", () =>
-		expectReason(zipSync({ "plugin.json": rawManifest }).subarray(0, 20), "malformed-zip"));
+	it.live("rejects malformed ZIP data", () =>
+		expectReason(zipSync({ "plugin.json": rawManifest }).subarray(0, 20), "malformed-zip"),
+	);
 });
 
 const french = {
@@ -1309,25 +1299,24 @@ describe("plugin archive message catalogs", () => {
 
 	it.live("rejects an archive without the source locale", () =>
 		Effect.gen(function* () {
-			yield* Effect.promise(() =>
-				expectReason(archive([["manifest.json", rawManifest]]), "messages-invalid"),
-			);
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([["manifest.json", rawManifest], catalogEntry("fr", french)]),
-					"messages-invalid",
-				),
+			yield* expectReason(archive([["manifest.json", rawManifest]]), "messages-invalid");
+			yield* expectReason(
+				archive([["manifest.json", rawManifest], catalogEntry("fr", french)]),
+				"messages-invalid",
 			);
 		}),
 	);
 
-	test.each(["messages/EN.json", "messages/en_US.json", "messages/en.txt", "messages/.json"])(
-		"rejects the non-canonical catalog path %s",
-		(path) =>
-			expectReason(
-				archive([["manifest.json", rawManifest], rawCatalog, [path, rawCatalog[1]]]),
-				"messages-invalid",
-			),
+	it.live.each([
+		{ path: "messages/EN.json" },
+		{ path: "messages/en_US.json" },
+		{ path: "messages/en.txt" },
+		{ path: "messages/.json" },
+	])("rejects the non-canonical catalog path $path", ({ path }) =>
+		expectReason(
+			archive([["manifest.json", rawManifest], rawCatalog, [path, rawCatalog[1]]]),
+			"messages-invalid",
+		),
 	);
 
 	it("rejects a catalog that defines a kernel common message key", () =>
@@ -1345,23 +1334,19 @@ describe("plugin archive message catalogs", () => {
 				{ ...fixture, catalogs: { en: { "Not A Key": [{ type: 0, value: "x" }] } } },
 				"messages-invalid",
 			);
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						["messages/en.json", encoder.encode("not json")],
-					]),
-					"messages-invalid",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					["messages/en.json", encoder.encode("not json")],
+				]),
+				"messages-invalid",
 			);
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						catalogEntry("en", { "test.fixture": [{ type: 9 }] }),
-					]),
-					"messages-invalid",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					catalogEntry("en", { "test.fixture": [{ type: 9 }] }),
+				]),
+				"messages-invalid",
 			);
 		}),
 	);
@@ -1376,14 +1361,12 @@ describe("plugin archive message catalogs", () => {
 				},
 				"messages-count-exceeded",
 			);
-			yield* Effect.promise(() =>
-				expectReason(
-					archive([
-						["manifest.json", rawManifest],
-						...catalogLocales.map((locale) => catalogEntry(locale, catalogs.en)),
-					]),
-					"messages-count-exceeded",
-				),
+			yield* expectReason(
+				archive([
+					["manifest.json", rawManifest],
+					...catalogLocales.map((locale) => catalogEntry(locale, catalogs.en)),
+				]),
+				"messages-count-exceeded",
 			);
 		}),
 	);
@@ -1399,17 +1382,12 @@ describe("plugin archive message catalogs", () => {
 					},
 					"messages-bytes-exceeded",
 				);
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							[
-								"messages/en.json",
-								new Uint8Array(PLUGIN_ARCHIVE_LIMITS.maxMessageCatalogBytes + 1),
-							],
-						]),
-						"messages-bytes-exceeded",
-					),
+				yield* expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						["messages/en.json", new Uint8Array(PLUGIN_ARCHIVE_LIMITS.maxMessageCatalogBytes + 1)],
+					]),
+					"messages-bytes-exceeded",
 				);
 				const nearLimit = largeCatalog(PLUGIN_ARCHIVE_LIMITS.maxMessageCatalogBytes - 1024);
 				const overTotal = catalogLocales.slice(
@@ -1425,14 +1403,12 @@ describe("plugin archive message catalogs", () => {
 					},
 					"messages-bytes-exceeded",
 				);
-				yield* Effect.promise(() =>
-					expectReason(
-						archive([
-							["manifest.json", rawManifest],
-							...overTotal.map((locale) => catalogEntry(locale, nearLimit)),
-						]),
-						"messages-bytes-exceeded",
-					),
+				yield* expectReason(
+					archive([
+						["manifest.json", rawManifest],
+						...overTotal.map((locale) => catalogEntry(locale, nearLimit)),
+					]),
+					"messages-bytes-exceeded",
 				);
 			}),
 		60_000,
@@ -1466,24 +1442,25 @@ describe("plugin archive sources", () => {
 		}),
 	);
 
-	test.each(["backend/main.test.ts", "package.json", "shared/messages.generated.ts"])(
-		"rejects the source path %s",
-		(path) => {
-			expectArchiveWriteReason(
-				{ ryotRelease: release, source: { ...source, [path]: new Uint8Array(0) } },
-				"source-invalid",
-			);
-			return expectReason(
-				sourceArchive([
-					["source/manifest/plugin.ts", manifestSourceBytes],
-					[`source/${path}`, new Uint8Array(0)],
-				]),
-				"source-invalid",
-			);
-		},
-	);
+	it.live.each([
+		{ path: "backend/main.test.ts" },
+		{ path: "package.json" },
+		{ path: "shared/messages.generated.ts" },
+	])("rejects the source path $path", ({ path }) => {
+		expectArchiveWriteReason(
+			{ ryotRelease: release, source: { ...source, [path]: new Uint8Array(0) } },
+			"source-invalid",
+		);
+		return expectReason(
+			sourceArchive([
+				["source/manifest/plugin.ts", manifestSourceBytes],
+				[`source/${path}`, new Uint8Array(0)],
+			]),
+			"source-invalid",
+		);
+	});
 
-	it("rejects a source without its manifest entry", () => {
+	it.live("rejects a source without its manifest entry", () => {
 		expectArchiveWriteReason(
 			{ ryotRelease: release, source: { "backend/main.sandbox.ts": new Uint8Array(0) } },
 			"source-invalid",
@@ -1494,7 +1471,7 @@ describe("plugin archive sources", () => {
 		);
 	});
 
-	it("rejects a source file over its byte limit in the writer and reader", () => {
+	it.live("rejects a source file over its byte limit in the writer and reader", () => {
 		const oversized = new Uint8Array(PLUGIN_SOURCE_LIMITS.maxFileBytes + 1);
 		expectArchiveWriteReason(
 			{ ryotRelease: release, source: { ...source, "shared/large.ts": oversized } },
@@ -1509,7 +1486,7 @@ describe("plugin archive sources", () => {
 		);
 	});
 
-	it("rejects source files over the total byte limit while streaming", () => {
+	it.live("rejects source files over the total byte limit while streaming", () => {
 		const fileBytes = PLUGIN_SOURCE_LIMITS.maxFileBytes;
 		const files = Array.from(
 			{ length: PLUGIN_SOURCE_LIMITS.maxTotalBytes / fileBytes + 1 },
@@ -1521,7 +1498,7 @@ describe("plugin archive sources", () => {
 		);
 	});
 
-	it("rejects a cache built from a different source", () =>
+	it.live("rejects a cache built from a different source", () =>
 		expectReason(
 			zip([
 				["plugin.json", record({ ryotRelease: release })],
@@ -1531,12 +1508,16 @@ describe("plugin archive sources", () => {
 				["cache/messages/en.json", rawCatalog[1]],
 			]),
 			"cache-invalid",
-		));
+		),
+	);
 
-	test.each([
-		["without its source record", ["cache/manifest.json", "cache/messages/en.json"]],
-		["without its manifest", ["cache/source.json", "cache/messages/en.json"]],
-	] as const)("rejects a cache %s", (_, paths) => {
+	it.live.each([
+		{
+			description: "without its source record",
+			paths: ["cache/manifest.json", "cache/messages/en.json"],
+		},
+		{ description: "without its manifest", paths: ["cache/source.json", "cache/messages/en.json"] },
+	] as const)("rejects a cache $description", ({ paths }) => {
 		const cacheFiles: Record<string, Uint8Array> = {
 			"cache/manifest.json": rawManifest,
 			"cache/messages/en.json": rawCatalog[1],

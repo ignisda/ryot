@@ -116,21 +116,19 @@ const mountView = (
 
 const attachArchive = () => {
 	fireEvent.click(screen.getByRole("button", { name: "Choose a file for Backup archive" }));
-	return Effect.runPromise(
-		Effect.gen(function* () {
-			const input = yield* Effect.promise(() =>
-				waitFor(() => {
-					const found = document.querySelector('input[type="file"]');
-					if (!(found instanceof HTMLInputElement)) {
-						throw new Error("the file chooser was never mounted");
-					}
-					return found;
-				}),
-			);
-			fireEvent.change(input, { target: { files: fileListOf(zipArchive()) } });
-			yield* Effect.promise(() => screen.findByText("43B"));
-		}),
-	);
+	return Effect.gen(function* () {
+		const input = yield* Effect.promise(() =>
+			waitFor(() => {
+				const found = document.querySelector('input[type="file"]');
+				if (!(found instanceof HTMLInputElement)) {
+					throw new Error("the file chooser was never mounted");
+				}
+				return found;
+			}),
+		);
+		fireEvent.change(input, { target: { files: fileListOf(zipArchive()) } });
+		yield* Effect.promise(() => screen.findByText("43B"));
+	});
 };
 
 it.live("loads older backups by cursor without discarding recent runs", () =>
@@ -301,7 +299,7 @@ describe("backup restore", () => {
 			);
 
 			yield* Effect.promise(() => screen.findByRole("dialog"));
-			yield* Effect.promise(() => attachArchive());
+			yield* attachArchive();
 			fireEvent.click(screen.getByRole("button", { name: "Continue to confirm the restore" }));
 			fireEvent.click(
 				yield* Effect.promise(() => screen.findByRole("button", { name: "Restore this backup" })),
@@ -328,7 +326,7 @@ describe("backup restore", () => {
 			);
 
 			yield* Effect.promise(() => screen.findByRole("dialog"));
-			yield* Effect.promise(() => attachArchive());
+			yield* attachArchive();
 			fireEvent.click(screen.getByRole("button", { name: "Continue to confirm the restore" }));
 			fireEvent.click(
 				yield* Effect.promise(() => screen.findByRole("button", { name: "Restore this backup" })),

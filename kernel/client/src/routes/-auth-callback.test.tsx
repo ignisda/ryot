@@ -62,13 +62,11 @@ const mountCallback = (
 };
 
 const settledPath = (router: ReturnType<typeof mountCallback>["router"]) =>
-	Effect.runPromise(
-		Effect.map(
-			Effect.promise(() =>
-				waitFor(() => expect(router.state.location.pathname).not.toBe("/auth/callback")),
-			),
-			() => router.state.location,
+	Effect.map(
+		Effect.promise(() =>
+			waitFor(() => expect(router.state.location.pathname).not.toBe("/auth/callback")),
 		),
+		() => router.state.location,
 	);
 
 describe("OAuth callback", () => {
@@ -77,7 +75,7 @@ describe("OAuth callback", () => {
 			const { router, exchanges } = mountCallback("/auth/callback?code=code-1&state=state", {
 				destination: "/settings/preferences",
 			});
-			const location = yield* Effect.promise(() => settledPath(router));
+			const location = yield* settledPath(router);
 			expect(exchanges).toEqual([
 				{
 					code: "code-1",
@@ -97,7 +95,7 @@ describe("OAuth callback", () => {
 			const { router, exchanges } = mountCallback("/auth/callback?code=code-1&state=state", {
 				native: true,
 			});
-			yield* Effect.promise(() => settledPath(router));
+			yield* settledPath(router);
 			expect(exchanges).toEqual([
 				{
 					code: "code-1",

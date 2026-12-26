@@ -9,6 +9,7 @@ import {
 	writeScratchChunks,
 } from "@ryot-io/plugin-backend-sdk/filesystem";
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 
 let activeBinding: undefined | SandboxFilesystemBinding;
 configureSandboxFilesystem(() => activeBinding);
@@ -34,54 +35,46 @@ test("rejects filesystem runtime replacement without installing a global bridge"
 	);
 });
 
-test("fails closed when filesystem grants are unavailable", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const read = yield* Effect.flip(readArtifact);
-			const readNamed = yield* Effect.flip(readNamedArtifact("historyFilePath"));
-			const range = yield* Effect.flip(readArtifactRange(0, 1));
-			const write = yield* Effect.flip(writeScratchChunks([]));
+it.live("fails closed when filesystem grants are unavailable", () =>
+	Effect.gen(function* () {
+		const read = yield* Effect.flip(readArtifact);
+		const readNamed = yield* Effect.flip(readNamedArtifact("historyFilePath"));
+		const range = yield* Effect.flip(readArtifactRange(0, 1));
+		const write = yield* Effect.flip(writeScratchChunks([]));
 
-			expect(read.message).toBe("Sandbox artifact grant is unavailable");
-			expect(readNamed.message).toBe("Sandbox artifact grant is unavailable");
-			expect(range.message).toBe("Sandbox artifact grant is unavailable");
-			expect(write.message).toBe("Sandbox scratch grant is unavailable");
-			expect(read.data).toEqual({ operation: "readArtifact", code: "missing-artifact-grant" });
-			expect(readNamed.data).toEqual({
-				operation: "readNamedArtifact",
-				code: "missing-artifact-grant",
-			});
-			expect(range.data).toEqual({
-				operation: "readArtifactRange",
-				code: "missing-artifact-grant",
-			});
-			expect(write.data).toEqual({
-				code: "missing-artifact-grant",
-				operation: "writeScratchChunks",
-			});
-		}),
-	));
+		expect(read.message).toBe("Sandbox artifact grant is unavailable");
+		expect(readNamed.message).toBe("Sandbox artifact grant is unavailable");
+		expect(range.message).toBe("Sandbox artifact grant is unavailable");
+		expect(write.message).toBe("Sandbox scratch grant is unavailable");
+		expect(read.data).toEqual({ operation: "readArtifact", code: "missing-artifact-grant" });
+		expect(readNamed.data).toEqual({
+			operation: "readNamedArtifact",
+			code: "missing-artifact-grant",
+		});
+		expect(range.data).toEqual({ operation: "readArtifactRange", code: "missing-artifact-grant" });
+		expect(write.data).toEqual({ code: "missing-artifact-grant", operation: "writeScratchChunks" });
+	}),
+);
 
-test("rejects invalid byte ranges before calling the binding", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			let calls = 0;
-			activeBinding = makeBinding({
-				readArtifactRange: () => {
-					calls++;
-					return Promise.resolve({ size: 0, bytes: new Uint8Array() });
-				},
-			});
-			for (const [offset, length] of [
-				[-1, 1],
-				[0, 0],
-				[0, 1048577],
-				[0.5, 1],
-			] as const) {
-				expect((yield* Effect.flip(readArtifactRange(offset, length))).message).toContain(
-					"Artifact range requires",
-				);
-			}
-			expect(calls).toBe(0);
-		}),
-	));
+it.live("rejects invalid byte ranges before calling the binding", () =>
+	Effect.gen(function* () {
+		let calls = 0;
+		activeBinding = makeBinding({
+			readArtifactRange: () => {
+				calls++;
+				return Promise.resolve({ size: 0, bytes: new Uint8Array() });
+			},
+		});
+		for (const [offset, length] of [
+			[-1, 1],
+			[0, 0],
+			[0, 1048577],
+			[0.5, 1],
+		] as const) {
+			expect((yield* Effect.flip(readArtifactRange(offset, length))).message).toContain(
+				"Artifact range requires",
+			);
+		}
+		expect(calls).toBe(0);
+	}),
+);

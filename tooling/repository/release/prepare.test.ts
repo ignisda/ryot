@@ -2,12 +2,14 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 
 import { BunFileSystem } from "@effect/platform-bun";
+import { it } from "@ryot-io/testing/effect-test";
 import { Context, Effect, FileSystem, Layer } from "effect";
 
 import { introductionProblem } from "./repository";
 
-test("preparation stages the matching introduction with the release and leaves later drafts alone", () =>
-	Effect.runPromise(
+it.live(
+	"preparation stages the matching introduction with the release and leaves later drafts alone",
+	() =>
 		Effect.gen(function* () {
 			const fs = Context.get(yield* Layer.build(BunFileSystem.layer), FileSystem.FileSystem);
 			const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "ryot-release-" });
@@ -49,8 +51,8 @@ test("preparation stages the matching introduction with the release and leaves l
 			const preview = run(process.execPath, "tooling/repository/release/notes.ts", "v2.0.0");
 			assert.ok(preview.startsWith(intro));
 			assert.ok(preview.includes("Upgrade first."));
-		}).pipe(Effect.scoped),
-	));
+		}),
+);
 
 test("drafts require a canonical stable version and valid introduction Markdown", () => {
 	assert.ok(introductionProblem(".changes/introductions/v2.0.0.md", "Welcome."));

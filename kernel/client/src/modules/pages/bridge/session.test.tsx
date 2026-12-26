@@ -164,8 +164,6 @@ afterEach(() => {
 	}
 });
 
-const delay = (ms: number) => Effect.runPromise(Effect.sleep(ms));
-
 function deferred<T>(): PromiseWithResolvers<T> {
 	return Promise.withResolvers<T>();
 }
@@ -756,7 +754,7 @@ describe("bridge page screens", () => {
 			yield* Effect.promise(() => waitFor(() => expect(collectionEdits).toHaveLength(1)));
 			pluginPort.postMessage({ requestId: "edit-1", type: "add-to-collection-screen-cancel" });
 			pluginPort.postMessage({ requestId: "edit-1", type: "pick-entity-screen-cancel" });
-			yield* Effect.promise(() => delay(20));
+			yield* Effect.sleep(20);
 			expect(interrupted).toEqual([]);
 			pluginPort.postMessage({ requestId: "edit-1", type: "edit-collection-screen-cancel" });
 			yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit"])));
@@ -769,7 +767,7 @@ describe("bridge page screens", () => {
 			yield* Effect.promise(() => waitFor(() => expect(collectionAdds).toHaveLength(1)));
 			pluginPort.postMessage({ requestId: "add-1", type: "add-to-collection-screen-cancel" });
 			yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit", "add"])));
-			yield* Effect.promise(() => delay(20));
+			yield* Effect.sleep(20);
 			expect(received).toEqual([at()]);
 		}),
 	);
@@ -819,7 +817,7 @@ describe("bridge page screens", () => {
 			yield* Effect.promise(() => waitFor(() => expect(collectionAdds).toHaveLength(1)));
 			session.close();
 			yield* Effect.promise(() => waitFor(() => expect(interrupted).toEqual(["edit", "add"])));
-			yield* Effect.promise(() => delay(20));
+			yield* Effect.sleep(20);
 			expect(received).toEqual([
 				at(),
 				{ page, type: "document", navigation: at(), documentKey: "page-2" },
@@ -924,7 +922,7 @@ describe("bridge entity interest", () => {
 				yield* Effect.promise(() => waitFor(() => expect(disposed).toBe(1)));
 				notify?.({ entityId: "b", reason: "populated" });
 				bridge.session.close();
-				yield* Effect.promise(() => delay(10));
+				yield* Effect.sleep(10);
 				expect(disposed).toBe(1);
 				expect(
 					bridge.received.filter(
@@ -1134,7 +1132,7 @@ describe("plugin bridge", () => {
 
 			pluginPort.postMessage(readyFor(init));
 			yield* Effect.promise(() => waitFor(() => expect(readies).toHaveLength(1)));
-			yield* Effect.promise(() => delay(40));
+			yield* Effect.sleep(40);
 
 			expect(failures).toEqual([]);
 		}),
@@ -1349,7 +1347,7 @@ describe("plugin bridge", () => {
 			yield* Effect.promise(() => waitFor(() => expect(failed.failures).toHaveLength(1)));
 			failed.session.sendLocation(nav(detail, 1));
 
-			yield* Effect.promise(() => delay(10));
+			yield* Effect.sleep(10);
 
 			expect(torndown.received).toEqual([{ reason: "disposed", type: "lifecycle-close" }]);
 			expect(torndown.readies).toEqual([]);
@@ -1384,7 +1382,7 @@ describe("plugin bridge", () => {
 			yield* Effect.promise(() => waitFor(() => expect(signal?.aborted).toBe(true)));
 			pluginPort.postMessage({ mode: "push", target: home, type: "navigate" });
 			call.resolve({ outcome: "success", value: { value: "late", committed: { events: [] } } });
-			yield* Effect.promise(() => delay(10));
+			yield* Effect.sleep(10);
 
 			expect(navigations).toEqual([]);
 			expect(received).toEqual([at()]);
@@ -1972,7 +1970,7 @@ describe("plugin bridge", () => {
 					value: { value: "late-operation", committed: { events: [] } },
 				});
 				queryCall.resolve({ outcome: "success", value: { data: {} } });
-				yield* Effect.promise(() => delay(10));
+				yield* Effect.sleep(10);
 
 				expect(received).toEqual([at(), { reason: "failed", type: "lifecycle-close" }]);
 			}),
@@ -2024,7 +2022,7 @@ describe("plugin bridge", () => {
 			expect(signal?.aborted).toBe(true);
 
 			call.resolve({ outcome: "success", value: { value: "too-late", committed: { events: [] } } });
-			yield* Effect.promise(() => delay(10));
+			yield* Effect.sleep(10);
 
 			expect(received).toEqual([at(), { reason: "disposed", type: "lifecycle-close" }]);
 		}),
@@ -2059,7 +2057,7 @@ describe("plugin bridge", () => {
 				operationSlug: "greet",
 				type: "operation-request",
 			});
-			yield* Effect.promise(() => delay(10));
+			yield* Effect.sleep(10);
 
 			expect(operationCalls).toEqual([]);
 			query.resolve({ outcome: "success", value: { data: {} } });
@@ -2231,7 +2229,7 @@ describe("bridge background submissions", () => {
 
 			session.close();
 			recorder.bindings[1]?.settle("submission-2", { status: "succeeded" });
-			yield* Effect.promise(() => delay(20));
+			yield* Effect.sleep(20);
 			expect(received).toHaveLength(7);
 			expect(received.at(-1)).toEqual({ reason: "disposed", type: "lifecycle-close" });
 		}),
@@ -2258,11 +2256,11 @@ describe("bridge background submissions", () => {
 			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(1)));
 
 			pluginPort.postMessage(backgroundRequest);
-			yield* Effect.promise(() => delay(10));
+			yield* Effect.sleep(10);
 			session.sendDocument("page-2", backgroundPage, nav());
 			yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
 			yield* Deferred.succeed(release, undefined);
-			yield* Effect.promise(() => delay(20));
+			yield* Effect.sleep(20);
 
 			expect(events).toEqual([]);
 			expect(received).toHaveLength(2);
