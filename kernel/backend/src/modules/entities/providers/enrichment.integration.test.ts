@@ -21,7 +21,6 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { explicitExecutionId } from "#modules/entities/enrichment/provider-operation";
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
@@ -43,11 +42,8 @@ import { ScriptExecutionServiceLive } from "#modules/scripts/layer";
 import { DatabaseSession } from "#platform/db/session";
 import { JobQueue } from "#platform/jobs/queue";
 import * as tables from "#schema/tables/combined";
-import {
-	deferredCompletionsTestLayer,
-	makeAppConfigLayer,
-	makeWorkflowEngine,
-} from "#testing/effect";
+import { deferredCompletionsTestLayer, makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { ProviderAssetsService } from "./assets";
 import { makeEntityEnrichmentService } from "./enrichment";
@@ -251,7 +247,7 @@ const retryLayer = (pluginOwner: null | UserId = null) =>
 				Layer.provideMerge(EntitiesRepository.layer),
 				Layer.provideMerge(translationLayer),
 				Layer.provideMerge(Layer.mock(ProviderAssetsService)({})),
-				Layer.provide(Layer.succeed(WorkflowEngine, makeWorkflowEngine())),
+				Layer.provide(makeWorkflowEngineTestLayer()),
 			);
 		}),
 	).pipe(

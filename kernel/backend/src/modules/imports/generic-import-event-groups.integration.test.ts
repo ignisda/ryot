@@ -23,7 +23,7 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { Workflow } from "effect/workflow";
-import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
+import { WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import { managedAssetProperty } from "#lib/domain/managed-asset-writes.test-support";
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
@@ -49,7 +49,7 @@ import { JobQueue } from "#platform/jobs/queue";
 import { TransientValues } from "#platform/transient-values";
 import * as tables from "#schema/tables/combined";
 import { importRun } from "#schema/tables/imports";
-import { makeWorkflowEngine } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { IngestionCaptures } from "./capture-service";
 import { runGenericImportChunk } from "./generic-import-workflow";
@@ -207,16 +207,13 @@ const chunkFixture = Effect.fnUntraced(function* (
 				),
 		}),
 		Layer.succeed(WorkflowInstance, WorkflowInstance.initial(ScriptExecutionWorkflow, runId)),
-		Layer.succeed(
-			WorkflowEngine,
-			makeWorkflowEngine({
-				activityExecute: (activity) =>
-					Effect.map(Effect.exit(activity.execute), (exit) => {
-						activities.push({ exit, name: activity.name });
-						return new Workflow.Complete({ exit });
-					}),
-			}),
-		),
+		makeWorkflowEngineTestLayer({
+			activityExecute: (activity) =>
+				Effect.map(Effect.exit(activity.execute), (exit) => {
+					activities.push({ exit, name: activity.name });
+					return new Workflow.Complete({ exit });
+				}),
+		}),
 	);
 	const apply = runGenericImportChunk({
 		...scope,

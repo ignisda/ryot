@@ -67,6 +67,7 @@ import type { SandboxHttpPermit } from "#modules/scripts/host/runtime-host-funct
 import { SandboxRepository } from "#modules/scripts/registry/repository";
 import { type EgressPolicy, withEgressPolicy } from "#platform/egress/http-client";
 import { makeWorkflowActivityEngine } from "#testing/effect";
+import { executeTestActivity } from "#testing/workflow-engine.test-support";
 
 import { AgentCapabilityCalls } from "./agent-capabilities";
 import { SandboxDurableHostDispatcherLive } from "./durable-dispatcher-live";
@@ -351,10 +352,7 @@ const importHostDispatchLayer = Layer.unwrap(
 	Effect.gen(function* () {
 		const inputs = yield* Ref.make<ReadonlyArray<unknown>>([]);
 		const instance = WorkflowInstance.initial(ScriptExecutionWorkflow, "run-1-import");
-		const engine = makeWorkflowActivityEngine(instance, {
-			activityExecute: (activity) =>
-				Effect.map(Effect.exit(activity.execute), (exit) => new Workflow.Complete({ exit })),
-		});
+		const engine = makeWorkflowActivityEngine(instance, { activityExecute: executeTestActivity });
 		const hostImplementations: ScriptHostImplementations["Service"] = {
 			...implementations,
 			additional: {

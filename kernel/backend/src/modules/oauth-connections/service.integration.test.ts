@@ -34,7 +34,6 @@ import {
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { ObjectStorageService } from "#modules/assets/storage/object-storage";
 import { DataImportAdmission } from "#modules/imports/data-admission";
@@ -68,7 +67,8 @@ import { HmacSigner } from "#platform/storage/hmac-signer";
 import { LocalStorageService } from "#platform/storage/local-storage";
 import { S3Service } from "#platform/storage/s3";
 import * as tables from "#schema/tables/combined";
-import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
+import { makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { OAuthConnectionsRepository } from "./repository";
 import { OAUTH_ACCESS_TOKEN_MESSAGES, OAuthConnectionsService } from "./service";
@@ -177,11 +177,11 @@ const serviceLayer = (entitlements: Entitlements = ["pro"]) =>
 							),
 						),
 						Layer.provide(BunServices.layer),
-						Layer.provide(Layer.succeed(WorkflowEngine, makeWorkflowEngine())),
+						Layer.provide(makeWorkflowEngineTestLayer()),
 					),
 					Layer.mock(DataImportAdmission)({}),
 					Layer.mock(ImportsService)({}),
-					Layer.succeed(WorkflowEngine, makeWorkflowEngine()),
+					makeWorkflowEngineTestLayer(),
 					JobQueue.layer,
 					entitlementsLayer(["pro"]),
 				),

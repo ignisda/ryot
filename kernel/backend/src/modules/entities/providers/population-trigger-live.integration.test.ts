@@ -14,7 +14,6 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { and, asc, eq } from "drizzle-orm";
 import { Context, Effect, Exit, Layer, Ref, Schema } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
@@ -45,11 +44,8 @@ import { listWorkflowReferences } from "#modules/scripts/registry/workflow-refer
 import { DatabaseSession } from "#platform/db/session";
 import { JobQueue } from "#platform/jobs/queue";
 import * as tables from "#schema/tables/combined";
-import {
-	deferredCompletionsTestLayer,
-	makeAppConfigLayer,
-	makeWorkflowEngine,
-} from "#testing/effect";
+import { deferredCompletionsTestLayer, makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { EntityPopulationJob, ProviderEntityPopulationPayload } from "./population-job";
 import { EntityPopulationTriggerLive } from "./population-trigger-live";
@@ -194,7 +190,7 @@ const triggerLayer = (
 				Layer.provide(Layer.merge(ScriptExecutionServiceLive, DomainWriteChecksLive)),
 				Layer.provideMerge(requestLayer),
 				Layer.provideMerge(JobQueue.layer),
-				Layer.provideMerge(Layer.succeed(WorkflowEngine, makeWorkflowEngine())),
+				Layer.provideMerge(makeWorkflowEngineTestLayer()),
 				Layer.merge(
 					Layer.succeed(PopulationFixture, {
 						request,

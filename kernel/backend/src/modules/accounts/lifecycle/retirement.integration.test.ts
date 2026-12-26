@@ -5,7 +5,6 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer, Schema } from "effect";
 import { Workflow } from "effect/workflow";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { AuthService } from "#modules/accounts/auth/service";
 import { UserBootstrap } from "#modules/accounts/provisioning/bootstrap";
@@ -17,8 +16,9 @@ import { PluginBootstrapEntities } from "#modules/plugins/installations/bootstra
 import { ingestionRetirementTestLayer } from "#modules/plugins/packages/ingestion-retirement.test-support";
 import { WorkflowAccounts } from "#platform/workflow/account";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
-import { deferredCompletionsTestLayer, makeWorkflowEngine } from "#testing/effect";
+import { deferredCompletionsTestLayer } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { UserLifecycleJobOperations, UserLifecycleJobOperationsLive } from "./job";
 import { UserLifecycleRepository } from "./repository";
@@ -61,7 +61,7 @@ const runRetirement = Effect.fnUntraced(function* (calls: Array<string>) {
 			},
 		},
 	};
-	const engine = makeWorkflowEngine({
+	const engineLayer = makeWorkflowEngineTestLayer({
 		poll: () => Effect.succeedNone,
 		interrupt: (workflow, executionId) =>
 			Effect.sync(() => {
@@ -79,7 +79,7 @@ const runRetirement = Effect.fnUntraced(function* (calls: Array<string>) {
 					Layer.mock(UserBootstrap)({}),
 					Layer.mock(PluginBootstrapEntities)({}),
 					WorkflowExecutionNotifications.layer,
-					Layer.succeed(WorkflowEngine, engine),
+					engineLayer,
 					Layer.succeed(AdmittedWorkflowCatalogue, Object.freeze([])),
 					Layer.succeed(
 						WorkflowAccounts,

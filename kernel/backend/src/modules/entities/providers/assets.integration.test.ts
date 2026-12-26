@@ -8,7 +8,6 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
 import { DomainWriteChecksLive } from "#modules/entities/write-context";
@@ -28,11 +27,8 @@ import { pluginInstallation } from "#schema/tables/core";
 import { entity } from "#schema/tables/entities";
 import { job } from "#schema/tables/jobs";
 import { entityProviderAsset } from "#schema/tables/provider-assets";
-import {
-	deferredCompletionsTestLayer,
-	makeAppConfigLayer,
-	makeWorkflowEngine,
-} from "#testing/effect";
+import { deferredCompletionsTestLayer, makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { ProviderAssetRepository } from "./asset-repository";
 import { ProviderAssetsJob, ProviderAssetsService, runProviderAssetsJob } from "./assets";
@@ -91,7 +87,7 @@ const services = Layer.unwrap(
 		return ProviderAssetsService.layer.pipe(
 			Layer.provideMerge(ScriptExecutionServiceLive),
 			Layer.provide(DomainWriteChecksLive),
-			Layer.provide(Layer.succeed(WorkflowEngine, makeWorkflowEngine())),
+			Layer.provide(makeWorkflowEngineTestLayer()),
 			Layer.merge(
 				scriptCallsLayer(() =>
 					Effect.gen(function* () {

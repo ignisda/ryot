@@ -42,10 +42,13 @@ import { DatabaseSession } from "#platform/db/session";
 import { makeActivity } from "#platform/workflow/scope";
 import {
 	makeWorkflowActivityEngine,
-	makeWorkflowEngine,
 	testExecutionId,
 	type WorkflowEngineOverrides,
 } from "#testing/effect";
+import {
+	executeTestActivity,
+	makeWorkflowEngineTestLayer,
+} from "#testing/workflow-engine.test-support";
 
 import { RecordedScriptRuns, recordedScriptRunsLayer } from "../history/repository.test-support";
 import { SandboxDurableHostDispatcher } from "../host/durable-dispatcher";
@@ -1736,20 +1739,16 @@ layer(
 const childWorkflowEngineLayer = recordingLayer(
 	Effect.gen(function* () {
 		const calls = yield* WorkflowTestCalls;
-		return Layer.succeed(
-			WorkflowEngine,
-			makeWorkflowEngine({
-				activityExecute: (activity) =>
-					Effect.map(Effect.exit(activity.execute), (exit) => new Workflow.Complete({ exit })),
-				execute: (workflow, options) =>
-					calls
-						.record("executed-workflows", workflow)
-						.pipe(
-							Effect.andThen(calls.record("execute-options", options)),
-							Effect.as({ child: true }),
-						),
-			}),
-		);
+		return makeWorkflowEngineTestLayer({
+			activityExecute: executeTestActivity,
+			execute: (workflow, options) =>
+				calls
+					.record("executed-workflows", workflow)
+					.pipe(
+						Effect.andThen(calls.record("execute-options", options)),
+						Effect.as({ child: true }),
+					),
+		});
 	}),
 );
 
@@ -1817,14 +1816,10 @@ layer(
 	Layer.mergeAll(
 		parentInstanceLayer,
 		Layer.mock(ExecutionFileStore)({ retain: () => Effect.void }),
-		Layer.succeed(
-			WorkflowEngine,
-			makeWorkflowEngine({
-				execute: () => Effect.die("unused"),
-				activityExecute: (activity) =>
-					Effect.map(Effect.exit(activity.execute), (exit) => new Workflow.Complete({ exit })),
-			}),
-		),
+		makeWorkflowEngineTestLayer({
+			execute: () => Effect.die("unused"),
+			activityExecute: executeTestActivity,
+		}),
 		recordingLayer(
 			Effect.gen(function* () {
 				const calls = yield* WorkflowTestCalls;

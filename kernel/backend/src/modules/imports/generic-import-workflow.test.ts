@@ -15,8 +15,7 @@ import type { GenericImportChunk } from "@ryot-io/plugin-backend-sdk/imports";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
-import { Workflow } from "effect/workflow";
-import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
+import { WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { fakeCommit } from "#modules/changes/change-sets.test-support";
@@ -30,7 +29,11 @@ import type { ScriptPluginRevision } from "#modules/scripts/authorization/princi
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
 import { JobQueue } from "#platform/jobs/queue";
 import { TransientValues } from "#platform/transient-values";
-import { makeWorkflowEngine, workflowAccountsTestLayer } from "#testing/effect";
+import { workflowAccountsTestLayer } from "#testing/effect";
+import {
+	executeTestActivity,
+	makeWorkflowEngineTestLayer,
+} from "#testing/workflow-engine.test-support";
 
 import { IngestionCaptures } from "./capture-service";
 import { runGenericImportChunk } from "./generic-import-workflow";
@@ -118,13 +121,7 @@ const applyCase = (
 				WorkflowInstance,
 				WorkflowInstance.initial(ScriptExecutionWorkflow, "batch-owner"),
 			),
-			Layer.succeed(
-				WorkflowEngine,
-				makeWorkflowEngine({
-					activityExecute: (activity) =>
-						Effect.map(Effect.exit(activity.execute), (exit) => new Workflow.Complete({ exit })),
-				}),
-			),
+			makeWorkflowEngineTestLayer({ activityExecute: executeTestActivity }),
 			Layer.mock(IngestionCaptures)({
 				read: () => Effect.succeed(Buffer.from(JSON.stringify(chunk))),
 			}),

@@ -11,7 +11,6 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, DateTime, Deferred, Effect, Fiber, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { AuthRepository } from "#modules/accounts/auth/repository";
 import { LifecyclePlannerServiceLive } from "#modules/automations/layer";
@@ -51,7 +50,8 @@ import { JobQueue } from "#platform/jobs/queue";
 import { kernelMessageRegistryLayer } from "#platform/messages.test-support";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
 import * as tables from "#schema/tables/combined";
-import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
+import { makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { ReminderEntityLifecycleLive } from "./entity-lifecycle";
 import { reminderTestInput } from "./reminders.test-support";
@@ -115,7 +115,7 @@ const services = ReminderWorker.layer.pipe(
 				),
 			),
 			Layer.provideMerge(dependencies),
-			Layer.provideMerge(Layer.succeed(WorkflowEngine, makeWorkflowEngine())),
+			Layer.provideMerge(makeWorkflowEngineTestLayer()),
 		),
 	),
 );

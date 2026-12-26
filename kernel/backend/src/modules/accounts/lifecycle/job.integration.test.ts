@@ -8,7 +8,6 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import { Context, Duration, Effect, Layer, Ref } from "effect";
 import type { SecureRandom } from "effect/crypto";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { unexpected } from "#lib/domain/logged-rejection";
 import { AuthService } from "#modules/accounts/auth/service";
@@ -29,6 +28,7 @@ import {
 	workflowAccountsTestLayer,
 } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import {
 	runUserLifecycleJob,
@@ -251,7 +251,7 @@ const liveOperationsLayer = <R, E>(dependencies: {
 			Layer.provide(WorkflowExecutionNotifications.layer),
 			Layer.provideMerge(
 				Layer.mergeAll(
-					Layer.mock(WorkflowEngine)({}),
+					makeWorkflowEngineTestLayer(),
 					Layer.mock(UserBootstrap)({}),
 					Layer.mock(PluginBootstrapEntities)({}),
 					dependencies.overrides,

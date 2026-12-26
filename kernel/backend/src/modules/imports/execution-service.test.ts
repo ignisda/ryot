@@ -6,10 +6,10 @@ import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
-import { makeWorkflowEngine, uncountedUsageLayer } from "#testing/effect";
+import { uncountedUsageLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { IngestionCaptures } from "./capture-service";
 import { IngestionExecution } from "./execution-service";
@@ -54,32 +54,29 @@ for (const mode of ["removal", "quarantine"] as const) {
 					uncountedUsageLayer,
 					WorkflowExecutionNotifications.layer,
 					ingestionTestDatabase(),
-					Layer.succeed(
-						WorkflowEngine,
-						makeWorkflowEngine({
-							interrupt: () =>
-								Effect.sync(() => {
-									events.push("interrupt");
-								}),
-							poll: (workflow, executionId) =>
-								Effect.gen(function* () {
-									if (mode === "quarantine") {
-										events.push(`${workflow._tag}:${executionId}`);
-										return completed.has(executionId)
-											? Option.some(new Workflow.Complete({ exit: Exit.void }))
-											: Option.none();
-									}
-									if (!polled) {
-										polled = true;
-										events.push("waiting");
-										yield* Deferred.succeed(waiting, undefined);
-										return Option.none();
-									}
-									events.push("join");
-									return Option.some(new Workflow.Complete({ exit: Exit.void }));
-								}),
-						}),
-					),
+					makeWorkflowEngineTestLayer({
+						interrupt: () =>
+							Effect.sync(() => {
+								events.push("interrupt");
+							}),
+						poll: (workflow, executionId) =>
+							Effect.gen(function* () {
+								if (mode === "quarantine") {
+									events.push(`${workflow._tag}:${executionId}`);
+									return completed.has(executionId)
+										? Option.some(new Workflow.Complete({ exit: Exit.void }))
+										: Option.none();
+								}
+								if (!polled) {
+									polled = true;
+									events.push("waiting");
+									yield* Deferred.succeed(waiting, undefined);
+									return Option.none();
+								}
+								events.push("join");
+								return Option.some(new Workflow.Complete({ exit: Exit.void }));
+							}),
+					}),
 					Layer.mock(ImportsRepository)({
 						hasStartedBatch: () => Effect.succeed(true),
 						getIngestionRunControl: () => Effect.sync(() => run),

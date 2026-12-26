@@ -33,8 +33,6 @@ import { compareCodeUnits } from "@ryot-io/ts-utils/order";
 import { layer } from "@voila.dev/effect-bun-test";
 import { eq, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Redacted, Ref } from "effect";
-import { Workflow } from "effect/workflow";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import {
 	insertManagedAsset,
@@ -80,8 +78,11 @@ import {
 	deferredCompletionsTestLayer,
 	makeAppConfigLayer,
 	makeConfigProviderLayer,
-	makeWorkflowEngine,
 } from "#testing/effect";
+import {
+	executeTestActivity,
+	makeWorkflowEngineTestLayer,
+} from "#testing/workflow-engine.test-support";
 
 import { EnrichmentRequests } from "./enrichment/requests";
 import { EntitiesRepository } from "./repository";
@@ -442,16 +443,7 @@ const entitiesLayer = (options: TestOptions = {}) =>
 							repositories,
 							ports,
 							policies,
-							Layer.succeed(
-								WorkflowEngine,
-								makeWorkflowEngine({
-									activityExecute: (activity) =>
-										Effect.map(
-											Effect.exit(activity.execute),
-											(exit) => new Workflow.Complete({ exit }),
-										),
-								}),
-							),
+							makeWorkflowEngineTestLayer({ activityExecute: executeTestActivity }),
 						),
 					),
 				);

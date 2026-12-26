@@ -8,7 +8,6 @@ import { fixtureManifest } from "@ryot-io/contract/testing";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Exit, Layer } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { AuthRepository } from "#modules/accounts/auth/repository";
 import { UploadIntentsService } from "#modules/assets/uploads/intents";
@@ -16,7 +15,7 @@ import { IngestionReadinessService } from "#modules/plugins/catalog/readiness-se
 import { SourceCatalog, type UploadSource } from "#modules/plugins/catalog/sources";
 import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-settings-reader";
 import { SignedTickets } from "#platform/storage/signed-tickets";
-import { makeWorkflowEngine } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { DataImportAdmission } from "./data-admission";
 import { IngestionExecution } from "./execution-service";
@@ -236,20 +235,17 @@ const serviceCase = (
 						return true;
 					}),
 			}),
-			Layer.succeed(
-				WorkflowEngine,
-				makeWorkflowEngine({
-					execute: (_workflow, options) =>
-						Effect.sync(() => {
-							events.push("dispatch");
-							dispatched.push(options);
-						}).pipe(
-							Effect.andThen(
-								mode === "dispatch-failed" ? Effect.fail("dispatch unavailable") : Effect.void,
-							),
+			makeWorkflowEngineTestLayer({
+				execute: (_workflow, options) =>
+					Effect.sync(() => {
+						events.push("dispatch");
+						dispatched.push(options);
+					}).pipe(
+						Effect.andThen(
+							mode === "dispatch-failed" ? Effect.fail("dispatch unavailable") : Effect.void,
 						),
-				}),
-			),
+					),
+			}),
 		);
 		const exit = yield* Effect.flatMap(ImportsService, invoke).pipe(
 			Effect.exit,

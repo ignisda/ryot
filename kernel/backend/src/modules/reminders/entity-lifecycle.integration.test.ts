@@ -9,7 +9,6 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq, isNull } from "drizzle-orm";
 import { DateTime, Effect, Layer } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { LifecyclePlannerServiceLive } from "#modules/automations/layer";
 import { noLifecycleWorkLayer, noPoliciesLayer } from "#modules/automations/lifecycle.test-support";
@@ -36,7 +35,8 @@ import { RelationshipsService } from "#modules/relationships/service";
 import { DatabaseSession } from "#platform/db/session";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
 import * as tables from "#schema/tables/combined";
-import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
+import { makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { ReminderEntityLifecycleLive } from "./entity-lifecycle";
 import { reminderTestInput } from "./reminders.test-support";
@@ -75,7 +75,7 @@ const services = Layer.effect(ChangeSets, userDataChangeSets()).pipe(
 				),
 			),
 			Layer.provideMerge(dependencies),
-			Layer.provideMerge(Layer.succeed(WorkflowEngine, makeWorkflowEngine())),
+			Layer.provideMerge(makeWorkflowEngineTestLayer()),
 		),
 	),
 );

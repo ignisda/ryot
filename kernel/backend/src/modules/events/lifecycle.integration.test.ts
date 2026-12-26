@@ -26,8 +26,6 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Redacted, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { Workflow } from "effect/workflow";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 import { Client } from "pg";
 
 import {
@@ -68,10 +66,13 @@ import * as tables from "#schema/tables/combined";
 import {
 	makeAppConfigLayer,
 	makeConfigProviderLayer,
-	makeWorkflowEngine,
 	workflowAccountsTestLayer,
 } from "#testing/effect";
 import { IsolatedDatabase, isolatedDatabaseLayer } from "#testing/isolated-database";
+import {
+	executeTestActivity,
+	makeWorkflowEngineTestLayer,
+} from "#testing/workflow-engine.test-support";
 
 import { EventsRepository } from "./repository";
 
@@ -327,10 +328,7 @@ const workflowLayer = Layer.mergeAll(
 		getScopesForUser: (_userId, inputs) => Effect.succeed(inputs.map(() => workflowEventSchema)),
 	}),
 );
-const engine = makeWorkflowEngine({
-	activityExecute: (activity) =>
-		Effect.map(Effect.exit(activity.execute), (exit) => new Workflow.Complete({ exit })),
-});
+const engineLayer = makeWorkflowEngineTestLayer({ activityExecute: executeTestActivity });
 const runCreate = (
 	input: Parameters<typeof createEvents>[0],
 	dependencies: {
@@ -516,7 +514,7 @@ const lifecycleDatabaseLayer = (
 				}),
 				ImportsRepository.layer.pipe(Layer.provideMerge(databaseSession)),
 				planner(failChange, noHooks, planTransactions).pipe(Layer.provide(databaseSession)),
-				Layer.succeed(WorkflowEngine, engine),
+				engineLayer,
 			).pipe(
 				Layer.provideMerge(config),
 				Layer.provideMerge(makeConfigProviderLayer()),

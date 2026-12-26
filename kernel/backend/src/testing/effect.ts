@@ -95,16 +95,16 @@ export const makeWorkflowEngine = (
 ): WorkflowEngine["Service"] =>
 	Object.assign(
 		WorkflowEngine.of({
-			poll: () => Effect.die("unused"),
-			resume: () => Effect.die("unused"),
-			execute: () => Effect.die("unused"),
-			register: () => Effect.die("unused"),
-			interrupt: () => Effect.die("unused"),
-			deferredDone: () => Effect.die("unused"),
-			scheduleClock: () => Effect.die("unused"),
-			deferredResult: () => Effect.die("unused"),
-			interruptUnsafe: () => Effect.die("unused"),
-			activityExecute: () => Effect.die("unused"),
+			poll: () => Effect.die("Unexpected WorkflowEngine.poll call"),
+			resume: () => Effect.die("Unexpected WorkflowEngine.resume call"),
+			execute: () => Effect.die("Unexpected WorkflowEngine.execute call"),
+			register: () => Effect.die("Unexpected WorkflowEngine.register call"),
+			interrupt: () => Effect.die("Unexpected WorkflowEngine.interrupt call"),
+			deferredDone: () => Effect.die("Unexpected WorkflowEngine.deferredDone call"),
+			scheduleClock: () => Effect.die("Unexpected WorkflowEngine.scheduleClock call"),
+			deferredResult: () => Effect.die("Unexpected WorkflowEngine.deferredResult call"),
+			interruptUnsafe: () => Effect.die("Unexpected WorkflowEngine.interruptUnsafe call"),
+			activityExecute: () => Effect.die("Unexpected WorkflowEngine.activityExecute call"),
 		}),
 		overrides,
 	);

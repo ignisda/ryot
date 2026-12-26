@@ -10,13 +10,16 @@ import { objectContaining } from "@ryot-io/testing/matchers";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
-import { Workflow } from "effect/workflow";
-import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
+import { WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { DefinitionRepository } from "#modules/definitions/repository";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
-import { makeAppConfigLayer, makeWorkflowEngine, workflowAccountsTestLayer } from "#testing/effect";
+import { makeAppConfigLayer, workflowAccountsTestLayer } from "#testing/effect";
+import {
+	executeTestActivity,
+	makeWorkflowEngineTestLayer,
+} from "#testing/workflow-engine.test-support";
 
 import { IngestionCaptures } from "./capture-service";
 import { IngestionExecution } from "./execution-service";
@@ -61,13 +64,7 @@ const rootCase = (
 			BunFileSystem.layer,
 			Layer.mock(DefinitionRepository)({}),
 			Layer.succeed(WorkflowInstance, instance),
-			Layer.succeed(
-				WorkflowEngine,
-				makeWorkflowEngine({
-					activityExecute: (activity) =>
-						Effect.map(Effect.exit(activity.execute), (exit) => new Workflow.Complete({ exit })),
-				}),
-			),
+			makeWorkflowEngineTestLayer({ activityExecute: executeTestActivity }),
 			Layer.mock(ImportsRepository)({
 				listBatches: () => Effect.succeed([]),
 				getIngestionRunControl: () => Effect.sync(() => run),

@@ -20,7 +20,6 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { ConfigProvider, Effect, FileSystem, Layer, Schema, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { LifecycleWriteGuard } from "#modules/accounts/auth/lifecycle-write-guard";
 import { ObjectStorageService } from "#modules/assets/storage/object-storage";
@@ -54,7 +53,8 @@ import { S3Service } from "#platform/storage/s3";
 import { SignedTickets } from "#platform/storage/signed-tickets";
 import { TransientValues } from "#platform/transient-values";
 import * as tables from "#schema/tables/combined";
-import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
+import { makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { createArchiveStream, validateArchiveStream } from "./archive/archive";
 import { collectFixtureRecords } from "./archive/archive.test-support";
@@ -126,12 +126,12 @@ const roundTripLayer = Layer.mergeAll(
 					Layer.provideMerge(ingestionRetirementTestLayer),
 					Layer.provide(ObjectStorageService.layer),
 					Layer.provide(Layer.succeed(AdmittedWorkflowCatalogue, Object.freeze([]))),
-					Layer.provide(Layer.succeed(WorkflowEngine, makeWorkflowEngine())),
+					Layer.provide(makeWorkflowEngineTestLayer()),
 				),
 				OAuthConnectionsServiceLive.pipe(Layer.provide(entitlementsLayer(["pro"]))),
 				Layer.mock(ImportsService)({}),
 				Layer.mock(DataImportAdmission)({}),
-				Layer.succeed(WorkflowEngine, makeWorkflowEngine()),
+				makeWorkflowEngineTestLayer(),
 				JobQueue.layer,
 				entitlementsLayer(["pro"]),
 			),

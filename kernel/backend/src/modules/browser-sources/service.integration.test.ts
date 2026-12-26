@@ -11,7 +11,6 @@ import { sortBy } from "@ryot-io/ts-utils/lodash";
 import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { DataImportAdmission } from "#modules/imports/data-admission";
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
@@ -36,7 +35,8 @@ import { DatabaseSession } from "#platform/db/session";
 import { entitlementsLayer } from "#platform/entitlements.test-support";
 import { JobQueue } from "#platform/jobs/queue";
 import * as tables from "#schema/tables/combined";
-import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
+import { makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { makeBrowserSourcesService } from "./service";
 
@@ -133,7 +133,7 @@ const testLayer = (entitlements: Entitlements) => {
 					Layer.mock(IngestionReadinessService)({}),
 					Layer.mock(JobQueue)({}),
 					entitlementsLayer(entitlements),
-					Layer.succeed(WorkflowEngine, makeWorkflowEngine()),
+					makeWorkflowEngineTestLayer(),
 				),
 			),
 			Layer.provideMerge(BunCrypto.layerSecureRandom),

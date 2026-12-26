@@ -5,10 +5,10 @@ import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
+import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import type { IngestionRecoveryCursor } from "#modules/imports/runtime/recovery-cursor";
-import { makeWorkflowEngine } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import type { IntegrationSyncRun } from "./jobs";
 import { IntegrationsService } from "./service";
@@ -57,15 +57,12 @@ const makeSyncLayer = (options: {
 					executions: Ref.get(executions),
 					preparedFor: Ref.get(preparedFor),
 				}),
-				Layer.succeed(
-					WorkflowEngine,
-					makeWorkflowEngine({
-						execute: (_workflow, executeOptions) =>
-							Ref.update(executions, (all) => [...all, executeOptions]).pipe(
-								Effect.andThen(execute(executeOptions)),
-							),
-					}),
-				),
+				makeWorkflowEngineTestLayer({
+					execute: (_workflow, executeOptions) =>
+						Ref.update(executions, (all) => [...all, executeOptions]).pipe(
+							Effect.andThen(execute(executeOptions)),
+						),
+				}),
 				Layer.mock(IntegrationsService)({
 					releaseRecoveryRun: options.release ?? (() => Effect.succeed(true)),
 					captureRecoveryCutoff: options.cutoff ?? (() => Effect.succeed(cutoff)),

@@ -18,8 +18,6 @@ import { KERNEL_NAMESPACE } from "@ryot-io/i18n/message";
 import { assert } from "@ryot-io/testing/assert";
 import { and, eq, isNull } from "drizzle-orm";
 import { Context, Effect, Layer, Redacted, Ref } from "effect";
-import { Workflow } from "effect/workflow";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 import { Client } from "pg";
 
 import { managedAssetProperty } from "#lib/domain/managed-asset-writes.test-support";
@@ -70,10 +68,13 @@ import {
 	deferredCompletionsTestLayer,
 	makeAppConfigLayer,
 	makeConfigProviderLayer,
-	makeWorkflowEngine,
 	workflowEngineTestLayer,
 } from "#testing/effect";
 import { IsolatedDatabase, isolatedDatabaseLayer } from "#testing/isolated-database";
+import {
+	executeTestActivity,
+	makeWorkflowEngineTestLayer,
+} from "#testing/workflow-engine.test-support";
 
 import type { PreparedUserRelationship, UserRelationshipChange } from "./prepared-mutations";
 import { RelationshipsRepository } from "./repository";
@@ -530,13 +531,7 @@ export const relationshipDatabaseLayer = (
 			).pipe(Layer.provideMerge(runtime));
 			const eventsRepository = EventsRepository.layer;
 			const eventSchemasRepository = EventSchemaReader.layer.pipe(Layer.provide(runtime));
-			const eventEngine = Layer.succeed(
-				WorkflowEngine,
-				makeWorkflowEngine({
-					activityExecute: (activity) =>
-						Effect.map(Effect.exit(activity.execute), (exit) => new Workflow.Complete({ exit })),
-				}),
-			);
+			const eventEngine = makeWorkflowEngineTestLayer({ activityExecute: executeTestActivity });
 			const eventMutations = EventMutations.layer.pipe(
 				Layer.provide(
 					Layer.mergeAll(

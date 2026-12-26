@@ -37,6 +37,7 @@ import { SourceCatalog } from "#modules/plugins/catalog/sources";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { ActivityBody } from "#platform/workflow/scope";
 import { makeWorkflowEngine, workflowAccountsTestLayer } from "#testing/effect";
+import { executeTestActivity } from "#testing/workflow-engine.test-support";
 
 import { ProcessIntegrationRunWorkflow } from "./integration-workflow";
 import { runIntegrationRunWorkflow } from "./integration-workflow-live";
@@ -87,11 +88,7 @@ const rootCase = (
 			Layer.succeed(WorkflowInstance, instance),
 			Layer.succeed(
 				WorkflowEngine,
-				options.engine ??
-					makeWorkflowEngine({
-						activityExecute: (activity) =>
-							Effect.map(Effect.exit(activity.execute), (exit) => new Workflow.Complete({ exit })),
-					}),
+				options.engine ?? makeWorkflowEngine({ activityExecute: executeTestActivity }),
 			),
 			Layer.mock(ImportsRepository)({}),
 			Layer.mock(IngestionExecution)({

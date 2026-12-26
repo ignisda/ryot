@@ -14,7 +14,6 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { asc, eq } from "drizzle-orm";
 import { Context, Effect, Layer, type Tracer } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { DefinitionRepository } from "#modules/definitions/repository";
@@ -33,7 +32,8 @@ import { DatabaseSession } from "#platform/db/session";
 import { JobQueue } from "#platform/jobs/queue";
 import { TransientValues } from "#platform/transient-values";
 import { job } from "#schema/tables/jobs";
-import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
+import { makeAppConfigLayer } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { PROVIDER_IMPORT_USER_BACKLOG_LIMIT, ProviderImportAdmission } from "./admission";
 import { admissionDatabaseLayer, alice, bob } from "./admission.test-support";
@@ -93,7 +93,7 @@ const admissionLayer = ProviderImportAdmission.layer.pipe(
 		),
 	),
 	Layer.provide(makeAppConfigLayer()),
-	Layer.provideMerge(Layer.succeed(WorkflowEngine, makeWorkflowEngine())),
+	Layer.provideMerge(makeWorkflowEngineTestLayer()),
 	Layer.provideMerge(fixturesLayer),
 );
 

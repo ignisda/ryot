@@ -24,7 +24,6 @@ import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Logger, Ref } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import {
 	insertManagedAsset,
@@ -46,12 +45,9 @@ import { type IntegrationSource, SourceCatalog } from "#modules/plugins/catalog/
 import type { DatabaseSession } from "#platform/db/session";
 import { entitlementsLayer } from "#platform/entitlements.test-support";
 import { JobQueue } from "#platform/jobs/queue";
-import {
-	makeWorkflowEngine,
-	type MockOverrides,
-	type WorkflowEngineOverrides,
-} from "#testing/effect";
+import type { MockOverrides, WorkflowEngineOverrides } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { type IntegrationRecord, IntegrationsRepository } from "./repository";
 import { IntegrationsService } from "./service";
@@ -181,7 +177,7 @@ const makeServiceLayer = (options: {
 							mockCatalog(dependencies.catalog ?? {}),
 							mockReadiness(dependencies.readiness ?? {}),
 							mockRepository(dependencies.repository ?? {}),
-							Layer.succeed(WorkflowEngine, makeWorkflowEngine(dependencies.engine)),
+							makeWorkflowEngineTestLayer(dependencies.engine),
 							Layer.succeed(
 								JobQueue,
 								JobQueue.of({

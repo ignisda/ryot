@@ -4,7 +4,6 @@ import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/bra
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { DataImportAdmission } from "#modules/imports/data-admission";
 import { IngestionExecution } from "#modules/imports/execution-service";
@@ -18,7 +17,8 @@ import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver
 import { SourceCatalog } from "#modules/plugins/catalog/sources";
 import { entitlementsLayer } from "#platform/entitlements.test-support";
 import { JobQueue } from "#platform/jobs/queue";
-import { databaseLayer, makeWorkflowEngine, type MockOverrides } from "#testing/effect";
+import { databaseLayer, type MockOverrides } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { IntegrationsRepository } from "./repository";
 import { IntegrationsService } from "./service";
@@ -55,7 +55,7 @@ const makeLayer = (
 				Layer.mock(PluginRuntimeResolver)({}),
 				Layer.mock(ImportsService, {}),
 				Layer.mock(OAuthConnectionsService, {}),
-				Layer.succeed(WorkflowEngine, makeWorkflowEngine()),
+				makeWorkflowEngineTestLayer(),
 				JobQueue.layer.pipe(Layer.provide(databaseLayer)),
 				Layer.unwrap(
 					Effect.gen(function* () {

@@ -14,11 +14,11 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { jsonByteLength } from "@ryot-io/ts-utils/json";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
+import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { emptyScriptsDigest } from "#modules/scripts/authorization/principal.test-support";
-import { makeWorkflowEngine } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { SandboxPluginScriptResolver } from "../registry/plugin-script-resolver";
 import { SandboxRepository } from "../registry/repository";
@@ -59,7 +59,7 @@ const makeServiceLayer = <Repository>(options: {
 					Layer.mergeAll(
 						mutationAdmissionTestLayer,
 						options.repository,
-						Layer.succeed(WorkflowEngine, makeWorkflowEngine({ execute })),
+						makeWorkflowEngineTestLayer({ execute }),
 						Layer.mock(SandboxWorkflowReferenceRepository)({
 							lockIngestionShared: () => Effect.void,
 							registerInTransaction: () => Effect.succeed({ status: "registered" as const }),

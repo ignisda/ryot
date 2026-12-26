@@ -4,9 +4,8 @@ import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/bra
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref } from "effect";
-import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
-import { makeWorkflowEngine } from "#testing/effect";
+import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { makeImportRunCancellationService } from "./cancellation-service";
 import { ImportsRepository } from "./repository";
@@ -28,13 +27,10 @@ const makeLayer = (run: RunControl) =>
 			let status = run?.status;
 			return Layer.mergeAll(
 				Layer.succeed(FakeCancellation, { events: Ref.get(events) }),
-				Layer.succeed(
-					WorkflowEngine,
-					makeWorkflowEngine({
-						interrupt: (workflow, executionId) =>
-							Ref.update(events, (all) => [...all, { executionId, workflowName: workflow._tag }]),
-					}),
-				),
+				makeWorkflowEngineTestLayer({
+					interrupt: (workflow, executionId) =>
+						Ref.update(events, (all) => [...all, { executionId, workflowName: workflow._tag }]),
+				}),
 				Layer.mock(ImportsRepository)({
 					getRunControlForUser: (input) =>
 						Effect.sync(() =>
