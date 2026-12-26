@@ -52,7 +52,7 @@
 - Ryot is greenfield. Add no compatibility paths or retained obsolete APIs, including SDK exports. Explicit legacy exceptions in child `AGENTS.md` files are exempt.
 - A plugin manifest's recorded Ryot release is the only compatibility marker in plugin archives; add no other. Keep the remaining artifact, backup, protocol, compiler, and API version constants unchanged. Outside legacy exceptions, do not name code after versions.
 - Import from defining modules. Re-exports and aliases are allowed only at aggregation points declared in child instructions.
-- Default to no comments. Explain only non-obvious constraints the code cannot express; remove redundant or stale comments when editing.
+- Default to no comments. Write no doc comment on a declaration whose name or signature already states it; outside published SDK packages, explain only non-obvious constraints the code cannot express (units, ordering, null semantics, locking, external limits, or the failure prevented) and remove redundant or stale comments when editing.
 - Ask before adding type-checker bypass casts or lint suppressions. The documented `asyncFunction` exemption is the only standing exception.
 - Application-owned asynchronous work uses Effect. Native Promises belong at platform/framework boundaries; use readable async/await there with the narrow documented exemption, not Promise chains.
 - Model-written `execute` code is a platform boundary: its generated wrapper exposes an async/await `ryot.call` client over the Effect host.
