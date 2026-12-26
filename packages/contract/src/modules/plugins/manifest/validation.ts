@@ -190,7 +190,7 @@ export const hasValidPluginManifestReferences = (manifest: typeof PluginManifest
 		return false;
 	}
 	const entitySchemaSlugs = new Set(manifest.entitySchemas.map(({ slug }) => slug));
-	const scriptSlugs = new Set(manifest.scripts.map(({ slug }) => slug));
+	const scripts = new Map(manifest.scripts.map((script) => [script.slug, script]));
 	const workflowSlugs = new Set(manifest.workflows.map(({ slug }) => slug));
 	const providerSlugs = new Set(manifest.providers.map(({ slug }) => slug));
 	const configKeys = new Set(Object.keys(manifest.configSchema.fields));
@@ -200,9 +200,9 @@ export const hasValidPluginManifestReferences = (manifest: typeof PluginManifest
 	];
 	if (
 		!requiredConfigKeys.every((key) => configKeys.has(key)) ||
+		scripts.size !== manifest.scripts.length ||
 		![
 			manifest.operations,
-			manifest.scripts,
 			manifest.providers,
 			manifest.workflows,
 			manifest.importSources,
@@ -218,41 +218,30 @@ export const hasValidPluginManifestReferences = (manifest: typeof PluginManifest
 		return false;
 	}
 	if (
-		manifest.workflows.some(
-			(workflow) =>
-				manifest.scripts.find(({ slug }) => slug === workflow.scriptSlug)?.kind !== "workflow",
-		)
+		manifest.workflows.some((workflow) => scripts.get(workflow.scriptSlug)?.kind !== "workflow")
 	) {
 		return false;
 	}
 	if (
 		Object.values(manifest.queries ?? {}).some(
-			(query) =>
-				query.kind === "script" &&
-				manifest.scripts.find(({ slug }) => slug === query.scriptSlug)?.kind !== "query",
+			(query) => query.kind === "script" && scripts.get(query.scriptSlug)?.kind !== "query",
 		)
 	) {
 		return false;
 	}
-	if (
-		manifest.folds.some(
-			(fold) => manifest.scripts.find(({ slug }) => slug === fold.scriptSlug)?.kind !== "fold",
-		)
-	) {
+	if (manifest.folds.some((fold) => scripts.get(fold.scriptSlug)?.kind !== "fold")) {
 		return false;
 	}
 	if (
 		manifest.userBootstrap.some(
-			(entry) =>
-				"scriptSlug" in entry &&
-				manifest.scripts.find(({ slug }) => slug === entry.scriptSlug)?.kind !== "operation",
+			(entry) => "scriptSlug" in entry && scripts.get(entry.scriptSlug)?.kind !== "operation",
 		)
 	) {
 		return false;
 	}
 	if (
 		manifest.hooks.some((hook) => {
-			const script = manifest.scripts.find(({ slug }) => slug === hook.scriptSlug);
+			const script = scripts.get(hook.scriptSlug);
 			if (script?.kind !== "automation") {
 				return true;
 			}
@@ -345,19 +334,12 @@ export const hasValidPluginManifestReferences = (manifest: typeof PluginManifest
 		}
 	}
 
-	const referencedScriptSlugs = [
-		...manifest.userBootstrap.flatMap((entry) => ("scriptSlug" in entry ? [entry.scriptSlug] : [])),
-		...manifest.crons.map(({ scriptSlug }) => scriptSlug),
-		...manifest.operations.map(({ scriptSlug }) => scriptSlug),
-		...manifest.workflows.map(({ scriptSlug }) => scriptSlug),
-		...manifest.hooks.map(({ scriptSlug }) => scriptSlug),
-		...manifest.integrationProviders.flatMap((provider) =>
-			provider.lot === "push" ? [] : [provider.scriptSlug],
-		),
-	];
-
 	return (
-		referencedScriptSlugs.every((scriptSlug) => scriptSlugs.has(scriptSlug)) &&
+		manifest.crons.every(({ scriptSlug }) => scripts.has(scriptSlug)) &&
+		manifest.operations.every(({ scriptSlug }) => scripts.has(scriptSlug)) &&
+		manifest.integrationProviders.every(
+			(provider) => provider.lot === "push" || scripts.has(provider.scriptSlug),
+		) &&
 		hasValidExecutableDependencies(manifest)
 	);
 };

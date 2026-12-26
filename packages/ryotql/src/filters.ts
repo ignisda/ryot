@@ -131,31 +131,11 @@ const element = () => castText(jsonElement());
 
 const isoDate = (value: string) => castDate(literal(value));
 
-const compileRelationship = (
-	context: CompileContext,
+const compileExistence = (
 	rule: FilterRule,
-	spec: QueryRelationshipFilterField,
+	key: string,
+	matches: (ids?: readonly string[]) => Predicate,
 ): Result.Result<Predicate, Error> => {
-	if (!context.subject) {
-		return failure(`Relationship filter field '${spec.key}' requires a view subject`);
-	}
-	const entityId = column(table("entity", context.subject.entityAlias), "id");
-	const [ownColumn, otherColumn] =
-		spec.direction === "outgoing"
-			? (["sourceEntityId", "targetEntityId"] as const)
-			: (["targetEntityId", "sourceEntityId"] as const);
-	const linked = (...extra: readonly ((alias: ReturnType<typeof table>) => Predicate)[]) => {
-		const alias = table("relationship", unusedAlias(context.aliases, "relationship"));
-		return exists(alias, {
-			where: and(
-				relationshipSchemaPredicate(alias, spec.relationship.slug, spec.relationship.owner),
-				eq(column(alias, ownColumn), entityId),
-				...extra.map((predicate) => predicate(alias)),
-			),
-		});
-	};
-	const linkedTo = (ids: readonly string[]) =>
-		linked((alias) => inArray(column(alias, otherColumn), textLiterals(ids)));
 	switch (rule.operator) {
 		case "eq":
 		case "is":
@@ -172,17 +152,42 @@ const compileRelationship = (
 		case "withinLastDays":
 			break;
 		case "anyOf":
-			return Result.succeed(linkedTo(rule.values));
+			return Result.succeed(matches(rule.values));
 		case "allOf":
-			return Result.succeed(and(...rule.values.map((value) => linkedTo([value]))));
+			return Result.succeed(and(...rule.values.map((value) => matches([value]))));
 		case "empty":
-			return Result.succeed(not(linked()));
+			return Result.succeed(not(matches()));
 		case "noneOf":
-			return Result.succeed(not(linkedTo(rule.values)));
+			return Result.succeed(not(matches(rule.values)));
 		case "notEmpty":
-			return Result.succeed(linked());
+			return Result.succeed(matches());
 	}
-	return unavailable(rule, spec.key);
+	return unavailable(rule, key);
+};
+
+const compileRelationship = (
+	context: CompileContext,
+	rule: FilterRule,
+	spec: QueryRelationshipFilterField,
+): Result.Result<Predicate, Error> => {
+	if (!context.subject) {
+		return failure(`Relationship filter field '${spec.key}' requires a view subject`);
+	}
+	const entityId = column(table("entity", context.subject.entityAlias), "id");
+	const [ownColumn, otherColumn] =
+		spec.direction === "outgoing"
+			? (["sourceEntityId", "targetEntityId"] as const)
+			: (["targetEntityId", "sourceEntityId"] as const);
+	return compileExistence(rule, spec.key, (ids) => {
+		const alias = table("relationship", unusedAlias(context.aliases, "relationship"));
+		return exists(alias, {
+			where: and(
+				relationshipSchemaPredicate(alias, spec.relationship.slug, spec.relationship.owner),
+				eq(column(alias, ownColumn), entityId),
+				...(ids ? [inArray(column(alias, otherColumn), textLiterals(ids))] : []),
+			),
+		});
+	});
 };
 
 type QuerySessionEventFilterField = Extract<QueryFilterField, { readonly kind: "session-event" }>;
@@ -197,7 +202,7 @@ const compileSessionEvent = (
 	}
 	const sessionId = column(table("entity", context.subject.entityAlias), "id");
 	const { slug, owner, entitySchemaSlug } = spec.event;
-	const logged = (...extra: readonly ((event: ReturnType<typeof table>) => Predicate)[]) => {
+	return compileExistence(rule, spec.key, (ids) => {
 		const event = table("event", unusedAlias(context.aliases, "event"));
 		const entity = table("entity", unusedAlias(context.aliases, "eventEntity"));
 		return exists(event, {
@@ -205,39 +210,10 @@ const compileSessionEvent = (
 			where: and(
 				eventSchemaPredicate(event, entity, entitySchemaSlug, slug, owner),
 				eq(column(event, "sessionEntityId"), sessionId),
-				...extra.map((predicate) => predicate(event)),
+				...(ids ? [inArray(column(event, "entityId"), textLiterals(ids))] : []),
 			),
 		});
-	};
-	const loggedFor = (ids: readonly string[]) =>
-		logged((event) => inArray(column(event, "entityId"), textLiterals(ids)));
-	switch (rule.operator) {
-		case "eq":
-		case "is":
-		case "gte":
-		case "lte":
-		case "after":
-		case "before":
-		case "isTrue":
-		case "between":
-		case "isFalse":
-		case "contains":
-		case "notContains":
-		case "betweenDates":
-		case "withinLastDays":
-			break;
-		case "anyOf":
-			return Result.succeed(loggedFor(rule.values));
-		case "allOf":
-			return Result.succeed(and(...rule.values.map((value) => loggedFor([value]))));
-		case "empty":
-			return Result.succeed(not(logged()));
-		case "noneOf":
-			return Result.succeed(not(loggedFor(rule.values)));
-		case "notEmpty":
-			return Result.succeed(logged());
-	}
-	return unavailable(rule, spec.key);
+	});
 };
 
 const compileList = (
