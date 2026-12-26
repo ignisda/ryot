@@ -261,7 +261,7 @@ const reply = (
 	port: MessagePort,
 	requestId: string,
 	result:
-		| { readonly response: unknown; readonly outcome: "success" }
+		| { readonly value: unknown; readonly outcome: "success" }
 		| { readonly outcome: "failure"; readonly reason: "query-failed" },
 ) => port.postMessage({ requestId, type: "ryotql-result", ...result });
 
@@ -270,13 +270,13 @@ const assetReply = (
 	requestId: string,
 	result:
 		| { readonly outcome: "failure"; readonly reason: "asset-failed" }
-		| { readonly outcome: "success"; readonly resolutions: readonly AssetResolution[] },
+		| { readonly outcome: "success"; readonly value: readonly AssetResolution[] },
 ) => port.postMessage({ requestId, type: "asset-result", ...result });
 
 const replyOverview = (port: MessagePort, messages: readonly unknown[], index = 0) =>
 	reply(port, queryRequestFor(messages, "people", index).requestId, {
 		outcome: "success",
-		response: emptyOverviewResponse,
+		value: emptyOverviewResponse,
 	});
 
 const managedCoverImage = (container: null | HTMLElement) =>
@@ -317,7 +317,7 @@ describe("ShowScreen", () => {
 			);
 			reply(port, queryRequestFor(messages, "opened").requestId, {
 				outcome: "success",
-				response: {
+				value: {
 					data: {
 						opened: rows([
 							{
@@ -347,14 +347,14 @@ describe("ShowScreen", () => {
 			);
 			reply(port, queryRequestFor(messages, "summary").requestId, {
 				outcome: "success",
-				response: readyResponse,
+				value: readyResponse,
 			});
 			yield* Effect.promise(() =>
 				waitFor(() => expect(queryRequestsFor(messages, "seasons")).toHaveLength(1)),
 			);
 			reply(port, queryRequestFor(messages, "seasons").requestId, {
 				outcome: "success",
-				response: {
+				value: {
 					data: {
 						seasons: rows([showSeasonRow, { ...showSeasonRow, id: "season-2", seasonNumber: 2 }]),
 						show: rows([
@@ -434,7 +434,7 @@ describe("ShowScreen", () => {
 			);
 			reply(port, queryRequestFor(messages, "summary", 1).requestId, {
 				outcome: "success",
-				response: readyResponse,
+				value: readyResponse,
 			});
 
 			yield* Effect.promise(() =>
@@ -451,7 +451,7 @@ describe("ShowScreen", () => {
 			);
 			reply(missing.port, queryRequestFor(missing.messages, "summary").requestId, {
 				outcome: "success",
-				response: { data: { summary: rows([]), requested: rows([]) } },
+				value: { data: { summary: rows([]), requested: rows([]) } },
 			});
 			yield* Effect.promise(() =>
 				waitFor(() =>
@@ -469,7 +469,7 @@ describe("ShowScreen", () => {
 			);
 			reply(port, queryRequestFor(messages, "summary").requestId, {
 				outcome: "success",
-				response: readyResponse,
+				value: readyResponse,
 			});
 			yield* Effect.promise(() =>
 				waitFor(() => expect(queryRequestsFor(messages, "people")).toHaveLength(1)),
@@ -515,7 +515,7 @@ describe("ShowScreen", () => {
 			);
 			reply(port, queryRequestFor(messages, "summary").requestId, {
 				outcome: "success",
-				response: responseWithImages([
+				value: responseWithImages([
 					{ type: "remote", purpose: "backdrop", url: "https://images.test/backdrop.jpg" },
 					{ type: "local", purpose: "cover", key: "managed-cover" },
 				]),
@@ -529,7 +529,7 @@ describe("ShowScreen", () => {
 			const now = yield* DateTime.now;
 			assetReply(port, assetRequestAt(messages, 0).requestId, {
 				outcome: "success",
-				resolutions: [
+				value: [
 					{
 						url: signedUrl,
 						asset: { type: "local", key: "managed-cover" },
@@ -552,7 +552,7 @@ describe("ShowScreen", () => {
 			);
 			reply(port, queryRequestFor(messages, "summary").requestId, {
 				outcome: "success",
-				response: responseWithImages([{ type: "local", purpose: "cover", key: "managed-cover" }]),
+				value: responseWithImages([{ type: "local", purpose: "cover", key: "managed-cover" }]),
 			});
 			yield* Effect.promise(() => waitFor(() => expect(assetRequests(messages)).toHaveLength(1)));
 
