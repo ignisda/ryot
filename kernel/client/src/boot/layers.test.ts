@@ -6,7 +6,6 @@ import { Effect, ManagedRuntime } from "effect";
 import { ServerOrigin } from "#/api/origin";
 import { ClientLive } from "#/boot/layers";
 import { OAuthStorage } from "#/modules/auth/oauth-storage";
-import { InstanceAdminImpersonationService } from "#/modules/instance-admin/impersonation";
 import { InstanceAdminService } from "#/modules/instance-admin/service";
 import { InstanceAdminSessionService } from "#/modules/instance-admin/session";
 import { OAuthConnectService } from "#/modules/integrations/oauth-connect";
@@ -24,7 +23,6 @@ describe("Client layers", () => {
 		expect(tokenSet).toBeNull();
 
 		expect(runtime.runSync(InstanceAdminService)).toBeDefined();
-		expect(runtime.runSync(InstanceAdminImpersonationService)).toBeDefined();
 		expect(runtime.runSync(InstanceAdminSessionService)).toBeDefined();
 		expect(runtime.runSync(OAuthConnectService)).toBeDefined();
 		expect(runtime.runSync(OAuthReturnCapture)).toBeDefined();

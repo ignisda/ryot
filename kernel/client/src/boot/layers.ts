@@ -11,15 +11,12 @@ import { FileDownloads } from "#/modules/downloads/file";
 import { EntityWatchService } from "#/modules/entity-watches/service";
 import { EntityWatchTransport } from "#/modules/entity-watches/transport";
 import { ExternalLinksLive } from "#/modules/external-links/layer";
-import { ImportsService } from "#/modules/imports/service";
 import { InstanceAdminLive } from "#/modules/instance-admin/layer";
 import { IntegrationsLive } from "#/modules/integrations/layer";
 import { IosLiveActivityPlatformLive } from "#/modules/ios-live-activities/platform";
 import { IosLiveActivitiesService } from "#/modules/ios-live-activities/service";
 import { DeepLinkClaims } from "#/modules/navigation/deep-link";
-import { NotificationChannelsService } from "#/modules/notifications/service";
 import { PluginOperationsService } from "#/modules/pages/bridge/operations";
-import { ClientPageFreshness } from "#/modules/pages/preparation/freshness";
 import { PluginCatalogEventsService } from "#/modules/plugins/catalog/events";
 import { PluginCatalogService } from "#/modules/plugins/catalog/service";
 import { PluginManagementService } from "#/modules/plugins/management/service";
@@ -36,11 +33,8 @@ export const ClientLive = Layer.mergeAll(
 	EntityWatchService.layer.pipe(Layer.provide(EntityWatchTransport.layer)),
 	ExternalLinksLive,
 	InstanceAdminLive,
-	ImportsService.layer,
 	LocalNetworkLive,
 	IntegrationsLive.pipe(Layer.provideMerge(DeepLinkClaims.layer)),
-	NotificationChannelsService.layer,
-	ClientPageFreshness.layer,
 	PluginManagementService.layer,
 	PluginCatalogService.layer,
 	PluginCatalogEventsService.layer,

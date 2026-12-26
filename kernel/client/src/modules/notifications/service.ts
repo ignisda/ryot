@@ -11,10 +11,9 @@ import {
 } from "@ryot-io/ryotql-recipes/notification-delivery";
 import { signalNotificationTypesRecipe } from "@ryot-io/ryotql-recipes/notification-types";
 import { readAllPages } from "@ryot-io/ryotql/paging";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { PublicApi } from "#/api/public";
-import type { KernelRyotClient } from "#/api/ryot-client";
 import {
 	defineKernelMutation,
 	defineKernelQuery,
@@ -23,8 +22,6 @@ import {
 } from "#/host-services";
 
 const NOTIFICATION_CHANNELS_PAGE_SIZE = 20;
-
-type NotificationChannelsClient = Pick<KernelRyotClient, "data">;
 
 class NotificationDeliveryLoadError extends Schema.TaggedError<
 	NotificationDeliveryLoadError,
@@ -48,33 +45,17 @@ export const notificationOutcomeQuery = createRyotQuery<
 	{ cancelOnUnmount: true },
 );
 
-export class NotificationChannelsService extends Context.Service<NotificationChannelsService>()(
-	"@ryot-io/kernel-client/modules/notifications/service/NotificationChannelsService",
-	{
-		make: Effect.sync(() => {
-			const loadChannels = Effect.fn("NotificationChannelsService.loadChannels")(function* (
-				client: NotificationChannelsClient,
-				after: string | undefined,
-			) {
-				return yield* client.data
-					.query(
-						notificationChannelsRecipe,
-						{},
-						{ pages: { notificationChannels: { after, limit: NOTIFICATION_CHANNELS_PAGE_SIZE } } },
-					)
-					.pipe(Effect.mapError((cause) => new NotificationChannelsLoadError({ cause })));
-			});
-
-			return { loadChannels };
-		}),
-	},
-) {
-	static readonly layer = Layer.effect(this, this.make);
-}
-
 export const notificationChannelsQuery = defineKernelQuery(
-	({ input, client, hostServices }: KernelOperationContext<string | undefined>) =>
-		hostServices.runtime.runSync(NotificationChannelsService).loadChannels(client, input),
+	({ input, client }: KernelOperationContext<string | undefined>) =>
+		client.data
+			.query(
+				notificationChannelsRecipe,
+				{},
+				{
+					pages: { notificationChannels: { after: input, limit: NOTIFICATION_CHANNELS_PAGE_SIZE } },
+				},
+			)
+			.pipe(Effect.mapError((cause) => new NotificationChannelsLoadError({ cause }))),
 	{ cancelOnUnmount: true },
 );
 

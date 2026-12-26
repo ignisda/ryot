@@ -57,7 +57,6 @@ import {
 	catalog,
 	clientCompositionDocument,
 	makeAuthStub,
-	makeImportsStub,
 	makeProviderAddStub,
 	makeRouteApiStubs,
 	makeStorageStub,
@@ -226,7 +225,6 @@ function mount(options: {
 	readonly auth?: ReturnType<typeof makeAuthStub>;
 	readonly catalogs?: readonly PluginBridgeCatalog[];
 	readonly refreshed?: Effect.Effect<PluginClientCatalog>;
-	readonly imports?: Parameters<typeof makeImportsStub>[0];
 	readonly providerAdd?: Partial<ProviderAddService["Service"]>;
 	readonly invoke?: PluginOperationsService["Service"]["invoke"];
 	readonly collections?: AuthenticatedApiOverrides["collections"];
@@ -290,7 +288,6 @@ function mount(options: {
 				...options.providerAdd,
 				...(options.loadProviders === undefined ? {} : { loadProviders: options.loadProviders }),
 			}),
-			makeImportsStub(options.imports),
 			options.auth ?? makeAuthStub(),
 			Layer.succeed(PluginCatalogService, {
 				load: () =>
@@ -1497,8 +1494,11 @@ describe("client page routes", () => {
 				const view = mount({
 					pendingMs: 0,
 					entry: "/p/test/plugin-1",
-					imports: {
-						loadRun: () => Deferred.await(finishLoad).pipe(Effect.as({ run: undefined })),
+					ryotql: (scope, request) => {
+						const rows = ryotqlRows(() => [])(scope, request);
+						return "run" in bindTestRequest(request.payload).queries
+							? Deferred.await(finishLoad).pipe(Effect.andThen(rows))
+							: rows;
 					},
 				});
 				const frame = yield* Effect.promise(() => screen.findByTitle("Fixture plugin"));
@@ -1938,7 +1938,7 @@ describe("client page routes", () => {
 const ryotqlRows =
 	(
 		rows: (query: string) => ReadonlyArray<Readonly<Record<string, unknown>>>,
-	): NonNullable<AuthenticatedApiOverrides["ryotql"]>["execute"] =>
+	): NonNullable<NonNullable<AuthenticatedApiOverrides["ryotql"]>["execute"]> =>
 	(_scope, request) =>
 		Effect.succeed({
 			data: Object.fromEntries(

@@ -69,11 +69,8 @@ export class ProviderAddService extends Context.Service<ProviderAddService>()(
 			});
 			const loadEntities = Effect.fn("ProviderAddService.loadEntities")(function* (
 				client: ProviderAddClient,
-				input: Parameters<typeof entityPickerEntitiesRecipe>[0] &
-					Recipe.Arguments<ReturnType<typeof entityPickerEntitiesRecipe>> & {
-						readonly after?: string;
-						readonly limit?: number;
-					},
+				input: { readonly after?: string } & Parameters<typeof entityPickerEntitiesRecipe>[0] &
+					Recipe.Arguments<ReturnType<typeof entityPickerEntitiesRecipe>>,
 			) {
 				return yield* query(
 					"entities",

@@ -31,7 +31,7 @@ import {
 	deleteImportRunMutation,
 	importRunQuery,
 	importSourcesQuery,
-	ImportsService,
+	loadImportRun,
 } from "#/modules/imports/service";
 import { importSourceNames } from "#/modules/imports/source-selection";
 import { integrationTitle } from "#/modules/integrations/presentation";
@@ -58,9 +58,7 @@ export const Route = createFileRoute("/_authenticated/settings/import-data/$runI
 				if (runId.length === 0) {
 					throw notFound();
 				}
-				const detail = yield* Effect.flatMap(ImportsService, (service) =>
-					service.loadRun(context.ryot, { runId }),
-				);
+				const detail = yield* loadImportRun(context.ryot, { runId });
 				if (detail.run === undefined) {
 					throw notFound();
 				}

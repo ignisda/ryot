@@ -3,33 +3,19 @@ import { describe, expect } from "bun:test";
 import type { IngestionIssue } from "@ryot-io/contract/modules/imports/ingestion";
 import { ImportRequestError } from "@ryot-io/contract/modules/imports/schemas";
 import { ImportRunId, PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
-import {
-	importRunRecipe,
-	type ImportRunSummary,
-	manualImportRunsRecipe,
-} from "@ryot-io/ryotql-recipes/import-runs";
-import { bindRecipe, bindTestRequest, rowsResult } from "@ryot-io/ryotql-recipes/test-utils";
+import type { ImportRunSummary } from "@ryot-io/ryotql-recipes/import-runs";
+import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { it } from "@voila.dev/effect-bun-test";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
 import type { AuthenticatedApiOverrides } from "#/api/ports.test-layer";
 import { FileDownloads } from "#/modules/downloads/file";
 import { testMessage, testMessageCatalog } from "#/modules/i18n/provider.test-support";
-import {
-	ImportsLoadError,
-	type ImportSourceItem,
-	type ImportsService,
-} from "#/modules/imports/service";
-import {
-	ImportsRouteStubs,
-	makeImportsStub,
-	makeRouteApiStubs,
-	mountRoute,
-	pluginMessages,
-} from "#/routes/-route-fixtures";
+import type { ImportSourceItem } from "#/modules/imports/service";
+import { makeRouteApiStubs, mountRoute, pluginMessages } from "#/routes/-route-fixtures";
 
 const LIMIT = 20;
 
@@ -125,35 +111,44 @@ const makeRun = (overrides: Partial<ImportRunSummary> = {}) => ({
 	...overrides,
 });
 
-const decodeRuns = (runs: readonly unknown[], hasMore = false) =>
-	Result.getOrThrow(
-		bindRecipe(manualImportRunsRecipe, { limit: LIMIT }).decode({
-			data: {
-				importRuns: rowsResult(runs, {
-					hasMore,
-					limit: LIMIT,
-					nextCursor: hasMore ? "next" : null,
-				}),
-			},
-		}),
-	);
+type RunQueries = {
+	readonly loadRun?: () => Effect.Effect<ReturnType<typeof runResponse>, AuthenticatedApiError>;
+	readonly loadRuns?: (
+		after: string | undefined,
+	) => Effect.Effect<ReturnType<typeof runsResponse>, AuthenticatedApiError>;
+};
+const runsResponse = (items: ReturnType<typeof makeRun>[], hasMore = false) => ({
+	data: {
+		importRuns: {
+			items,
+			type: "rows" as const,
+			pageInfo: { hasMore, limit: LIMIT, nextCursor: hasMore ? "next" : null },
+		},
+	},
+});
+const runResponse = (items: ReturnType<typeof makeRun>[]) => ({
+	data: {
+		run: { items, type: "rows" as const, pageInfo: { limit: 2, hasMore: false, nextCursor: null } },
+	},
+});
 
-const decodeRun = (runs: readonly unknown[]) =>
-	Result.getOrThrow(
-		bindRecipe(importRunRecipe, { runId: "run_1" }).decode({
-			data: { run: rowsResult(runs, { limit: 2, hasMore: false, nextCursor: null }) },
-		}),
-	);
-
-const makeImportSourceQueries = (
+const makeImportQueries = (
+	runs: RunQueries,
 	sources: null | readonly ImportSourceItem[] | (() => null | readonly ImportSourceItem[]),
 	issues: readonly IngestionIssue[],
 	requests: (string | undefined)[] = [],
 ) =>
 	({
 		execute: (_scope, request) => {
-			if ("issues" in bindTestRequest(request.payload).queries) {
-				const output = bindTestRequest(request.payload).queries.issues.output;
+			const { queries } = bindTestRequest(request.payload);
+			if ("run" in queries && runs.loadRun) {
+				return runs.loadRun();
+			}
+			if ("importRuns" in queries && runs.loadRuns && queries.importRuns.output.type === "rows") {
+				return runs.loadRuns(queries.importRuns.output.pagination.after);
+			}
+			if ("issues" in queries) {
+				const output = queries.issues.output;
 				if (output.type !== "rows") {
 					return Effect.die("Expected issue rows");
 				}
@@ -174,10 +169,10 @@ const makeImportSourceQueries = (
 					},
 				});
 			}
-			if (!("sources" in bindTestRequest(request.payload).queries)) {
+			if (!("sources" in queries)) {
 				return Effect.die("Unexpected RyotQL document");
 			}
-			const output = bindTestRequest(request.payload).queries.sources.output;
+			const output = queries.sources.output;
 			if (output.type !== "rows") {
 				return Effect.die("Expected source rows");
 			}
@@ -211,7 +206,7 @@ const startFailure = (reason: ImportRequestError["reason"]) =>
 const mountView = (
 	initialEntry: string,
 	importsApi: AuthenticatedApiOverrides["imports"] = {},
-	imports: Layer.Layer<ImportsService> = ImportsRouteStubs,
+	runs: RunQueries = {},
 	sources: null | readonly ImportSourceItem[] | (() => null | readonly ImportSourceItem[]) = [
 		alphaSource,
 	],
@@ -223,7 +218,7 @@ const mountView = (
 			Layer.succeed(FileDownloads, { download: () => Effect.void }),
 			makeRouteApiStubs({
 				imports: importsApi,
-				ryotql: makeImportSourceQueries(sources, issues, requests),
+				ryotql: makeImportQueries(runs, sources, issues, requests),
 				plugins: pluginMessages(
 					testMessageCatalog(
 						"Alpha Service",
@@ -238,7 +233,6 @@ const mountView = (
 					),
 				),
 			}),
-			imports,
 		),
 	});
 };
@@ -323,7 +317,7 @@ describe("import data list", () => {
 				const view = mountView(
 					"/settings/import-data?start=true",
 					{},
-					makeImportsStub({ loadRuns: () => Effect.succeed(decodeRuns([])) }),
+					{ loadRuns: () => Effect.succeed(runsResponse([])) },
 					() => current,
 					[],
 					requests,
@@ -410,11 +404,11 @@ describe("import data list", () => {
 							return Effect.succeed({ id: "run_1" });
 						},
 					},
-					makeImportsStub({
-						loadRuns: (_client, after) => {
+					{
+						loadRuns: (after) => {
 							afters.push(after);
 							return Effect.succeed(
-								decodeRuns(
+								runsResponse(
 									afters.length < 3
 										? [makeRun()]
 										: [
@@ -427,7 +421,7 @@ describe("import data list", () => {
 								),
 							);
 						},
-					}),
+					},
 					[alphaSource, betaSource],
 				);
 
@@ -481,7 +475,7 @@ describe("import data list", () => {
 						createRun: () =>
 							Effect.fail(startFailure({ field: "username", code: "invalid-input" })),
 					},
-					makeImportsStub({ loadRuns: () => Effect.succeed(decodeRuns([])) }),
+					{ loadRuns: () => Effect.succeed(runsResponse([])) },
 					[betaSource],
 				);
 
@@ -527,7 +521,7 @@ describe("import data list", () => {
 								}),
 							),
 					},
-					makeImportsStub({ loadRuns: () => Effect.succeed(decodeRuns([])) }),
+					{ loadRuns: () => Effect.succeed(runsResponse([])) },
 					[betaSource],
 				);
 				fireEvent.click(
@@ -578,7 +572,7 @@ describe("import run detail", () => {
 				mountView(
 					"/settings/import-data/run_1",
 					{},
-					makeImportsStub({ loadRun: () => Effect.succeed(decodeRun([makeRun()])) }),
+					{ loadRun: () => Effect.succeed(runResponse([makeRun()])) },
 					[alphaSource],
 					issues,
 				);
@@ -600,14 +594,14 @@ describe("import run detail", () => {
 				mountView(
 					"/settings/import-data/run_1",
 					{},
-					makeImportsStub({
+					{
 						loadRun: () => {
 							loads += 1;
 							return loads === 1
-								? Effect.fail(new ImportsLoadError({ stage: "run", cause: new Error("down") }))
-								: Effect.succeed(decodeRun([makeRun()]));
+								? Effect.fail(new AuthenticatedApiError({ cause: new Error("down") }))
+								: Effect.succeed(runResponse([makeRun()]));
 						},
-					}),
+					},
 				);
 
 				yield* Effect.promise(() => screen.findByText("Couldn't load this import"));
@@ -637,7 +631,7 @@ describe("import run detail", () => {
 								: Effect.succeed({ url: "imports/issues" });
 						},
 					},
-					makeImportsStub({ loadRun: () => Effect.succeed(decodeRun([makeRun()])) }),
+					{ loadRun: () => Effect.succeed(runResponse([makeRun()])) },
 					[alphaSource],
 					[
 						{
@@ -680,10 +674,10 @@ describe("import run detail", () => {
 							return Effect.succeed({ id: request.params.runId });
 						},
 					},
-					makeImportsStub({
-						loadRuns: () => Effect.succeed(decodeRuns([])),
-						loadRun: () => Effect.succeed(decodeRun([makeRun()])),
-					}),
+					{
+						loadRuns: () => Effect.succeed(runsResponse([])),
+						loadRun: () => Effect.succeed(runResponse([makeRun()])),
+					},
 				);
 
 				fireEvent.click(
@@ -713,10 +707,10 @@ describe("import run detail", () => {
 				mountView(
 					"/settings/import-data/run_1",
 					{},
-					makeImportsStub({
+					{
 						loadRun: () =>
 							Effect.succeed(
-								decodeRun([
+								runResponse([
 									makeRun({
 										finishedAt: null,
 										status: "blocked",
@@ -725,7 +719,7 @@ describe("import run detail", () => {
 									}),
 								]),
 							),
-					}),
+					},
 				);
 				yield* Effect.promise(() => screen.findByText("CLIENT_ID needs to be set first."));
 				expect(screen.getByText(/^Finish setup by /)).not.toBeNull();
@@ -749,10 +743,10 @@ describe("import run detail", () => {
 				mountView(
 					"/settings/import-data/run_1",
 					{},
-					makeImportsStub({
+					{
 						loadRun: () =>
 							Effect.succeed(
-								decodeRun([
+								runResponse([
 									makeRun({
 										summary: [],
 										status: "expired",
@@ -760,7 +754,7 @@ describe("import run detail", () => {
 									}),
 								]),
 							),
-					}),
+					},
 				);
 				yield* Effect.promise(() => screen.findByText(/Fix setup, then send the data again/));
 				expect(screen.getByText("Nothing was added or updated.")).not.toBeNull();
@@ -779,12 +773,12 @@ describe("import run detail", () => {
 				mountView(
 					"/settings/import-data/run_1",
 					{},
-					makeImportsStub({
+					{
 						loadRun: () => {
 							loads += 1;
-							return Effect.succeed(decodeRun([]));
+							return Effect.succeed(runResponse([]));
 						},
-					}),
+					},
 				);
 
 				yield* Effect.promise(() => screen.findByText("Import not found"));

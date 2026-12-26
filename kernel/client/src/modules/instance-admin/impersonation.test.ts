@@ -17,7 +17,7 @@ import {
 	makePendingAuthorization,
 	makeStoredTokenSet,
 } from "#/modules/auth/oauth-storage.test-support";
-import { InstanceAdminImpersonationService } from "#/modules/instance-admin/impersonation";
+import { startImpersonation } from "#/modules/instance-admin/impersonation";
 import { InstanceAdminService } from "#/modules/instance-admin/service";
 
 const origin = ServerOrigin.make("https://ryot.example");
@@ -127,15 +127,11 @@ const impersonationLayer = (
 						}),
 					),
 			};
-			const dependencies = Layer.mergeAll(
+			return Layer.mergeAll(
 				Layer.succeed(OAuthStorage, storage),
 				Layer.succeed(InstanceAdminService, instanceAdmin),
 				Layer.succeed(OAuthLauncher, launcher),
 				Layer.succeed(ImpersonationProbe, { authorization, events: Ref.get(events) }),
-			);
-			return Layer.merge(
-				dependencies,
-				InstanceAdminImpersonationService.layer.pipe(Layer.provide(dependencies)),
 			);
 		}),
 	);
@@ -146,10 +142,15 @@ describe("Server administration impersonation", () => {
 			"keeps PKCE on the initiating device and returns a same-tab handoff on the web",
 			() =>
 				Effect.gen(function* () {
-					const service = yield* InstanceAdminImpersonationService;
 					const probe = yield* ImpersonationProbe;
 					const storage = yield* OAuthStorage;
-					const handoff = yield* service.start("god-session", UserId.make("user-1"), origin);
+					const handoff = yield* startImpersonation(
+						yield* InstanceAdminService,
+						yield* OAuthLauncher,
+						"god-session",
+						UserId.make("user-1"),
+						origin,
+					);
 					expect(handoff).toEqual({
 						native: false,
 						url: `${origin}/oauth/impersonate#ticket=one-use-ticket`,
@@ -183,11 +184,15 @@ describe("Server administration impersonation", () => {
 			"returns the handoff for a native device to open externally",
 			() =>
 				Effect.gen(function* () {
-					const service = yield* InstanceAdminImpersonationService;
-					expect(yield* service.start("god-session", UserId.make("user-1"), origin)).toEqual({
-						native: true,
-						url: `${origin}/oauth/impersonate#ticket=one-use-ticket`,
-					});
+					expect(
+						yield* startImpersonation(
+							yield* InstanceAdminService,
+							yield* OAuthLauncher,
+							"god-session",
+							UserId.make("user-1"),
+							origin,
+						),
+					).toEqual({ native: true, url: `${origin}/oauth/impersonate#ticket=one-use-ticket` });
 				}),
 			testTimeout,
 		);
@@ -198,11 +203,16 @@ describe("Server administration impersonation", () => {
 			"keeps the existing token set when the admin request fails",
 			() =>
 				Effect.gen(function* () {
-					const service = yield* InstanceAdminImpersonationService;
 					const probe = yield* ImpersonationProbe;
 					const storage = yield* OAuthStorage;
 					const exit = yield* Effect.exit(
-						service.start("god-session", UserId.make("user-1"), origin),
+						startImpersonation(
+							yield* InstanceAdminService,
+							yield* OAuthLauncher,
+							"god-session",
+							UserId.make("user-1"),
+							origin,
+						),
 					);
 
 					expect(Exit.isFailure(exit)).toBe(true);

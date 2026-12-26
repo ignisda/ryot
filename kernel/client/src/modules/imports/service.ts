@@ -14,7 +14,7 @@ import {
 	importSourcesRecipe,
 } from "@ryot-io/ryotql-recipes/import-sources";
 import { type PaginationError, readAllPages } from "@ryot-io/ryotql/paging";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import type { KernelRyotClient } from "#/api/ryot-client";
 import {
@@ -42,59 +42,31 @@ export const importIssuesQuery = createRyotQuery<
 
 type ImportsClient = Pick<KernelRyotClient, "data">;
 
-export class ImportsLoadError extends Schema.TaggedError<
+class ImportsLoadError extends Schema.TaggedError<
 	ImportsLoadError,
 	{ readonly brand: unique symbol }
 >()("ImportsLoadError", { cause: Schema.Unknown, stage: Schema.Literals(["run", "runs"]) }) {}
 
-export class ImportsService extends Context.Service<ImportsService>()(
-	"@ryot-io/kernel-client/modules/imports/service/ImportsService",
-	{
-		make: Effect.sync(() => {
-			const loadRuns = Effect.fn("ImportsService.loadRuns")(function* (
-				client: ImportsClient,
-				after: string | undefined,
-			) {
-				return yield* client.data
-					.query(
-						manualImportRunsRecipe,
-						{},
-						{ pages: { importRuns: { after, limit: IMPORT_RUNS_PAGE_SIZE } } },
-					)
-					.pipe(Effect.mapError((cause) => new ImportsLoadError({ cause, stage: "runs" })));
-			});
-			const loadRun = Effect.fn("ImportsService.loadRun")(function* (
-				client: ImportsClient,
-				input: Recipe.Arguments<typeof importRunRecipe> & {
-					readonly after?: string;
-					readonly limit?: number;
-				},
-			) {
-				return yield* client.data
-					.query(importRunRecipe, { runId: input.runId })
-					.pipe(Effect.mapError((cause) => new ImportsLoadError({ cause, stage: "run" })));
-			});
-
-			return { loadRun, loadRuns };
-		}),
-	},
-) {
-	static readonly layer = Layer.effect(this, this.make);
-}
-
+export const loadImportRun = (
+	client: ImportsClient,
+	input: Recipe.Arguments<typeof importRunRecipe>,
+) =>
+	client.data
+		.query(importRunRecipe, input)
+		.pipe(Effect.mapError((cause) => new ImportsLoadError({ cause, stage: "run" })));
 export const importRunsQuery = defineKernelQuery(
-	({ input, client, hostServices }: KernelOperationContext<string | undefined>) =>
-		hostServices.runtime.runSync(ImportsService).loadRuns(client, input),
+	({ input, client }: KernelOperationContext<string | undefined>) =>
+		client.data
+			.query(
+				manualImportRunsRecipe,
+				{},
+				{ pages: { importRuns: { after: input, limit: IMPORT_RUNS_PAGE_SIZE } } },
+			)
+			.pipe(Effect.mapError((cause) => new ImportsLoadError({ cause, stage: "runs" }))),
 );
-
 export const importRunQuery = defineKernelQuery(
-	({
-		input,
-		client,
-		hostServices,
-	}: KernelOperationContext<
-		Recipe.Arguments<typeof importRunRecipe> & { readonly after?: string; readonly limit?: number }
-	>) => hostServices.runtime.runSync(ImportsService).loadRun(client, input),
+	({ input, client }: KernelOperationContext<Recipe.Arguments<typeof importRunRecipe>>) =>
+		loadImportRun(client, input),
 );
 
 export const importSourcesQuery = createRyotQuery<

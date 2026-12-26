@@ -51,7 +51,6 @@ import { accountOutcome, pluginUserSettingsOutcome } from "#/modules/pages/bridg
 import type { PreviewCapture } from "#/modules/pages/capture/service";
 import { PreviewCaptureAction } from "#/modules/pages/capture/sheet";
 import { PageRecovery } from "#/modules/pages/notice";
-import { ClientPageFreshness } from "#/modules/pages/preparation/freshness";
 import { PageIframeHost, PluginChromeFrame } from "#/modules/pages/runtime/iframe-host";
 import { toNavigationRequest } from "#/modules/plugins/catalog/location";
 import { usePluginCatalog } from "#/modules/plugins/catalog/provider";
@@ -155,8 +154,11 @@ export function PageDocumentHost(props: {
 			: undefined;
 
 	const checkFreshness = useCallback(
-		() => props.runtime.runSync(ClientPageFreshness).check(scope, identity),
-		[identity, props.runtime, scope],
+		() =>
+			bindAuthenticatedGroup(api, "pages")(scope, (group) =>
+				group.checkFreshness({ payload: { identity } }),
+			).pipe(Effect.map((result) => result.current)),
+		[api, identity, scope],
 	);
 	const subscribeResume = useCallback(
 		(resumed: () => void) => {

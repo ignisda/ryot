@@ -46,8 +46,6 @@ import { makeOAuthTokenServiceStub } from "#/modules/auth/token-service.test-lay
 import { noopDevicePlatform } from "#/modules/device/platform.test-layer";
 import { DevicePlatform, DeviceService } from "#/modules/device/service";
 import { createI18nStore, type I18nStore } from "#/modules/i18n/store";
-import { ImportsService } from "#/modules/imports/service";
-import { InstanceAdminImpersonationService } from "#/modules/instance-admin/impersonation";
 import { InstanceAdminService } from "#/modules/instance-admin/service";
 import {
 	InstanceAdminSessionService,
@@ -60,9 +58,7 @@ import { unsupportedIosLiveActivityPlatform } from "#/modules/ios-live-activitie
 import { IosLiveActivitiesService } from "#/modules/ios-live-activities/service";
 import { createBackInterceptors } from "#/modules/navigation/back-interceptors";
 import { DeepLinkClaims } from "#/modules/navigation/deep-link";
-import { NotificationChannelsService } from "#/modules/notifications/service";
 import { pluginBridgeServicesTestLayer } from "#/modules/pages/bridge/services.test-layer";
-import { ClientPageFreshness } from "#/modules/pages/preparation/freshness";
 import { makePluginCatalogEventsTestLayer } from "#/modules/plugins/catalog/events.test-layer";
 import { makePluginCatalog } from "#/modules/plugins/catalog/service.test-layer";
 import { ProviderAddService } from "#/modules/provider-add/service";
@@ -373,25 +369,12 @@ export const InstanceAdminRouteStubs = Layer.mergeAll(
 		Layer.provide(InstanceAdminSessionStub),
 		Layer.provide(adminApiStub),
 	),
-	Layer.succeed(InstanceAdminImpersonationService, {
-		start: () =>
-			Effect.succeed({ native: false, url: "https://ryot.example/oauth/impersonate#ticket=test" }),
-	}),
 );
 
 export const ManagedAssetRouteStubs = Layer.succeed(ManagedAssetsService, {
 	read: () => Effect.succeed([]),
 	outcome: () => Effect.die("not used"),
 });
-
-export const makeImportsStub = (overrides: Partial<ImportsService["Service"]> = {}) =>
-	Layer.succeed(ImportsService, {
-		loadRun: () => Effect.die("not used"),
-		loadRuns: () => Effect.die("not used"),
-		...overrides,
-	});
-
-export const ImportsRouteStubs = makeImportsStub();
 
 const makeIntegrationsStub = (overrides: Partial<IntegrationsService["Service"]> = {}) =>
 	Layer.succeed(IntegrationsService, {
@@ -403,16 +386,6 @@ const makeIntegrationsStub = (overrides: Partial<IntegrationsService["Service"]>
 	});
 
 export const IntegrationRouteStubs = makeIntegrationsStub();
-
-const makeNotificationChannelsStub = (
-	overrides: Partial<NotificationChannelsService["Service"]> = {},
-) =>
-	Layer.succeed(NotificationChannelsService, {
-		loadChannels: () => Effect.die("not used"),
-		...overrides,
-	});
-
-export const NotificationChannelRouteStubs = makeNotificationChannelsStub();
 
 export const makeProviderAddStub = (overrides: Partial<ProviderAddService["Service"]> = {}) =>
 	Layer.succeed(ProviderAddService, {
@@ -548,10 +521,6 @@ export const makeRouteApiStubs = (overrides: AuthenticatedApiOverrides = {}) =>
 
 export const RouteApiStubs = makeRouteApiStubs();
 
-export const ClientPageSessionsRouteStubs = Layer.succeed(ClientPageFreshness, {
-	check: () => Effect.succeed(true),
-});
-
 export const makeStorageStub = (): ClientStorage["Service"] =>
 	makeClientStorageStub({ getServerSelection: Effect.succeed(server) });
 
@@ -640,9 +609,7 @@ export const mountRoute = <Services>(
 	const runtime = ManagedRuntime.make(
 		Layer.mergeAll(
 			ProviderAddRouteStubs,
-			ImportsRouteStubs,
 			IntegrationRouteStubs,
-			NotificationChannelRouteStubs,
 			makeAuthStub(),
 			InstanceAdminRouteStubs,
 			ServerStub,
@@ -654,7 +621,6 @@ export const mountRoute = <Services>(
 			events.layer,
 			KernelApiTestLayer,
 			RouteApiStubs,
-			ClientPageSessionsRouteStubs,
 			options.overrides ?? Layer.empty,
 		).pipe(
 			Layer.provideMerge(options.oauth ?? OAuthRouteStubs),

@@ -19,15 +19,12 @@ import { makePluginCatalogEventsTestLayer } from "#/modules/plugins/catalog/even
 import { makePluginCatalog } from "#/modules/plugins/catalog/service.test-layer";
 import {
 	catalog,
-	ClientPageSessionsRouteStubs,
 	DeviceRouteStubs,
-	ImportsRouteStubs,
 	InstanceAdminRouteStubs,
 	IntegrationRouteStubs,
 	makeAuthStub,
 	makePublicApiStub,
 	ManagedAssetRouteStubs,
-	NotificationChannelRouteStubs,
 	OAuthRouteStubs,
 	ProviderAddRouteStubs,
 	RouteApiStubs,
@@ -43,15 +40,12 @@ const makeRuntime = () =>
 	ManagedRuntime.make(
 		Layer.mergeAll(
 			KernelApiTestLayer,
-			ClientPageSessionsRouteStubs,
 			RouteApiStubs,
 			DeviceRouteStubs,
-			ImportsRouteStubs,
 			InstanceAdminRouteStubs,
 			IntegrationRouteStubs,
 			makeAuthStub(),
 			makePublicApiStub(),
-			NotificationChannelRouteStubs,
 			ProviderAddRouteStubs,
 			ManagedAssetRouteStubs,
 			ServerStub,

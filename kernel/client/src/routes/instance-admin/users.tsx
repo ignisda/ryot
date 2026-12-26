@@ -2,9 +2,10 @@ import { UserId } from "@ryot-io/contract/schema/brands";
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect } from "effect";
 
+import { OAuthLauncher } from "#/modules/auth/oauth-launcher";
 import { shareActionWith } from "#/modules/device/share";
 import { useInstanceAdmin } from "#/modules/instance-admin/context";
-import { InstanceAdminImpersonationService } from "#/modules/instance-admin/impersonation";
+import { startImpersonation } from "#/modules/instance-admin/impersonation";
 import { InstanceAdminService } from "#/modules/instance-admin/service";
 import { UsersAdministration } from "#/modules/instance-admin/users-administration";
 
@@ -14,7 +15,7 @@ function InstanceAdminUsers() {
 	const { server, runtime } = Route.useRouteContext();
 	const { sessionId, unauthorized } = useInstanceAdmin();
 	const service = runtime.runSync(InstanceAdminService);
-	const impersonation = runtime.runSync(InstanceAdminImpersonationService);
+	const launcher = runtime.runSync(OAuthLauncher);
 	const operations = {
 		createInvitation: () => service.createInvitation(sessionId),
 		resetUser: (userId: string) => service.resetUser(sessionId, userId),
@@ -25,15 +26,13 @@ function InstanceAdminUsers() {
 		listUsers: (search: string, after: string | undefined, limit: number) =>
 			service.listUsers(sessionId, search, after, limit),
 		impersonateUser: (userId: string) =>
-			impersonation
-				.start(sessionId, UserId.make(userId), server)
-				.pipe(
-					Effect.flatMap(({ url, native }) =>
-						native
-							? Effect.succeed(url)
-							: Effect.sync(() => window.location.assign(url)).pipe(Effect.as(null)),
-					),
+			startImpersonation(service, launcher, sessionId, UserId.make(userId), server).pipe(
+				Effect.flatMap(({ url, native }) =>
+					native
+						? Effect.succeed(url)
+						: Effect.sync(() => window.location.assign(url)).pipe(Effect.as(null)),
 				),
+			),
 	};
 
 	return (
