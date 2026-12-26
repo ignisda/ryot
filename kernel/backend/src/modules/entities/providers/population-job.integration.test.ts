@@ -14,7 +14,7 @@ import {
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import type { EntityRelationshipDefinitions } from "@ryot-io/definitions/snapshot";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { Context, DateTime, Effect, Layer, Ref, Schema } from "effect";
 
@@ -249,8 +249,9 @@ const populationLayer = () =>
 		}),
 	).pipe(Layer.provideMerge(revisionDatabaseLayer));
 
-layer(populationLayer())((test) => {
-	test.effect("refuses a non-root schema without a child its parent populated", () =>
+withLayer(populationLayer).effect(
+	"refuses a non-root schema without a child its parent populated",
+	() =>
 		Effect.gen(function* () {
 			const payload = (yield* FakePopulationWrites).payload;
 			const executionId = "population-missing-child";
@@ -262,8 +263,7 @@ layer(populationLayer())((test) => {
 			);
 			expect(error.message).toBe("Provider child entity has not been populated by its parent");
 		}),
-	);
-});
+);
 
 const existingRequestFixture = Effect.fnUntraced(function* (
 	populatedAt: ListedEntity["populatedAt"],

@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Cause, Effect, Exit, Option, Redacted } from "effect";
 import { IpNetwork } from "effect/net";
 
@@ -33,37 +33,38 @@ const otlpEndpointLayer = (endpoint: string) =>
 	makeRequiredConfigLayer({ OTEL_EXPORTER_OTLP_ENDPOINT: endpoint });
 
 describe("system log config", () => {
-	layer(makeRequiredConfigLayer({ SANDBOX_MEMORY_BUDGET_MIB: 1024 }))((test) => {
-		test.effect("plans sandbox slots from the memory budget", () =>
+	withLayer(() => makeRequiredConfigLayer({ SANDBOX_MEMORY_BUDGET_MIB: 1024 })).effect(
+		"plans sandbox slots from the memory budget",
+		() =>
 			Effect.gen(function* () {
 				const result = yield* loaded;
 				assert(Exit.isSuccess(result));
 				expect(result.value.sandbox.plan).toMatchObject({ slots: 2, backgroundLimit: 1 });
 			}),
-		);
-	});
+	);
 
 	for (const [options, message] of [
 		[{ logFile: " " }, "SERVER_LOG_FILE"],
 		[{ logRotationSize: "10" }, "SERVER_LOG_ROTATION_SIZE"],
 		[{ logRotationInterval: "7m" }, "SERVER_LOG_ROTATION_INTERVAL"],
 	] as const) {
-		layer(systemEnvironmentLayer(options))((test) => {
-			test.effect("rejects invalid file logging configuration", () =>
+		withLayer(() => systemEnvironmentLayer(options)).effect(
+			"rejects invalid file logging configuration",
+			() =>
 				Effect.gen(function* () {
 					const result = yield* loaded;
 					assert(Exit.isFailure(result));
 					expect(Cause.pretty(result.cause)).toContain(message);
 				}),
-			);
-		});
+		);
 	}
 });
 
 describe("validateSystemConfig sandbox capacity", () => {
 	for (const value of [0, -1, 1.5, Number.NaN, 651]) {
-		layer(makeRequiredConfigLayer({ SANDBOX_MEMORY_BUDGET_MIB: value }))((test) => {
-			test.effect(`rejects SANDBOX_MEMORY_BUDGET_MIB ${value}`, () =>
+		withLayer(() => makeRequiredConfigLayer({ SANDBOX_MEMORY_BUDGET_MIB: value })).effect(
+			`rejects SANDBOX_MEMORY_BUDGET_MIB ${value}`,
+			() =>
 				Effect.gen(function* () {
 					const result = yield* loaded;
 					assert(Exit.isFailure(result));
@@ -72,36 +73,35 @@ describe("validateSystemConfig sandbox capacity", () => {
 					expect(failure.value).toMatchObject({ _tag: "ConfigError" });
 					expect(Cause.pretty(result.cause)).toContain("SANDBOX_MEMORY_BUDGET_MIB");
 				}),
-			);
-		});
+		);
 	}
 });
 
 describe("FRONTEND_URL validation", () => {
-	layer(makeRequiredConfigLayer({ FRONTEND_URL: "https://ryot.example/" }))((test) => {
-		test.effect("normalizes an absolute HTTP origin", () =>
+	withLayer(() => makeRequiredConfigLayer({ FRONTEND_URL: "https://ryot.example/" })).effect(
+		"normalizes an absolute HTTP origin",
+		() =>
 			Effect.gen(function* () {
 				const result = yield* loaded;
 				assert(Exit.isSuccess(result));
 				expect(result.value.frontendUrl).toBe("https://ryot.example");
 			}),
-		);
-	});
+	);
 
 	for (const frontendUrl of [
 		"http://ryot.local:8000",
 		"http://192.168.1.50:8000",
 		"http://localhost:3005",
 	]) {
-		layer(makeRequiredConfigLayer({ FRONTEND_URL: frontendUrl }))((test) => {
-			test.effect(`accepts plain-HTTP origin ${frontendUrl} for self-hosters without TLS`, () =>
+		withLayer(() => makeRequiredConfigLayer({ FRONTEND_URL: frontendUrl })).effect(
+			`accepts plain-HTTP origin ${frontendUrl} for self-hosters without TLS`,
+			() =>
 				Effect.gen(function* () {
 					const result = yield* loaded;
 					assert(Exit.isSuccess(result));
 					expect(result.value.frontendUrl).toBe(frontendUrl);
 				}),
-			);
-		});
+		);
 	}
 
 	for (const frontendUrl of [
@@ -113,8 +113,9 @@ describe("FRONTEND_URL validation", () => {
 		"https://ryot.example?query=yes",
 		"https://ryot.example#fragment",
 	]) {
-		layer(makeRequiredConfigLayer({ FRONTEND_URL: frontendUrl }))((test) => {
-			test.effect(`rejects non-origin value ${frontendUrl}`, () =>
+		withLayer(() => makeRequiredConfigLayer({ FRONTEND_URL: frontendUrl })).effect(
+			`rejects non-origin value ${frontendUrl}`,
+			() =>
 				Effect.gen(function* () {
 					const result = yield* loaded;
 					expect(Exit.isFailure(result)).toBe(true);
@@ -124,8 +125,7 @@ describe("FRONTEND_URL validation", () => {
 						);
 					}
 				}),
-			);
-		});
+		);
 	}
 });
 
@@ -135,8 +135,9 @@ describe("OTEL_EXPORTER_OTLP_ENDPOINT validation", () => {
 		"https://collector.example#fragment",
 		"https://user:secret@collector.example",
 	]) {
-		layer(otlpEndpointLayer(endpoint))((test) => {
-			test.effect(`rejects endpoint ${endpoint} carrying a query, fragment, or credentials`, () =>
+		withLayer(() => otlpEndpointLayer(endpoint)).effect(
+			`rejects endpoint ${endpoint} carrying a query, fragment, or credentials`,
+			() =>
 				Effect.gen(function* () {
 					const result = yield* loaded;
 					assert(Exit.isFailure(result));
@@ -144,8 +145,7 @@ describe("OTEL_EXPORTER_OTLP_ENDPOINT validation", () => {
 						"OTEL_EXPORTER_OTLP_ENDPOINT must not contain a query, fragment, or credentials",
 					);
 				}),
-			);
-		});
+		);
 	}
 
 	for (const endpoint of [
@@ -154,17 +154,15 @@ describe("OTEL_EXPORTER_OTLP_ENDPOINT validation", () => {
 		"https://collector.example/otlp/v1/traces/",
 		"https://collector.example/v1/metrics",
 	]) {
-		layer(otlpEndpointLayer(endpoint))((test) => {
-			test.effect(
-				`rejects endpoint ${endpoint} that already carries the appended signal path`,
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						assert(Exit.isFailure(result));
-						expect(Cause.pretty(result.cause)).toContain("without an OTLP signal path");
-					}),
-			);
-		});
+		withLayer(() => otlpEndpointLayer(endpoint)).effect(
+			`rejects endpoint ${endpoint} that already carries the appended signal path`,
+			() =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					assert(Exit.isFailure(result));
+					expect(Cause.pretty(result.cause)).toContain("without an OTLP signal path");
+				}),
+		);
 	}
 });
 
@@ -172,23 +170,21 @@ const egressAllowedNetworksLayer = (value: string) =>
 	makeRequiredConfigLayer({ SERVER_EGRESS_ALLOWED_NETWORKS: value });
 
 describe("SERVER_EGRESS_ALLOWED_NETWORKS validation", () => {
-	layer(
+	withLayer(() =>
 		makeRequiredConfigLayer({
 			SERVER_EGRESS_ALLOWED_NETWORKS: " 127.0.0.1/32, ::1/128 ,10.0.0.0/8,fd00::/8,0.0.0.0/0",
 		}),
-	)((test) => {
-		test.effect("loads a comma-separated list of CIDR networks", () =>
-			Effect.gen(function* () {
-				const result = yield* loaded;
-				assert(Exit.isSuccess(result));
-				expect(result.value.server.egressAllowedNetworks).toEqual(
-					["127.0.0.1/32", "::1/128", "10.0.0.0/8", "fd00::/8", "0.0.0.0/0"].map(
-						IpNetwork.fromStringUnsafe,
-					),
-				);
-			}),
-		);
-	});
+	).effect("loads a comma-separated list of CIDR networks", () =>
+		Effect.gen(function* () {
+			const result = yield* loaded;
+			assert(Exit.isSuccess(result));
+			expect(result.value.server.egressAllowedNetworks).toEqual(
+				["127.0.0.1/32", "::1/128", "10.0.0.0/8", "fd00::/8", "0.0.0.0/0"].map(
+					IpNetwork.fromStringUnsafe,
+				),
+			);
+		}),
+	);
 
 	for (const [value, message] of [
 		["localhost", "'localhost' is not a CIDR network"],
@@ -201,39 +197,35 @@ describe("SERVER_EGRESS_ALLOWED_NETWORKS validation", () => {
 		["fe80::/64", "'fe80::/64' is inside a range that cannot be allowed"],
 		["::/128", "'::/128' is inside a range that cannot be allowed"],
 	] as const) {
-		layer(egressAllowedNetworksLayer(value))((test) => {
-			test.effect(`rejects ${value}`, () =>
-				Effect.gen(function* () {
-					const result = yield* loaded;
-					assert(Exit.isFailure(result));
-					expect(Cause.pretty(result.cause)).toContain(
-						`SERVER_EGRESS_ALLOWED_NETWORKS is invalid: ${message}.`,
-					);
-				}),
-			);
-		});
+		withLayer(() => egressAllowedNetworksLayer(value)).effect(`rejects ${value}`, () =>
+			Effect.gen(function* () {
+				const result = yield* loaded;
+				assert(Exit.isFailure(result));
+				expect(Cause.pretty(result.cause)).toContain(
+					`SERVER_EGRESS_ALLOWED_NETWORKS is invalid: ${message}.`,
+				);
+			}),
+		);
 	}
 });
 
 describe("OTEL_EXPORTER_OTLP_HEADERS validation", () => {
-	layer(
+	withLayer(() =>
 		makeRequiredConfigLayer({
 			OTEL_EXPORTER_OTLP_HEADERS: "x-api-key=abc123 , authorization=Basic dXNlcj1wdw==,",
 		}),
-	)((test) => {
-		test.effect("retains parsed, redacted headers including value separators", () =>
-			Effect.gen(function* () {
-				const result = yield* loaded;
-				assert(Exit.isSuccess(result));
-				const headers = result.value.observability.otlp.headers;
-				assert(Option.isSome(headers));
-				expect(Redacted.value(headers.value)).toEqual({
-					"x-api-key": "abc123",
-					authorization: "Basic dXNlcj1wdw==",
-				});
-			}),
-		);
-	});
+	).effect("retains parsed, redacted headers including value separators", () =>
+		Effect.gen(function* () {
+			const result = yield* loaded;
+			assert(Exit.isSuccess(result));
+			const headers = result.value.observability.otlp.headers;
+			assert(Option.isSome(headers));
+			expect(Redacted.value(headers.value)).toEqual({
+				"x-api-key": "abc123",
+				authorization: "Basic dXNlcj1wdw==",
+			});
+		}),
+	);
 	for (const [value, message] of [
 		["s3cret-token", "entry 1 is not a key=value pair"],
 		["x-api-key=", "header 'x-api-key' has an empty value"],
@@ -241,8 +233,9 @@ describe("OTEL_EXPORTER_OTLP_HEADERS validation", () => {
 		["  ", "it is set but contains no headers"],
 		[",", "it is set but contains no headers"],
 	] as const) {
-		layer(makeRequiredConfigLayer({ OTEL_EXPORTER_OTLP_HEADERS: value }))((test) => {
-			test.effect(`rejects malformed headers: '${value}'`, () =>
+		withLayer(() => makeRequiredConfigLayer({ OTEL_EXPORTER_OTLP_HEADERS: value })).effect(
+			`rejects malformed headers: '${value}'`,
+			() =>
 				Effect.gen(function* () {
 					const result = yield* loaded;
 					assert(Exit.isFailure(result));
@@ -250,33 +243,30 @@ describe("OTEL_EXPORTER_OTLP_HEADERS validation", () => {
 					expect(error).toContain(`OTEL_EXPORTER_OTLP_HEADERS is invalid: ${message}`);
 					expect(error).not.toContain("s3cret-token");
 				}),
-			);
-		});
+		);
 	}
 });
 
 describe("automation configuration", () => {
-	layer(
+	withLayer(() =>
 		makeRequiredConfigLayer({
 			AUTOMATIONS_RETRY_WINDOW_DAYS: 8,
 			AUTOMATIONS_HISTORY_RETENTION_DAYS: 7,
 		}),
-	)((test) => {
-		test.effect("rejects history retention shorter than the retry window", () =>
-			Effect.gen(function* () {
-				expect(Exit.isFailure(yield* loaded)).toBe(true);
-			}),
-		);
-	});
+	).effect("rejects history retention shorter than the retry window", () =>
+		Effect.gen(function* () {
+			expect(Exit.isFailure(yield* loaded)).toBe(true);
+		}),
+	);
 
 	for (const values of [{ AUTOMATIONS_MAX_DEPTH: 1.5 }, { AUTOMATIONS_MAX_RUNS: 10001 }]) {
-		layer(makeRequiredConfigLayer(values))((test) => {
-			test.effect("rejects unbounded or fractional recursion limits", () =>
+		withLayer(() => makeRequiredConfigLayer(values)).effect(
+			"rejects unbounded or fractional recursion limits",
+			() =>
 				Effect.gen(function* () {
 					expect(Exit.isFailure(yield* loaded)).toBe(true);
 				}),
-			);
-		});
+		);
 	}
 });
 
@@ -309,8 +299,9 @@ describe("normalized optional credentials", () => {
 						return unset === "empty" ? [[key, ""]] : [];
 					}),
 				);
-				layer(makeRequiredConfigLayer(values))((test) => {
-					test.effect(`${name} mask ${mask} with ${unset} fields`, () =>
+				withLayer(() => makeRequiredConfigLayer(values)).effect(
+					`${name} mask ${mask} with ${unset} fields`,
+					() =>
 						Effect.gen(function* () {
 							const result = yield* loaded;
 							if (mask > 0 && mask < 7) {
@@ -339,13 +330,12 @@ describe("normalized optional credentials", () => {
 								}
 							}
 						}),
-					);
-				});
+				);
 			}
 		}
 	}
 	for (const complete of [false, true]) {
-		layer(
+		withLayer(() =>
 			makeRequiredConfigLayer({
 				USERS_DISABLE_LOCAL_AUTH: true,
 				...(complete
@@ -356,23 +346,21 @@ describe("normalized optional credentials", () => {
 						}
 					: {}),
 			}),
-		)((test) => {
-			test.effect(
-				`${complete ? "accepts" : "rejects"} disabled local auth with ${complete ? "complete" : "absent"} OIDC`,
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						if (!complete) {
-							assert(Exit.isFailure(result));
-							expect(Cause.pretty(result.cause)).toContain("USERS_DISABLE_LOCAL_AUTH");
-							return;
-						}
-						assert(Exit.isSuccess(result));
-						expect(Option.isSome(result.value.server.oidc)).toBe(true);
-						expect(result.value.users.disableLocalAuth).toBe(true);
-					}),
-			);
-		});
+		).effect(
+			`${complete ? "accepts" : "rejects"} disabled local auth with ${complete ? "complete" : "absent"} OIDC`,
+			() =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					if (!complete) {
+						assert(Exit.isFailure(result));
+						expect(Cause.pretty(result.cause)).toContain("USERS_DISABLE_LOCAL_AUTH");
+						return;
+					}
+					assert(Exit.isSuccess(result));
+					expect(Option.isSome(result.value.server.oidc)).toBe(true);
+					expect(result.value.users.disableLocalAuth).toBe(true);
+				}),
+		);
 	}
 	const s3Entries = [
 		["FILE_STORAGE_S3_URL", "https://s3.example"],
@@ -390,28 +378,24 @@ describe("normalized optional credentials", () => {
 					return unset === "empty" ? [[key, ""]] : [];
 				}),
 			);
-			layer(makeRequiredConfigLayer({ ...values, FILE_STORAGE_S3_REGION: "" }))((test) => {
-				test.effect(
-					`S3 mask ${mask} with ${unset} fields retains complete credentials or local fallback`,
-					() =>
-						Effect.gen(function* () {
-							const result = yield* loaded;
-							assert(Exit.isSuccess(result));
-							const config = result.value;
-							expect(Option.isSome(config.fileStorage.s3)).toBe(mask === 15);
-							expect(config.fileStorage).not.toHaveProperty("accessKeyId");
-							if (Option.isSome(config.fileStorage.s3)) {
-								expect(config.fileStorage.s3.value.url).toBe("https://s3.example");
-								expect(config.fileStorage.s3.value.bucketName).toBe("bucket");
-								expect(config.fileStorage.s3.value.region).toEqual(Option.none());
-								expect(Redacted.value(config.fileStorage.s3.value.accessKeyId)).toBe("access");
-								expect(Redacted.value(config.fileStorage.s3.value.secretAccessKey)).toBe(
-									"s3-secret",
-								);
-							}
-						}),
-				);
-			});
+			withLayer(() => makeRequiredConfigLayer({ ...values, FILE_STORAGE_S3_REGION: "" })).effect(
+				`S3 mask ${mask} with ${unset} fields retains complete credentials or local fallback`,
+				() =>
+					Effect.gen(function* () {
+						const result = yield* loaded;
+						assert(Exit.isSuccess(result));
+						const config = result.value;
+						expect(Option.isSome(config.fileStorage.s3)).toBe(mask === 15);
+						expect(config.fileStorage).not.toHaveProperty("accessKeyId");
+						if (Option.isSome(config.fileStorage.s3)) {
+							expect(config.fileStorage.s3.value.url).toBe("https://s3.example");
+							expect(config.fileStorage.s3.value.bucketName).toBe("bucket");
+							expect(config.fileStorage.s3.value.region).toEqual(Option.none());
+							expect(Redacted.value(config.fileStorage.s3.value.accessKeyId)).toBe("access");
+							expect(Redacted.value(config.fileStorage.s3.value.secretAccessKey)).toBe("s3-secret");
+						}
+					}),
+			);
 		}
 	}
 });

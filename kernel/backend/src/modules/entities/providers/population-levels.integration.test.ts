@@ -6,7 +6,7 @@ import { AutomationExecutionId, EntitySchemaSlug, PluginId } from "@ryot-io/cont
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Exit, Layer, Schema } from "effect";
@@ -242,193 +242,190 @@ const populationDatabaseLayer = (ownsWrites = true) =>
 		}),
 	);
 
-layer(populationDatabaseLayer())((test) => {
-	test.effect(
-		"keeps mixed-case provider siblings attached to their own subtrees and adds new children",
-		() =>
-			Effect.gen(function* () {
-				const { entity, populate, relationships } = yield* setup;
-				const tree = {
-					name: "Bottle",
-					properties: { title: "Tree" },
-					expectedChildEntitySchemaSlug: "part",
-					childEntities: ["zeta", "Alpha", "alpha"].map((externalId) => ({
-						externalId,
-						name: externalId,
-						entitySchemaSlug: "part",
-						properties: { title: externalId },
-						childEntities: [
-							{
-								entitySchemaSlug: "part",
-								name: `${externalId} leaf`,
-								externalId: `${externalId}-leaf`,
-								properties: { title: `${externalId} leaf` },
-							},
-						],
-					})),
-				};
-				yield* populate({ level: "base", details: given(tree), executionId: "tree-base" });
-				const children = yield* Effect.forEach(tree.childEntities, (child) =>
-					entity(child.externalId),
-				);
-				const leaves = yield* Effect.forEach(tree.childEntities, (child) =>
-					entity(`${child.externalId}-leaf`),
-				);
-				const expectedEdges = children.map((child, index) => {
-					const leaf = leaves[index];
-					assert(child?.populatedAt && leaf?.populatedAt);
-					expect(child.relatedPopulatedAt).toBeNull();
-					expect(leaf.relatedPopulatedAt).toBeNull();
-					return { targetEntityId: leaf.id, sourceEntityId: child.id };
-				});
-				expect(yield* relationships("part-part")).toEqual<unknown>(
-					arrayContaining(expectedEdges.map((edge): unknown => objectContaining(edge))),
-				);
-				expect(yield* relationships("part-part")).toHaveLength(3);
+const harness = withLayer(populationDatabaseLayer);
 
-				yield* populate({
-					level: "full",
-					mode: "refresh",
-					executionId: "tree-refresh",
-					details: given({
-						...tree,
-						childEntities: [
-							...tree.childEntities.toReversed(),
-							{
-								name: "New",
-								externalId: "new",
-								entitySchemaSlug: "part",
-								properties: { title: "New" },
-							},
-						],
-					}),
-				});
-				const fresh = yield* entity("new");
-				assert(fresh?.populatedAt);
-				expect(fresh.relatedPopulatedAt).toBeNull();
-				expect(yield* relationships("part-part")).toEqual<unknown>(
-					arrayContaining(expectedEdges.map((edge): unknown => objectContaining(edge))),
-				);
-				expect(yield* relationships("part-part")).toHaveLength(3);
-				for (const child of children) {
-					assert(child?.externalId);
-					const refreshed = yield* entity(child.externalId);
-					expect(refreshed?.id).toBe(child.id);
-				}
-			}),
-	);
-});
+harness.effect(
+	"keeps mixed-case provider siblings attached to their own subtrees and adds new children",
+	() =>
+		Effect.gen(function* () {
+			const { entity, populate, relationships } = yield* setup;
+			const tree = {
+				name: "Bottle",
+				properties: { title: "Tree" },
+				expectedChildEntitySchemaSlug: "part",
+				childEntities: ["zeta", "Alpha", "alpha"].map((externalId) => ({
+					externalId,
+					name: externalId,
+					entitySchemaSlug: "part",
+					properties: { title: externalId },
+					childEntities: [
+						{
+							entitySchemaSlug: "part",
+							name: `${externalId} leaf`,
+							externalId: `${externalId}-leaf`,
+							properties: { title: `${externalId} leaf` },
+						},
+					],
+				})),
+			};
+			yield* populate({ level: "base", details: given(tree), executionId: "tree-base" });
+			const children = yield* Effect.forEach(tree.childEntities, (child) =>
+				entity(child.externalId),
+			);
+			const leaves = yield* Effect.forEach(tree.childEntities, (child) =>
+				entity(`${child.externalId}-leaf`),
+			);
+			const expectedEdges = children.map((child, index) => {
+				const leaf = leaves[index];
+				assert(child?.populatedAt && leaf?.populatedAt);
+				expect(child.relatedPopulatedAt).toBeNull();
+				expect(leaf.relatedPopulatedAt).toBeNull();
+				return { targetEntityId: leaf.id, sourceEntityId: child.id };
+			});
+			expect(yield* relationships("part-part")).toEqual<unknown>(
+				arrayContaining(expectedEdges.map((edge): unknown => objectContaining(edge))),
+			);
+			expect(yield* relationships("part-part")).toHaveLength(3);
 
-layer(populationDatabaseLayer())((test) => {
-	test.effect(
-		"imports at base, then upgrades at full without clearing populated_at or refreshing children",
-		() =>
-			Effect.gen(function* () {
-				const { entity, populate, relationships } = yield* setup;
-				yield* populate({
-					level: "base",
-					executionId: "levels-base",
-					details: given(details({ title: "Base", partTitle: "Base part" })),
-				});
-				const base = yield* entity("root");
-				const basePart = yield* entity("part");
-				assert(base?.populatedAt && basePart?.populatedAt);
-				expect(base.relatedPopulatedAt).toBeNull();
-				expect(basePart.relatedPopulatedAt).toBeNull();
-				expect(yield* relationships("credits")).toEqual([]);
-				expect(yield* relationships("bottle-part")).toHaveLength(1);
+			yield* populate({
+				level: "full",
+				mode: "refresh",
+				executionId: "tree-refresh",
+				details: given({
+					...tree,
+					childEntities: [
+						...tree.childEntities.toReversed(),
+						{
+							name: "New",
+							externalId: "new",
+							entitySchemaSlug: "part",
+							properties: { title: "New" },
+						},
+					],
+				}),
+			});
+			const fresh = yield* entity("new");
+			assert(fresh?.populatedAt);
+			expect(fresh.relatedPopulatedAt).toBeNull();
+			expect(yield* relationships("part-part")).toEqual<unknown>(
+				arrayContaining(expectedEdges.map((edge): unknown => objectContaining(edge))),
+			);
+			expect(yield* relationships("part-part")).toHaveLength(3);
+			for (const child of children) {
+				assert(child?.externalId);
+				const refreshed = yield* entity(child.externalId);
+				expect(refreshed?.id).toBe(child.id);
+			}
+		}),
+);
 
-				yield* populate({
-					level: "base",
-					executionId: "levels-base-again",
-					details: Effect.die("a populated base entity must not run again"),
-				});
+harness.effect(
+	"imports at base, then upgrades at full without clearing populated_at or refreshing children",
+	() =>
+		Effect.gen(function* () {
+			const { entity, populate, relationships } = yield* setup;
+			yield* populate({
+				level: "base",
+				executionId: "levels-base",
+				details: given(details({ title: "Base", partTitle: "Base part" })),
+			});
+			const base = yield* entity("root");
+			const basePart = yield* entity("part");
+			assert(base?.populatedAt && basePart?.populatedAt);
+			expect(base.relatedPopulatedAt).toBeNull();
+			expect(basePart.relatedPopulatedAt).toBeNull();
+			expect(yield* relationships("credits")).toEqual([]);
+			expect(yield* relationships("bottle-part")).toHaveLength(1);
 
-				const populatedDuringUpgrade: Array<Date | null> = [];
-				const upgradeAt = "2026-10-23T01:00:00.000Z";
-				const upgraded = yield* populate({
-					level: "full",
-					occurredAt: upgradeAt,
-					executionId: "levels-full",
-					details: entity("root").pipe(
-						Effect.orDie,
-						Effect.tap((row) =>
-							Effect.sync(() => populatedDuringUpgrade.push(row?.populatedAt ?? null)),
-						),
-						Effect.as(details({ title: "Full", partTitle: "Changed part" })),
+			yield* populate({
+				level: "base",
+				executionId: "levels-base-again",
+				details: Effect.die("a populated base entity must not run again"),
+			});
+
+			const populatedDuringUpgrade: Array<Date | null> = [];
+			const upgradeAt = "2026-10-23T01:00:00.000Z";
+			const upgraded = yield* populate({
+				level: "full",
+				occurredAt: upgradeAt,
+				executionId: "levels-full",
+				details: entity("root").pipe(
+					Effect.orDie,
+					Effect.tap((row) =>
+						Effect.sync(() => populatedDuringUpgrade.push(row?.populatedAt ?? null)),
 					),
-				});
+					Effect.as(details({ title: "Full", partTitle: "Changed part" })),
+				),
+			});
 
-				const full = yield* entity("root");
-				assert(full);
-				expect(populatedDuringUpgrade).toEqual([base.populatedAt]);
-				expect(upgraded.populatedAt).toBe(base.populatedAt.toISOString());
-				expect(full.populatedAt).toEqual(base.populatedAt);
-				expect(full.relatedPopulatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(upgradeAt)));
-				expect(full.properties).toEqual({ title: "Full" });
-				expect((yield* entity("part"))?.properties).toEqual({ title: "Base part" });
-				expect(yield* relationships("credits")).toHaveLength(1);
+			const full = yield* entity("root");
+			assert(full);
+			expect(populatedDuringUpgrade).toEqual([base.populatedAt]);
+			expect(upgraded.populatedAt).toBe(base.populatedAt.toISOString());
+			expect(full.populatedAt).toEqual(base.populatedAt);
+			expect(full.relatedPopulatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(upgradeAt)));
+			expect(full.properties).toEqual({ title: "Full" });
+			expect((yield* entity("part"))?.properties).toEqual({ title: "Base part" });
+			expect(yield* relationships("credits")).toHaveLength(1);
 
-				yield* populate({
-					level: "full",
-					executionId: "levels-full-again",
-					details: Effect.die("a fully populated entity must not run again"),
-				});
-				const refreshAt = "2026-10-23T02:00:00.000Z";
-				yield* populate({
-					level: "full",
-					mode: "refresh",
-					occurredAt: refreshAt,
-					executionId: "levels-refresh",
-					details: given(details({ title: "Refreshed", partTitle: "Refreshed part" })),
-				});
-				const refreshed = yield* entity("root");
-				expect(refreshed?.populatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(refreshAt)));
-				expect(refreshed?.relatedPopulatedAt).toEqual(
-					DateTime.toDateUtc(DateTime.makeUnsafe(refreshAt)),
-				);
-				expect((yield* entity("part"))?.properties).toEqual({ title: "Refreshed part" });
-			}),
-	);
-});
+			yield* populate({
+				level: "full",
+				executionId: "levels-full-again",
+				details: Effect.die("a fully populated entity must not run again"),
+			});
+			const refreshAt = "2026-10-23T02:00:00.000Z";
+			yield* populate({
+				level: "full",
+				mode: "refresh",
+				occurredAt: refreshAt,
+				executionId: "levels-refresh",
+				details: given(details({ title: "Refreshed", partTitle: "Refreshed part" })),
+			});
+			const refreshed = yield* entity("root");
+			expect(refreshed?.populatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(refreshAt)));
+			expect(refreshed?.relatedPopulatedAt).toEqual(
+				DateTime.toDateUtc(DateTime.makeUnsafe(refreshAt)),
+			);
+			expect((yield* entity("part"))?.properties).toEqual({ title: "Refreshed part" });
+		}),
+);
 
-layer(populationDatabaseLayer())((test) => {
-	test.effect(
-		"keeps a base stamp committed after a successful full run read its target unpopulated",
-		() =>
-			Effect.gen(function* () {
-				const { entity, populate, seedUnpopulated } = yield* setup;
-				yield* seedUnpopulated;
-				const baseAt = "2026-10-23T01:00:00.000Z";
-				const fullAt = "2026-10-23T02:00:00.000Z";
-				const overlappingBase = populate({
-					level: "base",
-					occurredAt: baseAt,
-					executionId: "successful-overlap-base",
-					details: given(details({ title: "Base", partTitle: "Base part" })),
-				});
-				const context = yield* Effect.context<Effect.Services<typeof overlappingBase>>();
-				const full = yield* populate({
-					level: "full",
-					occurredAt: fullAt,
-					executionId: "successful-overlap-full",
-					details: overlappingBase.pipe(
-						Effect.provide(context),
-						Effect.orDie,
-						Effect.as(details({ title: "Full", partTitle: "Changed part" })),
-					),
-				});
-				expect(full.populatedAt).toBe(baseAt);
-				const stored = yield* entity("root");
-				expect(stored?.populatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(baseAt)));
-				expect(stored?.relatedPopulatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(fullAt)));
-				expect((yield* entity("part"))?.properties).toEqual({ title: "Base part" });
-			}),
-	);
-});
+harness.effect(
+	"keeps a base stamp committed after a successful full run read its target unpopulated",
+	() =>
+		Effect.gen(function* () {
+			const { entity, populate, seedUnpopulated } = yield* setup;
+			yield* seedUnpopulated;
+			const baseAt = "2026-10-23T01:00:00.000Z";
+			const fullAt = "2026-10-23T02:00:00.000Z";
+			const overlappingBase = populate({
+				level: "base",
+				occurredAt: baseAt,
+				executionId: "successful-overlap-base",
+				details: given(details({ title: "Base", partTitle: "Base part" })),
+			});
+			const context = yield* Effect.context<Effect.Services<typeof overlappingBase>>();
+			const full = yield* populate({
+				level: "full",
+				occurredAt: fullAt,
+				executionId: "successful-overlap-full",
+				details: overlappingBase.pipe(
+					Effect.provide(context),
+					Effect.orDie,
+					Effect.as(details({ title: "Full", partTitle: "Changed part" })),
+				),
+			});
+			expect(full.populatedAt).toBe(baseAt);
+			const stored = yield* entity("root");
+			expect(stored?.populatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(baseAt)));
+			expect(stored?.relatedPopulatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(fullAt)));
+			expect((yield* entity("part"))?.properties).toEqual({ title: "Base part" });
+		}),
+);
 
-layer(populationDatabaseLayer(false))((test) => {
-	test.effect("writes nothing for a request that no longer owns its population", () =>
+withLayer(() => populationDatabaseLayer(false)).effect(
+	"writes nothing for a request that no longer owns its population",
+	() =>
 		Effect.gen(function* () {
 			const { entity, populate, relationships, seedUnpopulated } = yield* setup;
 			yield* seedUnpopulated;
@@ -459,43 +456,40 @@ layer(populationDatabaseLayer(false))((test) => {
 				parts: yield* relationships("bottle-part"),
 			}).toEqual({ parts: [], part: null, credits: [], related: null });
 		}),
-	);
-});
+);
 
-layer(populationDatabaseLayer())((test) => {
-	test.effect(
-		"keeps an overlapping base stamp when a full run fails after upserting the root",
-		() =>
-			Effect.gen(function* () {
-				const { entity, populate, seedUnpopulated } = yield* setup;
-				yield* seedUnpopulated;
-				const baseAt = "2026-10-23T01:00:00.000Z";
-				const overlappingBase = populate({
-					level: "base",
-					occurredAt: baseAt,
-					executionId: "levels-overlap-base",
-					details: given(details({ title: "Base", partTitle: "Base part" })),
-				});
-				const context = yield* Effect.context<Effect.Services<typeof overlappingBase>>();
-				const exit = yield* Effect.exit(
-					populate({
-						level: "full",
-						executionId: "levels-overlap-full",
-						occurredAt: "2026-10-23T02:00:00.000Z",
-						details: overlappingBase.pipe(
-							Effect.provide(context),
-							Effect.orDie,
-							Effect.as(
-								details({ title: "Full", partTitle: "Part", relationshipSchemaSlug: "missing" }),
-							),
+harness.effect(
+	"keeps an overlapping base stamp when a full run fails after upserting the root",
+	() =>
+		Effect.gen(function* () {
+			const { entity, populate, seedUnpopulated } = yield* setup;
+			yield* seedUnpopulated;
+			const baseAt = "2026-10-23T01:00:00.000Z";
+			const overlappingBase = populate({
+				level: "base",
+				occurredAt: baseAt,
+				executionId: "levels-overlap-base",
+				details: given(details({ title: "Base", partTitle: "Base part" })),
+			});
+			const context = yield* Effect.context<Effect.Services<typeof overlappingBase>>();
+			const exit = yield* Effect.exit(
+				populate({
+					level: "full",
+					executionId: "levels-overlap-full",
+					occurredAt: "2026-10-23T02:00:00.000Z",
+					details: overlappingBase.pipe(
+						Effect.provide(context),
+						Effect.orDie,
+						Effect.as(
+							details({ title: "Full", partTitle: "Part", relationshipSchemaSlug: "missing" }),
 						),
-					}),
-				);
+					),
+				}),
+			);
 
-				expect(Exit.isFailure(exit)).toBe(true);
-				const stored = yield* entity("root");
-				expect(stored?.relatedPopulatedAt).toBeNull();
-				expect(stored?.populatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(baseAt)));
-			}),
-	);
-});
+			expect(Exit.isFailure(exit)).toBe(true);
+			const stored = yield* entity("root");
+			expect(stored?.relatedPopulatedAt).toBeNull();
+			expect(stored?.populatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(baseAt)));
+		}),
+);

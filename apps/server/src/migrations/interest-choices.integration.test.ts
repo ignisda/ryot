@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { insertUsers, legacyDatabaseLayer } from "./legacy-database.test-support";
@@ -10,8 +10,9 @@ import {
 } from "./saved-view-mapping";
 import { withReservedConnection } from "./shared";
 
-layer(legacyDatabaseLayer("legacy_interests"))((test) => {
-	test.effect("distinguishes omitted interests from none and preserves a later manual choice", () =>
+withLayer(() => legacyDatabaseLayer("legacy_interests")).effect(
+	"distinguishes omitted interests from none and preserves a later manual choice",
+	() =>
 		withReservedConnection((connection) =>
 			Effect.gen(function* () {
 				const users = ["missing", "empty", "selected"];
@@ -104,5 +105,4 @@ layer(legacyDatabaseLayer("legacy_interests"))((test) => {
 				).toEqual([{ user_id: "empty" }, { user_id: "selected" }]);
 			}),
 		),
-	);
-});
+);

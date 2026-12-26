@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { BunCrypto } from "@effect/platform-bun";
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { sql } from "drizzle-orm";
 import { Context, Duration, Effect, Layer, Ref } from "effect";
@@ -76,7 +76,7 @@ const scriptedOperationsLayer = (
 		}),
 	);
 
-layer(
+withLayer(() =>
 	scriptedOperationsLayer(({ record }) =>
 		Effect.gen(function* () {
 			const cleanupAttempts = yield* Ref.make(0);
@@ -97,25 +97,23 @@ layer(
 			};
 		}),
 	),
-)((test) => {
-	test.effect("fails an attempt whose cleanup failed and resumes it on the next attempt", () =>
-		Effect.gen(function* () {
-			const first = yield* Effect.exit(
-				runUserLifecycleJob(payload, { attempt: 1, id: "job-1", final: false }),
-			);
-			expect(first._tag).toBe("Failure");
-			yield* runUserLifecycleJob(payload, { attempt: 2, id: "job-1", final: false });
-			expect(yield* (yield* RecordedJobOperations).calls).toEqual([
-				"objects-1",
-				"objects-2",
-				"database",
-				"complete",
-			]);
-		}),
-	);
-});
+).effect("fails an attempt whose cleanup failed and resumes it on the next attempt", () =>
+	Effect.gen(function* () {
+		const first = yield* Effect.exit(
+			runUserLifecycleJob(payload, { attempt: 1, id: "job-1", final: false }),
+		);
+		expect(first._tag).toBe("Failure");
+		yield* runUserLifecycleJob(payload, { attempt: 2, id: "job-1", final: false });
+		expect(yield* (yield* RecordedJobOperations).calls).toEqual([
+			"objects-1",
+			"objects-2",
+			"database",
+			"complete",
+		]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	scriptedOperationsLayer(({ recordFailure }) =>
 		Effect.succeed({
 			purgeApiKeyCaches: () => Effect.void,
@@ -129,29 +127,25 @@ layer(
 			fail: (_operationId, failure) => recordFailure(failure),
 		}),
 	),
-)((test) => {
-	test.effect(
-		"persists a safe stage failure on the last attempt instead of the internal cause",
-		() =>
-			Effect.gen(function* () {
-				const early = yield* Effect.exit(
-					runUserLifecycleJob(payload, { attempt: 1, id: "job-1", final: false }),
-				);
-				expect(early._tag).toBe("Failure");
-				expect(yield* (yield* RecordedJobOperations).failures).toEqual([]);
-				yield* runUserLifecycleJob(payload, {
-					id: "job-1",
-					final: false,
-					attempt: UserLifecycleJob.maxAttempts,
-				});
-				const persisted = (yield* (yield* RecordedJobOperations).failures).at(-1);
-				expect(persisted).toEqual({ code: "operation-start-failed" });
-				expect(persisted).not.toHaveProperty("message");
-			}),
-	);
-});
+).effect("persists a safe stage failure on the last attempt instead of the internal cause", () =>
+	Effect.gen(function* () {
+		const early = yield* Effect.exit(
+			runUserLifecycleJob(payload, { attempt: 1, id: "job-1", final: false }),
+		);
+		expect(early._tag).toBe("Failure");
+		expect(yield* (yield* RecordedJobOperations).failures).toEqual([]);
+		yield* runUserLifecycleJob(payload, {
+			id: "job-1",
+			final: false,
+			attempt: UserLifecycleJob.maxAttempts,
+		});
+		const persisted = (yield* (yield* RecordedJobOperations).failures).at(-1);
+		expect(persisted).toEqual({ code: "operation-start-failed" });
+		expect(persisted).not.toHaveProperty("message");
+	}),
+);
 
-layer(
+withLayer(() =>
 	scriptedOperationsLayer(({ record }) =>
 		Effect.gen(function* () {
 			const purgeAttempts = yield* Ref.make(0);
@@ -172,29 +166,27 @@ layer(
 			};
 		}),
 	),
-)((test) => {
-	test.effect("starts nothing until an attempt purges API-key caches", () =>
-		Effect.gen(function* () {
-			const first = yield* Effect.exit(
-				runUserLifecycleJob(payload, { attempt: 1, id: "job-1", final: false }),
-			);
-			expect(first._tag).toBe("Failure");
-			yield* runUserLifecycleJob(payload, { attempt: 2, id: "job-1", final: false });
-			expect(yield* (yield* RecordedJobOperations).calls).toEqual([
-				"purge-1",
-				"purge-2",
-				"begin",
-				"objects",
-				"database",
-				"complete",
-			]);
-		}),
-	);
-});
+).effect("starts nothing until an attempt purges API-key caches", () =>
+	Effect.gen(function* () {
+		const first = yield* Effect.exit(
+			runUserLifecycleJob(payload, { attempt: 1, id: "job-1", final: false }),
+		);
+		expect(first._tag).toBe("Failure");
+		yield* runUserLifecycleJob(payload, { attempt: 2, id: "job-1", final: false });
+		expect(yield* (yield* RecordedJobOperations).calls).toEqual([
+			"purge-1",
+			"purge-2",
+			"begin",
+			"objects",
+			"database",
+			"complete",
+		]);
+	}),
+);
 
 const resetResult = { userId, resetUrl: null, email: "user@example.com" };
 
-layer(
+withLayer(() =>
 	scriptedOperationsLayer(({ record }) =>
 		Effect.succeed({
 			fail: () => Effect.die("unused"),
@@ -211,21 +203,19 @@ layer(
 				),
 		}),
 	),
-)((test) => {
-	test.effect("recreates the same reset identity after cleanup", () =>
-		Effect.gen(function* () {
-			yield* runUserLifecycleJob(payload, { attempt: 1, id: "job-1", final: false });
-			expect(yield* (yield* RecordedJobOperations).calls).toEqual([
-				"objects",
-				"database",
-				"recreate",
-				"bootstrap",
-				"finish",
-				"complete",
-			]);
-		}),
-	);
-});
+).effect("recreates the same reset identity after cleanup", () =>
+	Effect.gen(function* () {
+		yield* runUserLifecycleJob(payload, { attempt: 1, id: "job-1", final: false });
+		expect(yield* (yield* RecordedJobOperations).calls).toEqual([
+			"objects",
+			"database",
+			"recreate",
+			"bootstrap",
+			"finish",
+			"complete",
+		]);
+	}),
+);
 
 const liveOperationsLayer = <R, E>(dependencies: {
 	readonly database: Layer.Layer<DatabaseSession, E>;
@@ -307,7 +297,7 @@ const flakyObjectStorageLayer = Layer.unwrap(
 	}),
 );
 
-layer(
+withLayer(() =>
 	liveOperationsLayer({
 		database: isolatedDatabaseLayer("lifecycle_object_cleanup"),
 		overrides: Layer.mergeAll(
@@ -322,23 +312,19 @@ layer(
 			flakyObjectStorageLayer,
 		),
 	}),
-)((test) => {
-	test.effect(
-		"retains all locators across a partial deletion retry and accepts missing objects",
-		() =>
-			Effect.gen(function* () {
-				const operations = yield* UserLifecycleJobOperations;
-				expect((yield* Effect.exit(operations.cleanupObjects("operation-1")))._tag).toBe("Failure");
-				yield* operations.cleanupObjects("operation-1");
-				expect(yield* (yield* RecordedObjectDeletions).deleted).toEqual([
-					"permanent/local.png",
-					"permanent/s3.png",
-					"permanent/local.png",
-					"permanent/s3.png",
-				]);
-			}),
-	);
-});
+).effect("retains all locators across a partial deletion retry and accepts missing objects", () =>
+	Effect.gen(function* () {
+		const operations = yield* UserLifecycleJobOperations;
+		expect((yield* Effect.exit(operations.cleanupObjects("operation-1")))._tag).toBe("Failure");
+		yield* operations.cleanupObjects("operation-1");
+		expect(yield* (yield* RecordedObjectDeletions).deleted).toEqual([
+			"permanent/local.png",
+			"permanent/s3.png",
+			"permanent/local.png",
+			"permanent/s3.png",
+		]);
+	}),
+);
 
 const resetOperation = {
 	databaseCleanupCompletedAt: new Date("2026-08-24T00:00:01.000Z"),
@@ -420,38 +406,36 @@ const singleConnection = Layer.effect(DatabaseSession, DatabaseSession.make).pip
 	Layer.provideMerge(testPgClientLayer({ maxConnections: 1, idleTimeout: Duration.infinity })),
 );
 
-layer(liveOperationsLayer({ database: singleConnection, overrides: resetIdentityLayer }))(
-	(test) => {
-		test.effect("keeps a recreated reset user disabled until completion", () => {
-			const bootstrapCompletedAt = new Date("2026-08-24T00:00:02.000Z");
-			return Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db.execute(
-						sql`create temporary table "user" (id text primary key, image text, bootstrap_completed_at timestamptz)`,
-					),
-				);
-				yield* session.run((db) =>
-					db.execute(
-						sql`insert into "user" (id, bootstrap_completed_at) values (${userId}, ${bootstrapCompletedAt})`,
-					),
-				);
-				const operations = yield* UserLifecycleJobOperations;
-				expect(yield* operations.recreateResetUser("operation-1")).toBe(userId);
-				expect(yield* operations.finishResetUser("operation-1")).toEqual({
-					userId,
-					email: "user@example.com",
-					resetUrl: "https://example.com/reset",
-				});
-				expect(yield* (yield* RecordedResetIdentity).calls).toEqual([
-					"created-disabled",
-					"disabled",
-					"reset-link",
-				]);
-			});
+withLayer(() =>
+	liveOperationsLayer({ database: singleConnection, overrides: resetIdentityLayer }),
+).effect("keeps a recreated reset user disabled until completion", () => {
+	const bootstrapCompletedAt = new Date("2026-08-24T00:00:02.000Z");
+	return Effect.gen(function* () {
+		const session = yield* DatabaseSession;
+		yield* session.run((db) =>
+			db.execute(
+				sql`create temporary table "user" (id text primary key, image text, bootstrap_completed_at timestamptz)`,
+			),
+		);
+		yield* session.run((db) =>
+			db.execute(
+				sql`insert into "user" (id, bootstrap_completed_at) values (${userId}, ${bootstrapCompletedAt})`,
+			),
+		);
+		const operations = yield* UserLifecycleJobOperations;
+		expect(yield* operations.recreateResetUser("operation-1")).toBe(userId);
+		expect(yield* operations.finishResetUser("operation-1")).toEqual({
+			userId,
+			email: "user@example.com",
+			resetUrl: "https://example.com/reset",
 		});
-	},
-);
+		expect(yield* (yield* RecordedResetIdentity).calls).toEqual([
+			"created-disabled",
+			"disabled",
+			"reset-link",
+		]);
+	});
+});
 
 class RecordedCompletionTransaction extends Context.Service<
 	RecordedCompletionTransaction,
@@ -479,18 +463,16 @@ const transactionProbeLayer = Layer.unwrap(
 	}),
 );
 
-layer(liveOperationsLayer({ database: databaseLayer, overrides: transactionProbeLayer }))(
-	(test) => {
-		test.effect("uses one database transaction for reset enablement and completion", () =>
-			Effect.gen(function* () {
-				const operations = yield* UserLifecycleJobOperations;
-				yield* operations.complete("operation-1", {
-					userId,
-					email: "user@example.com",
-					resetUrl: "https://example.com/reset",
-				});
-				expect(yield* (yield* RecordedCompletionTransaction).usedTransaction).toBe(true);
-			}),
-		);
-	},
+withLayer(() =>
+	liveOperationsLayer({ database: databaseLayer, overrides: transactionProbeLayer }),
+).effect("uses one database transaction for reset enablement and completion", () =>
+	Effect.gen(function* () {
+		const operations = yield* UserLifecycleJobOperations;
+		yield* operations.complete("operation-1", {
+			userId,
+			email: "user@example.com",
+			resetUrl: "https://example.com/reset",
+		});
+		expect(yield* (yield* RecordedCompletionTransaction).usedTransaction).toBe(true);
+	}),
 );

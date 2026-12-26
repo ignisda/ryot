@@ -16,7 +16,7 @@ import {
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { anyOf, objectContaining } from "@ryot-io/testing/matchers";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
@@ -508,8 +508,9 @@ layer(retryLayer())((test) => {
 	);
 });
 
-layer(retryLayer(owner.id))((test) => {
-	test.effect("retries the caller's private entity with private scope", () =>
+withLayer(() => retryLayer(owner.id)).effect(
+	"retries the caller's private entity with private scope",
+	() =>
 		Effect.gen(function* () {
 			const fixture = yield* RetryFixture;
 			const entityId = yield* fixture.seed({ userId: owner.id, externalId: "private" });
@@ -518,5 +519,4 @@ layer(retryLayer(owner.id))((test) => {
 			);
 			expect(yield* fixture.latest(entityId)).toMatchObject({ scopeUserId: owner.id });
 		}),
-	);
-});
+);

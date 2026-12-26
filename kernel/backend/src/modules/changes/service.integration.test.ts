@@ -30,7 +30,7 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { automationInputSchema } from "@ryot-io/plugin-backend-sdk/automation";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { makeRecordingTracer } from "@ryot-io/testing/recording-tracer";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -2569,90 +2569,81 @@ layer(testLayer(false))((test) => {
 	);
 });
 
-layer(testLayer(false))((test) => {
-	test.effect(
-		"upserts global entities and the relationships that name them from a system provider script",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const owner = UserId.make("owner");
+withLayer(() => testLayer(false)).effect(
+	"upserts global entities and the relationships that name them from a system provider script",
+	() =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const owner = UserId.make("owner");
+			yield* session.run((db) =>
+				db.insert(tables.user).values({ id: owner, name: "Owner", email: "owner@example.test" }),
+			);
+			const installed = yield* installRevisionPackage(
+				revisionPackage("global", "fixture", "record"),
+			);
+			const runtime = yield* PluginRuntimeResolver;
+			const provider = yield* runtime.findProviderAvailableToUserByReference(owner, {
+				slug: "global-provider",
+				owner: definitionOwner(installed.pluginId),
+			});
+			assert(provider);
+			const script = yield* runtime.resolveUserDetailsScript(owner, provider.id);
+			const subject = { type: "system" as const };
+			const pin = yield* (yield* SandboxRepository.make).getScriptPin(
+				script.id,
+				undefined,
+				subject,
+			);
+			assert(pin?.pluginRevision?.scope === "system" && pin.providerId !== null);
+			const principal = yield* Schema.decodeEffect(ScriptExecutionPrincipal)({ ...pin, subject });
+			const upserted = { externalId: "g1", kind: "upserted" as const, entitySchemaSlug: "record" };
+			yield* commitScriptChanges(
+				{
+					globalEntities: [
+						{
+							name: "Global",
+							externalId: "g1",
+							populatedAt: null,
+							entitySchemaSlug: "record",
+							properties: { name: "Global" },
+						},
+					],
+					globalRelationships: [
+						{
+							relationshipSchemaSlug: "global-link",
+							selector: { type: "self", entitySchemaSlug: "record" },
+							relationships: [{ properties: {}, source: upserted, target: upserted }],
+						},
+					],
+				},
+				{ ...command(yield* randomUuid, owner), writeContext: principal },
+			);
+			const [entity] = yield* session.run((db) =>
+				db
+					.select()
+					.from(tables.entity)
+					.where(eq(tables.entity.entitySchemaPluginId, installed.pluginId)),
+			);
+			expect(entity).toMatchObject({ userId: null, externalId: "g1", providerId: pin.providerId });
+			assert(entity);
+			expect(
 				yield* session.run((db) =>
-					db.insert(tables.user).values({ id: owner, name: "Owner", email: "owner@example.test" }),
-				);
-				const installed = yield* installRevisionPackage(
-					revisionPackage("global", "fixture", "record"),
-				);
-				const runtime = yield* PluginRuntimeResolver;
-				const provider = yield* runtime.findProviderAvailableToUserByReference(owner, {
-					slug: "global-provider",
-					owner: definitionOwner(installed.pluginId),
-				});
-				assert(provider);
-				const script = yield* runtime.resolveUserDetailsScript(owner, provider.id);
-				const subject = { type: "system" as const };
-				const pin = yield* (yield* SandboxRepository.make).getScriptPin(
-					script.id,
-					undefined,
-					subject,
-				);
-				assert(pin?.pluginRevision?.scope === "system" && pin.providerId !== null);
-				const principal = yield* Schema.decodeEffect(ScriptExecutionPrincipal)({ ...pin, subject });
-				const upserted = {
-					externalId: "g1",
-					kind: "upserted" as const,
-					entitySchemaSlug: "record",
-				};
-				yield* commitScriptChanges(
-					{
-						globalEntities: [
-							{
-								name: "Global",
-								externalId: "g1",
-								populatedAt: null,
-								entitySchemaSlug: "record",
-								properties: { name: "Global" },
-							},
-						],
-						globalRelationships: [
-							{
-								relationshipSchemaSlug: "global-link",
-								selector: { type: "self", entitySchemaSlug: "record" },
-								relationships: [{ properties: {}, source: upserted, target: upserted }],
-							},
-						],
-					},
-					{ ...command(yield* randomUuid, owner), writeContext: principal },
-				);
-				const [entity] = yield* session.run((db) =>
 					db
-						.select()
-						.from(tables.entity)
-						.where(eq(tables.entity.entitySchemaPluginId, installed.pluginId)),
-				);
-				expect(entity).toMatchObject({
-					userId: null,
-					externalId: "g1",
-					providerId: pin.providerId,
-				});
-				assert(entity);
-				expect(
-					yield* session.run((db) =>
-						db
-							.select({
-								userId: tables.relationship.userId,
-								sourceEntityId: tables.relationship.sourceEntityId,
-								targetEntityId: tables.relationship.targetEntityId,
-							})
-							.from(tables.relationship)
-							.where(eq(tables.relationship.relationshipSchemaPluginId, installed.pluginId)),
-					),
-				).toEqual([{ userId: null, sourceEntityId: entity.id, targetEntityId: entity.id }]);
-			}),
-	);
-});
+						.select({
+							userId: tables.relationship.userId,
+							sourceEntityId: tables.relationship.sourceEntityId,
+							targetEntityId: tables.relationship.targetEntityId,
+						})
+						.from(tables.relationship)
+						.where(eq(tables.relationship.relationshipSchemaPluginId, installed.pluginId)),
+				),
+			).toEqual([{ userId: null, sourceEntityId: entity.id, targetEntityId: entity.id }]);
+		}),
+);
 
-layer(testLayer(false, true))((test) => {
-	test.effect("writes no event or signal when a later notification admission fails", () =>
+withLayer(() => testLayer(false, true)).effect(
+	"writes no event or signal when a later notification admission fails",
+	() =>
 		Effect.gen(function* () {
 			const input = yield* fixture();
 			const target = targetOf(input);
@@ -2696,8 +2687,7 @@ layer(testLayer(false, true))((test) => {
 				),
 			).toEqual([]);
 		}),
-	);
-});
+);
 
 const notificationInput = (executionUserId: UserId) =>
 	Schema.decodeEffect(automationInputSchema)({

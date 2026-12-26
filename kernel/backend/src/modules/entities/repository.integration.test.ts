@@ -9,7 +9,7 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { buildDefinitionSnapshot } from "@ryot-io/definitions/snapshot";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { eq, inArray } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Context, DateTime, Effect, Layer, Ref } from "effect";
@@ -78,44 +78,42 @@ const recordedEntries = Effect.flatMap(RecordedQueries, (recorded) => recorded.e
 const dialect = new PgDialect();
 type Statement = Parameters<typeof dialect.sqlToQuery>[0];
 
-layer(
+withLayer(() =>
 	recordingLayer(repositoryWithDatabase, (record) => ({
 		execute: (statement: Statement) => record(dialect.sqlToQuery(statement).params),
 	})),
-)((test) => {
-	test.effect("locks provider entity identities in canonical order", () =>
-		Effect.gen(function* () {
-			const repository = yield* EntitiesRepository;
-			const common = {
-				scope: "global" as const,
-				entitySchemaPluginId: "plugin-1",
-				providerId: SandboxProviderId.make("provider-1"),
-				entitySchemaSlug: EntitySchemaSlug.make("person"),
-			};
-			const inputs = [
-				{ ...common, externalId: "zeta" },
-				{ ...common, externalId: "alpha" },
-				{ ...common, externalId: "Alpha" },
-				{ ...common, externalId: "zeta" },
-			];
-			yield* repository.lockProviderEntityMutations(inputs);
-			yield* repository.lockProviderEntityMutations(inputs.toReversed());
+).effect("locks provider entity identities in canonical order", () =>
+	Effect.gen(function* () {
+		const repository = yield* EntitiesRepository;
+		const common = {
+			scope: "global" as const,
+			entitySchemaPluginId: "plugin-1",
+			providerId: SandboxProviderId.make("provider-1"),
+			entitySchemaSlug: EntitySchemaSlug.make("person"),
+		};
+		const inputs = [
+			{ ...common, externalId: "zeta" },
+			{ ...common, externalId: "alpha" },
+			{ ...common, externalId: "Alpha" },
+			{ ...common, externalId: "zeta" },
+		];
+		yield* repository.lockProviderEntityMutations(inputs);
+		yield* repository.lockProviderEntityMutations(inputs.toReversed());
 
-			expect(yield* recordedEntries).toEqual([
-				[
-					'["provider-entity","global","global","plugin-1","person","provider-1","Alpha"]',
-					'["provider-entity","global","global","plugin-1","person","provider-1","alpha"]',
-					'["provider-entity","global","global","plugin-1","person","provider-1","zeta"]',
-				],
-				[
-					'["provider-entity","global","global","plugin-1","person","provider-1","Alpha"]',
-					'["provider-entity","global","global","plugin-1","person","provider-1","alpha"]',
-					'["provider-entity","global","global","plugin-1","person","provider-1","zeta"]',
-				],
-			]);
-		}),
-	);
-});
+		expect(yield* recordedEntries).toEqual([
+			[
+				'["provider-entity","global","global","plugin-1","person","provider-1","Alpha"]',
+				'["provider-entity","global","global","plugin-1","person","provider-1","alpha"]',
+				'["provider-entity","global","global","plugin-1","person","provider-1","zeta"]',
+			],
+			[
+				'["provider-entity","global","global","plugin-1","person","provider-1","Alpha"]',
+				'["provider-entity","global","global","plugin-1","person","provider-1","alpha"]',
+				'["provider-entity","global","global","plugin-1","person","provider-1","zeta"]',
+			],
+		]);
+	}),
+);
 
 const lockRecordingLayer = () =>
 	recordingLayer(repositoryWithDatabase, (record) => ({
@@ -140,8 +138,9 @@ const lockRecordingLayer = () =>
 		}),
 	}));
 
-layer(lockRecordingLayer())((test) => {
-	test.effect("locks references beyond the bind limit in globally sorted chunks", () =>
+withLayer(lockRecordingLayer).effect(
+	"locks references beyond the bind limit in globally sorted chunks",
+	() =>
 		Effect.gen(function* () {
 			const repository = yield* EntitiesRepository;
 			const ids = Array.from({ length: 32_768 }, (_, index) =>
@@ -159,8 +158,7 @@ layer(lockRecordingLayer())((test) => {
 				}),
 			).toEqual(ids);
 		}),
-	);
-});
+);
 
 const entityRepositoriesLayer = EntitiesRepository.layer.pipe(
 	Layer.provide(
@@ -310,46 +308,42 @@ const portableQuery = {
 	orderBy: () => Effect.succeed([portableRow]),
 };
 
-layer(
+withLayer(() =>
 	EntitiesRepository.layer.pipe(
 		Layer.provide(
 			Layer.mergeAll(makeDefinitionRepositoryTestLayer(), makePluginRuntimeResolverTestLayer()),
 		),
 		Layer.provideMerge(isolatedDatabaseLayer("entities_repository_user_batch_reads")),
 	),
-)((test) => {
-	test.effect("reads only entities visible to the user in a batch", () =>
-		Effect.gen(function* () {
-			const session = yield* DatabaseSession;
-			const repository = yield* EntitiesRepository;
-			const owner = UserId.make("batch-owner");
-			const other = UserId.make("batch-other");
-			yield* session.run((db) =>
-				db.insert(tables.user).values([
-					{ id: owner, name: "Owner", email: "batch-owner@example.test" },
-					{ id: other, name: "Other", email: "batch-other@example.test" },
-				]),
-			);
-			yield* session.run((db) =>
-				db.insert(tables.entity).values([
-					{ id: "owned", name: "Owned", userId: owner, entitySchemaSlug: "record" },
-					{ id: "foreign", userId: other, name: "Foreign", entitySchemaSlug: "record" },
-					{ id: "global", name: "Global", entitySchemaSlug: "record" },
-				]),
-			);
-			const found = yield* repository.getByIdsForUser({
-				userId: owner,
-				entityIds: ["missing", "foreign", "global", "owned", "owned"].map((id) =>
-					EntityId.make(id),
-				),
-			});
-			expect([...found.keys()].sort()).toEqual<unknown>(["global", "owned"]);
-			expect(found.get(EntityId.make("owned"))).toMatchObject({ name: "Owned", properties: {} });
-		}),
-	);
-});
+).effect("reads only entities visible to the user in a batch", () =>
+	Effect.gen(function* () {
+		const session = yield* DatabaseSession;
+		const repository = yield* EntitiesRepository;
+		const owner = UserId.make("batch-owner");
+		const other = UserId.make("batch-other");
+		yield* session.run((db) =>
+			db.insert(tables.user).values([
+				{ id: owner, name: "Owner", email: "batch-owner@example.test" },
+				{ id: other, name: "Other", email: "batch-other@example.test" },
+			]),
+		);
+		yield* session.run((db) =>
+			db.insert(tables.entity).values([
+				{ id: "owned", name: "Owned", userId: owner, entitySchemaSlug: "record" },
+				{ id: "foreign", userId: other, name: "Foreign", entitySchemaSlug: "record" },
+				{ id: "global", name: "Global", entitySchemaSlug: "record" },
+			]),
+		);
+		const found = yield* repository.getByIdsForUser({
+			userId: owner,
+			entityIds: ["missing", "foreign", "global", "owned", "owned"].map((id) => EntityId.make(id)),
+		});
+		expect([...found.keys()].sort()).toEqual<unknown>(["global", "owned"]);
+		expect(found.get(EntityId.make("owned"))).toMatchObject({ name: "Owned", properties: {} });
+	}),
+);
 
-layer(
+withLayer(() =>
 	EntitiesRepository.layer.pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -379,56 +373,54 @@ layer(
 		),
 		Layer.provideMerge(isolatedDatabaseLayer("entities_repository_import_match")),
 	),
-)((test) => {
-	test.effect("matches import entities by normalized name, properties, and scope in SQL", () =>
-		Effect.gen(function* () {
-			const session = yield* DatabaseSession;
-			const repository = yield* EntitiesRepository;
-			const owner = UserId.make("match-owner");
-			const other = UserId.make("match-other");
-			yield* session.run((db) =>
-				db.insert(tables.user).values([
-					{ id: owner, name: "Owner", email: "match-owner@example.test" },
-					{ id: other, name: "Other", email: "match-other@example.test" },
+).effect("matches import entities by normalized name, properties, and scope in SQL", () =>
+	Effect.gen(function* () {
+		const session = yield* DatabaseSession;
+		const repository = yield* EntitiesRepository;
+		const owner = UserId.make("match-owner");
+		const other = UserId.make("match-other");
+		yield* session.run((db) =>
+			db.insert(tables.user).values([
+				{ id: owner, name: "Owner", email: "match-owner@example.test" },
+				{ id: other, name: "Other", email: "match-other@example.test" },
+			]),
+		);
+		yield* session.run((db) =>
+			db
+				.insert(tables.entity)
+				.values([
+					tool("owned", "  Torque_Wrench (Large) ", "manual", owner),
+					tool("owned-electric", "Torque Wrench Large", "electric", owner),
+					tool("global", "torque wrench large", "manual", null),
+					tool("foreign", "Torque Wrench Large", "manual", other),
 				]),
-			);
-			yield* session.run((db) =>
-				db
-					.insert(tables.entity)
-					.values([
-						tool("owned", "  Torque_Wrench (Large) ", "manual", owner),
-						tool("owned-electric", "Torque Wrench Large", "electric", owner),
-						tool("global", "torque wrench large", "manual", null),
-						tool("foreign", "Torque Wrench Large", "manual", other),
-					]),
-			);
-			const find = (input: {
-				name: string;
-				kind: string;
-				scope?: "user" | "global";
-				nameNormalization: "slug" | "exact";
-			}) =>
-				repository.findImportMatch({
-					userId: owner,
-					name: input.name,
-					properties: { kind: input.kind },
-					nameNormalization: input.nameNormalization,
-					...(input.scope ? { scope: input.scope } : {}),
-					entitySchema: { owner: definitionOwner(null), slug: EntitySchemaSlug.make("tool") },
-				});
-			const slug = { name: "torque-wrench-large", nameNormalization: "slug" as const };
-			expect(yield* find({ ...slug, kind: "manual" })).toBe<unknown>("owned");
-			expect(yield* find({ ...slug, kind: "manual", scope: "global" })).toBe<unknown>("global");
-			expect(yield* find({ ...slug, scope: "global", kind: "electric" })).toBeNull();
-			expect(
-				yield* find({ kind: "electric", nameNormalization: "exact", name: "Torque Wrench Large" }),
-			).toBe<unknown>("owned-electric");
-			expect(
-				yield* find({ kind: "manual", nameNormalization: "exact", name: "Torque Wrench Large" }),
-			).toBeNull();
-		}),
-	);
-});
+		);
+		const find = (input: {
+			name: string;
+			kind: string;
+			scope?: "user" | "global";
+			nameNormalization: "slug" | "exact";
+		}) =>
+			repository.findImportMatch({
+				userId: owner,
+				name: input.name,
+				properties: { kind: input.kind },
+				nameNormalization: input.nameNormalization,
+				...(input.scope ? { scope: input.scope } : {}),
+				entitySchema: { owner: definitionOwner(null), slug: EntitySchemaSlug.make("tool") },
+			});
+		const slug = { name: "torque-wrench-large", nameNormalization: "slug" as const };
+		expect(yield* find({ ...slug, kind: "manual" })).toBe<unknown>("owned");
+		expect(yield* find({ ...slug, kind: "manual", scope: "global" })).toBe<unknown>("global");
+		expect(yield* find({ ...slug, scope: "global", kind: "electric" })).toBeNull();
+		expect(
+			yield* find({ kind: "electric", nameNormalization: "exact", name: "Torque Wrench Large" }),
+		).toBe<unknown>("owned-electric");
+		expect(
+			yield* find({ kind: "manual", nameNormalization: "exact", name: "Torque Wrench Large" }),
+		).toBeNull();
+	}),
+);
 
 layer(entityRepositoriesLayer)((test) => {
 	test.effect("keeps a non-null populated_at only for flagged population root updates", () =>

@@ -6,7 +6,7 @@ import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/bra
 import { entitlementRequired, type Entitlements } from "@ryot-io/contract/schema/entitlement";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -174,8 +174,9 @@ const page = {
 };
 const declaredPage = { title: "An article", url: "https://reading.example/articles/1" };
 
-layer(testLayer([]).services)("browser integrations without Pro", (test) => {
-	test.effect("takes nothing for a provider that declares no entitlement", () =>
+withLayer(() => testLayer([]).services).effect(
+	"takes nothing for a provider that declares no entitlement",
+	() =>
 		Effect.gen(function* () {
 			const { browser } = yield* install("unpaid");
 			const service = yield* makeBrowserSourcesService;
@@ -186,8 +187,7 @@ layer(testLayer([]).services)("browser integrations without Pro", (test) => {
 				entitlementRequired("pro"),
 			);
 		}),
-	);
-});
+);
 
 const { services, recorded } = testLayer(["pro"]);
 layer(services)("browser integrations", (test) => {

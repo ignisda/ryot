@@ -10,7 +10,7 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -190,8 +190,11 @@ const installGlobalHooks = Effect.fn(function* () {
 	};
 });
 
-layer(relationshipChangeSetsLayer())((test) => {
-	test.effect("persists global system automation item and batch writes with user attribution", () =>
+const harness = withLayer(relationshipChangeSetsLayer);
+
+harness.effect(
+	"persists global system automation item and batch writes with user attribution",
+	() =>
 		Effect.gen(function* () {
 			const session = yield* DatabaseSession;
 			const input = yield* installGlobalHooks();
@@ -239,50 +242,44 @@ layer(relationshipChangeSetsLayer())((test) => {
 				),
 			).toBe(true);
 		}),
-	);
-});
+);
 
-layer(relationshipChangeSetsLayer())((test) => {
-	test.effect(
-		"owns global automation items and batches by the executor and rejects missing or retired user tokens",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const executing = { ...automationCommand("user-batch"), accountUserId: userId };
-				const group = {
-					relationshipSchema: globalInput.relationshipSchema,
-					relationships: [{ sourceEntityId, targetEntityId, properties: { rank: 1 } }],
-					selector: {
-						type: "anchored" as const,
-						direction: "outgoing" as const,
-						anchorEntityId: sourceEntityId,
-					},
-				};
-				expect(yield* reconcileGlobal([group], executing)).toEqual([
-					{ created: 1, updated: 0, deleted: 0, upserted: 1 },
-				]);
-				const missing = yield* Effect.flip(
-					writeRelationship("upsert", baseInput, {
-						...automationCommand("missing-user"),
-						accountUserId: null,
-					}),
-				);
-				expect(missing).toMatchObject({ message: "Mutation command account is missing" });
-				yield* session.run((db) =>
-					db.update(tables.user).set({ retiringAt: new Date() }).where(eq(tables.user.id, userId)),
-				);
-				const retired = yield* Effect.flip(
-					reconcileGlobal([group], { ...automationCommand("retired-user"), accountUserId: userId }),
-				);
-				expect(retired).toMatchObject({ message: "Mutation command account is being retired" });
-				const missingRoot = yield* Effect.flip(
-					upsertGlobalRelationship(globalInput, {
-						...command("missing-root"),
-						accountUserId: null,
-					}),
-				);
-				expect(missingRoot).toMatchObject({ message: "Mutation command account is missing" });
-				expect(yield* session.run((db) => db.select().from(tables.relationship))).toHaveLength(1);
-			}),
-	);
-});
+harness.effect(
+	"owns global automation items and batches by the executor and rejects missing or retired user tokens",
+	() =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const executing = { ...automationCommand("user-batch"), accountUserId: userId };
+			const group = {
+				relationshipSchema: globalInput.relationshipSchema,
+				relationships: [{ sourceEntityId, targetEntityId, properties: { rank: 1 } }],
+				selector: {
+					type: "anchored" as const,
+					direction: "outgoing" as const,
+					anchorEntityId: sourceEntityId,
+				},
+			};
+			expect(yield* reconcileGlobal([group], executing)).toEqual([
+				{ created: 1, updated: 0, deleted: 0, upserted: 1 },
+			]);
+			const missing = yield* Effect.flip(
+				writeRelationship("upsert", baseInput, {
+					...automationCommand("missing-user"),
+					accountUserId: null,
+				}),
+			);
+			expect(missing).toMatchObject({ message: "Mutation command account is missing" });
+			yield* session.run((db) =>
+				db.update(tables.user).set({ retiringAt: new Date() }).where(eq(tables.user.id, userId)),
+			);
+			const retired = yield* Effect.flip(
+				reconcileGlobal([group], { ...automationCommand("retired-user"), accountUserId: userId }),
+			);
+			expect(retired).toMatchObject({ message: "Mutation command account is being retired" });
+			const missingRoot = yield* Effect.flip(
+				upsertGlobalRelationship(globalInput, { ...command("missing-root"), accountUserId: null }),
+			);
+			expect(missingRoot).toMatchObject({ message: "Mutation command account is missing" });
+			expect(yield* session.run((db) => db.select().from(tables.relationship))).toHaveLength(1);
+		}),
+);

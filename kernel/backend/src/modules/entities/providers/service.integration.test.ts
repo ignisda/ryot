@@ -14,7 +14,7 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Ref } from "effect";
 
@@ -169,99 +169,85 @@ const withSchema = makeEntitiesRepository({
 	findEntitySchemaForUser: () => Effect.succeed(fakeEntitySchemaScope),
 });
 
-layer(
+const harness = withLayer(() =>
 	makeServiceLayer({
 		submit: queued,
 		entitiesRepo: withSchema,
 		entryEventSchemaSlugs: ["planned"],
 	}),
-)((test) => {
-	test.effect("submits an entry event the root entity schema declares", () =>
-		Effect.gen(function* () {
-			const service = yield* makeEntityImportService;
-			yield* service.import(user, { providerId, externalId, entryEventSchemaSlug: "planned" });
-			const submitted = yield* (yield* FakeAdmission).submitted;
-			expect(submitted[0]?.payload.entryEventSchemaSlug).toBe(EventSchemaSlug.make("planned"));
-		}),
-	);
-});
+);
 
-layer(
-	makeServiceLayer({
-		submit: queued,
-		entitiesRepo: withSchema,
-		entryEventSchemaSlugs: ["planned"],
+harness.effect("submits an entry event the root entity schema declares", () =>
+	Effect.gen(function* () {
+		const service = yield* makeEntityImportService;
+		yield* service.import(user, { providerId, externalId, entryEventSchemaSlug: "planned" });
+		const submitted = yield* (yield* FakeAdmission).submitted;
+		expect(submitted[0]?.payload.entryEventSchemaSlug).toBe(EventSchemaSlug.make("planned"));
 	}),
-)((test) => {
-	test.effect("rejects an entry event the root entity schema does not declare", () =>
-		Effect.gen(function* () {
-			const service = yield* makeEntityImportService;
-			const result = yield* Effect.exit(
-				service.import(user, { providerId, externalId, entryEventSchemaSlug: "unknown" }),
-			);
-			expect(getFailure(result)).toEqual(
-				new ProviderEntityBadRequest({
-					reason: { code: "invalid-import-input", field: "entryEventSchemaSlug" },
-				}),
-			);
-			expect(yield* (yield* FakeAdmission).submitted).toEqual([]);
-		}),
-	);
-});
+);
 
-layer(
+harness.effect("rejects an entry event the root entity schema does not declare", () =>
+	Effect.gen(function* () {
+		const service = yield* makeEntityImportService;
+		const result = yield* Effect.exit(
+			service.import(user, { providerId, externalId, entryEventSchemaSlug: "unknown" }),
+		);
+		expect(getFailure(result)).toEqual(
+			new ProviderEntityBadRequest({
+				reason: { code: "invalid-import-input", field: "entryEventSchemaSlug" },
+			}),
+		);
+		expect(yield* (yield* FakeAdmission).submitted).toEqual([]);
+	}),
+);
+
+withLayer(() =>
 	makeServiceLayer({
 		submit: queued,
 		entitiesRepo: withSchema,
 		activeProvider: { ...provider, pluginScope: "user" },
 	}),
-)((test) => {
-	test.effect("submits private provider imports with user-owned entity scope", () => {
-		return Effect.gen(function* () {
-			const service = yield* makeEntityImportService;
-			yield* service.import(user, { providerId, externalId });
-			const submitted = yield* (yield* FakeAdmission).submitted;
-			expect(submitted[0]).toMatchObject({
-				payload: { entityScope: { type: "user", userId: user.id } },
-			});
+).effect("submits private provider imports with user-owned entity scope", () => {
+	return Effect.gen(function* () {
+		const service = yield* makeEntityImportService;
+		yield* service.import(user, { providerId, externalId });
+		const submitted = yield* (yield* FakeAdmission).submitted;
+		expect(submitted[0]).toMatchObject({
+			payload: { entityScope: { type: "user", userId: user.id } },
 		});
 	});
 });
 
-layer(
+withLayer(() =>
 	makeServiceLayer({
 		entitiesRepo: withSchema,
 		submit: () => ({ id: "exec-pending", status: "duplicate" as const }),
 	}),
-)((test) => {
-	test.effect("returns the pending job for a duplicate import", () =>
-		Effect.gen(function* () {
-			const service = yield* makeEntityImportService;
-			const result = yield* service.import(user, { providerId, externalId });
-			expect(result.jobId).toBe(
-				createWorkflowJobId(
-					deriveJobIdSecret("test-admin-token"),
-					{ executionId: "exec-pending" },
-					user.id,
-				),
-			);
-		}),
-	);
-});
+).effect("returns the pending job for a duplicate import", () =>
+	Effect.gen(function* () {
+		const service = yield* makeEntityImportService;
+		const result = yield* service.import(user, { providerId, externalId });
+		expect(result.jobId).toBe(
+			createWorkflowJobId(
+				deriveJobIdSecret("test-admin-token"),
+				{ executionId: "exec-pending" },
+				user.id,
+			),
+		);
+	}),
+);
 
-layer(makeServiceLayer())((test) => {
-	test.effect("returns NotFound for a jobId with an invalid signature", () =>
-		Effect.gen(function* () {
-			const service = yield* makeEntityImportService;
-			const result = yield* Effect.exit(service.getImportResult(user, "fake-execution-id.badsig"));
-			expect(getFailure(result)).toEqual(
-				new ProviderEntityNotFound({
-					reason: { code: "import-job-not-found", jobId: "fake-execution-id.badsig" },
-				}),
-			);
-		}),
-	);
-});
+withLayer(makeServiceLayer).effect("returns NotFound for a jobId with an invalid signature", () =>
+	Effect.gen(function* () {
+		const service = yield* makeEntityImportService;
+		const result = yield* Effect.exit(service.getImportResult(user, "fake-execution-id.badsig"));
+		expect(getFailure(result)).toEqual(
+			new ProviderEntityNotFound({
+				reason: { code: "import-job-not-found", jobId: "fake-execution-id.badsig" },
+			}),
+		);
+	}),
+);
 
 const importResultLayer = serviceLayerOver(admissionDatabaseLayer);
 

@@ -4,7 +4,7 @@ import type { TrackerDefinition } from "@ryot-io/contract/modules/applications/t
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 
@@ -153,8 +153,9 @@ const recordHistory = Effect.fn(function* () {
 	return { pluginId, occurredAt: clock.now };
 });
 
-layer(revisionDatabaseLayer)((test) => {
-	test.effect("lists events with their sentence's nested properties beside personal entries", () =>
+withLayer(revisionDatabaseLayer).effect(
+	"lists events with their sentence's nested properties beside personal entries",
+	() =>
 		Effect.gen(function* () {
 			const history = historyRepository(yield* DatabaseSession);
 			const { pluginId, occurredAt } = yield* recordHistory();
@@ -202,5 +203,4 @@ layer(revisionDatabaseLayer)((test) => {
 			]);
 			expect(totals).toEqual([{ count: 1, label: { key: "test.total", namespace: pluginId } }]);
 		}),
-	);
-});
+);

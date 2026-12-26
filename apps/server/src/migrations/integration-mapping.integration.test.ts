@@ -1,14 +1,15 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { migrateLegacyIntegrations } from "./integration-mapping";
 import { insertUsers, legacyDatabaseLayer } from "./legacy-database.test-support";
 import { withReservedConnection } from "./shared";
 
-layer(legacyDatabaseLayer("legacy_integrations"))((test) => {
-	test.effect("preserves connection names and reports skipped integrations on restart", () =>
+withLayer(() => legacyDatabaseLayer("legacy_integrations")).effect(
+	"preserves connection names and reports skipped integrations on restart",
+	() =>
 		withReservedConnection((connection) =>
 			Effect.gen(function* () {
 				yield* insertUsers(connection, ["reader"]);
@@ -103,5 +104,4 @@ layer(legacyDatabaseLayer("legacy_integrations"))((test) => {
 				).toEqual([{ id: "invalid" }, { id: "missing" }]);
 			}),
 		),
-	);
-});
+);

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
@@ -12,8 +12,9 @@ import {
 import { migrateLegacyMediaGenres } from "./media-genre-mapping";
 import { withReservedConnection } from "./shared";
 
-layer(legacyDatabaseLayer("legacy_genres"))((test) => {
-	test.effect("skips a blank legacy genre and its link and reports each skipped link", () =>
+withLayer(() => legacyDatabaseLayer("legacy_genres")).effect(
+	"skips a blank legacy genre and its link and reports each skipped link",
+	() =>
 		withReservedConnection((connection) =>
 			Effect.gen(function* () {
 				yield* insertUsers(connection, ["owner"]);
@@ -78,5 +79,4 @@ layer(legacyDatabaseLayer("legacy_genres"))((test) => {
 				]);
 			}),
 		),
-	);
-});
+);

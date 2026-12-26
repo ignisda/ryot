@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
@@ -68,8 +68,9 @@ const reconciliationLayer = Layer.mergeAll(
 	),
 );
 
-layer(reconciliationLayer.pipe(Layer.provideMerge(mutationAdmissionTestLayer)))((test) => {
-	test.effect("queues every incomplete user and contains one scheduling failure", () =>
+withLayer(() => reconciliationLayer.pipe(Layer.provideMerge(mutationAdmissionTestLayer))).effect(
+	"queues every incomplete user and contains one scheduling failure",
+	() =>
 		Effect.gen(function* () {
 			const exit = yield* Effect.exit((yield* makeUserBootstrapScheduling).reconcile(25));
 
@@ -77,5 +78,4 @@ layer(reconciliationLayer.pipe(Layer.provideMerge(mutationAdmissionTestLayer)))(
 			expect(listedLimits).toEqual([25]);
 			expect(yield* (yield* RecordedJobs).enqueued).toEqual(incomplete.map(bootstrapJob));
 		}),
-	);
-});
+);

@@ -6,7 +6,7 @@ import { UploadBadRequest } from "@ryot-io/contract/modules/assets/schemas";
 import type { BackupRunFailure } from "@ryot-io/contract/modules/backups/schemas";
 import { BackupRunId, UserId } from "@ryot-io/contract/schema/brands";
 import { defaultUserPreferences } from "@ryot-io/contract/schema/user-preferences";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Stream } from "effect";
 
 import { ObjectStorageService } from "#modules/assets/storage/object-storage";
@@ -58,36 +58,33 @@ const recordingOperationsLayer = Layer.unwrap(
 	}),
 );
 
-layer(recordingOperationsLayer)((test) => {
-	test.effect(
-		"passes expected archive failures through workflow activities to failure recording",
-		() =>
-			Effect.gen(function* () {
-				const operations = yield* ExportBackupOperations;
-				const calls = yield* FakeExportOperations;
-				const before = yield* calls.calls;
-				const failure = new BackupArchiveError({
-					maxBytes: 4,
-					actualBytes: 5,
-					path: "entities.ndjson",
-					reason: "entry_too_large",
-					message: "Record exceeds the limit",
-				});
-				yield* runExportBackupJob({ runId, userId }, { id: "job", attempt: 1, final: false }).pipe(
-					Effect.provideService(ExportBackupOperations, {
-						...operations,
-						build: (payload) =>
-							operations.build(payload).pipe(Effect.andThen(Effect.fail(failure))),
-						fail: (payload, error) => {
-							expect(error).toEqual(failure);
-							return operations.fail(payload, error);
-						},
-					}),
-				);
-				expect(yield* calls.calls).toEqual([...before, "begin", "build", "fail"]);
-			}),
-	);
-});
+withLayer(recordingOperationsLayer).effect(
+	"passes expected archive failures through workflow activities to failure recording",
+	() =>
+		Effect.gen(function* () {
+			const operations = yield* ExportBackupOperations;
+			const calls = yield* FakeExportOperations;
+			const before = yield* calls.calls;
+			const failure = new BackupArchiveError({
+				maxBytes: 4,
+				actualBytes: 5,
+				path: "entities.ndjson",
+				reason: "entry_too_large",
+				message: "Record exceeds the limit",
+			});
+			yield* runExportBackupJob({ runId, userId }, { id: "job", attempt: 1, final: false }).pipe(
+				Effect.provideService(ExportBackupOperations, {
+					...operations,
+					build: (payload) => operations.build(payload).pipe(Effect.andThen(Effect.fail(failure))),
+					fail: (payload, error) => {
+						expect(error).toEqual(failure);
+						return operations.fail(payload, error);
+					},
+				}),
+			);
+			expect(yield* calls.calls).toEqual([...before, "begin", "build", "fail"]);
+		}),
+);
 
 const artifact = {
 	provider: "local" as const,
@@ -166,8 +163,9 @@ const ambiguousCompletionLayer = ExportBackupOperationsLive.pipe(
 	),
 );
 
-layer(ambiguousCompletionLayer)((test) => {
-	test.effect("preserves an artifact after an ambiguous export completion", () =>
+withLayer(ambiguousCompletionLayer).effect(
+	"preserves an artifact after an ambiguous export completion",
+	() =>
 		Effect.gen(function* () {
 			const operations = yield* ExportBackupOperations;
 			const cleanup = yield* FakeExportCleanup;
@@ -177,8 +175,7 @@ layer(ambiguousCompletionLayer)((test) => {
 			expect(yield* cleanup.deletes).toBe(0);
 			expect(yield* cleanup.failures).toBe(0);
 		}),
-	);
-});
+);
 
 class ExportFailureRecorder extends Context.Service<
 	ExportFailureRecorder,
@@ -245,8 +242,9 @@ const archiveFailureLayer = ExportBackupOperationsLive.pipe(
 	),
 );
 
-layer(archiveFailureLayer)((test) => {
-	test.effect("preserves an archive limit failure when storage masks the stream error", () =>
+withLayer(archiveFailureLayer).effect(
+	"preserves an archive limit failure when storage masks the stream error",
+	() =>
 		Effect.gen(function* () {
 			const operations = yield* ExportBackupOperations;
 			const error = yield* operations.build({ runId, userId }).pipe(Effect.flip);
@@ -260,5 +258,4 @@ layer(archiveFailureLayer)((test) => {
 				actualBytes: ARCHIVE_LIMITS.maxEntryBytes + 1,
 			});
 		}),
-	);
-});
+);

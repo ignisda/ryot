@@ -6,7 +6,7 @@ import { emptySandboxExecutionMetadata } from "@ryot-io/contract/testing";
 import { SANDBOX_COMPILED_FORMAT } from "@ryot-io/plugin-build/backend/protocol";
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 
@@ -73,8 +73,9 @@ const concurrentLayer = Layer.unwrap(
 	}),
 );
 
-layer(concurrentLayer, { excludeTestServices: true })((test) => {
-	test.effect("shares matching compiled bytes across script ids and concurrent reads", () =>
+withLayer(concurrentLayer).live(
+	"shares matching compiled bytes across script ids and concurrent reads",
+	() =>
 		Effect.gen(function* () {
 			const artifacts = yield* ExecutableArtifacts;
 			const gate = yield* ArtifactLookupGate;
@@ -94,8 +95,7 @@ layer(concurrentLayer, { excludeTestServices: true })((test) => {
 			]);
 			expect(concurrentReads).toHaveLength(1);
 		}),
-	);
-});
+);
 
 const oversizedCode = "x".repeat(SANDBOX_LIMITS.compiler.javascriptBytes + 1);
 const mismatchId = SandboxScriptId.make("compiled-artifact-row-hash-mismatch");
@@ -140,8 +140,9 @@ const invalidArtifactsLayer = compiledArtifactsLayer(
 	),
 );
 
-layer(invalidArtifactsLayer, { excludeTestServices: true })((test) => {
-	test.effect("does not cache mismatched, oversized, or unsupported compiled bytes", () =>
+withLayer(invalidArtifactsLayer).live(
+	"does not cache mismatched, oversized, or unsupported compiled bytes",
+	() =>
 		Effect.gen(function* () {
 			const artifacts = yield* ExecutableArtifacts;
 			for (const { principal } of invalidArtifacts) {
@@ -150,8 +151,7 @@ layer(invalidArtifactsLayer, { excludeTestServices: true })((test) => {
 				expect(invalidReads.get(principal.scriptId)).toBe(2);
 			}
 		}),
-	);
-});
+);
 
 const retryScriptId = SandboxScriptId.make("compiled-artifact-retry");
 const retryCode = "compiled-artifact-after-retry";
@@ -167,8 +167,9 @@ const retryLayer = compiledArtifactsLayer(
 	),
 );
 
-layer(retryLayer, { excludeTestServices: true })((test) => {
-	test.effect("retries a failed lookup and returns newly available compiled bytes", () =>
+withLayer(retryLayer).live(
+	"retries a failed lookup and returns newly available compiled bytes",
+	() =>
 		Effect.gen(function* () {
 			const artifacts = yield* ExecutableArtifacts;
 			assertExitFails(
@@ -182,5 +183,4 @@ layer(retryLayer, { excludeTestServices: true })((test) => {
 			});
 			expect(retryReads).toBe(2);
 		}),
-	);
-});
+);

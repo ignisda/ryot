@@ -13,7 +13,7 @@ import { fixtureManifest } from "@ryot-io/contract/testing";
 import { makeUserSubject } from "@ryot-io/sandbox/host/run-input.test-support";
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Duration, Effect, Fiber, Layer, Ref, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -84,6 +84,8 @@ const runtimeHostLayer = Layer.mergeAll(
 	Layer.succeed(ServerRun, { id: "run-1" }),
 	FetchHttpClient.layer,
 ).pipe(Layer.provideMerge(isolatedDatabaseLayer("runtime_host")));
+
+const harness = withLayer(runtimeHostLayer);
 
 describe("runtime sandbox host functions", () => {
 	layer(runtimeHostLayer)((test) => {
@@ -167,95 +169,83 @@ describe("runtime sandbox host functions", () => {
 				}),
 		);
 	});
-	layer(runtimeHostLayer)((test) => {
-		test.effect(
-			"reads persistent completion without claiming and retains its namespace across server runs",
-			() =>
-				Effect.gen(function* () {
-					const host = yield* storedValuesHost;
-					expect(yield* host.getPersistentValue(input, "completion")).toBeNull();
-					expect(yield* host.claimPersistentValue(input, "completion", true, 60)).toEqual({
-						claimed: true,
-					});
-					const restarted = yield* storedValuesHost.pipe(
-						Effect.provideService(ServerRun, { id: "run-2" }),
-					);
-					expect(yield* restarted.getPersistentValue(input, "completion")).toBe(true);
-					expect(
-						yield* restarted.getPersistentValue(
-							{ ...input, principal: { ...input.principal, scriptSlug: "other-script" } },
-							"completion",
-						),
-					).toBeNull();
-					expect(yield* host.claimPersistentValue(input, "completion", false, 60)).toEqual({
-						value: true,
-						claimed: false,
-					});
-				}),
-		);
-	});
-
-	layer(runtimeHostLayer)((test) => {
-		test.effect("replays a durable persistent claim as the original successful claim", () =>
+	harness.effect(
+		"reads persistent completion without claiming and retains its namespace across server runs",
+		() =>
 			Effect.gen(function* () {
 				const host = yield* storedValuesHost;
-				const durableInput = {
-					...input,
-					executionId: "workflow-1-host-0",
-					workflowExecutionId: "workflow-1",
-				};
-
-				expect(yield* host.claimPersistentValue(durableInput, "answer", { value: 42 }, 60)).toEqual(
-					{ claimed: true },
+				expect(yield* host.getPersistentValue(input, "completion")).toBeNull();
+				expect(yield* host.claimPersistentValue(input, "completion", true, 60)).toEqual({
+					claimed: true,
+				});
+				const restarted = yield* storedValuesHost.pipe(
+					Effect.provideService(ServerRun, { id: "run-2" }),
 				);
-				expect(yield* host.claimPersistentValue(durableInput, "answer", { value: 42 }, 60)).toEqual(
-					{ claimed: true },
-				);
+				expect(yield* restarted.getPersistentValue(input, "completion")).toBe(true);
 				expect(
-					yield* host.claimPersistentValue(
-						{
-							...durableInput,
-							executionId: "workflow-2-host-0",
-							workflowExecutionId: "workflow-2",
-						},
-						"answer",
-						{ value: 43 },
-						60,
+					yield* restarted.getPersistentValue(
+						{ ...input, principal: { ...input.principal, scriptSlug: "other-script" } },
+						"completion",
 					),
-				).toEqual({ claimed: false, value: { value: 42 } });
-			}),
-		);
-	});
-
-	layer(runtimeHostLayer)((test) => {
-		// Port 1 refuses connections, so the request fails without reaching an application.
-		test.effect("marks a failed HTTP request as an uncertain external outcome", () =>
-			Effect.gen(function* () {
-				const host = yield* Effect.flatMap(HttpClient.HttpClient, hostWith);
-				const error = yield* host.httpCall(input, "POST", "http://127.0.0.1:1/").pipe(Effect.flip);
-
-				expect(error).toMatchObject({ data: { code: "external-uncertain" } });
-			}),
-		);
-	});
-
-	layer(runtimeHostLayer)((test) => {
-		test.effect("keeps an HTTP timeout readable and marks its external outcome uncertain", () =>
-			Effect.gen(function* () {
-				const host = yield* hostWith(HttpClient.make(() => Effect.never));
-				const request = yield* host
-					.httpCall(input, "POST", "https://provider.test/library/sections")
-					.pipe(Effect.flip, Effect.forkChild);
-
-				yield* TestClock.adjust(Duration.millis(SANDBOX_LIMITS.http.timeoutMs));
-
-				expect(yield* Fiber.join(request)).toEqual({
-					data: { code: "external-uncertain" },
-					message: `httpCall timed out after ${SANDBOX_LIMITS.http.timeoutMs} ms`,
+				).toBeNull();
+				expect(yield* host.claimPersistentValue(input, "completion", false, 60)).toEqual({
+					value: true,
+					claimed: false,
 				});
 			}),
-		);
-	});
+	);
+
+	harness.effect("replays a durable persistent claim as the original successful claim", () =>
+		Effect.gen(function* () {
+			const host = yield* storedValuesHost;
+			const durableInput = {
+				...input,
+				executionId: "workflow-1-host-0",
+				workflowExecutionId: "workflow-1",
+			};
+
+			expect(yield* host.claimPersistentValue(durableInput, "answer", { value: 42 }, 60)).toEqual({
+				claimed: true,
+			});
+			expect(yield* host.claimPersistentValue(durableInput, "answer", { value: 42 }, 60)).toEqual({
+				claimed: true,
+			});
+			expect(
+				yield* host.claimPersistentValue(
+					{ ...durableInput, executionId: "workflow-2-host-0", workflowExecutionId: "workflow-2" },
+					"answer",
+					{ value: 43 },
+					60,
+				),
+			).toEqual({ claimed: false, value: { value: 42 } });
+		}),
+	);
+
+	// Port 1 refuses connections, so the request fails without reaching an application.
+	harness.effect("marks a failed HTTP request as an uncertain external outcome", () =>
+		Effect.gen(function* () {
+			const host = yield* Effect.flatMap(HttpClient.HttpClient, hostWith);
+			const error = yield* host.httpCall(input, "POST", "http://127.0.0.1:1/").pipe(Effect.flip);
+
+			expect(error).toMatchObject({ data: { code: "external-uncertain" } });
+		}),
+	);
+
+	harness.effect("keeps an HTTP timeout readable and marks its external outcome uncertain", () =>
+		Effect.gen(function* () {
+			const host = yield* hostWith(HttpClient.make(() => Effect.never));
+			const request = yield* host
+				.httpCall(input, "POST", "https://provider.test/library/sections")
+				.pipe(Effect.flip, Effect.forkChild);
+
+			yield* TestClock.adjust(Duration.millis(SANDBOX_LIMITS.http.timeoutMs));
+
+			expect(yield* Fiber.join(request)).toEqual({
+				data: { code: "external-uncertain" },
+				message: `httpCall timed out after ${SANDBOX_LIMITS.http.timeoutMs} ms`,
+			});
+		}),
+	);
 
 	describe("sandbox HTTP redirects admit every matched hop", () => {
 		type Sent = Readonly<{
@@ -290,8 +280,9 @@ describe("runtime sandbox host functions", () => {
 				return { client, sent: Ref.get(sent) };
 			});
 
-		layer(runtimeHostLayer)((test) => {
-			test.effect("rewrites a PUT after a relative 303 and preserves same-origin credentials", () =>
+		harness.effect(
+			"rewrites a PUT after a relative 303 and preserves same-origin credentials",
+			() =>
 				Effect.gen(function* () {
 					const { sent, client } = yield* redirecting({
 						"https://a.test/see-other": redirect(303, "/other"),
@@ -320,78 +311,71 @@ describe("runtime sandbox host functions", () => {
 					});
 					expect(requests[1]?.headers).not.toHaveProperty("content-type");
 				}),
-			);
-		});
+		);
 
-		layer(runtimeHostLayer)((test) => {
-			test.effect("checks every hop against the permit before requesting it", () =>
-				Effect.gen(function* () {
-					const { sent, client } = yield* redirecting({
-						"https://open.test/start": redirect(307, "https://open.test/moved"),
-						"https://open.test/moved": redirect(302, "https://cdn.test/data?token=t"),
-					});
-					const permitted: Array<string> = [];
-					const host = yield* hostWith(client, {
-						permit: (runInput, url) => {
-							permitted.push(url);
-							expect(runInput).toBe(input);
-							return new URL(url).origin === "https://open.test"
-								? Effect.void
-								: Effect.fail({ message: "refused" });
-						},
-					});
+		harness.effect("checks every hop against the permit before requesting it", () =>
+			Effect.gen(function* () {
+				const { sent, client } = yield* redirecting({
+					"https://open.test/start": redirect(307, "https://open.test/moved"),
+					"https://open.test/moved": redirect(302, "https://cdn.test/data?token=t"),
+				});
+				const permitted: Array<string> = [];
+				const host = yield* hostWith(client, {
+					permit: (runInput, url) => {
+						permitted.push(url);
+						expect(runInput).toBe(input);
+						return new URL(url).origin === "https://open.test"
+							? Effect.void
+							: Effect.fail({ message: "refused" });
+					},
+				});
 
-					const error = yield* host
-						.httpCall(input, "POST", "https://open.test/start", { body: "payload" })
-						.pipe(Effect.flip);
+				const error = yield* host
+					.httpCall(input, "POST", "https://open.test/start", { body: "payload" })
+					.pipe(Effect.flip);
 
-					expect(error).toEqual({ message: "refused" });
-					expect(permitted).toEqual([
-						"https://open.test/start",
-						"https://open.test/moved",
-						"https://cdn.test/data?token=t",
-					]);
-					expect((yield* sent).map(({ url }) => url)).toEqual([
-						"https://open.test/start",
-						"https://open.test/moved",
-					]);
-				}),
-			);
-		});
+				expect(error).toEqual({ message: "refused" });
+				expect(permitted).toEqual([
+					"https://open.test/start",
+					"https://open.test/moved",
+					"https://cdn.test/data?token=t",
+				]);
+				expect((yield* sent).map(({ url }) => url)).toEqual([
+					"https://open.test/start",
+					"https://open.test/moved",
+				]);
+			}),
+		);
 
-		layer(runtimeHostLayer)((test) => {
-			test.effect("does not count the permit's time against the request timeout", () =>
-				Effect.gen(function* () {
-					const { client } = yield* redirecting({});
-					const host = yield* hostWith(client, {
-						permit: () => Effect.sleep(Duration.millis(SANDBOX_LIMITS.http.timeoutMs * 2)),
-					});
-					const request = yield* host
-						.httpCall(input, "GET", "https://open.test/slow-permit")
-						.pipe(Effect.forkChild);
+		harness.effect("does not count the permit's time against the request timeout", () =>
+			Effect.gen(function* () {
+				const { client } = yield* redirecting({});
+				const host = yield* hostWith(client, {
+					permit: () => Effect.sleep(Duration.millis(SANDBOX_LIMITS.http.timeoutMs * 2)),
+				});
+				const request = yield* host
+					.httpCall(input, "GET", "https://open.test/slow-permit")
+					.pipe(Effect.forkChild);
 
-					yield* TestClock.adjust(Duration.millis(SANDBOX_LIMITS.http.timeoutMs * 2));
+				yield* TestClock.adjust(Duration.millis(SANDBOX_LIMITS.http.timeoutMs * 2));
 
-					expect(yield* Fiber.join(request)).toMatchObject({ body: "ok", status: 200 });
-				}),
-			);
-		});
+				expect(yield* Fiber.join(request)).toMatchObject({ body: "ok", status: 200 });
+			}),
+		);
 
-		layer(runtimeHostLayer)((test) => {
-			test.effect("refuses a redirect to a non-HTTP location without requesting it", () =>
-				Effect.gen(function* () {
-					const { sent, client } = yield* redirecting({
-						"https://open.test/start": redirect(302, "file:///etc/passwd"),
-					});
-					const host = yield* hostWith(withEgressPolicy(client, publicEgressPolicy));
-					const error = yield* host
-						.httpCall(input, "GET", "https://open.test/start")
-						.pipe(Effect.flip);
+		harness.effect("refuses a redirect to a non-HTTP location without requesting it", () =>
+			Effect.gen(function* () {
+				const { sent, client } = yield* redirecting({
+					"https://open.test/start": redirect(302, "file:///etc/passwd"),
+				});
+				const host = yield* hostWith(withEgressPolicy(client, publicEgressPolicy));
+				const error = yield* host
+					.httpCall(input, "GET", "https://open.test/start")
+					.pipe(Effect.flip);
 
-					expect(error).toEqual({ message: "httpCall redirect location is not an HTTP(S) URL" });
-					expect((yield* sent).map(({ url }) => url)).toEqual(["https://open.test/start"]);
-				}),
-			);
-		});
+				expect(error).toEqual({ message: "httpCall redirect location is not an HTTP(S) URL" });
+				expect((yield* sent).map(({ url }) => url)).toEqual(["https://open.test/start"]);
+			}),
+		);
 	});
 });

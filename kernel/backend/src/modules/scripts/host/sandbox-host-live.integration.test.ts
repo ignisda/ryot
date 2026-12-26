@@ -13,7 +13,7 @@ import {
 import { SandboxStateStore } from "@ryot-io/sandbox/host/state-store";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { sql } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
@@ -122,8 +122,9 @@ const recordingHostFunctionsLayer = SandboxHostFunctionsLive.pipe(
 	),
 );
 
-layer(recordingHostFunctionsLayer)("SandboxHostFunctionsLive job identity", (it) => {
-	it.effect("runs host calls for the job that bound them, whichever fiber settles them", () =>
+withLayer(recordingHostFunctionsLayer).effect(
+	"runs host calls for the job that bound them, whichever fiber settles them",
+	() =>
 		Effect.gen(function* () {
 			const { bind } = yield* SandboxHostFunctions;
 			const input = makeSubjectRunInput(automationRunSubject(UserId.make("user_1")));
@@ -137,8 +138,7 @@ layer(recordingHostFunctionsLayer)("SandboxHostFunctionsLive job identity", (it)
 
 			expect(recordedJobs).toEqual(["current", null]);
 		}),
-	);
-});
+);
 
 const exhaustedApplicationPoolLayer = SandboxStateStoreLive.pipe(
 	Layer.provide(
@@ -154,35 +154,33 @@ const exhaustedApplicationPoolLayer = SandboxStateStoreLive.pipe(
 	Layer.provideMerge(isolatedDatabaseLayer("sandbox_state", { maxConnections: 1 })),
 );
 
-layer(exhaustedApplicationPoolLayer)("SandboxStateStoreLive", (it) => {
-	it.effect(
-		"keeps protection state available while application statements hold every pooled connection",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const store = yield* SandboxStateStore;
-				const held = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const holder = yield* session
-					.transaction(
-						session
-							.run((db) => db.execute(sql`select 1`))
-							.pipe(
-								Effect.andThen(Deferred.succeed(held, undefined)),
-								Effect.andThen(Deferred.await(release)),
-							),
-					)
-					.pipe(Effect.forkChild);
-				yield* Deferred.await(held);
-				const key = `sandbox:test:${yield* randomUuid}`;
-				const written = yield* store.update([key], () => ({
-					result: "written",
-					writes: new Map([[key, { value: "protected" }]]),
-				}));
-				expect(written).toBe("written");
-				expect(yield* store.read([key])).toEqual(new Map([[key, "protected"]]));
-				yield* Deferred.succeed(release, undefined);
-				yield* Fiber.join(holder);
-			}),
-	);
-});
+withLayer(exhaustedApplicationPoolLayer).effect(
+	"keeps protection state available while application statements hold every pooled connection",
+	() =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const store = yield* SandboxStateStore;
+			const held = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const holder = yield* session
+				.transaction(
+					session
+						.run((db) => db.execute(sql`select 1`))
+						.pipe(
+							Effect.andThen(Deferred.succeed(held, undefined)),
+							Effect.andThen(Deferred.await(release)),
+						),
+				)
+				.pipe(Effect.forkChild);
+			yield* Deferred.await(held);
+			const key = `sandbox:test:${yield* randomUuid}`;
+			const written = yield* store.update([key], () => ({
+				result: "written",
+				writes: new Map([[key, { value: "protected" }]]),
+			}));
+			expect(written).toBe("written");
+			expect(yield* store.read([key])).toEqual(new Map([[key, "protected"]]));
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(holder);
+		}),
+);

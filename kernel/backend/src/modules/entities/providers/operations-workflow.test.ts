@@ -10,7 +10,7 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
@@ -64,8 +64,9 @@ const operationsLayer = EntityImportWorkflowOperationsLive.pipe(
 	),
 );
 
-layer(operationsLayer)((test) => {
-	test.effect("commits the provider completion as an owner-scoped kernel trigger", () => {
+withLayer(operationsLayer).effect(
+	"commits the provider completion as an owner-scoped kernel trigger",
+	() => {
 		const command = {
 			...rootLifecycleCommand({
 				occurredAt: now,
@@ -125,5 +126,5 @@ layer(operationsLayer)((test) => {
 			Effect.provideService(WorkflowInstance, instance),
 			Effect.provideService(WorkflowEngine, makeWorkflowActivityEngine(instance)),
 		);
-	});
-});
+	},
+);

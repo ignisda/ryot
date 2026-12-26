@@ -8,7 +8,7 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { buildDefinitionSnapshot } from "@ryot-io/definitions/snapshot";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
@@ -65,8 +65,9 @@ const repositoryLayer = EventSchemaReader.layer.pipe(
 	Layer.provideMerge(makePluginRuntimeResolverTestLayer()),
 );
 
-layer(repositoryLayer)((test) => {
-	test.effect("resolves same-slug event schemas by their entity schema owner", () =>
+withLayer(repositoryLayer).effect(
+	"resolves same-slug event schemas by their entity schema owner",
+	() =>
 		Effect.gen(function* () {
 			const repository = yield* EventSchemaReader;
 			expect(
@@ -94,5 +95,4 @@ layer(repositoryLayer)((test) => {
 				}),
 			).toBeNull();
 		}),
-	);
-});
+);

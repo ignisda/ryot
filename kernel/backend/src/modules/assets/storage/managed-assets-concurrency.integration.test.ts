@@ -4,7 +4,7 @@ import type { ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schem
 import { UserId } from "@ryot-io/contract/schema/brands";
 import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { and, eq } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer } from "effect";
@@ -140,8 +140,9 @@ layer(testLayer)((test) => {
 	);
 });
 
-layer(referenceTestLayer)((test) => {
-	test.effect("the collector skips an asset while its reference writer is in flight", () =>
+withLayer(referenceTestLayer).effect(
+	"the collector skips an asset while its reference writer is in flight",
+	() =>
 		Effect.gen(function* () {
 			const session = yield* DatabaseSession;
 			const assetReferences = yield* makeManagedAssetReferenceLocker;
@@ -218,5 +219,4 @@ layer(referenceTestLayer)((test) => {
 			);
 			expect(due).toEqual([locator]);
 		}),
-	);
-});
+);

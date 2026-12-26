@@ -21,7 +21,7 @@ import {
 import { SandboxExecutionAuthority } from "@ryot-io/sandbox/host/authority";
 import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
 import { Context, Effect, Exit, Layer, Option, Ref, Schema } from "effect";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
@@ -389,7 +389,7 @@ const recordingPopulationLayer = (
 		}),
 	);
 
-layer(
+withLayer(() =>
 	KernelWorkflowReferencesLive.pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
@@ -420,70 +420,66 @@ layer(
 			),
 		),
 	),
-)((test) => {
-	test.effect("replays capture publication without resolving the collector temporary handle", () =>
-		Effect.gen(function* () {
-			const references = yield* KernelWorkflowReferences;
-			const result = yield* references.execute(
-				KERNEL_PROCESS_IMPORT_CHUNKS_WORKFLOW,
-				{
-					runId: "run-1",
-					operation: {
-						ordinal: 0,
-						action: "capture",
-						phase: "collection",
-						captureId: "page-1",
-						checkpoint: { page: 1 },
-						handle: "deleted-temporary-handle",
-					},
+).effect("replays capture publication without resolving the collector temporary handle", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		const result = yield* references.execute(
+			KERNEL_PROCESS_IMPORT_CHUNKS_WORKFLOW,
+			{
+				runId: "run-1",
+				operation: {
+					ordinal: 0,
+					action: "capture",
+					phase: "collection",
+					captureId: "page-1",
+					checkpoint: { page: 1 },
+					handle: "deleted-temporary-handle",
 				},
-				"background",
-				"capture-child",
-				"run-1-import",
-				yield* callerAuthority({ type: "user", userId: UserId.make("user-1") }),
-			);
-			expect(result).toEqual({
-				captureId: "page-1",
-				handle: "deleted-temporary-handle",
-				inputFingerprint: "persisted-checksum",
-			});
-		}),
-	);
-});
+			},
+			"background",
+			"capture-child",
+			"run-1-import",
+			yield* callerAuthority({ type: "user", userId: UserId.make("user-1") }),
+		);
+		expect(result).toEqual({
+			captureId: "page-1",
+			handle: "deleted-temporary-handle",
+			inputFingerprint: "persisted-checksum",
+		});
+	}),
+);
 
-layer(
+withLayer(() =>
 	referencesLayer(unownedRepositories).pipe(
 		Layer.provideMerge(recordingEngineLayer(() => Effect.succeed({ id: "entity-1" }))),
 	),
-)((test) => {
-	test.effect("binds kernel workflow user ids to the trusted execution subject", () =>
-		Effect.gen(function* () {
-			const references = yield* KernelWorkflowReferences;
-			const subject = { type: "user" as const, userId: UserId.make("trusted-user") };
-			yield* references.execute(
-				KERNEL_ENTITY_IMPORT_WORKFLOW,
-				{
-					providerId: "zeta",
-					externalId: "record-1",
-					entitySchemaSlug: "record",
-					origin: { kind: "import" },
-					userId: "attacker-selected-user",
-				},
-				"interactive",
-				"entity-import-execution",
-				"parent-execution",
-				yield* callerAuthority(subject),
-			);
+).effect("binds kernel workflow user ids to the trusted execution subject", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		const subject = { type: "user" as const, userId: UserId.make("trusted-user") };
+		yield* references.execute(
+			KERNEL_ENTITY_IMPORT_WORKFLOW,
+			{
+				providerId: "zeta",
+				externalId: "record-1",
+				entitySchemaSlug: "record",
+				origin: { kind: "import" },
+				userId: "attacker-selected-user",
+			},
+			"interactive",
+			"entity-import-execution",
+			"parent-execution",
+			yield* callerAuthority(subject),
+		);
 
-			expect(yield* (yield* RecordedWorkflowDispatches).payloads).toMatchObject([
-				{
-					executionId: "entity-import-execution",
-					entityScope: { type: "global", userId: "trusted-user" },
-				},
-			]);
-		}),
-	);
-});
+		expect(yield* (yield* RecordedWorkflowDispatches).payloads).toMatchObject([
+			{
+				executionId: "entity-import-execution",
+				entityScope: { type: "global", userId: "trusted-user" },
+			},
+		]);
+	}),
+);
 
 const slugResolvingReferencesLayer = Layer.provide(
 	KernelWorkflowReferencesLive,
@@ -508,38 +504,36 @@ const slugResolvingReferencesLayer = Layer.provide(
 	),
 );
 
-layer(
+withLayer(() =>
 	slugResolvingReferencesLayer.pipe(
 		Layer.provideMerge(recordingEngineLayer(() => Effect.succeed({ id: "entity-1" }))),
 	),
-)((test) => {
-	test.effect("resolves plugin provider slugs before queueing entity imports", () =>
-		Effect.gen(function* () {
-			const references = yield* KernelWorkflowReferences;
-			yield* references.execute(
-				KERNEL_ENTITY_IMPORT_WORKFLOW,
-				{
-					externalId: "group-1",
-					origin: { kind: "import" },
-					providerSlug: "group.alpha",
-					entitySchemaSlug: "attacker-selected-schema",
-				},
-				"interactive",
-				"entity-import-execution",
-				"parent-execution",
-				yield* callerAuthority({ type: "user", userId: UserId.make("trusted-user") }),
-			);
+).effect("resolves plugin provider slugs before queueing entity imports", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		yield* references.execute(
+			KERNEL_ENTITY_IMPORT_WORKFLOW,
+			{
+				externalId: "group-1",
+				origin: { kind: "import" },
+				providerSlug: "group.alpha",
+				entitySchemaSlug: "attacker-selected-schema",
+			},
+			"interactive",
+			"entity-import-execution",
+			"parent-execution",
+			yield* callerAuthority({ type: "user", userId: UserId.make("trusted-user") }),
+		);
 
-			expect(yield* (yield* RecordedWorkflowDispatches).payloads).toEqual([
-				objectContaining({
-					entitySchemaSlug: "group",
-					providerId: "provider-group-alpha",
-					entityScope: { type: "global", userId: "trusted-user" },
-				}),
-			]);
-		}),
-	);
-});
+		expect(yield* (yield* RecordedWorkflowDispatches).payloads).toEqual([
+			objectContaining({
+				entitySchemaSlug: "group",
+				providerId: "provider-group-alpha",
+				entityScope: { type: "global", userId: "trusted-user" },
+			}),
+		]);
+	}),
+);
 
 const ownedRepositories = Layer.mergeAll(
 	makeImportsRepositoryTestLayer({
@@ -576,194 +570,192 @@ const ownedRepositories = Layer.mergeAll(
 	mockIntegrationsRepository({}),
 );
 
-layer(
+withLayer(() =>
 	referencesLayer(ownedRepositories).pipe(
 		Layer.provideMerge(
 			recordingEngineLayer(() => Effect.succeed({ issues: [], summary: [], confirmed: [] })),
 		),
 	),
-)((test) => {
-	test.effect("keeps import handles opaque across the kernel child boundary", () =>
-		Effect.gen(function* () {
-			const references = yield* KernelWorkflowReferences;
-			yield* references.execute(
-				KERNEL_PROCESS_IMPORT_CHUNKS_WORKFLOW,
-				{
-					runId: "run-1",
-					operation: {
-						ordinal: 0,
-						action: "apply",
-						batchId: "batch",
-						captureId: "capture",
-						inputFingerprint: "fingerprint",
-					},
-				},
-				"background",
-				"child-execution",
-				"parent/execution",
-				yield* callerAuthority({ type: "user", userId: UserId.make("trusted-user") }),
-			);
-
-			expect(yield* (yield* RecordedWorkflowDispatches).payloads).toEqual([
-				objectContaining({
+).effect("keeps import handles opaque across the kernel child boundary", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		yield* references.execute(
+			KERNEL_PROCESS_IMPORT_CHUNKS_WORKFLOW,
+			{
+				runId: "run-1",
+				operation: {
 					ordinal: 0,
+					action: "apply",
 					batchId: "batch",
 					captureId: "capture",
-					userId: "trusted-user",
 					inputFingerprint: "fingerprint",
-					artifactOwnerExecutionId: "parent/execution",
+				},
+			},
+			"background",
+			"child-execution",
+			"parent/execution",
+			yield* callerAuthority({ type: "user", userId: UserId.make("trusted-user") }),
+		);
+
+		expect(yield* (yield* RecordedWorkflowDispatches).payloads).toEqual([
+			objectContaining({
+				ordinal: 0,
+				batchId: "batch",
+				captureId: "capture",
+				userId: "trusted-user",
+				inputFingerprint: "fingerprint",
+				artifactOwnerExecutionId: "parent/execution",
+			}),
+		]);
+	}),
+);
+
+const harness = withLayer(() =>
+	referencesLayer(unownedRepositories).pipe(Layer.provideMerge(unusedEngineLayer)),
+);
+
+harness.effect("rejects user-scoped kernel workflows for system executions", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		const exit = yield* Effect.exit(
+			references.execute(
+				KERNEL_ENTITY_IMPORT_WORKFLOW,
+				{
+					providerId: "zeta",
+					externalId: "record-1",
+					entitySchemaSlug: "record",
+					origin: { kind: "import" },
+					userId: "attacker-selected-user",
+				},
+				"interactive",
+				"entity-import-execution",
+				"parent-execution",
+				yield* callerAuthority({ type: "system" }),
+			),
+		);
+
+		expect(exit.toString()).toContain("is not available for system executions");
+	}),
+);
+
+harness.effect("rejects an import run owned by another user", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		const exit = yield* Effect.exit(
+			references.execute(
+				KERNEL_PROCESS_IMPORT_CHUNKS_WORKFLOW,
+				{
+					totalItems: 0,
+					failureCount: 0,
+					writeItemCount: 0,
+					runId: "victim-run",
+					chunkHandles: ["harvest-handle-0"],
+				},
+				"background",
+				"entity-import-execution",
+				"parent-execution",
+				yield* callerAuthority({ type: "user", userId: UserId.make("trusted-user") }),
+			),
+		);
+
+		expect(exit.toString()).toContain(
+			"import run 'victim-run' does not belong to the executing user",
+		);
+	}),
+);
+
+harness.effect("rejects a trusted integration subject owned by another user", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		const exit = yield* Effect.exit(
+			references.execute(
+				KERNEL_ENTITY_IMPORT_WORKFLOW,
+				{
+					providerId: "zeta",
+					externalId: "record-1",
+					entitySchemaSlug: "record",
+					origin: { kind: "import" },
+				},
+				"interactive",
+				"entity-import-execution",
+				"parent-execution",
+				yield* callerAuthority({
+					type: "user",
+					userId: UserId.make("trusted-user"),
+					integrationId: IntegrationId.make("victim-integration"),
 				}),
+			),
+		);
+
+		expect(exit.toString()).toContain(
+			"integration 'victim-integration' does not belong to the executing user",
+		);
+	}),
+);
+
+const populationHarness = withLayer(() =>
+	populationReferencesLayer().pipe(Layer.provideMerge(recordingPopulationLayer())),
+);
+
+populationHarness.effect(
+	"dispatches bounded provider population items with deterministic child ids using a cross-plugin provider",
+	() =>
+		Effect.gen(function* () {
+			const references = yield* KernelWorkflowReferences;
+			const result = yield* references.execute(
+				KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
+				{
+					mode: "refresh",
+					items: [
+						{
+							externalId: "record-1",
+							entitySchemaSlug: "record",
+							providerId: "provider-record-catalog",
+						},
+						{
+							externalId: "record-2",
+							entitySchemaSlug: "record",
+							providerId: "provider-record-catalog",
+						},
+					],
+				},
+				"interactive",
+				"population-reference",
+				"parent-execution",
+				yield* populationAuthority({ type: "system" }),
+			);
+
+			const dispatches = yield* RecordedWorkflowDispatches;
+			expect(result).toMatchObject([
+				{ id: populatedEntityId("population-reference-item-0") },
+				{ id: populatedEntityId("population-reference-item-1") },
 			]);
-		}),
-	);
-});
-
-layer(referencesLayer(unownedRepositories).pipe(Layer.provideMerge(unusedEngineLayer)))((test) => {
-	test.effect("rejects user-scoped kernel workflows for system executions", () =>
-		Effect.gen(function* () {
-			const references = yield* KernelWorkflowReferences;
-			const exit = yield* Effect.exit(
-				references.execute(
-					KERNEL_ENTITY_IMPORT_WORKFLOW,
-					{
-						providerId: "zeta",
-						externalId: "record-1",
-						entitySchemaSlug: "record",
-						origin: { kind: "import" },
-						userId: "attacker-selected-user",
-					},
-					"interactive",
-					"entity-import-execution",
-					"parent-execution",
-					yield* callerAuthority({ type: "system" }),
-				),
-			);
-
-			expect(exit.toString()).toContain("is not available for system executions");
-		}),
-	);
-});
-
-layer(referencesLayer(unownedRepositories).pipe(Layer.provideMerge(unusedEngineLayer)))((test) => {
-	test.effect("rejects an import run owned by another user", () =>
-		Effect.gen(function* () {
-			const references = yield* KernelWorkflowReferences;
-			const exit = yield* Effect.exit(
-				references.execute(
-					KERNEL_PROCESS_IMPORT_CHUNKS_WORKFLOW,
-					{
-						totalItems: 0,
-						failureCount: 0,
-						writeItemCount: 0,
-						runId: "victim-run",
-						chunkHandles: ["harvest-handle-0"],
-					},
-					"background",
-					"entity-import-execution",
-					"parent-execution",
-					yield* callerAuthority({ type: "user", userId: UserId.make("trusted-user") }),
-				),
-			);
-
-			expect(exit.toString()).toContain(
-				"import run 'victim-run' does not belong to the executing user",
-			);
-		}),
-	);
-});
-
-layer(referencesLayer(unownedRepositories).pipe(Layer.provideMerge(unusedEngineLayer)))((test) => {
-	test.effect("rejects a trusted integration subject owned by another user", () =>
-		Effect.gen(function* () {
-			const references = yield* KernelWorkflowReferences;
-			const exit = yield* Effect.exit(
-				references.execute(
-					KERNEL_ENTITY_IMPORT_WORKFLOW,
-					{
-						providerId: "zeta",
-						externalId: "record-1",
-						entitySchemaSlug: "record",
-						origin: { kind: "import" },
-					},
-					"interactive",
-					"entity-import-execution",
-					"parent-execution",
-					yield* callerAuthority({
-						type: "user",
-						userId: UserId.make("trusted-user"),
-						integrationId: IntegrationId.make("victim-integration"),
-					}),
-				),
-			);
-
-			expect(exit.toString()).toContain(
-				"integration 'victim-integration' does not belong to the executing user",
-			);
-		}),
-	);
-});
-
-layer(populationReferencesLayer().pipe(Layer.provideMerge(recordingPopulationLayer())))((test) => {
-	test.effect(
-		"dispatches bounded provider population items with deterministic child ids using a cross-plugin provider",
-		() =>
-			Effect.gen(function* () {
-				const references = yield* KernelWorkflowReferences;
-				const result = yield* references.execute(
-					KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
-					{
-						mode: "refresh",
-						items: [
-							{
-								externalId: "record-1",
-								entitySchemaSlug: "record",
-								providerId: "provider-record-catalog",
-							},
-							{
-								externalId: "record-2",
-								entitySchemaSlug: "record",
-								providerId: "provider-record-catalog",
-							},
-						],
-					},
-					"interactive",
-					"population-reference",
-					"parent-execution",
-					yield* populationAuthority({ type: "system" }),
-				);
-
-				const dispatches = yield* RecordedWorkflowDispatches;
-				expect(result).toMatchObject([
-					{ id: populatedEntityId("population-reference-item-0") },
-					{ id: populatedEntityId("population-reference-item-1") },
-				]);
-				expect(yield* dispatches.executionIds).toEqual([
-					"population-reference-item-0",
-					"population-reference-item-1",
-				]);
-				expect(yield* dispatches.payloads).toEqual([
-					objectContaining({
-						level: "full",
-						mode: "refresh",
-						externalId: "record-1",
-						entitySchemaSlug: "record",
-						providerId: "provider-record-catalog",
-						executionId: "population-reference-item-0",
-						entityScope: { userId: null, type: "global" },
-						command: objectContaining({
-							itemIdentity: "kernel:provider-entity-population:0",
-							causation: objectContaining({
-								source: "provider-refresh",
-								executionId: "population-reference-item-0",
-								providerExecutionId: "population-reference-item-0",
-							}),
+			expect(yield* dispatches.executionIds).toEqual([
+				"population-reference-item-0",
+				"population-reference-item-1",
+			]);
+			expect(yield* dispatches.payloads).toEqual([
+				objectContaining({
+					level: "full",
+					mode: "refresh",
+					externalId: "record-1",
+					entitySchemaSlug: "record",
+					providerId: "provider-record-catalog",
+					executionId: "population-reference-item-0",
+					entityScope: { userId: null, type: "global" },
+					command: objectContaining({
+						itemIdentity: "kernel:provider-entity-population:0",
+						causation: objectContaining({
+							source: "provider-refresh",
+							executionId: "population-reference-item-0",
+							providerExecutionId: "population-reference-item-0",
 						}),
 					}),
-					objectContaining({ externalId: "record-2", executionId: "population-reference-item-1" }),
-				]);
-			}),
-	);
-});
+				}),
+				objectContaining({ externalId: "record-2", executionId: "population-reference-item-1" }),
+			]);
+		}),
+);
 
 layer(
 	populationReferencesLayer().pipe(
@@ -831,145 +823,135 @@ const populationInput = {
 	items: [{ providerId: "foreign", externalId: "record-1", entitySchemaSlug: "record" }],
 };
 
-layer(
+withLayer(() =>
 	populationReferencesLayer(undefined, "user").pipe(Layer.provideMerge(recordingPopulationLayer())),
-)((test) => {
-	test.effect(
-		"keeps private ownership and exact caller pins through kernel provider children",
-		() =>
-			Effect.gen(function* () {
-				const userId = UserId.make("private-owner");
-				const subject = { userId, type: "user" } as const;
-				const pinned = yield* populationAuthority(subject);
-				const principal = yield* Schema.decodeUnknownEffect(ScriptExecutionPrincipal)({
-					...pinned,
-					pluginRevision: { ...pinned.pluginRevision, scope: "user", ownerId: userId },
-				});
-				yield* (yield* KernelWorkflowReferences).execute(
-					KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
-					populationInput,
-					"background",
-					"private-population",
-					"private-parent",
-					principal,
-				);
-				expect(yield* (yield* RecordedWorkflowDispatches).payloads).toMatchObject([
-					{
-						pluginId: "provider-owner",
-						command: { writeContext: principal },
-						entityScope: { userId, type: "user" },
-					},
-				]);
-			}),
-	);
-});
-
-layer(populationReferencesLayer(() => false).pipe(Layer.provideMerge(recordingPopulationLayer())))(
-	(test) => {
-		test.effect("rejects unavailable user and unauthorized system provider population calls", () =>
-			Effect.gen(function* () {
-				const references = yield* KernelWorkflowReferences;
-				const userExit = yield* Effect.exit(
-					references.execute(
-						KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
-						populationInput,
-						"interactive",
-						"user-call",
-						"parent-execution",
-						yield* populationAuthority({ type: "user", userId: UserId.make("user-1") }),
-					),
-				);
-				expect(userExit.toString()).toContain("is unavailable or has no exact binding");
-
-				const ownershipExit = yield* Effect.exit(
-					references.execute(
-						KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
-						populationInput,
-						"interactive",
-						"foreign-call",
-						"parent-execution",
-						yield* populationAuthority({ type: "system" }),
-					),
-				);
-				expect(ownershipExit.toString()).toContain(
-					"is unavailable or has no exact binding to entity schema 'record' owned by plugin 'provider-owner'",
-				);
-				expect(yield* (yield* RecordedWorkflowDispatches).executionIds).toHaveLength(0);
-			}),
+).effect("keeps private ownership and exact caller pins through kernel provider children", () =>
+	Effect.gen(function* () {
+		const userId = UserId.make("private-owner");
+		const subject = { userId, type: "user" } as const;
+		const pinned = yield* populationAuthority(subject);
+		const principal = yield* Schema.decodeUnknownEffect(ScriptExecutionPrincipal)({
+			...pinned,
+			pluginRevision: { ...pinned.pluginRevision, scope: "user", ownerId: userId },
+		});
+		yield* (yield* KernelWorkflowReferences).execute(
+			KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
+			populationInput,
+			"background",
+			"private-population",
+			"private-parent",
+			principal,
 		);
-	},
+		expect(yield* (yield* RecordedWorkflowDispatches).payloads).toMatchObject([
+			{
+				pluginId: "provider-owner",
+				command: { writeContext: principal },
+				entityScope: { userId, type: "user" },
+			},
+		]);
+	}),
 );
 
-layer(
+withLayer(() =>
+	populationReferencesLayer(() => false).pipe(Layer.provideMerge(recordingPopulationLayer())),
+).effect("rejects unavailable user and unauthorized system provider population calls", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		const userExit = yield* Effect.exit(
+			references.execute(
+				KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
+				populationInput,
+				"interactive",
+				"user-call",
+				"parent-execution",
+				yield* populationAuthority({ type: "user", userId: UserId.make("user-1") }),
+			),
+		);
+		expect(userExit.toString()).toContain("is unavailable or has no exact binding");
+
+		const ownershipExit = yield* Effect.exit(
+			references.execute(
+				KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
+				populationInput,
+				"interactive",
+				"foreign-call",
+				"parent-execution",
+				yield* populationAuthority({ type: "system" }),
+			),
+		);
+		expect(ownershipExit.toString()).toContain(
+			"is unavailable or has no exact binding to entity schema 'record' owned by plugin 'provider-owner'",
+		);
+		expect(yield* (yield* RecordedWorkflowDispatches).executionIds).toHaveLength(0);
+	}),
+);
+
+withLayer(() =>
 	populationReferencesLayer((providerId) => providerId === "owned").pipe(
 		Layer.provideMerge(recordingPopulationLayer()),
 	),
-)((test) => {
-	test.effect("authorizes every provider population item before dispatching any child", () =>
-		Effect.gen(function* () {
+).effect("authorizes every provider population item before dispatching any child", () =>
+	Effect.gen(function* () {
+		const references = yield* KernelWorkflowReferences;
+		const exit = yield* Effect.exit(
+			references.execute(
+				KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
+				{
+					mode: "ensure",
+					items: [
+						{ providerId: "owned", externalId: "record-1", entitySchemaSlug: "record" },
+						{ providerId: "foreign", externalId: "record-2", entitySchemaSlug: "record" },
+					],
+				},
+				"interactive",
+				"population-reference",
+				"parent-execution",
+				yield* populationAuthority({ type: "system" }),
+			),
+		);
+
+		expect(exit.toString()).toContain(
+			"is unavailable or has no exact binding to entity schema 'record' owned by plugin 'provider-owner'",
+		);
+		expect(yield* (yield* RecordedWorkflowDispatches).executionIds).toHaveLength(0);
+	}),
+);
+
+populationHarness.effect(
+	"accepts 1-100 provider population items and rejects batches outside those bounds",
+	() => {
+		const item = {
+			externalId: "record-1",
+			entitySchemaSlug: "record",
+			providerId: "provider-record-catalog",
+		};
+		return Effect.gen(function* () {
 			const references = yield* KernelWorkflowReferences;
-			const exit = yield* Effect.exit(
-				references.execute(
+			for (const items of [[item], Array.from({ length: 100 }, () => item)]) {
+				yield* references.execute(
 					KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
-					{
-						mode: "ensure",
-						items: [
-							{ providerId: "owned", externalId: "record-1", entitySchemaSlug: "record" },
-							{ providerId: "foreign", externalId: "record-2", entitySchemaSlug: "record" },
-						],
-					},
+					{ items, mode: "ensure" },
 					"interactive",
-					"population-reference",
+					`valid-batch-${items.length}`,
 					"parent-execution",
 					yield* populationAuthority({ type: "system" }),
-				),
-			);
+				);
+			}
+			expect(yield* (yield* RecordedWorkflowDispatches).executionIds).toHaveLength(101);
 
-			expect(exit.toString()).toContain(
-				"is unavailable or has no exact binding to entity schema 'record' owned by plugin 'provider-owner'",
-			);
-			expect(yield* (yield* RecordedWorkflowDispatches).executionIds).toHaveLength(0);
-		}),
-	);
-});
-
-layer(populationReferencesLayer().pipe(Layer.provideMerge(recordingPopulationLayer())))((test) => {
-	test.effect(
-		"accepts 1-100 provider population items and rejects batches outside those bounds",
-		() => {
-			const item = {
-				externalId: "record-1",
-				entitySchemaSlug: "record",
-				providerId: "provider-record-catalog",
-			};
-			return Effect.gen(function* () {
-				const references = yield* KernelWorkflowReferences;
-				for (const items of [[item], Array.from({ length: 100 }, () => item)]) {
-					yield* references.execute(
+			for (const items of [[], Array.from({ length: 101 }, () => item)]) {
+				const exit = yield* Effect.exit(
+					references.execute(
 						KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
 						{ items, mode: "ensure" },
 						"interactive",
-						`valid-batch-${items.length}`,
+						"invalid-batch",
 						"parent-execution",
 						yield* populationAuthority({ type: "system" }),
-					);
-				}
-				expect(yield* (yield* RecordedWorkflowDispatches).executionIds).toHaveLength(101);
-
-				for (const items of [[], Array.from({ length: 101 }, () => item)]) {
-					const exit = yield* Effect.exit(
-						references.execute(
-							KERNEL_PROVIDER_ENTITY_POPULATION_WORKFLOW,
-							{ items, mode: "ensure" },
-							"interactive",
-							"invalid-batch",
-							"parent-execution",
-							yield* populationAuthority({ type: "system" }),
-						),
-					);
-					expect(exit.toString()).toContain("Invalid kernel workflow input");
-				}
-			});
-		},
-	);
-});
+					),
+				);
+				expect(exit.toString()).toContain("Invalid kernel workflow input");
+			}
+		});
+	},
+);

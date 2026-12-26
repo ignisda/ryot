@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { BunCrypto } from "@effect/platform-bun";
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Context, Effect, Layer, Ref } from "effect";
@@ -109,49 +109,45 @@ const bootstrapLayer = (options?: {
 		),
 	);
 
-layer(bootstrapLayer())((test) => {
-	test.effect("dispatches plugin bootstrap and sets the completion marker", () =>
-		Effect.gen(function* () {
-			yield* performBootstrap(userId);
+withLayer(bootstrapLayer).effect("dispatches plugin bootstrap and sets the completion marker", () =>
+	Effect.gen(function* () {
+		yield* performBootstrap(userId);
 
-			const fake = yield* FakeBootstrapDependencies;
-			expect(yield* fake.order).toEqual(["provision", "dispatch", "complete"]);
-			expect(yield* fake.dispatchedUserIds).toEqual([userId]);
-			expect(yield* fake.provisionedUserIds).toEqual([userId]);
-			expect(yield* fake.completed).toBe(true);
-		}),
-	);
-});
+		const fake = yield* FakeBootstrapDependencies;
+		expect(yield* fake.order).toEqual(["provision", "dispatch", "complete"]);
+		expect(yield* fake.dispatchedUserIds).toEqual([userId]);
+		expect(yield* fake.provisionedUserIds).toEqual([userId]);
+		expect(yield* fake.completed).toBe(true);
+	}),
+);
 
-layer(bootstrapLayer({ bootstrapCompletedAt: new Date("2026-01-01T00:00:00Z") }))((test) => {
-	test.effect("short-circuits when the completion marker is already set", () =>
+withLayer(() => bootstrapLayer({ bootstrapCompletedAt: new Date("2026-01-01T00:00:00Z") })).effect(
+	"short-circuits when the completion marker is already set",
+	() =>
 		Effect.gen(function* () {
 			yield* performBootstrap(userId);
 
 			const fake = yield* FakeBootstrapDependencies;
 			expect(yield* fake.dispatchedUserIds).toEqual([]);
 		}),
-	);
-});
+);
 
-layer(
+withLayer(() =>
 	bootstrapLayer({
 		dispatch: (attempt) =>
 			attempt === 1
 				? Effect.fail(new SandboxRunError({ kind: "script-failure", message: "bootstrap failed" }))
 				: Effect.void,
 	}),
-)((test) => {
-	test.effect("does not complete after plugin failure and reruns the plugin safely on retry", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeBootstrapDependencies;
-			const first = yield* Effect.exit(performBootstrap(userId));
-			expect(first._tag).toBe("Failure");
-			expect(yield* fake.completed).toBe(false);
+).effect("does not complete after plugin failure and reruns the plugin safely on retry", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeBootstrapDependencies;
+		const first = yield* Effect.exit(performBootstrap(userId));
+		expect(first._tag).toBe("Failure");
+		expect(yield* fake.completed).toBe(false);
 
-			yield* performBootstrap(userId);
-			expect(yield* fake.dispatchedUserIds).toHaveLength(2);
-			expect(yield* fake.completed).toBe(true);
-		}),
-	);
-});
+		yield* performBootstrap(userId);
+		expect(yield* fake.dispatchedUserIds).toHaveLength(2);
+		expect(yield* fake.completed).toBe(true);
+	}),
+);

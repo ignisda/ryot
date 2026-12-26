@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { PageBundlesGroup } from "@ryot-io/contract/modules/pages/contract";
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";
@@ -53,8 +53,9 @@ const servicesLayer = Layer.effectContext(
 	}),
 );
 
-layer(servicesLayer)((test) => {
-	test.effect("routes public and authorized requests without HTTP authentication", () =>
+withLayer(servicesLayer).effect(
+	"routes public and authorized requests without HTTP authentication",
+	() =>
 		Effect.gen(function* () {
 			const services = Layer.succeedContext(
 				yield* Effect.context<ClientArtifactStore | ClientArtifactGrantService>(),
@@ -100,5 +101,4 @@ layer(servicesLayer)((test) => {
 				({ dispose }) => Effect.promise(dispose),
 			);
 		}),
-	);
-});
+);

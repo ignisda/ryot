@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { DatabaseSession } from "@ryot-io/kernel-backend/platform/db/session";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -11,8 +11,9 @@ import { insertUsers, legacyDatabaseLayer, mediaPluginId } from "./legacy-databa
 import { buildMetadataMigrationSql, buildPopulatedMetadataIdsSql } from "./metadata-mapping";
 import { buildReferencedGlobalEntityIdsSql, withReservedConnection } from "./shared";
 
-layer(legacyDatabaseLayer("game_playthrough_cutover"))((test) => {
-	test.effect("splits hardware out of video game sources once", () =>
+withLayer(() => legacyDatabaseLayer("game_playthrough_cutover")).effect(
+	"splits hardware out of video game sources once",
+	() =>
 		Effect.gen(function* () {
 			const session = yield* DatabaseSession;
 			yield* withReservedConnection((connection) => insertUsers(connection, ["user-a", "user-b"]));
@@ -135,5 +136,4 @@ layer(legacyDatabaseLayer("game_playthrough_cutover"))((test) => {
 				},
 			]);
 		}),
-	);
-});
+);

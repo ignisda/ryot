@@ -5,7 +5,7 @@ import { UploadBadRequest } from "@ryot-io/contract/modules/assets/schemas";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { CryptoHasher } from "bun";
 import type { FileSystem } from "effect";
 import { ByteSize, Clock, Context, DateTime, Effect, Layer, Option, Ref, Stream } from "effect";
@@ -208,20 +208,18 @@ const makeLayer = (locators: ReadonlyArray<{ key: string; type: "s3" | "local" }
 
 const ownedLocators = [{ type: "s3" as const, key: "permanent/owned.png" }];
 
-layer(makeLayer(ownedLocators))((test) => {
-	test.effect("rejects a partially owned locator set", () =>
-		Effect.gen(function* () {
-			const service = yield* ManagedAssetsService;
-			const exit = yield* Effect.exit(
-				service.verifyManagedAssetOwnership(userId, [
-					...ownedLocators,
-					{ type: "local", key: "permanent/unowned.png" },
-				]),
-			);
-			assertExitFails(exit, new UploadBadRequest({ reason: { code: "asset-forbidden" } }));
-		}),
-	);
-});
+withLayer(() => makeLayer(ownedLocators)).effect("rejects a partially owned locator set", () =>
+	Effect.gen(function* () {
+		const service = yield* ManagedAssetsService;
+		const exit = yield* Effect.exit(
+			service.verifyManagedAssetOwnership(userId, [
+				...ownedLocators,
+				{ type: "local", key: "permanent/unowned.png" },
+			]),
+		);
+		assertExitFails(exit, new UploadBadRequest({ reason: { code: "asset-forbidden" } }));
+	}),
+);
 
 const downloadLocators = [
 	{ type: "local" as const, key: "permanent/local.png" },
@@ -258,8 +256,9 @@ const downloadLayer = ManagedAssetsService.layer.pipe(
 	),
 );
 
-layer(downloadLayer)((test) => {
-	test.effect("returns one deterministic expiry for local and S3 download resolutions", () =>
+withLayer(downloadLayer).effect(
+	"returns one deterministic expiry for local and S3 download resolutions",
+	() =>
 		Effect.gen(function* () {
 			const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
 			const service = yield* ManagedAssetsService;
@@ -285,8 +284,7 @@ layer(downloadLayer)((test) => {
 				},
 			]);
 		}),
-	);
-});
+);
 
 const concurrentStagingLayer = ManagedAssetsService.layer.pipe(
 	Layer.provideMerge(
@@ -301,8 +299,9 @@ const concurrentStagingLayer = ManagedAssetsService.layer.pipe(
 	),
 );
 
-layer(concurrentStagingLayer)((test) => {
-	test.effect("assigns concurrent staging ownership only to the conditional-create winner", () =>
+withLayer(concurrentStagingLayer).effect(
+	"assigns concurrent staging ownership only to the conditional-create winner",
+	() =>
 		Effect.gen(function* () {
 			const bytes = new TextEncoder().encode("concurrent asset");
 			const sha256 = new CryptoHasher("sha256").update(bytes).digest("hex");
@@ -335,8 +334,7 @@ layer(concurrentStagingLayer)((test) => {
 			expect(yield* objectStorage.stored).not.toBeNull();
 			expect(yield* objectStorage.deletes).toBe(0);
 		}),
-	);
-});
+);
 
 const racedRegistrationLayer = ManagedAssetsService.layer.pipe(
 	Layer.provideMerge(
@@ -353,31 +351,29 @@ const racedRegistrationLayer = ManagedAssetsService.layer.pipe(
 	),
 );
 
-layer(racedRegistrationLayer)((test) => {
-	test.effect(
-		"rejects registration when lifecycle wins after staging and cleans only its own object",
-		() =>
-			Effect.gen(function* () {
-				const bytes = new TextEncoder().encode("raced asset");
-				const sha256 = new CryptoHasher("sha256").update(bytes).digest("hex");
-				const service = yield* ManagedAssetsService;
-				const objectStorage = yield* FakeObjectStorage;
-				const staged = yield* service.stageContentAddressedPermanentAsset({
-					sha256,
-					provider: "local",
-					ownerUserId: userId,
-					size: bytes.byteLength,
-					stream: Stream.make(bytes),
-					contentType: "application/octet-stream",
-				});
-				yield* (yield* FakeLifecycleOperation).activate;
-				const error = yield* service
-					.registerManagedAssetInLockedTransaction(staged.metadata)
-					.pipe(Effect.flip);
-				expect(error).toEqual(new UploadBadRequest({ reason: { code: "lifecycle-active" } }));
-				yield* service.cleanupStagedPermanentAsset(staged);
-				expect(yield* objectStorage.stored).toBeNull();
-				expect(yield* objectStorage.deletes).toBe(1);
-			}),
-	);
-});
+withLayer(racedRegistrationLayer).effect(
+	"rejects registration when lifecycle wins after staging and cleans only its own object",
+	() =>
+		Effect.gen(function* () {
+			const bytes = new TextEncoder().encode("raced asset");
+			const sha256 = new CryptoHasher("sha256").update(bytes).digest("hex");
+			const service = yield* ManagedAssetsService;
+			const objectStorage = yield* FakeObjectStorage;
+			const staged = yield* service.stageContentAddressedPermanentAsset({
+				sha256,
+				provider: "local",
+				ownerUserId: userId,
+				size: bytes.byteLength,
+				stream: Stream.make(bytes),
+				contentType: "application/octet-stream",
+			});
+			yield* (yield* FakeLifecycleOperation).activate;
+			const error = yield* service
+				.registerManagedAssetInLockedTransaction(staged.metadata)
+				.pipe(Effect.flip);
+			expect(error).toEqual(new UploadBadRequest({ reason: { code: "lifecycle-active" } }));
+			yield* service.cleanupStagedPermanentAsset(staged);
+			expect(yield* objectStorage.stored).toBeNull();
+			expect(yield* objectStorage.deletes).toBe(1);
+		}),
+);

@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { AuthMiddleware } from "@ryot-io/contract/auth-middleware";
 import { RyotHttpApi } from "@ryot-io/contract/contract";
 import { EntitlementRequired, entitlementRequired } from "@ryot-io/contract/schema/entitlement";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 import { HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
 import { HttpApiMiddleware, HttpApiTest } from "effect/http-api";
@@ -76,15 +76,13 @@ const routesLayer = Layer.mergeAll(
 	Layer.provideMerge(Layer.succeed(AuthMiddleware, auth)),
 );
 
-layer(routesLayer)((test) => {
-	test.effect("refuses a turn without Pro as a missing entitlement", () =>
-		Effect.gen(function* () {
-			const api = yield* client;
-			const refused = yield* Effect.flip(
-				api.assistant.submit({ payload: { text: "Summarize", requestId: "lapsed" } }),
-			);
-			expect(refused).toBeInstanceOf(EntitlementRequired);
-			expect(refused).toMatchObject({ reason: entitlementRequired("pro").reason });
-		}),
-	);
-});
+withLayer(routesLayer).effect("refuses a turn without Pro as a missing entitlement", () =>
+	Effect.gen(function* () {
+		const api = yield* client;
+		const refused = yield* Effect.flip(
+			api.assistant.submit({ payload: { text: "Summarize", requestId: "lapsed" } }),
+		);
+		expect(refused).toBeInstanceOf(EntitlementRequired);
+		expect(refused).toMatchObject({ reason: entitlementRequired("pro").reason });
+	}),
+);

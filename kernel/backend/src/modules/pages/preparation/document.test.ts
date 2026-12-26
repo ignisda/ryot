@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { arrayContaining } from "@ryot-io/testing/matchers";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -170,33 +170,31 @@ const documentDependenciesLayer = Layer.effectContext(
 	}),
 );
 
-layer(documentDependenciesLayer)((test) => {
-	test.effect(
-		"issues one capability per distinct private artifact and reuses its URL across specifiers",
-		() => {
-			const base = manifest();
-			const pageManifest = {
-				...base,
-				imports: {
-					...base.imports,
-					"@ryot-io/plugins/page/alias": { file: "module.js", artifactHash: "b".repeat(64) },
-				},
-			};
-			return Effect.gen(function* () {
-				const document = yield* generateClientDocument(
-					UserId.make("user-1"),
-					"composition-hash",
-					pageManifest,
-				);
-				expect(yield* (yield* RecordedArtifactGrants).issued).toEqual([
-					"b".repeat(64),
-					"c".repeat(64),
-				]);
-				expect(document.bootstrap).toBe(`/api/page-bundles/${"a".repeat(64)}/public/bootstrap.js`);
-				expect(document.importMap.imports["@ryot-io/plugins/page/alias"]).toBe(
-					`/api/page-bundles/${"b".repeat(64)}/${"x".repeat(43)}/module.js`,
-				);
-			});
-		},
-	);
-});
+withLayer(documentDependenciesLayer).effect(
+	"issues one capability per distinct private artifact and reuses its URL across specifiers",
+	() => {
+		const base = manifest();
+		const pageManifest = {
+			...base,
+			imports: {
+				...base.imports,
+				"@ryot-io/plugins/page/alias": { file: "module.js", artifactHash: "b".repeat(64) },
+			},
+		};
+		return Effect.gen(function* () {
+			const document = yield* generateClientDocument(
+				UserId.make("user-1"),
+				"composition-hash",
+				pageManifest,
+			);
+			expect(yield* (yield* RecordedArtifactGrants).issued).toEqual([
+				"b".repeat(64),
+				"c".repeat(64),
+			]);
+			expect(document.bootstrap).toBe(`/api/page-bundles/${"a".repeat(64)}/public/bootstrap.js`);
+			expect(document.importMap.imports["@ryot-io/plugins/page/alias"]).toBe(
+				`/api/page-bundles/${"b".repeat(64)}/${"x".repeat(43)}/module.js`,
+			);
+		});
+	},
+);

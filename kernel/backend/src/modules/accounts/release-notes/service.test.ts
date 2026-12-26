@@ -4,7 +4,7 @@ import type { CurrentUserValue } from "@ryot-io/contract/auth-middleware";
 import type { PublishedRelease } from "@ryot-io/contract/modules/release-notes/schemas";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { defaultUserPreferences } from "@ryot-io/contract/schema/user-preferences";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -62,29 +62,28 @@ const unseenVersions = Effect.gen(function* () {
 	return releases.map(({ version }) => version);
 });
 
-layer(serviceLayer({ seenVersion: null, createdAt: "2027-01-10T10:00:00Z" }))((test) => {
-	test.effect(
-		"shows an account that never dismissed the notes only releases made after the day it was created",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* unseenVersions).toEqual(["11.1.0"]);
-			}),
-	);
-});
+withLayer(() => serviceLayer({ seenVersion: null, createdAt: "2027-01-10T10:00:00Z" })).effect(
+	"shows an account that never dismissed the notes only releases made after the day it was created",
+	() =>
+		Effect.gen(function* () {
+			expect(yield* unseenVersions).toEqual(["11.1.0"]);
+		}),
+);
 
-layer(serviceLayer({ seenVersion: "11.0.0", createdAt: "2024-01-01T00:00:00Z" }))((test) => {
-	test.effect("shows releases newer than the last one the user saw", () =>
+withLayer(() => serviceLayer({ seenVersion: "11.0.0", createdAt: "2024-01-01T00:00:00Z" })).effect(
+	"shows releases newer than the last one the user saw",
+	() =>
 		Effect.gen(function* () {
 			expect(yield* unseenVersions).toEqual(["11.1.0", "11.0.1"]);
 			const service = yield* makeReleaseNotesService;
 			yield* service.markSeen(user, "11.1.0");
 			expect(yield* unseenVersions).toEqual([]);
 		}),
-	);
-});
+);
 
-layer(serviceLayer({ seenVersion: "11.0.1", createdAt: "2024-01-01T00:00:00Z" }))((test) => {
-	test.effect("never moves the seen release backwards or to a release it does not know", () =>
+withLayer(() => serviceLayer({ seenVersion: "11.0.1", createdAt: "2024-01-01T00:00:00Z" })).effect(
+	"never moves the seen release backwards or to a release it does not know",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* makeReleaseNotesService;
 			const seen = yield* SeenVersion;
@@ -93,5 +92,4 @@ layer(serviceLayer({ seenVersion: "11.0.1", createdAt: "2024-01-01T00:00:00Z" })
 			yield* service.markSeen(user, "not-a-version");
 			expect(yield* Ref.get(seen)).toBe("11.0.1");
 		}),
-	);
-});
+);

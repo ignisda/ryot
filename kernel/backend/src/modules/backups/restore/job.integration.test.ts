@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { BunFileSystem } from "@effect/platform-bun";
 import { BackupRunId, UserId } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { derivedFake } from "@ryot-io/testing/fakes";
 import { CryptoHasher } from "bun";
 import { sql } from "drizzle-orm";
@@ -180,7 +180,7 @@ const archiveWithAsset = (asset: Uint8Array) => {
 const openArchive = (archive: ReturnType<typeof createArchiveStream>) => () =>
 	Effect.succeed(archive.pipe(Stream.mapError(() => missingObject())));
 
-layer(
+withLayer(() =>
 	makeLayer(({ record }) => ({
 		repository: { getRunById: () => Effect.succeed(runningRun) },
 		pluginRestore: { persist: () => record("persist").pipe(Effect.as(new Map())) },
@@ -216,22 +216,20 @@ layer(
 			),
 		},
 	})),
-)((test) => {
-	test.effect("fails a missing system requirement before asset staging or account writes", () =>
-		Effect.gen(function* () {
-			const error = yield* (yield* RestoreBackupOperations)
-				.restore(payload, archiveLocator)
-				.pipe(Effect.flip);
-			expect(error.failure).toMatchObject({
-				code: "required-plugin-unavailable",
-				packageId: fixtureManifest().metadata.packageId,
-			});
-			expect(yield* (yield* FakeRestoreDependencies).calls).toEqual([]);
-		}),
-	);
-});
+).effect("fails a missing system requirement before asset staging or account writes", () =>
+	Effect.gen(function* () {
+		const error = yield* (yield* RestoreBackupOperations)
+			.restore(payload, archiveLocator)
+			.pipe(Effect.flip);
+		expect(error.failure).toMatchObject({
+			code: "required-plugin-unavailable",
+			packageId: fixtureManifest().metadata.packageId,
+		});
+		expect(yield* (yield* FakeRestoreDependencies).calls).toEqual([]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer(({ record }) => ({
 		cleanliness: { assertAccountIsClean: () => record("cleanliness").pipe(Effect.as(undefined)) },
 		repository: {
@@ -239,19 +237,17 @@ layer(
 			markRunRunning: () => Effect.die("running replay must not update the run"),
 		},
 	})),
-)((test) => {
-	test.effect("replays a running restore without changing its start state", () =>
-		Effect.gen(function* () {
-			const operations = yield* RestoreBackupOperations;
-			expect(yield* operations.begin(payload)).toBe(true);
-			expect(
-				(yield* (yield* FakeRestoreDependencies).calls).filter((call) => call === "cleanliness"),
-			).toHaveLength(0);
-		}),
-	);
-});
+).effect("replays a running restore without changing its start state", () =>
+	Effect.gen(function* () {
+		const operations = yield* RestoreBackupOperations;
+		expect(yield* operations.begin(payload)).toBe(true);
+		expect(
+			(yield* (yield* FakeRestoreDependencies).calls).filter((call) => call === "cleanliness"),
+		).toHaveLength(0);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer(({ record }) => ({
 		uploadIntents: {
 			claimTemporaryUpload: (_token, _userId, claimant) =>
@@ -267,15 +263,13 @@ layer(
 				),
 		},
 	})),
-)((test) => {
-	test.effect("uses the restore run as the durable temporary upload claimant", () =>
-		Effect.gen(function* () {
-			const operations = yield* RestoreBackupOperations;
-			expect(yield* operations.claim(payload)).toMatchObject({ intentId: "intent-id" });
-			expect((yield* (yield* FakeRestoreDependencies).calls).at(-1)).toBe(`claimant:${runId}`);
-		}),
-	);
-});
+).effect("uses the restore run as the durable temporary upload claimant", () =>
+	Effect.gen(function* () {
+		const operations = yield* RestoreBackupOperations;
+		expect(yield* operations.claim(payload)).toMatchObject({ intentId: "intent-id" });
+		expect((yield* (yield* FakeRestoreDependencies).calls).at(-1)).toBe(`claimant:${runId}`);
+	}),
+);
 
 const failingSpoolCleanupFileSystem = Layer.effect(
 	FileSystem.FileSystem,
@@ -284,7 +278,7 @@ const failingSpoolCleanupFileSystem = Layer.effect(
 	),
 ).pipe(Layer.provide(BunFileSystem.layer));
 
-layer(
+withLayer(() =>
 	makeLayer(
 		() => ({
 			cleanliness: { assertAccountIsClean: () => Effect.void.pipe(Effect.as(undefined)) },
@@ -316,16 +310,14 @@ layer(
 		}),
 		failingSpoolCleanupFileSystem,
 	),
-)((test) => {
-	test.effect("keeps a committed restore successful when spool cleanup fails", () =>
-		Effect.gen(function* () {
-			const operations = yield* RestoreBackupOperations;
-			yield* operations.restore(payload, archiveLocator);
-		}),
-	);
-});
+).effect("keeps a committed restore successful when spool cleanup fails", () =>
+	Effect.gen(function* () {
+		const operations = yield* RestoreBackupOperations;
+		yield* operations.restore(payload, archiveLocator);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer(({ record }) => ({
 		repository: { getRunById: () => Effect.succeed(runningRun) },
 		writer: { assertRequiredPlugins: () => Effect.succeed(new Map()) },
@@ -341,21 +333,17 @@ layer(
 			prepare: () => Effect.fail(archiveError("invalid_entry", "Plugin compilation failed")),
 		},
 	})),
-)((test) => {
-	test.effect(
-		"stops before plugin persistence and asset staging when package preflight fails",
-		() =>
-			Effect.gen(function* () {
-				const operations = yield* RestoreBackupOperations;
-				yield* operations.restore(payload, archiveLocator).pipe(Effect.flip);
-				const calls = yield* (yield* FakeRestoreDependencies).calls;
-				expect(calls).not.toContain("persist");
-				expect(calls).not.toContain("stage");
-			}),
-	);
-});
+).effect("stops before plugin persistence and asset staging when package preflight fails", () =>
+	Effect.gen(function* () {
+		const operations = yield* RestoreBackupOperations;
+		yield* operations.restore(payload, archiveLocator).pipe(Effect.flip);
+		const calls = yield* (yield* FakeRestoreDependencies).calls;
+		expect(calls).not.toContain("persist");
+		expect(calls).not.toContain("stage");
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer(({ record }) => ({
 		uploadIntents: {
 			deleteTemporaryUpload: () =>
@@ -369,35 +357,33 @@ layer(
 				),
 		},
 	})),
-)((test) => {
-	test.effect("records a safe specific failure before best-effort temporary cleanup", () =>
-		Effect.gen(function* () {
-			const operations = yield* RestoreBackupOperations;
-			yield* operations.fail(
-				payload,
-				new BackupRestoreError({
-					failure: {
-						requiredVersion: "2",
-						code: "required-plugin-unavailable",
-						packageId: fixtureManifest().metadata.packageId,
-					},
-				}),
-				archiveLocator,
-			);
-			expect(yield* (yield* FakeRestoreDependencies).calls).toEqual([
-				"fail:required-plugin-unavailable",
-				"delete",
-				"delete",
-				"delete",
-			]);
-		}),
-	);
-});
+).effect("records a safe specific failure before best-effort temporary cleanup", () =>
+	Effect.gen(function* () {
+		const operations = yield* RestoreBackupOperations;
+		yield* operations.fail(
+			payload,
+			new BackupRestoreError({
+				failure: {
+					requiredVersion: "2",
+					code: "required-plugin-unavailable",
+					packageId: fixtureManifest().metadata.packageId,
+				},
+			}),
+			archiveLocator,
+		);
+		expect(yield* (yield* FakeRestoreDependencies).calls).toEqual([
+			"fail:required-plugin-unavailable",
+			"delete",
+			"delete",
+			"delete",
+		]);
+	}),
+);
 
 const rollbackSchema = `restore_rollback_${crypto.randomUUID().replaceAll("-", "")}`;
 const rollbackCreatedAt = new Date(0);
 
-layer(
+withLayer(() =>
 	makeLayer(({ session, addObject, removeObject }) => ({
 		cleanliness: { assertAccountIsClean: () => Effect.void.pipe(Effect.as(undefined)) },
 		repository: {
@@ -460,34 +446,32 @@ layer(
 			},
 		},
 	})),
-)((test) => {
-	test.effect("rolls back managed assets and domain rows and removes newly staged objects", () =>
-		Effect.gen(function* () {
-			const session = yield* DatabaseSession;
-			yield* session.run((db) => db.execute(sql`create schema ${sql.identifier(rollbackSchema)}`));
-			yield* session.run((db) =>
-				db.execute(
-					sql`create table ${sql.identifier(rollbackSchema)}.restore_row (id text primary key)`,
-				),
-			);
-			const operations = yield* RestoreBackupOperations;
-			const error = yield* operations.restore(payload, archiveLocator).pipe(Effect.flip);
-			expect(error.failure).toEqual({ issue: "invalid-entry", code: "archive-invalid" });
-			const rows = yield* session.run((db) =>
-				db.select({ id: sql<string>`id` }).from(sql`${sql.identifier(rollbackSchema)}.restore_row`),
-			);
-			expect(rows).toHaveLength(0);
-			expect([...(yield* (yield* FakeRestoreDependencies).stagedObjects)]).toEqual([]);
-		}).pipe(
-			Effect.ensuring(
-				Effect.flatMap(DatabaseSession, (session) =>
-					session
-						.run((db) =>
-							db.execute(sql`drop schema if exists ${sql.identifier(rollbackSchema)} cascade`),
-						)
-						.pipe(Effect.orDie),
-				),
+).effect("rolls back managed assets and domain rows and removes newly staged objects", () =>
+	Effect.gen(function* () {
+		const session = yield* DatabaseSession;
+		yield* session.run((db) => db.execute(sql`create schema ${sql.identifier(rollbackSchema)}`));
+		yield* session.run((db) =>
+			db.execute(
+				sql`create table ${sql.identifier(rollbackSchema)}.restore_row (id text primary key)`,
+			),
+		);
+		const operations = yield* RestoreBackupOperations;
+		const error = yield* operations.restore(payload, archiveLocator).pipe(Effect.flip);
+		expect(error.failure).toEqual({ issue: "invalid-entry", code: "archive-invalid" });
+		const rows = yield* session.run((db) =>
+			db.select({ id: sql<string>`id` }).from(sql`${sql.identifier(rollbackSchema)}.restore_row`),
+		);
+		expect(rows).toHaveLength(0);
+		expect([...(yield* (yield* FakeRestoreDependencies).stagedObjects)]).toEqual([]);
+	}).pipe(
+		Effect.ensuring(
+			Effect.flatMap(DatabaseSession, (session) =>
+				session
+					.run((db) =>
+						db.execute(sql`drop schema if exists ${sql.identifier(rollbackSchema)} cascade`),
+					)
+					.pipe(Effect.orDie),
 			),
 		),
-	);
-});
+	),
+);

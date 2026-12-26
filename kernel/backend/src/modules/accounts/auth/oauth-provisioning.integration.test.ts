@@ -5,7 +5,7 @@ import {
 	OAUTH_NATIVE_CLIENT_ID,
 	OAUTH_WEB_CLIENT_ID,
 } from "@ryot-io/contract/oauth";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Option, Ref } from "effect";
 
 import { databaseLayer, makeAppConfigLayer } from "#testing/effect";
@@ -141,8 +141,9 @@ const reprovisioningLayer = Layer.mergeAll(
 	),
 ).pipe(Layer.provideMerge(Layer.merge(databaseLayer, fakeAuthRepositoryLayer)));
 
-layer(reprovisioningLayer)((test) => {
-	test.effect("reprovisions the same records and updates origin-owned values", () =>
+withLayer(reprovisioningLayer).effect(
+	"reprovisions the same records and updates origin-owned values",
+	() =>
 		Effect.gen(function* () {
 			const repository = yield* FakeAuthRepository;
 			const first = yield* FirstOriginProvisioning;
@@ -162,5 +163,4 @@ layer(reprovisioningLayer)((test) => {
 			expect(clients.get(OAUTH_DEMO_WEB_CLIENT_ID)?.disabled).toBe(true);
 			expect(resources.get("ryot-api")?.identifier).toBe("https://second.example/api");
 		}),
-	);
-});
+);

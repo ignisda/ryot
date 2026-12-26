@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import * as BunHttpPlatform from "@effect/platform-bun/BunHttpPlatform";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 import {
 	HttpEffect,
@@ -73,12 +73,12 @@ const encodingOf = Effect.fnUntraced(function* (path: string, contentType: strin
 	return response.headers.get("content-encoding");
 });
 
-layer(BunHttpPlatform.layer)("compression", (test) => {
-	test.effect("compresses replies, except sign-in ones and live updates", () =>
+withLayer(BunHttpPlatform.layer).effect(
+	"compresses replies, except sign-in ones and live updates",
+	() =>
 		Effect.gen(function* () {
 			expect(yield* encodingOf("/api/ryotql", "application/json")).toBe("br");
 			expect(yield* encodingOf("/api/auth/get-session", "application/json")).toBeNull();
 			expect(yield* encodingOf("/api/events", "text/event-stream")).toBeNull();
 		}),
-	);
-});
+);

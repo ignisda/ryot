@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { DbError } from "@ryot-io/contract/errors";
 import { definitionOwner, identityTupleKey } from "@ryot-io/contract/modules/plugins/references";
 import { PluginPackageId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 
 import { databaseLayer } from "#testing/effect";
@@ -26,12 +26,15 @@ const authorityLayer = (
 		),
 	);
 
-layer(
+const harness = withLayer(() =>
 	authorityLayer(() =>
 		Effect.succeed([declarations("database", "catalog.api", "https://api.example.com")]),
 	),
-)((test) => {
-	test.effect("resolves matched and unmatched request origins from active database manifests", () =>
+);
+
+harness.effect(
+	"resolves matched and unmatched request origins from active database manifests",
+	() =>
 		Effect.gen(function* () {
 			const authority = yield* PluginHttpRateLimitAuthority;
 
@@ -51,38 +54,29 @@ layer(
 				origin: "https://other.example.com",
 			});
 		}),
-	);
-});
+);
 
-layer(
-	authorityLayer(() =>
-		Effect.succeed([declarations("database", "catalog.api", "https://api.example.com")]),
-	),
-)((test) => {
-	test.effect("sandbox_http_redirects_admit_every_matched_hop: matches trailing-dot hosts", () =>
-		Effect.gen(function* () {
-			const authority = yield* PluginHttpRateLimitAuthority;
+harness.effect("sandbox_http_redirects_admit_every_matched_hop: matches trailing-dot hosts", () =>
+	Effect.gen(function* () {
+		const authority = yield* PluginHttpRateLimitAuthority;
 
-			expect(yield* authority.resolve("https://api.example.com./path")).toMatchObject({
-				matched: true,
-				origin: "https://api.example.com",
-			});
-		}),
-	);
-});
+		expect(yield* authority.resolve("https://api.example.com./path")).toMatchObject({
+			matched: true,
+			origin: "https://api.example.com",
+		});
+	}),
+);
 
-layer(authorityLayer(() => Effect.fail(new DbError({ message: "database unavailable" }))))(
-	(test) => {
-		test.effect("propagates database failures instead of returning unmatched", () =>
-			Effect.gen(function* () {
-				const authority = yield* PluginHttpRateLimitAuthority;
-				const exit = yield* Effect.exit(authority.resolve("https://api.example.com"));
+withLayer(() =>
+	authorityLayer(() => Effect.fail(new DbError({ message: "database unavailable" }))),
+).effect("propagates database failures instead of returning unmatched", () =>
+	Effect.gen(function* () {
+		const authority = yield* PluginHttpRateLimitAuthority;
+		const exit = yield* Effect.exit(authority.resolve("https://api.example.com"));
 
-				expect(Exit.isFailure(exit)).toBe(true);
-				if (Exit.isFailure(exit)) {
-					expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toBeInstanceOf(DbError);
-				}
-			}),
-		);
-	},
+		expect(Exit.isFailure(exit)).toBe(true);
+		if (Exit.isFailure(exit)) {
+			expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toBeInstanceOf(DbError);
+		}
+	}),
 );

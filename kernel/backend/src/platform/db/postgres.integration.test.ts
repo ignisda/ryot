@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { PgClient } from "@effect/sql-pg";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Redacted } from "effect";
 
 import { testDatabaseUrl } from "#testing/database";
@@ -15,8 +15,9 @@ const configLayer = Layer.unwrap(
 	),
 );
 
-layer(PgClientLive.pipe(Layer.provide(configLayer)))((test) => {
-	test.effect("opens every application connection in UTC with JIT off", () =>
+withLayer(() => PgClientLive.pipe(Layer.provide(configLayer))).effect(
+	"opens every application connection in UTC with JIT off",
+	() =>
 		Effect.gen(function* () {
 			const client = yield* PgClient.PgClient;
 			const settings = yield* Effect.all(
@@ -31,5 +32,4 @@ layer(PgClientLive.pipe(Layer.provide(configLayer)))((test) => {
 				Array.from({ length: 3 }, () => ({ jit: "off", timeZone: "UTC" })),
 			);
 		}),
-	);
-});
+);

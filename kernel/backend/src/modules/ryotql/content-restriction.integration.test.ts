@@ -5,7 +5,7 @@ import { JsonValue } from "@ryot-io/contract/schema/json";
 import { Message } from "@ryot-io/i18n/message";
 import { column, defineRecipe, isNull, selectedField, selectedRows, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import {
@@ -123,41 +123,39 @@ const readTitles = Effect.fnUntraced(function* (restricted: boolean, unrestricte
 	return new Map(rows.map((row) => [row.id, row]));
 });
 
-layer(fixtureLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
-	test.effect(
-		"withholds a flagged title's name and unretained properties only from a restricted reader",
-		() =>
-			Effect.gen(function* () {
-				const { pluginId } = yield* RestrictionFixture;
-				yield* seedTitle("flagged", true);
-				yield* seedTitle("clear", false);
-				yield* seedTitle("unknown", null);
+withLayer(() => fixtureLayer.pipe(Layer.provide(makeAppConfigLayer()))).effect(
+	"withholds a flagged title's name and unretained properties only from a restricted reader",
+	() =>
+		Effect.gen(function* () {
+			const { pluginId } = yield* RestrictionFixture;
+			yield* seedTitle("flagged", true);
+			yield* seedTitle("clear", false);
+			yield* seedTitle("unknown", null);
 
-				const restricted = yield* readTitles(true, false);
-				expect(restricted.get(EntityId.make("flagged"))).toEqual({
-					name: "",
-					properties: { year: 1999 },
-					id: EntityId.make("flagged"),
-					restriction: { namespace: pluginId, key: "test.restricted-title" },
-				});
-				for (const id of ["clear", "unknown"]) {
-					expect(restricted.get(EntityId.make(id))).toMatchObject({
-						restriction: null,
-						name: `Title ${id}`,
-						properties: { year: 1999, summary: "Plot" },
-					});
-				}
-				expect([...(yield* readTitles(true, true)).keys()].sort()).toEqual<string[]>([
-					"clear",
-					"unknown",
-				]);
-
-				expect((yield* readTitles(false, false)).get(EntityId.make("flagged"))).toEqual({
+			const restricted = yield* readTitles(true, false);
+			expect(restricted.get(EntityId.make("flagged"))).toEqual({
+				name: "",
+				properties: { year: 1999 },
+				id: EntityId.make("flagged"),
+				restriction: { namespace: pluginId, key: "test.restricted-title" },
+			});
+			for (const id of ["clear", "unknown"]) {
+				expect(restricted.get(EntityId.make(id))).toMatchObject({
 					restriction: null,
-					name: "Title flagged",
-					id: EntityId.make("flagged"),
-					properties: { year: 1999, adult: true, summary: "Plot" },
+					name: `Title ${id}`,
+					properties: { year: 1999, summary: "Plot" },
 				});
-			}),
-	);
-});
+			}
+			expect([...(yield* readTitles(true, true)).keys()].sort()).toEqual<string[]>([
+				"clear",
+				"unknown",
+			]);
+
+			expect((yield* readTitles(false, false)).get(EntityId.make("flagged"))).toEqual({
+				restriction: null,
+				name: "Title flagged",
+				id: EntityId.make("flagged"),
+				properties: { year: 1999, adult: true, summary: "Plot" },
+			});
+		}),
+);

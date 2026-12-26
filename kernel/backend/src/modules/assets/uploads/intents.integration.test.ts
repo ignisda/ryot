@@ -10,7 +10,7 @@ import { UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { Context, Deferred, Effect, Fiber, Layer, Option, Redacted, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -233,25 +233,24 @@ layer(makeUploadIntentsLayer({ quotaBytes: 10 }))((test) => {
 	);
 });
 
-layer(makeUploadIntentsLayer())((test) => {
-	test.effect("caps how many intents one user keeps open", () =>
-		Effect.gen(function* () {
-			const service = yield* UploadIntentsService;
-			yield* Effect.forEach(Array.from({ length: 20 }), () =>
-				service.createUploadIntent(user, { ...png, size: 0, kind: "temporary" }),
-			);
-			assertExitFails(
-				yield* Effect.exit(
-					service.createUploadIntent(user, { ...png, size: 0, kind: "permanent" }),
-				),
-				new UploadBadRequest({ reason: { code: "too-many-open-uploads" } }),
-			);
-		}),
-	);
-});
+const harness = withLayer(makeUploadIntentsLayer);
 
-layer(makeUploadIntentsLayer({ lifecycleActive: true }))((test) => {
-	test.effect("rejects new intents while the account lifecycle runs", () =>
+harness.effect("caps how many intents one user keeps open", () =>
+	Effect.gen(function* () {
+		const service = yield* UploadIntentsService;
+		yield* Effect.forEach(Array.from({ length: 20 }), () =>
+			service.createUploadIntent(user, { ...png, size: 0, kind: "temporary" }),
+		);
+		assertExitFails(
+			yield* Effect.exit(service.createUploadIntent(user, { ...png, size: 0, kind: "permanent" })),
+			new UploadBadRequest({ reason: { code: "too-many-open-uploads" } }),
+		);
+	}),
+);
+
+withLayer(() => makeUploadIntentsLayer({ lifecycleActive: true })).effect(
+	"rejects new intents while the account lifecycle runs",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* UploadIntentsService;
 			assertExitFails(
@@ -259,155 +258,147 @@ layer(makeUploadIntentsLayer({ lifecycleActive: true }))((test) => {
 				new UploadBadRequest({ reason: { code: "lifecycle-active" } }),
 			);
 		}),
-	);
-});
+);
 
 for (const provider of ["local", "s3"] as const) {
-	layer(makeUploadIntentsLayer({ provider }))((test) => {
-		test.effect(
-			`completes a permanent ${provider} upload into a hashed managed asset and releases its intent`,
-			() =>
-				Effect.gen(function* () {
-					const service = yield* UploadIntentsService;
-					const fake = yield* FakeUploadStore;
-					const intent = yield* service.createUploadIntent(user, { ...png, kind: "permanent" });
-					const completion = yield* transfer(intent);
-					assert("key" in completion);
-					expect(completion.type).toBe(provider);
-					expect(yield* fake.writes).toEqual([{ bytes: [1, 2, 3], key: completion.key }]);
-					expect(yield* fake.registrations).toEqual([
-						{ key: completion.key, sha256: sha256Hex(bytes) },
-					]);
-					expect(yield* storedIntent(intent.intentId)).toBeNull();
-					assertExitFails(
-						yield* Effect.exit(transfer(intent)),
-						new UploadBadRequest({ reason: { code: "intent-expired", intentId: intent.intentId } }),
-					);
-				}),
-		);
-	});
+	withLayer(() => makeUploadIntentsLayer({ provider })).effect(
+		`completes a permanent ${provider} upload into a hashed managed asset and releases its intent`,
+		() =>
+			Effect.gen(function* () {
+				const service = yield* UploadIntentsService;
+				const fake = yield* FakeUploadStore;
+				const intent = yield* service.createUploadIntent(user, { ...png, kind: "permanent" });
+				const completion = yield* transfer(intent);
+				assert("key" in completion);
+				expect(completion.type).toBe(provider);
+				expect(yield* fake.writes).toEqual([{ bytes: [1, 2, 3], key: completion.key }]);
+				expect(yield* fake.registrations).toEqual([
+					{ key: completion.key, sha256: sha256Hex(bytes) },
+				]);
+				expect(yield* storedIntent(intent.intentId)).toBeNull();
+				assertExitFails(
+					yield* Effect.exit(transfer(intent)),
+					new UploadBadRequest({ reason: { code: "intent-expired", intentId: intent.intentId } }),
+				);
+			}),
+	);
 }
 
-layer(makeUploadIntentsLayer())((test) => {
-	test.effect(
-		"rejects transfers with another intent's ticket or the wrong size and allows a retry",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* UploadIntentsService;
-				const fake = yield* FakeUploadStore;
-				const intent = yield* service.createUploadIntent(user, { ...png, kind: "temporary" });
-				const other = yield* service.createUploadIntent(user, { ...png, kind: "temporary" });
-				assertExitFails(
-					yield* Effect.exit(
-						service.transferUploadIntent(
-							intent.intentId,
-							ticketOf(other.uploadUrl),
-							"image/png",
-							"3",
-							Stream.make(bytes),
-						),
-					),
-					new UploadBadRequest({ reason: { code: "invalid-upload-target" } }),
-				);
-				assertExitFails(
-					yield* Effect.exit(transfer(intent, "4")),
-					new UploadBadRequest({
-						reason: { actualBytes: 4, expectedBytes: 3, code: "upload-size-mismatch" },
-					}),
-				);
-				expect(yield* fake.writes).toEqual([]);
-				expect(yield* storedIntent(intent.intentId)).toMatchObject({ state: "pending" });
-				const completion = yield* transfer(intent);
-				assert("token" in completion);
-			}),
-	);
-});
-
-layer(makeUploadIntentsLayer({ provider: "s3" }))((test) => {
-	test.effect(
-		"keeps temporary uploads local, with the latest derivative stored before their claim, and holds a claimed upload for its processing lease",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* UploadIntentsService;
-				const fake = yield* FakeUploadStore;
-				const intent = yield* service.createUploadIntent(user, { ...png, kind: "temporary" });
-				const completion = yield* transfer(intent);
-				assert("token" in completion);
-				const [written] = yield* fake.writes;
-				assert(written);
-				const locator = { type: "local", key: written.key } as const;
-				const derivativeLocator = {
-					type: "local",
-					key: written.key.replace(/\.png$/, "-derivative.png"),
-				} as const;
-				expect((yield* service.readTemporaryUpload(completion.token, user.id)).locator).toEqual(
-					locator,
-				);
-				assertExitFails(
-					yield* Effect.exit(
-						service.readTemporaryUpload(completion.token, UserId.make("other-user")),
-					),
-					new UploadBadRequest({ reason: { code: "token-forbidden" } }),
-				);
-				yield* service.storeTemporaryDerivative(completion.token, user.id, "first", bytes);
-				yield* service.storeTemporaryDerivative(
-					completion.token,
-					user.id,
-					"second",
-					new Uint8Array([4]),
-				);
-				const derivative = { key: "second", locator: derivativeLocator };
-				yield* TestClock.adjust("100 seconds");
-				const claimed = yield* service.claimTemporaryUpload(completion.token, user.id, "first");
-				expect(claimed).toMatchObject({
-					locator,
-					derivative,
-					leaseExpiresAt: "1970-01-02T00:01:40.000Z",
-				});
-				yield* service.storeTemporaryDerivative(completion.token, user.id, "late", bytes);
-				expect((yield* fake.writes).slice(1)).toEqual([
-					{ bytes: [1, 2, 3], key: derivativeLocator.key },
-					{ bytes: [4], key: derivativeLocator.key },
-				]);
-				yield* TestClock.adjust("1000 seconds");
-				expect(yield* service.claimTemporaryUpload(completion.token, user.id, "first")).toEqual(
-					claimed,
-				);
-				yield* service.cleanupPendingIntents(100);
-				expect(yield* fake.deletedObjects).toEqual([]);
-				yield* TestClock.adjust("85400 seconds");
-				assertExitFails(
-					yield* Effect.exit(service.claimTemporaryUpload(completion.token, user.id, "first")),
-					new UploadBadRequest({ reason: { code: "token-invalid" } }),
-				);
-				yield* service.cleanupPendingIntents(100);
-				expect(yield* storedIntent(intent.intentId)).toBeNull();
-				expect(yield* fake.deletedObjects).toEqual([locator, derivativeLocator]);
-			}),
-	);
-});
-
-layer(makeUploadIntentsLayer())((test) => {
-	test.effect("expires an unclaimed temporary upload token", () =>
+harness.effect(
+	"rejects transfers with another intent's ticket or the wrong size and allows a retry",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* UploadIntentsService;
-			const completion = yield* service.uploadBytes(
-				user,
-				{ kind: "temporary", fileName: "photo.png", contentType: "image/png" },
-				bytes,
-			);
-			assert("token" in completion);
-			yield* TestClock.adjust("900 seconds");
+			const fake = yield* FakeUploadStore;
+			const intent = yield* service.createUploadIntent(user, { ...png, kind: "temporary" });
+			const other = yield* service.createUploadIntent(user, { ...png, kind: "temporary" });
 			assertExitFails(
-				yield* Effect.exit(service.claimTemporaryUpload(completion.token, user.id, "claim")),
+				yield* Effect.exit(
+					service.transferUploadIntent(
+						intent.intentId,
+						ticketOf(other.uploadUrl),
+						"image/png",
+						"3",
+						Stream.make(bytes),
+					),
+				),
+				new UploadBadRequest({ reason: { code: "invalid-upload-target" } }),
+			);
+			assertExitFails(
+				yield* Effect.exit(transfer(intent, "4")),
+				new UploadBadRequest({
+					reason: { actualBytes: 4, expectedBytes: 3, code: "upload-size-mismatch" },
+				}),
+			);
+			expect(yield* fake.writes).toEqual([]);
+			expect(yield* storedIntent(intent.intentId)).toMatchObject({ state: "pending" });
+			const completion = yield* transfer(intent);
+			assert("token" in completion);
+		}),
+);
+
+withLayer(() => makeUploadIntentsLayer({ provider: "s3" })).effect(
+	"keeps temporary uploads local, with the latest derivative stored before their claim, and holds a claimed upload for its processing lease",
+	() =>
+		Effect.gen(function* () {
+			const service = yield* UploadIntentsService;
+			const fake = yield* FakeUploadStore;
+			const intent = yield* service.createUploadIntent(user, { ...png, kind: "temporary" });
+			const completion = yield* transfer(intent);
+			assert("token" in completion);
+			const [written] = yield* fake.writes;
+			assert(written);
+			const locator = { type: "local", key: written.key } as const;
+			const derivativeLocator = {
+				type: "local",
+				key: written.key.replace(/\.png$/, "-derivative.png"),
+			} as const;
+			expect((yield* service.readTemporaryUpload(completion.token, user.id)).locator).toEqual(
+				locator,
+			);
+			assertExitFails(
+				yield* Effect.exit(
+					service.readTemporaryUpload(completion.token, UserId.make("other-user")),
+				),
+				new UploadBadRequest({ reason: { code: "token-forbidden" } }),
+			);
+			yield* service.storeTemporaryDerivative(completion.token, user.id, "first", bytes);
+			yield* service.storeTemporaryDerivative(
+				completion.token,
+				user.id,
+				"second",
+				new Uint8Array([4]),
+			);
+			const derivative = { key: "second", locator: derivativeLocator };
+			yield* TestClock.adjust("100 seconds");
+			const claimed = yield* service.claimTemporaryUpload(completion.token, user.id, "first");
+			expect(claimed).toMatchObject({
+				locator,
+				derivative,
+				leaseExpiresAt: "1970-01-02T00:01:40.000Z",
+			});
+			yield* service.storeTemporaryDerivative(completion.token, user.id, "late", bytes);
+			expect((yield* fake.writes).slice(1)).toEqual([
+				{ bytes: [1, 2, 3], key: derivativeLocator.key },
+				{ bytes: [4], key: derivativeLocator.key },
+			]);
+			yield* TestClock.adjust("1000 seconds");
+			expect(yield* service.claimTemporaryUpload(completion.token, user.id, "first")).toEqual(
+				claimed,
+			);
+			yield* service.cleanupPendingIntents(100);
+			expect(yield* fake.deletedObjects).toEqual([]);
+			yield* TestClock.adjust("85400 seconds");
+			assertExitFails(
+				yield* Effect.exit(service.claimTemporaryUpload(completion.token, user.id, "first")),
 				new UploadBadRequest({ reason: { code: "token-invalid" } }),
 			);
+			yield* service.cleanupPendingIntents(100);
+			expect(yield* storedIntent(intent.intentId)).toBeNull();
+			expect(yield* fake.deletedObjects).toEqual([locator, derivativeLocator]);
 		}),
-	);
-});
+);
 
-layer(makeUploadIntentsLayer({ objectDeletionFails: true }))((test) => {
-	test.effect("leaves an expired intent due when deleting its object fails", () =>
+harness.effect("expires an unclaimed temporary upload token", () =>
+	Effect.gen(function* () {
+		const service = yield* UploadIntentsService;
+		const completion = yield* service.uploadBytes(
+			user,
+			{ kind: "temporary", fileName: "photo.png", contentType: "image/png" },
+			bytes,
+		);
+		assert("token" in completion);
+		yield* TestClock.adjust("900 seconds");
+		assertExitFails(
+			yield* Effect.exit(service.claimTemporaryUpload(completion.token, user.id, "claim")),
+			new UploadBadRequest({ reason: { code: "token-invalid" } }),
+		);
+	}),
+);
+
+withLayer(() => makeUploadIntentsLayer({ objectDeletionFails: true })).effect(
+	"leaves an expired intent due when deleting its object fails",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* UploadIntentsService;
 			const fake = yield* FakeUploadStore;
@@ -421,11 +412,13 @@ layer(makeUploadIntentsLayer({ objectDeletionFails: true }))((test) => {
 			expect((yield* fake.deletedObjects).length).toBe(1);
 			expect(yield* storedIntent(intent.intentId)).toMatchObject({ state: "pending" });
 		}),
-	);
-});
+);
 
-layer(makeUploadIntentsLayer({ blockWrite: true }))((test) => {
-	test.effect("deletes the written object when its intent disappears during the transfer", () =>
+const blockedWriteHarness = withLayer(() => makeUploadIntentsLayer({ blockWrite: true }));
+
+blockedWriteHarness.effect(
+	"deletes the written object when its intent disappears during the transfer",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* UploadIntentsService;
 			const fake = yield* FakeUploadStore;
@@ -444,43 +437,38 @@ layer(makeUploadIntentsLayer({ blockWrite: true }))((test) => {
 			assert(written);
 			expect(yield* fake.deletedObjects).toEqual([{ type: "local", key: written.key }]);
 		}),
-	);
-});
+);
 
-layer(makeUploadIntentsLayer({ blockWrite: true }))((test) => {
-	test.effect(
-		"a transfer excludes other transfers and deletion; concurrent claimants have one winner",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* UploadIntentsService;
-				const fake = yield* FakeUploadStore;
-				const intent = yield* service.createUploadIntent(user, { ...png, kind: "temporary" });
-				const transferring = yield* Effect.forkScoped(transfer(intent));
-				yield* fake.awaitWrite;
-				assertExitFails(
-					yield* Effect.exit(transfer(intent)),
-					new UploadBadRequest({ reason: { code: "intent-busy", intentId: intent.intentId } }),
-				);
-				assertExitFails(
-					yield* Effect.exit(service.deleteTemporaryUpload(intent.intentId)),
-					new UploadBadRequest({ reason: { code: "intent-busy", intentId: intent.intentId } }),
-				);
-				yield* fake.releaseWrite;
-				const completion = yield* Fiber.join(transferring);
-				assert("token" in completion);
-				const claims = yield* Effect.all(
-					[
-						service.claimTemporaryUpload(completion.token, user.id, "claim-a").pipe(Effect.result),
-						service.claimTemporaryUpload(completion.token, user.id, "claim-b").pipe(Effect.result),
-					],
-					{ concurrency: "unbounded" },
-				);
-				expect(claims.filter((result) => result._tag === "Success")).toHaveLength(1);
-				const rejectedClaim = claims.find((result) => result._tag === "Failure");
-				assert(rejectedClaim);
-				expect(["token-busy", "token-already-claimed"]).toContain(
-					rejectedClaim.failure.reason.code,
-				);
-			}),
-	);
-});
+blockedWriteHarness.effect(
+	"a transfer excludes other transfers and deletion; concurrent claimants have one winner",
+	() =>
+		Effect.gen(function* () {
+			const service = yield* UploadIntentsService;
+			const fake = yield* FakeUploadStore;
+			const intent = yield* service.createUploadIntent(user, { ...png, kind: "temporary" });
+			const transferring = yield* Effect.forkScoped(transfer(intent));
+			yield* fake.awaitWrite;
+			assertExitFails(
+				yield* Effect.exit(transfer(intent)),
+				new UploadBadRequest({ reason: { code: "intent-busy", intentId: intent.intentId } }),
+			);
+			assertExitFails(
+				yield* Effect.exit(service.deleteTemporaryUpload(intent.intentId)),
+				new UploadBadRequest({ reason: { code: "intent-busy", intentId: intent.intentId } }),
+			);
+			yield* fake.releaseWrite;
+			const completion = yield* Fiber.join(transferring);
+			assert("token" in completion);
+			const claims = yield* Effect.all(
+				[
+					service.claimTemporaryUpload(completion.token, user.id, "claim-a").pipe(Effect.result),
+					service.claimTemporaryUpload(completion.token, user.id, "claim-b").pipe(Effect.result),
+				],
+				{ concurrency: "unbounded" },
+			);
+			expect(claims.filter((result) => result._tag === "Success")).toHaveLength(1);
+			const rejectedClaim = claims.find((result) => result._tag === "Failure");
+			assert(rejectedClaim);
+			expect(["token-busy", "token-already-claimed"]).toContain(rejectedClaim.failure.reason.code);
+		}),
+);

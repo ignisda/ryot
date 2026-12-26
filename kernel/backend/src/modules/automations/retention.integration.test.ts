@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { SignalSchemaSlug } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { asc } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -66,195 +66,193 @@ const retentionLayer = Layer.mergeAll(
 	ScriptRunRepository.layer,
 ).pipe(Layer.provideMerge(revisionDatabaseLayer));
 
+const harness = withLayer(retentionLayer);
+
 describe("AutomationRetention", () => {
-	layer(retentionLayer)((test) => {
-		test.effect(
-			"prunes expired artifacts and history, fails and deletes a run whose job is gone, without touching queued or unexpired runs",
-			() =>
-				Effect.gen(function* () {
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							yield* db
-								.insert(tables.sandboxScript)
-								.values({
-									name: "Kernel",
-									source: "source",
-									id: "kernel-script",
-									contentHash: "hash",
-									compiledCode: "code",
-									slug: "kernel.fixture",
-									metadata: { kind: "automation", runtimeImports: [] },
-								});
-							yield* db
-								.insert(tables.automationTrigger)
-								.values(
-									["shared", "queued", "running", "unexpired", "orphan"].map((id) => ({
-										id,
-										payload,
-										depth: 0,
-										createdAt: old,
-										occurredAt: old,
-										source: "api" as const,
-										operation: "emit" as const,
-										category: "signal" as const,
-										lane: "interactive" as const,
-										executionId: `execution-${id}`,
-										resourceKind: "signal" as const,
-										initiatorKind: "system" as const,
-										rootExecutionId: `execution-${id}`,
-									})),
-								);
-							yield* db.insert(tables.automationTriggerRecipient).values([
-								{ userId: "owner", triggerId: "shared" },
-								{ userId: "recipient", triggerId: "shared" },
-								{ userId: "owner", triggerId: "orphan" },
-							]);
-							yield* db
-								.insert(tables.scriptRun)
-								.values([
-									run({
-										id: "old-run",
-										queuedAt: old,
-										status: "succeeded",
-										triggerId: "shared",
-										artifactsExpireAt: expired,
-									}),
-									run({
-										id: "recent-run",
-										queuedAt: recent,
-										status: "succeeded",
-										triggerId: "shared",
-										artifactsExpireAt: expired,
-									}),
-									run({
-										queuedAt: old,
-										id: "queued-run",
-										status: "queued",
-										triggerId: "queued",
-										artifactsExpireAt: expired,
-									}),
-									run({
-										queuedAt: old,
-										status: "failed",
-										id: "unexpired-run",
-										triggerId: "unexpired",
-										artifactsExpireAt: unexpiredUntil,
-									}),
-									run({
-										queuedAt: old,
-										id: "running-run",
-										status: "running",
-										triggerId: "running",
-										artifactsExpireAt: expired,
-									}),
-								]);
-							yield* db
-								.insert(tables.job)
-								.values({
-									attempts: 0,
-									priority: 1,
-									payload: {},
-									backoffMs: 1,
-									maxAttempts: 1,
-									maxBackoffMs: 1,
+	harness.effect(
+		"prunes expired artifacts and history, fails and deletes a run whose job is gone, without touching queued or unexpired runs",
+		() =>
+			Effect.gen(function* () {
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						yield* db
+							.insert(tables.sandboxScript)
+							.values({
+								name: "Kernel",
+								source: "source",
+								id: "kernel-script",
+								contentHash: "hash",
+								compiledCode: "code",
+								slug: "kernel.fixture",
+								metadata: { kind: "automation", runtimeImports: [] },
+							});
+						yield* db
+							.insert(tables.automationTrigger)
+							.values(
+								["shared", "queued", "running", "unexpired", "orphan"].map((id) => ({
+									id,
+									payload,
+									depth: 0,
+									createdAt: old,
+									occurredAt: old,
+									source: "api" as const,
+									operation: "emit" as const,
+									category: "signal" as const,
+									lane: "interactive" as const,
+									executionId: `execution-${id}`,
+									resourceKind: "signal" as const,
+									initiatorKind: "system" as const,
+									rootExecutionId: `execution-${id}`,
+								})),
+							);
+						yield* db.insert(tables.automationTriggerRecipient).values([
+							{ userId: "owner", triggerId: "shared" },
+							{ userId: "recipient", triggerId: "shared" },
+							{ userId: "owner", triggerId: "orphan" },
+						]);
+						yield* db
+							.insert(tables.scriptRun)
+							.values([
+								run({
+									id: "old-run",
+									queuedAt: old,
+									status: "succeeded",
+									triggerId: "shared",
+									artifactsExpireAt: expired,
+								}),
+								run({
+									id: "recent-run",
+									queuedAt: recent,
+									status: "succeeded",
+									triggerId: "shared",
+									artifactsExpireAt: expired,
+								}),
+								run({
+									queuedAt: old,
 									id: "queued-run",
 									status: "queued",
-									key: "queued-run",
-									kind: "script-run",
-								});
-
-							const retention = yield* makeAutomationRetention;
-							const results = [
-								yield* retention.runBatch(now, 1),
-								yield* retention.runBatch(now, 1),
-							] as const;
-
-							expect(results).toMatchObject([
-								{
-									deletedRuns: 1,
-									failedOrphans: 1,
-									prunedTriggers: 1,
-									deletedTriggers: 1,
-									clearedScriptPins: 1,
-								},
-								{
-									deletedRuns: 1,
-									failedOrphans: 0,
-									prunedTriggers: 1,
-									deletedTriggers: 1,
-									clearedScriptPins: 1,
-								},
+									triggerId: "queued",
+									artifactsExpireAt: expired,
+								}),
+								run({
+									queuedAt: old,
+									status: "failed",
+									id: "unexpired-run",
+									triggerId: "unexpired",
+									artifactsExpireAt: unexpiredUntil,
+								}),
+								run({
+									queuedAt: old,
+									id: "running-run",
+									status: "running",
+									triggerId: "running",
+									artifactsExpireAt: expired,
+								}),
 							]);
-							expect(
-								(yield* db.select().from(tables.scriptRun).orderBy(asc(tables.scriptRun.id))).map(
-									({ id, sandboxScriptId }) => ({ id, sandboxScriptId }),
-								),
-							).toEqual([
-								{ id: "queued-run", sandboxScriptId: "kernel-script" },
-								{ id: "recent-run", sandboxScriptId: null },
-								{ id: "unexpired-run", sandboxScriptId: "kernel-script" },
-							]);
-							expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([
-								{ userId: "owner", triggerId: "shared" },
-								{ userId: "recipient", triggerId: "shared" },
-							]);
-							const triggers = yield* db
-								.select()
-								.from(tables.automationTrigger)
-								.orderBy(asc(tables.automationTrigger.id));
-							expect(triggers.map(({ id, payloadPrunedAt }) => ({ id, payloadPrunedAt }))).toEqual([
-								{ id: "queued", payloadPrunedAt: null },
-								{ id: "shared", payloadPrunedAt: null },
-								{ id: "unexpired", payloadPrunedAt: null },
-							]);
-						}),
-					);
-				}),
-		);
-	});
-	layer(retentionLayer)((test) => {
-		test.effect(
-			"deletes a settled or orphaned workflow run and keeps one whose execution is active",
-			() =>
-				Effect.gen(function* () {
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							yield* db
-								.insert(tables.sandboxScript)
-								.values({
-									name: "Kernel",
-									source: "source",
-									id: "kernel-script",
-									contentHash: "hash",
-									compiledCode: "code",
-									slug: "kernel.fixture",
-									metadata: { kind: "workflow", runtimeImports: [] },
-								});
-							yield* db
-								.insert(tables.scriptRun)
-								.values([
-									workflowRun("live-workflow", "running"),
-									workflowRun("orphaned-workflow", "running"),
-									workflowRun("settled-workflow", "succeeded"),
-								]);
-							yield* db
-								.insert(tables.workflowExecution)
-								.values({
-									status: "active",
-									executionId: "live-workflow",
-									rootExecutionId: "live-workflow",
-									workflowName: "ScriptExecutionWorkflow",
-									rootWorkflowName: "ScriptExecutionWorkflow",
-								});
-							expect(yield* (yield* makeAutomationRetention).runBatch(now, 10)).toMatchObject({
-								deletedRuns: 2,
+						yield* db
+							.insert(tables.job)
+							.values({
+								attempts: 0,
+								priority: 1,
+								payload: {},
+								backoffMs: 1,
+								maxAttempts: 1,
+								maxBackoffMs: 1,
+								id: "queued-run",
+								status: "queued",
+								key: "queued-run",
+								kind: "script-run",
 							});
-							expect(yield* db.select({ id: tables.scriptRun.id }).from(tables.scriptRun)).toEqual([
-								{ id: "live-workflow" },
+
+						const retention = yield* makeAutomationRetention;
+						const results = [
+							yield* retention.runBatch(now, 1),
+							yield* retention.runBatch(now, 1),
+						] as const;
+
+						expect(results).toMatchObject([
+							{
+								deletedRuns: 1,
+								failedOrphans: 1,
+								prunedTriggers: 1,
+								deletedTriggers: 1,
+								clearedScriptPins: 1,
+							},
+							{
+								deletedRuns: 1,
+								failedOrphans: 0,
+								prunedTriggers: 1,
+								deletedTriggers: 1,
+								clearedScriptPins: 1,
+							},
+						]);
+						expect(
+							(yield* db.select().from(tables.scriptRun).orderBy(asc(tables.scriptRun.id))).map(
+								({ id, sandboxScriptId }) => ({ id, sandboxScriptId }),
+							),
+						).toEqual([
+							{ id: "queued-run", sandboxScriptId: "kernel-script" },
+							{ id: "recent-run", sandboxScriptId: null },
+							{ id: "unexpired-run", sandboxScriptId: "kernel-script" },
+						]);
+						expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([
+							{ userId: "owner", triggerId: "shared" },
+							{ userId: "recipient", triggerId: "shared" },
+						]);
+						const triggers = yield* db
+							.select()
+							.from(tables.automationTrigger)
+							.orderBy(asc(tables.automationTrigger.id));
+						expect(triggers.map(({ id, payloadPrunedAt }) => ({ id, payloadPrunedAt }))).toEqual([
+							{ id: "queued", payloadPrunedAt: null },
+							{ id: "shared", payloadPrunedAt: null },
+							{ id: "unexpired", payloadPrunedAt: null },
+						]);
+					}),
+				);
+			}),
+	);
+	harness.effect(
+		"deletes a settled or orphaned workflow run and keeps one whose execution is active",
+		() =>
+			Effect.gen(function* () {
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						yield* db
+							.insert(tables.sandboxScript)
+							.values({
+								name: "Kernel",
+								source: "source",
+								id: "kernel-script",
+								contentHash: "hash",
+								compiledCode: "code",
+								slug: "kernel.fixture",
+								metadata: { kind: "workflow", runtimeImports: [] },
+							});
+						yield* db
+							.insert(tables.scriptRun)
+							.values([
+								workflowRun("live-workflow", "running"),
+								workflowRun("orphaned-workflow", "running"),
+								workflowRun("settled-workflow", "succeeded"),
 							]);
-						}),
-					);
-				}),
-		);
-	});
+						yield* db
+							.insert(tables.workflowExecution)
+							.values({
+								status: "active",
+								executionId: "live-workflow",
+								rootExecutionId: "live-workflow",
+								workflowName: "ScriptExecutionWorkflow",
+								rootWorkflowName: "ScriptExecutionWorkflow",
+							});
+						expect(yield* (yield* makeAutomationRetention).runBatch(now, 10)).toMatchObject({
+							deletedRuns: 2,
+						});
+						expect(yield* db.select({ id: tables.scriptRun.id }).from(tables.scriptRun)).toEqual([
+							{ id: "live-workflow" },
+						]);
+					}),
+				);
+			}),
+	);
 });

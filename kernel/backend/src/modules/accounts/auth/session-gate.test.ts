@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { APIError } from "better-auth/api";
 import type { Result } from "effect";
 import { Effect, Layer } from "effect";
@@ -43,13 +43,13 @@ const extractError = (either: Result.Result<void, unknown>) => {
 };
 
 describe("gateSessionCreation", () => {
-	layer(gateLayer([], true))((test) => {
-		test.effect("throws USER_LIFECYCLE_ACTIVE before creating a session", () =>
+	withLayer(() => gateLayer([], true)).effect(
+		"throws USER_LIFECYCLE_ACTIVE before creating a session",
+		() =>
 			Effect.gen(function* () {
 				const error = extractError(yield* runGate("user-1"));
 				expect(error.statusCode).toBe(403);
 				expect(error.body?.code).toBe("USER_LIFECYCLE_ACTIVE");
 			}),
-		);
-	});
+	);
 });

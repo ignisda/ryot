@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -18,8 +18,9 @@ import { makeCatalogVersionReader } from "./version";
 const owner = UserId.make("owner");
 const recipient = UserId.make("recipient");
 
-layer(revisionDatabaseLayer)((test) => {
-	test.effect("changes only the affected user's version when their catalog rows change", () =>
+withLayer(revisionDatabaseLayer).effect(
+	"changes only the affected user's version when their catalog rows change",
+	() =>
 		Effect.gen(function* () {
 			const readVersion = yield* makeCatalogVersionReader;
 			const session = yield* DatabaseSession;
@@ -38,5 +39,4 @@ layer(revisionDatabaseLayer)((test) => {
 			expect(hidden).not.toBe(initial);
 			expect(yield* readVersion(recipient)).toBe(untouched);
 		}),
-	);
-});
+);

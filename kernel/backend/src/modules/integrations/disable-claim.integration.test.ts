@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { DataImportAdmission } from "#modules/imports/data-admission";
@@ -69,49 +69,43 @@ const makeLayer = (
 		),
 	);
 
-layer(
+withLayer(() =>
 	makeLayer(() => ({
 		hasAutoDisableClaim: () => Effect.succeed(true),
 		insertAutoDisableClaim: () => Effect.die("retry inserted the claim again"),
 		disableForUserIfEnabled: () => Effect.die("retry attempted the transition again"),
 	})),
-)((test) => {
-	test.effect("recognizes a committed auto-disable claim when its activity retries", () =>
-		Effect.gen(function* () {
-			const service = yield* IntegrationsService;
-			expect(yield* service.disableIfEnabled(userId, integrationId, importRunId)).toBe(true);
-		}),
-	);
-});
+).effect("recognizes a committed auto-disable claim when its activity retries", () =>
+	Effect.gen(function* () {
+		const service = yield* IntegrationsService;
+		expect(yield* service.disableIfEnabled(userId, integrationId, importRunId)).toBe(true);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer((record) => ({
 		hasAutoDisableClaim: () => Effect.succeed(false),
 		disableForUserIfEnabled: () => record("disable").pipe(Effect.as(true)),
 		insertAutoDisableClaim: (input) => record(`claim:${input.importRunId}`),
 	})),
-)((test) => {
-	test.effect("persists the winning transition claim atomically", () =>
-		Effect.gen(function* () {
-			const service = yield* IntegrationsService;
-			expect(yield* service.disableIfEnabled(userId, integrationId, importRunId)).toBe(true);
-			expect(yield* (yield* FakeAutoDisableClaims).calls).toEqual(["disable", "claim:run-1"]);
-		}),
-	);
-});
+).effect("persists the winning transition claim atomically", () =>
+	Effect.gen(function* () {
+		const service = yield* IntegrationsService;
+		expect(yield* service.disableIfEnabled(userId, integrationId, importRunId)).toBe(true);
+		expect(yield* (yield* FakeAutoDisableClaims).calls).toEqual(["disable", "claim:run-1"]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer((record) => ({
 		disableForUserIfEnabled: () => Effect.succeed(false),
 		hasAutoDisableClaim: () => record("check").pipe(Effect.as(false)),
 		insertAutoDisableClaim: () => Effect.die("losing run inserted a claim"),
 	})),
-)((test) => {
-	test.effect("does not claim a transition won by another run", () =>
-		Effect.gen(function* () {
-			const service = yield* IntegrationsService;
-			expect(yield* service.disableIfEnabled(userId, integrationId, importRunId)).toBe(false);
-			expect(yield* (yield* FakeAutoDisableClaims).calls).toEqual(["check", "check"]);
-		}),
-	);
-});
+).effect("does not claim a transition won by another run", () =>
+	Effect.gen(function* () {
+		const service = yield* IntegrationsService;
+		expect(yield* service.disableIfEnabled(userId, integrationId, importRunId)).toBe(false);
+		expect(yield* (yield* FakeAutoDisableClaims).calls).toEqual(["check", "check"]);
+	}),
+);

@@ -5,7 +5,7 @@ import { SandboxRunError, TimeoutError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { PluginBuildFailure, PluginBuildUnavailable } from "@ryot-io/plugin-build/diagnostics";
 import { stubRuntimeSandboxExecutor } from "@ryot-io/sandbox/host/executor.test-support";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -28,42 +28,40 @@ const declareFailing = (failure: TimeoutError | SandboxRunError) =>
 		);
 	});
 
-layer(BunCrypto.layerSecureRandom)((test) => {
-	test.effect("fails the source only for what its module did", () =>
-		Effect.gen(function* () {
-			expect(
-				yield* declareFailing(
-					new SandboxRunError({ kind: "script-failure", message: "Heap limit reached" }),
-				),
-			).toEqual(
-				new PluginBuildFailure({
-					diagnostics: [
-						{
-							phase: "declare",
-							severity: "error",
-							file: "manifest/plugin.ts",
-							code: "declaration-failed",
-							message: "Unable to declare manifest/plugin.ts: Heap limit reached",
-						},
-					],
-				}),
+withLayer(BunCrypto.layerSecureRandom).effect("fails the source only for what its module did", () =>
+	Effect.gen(function* () {
+		expect(
+			yield* declareFailing(
+				new SandboxRunError({ kind: "script-failure", message: "Heap limit reached" }),
+			),
+		).toEqual(
+			new PluginBuildFailure({
+				diagnostics: [
+					{
+						phase: "declare",
+						severity: "error",
+						file: "manifest/plugin.ts",
+						code: "declaration-failed",
+						message: "Unable to declare manifest/plugin.ts: Heap limit reached",
+					},
+				],
+			}),
+		);
+		for (const failure of [
+			new TimeoutError({ message: "Sandbox execution exceeded its time budget" }),
+			new SandboxRunError({
+				kind: "invalid-input",
+				message: "Sandbox invocation exceeds its byte limit",
+			}),
+			new SandboxRunError({
+				kind: "missing-artifact",
+				message: "Sandbox compiled module does not match its pinned artifact",
+			}),
+			new SandboxRunError({ kind: "infrastructure", message: "Sandbox sidecar startup failed" }),
+		]) {
+			expect(yield* declareFailing(failure)).toEqual(
+				new PluginBuildUnavailable({ message: failure.message }),
 			);
-			for (const failure of [
-				new TimeoutError({ message: "Sandbox execution exceeded its time budget" }),
-				new SandboxRunError({
-					kind: "invalid-input",
-					message: "Sandbox invocation exceeds its byte limit",
-				}),
-				new SandboxRunError({
-					kind: "missing-artifact",
-					message: "Sandbox compiled module does not match its pinned artifact",
-				}),
-				new SandboxRunError({ kind: "infrastructure", message: "Sandbox sidecar startup failed" }),
-			]) {
-				expect(yield* declareFailing(failure)).toEqual(
-					new PluginBuildUnavailable({ message: failure.message }),
-				);
-			}
-		}),
-	);
-});
+		}
+	}),
+);

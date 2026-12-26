@@ -9,7 +9,7 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { makeRecordingTracer, recordedStatements } from "@ryot-io/testing/recording-tracer";
 import { asc, eq } from "drizzle-orm";
 import { Context, Effect, Layer, type Tracer } from "effect";
@@ -136,85 +136,79 @@ const importJobs = Effect.flatMap(DatabaseSession, (session) =>
 	),
 );
 
+const harness = withLayer(admissionLayer);
+
 describe("provider import admission", () => {
-	layer(admissionLayer)((test) => {
-		test.effect(
-			"queues each user's imports behind their own and level with another user's first",
-			() =>
-				Effect.gen(function* () {
-					expect(yield* submit("a1", alice)).toEqual({ id: "a1", status: "queued" });
-					expect(yield* submit("a2", alice)).toEqual({ id: "a2", status: "queued" });
-					expect(yield* submit("b1", bob)).toEqual({ id: "b1", status: "queued" });
-
-					expect(yield* importJobs).toEqual([
-						{ id: "a1", priority: 0, status: "queued" },
-						{ id: "b1", priority: 0, status: "queued" },
-						{ id: "a2", priority: 1, status: "queued" },
-					]);
-				}),
-		);
-	});
-
-	layer(admissionLayer)((test) => {
-		test.effect("answers a repeated request with the import already queued or running", () =>
+	harness.effect(
+		"queues each user's imports behind their own and level with another user's first",
+		() =>
 			Effect.gen(function* () {
-				yield* submit("first", alice, "same-external");
-				expect(yield* submit("repeat", alice, "same-external")).toEqual({
-					id: "first",
-					status: "duplicate",
-				});
+				expect(yield* submit("a1", alice)).toEqual({ id: "a1", status: "queued" });
+				expect(yield* submit("a2", alice)).toEqual({ id: "a2", status: "queued" });
+				expect(yield* submit("b1", bob)).toEqual({ id: "b1", status: "queued" });
 
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db.update(job).set({ status: "running" }).where(eq(job.id, "first")),
-				);
-				expect(yield* submit("again", alice, "same-external")).toEqual({
-					id: "first",
-					status: "duplicate",
-				});
-				expect((yield* importJobs).map(({ id }) => id)).toEqual(["first"]);
+				expect(yield* importJobs).toEqual([
+					{ id: "a1", priority: 0, status: "queued" },
+					{ id: "b1", priority: 0, status: "queued" },
+					{ id: "a2", priority: 1, status: "queued" },
+				]);
 			}),
-		);
-	});
+	);
 
-	layer(admissionLayer)((test) => {
-		test.effect(
-			"refuses a user's import past the backlog limit without touching another user",
-			() =>
-				Effect.gen(function* () {
-					yield* Effect.forEach(
-						Array.from({ length: PROVIDER_IMPORT_USER_BACKLOG_LIMIT }, (_, index) => `a${index}`),
-						(id) => submit(id, alice),
-						{ discard: true },
-					);
+	harness.effect("answers a repeated request with the import already queued or running", () =>
+		Effect.gen(function* () {
+			yield* submit("first", alice, "same-external");
+			expect(yield* submit("repeat", alice, "same-external")).toEqual({
+				id: "first",
+				status: "duplicate",
+			});
 
-					expect(yield* submit("over", alice)).toEqual({ status: "backlog-full" });
-					expect(yield* submit("b1", bob)).toEqual({ id: "b1", status: "queued" });
-				}),
-		);
-	});
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db.update(job).set({ status: "running" }).where(eq(job.id, "first")),
+			);
+			expect(yield* submit("again", alice, "same-external")).toEqual({
+				id: "first",
+				status: "duplicate",
+			});
+			expect((yield* importJobs).map(({ id }) => id)).toEqual(["first"]);
+		}),
+	);
 
-	layer(admissionLayer)((test) => {
-		test.effect(
-			"takes the user's write lock after the ingestion fence and before the catalog locks",
-			() =>
-				Effect.gen(function* () {
-					const spans: Tracer.Span[] = [];
-					expect(
-						yield* submit("ordered", alice).pipe(Effect.withTracer(makeRecordingTracer(spans))),
-					).toEqual({ id: "ordered", status: "queued" });
-					expect(
-						recordedStatements(spans).flatMap((text) => {
-							if (text.includes("pg_advisory_xact_lock_shared")) {
-								return ["shared"];
-							}
-							if (text.includes("pg_advisory_xact_lock(")) {
-								return ["user-write"];
-							}
-							return text.includes('for share of "plugin_installation"') ? ["installation"] : [];
-						}),
-					).toEqual(["shared", "shared", "user-write", "shared", "installation"]);
-				}),
-		);
-	});
+	harness.effect(
+		"refuses a user's import past the backlog limit without touching another user",
+		() =>
+			Effect.gen(function* () {
+				yield* Effect.forEach(
+					Array.from({ length: PROVIDER_IMPORT_USER_BACKLOG_LIMIT }, (_, index) => `a${index}`),
+					(id) => submit(id, alice),
+					{ discard: true },
+				);
+
+				expect(yield* submit("over", alice)).toEqual({ status: "backlog-full" });
+				expect(yield* submit("b1", bob)).toEqual({ id: "b1", status: "queued" });
+			}),
+	);
+
+	harness.effect(
+		"takes the user's write lock after the ingestion fence and before the catalog locks",
+		() =>
+			Effect.gen(function* () {
+				const spans: Tracer.Span[] = [];
+				expect(
+					yield* submit("ordered", alice).pipe(Effect.withTracer(makeRecordingTracer(spans))),
+				).toEqual({ id: "ordered", status: "queued" });
+				expect(
+					recordedStatements(spans).flatMap((text) => {
+						if (text.includes("pg_advisory_xact_lock_shared")) {
+							return ["shared"];
+						}
+						if (text.includes("pg_advisory_xact_lock(")) {
+							return ["user-write"];
+						}
+						return text.includes('for share of "plugin_installation"') ? ["installation"] : [];
+					}),
+				).toEqual(["shared", "shared", "user-write", "shared", "installation"]);
+			}),
+	);
 });

@@ -7,7 +7,7 @@ import { makeSandboxShortWait } from "@ryot-io/sandbox/host/short-wait";
 import { SidecarRecoverySuspended } from "@ryot-io/sandbox/host/supervisor";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { Cause, Context, Effect, Exit, Layer, Option, Ref } from "effect";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
@@ -144,7 +144,7 @@ const inlineRequest = {
 	args: { args: ["key"], capability: "getCachedValue" as const },
 };
 
-layer(
+withLayer(() =>
 	Layer.mergeAll(
 		settlingDispatcherLayer,
 		unusedKernelWorkflowReferencesLayer,
@@ -171,50 +171,48 @@ layer(
 			}),
 		),
 	),
-)((test) => {
-	test.effect("offers inline settlement only for declared activity capabilities", () => {
-		return Effect.gen(function* () {
-			const before = (yield* (yield* RecordedRuns).runs).length;
-			const reservedBefore = (yield* (yield* RecordedRuns).reserved).length;
-			yield* executeSandboxReplay({
+).effect("offers inline settlement only for declared activity capabilities", () => {
+	return Effect.gen(function* () {
+		const before = (yield* (yield* RecordedRuns).runs).length;
+		const reservedBefore = (yield* (yield* RecordedRuns).reserved).length;
+		yield* executeSandboxReplay({
+			lane: "background",
+			context: { item: 1 },
+			workflowExecutionId: inlineWorkflowId,
+			startedAt: "2026-01-01T00:00:00.000Z",
+			executionId: `${inlineWorkflowId}-replay-2`,
+			principal: inlinePrincipal(["invokeCapability", "getCachedValue", "log"]),
+			journal: [0, 1, 2].map((index) => ({ value: null, request: { ...inlineRequest, index } })),
+		});
+		yield* executeSandboxReplay({
+			context: {},
+			journal: [],
+			lane: "interactive",
+			workflowExecutionId: "other-id",
+			executionId: "other-id-replay-0",
+			startedAt: "2026-01-01T00:00:00.000Z",
+			principal: inlinePrincipal(["invokeCapability"]),
+		});
+		const runs = (yield* (yield* RecordedRuns).runs).slice(before);
+		const offered = runs.map(({ inlineDurableHost: inline }) =>
+			inline ? inline.capabilities : null,
+		);
+
+		expect(offered).toEqual([["getCachedValue"], []]);
+		expect(runs.map((run) => run.replayJournal?.entries.length)).toEqual([3, 0]);
+		expect(runs.map((run) => run.lane)).toEqual(["background", "interactive"]);
+		expect((yield* (yield* RecordedRuns).reserved).slice(reservedBefore)).toEqual([
+			"background",
+			"interactive",
+		]);
+		expect(yield* (yield* RecordedSettlements).settlements).toEqual([
+			{
 				lane: "background",
 				context: { item: 1 },
-				workflowExecutionId: inlineWorkflowId,
+				executionId: inlineWorkflowId,
 				startedAt: "2026-01-01T00:00:00.000Z",
-				executionId: `${inlineWorkflowId}-replay-2`,
-				principal: inlinePrincipal(["invokeCapability", "getCachedValue", "log"]),
-				journal: [0, 1, 2].map((index) => ({ value: null, request: { ...inlineRequest, index } })),
-			});
-			yield* executeSandboxReplay({
-				context: {},
-				journal: [],
-				lane: "interactive",
-				workflowExecutionId: "other-id",
-				executionId: "other-id-replay-0",
-				startedAt: "2026-01-01T00:00:00.000Z",
-				principal: inlinePrincipal(["invokeCapability"]),
-			});
-			const runs = (yield* (yield* RecordedRuns).runs).slice(before);
-			const offered = runs.map(({ inlineDurableHost: inline }) =>
-				inline ? inline.capabilities : null,
-			);
-
-			expect(offered).toEqual([["getCachedValue"], []]);
-			expect(runs.map((run) => run.replayJournal?.entries.length)).toEqual([3, 0]);
-			expect(runs.map((run) => run.lane)).toEqual(["background", "interactive"]);
-			expect((yield* (yield* RecordedRuns).reserved).slice(reservedBefore)).toEqual([
-				"background",
-				"interactive",
-			]);
-			expect(yield* (yield* RecordedSettlements).settlements).toEqual([
-				{
-					lane: "background",
-					context: { item: 1 },
-					executionId: inlineWorkflowId,
-					startedAt: "2026-01-01T00:00:00.000Z",
-				},
-			]);
-		});
+			},
+		]);
 	});
 });
 

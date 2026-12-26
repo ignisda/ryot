@@ -5,7 +5,7 @@ import type {
 	ImportRunStatus,
 } from "@ryot-io/contract/modules/imports/schemas";
 import { ImportRunId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
@@ -75,26 +75,22 @@ for (const runStatus of [
 	"cancelled",
 	"completed",
 ] as const) {
-	layer(
+	withLayer(() =>
 		makeWorkerLayer({
 			runStatus,
 			disableWins: true,
 			recentStatuses: Array.from({ length: 5 }, () => ({ status: "failed" as const })),
 		}),
-	)((test) => {
-		test.effect(
-			`does not auto-disable from a ${runStatus} run even after older source failures`,
-			() =>
-				Effect.gen(function* () {
-					expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBe(
-						false,
-					);
-					expect(
-						(yield* (yield* FakeIntegrationUpdates).updates).some((update) => update["isDisabled"]),
-					).toBe(false);
-				}),
-		);
-	});
+	).effect(`does not auto-disable from a ${runStatus} run even after older source failures`, () =>
+		Effect.gen(function* () {
+			expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBe(
+				false,
+			);
+			expect(
+				(yield* (yield* FakeIntegrationUpdates).updates).some((update) => update["isDisabled"]),
+			).toBe(false);
+		}),
+	);
 }
 
 for (const failureReason of [
@@ -104,26 +100,24 @@ for (const failureReason of [
 	{ entitlement: "pro", code: "entitlement-required" },
 	{ code: "queue-unavailable", operation: "integration-webhook" },
 ] satisfies ImportRunFailureReason[]) {
-	layer(
+	withLayer(() =>
 		makeWorkerLayer({
 			failureReason,
 			disableWins: true,
 			runStatus: "failed",
 			recentStatuses: Array.from({ length: 5 }, () => ({ status: "failed" as const })),
 		}),
-	)((test) => {
-		test.effect(`does not count ${failureReason.code} as a source failure`, () =>
-			Effect.gen(function* () {
-				expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBe(
-					false,
-				);
-				expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
-			}),
-		);
-	});
+	).effect(`does not count ${failureReason.code} as a source failure`, () =>
+		Effect.gen(function* () {
+			expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBe(
+				false,
+			);
+			expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
+		}),
+	);
 }
 
-layer(
+withLayer(() =>
 	makeWorkerLayer({
 		runStatus: "failed",
 		recentStatuses: [
@@ -134,16 +128,11 @@ layer(
 			{ status: "failed" },
 		],
 	}),
-)((test) => {
-	test.effect("does not disable integrations when recent runs are not all failures", () =>
-		Effect.gen(function* () {
-			const wasDisabled = yield* finalizeIntegrationRun(
-				makeIntegration(),
-				ImportRunId.make("run_1"),
-			);
+).effect("does not disable integrations when recent runs are not all failures", () =>
+	Effect.gen(function* () {
+		const wasDisabled = yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"));
 
-			expect(wasDisabled).toBe(false);
-			expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
-		}),
-	);
-});
+		expect(wasDisabled).toBe(false);
+		expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
+	}),
+);

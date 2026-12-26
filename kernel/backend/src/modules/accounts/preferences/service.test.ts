@@ -12,7 +12,7 @@ import {
 } from "@ryot-io/contract/schema/user-preferences";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -79,68 +79,64 @@ const serviceLayer = () =>
 		Layer.merge(BunCrypto.layerSecureRandom, fakeDatabaseSession({})),
 	);
 
-layer(serviceLayer())((test) => {
-	test.effect(
-		"writes an explicit reporting time zone and resolves the user's fold times in it",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* makeUserSettingsService;
-				const user = makeUser(defaultUserPreferences);
-				const timeZone = TimeZone.make("Pacific/Auckland");
-				yield* service.updatePreferences(user, { reportingTimeZone: timeZone });
-				yield* service.updatePreferences(user, { weekStart: 1 });
-				const settings = yield* FakeAuthSettings;
-				expect(yield* settings.preferenceUpdates).toEqual([
-					{ userId: user.id, preferences: { reportingTimeZone: timeZone } },
-					{ userId: user.id, preferences: { weekStart: 1 } },
-				]);
-				expect(yield* settings.resolvedZones).toEqual([{ timeZone, userId: user.id }]);
-			}),
-	);
-});
+const harness = withLayer(serviceLayer);
 
-layer(serviceLayer())((test) => {
-	test.effect("sends only changed fields even when CurrentUser is stale", () =>
+harness.effect(
+	"writes an explicit reporting time zone and resolves the user's fold times in it",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* makeUserSettingsService;
-			const user = makeUser({
-				weekStart: null,
-				interfaceLocale: null,
-				contentLanguage: "es",
-				ratingScale: "hundred",
-				disableIntegrations: false,
-				reportingTimeZone: TimeZone.make("America/New_York"),
-			});
-			yield* service.updatePreferences(user, { disableIntegrations: true });
-			yield* service.updatePreferences(user, { contentLanguage: null, disableIntegrations: false });
-			yield* service.updatePreferences(user, { contentLanguage: "fra" });
-			yield* service.updatePreferences(user, { contentLanguage: "pt-BR" });
-			yield* service.updatePreferences(user, { contentLanguage: "zh-Hans" });
-			yield* service.updatePreferences(user, { weekStart: 0, interfaceLocale: "en" });
-			yield* service.updatePreferences(user, {});
-
-			expect(yield* (yield* FakeAuthSettings).preferenceUpdates).toEqual([
-				{ userId: user.id, preferences: { disableIntegrations: true } },
-				{ userId: user.id, preferences: { contentLanguage: null, disableIntegrations: false } },
-				{ userId: user.id, preferences: { contentLanguage: "fr" } },
-				{ userId: user.id, preferences: { contentLanguage: "pt-BR" } },
-				{ userId: user.id, preferences: { contentLanguage: "zh-Hans" } },
-				{ userId: user.id, preferences: { weekStart: 0, interfaceLocale: "en" } },
+			const user = makeUser(defaultUserPreferences);
+			const timeZone = TimeZone.make("Pacific/Auckland");
+			yield* service.updatePreferences(user, { reportingTimeZone: timeZone });
+			yield* service.updatePreferences(user, { weekStart: 1 });
+			const settings = yield* FakeAuthSettings;
+			expect(yield* settings.preferenceUpdates).toEqual([
+				{ userId: user.id, preferences: { reportingTimeZone: timeZone } },
+				{ userId: user.id, preferences: { weekStart: 1 } },
 			]);
+			expect(yield* settings.resolvedZones).toEqual([{ timeZone, userId: user.id }]);
 		}),
-	);
-});
+);
 
-layer(serviceLayer())((test) => {
-	test.effect("rejects content languages without a canonical ISO 639 identity", () =>
-		Effect.gen(function* () {
-			const service = yield* makeUserSettingsService;
-			const exit = yield* Effect.exit(
-				service.updatePreferences(makeUser(defaultUserPreferences), { contentLanguage: "qqq" }),
-			);
+harness.effect("sends only changed fields even when CurrentUser is stale", () =>
+	Effect.gen(function* () {
+		const service = yield* makeUserSettingsService;
+		const user = makeUser({
+			weekStart: null,
+			interfaceLocale: null,
+			contentLanguage: "es",
+			ratingScale: "hundred",
+			disableIntegrations: false,
+			reportingTimeZone: TimeZone.make("America/New_York"),
+		});
+		yield* service.updatePreferences(user, { disableIntegrations: true });
+		yield* service.updatePreferences(user, { contentLanguage: null, disableIntegrations: false });
+		yield* service.updatePreferences(user, { contentLanguage: "fra" });
+		yield* service.updatePreferences(user, { contentLanguage: "pt-BR" });
+		yield* service.updatePreferences(user, { contentLanguage: "zh-Hans" });
+		yield* service.updatePreferences(user, { weekStart: 0, interfaceLocale: "en" });
+		yield* service.updatePreferences(user, {});
 
-			assertExitFails(exit, badRequest(kernelMessage("error.accounts.unknown-content-language")));
-			expect(yield* (yield* FakeAuthSettings).preferenceUpdates).toEqual([]);
-		}),
-	);
-});
+		expect(yield* (yield* FakeAuthSettings).preferenceUpdates).toEqual([
+			{ userId: user.id, preferences: { disableIntegrations: true } },
+			{ userId: user.id, preferences: { contentLanguage: null, disableIntegrations: false } },
+			{ userId: user.id, preferences: { contentLanguage: "fr" } },
+			{ userId: user.id, preferences: { contentLanguage: "pt-BR" } },
+			{ userId: user.id, preferences: { contentLanguage: "zh-Hans" } },
+			{ userId: user.id, preferences: { weekStart: 0, interfaceLocale: "en" } },
+		]);
+	}),
+);
+
+harness.effect("rejects content languages without a canonical ISO 639 identity", () =>
+	Effect.gen(function* () {
+		const service = yield* makeUserSettingsService;
+		const exit = yield* Effect.exit(
+			service.updatePreferences(makeUser(defaultUserPreferences), { contentLanguage: "qqq" }),
+		);
+
+		assertExitFails(exit, badRequest(kernelMessage("error.accounts.unknown-content-language")));
+		expect(yield* (yield* FakeAuthSettings).preferenceUpdates).toEqual([]);
+	}),
+);

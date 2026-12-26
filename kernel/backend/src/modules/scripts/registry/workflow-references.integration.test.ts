@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer, Ref } from "effect";
@@ -123,8 +123,9 @@ const makeRegisterLayer = (options: {
 		}),
 	);
 
-layer(makeRegisterLayer({ active: true, pluginScope: "user" }))((test) => {
-	test.effect("refuses private plugin registration without user installation subject", () =>
+withLayer(() => makeRegisterLayer({ active: true, pluginScope: "user" })).effect(
+	"refuses private plugin registration without user installation subject",
+	() =>
 		Effect.gen(function* () {
 			const repository = yield* SandboxWorkflowReferenceRepository;
 			yield* repository.lockIngestionShared([]);
@@ -138,11 +139,11 @@ layer(makeRegisterLayer({ active: true, pluginScope: "user" }))((test) => {
 			);
 			expect((yield* (yield* RegistrationDatabase).events).slice(1)).toEqual(["plugin"]);
 		}),
-	);
-});
+);
 
-layer(revisionDatabaseLayer)((test) => {
-	test.effect("validates the referenced script, preserves replay, and releases the pin", () =>
+withLayer(revisionDatabaseLayer).effect(
+	"validates the referenced script, preserves replay, and releases the pin",
+	() =>
 		Effect.gen(function* () {
 			const installed = yield* installRevisionPackage(revisionPackage("pinned"));
 			const other = yield* installRevisionPackage(revisionPackage("other"));
@@ -201,5 +202,4 @@ layer(revisionDatabaseLayer)((test) => {
 			yield* repository.release(pin.executionId);
 			expect(yield* listWorkflowReferences(installed.pluginId)).toEqual([]);
 		}),
-	);
-});
+);

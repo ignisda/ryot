@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import type { EnrichmentRequestPatch } from "#modules/entities/enrichment/repository";
@@ -86,61 +86,53 @@ const completed = (value: unknown): SandboxExecutionResult => ({
 const run = (attempt = 1) =>
 	runEntityTranslationJob({ requestId }, { attempt, id: "job-1", final: false });
 
-layer(jobLayer(completed({ name: "Libro de Prueba", properties: { title: "Libro de Prueba" } })))(
-	(test) => {
-		test.effect(
-			"upserts the translation overlay, settles the request, and releases its registration",
-			() =>
-				Effect.gen(function* () {
-					yield* run();
-					const evidence = yield* TranslationEvidence;
-					expect(yield* evidence.upserts).toMatchObject([
-						{ name: "Libro de Prueba", properties: { title: "Libro de Prueba" } },
-					]);
-					expect((yield* evidence.updates).map(({ state }) => state)).toEqual([
-						"running",
-						"succeeded",
-					]);
-					expect(yield* evidence.released).toEqual([requestId]);
-				}),
-		);
-	},
-);
-
-layer(jobLayer(completed({})))((test) => {
-	test.effect("writes a successful empty negative cache", () =>
+withLayer(() =>
+	jobLayer(completed({ name: "Libro de Prueba", properties: { title: "Libro de Prueba" } })),
+).effect(
+	"upserts the translation overlay, settles the request, and releases its registration",
+	() =>
 		Effect.gen(function* () {
 			yield* run();
-			expect(yield* (yield* TranslationEvidence).upserts).toMatchObject([
-				{ name: null, properties: null },
+			const evidence = yield* TranslationEvidence;
+			expect(yield* evidence.upserts).toMatchObject([
+				{ name: "Libro de Prueba", properties: { title: "Libro de Prueba" } },
 			]);
+			expect((yield* evidence.updates).map(({ state }) => state)).toEqual(["running", "succeeded"]);
+			expect(yield* evidence.released).toEqual([requestId]);
 		}),
-	);
-});
+);
 
-layer(
+withLayer(() => jobLayer(completed({}))).effect("writes a successful empty negative cache", () =>
+	Effect.gen(function* () {
+		yield* run();
+		expect(yield* (yield* TranslationEvidence).upserts).toMatchObject([
+			{ name: null, properties: null },
+		]);
+	}),
+);
+
+withLayer(() =>
 	jobLayer({
 		...completed(null),
 		error: { phase: "execute", kind: "script-failure", message: "Translate script failed" },
 	}),
-)((test) => {
-	test.effect("fails the request with the script's reported error", () =>
-		Effect.gen(function* () {
-			yield* run();
-			const evidence = yield* TranslationEvidence;
-			expect((yield* evidence.updates).at(-1)).toEqual({
-				attempt: 1,
-				state: "failed",
-				failureKind: "script-failure",
-			});
-			expect(yield* evidence.upserts).toEqual([]);
-			expect(yield* evidence.released).toEqual([requestId]);
-		}),
-	);
-});
+).effect("fails the request with the script's reported error", () =>
+	Effect.gen(function* () {
+		yield* run();
+		const evidence = yield* TranslationEvidence;
+		expect((yield* evidence.updates).at(-1)).toEqual({
+			attempt: 1,
+			state: "failed",
+			failureKind: "script-failure",
+		});
+		expect(yield* evidence.upserts).toEqual([]);
+		expect(yield* evidence.released).toEqual([requestId]);
+	}),
+);
 
-layer(jobLayer(completed({ name: 12345 })))((test) => {
-	test.effect("fails the request when the result does not decode as a translation", () =>
+withLayer(() => jobLayer(completed({ name: 12345 }))).effect(
+	"fails the request when the result does not decode as a translation",
+	() =>
 		Effect.gen(function* () {
 			yield* run();
 			expect((yield* (yield* TranslationEvidence).updates).at(-1)).toMatchObject({
@@ -148,27 +140,24 @@ layer(jobLayer(completed({ name: 12345 })))((test) => {
 				failureKind: "invalid-output",
 			});
 		}),
-	);
-});
+);
 
-layer(
+withLayer(() =>
 	jobLayer({
 		...completed(null),
 		error: { phase: "execute", kind: "infrastructure", message: "Daemon unavailable" },
 	}),
-)((test) => {
-	test.effect("leaves a transient failure to the job's next attempt and fails the last one", () =>
-		Effect.gen(function* () {
-			const evidence = yield* TranslationEvidence;
-			expect((yield* Effect.flip(run(1))).kind).toBe("infrastructure");
-			expect((yield* evidence.updates).at(-1)).toMatchObject({ state: "retrying" });
-			expect(yield* evidence.released).toEqual([]);
-			yield* run(EntityTranslationJob.maxAttempts);
-			expect((yield* evidence.updates).at(-1)).toMatchObject({
-				state: "failed",
-				failureKind: "infrastructure",
-			});
-			expect(yield* evidence.released).toEqual([requestId]);
-		}),
-	);
-});
+).effect("leaves a transient failure to the job's next attempt and fails the last one", () =>
+	Effect.gen(function* () {
+		const evidence = yield* TranslationEvidence;
+		expect((yield* Effect.flip(run(1))).kind).toBe("infrastructure");
+		expect((yield* evidence.updates).at(-1)).toMatchObject({ state: "retrying" });
+		expect(yield* evidence.released).toEqual([]);
+		yield* run(EntityTranslationJob.maxAttempts);
+		expect((yield* evidence.updates).at(-1)).toMatchObject({
+			state: "failed",
+			failureKind: "infrastructure",
+		});
+		expect(yield* evidence.released).toEqual([requestId]);
+	}),
+);

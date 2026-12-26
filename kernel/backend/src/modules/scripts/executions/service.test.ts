@@ -10,7 +10,7 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { jsonByteLength } from "@ryot-io/ts-utils/json";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
@@ -71,38 +71,37 @@ const makeServiceLayer = <Repository>(options: {
 		}),
 	);
 
-layer(
+withLayer(() =>
 	makeServiceLayer({
 		repository: makeSandboxRepositoryTestLayer(),
 		execute: () =>
 			Effect.fail(new SandboxRunError({ kind: "script-failure", message: "script failed" })),
 	}),
-)((test) => {
-	test.effect("returns a failure-bearing result when universal script execution fails", () =>
-		Effect.gen(function* () {
-			const service = yield* ScriptExecutionService;
-			const result = yield* service.executeScript({
-				scriptId,
-				input: {},
-				lane: "interactive",
-				executionId: "script-execution",
-				subject: { type: "user", userId: executingUserId },
-			});
-			expect(result).toEqual({
-				logs: [],
-				value: null,
-				status: "completed",
-				error: { phase: "execute", kind: "script-failure", message: "script failed" },
-			});
-			expect((yield* (yield* SandboxExecutorCalls).executions).at(-1)?.payload).toMatchObject({
-				resultMode: "execution",
-			});
-		}),
-	);
-});
+).effect("returns a failure-bearing result when universal script execution fails", () =>
+	Effect.gen(function* () {
+		const service = yield* ScriptExecutionService;
+		const result = yield* service.executeScript({
+			scriptId,
+			input: {},
+			lane: "interactive",
+			executionId: "script-execution",
+			subject: { type: "user", userId: executingUserId },
+		});
+		expect(result).toEqual({
+			logs: [],
+			value: null,
+			status: "completed",
+			error: { phase: "execute", kind: "script-failure", message: "script failed" },
+		});
+		expect((yield* (yield* SandboxExecutorCalls).executions).at(-1)?.payload).toMatchObject({
+			resultMode: "execution",
+		});
+	}),
+);
 
-layer(makeServiceLayer({ repository: makeSandboxRepositoryTestLayer() }))((test) => {
-	test.effect("rejects workflow input above the workflow limit before dispatch", () =>
+withLayer(() => makeServiceLayer({ repository: makeSandboxRepositoryTestLayer() })).effect(
+	"rejects workflow input above the workflow limit before dispatch",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* ScriptExecutionService;
 			const oversizedInput = "a".repeat(80 * 1024);
@@ -129,8 +128,7 @@ layer(makeServiceLayer({ repository: makeSandboxRepositoryTestLayer() }))((test)
 			);
 			expect(yield* (yield* SandboxExecutorCalls).executions).toHaveLength(0);
 		}),
-	);
-});
+);
 
 const originalRevision = {
 	ownerId: null,
@@ -187,48 +185,46 @@ const revisionPinRepository = Layer.unwrap(
 	}),
 );
 
-layer(makeServiceLayer({ repository: revisionPinRepository }))((test) => {
-	test.effect(
-		"starts a pre-registered workflow with its admitted package and config revisions",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* ScriptExecutionService;
-				const pins = yield* RevisionPins;
-				const preRegistered = yield* service.preRegisterPluginWorkflow({
-					scriptId,
-					executingUserId,
-					pluginId: "fixture",
-					accountUserId: executingUserId,
-					executionId: "pre-registered-workflow",
-				});
-				yield* pins.activate(replacementRevision);
+withLayer(() => makeServiceLayer({ repository: revisionPinRepository })).effect(
+	"starts a pre-registered workflow with its admitted package and config revisions",
+	() =>
+		Effect.gen(function* () {
+			const service = yield* ScriptExecutionService;
+			const pins = yield* RevisionPins;
+			const preRegistered = yield* service.preRegisterPluginWorkflow({
+				scriptId,
+				executingUserId,
+				pluginId: "fixture",
+				accountUserId: executingUserId,
+				executionId: "pre-registered-workflow",
+			});
+			yield* pins.activate(replacementRevision);
 
-				yield* service.executeWorkflow({
-					scriptId,
-					input: {},
-					lane: "interactive",
-					executionId: "pre-registered-workflow",
-					pluginRevision: preRegistered.pluginRevision,
-					subject: { type: "user", userId: executingUserId },
-				});
-				const startedPayload = yield* Schema.decodeUnknownEffect(ScriptExecutionWorkflowPayload)(
-					(yield* (yield* SandboxExecutorCalls).executions).at(-1)?.payload,
-				);
-				const startedPin = yield* (yield* SandboxWorkflowPinning).establish(
-					startedPayload,
-					"pre-registered-workflow",
-				);
-				const expectedRevisions = yield* pins.expectedRevisions;
+			yield* service.executeWorkflow({
+				scriptId,
+				input: {},
+				lane: "interactive",
+				executionId: "pre-registered-workflow",
+				pluginRevision: preRegistered.pluginRevision,
+				subject: { type: "user", userId: executingUserId },
+			});
+			const startedPayload = yield* Schema.decodeUnknownEffect(ScriptExecutionWorkflowPayload)(
+				(yield* (yield* SandboxExecutorCalls).executions).at(-1)?.payload,
+			);
+			const startedPin = yield* (yield* SandboxWorkflowPinning).establish(
+				startedPayload,
+				"pre-registered-workflow",
+			);
+			const expectedRevisions = yield* pins.expectedRevisions;
 
-				expect(startedPayload.pluginRevision).toEqual(originalRevision);
-				expect(startedPin.principal.pluginRevision).toEqual(originalRevision);
-				expect(expectedRevisions).toHaveLength(2);
-				expect(expectedRevisions[0]).toBeUndefined();
-				expect(expectedRevisions[1]).toMatchObject({
-					id: "fixture",
-					revisionId: "fixture-revision-1",
-					configRevisionId: "fixture-config-1",
-				});
-			}),
-	);
-});
+			expect(startedPayload.pluginRevision).toEqual(originalRevision);
+			expect(startedPin.principal.pluginRevision).toEqual(originalRevision);
+			expect(expectedRevisions).toHaveLength(2);
+			expect(expectedRevisions[0]).toBeUndefined();
+			expect(expectedRevisions[1]).toMatchObject({
+				id: "fixture",
+				revisionId: "fixture-revision-1",
+				configRevisionId: "fixture-config-1",
+			});
+		}),
+);

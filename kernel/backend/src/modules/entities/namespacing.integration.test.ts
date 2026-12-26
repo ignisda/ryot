@@ -20,7 +20,7 @@ import {
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { arrayContaining } from "@ryot-io/testing/matchers";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
@@ -1654,229 +1654,221 @@ layer(EnrichmentRequests.layer.pipe(Layer.provideMerge(relationshipChangeSetsLay
 	);
 });
 
-layer(relationshipChangeSetsLayer())((test) => {
-	test.effect(
-		"checks every batch write authority key and reads provider rows only in the writer's scope",
-		() =>
-			Effect.gen(function* () {
-				const installed = yield* installRevisionPackage(namespacePackage(), firstUser);
-				const foreign = yield* installRevisionPackage(namespacePackage(), firstUser);
-				const { command, providerId } = yield* admittedCommand(
-					installed,
-					firstUser,
-					"batch-authority",
-				);
-				const changeSets = yield* ChangeSets;
-				const session = yield* DatabaseSession;
-				const otherUser = UserId.make("batch-scope-owner");
-				const ownSchema = { slug: bottle, owner: definitionOwner(installed.pluginId) };
-				const item = (externalId: string): GlobalUpsert => ({
-					externalId,
-					name: externalId,
-					populatedAt: null,
-					entitySchemaSlug: bottle,
-					properties: { title: externalId },
-					provider: { providerId, updateExisting: false },
-				});
-				const write = (
-					items: ReadonlyArray<GlobalUpsert>,
-					userId: null | UserId = firstUser,
-					owner: DefinitionOwner = ownSchema.owner,
-				) =>
-					changeSets.commit({ globalEntities: items }, command, {
-						writer: kernelWriter(userId, owner),
-					});
-				for (const [failed, reason] of [
-					[
-						write([item("foreign")], firstUser, definitionOwner(foreign.pluginId)),
-						"owner-mismatch",
-					],
-					[write([item("global")], null), "global-scope-forbidden"],
-					[write([item("other-user")], otherUser), "mutation-conflict"],
-				] as const) {
-					expect(yield* Effect.flip(failed)).toMatchObject({ reason: { code: reason } });
-				}
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ ingestionRetiring: true })
-						.where(eq(tables.pluginInstallation.id, installed.installation.id)),
-				);
-				expect(yield* Effect.flip(write([item("retiring")]))).toMatchObject({
-					reason: { code: "mutation-conflict" },
-				});
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ ingestionRetiring: false })
-						.where(eq(tables.pluginInstallation.id, installed.installation.id)),
-				);
-				yield* session.run((db) =>
-					db
-						.insert(tables.user)
-						.values({ id: otherUser, name: "Other", email: "batch-scope@example.test" }),
-				);
-				const shared = (id: string, userId: null | UserId) => ({
-					id,
-					userId,
-					name: id,
-					providerId,
-					externalId: "shared",
-					populatedAt: retiredAt,
-					entitySchemaSlug: bottle,
-					properties: { title: id },
-					entitySchemaPluginId: installed.pluginId,
-				});
-				yield* session.run((db) =>
-					db
-						.insert(tables.entity)
-						.values([shared("second-shared", otherUser), shared("global-shared", null)]),
-				);
-				const created = yield* write([item("shared")]);
-				const [result] = created.entities;
-				assert(result);
-				expect(["second-shared", "global-shared"]).not.toContain(result.entity.id);
-				const rows = yield* session.run((db) =>
-					db.select().from(tables.entity).where(eq(tables.entity.externalId, "shared")),
-				);
-				expect(rows.map(({ id }) => id).sort()).toEqual(
-					[result.entity.id, "global-shared", "second-shared"].sort(),
-				);
-			}),
-	);
-});
+const harness = withLayer(relationshipChangeSetsLayer);
 
-layer(relationshipChangeSetsLayer())((test) => {
-	test.effect("scopes batch event updates and deletes to the writer's plugin and user", () =>
+harness.effect(
+	"checks every batch write authority key and reads provider rows only in the writer's scope",
+	() =>
 		Effect.gen(function* () {
-			yield* ensureKernelCollections;
+			const installed = yield* installRevisionPackage(namespacePackage(), firstUser);
+			const foreign = yield* installRevisionPackage(namespacePackage(), firstUser);
+			const { command, providerId } = yield* admittedCommand(
+				installed,
+				firstUser,
+				"batch-authority",
+			);
+			const changeSets = yield* ChangeSets;
 			const session = yield* DatabaseSession;
-			const otherUser = UserId.make("batch-event-other-user");
+			const otherUser = UserId.make("batch-scope-owner");
+			const ownSchema = { slug: bottle, owner: definitionOwner(installed.pluginId) };
+			const item = (externalId: string): GlobalUpsert => ({
+				externalId,
+				name: externalId,
+				populatedAt: null,
+				entitySchemaSlug: bottle,
+				properties: { title: externalId },
+				provider: { providerId, updateExisting: false },
+			});
+			const write = (
+				items: ReadonlyArray<GlobalUpsert>,
+				userId: null | UserId = firstUser,
+				owner: DefinitionOwner = ownSchema.owner,
+			) =>
+				changeSets.commit({ globalEntities: items }, command, {
+					writer: kernelWriter(userId, owner),
+				});
+			for (const [failed, reason] of [
+				[write([item("foreign")], firstUser, definitionOwner(foreign.pluginId)), "owner-mismatch"],
+				[write([item("global")], null), "global-scope-forbidden"],
+				[write([item("other-user")], otherUser), "mutation-conflict"],
+			] as const) {
+				expect(yield* Effect.flip(failed)).toMatchObject({ reason: { code: reason } });
+			}
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ ingestionRetiring: true })
+					.where(eq(tables.pluginInstallation.id, installed.installation.id)),
+			);
+			expect(yield* Effect.flip(write([item("retiring")]))).toMatchObject({
+				reason: { code: "mutation-conflict" },
+			});
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ ingestionRetiring: false })
+					.where(eq(tables.pluginInstallation.id, installed.installation.id)),
+			);
 			yield* session.run((db) =>
 				db
 					.insert(tables.user)
-					.values({ id: otherUser, name: "Other", email: "batch-event-other@example.test" }),
+					.values({ id: otherUser, name: "Other", email: "batch-scope@example.test" }),
 			);
-			const a = yield* installRevisionPackage(namespacePackage(), firstUser);
-			const b = yield* installRevisionPackage(namespacePackage(), firstUser);
-			const c = yield* installRevisionPackage(namespacePackage(), otherUser);
-			const changeSets = yield* ChangeSets;
-			const writer = yield* admittedCommand(a, firstUser, "batch-event-a");
-			const foreignWriter = yield* admittedCommand(b, firstUser, "batch-event-b");
-			const otherWriter = yield* admittedCommand(c, otherUser, "batch-event-c");
-			const tasted = EventSchemaSlug.make("tasted");
-			const recordEvent = Effect.fnUntraced(function* (
-				command: DomainLifecycleCommand,
-				userId: UserId,
-				entity: "collection" | { readonly entitySchema: EntitySchemaReference },
-				eventSchemaSlug: EventSchemaSlug,
-				identity: string,
-			) {
-				const created = yield* changeSets
-					.commit(
-						userCreate({
-							name: identity,
-							properties: entity === "collection" ? {} : { title: identity },
-							entitySchemaSlug:
-								entity === "collection"
-									? EntitySchemaSlug.make("collection")
-									: entity.entitySchema.slug,
-						}),
-						entity === "collection"
-							? kernelCollectionLifecycleCommand(nextCommand(command, `${identity}-entity`))
-							: nextCommand(command, `${identity}-entity`),
-						{
-							writer: kernelWriter(
-								userId,
-								entity === "collection" ? { kind: "kernel" } : entity.entitySchema.owner,
-							),
-						},
-					)
-					.pipe(Effect.flatMap(savedEntity));
-				const eventCommand = nextCommand(command, `${identity}-event`);
-				yield* createUserEvents(
-					entity === "collection" ? kernelCollectionLifecycleCommand(eventCommand) : eventCommand,
-					userId,
-					[{ eventSchemaSlug, entityId: created.id, properties: { text: identity } }],
-				);
-				const [row] = yield* session.run((db) =>
-					db.select().from(tables.event).where(eq(tables.event.entityId, created.id)),
-				);
-
-				assert(row);
-				return EventId.make(row.id);
+			const shared = (id: string, userId: null | UserId) => ({
+				id,
+				userId,
+				name: id,
+				providerId,
+				externalId: "shared",
+				populatedAt: retiredAt,
+				entitySchemaSlug: bottle,
+				properties: { title: id },
+				entitySchemaPluginId: installed.pluginId,
 			});
-			const ownSchema = (installed: typeof a) => ({
-				entitySchema: { slug: bottle, owner: definitionOwner(installed.pluginId) },
-			});
-			const foreignEvent = yield* recordEvent(
-				foreignWriter.command,
-				firstUser,
-				ownSchema(b),
-				tasted,
-				"foreign",
+			yield* session.run((db) =>
+				db
+					.insert(tables.entity)
+					.values([shared("second-shared", otherUser), shared("global-shared", null)]),
 			);
-			const collectionReview = yield* recordEvent(
-				writer.command,
-				firstUser,
-				"collection",
-				EventSchemaSlug.make("review"),
-				"collection-review",
+			const created = yield* write([item("shared")]);
+			const [result] = created.entities;
+			assert(result);
+			expect(["second-shared", "global-shared"]).not.toContain(result.entity.id);
+			const rows = yield* session.run((db) =>
+				db.select().from(tables.entity).where(eq(tables.entity.externalId, "shared")),
 			);
-			const otherUsersEvent = yield* recordEvent(
-				otherWriter.command,
-				otherUser,
-				ownSchema(c),
-				tasted,
-				"other-user",
+			expect(rows.map(({ id }) => id).sort()).toEqual(
+				[result.entity.id, "global-shared", "second-shared"].sort(),
 			);
-			const storedProperties = session
-				.run((db) =>
-					db
-						.select({ id: tables.event.id, properties: tables.event.properties })
-						.from(tables.event)
-						.where(inArray(tables.event.id, [foreignEvent, collectionReview, otherUsersEvent])),
-				)
-				.pipe(Effect.map((rows) => sortBy(rows, "id")));
-			const before = yield* storedProperties;
-			expect(before).toHaveLength(3);
-			for (const eventId of [foreignEvent, collectionReview]) {
-				expect(
-					yield* Effect.flip(
-						changeUserEvents(nextCommand(writer.command, `update-${eventId}`), firstUser, [
-							eventUpdate({
-								eventId,
-								patch: { properties: { remove: [], set: { text: "Wrong" } } },
-							}),
-						]),
-					),
-				).toMatchObject({ _tag: "CommitConflict", reason: { code: "entity-not-found" } });
-				expect(
-					yield* Effect.flip(
-						changeUserEvents(nextCommand(writer.command, `delete-${eventId}`), firstUser, [
-							eventDelete(eventId),
-						]),
-					),
-				).toMatchObject({ _tag: "CommitConflict", reason: { code: "entity-not-found" } });
-			}
-			expect(
-				yield* Effect.flip(
-					changeUserEvents(nextCommand(writer.command, "update-other-user"), firstUser, [
-						eventUpdate({
-							eventId: otherUsersEvent,
-							patch: { properties: { remove: [], set: { text: "Wrong" } } },
-						}),
-					]),
-				),
-			).toMatchObject({ reason: { code: "event-not-found" } });
-			expect(
-				yield* Effect.flip(
-					changeUserEvents(nextCommand(writer.command, "delete-other-user"), firstUser, [
-						eventDelete(otherUsersEvent),
-					]),
-				),
-			).toMatchObject({ reason: { code: "event-not-found" } });
-			expect(yield* storedProperties).toEqual(before);
 		}),
-	);
-});
+);
+
+harness.effect("scopes batch event updates and deletes to the writer's plugin and user", () =>
+	Effect.gen(function* () {
+		yield* ensureKernelCollections;
+		const session = yield* DatabaseSession;
+		const otherUser = UserId.make("batch-event-other-user");
+		yield* session.run((db) =>
+			db
+				.insert(tables.user)
+				.values({ id: otherUser, name: "Other", email: "batch-event-other@example.test" }),
+		);
+		const a = yield* installRevisionPackage(namespacePackage(), firstUser);
+		const b = yield* installRevisionPackage(namespacePackage(), firstUser);
+		const c = yield* installRevisionPackage(namespacePackage(), otherUser);
+		const changeSets = yield* ChangeSets;
+		const writer = yield* admittedCommand(a, firstUser, "batch-event-a");
+		const foreignWriter = yield* admittedCommand(b, firstUser, "batch-event-b");
+		const otherWriter = yield* admittedCommand(c, otherUser, "batch-event-c");
+		const tasted = EventSchemaSlug.make("tasted");
+		const recordEvent = Effect.fnUntraced(function* (
+			command: DomainLifecycleCommand,
+			userId: UserId,
+			entity: "collection" | { readonly entitySchema: EntitySchemaReference },
+			eventSchemaSlug: EventSchemaSlug,
+			identity: string,
+		) {
+			const created = yield* changeSets
+				.commit(
+					userCreate({
+						name: identity,
+						properties: entity === "collection" ? {} : { title: identity },
+						entitySchemaSlug:
+							entity === "collection"
+								? EntitySchemaSlug.make("collection")
+								: entity.entitySchema.slug,
+					}),
+					entity === "collection"
+						? kernelCollectionLifecycleCommand(nextCommand(command, `${identity}-entity`))
+						: nextCommand(command, `${identity}-entity`),
+					{
+						writer: kernelWriter(
+							userId,
+							entity === "collection" ? { kind: "kernel" } : entity.entitySchema.owner,
+						),
+					},
+				)
+				.pipe(Effect.flatMap(savedEntity));
+			const eventCommand = nextCommand(command, `${identity}-event`);
+			yield* createUserEvents(
+				entity === "collection" ? kernelCollectionLifecycleCommand(eventCommand) : eventCommand,
+				userId,
+				[{ eventSchemaSlug, entityId: created.id, properties: { text: identity } }],
+			);
+			const [row] = yield* session.run((db) =>
+				db.select().from(tables.event).where(eq(tables.event.entityId, created.id)),
+			);
+
+			assert(row);
+			return EventId.make(row.id);
+		});
+		const ownSchema = (installed: typeof a) => ({
+			entitySchema: { slug: bottle, owner: definitionOwner(installed.pluginId) },
+		});
+		const foreignEvent = yield* recordEvent(
+			foreignWriter.command,
+			firstUser,
+			ownSchema(b),
+			tasted,
+			"foreign",
+		);
+		const collectionReview = yield* recordEvent(
+			writer.command,
+			firstUser,
+			"collection",
+			EventSchemaSlug.make("review"),
+			"collection-review",
+		);
+		const otherUsersEvent = yield* recordEvent(
+			otherWriter.command,
+			otherUser,
+			ownSchema(c),
+			tasted,
+			"other-user",
+		);
+		const storedProperties = session
+			.run((db) =>
+				db
+					.select({ id: tables.event.id, properties: tables.event.properties })
+					.from(tables.event)
+					.where(inArray(tables.event.id, [foreignEvent, collectionReview, otherUsersEvent])),
+			)
+			.pipe(Effect.map((rows) => sortBy(rows, "id")));
+		const before = yield* storedProperties;
+		expect(before).toHaveLength(3);
+		for (const eventId of [foreignEvent, collectionReview]) {
+			expect(
+				yield* Effect.flip(
+					changeUserEvents(nextCommand(writer.command, `update-${eventId}`), firstUser, [
+						eventUpdate({ eventId, patch: { properties: { remove: [], set: { text: "Wrong" } } } }),
+					]),
+				),
+			).toMatchObject({ _tag: "CommitConflict", reason: { code: "entity-not-found" } });
+			expect(
+				yield* Effect.flip(
+					changeUserEvents(nextCommand(writer.command, `delete-${eventId}`), firstUser, [
+						eventDelete(eventId),
+					]),
+				),
+			).toMatchObject({ _tag: "CommitConflict", reason: { code: "entity-not-found" } });
+		}
+		expect(
+			yield* Effect.flip(
+				changeUserEvents(nextCommand(writer.command, "update-other-user"), firstUser, [
+					eventUpdate({
+						eventId: otherUsersEvent,
+						patch: { properties: { remove: [], set: { text: "Wrong" } } },
+					}),
+				]),
+			),
+		).toMatchObject({ reason: { code: "event-not-found" } });
+		expect(
+			yield* Effect.flip(
+				changeUserEvents(nextCommand(writer.command, "delete-other-user"), firstUser, [
+					eventDelete(otherUsersEvent),
+				]),
+			),
+		).toMatchObject({ reason: { code: "event-not-found" } });
+		expect(yield* storedProperties).toEqual(before);
+	}),
+);

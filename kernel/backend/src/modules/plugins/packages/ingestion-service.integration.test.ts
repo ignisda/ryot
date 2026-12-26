@@ -11,7 +11,7 @@ import {
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { anyOf } from "@ryot-io/testing/matchers";
 import { Cause, Context, Effect, Exit, Layer, Option, Ref } from "effect";
 
@@ -226,104 +226,96 @@ const makeLayer = (input?: {
 	);
 };
 
-layer(makeLayer({}))((test) => {
-	test.effect(
-		"persists normalized precompiled scripts, activates the package, and publishes invalidation",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeIngestionDependencies;
-				const ingestion = yield* PluginIngestionService;
-				const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
-				yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
+const harness = withLayer(makeLayer);
 
-				const [compiled] = source.compiledScripts;
-				assert(compiled);
-				expect((yield* fake.persisted)[0]?.scripts).toMatchObject([
-					{ entry: compiled.entry, slug: "fixture.automation", compiledCode: compiled.javascript },
-				]);
-				expect(yield* fake.published).toHaveLength(1);
-				expect((yield* fake.published)[0]?.channel).toBe(ALL_USERS_CHANNEL);
-				expect(yield* fake.activated).toEqual([`${source.manifest.metadata.packageId}-plugin-id`]);
-				expect((yield* fake.events).filter((event) => event.startsWith("resolve-"))).toEqual([
-					"resolve-all-environments",
-				]);
-			}),
-	);
-});
+harness.effect(
+	"persists normalized precompiled scripts, activates the package, and publishes invalidation",
+	() =>
+		Effect.gen(function* () {
+			const fake = yield* FakeIngestionDependencies;
+			const ingestion = yield* PluginIngestionService;
+			const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
+			yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
 
-layer(
+			const [compiled] = source.compiledScripts;
+			assert(compiled);
+			expect((yield* fake.persisted)[0]?.scripts).toMatchObject([
+				{ entry: compiled.entry, slug: "fixture.automation", compiledCode: compiled.javascript },
+			]);
+			expect(yield* fake.published).toHaveLength(1);
+			expect((yield* fake.published)[0]?.channel).toBe(ALL_USERS_CHANNEL);
+			expect(yield* fake.activated).toEqual([`${source.manifest.metadata.packageId}-plugin-id`]);
+			expect((yield* fake.events).filter((event) => event.startsWith("resolve-"))).toEqual([
+				"resolve-all-environments",
+			]);
+		}),
+);
+
+withLayer(() =>
 	makeLayer({
 		quarantined: [
 			{ userId: "private-owner", id: "private-installation", pluginId: "private-plugin" },
 		],
 	}),
-)((test) => {
-	test.effect(
-		"activates a system package while quarantining exact private claims before commit",
-		() =>
-			Effect.gen(function* () {
-				const ingestion = yield* PluginIngestionService;
-				const fake = yield* FakeIngestionDependencies;
-				const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
-				yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
-				const events = yield* fake.events;
-				expect(events).toContain("quarantine:transaction");
-				expect(events).toContain("retire:root");
-				expect(events.indexOf("quarantine:transaction")).toBeLessThan(
-					events.indexOf("retire:root"),
-				);
-			}),
-	);
-});
+).effect("activates a system package while quarantining exact private claims before commit", () =>
+	Effect.gen(function* () {
+		const ingestion = yield* PluginIngestionService;
+		const fake = yield* FakeIngestionDependencies;
+		const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
+		yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
+		const events = yield* fake.events;
+		expect(events).toContain("quarantine:transaction");
+		expect(events).toContain("retire:root");
+		expect(events.indexOf("quarantine:transaction")).toBeLessThan(events.indexOf("retire:root"));
+	}),
+);
 
-layer(makeLayer({}))((test) => {
-	test.effect("preserves provider search options metadata through ingestion", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeIngestionDependencies;
-			const ingestion = yield* PluginIngestionService;
-			const fixture = fixtureManifest();
-			const searchOptionsSchema = {
-				unknownKeys: "strict" as const,
-				fields: {
-					passRawQuery: {
-						type: "boolean" as const,
-						label: { key: "test.pass-raw-query" },
-						description: "Pass the query without modification",
-					},
+harness.effect("preserves provider search options metadata through ingestion", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeIngestionDependencies;
+		const ingestion = yield* PluginIngestionService;
+		const fixture = fixtureManifest();
+		const searchOptionsSchema = {
+			unknownKeys: "strict" as const,
+			fields: {
+				passRawQuery: {
+					type: "boolean" as const,
+					label: { key: "test.pass-raw-query" },
+					description: "Pass the query without modification",
 				},
-			};
-			const manifest = {
-				...fixture,
-				providers: [
-					{
-						slug: "fixture.provider",
-						information: { source: "Fixture" },
-						name: { key: "test.fixture-provider" },
-						rootEntitySchemaSlug: "fixture-entity",
-					},
-				],
-				scripts: [
-					...fixture.scripts,
-					{
-						searchOptionsSchema,
-						kind: "provider" as const,
-						...emptySandboxExecutionMetadata,
-						name: "fixture.provider",
-						slug: "fixture.provider",
-						providerOperations: ["details", "search"] as const,
-						entry: "backend/providers/fixture/provider/provider.sandbox.ts",
-					},
-				],
-			};
-			const source = yield* loadPluginSource(fixturePackageRoot(), manifest);
-			yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
-			expect(
-				(yield* fake.persisted)[0]?.scripts.find(({ slug }) => slug === "fixture.provider.search")
-					?.metadata,
-			).toMatchObject({ searchOptionsSchema });
-		}),
-	);
-});
+			},
+		};
+		const manifest = {
+			...fixture,
+			providers: [
+				{
+					slug: "fixture.provider",
+					information: { source: "Fixture" },
+					name: { key: "test.fixture-provider" },
+					rootEntitySchemaSlug: "fixture-entity",
+				},
+			],
+			scripts: [
+				...fixture.scripts,
+				{
+					searchOptionsSchema,
+					kind: "provider" as const,
+					...emptySandboxExecutionMetadata,
+					name: "fixture.provider",
+					slug: "fixture.provider",
+					providerOperations: ["details", "search"] as const,
+					entry: "backend/providers/fixture/provider/provider.sandbox.ts",
+				},
+			],
+		};
+		const source = yield* loadPluginSource(fixturePackageRoot(), manifest);
+		yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
+		expect(
+			(yield* fake.persisted)[0]?.scripts.find(({ slug }) => slug === "fixture.provider.search")
+				?.metadata,
+		).toMatchObject({ searchOptionsSchema });
+	}),
+);
 
 const userBootstrapManifest = () => {
 	const manifest = fixtureManifest();
@@ -349,29 +341,28 @@ const userBootstrapManifest = () => {
 	};
 };
 
-layer(makeLayer({}))((test) => {
-	test.effect("accepts user bootstrap declarations through explicit system ingestion", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeIngestionDependencies;
-			const ingestion = yield* PluginIngestionService;
-			const source = yield* loadPluginSource(fixturePackageRoot(), userBootstrapManifest());
-			yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
+harness.effect("accepts user bootstrap declarations through explicit system ingestion", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeIngestionDependencies;
+		const ingestion = yield* PluginIngestionService;
+		const source = yield* loadPluginSource(fixturePackageRoot(), userBootstrapManifest());
+		yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
 
-			const [plugin] = yield* fake.persisted;
-			expect(plugin?.manifest.userBootstrap).toMatchObject([
-				{ slug: "fixture", scriptSlug: "fixture.user-bootstrap" },
-			]);
-			expect(plugin?.scripts.find(({ slug }) => slug === "fixture.user-bootstrap")).toMatchObject({
-				metadata: { kind: "operation" },
-			});
-		}),
-	);
-});
+		const [plugin] = yield* fake.persisted;
+		expect(plugin?.manifest.userBootstrap).toMatchObject([
+			{ slug: "fixture", scriptSlug: "fixture.user-bootstrap" },
+		]);
+		expect(plugin?.scripts.find(({ slug }) => slug === "fixture.user-bootstrap")).toMatchObject({
+			metadata: { kind: "operation" },
+		});
+	}),
+);
 
 const installedExample = makeStoredPlugin(definitionOwnerManifest(), "example-source-hash");
 
-layer(makeLayer({ initialInstalled: [installedExample] }))((test) => {
-	test.effect("rejects hooks targeting schemas outside the authored manifest surface", () => {
+withLayer(() => makeLayer({ initialInstalled: [installedExample] })).effect(
+	"rejects hooks targeting schemas outside the authored manifest surface",
+	() => {
 		return Effect.gen(function* () {
 			const ingestion = yield* PluginIngestionService;
 			const source = yield* loadPluginSource(fixturePackageRoot(), {
@@ -399,31 +390,29 @@ layer(makeLayer({ initialInstalled: [installedExample] }))((test) => {
 				failureOf(yield* Effect.exit(ingestion.synchronizeSystemPlugins([source], Effect.void))),
 			).toMatchObject({ _tag: "PluginValidationError" });
 		});
-	});
-});
+	},
+);
 
-layer(makeLayer())((test) => {
-	test.effect("rejects a notification formatter backed by an operation script", () =>
-		Effect.gen(function* () {
-			const ingestion = yield* PluginIngestionService;
-			const manifest = fixtureManifest();
-			const script = manifest.scripts[0];
-			assert(script);
-			const {
-				automationType: _automationType,
-				inputProjection: _inputProjection,
-				...common
-			} = script;
-			const source = yield* loadPluginSource(fixturePackageRoot(), {
-				...manifest,
-				scripts: [{ ...common, kind: "operation" }],
-			});
+harness.effect("rejects a notification formatter backed by an operation script", () =>
+	Effect.gen(function* () {
+		const ingestion = yield* PluginIngestionService;
+		const manifest = fixtureManifest();
+		const script = manifest.scripts[0];
+		assert(script);
+		const {
+			automationType: _automationType,
+			inputProjection: _inputProjection,
+			...common
+		} = script;
+		const source = yield* loadPluginSource(fixturePackageRoot(), {
+			...manifest,
+			scripts: [{ ...common, kind: "operation" }],
+		});
 
-			const exit = yield* Effect.exit(ingestion.synchronizeSystemPlugins([source], Effect.void));
-			expect(failureOf(exit)).toMatchObject({ _tag: "PluginValidationError" });
-		}),
-	);
-});
+		const exit = yield* Effect.exit(ingestion.synchronizeSystemPlugins([source], Effect.void));
+		expect(failureOf(exit)).toMatchObject({ _tag: "PluginValidationError" });
+	}),
+);
 
 const danglingFormatterPlugin = (() => {
 	const manifest = fixtureManifest();
@@ -438,8 +427,9 @@ const danglingFormatterPlugin = (() => {
 	);
 })();
 
-layer(makeLayer({ initialInstalled: [danglingFormatterPlugin] }))((test) => {
-	test.effect("refuses an active system set with a dangling notification formatter", () => {
+withLayer(() => makeLayer({ initialInstalled: [danglingFormatterPlugin] })).effect(
+	"refuses an active system set with a dangling notification formatter",
+	() => {
 		return Effect.gen(function* () {
 			const ingestion = yield* PluginIngestionService;
 			const exit = yield* Effect.exit(ingestion.synchronizeSystemPlugins([], Effect.void));
@@ -452,70 +442,61 @@ layer(makeLayer({ initialInstalled: [danglingFormatterPlugin] }))((test) => {
 				"Notification hook references missing definition: missing.notification",
 			);
 		});
-	});
-});
+	},
+);
 
-layer(makeLayer())((test) => {
-	test.effect("leaves an installed package untouched when its source has not changed", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeIngestionDependencies;
-			const ingestion = yield* PluginIngestionService;
-			const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
-			yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
-			yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
+harness.effect("leaves an installed package untouched when its source has not changed", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeIngestionDependencies;
+		const ingestion = yield* PluginIngestionService;
+		const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
+		yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
+		yield* ingestion.synchronizeSystemPlugins([source], Effect.void);
 
-			expect(yield* fake.persisted).toHaveLength(1);
-		}),
-	);
-});
+		expect(yield* fake.persisted).toHaveLength(1);
+	}),
+);
 
-layer(makeLayer())((test) => {
-	test.effect("rejects a manifest that does not decode", () =>
-		Effect.gen(function* () {
-			const ingestion = yield* PluginIngestionService;
-			const exit = yield* Effect.exit(
-				ingestion.synchronizeSystemPlugins(
-					[{ catalogs: {}, manifest: {}, source: fixturePluginSource }],
-					Effect.void,
-				),
-			);
-			expect(failureOf(exit)).toMatchObject({
-				issues: anyOf(Array),
-				_tag: "PluginValidationError",
-			});
-		}),
-	);
-});
+harness.effect("rejects a manifest that does not decode", () =>
+	Effect.gen(function* () {
+		const ingestion = yield* PluginIngestionService;
+		const exit = yield* Effect.exit(
+			ingestion.synchronizeSystemPlugins(
+				[{ catalogs: {}, manifest: {}, source: fixturePluginSource }],
+				Effect.void,
+			),
+		);
+		expect(failureOf(exit)).toMatchObject({ issues: anyOf(Array), _tag: "PluginValidationError" });
+	}),
+);
 
-layer(makeLayer())((test) => {
-	test.effect("rejects a plugin script entry containing parent traversal", () =>
-		Effect.gen(function* () {
-			const manifest = fixtureManifest();
-			const scriptEntry = "scripts/../script.ts";
-			const ingestion = yield* PluginIngestionService;
-			const source = yield* loadPluginSource(fixturePackageRoot(), manifest);
-			const script = manifest.scripts[0];
-			assert(script);
-			const compiledScripts = [];
-			for (const compiled of source.compiledScripts) {
-				compiledScripts.push({ ...compiled, entry: scriptEntry });
-			}
-			const exit = yield* Effect.exit(
-				ingestion.synchronizeSystemPlugins(
-					[
-						withCatalogs({
-							compiledScripts,
-							source: source.source,
-							manifest: { ...manifest, scripts: [{ ...script, entry: scriptEntry }] },
-						}),
-					],
-					Effect.void,
-				),
-			);
-			expect(failureOf(exit)).toMatchObject({ _tag: "PluginValidationError" });
-		}),
-	);
-});
+harness.effect("rejects a plugin script entry containing parent traversal", () =>
+	Effect.gen(function* () {
+		const manifest = fixtureManifest();
+		const scriptEntry = "scripts/../script.ts";
+		const ingestion = yield* PluginIngestionService;
+		const source = yield* loadPluginSource(fixturePackageRoot(), manifest);
+		const script = manifest.scripts[0];
+		assert(script);
+		const compiledScripts = [];
+		for (const compiled of source.compiledScripts) {
+			compiledScripts.push({ ...compiled, entry: scriptEntry });
+		}
+		const exit = yield* Effect.exit(
+			ingestion.synchronizeSystemPlugins(
+				[
+					withCatalogs({
+						compiledScripts,
+						source: source.source,
+						manifest: { ...manifest, scripts: [{ ...script, entry: scriptEntry }] },
+					}),
+				],
+				Effect.void,
+			),
+		);
+		expect(failureOf(exit)).toMatchObject({ _tag: "PluginValidationError" });
+	}),
+);
 
 const otherPlugin = makeStoredPlugin(
 	{
@@ -525,8 +506,9 @@ const otherPlugin = makeStoredPlugin(
 	"existing-source-hash",
 );
 
-layer(makeLayer({ initialInstalled: [otherPlugin] }))((test) => {
-	test.effect("accepts same-name scripts in another active package", () => {
+withLayer(() => makeLayer({ initialInstalled: [otherPlugin] })).effect(
+	"accepts same-name scripts in another active package",
+	() => {
 		return Effect.gen(function* () {
 			const fake = yield* FakeIngestionDependencies;
 			const ingestion = yield* PluginIngestionService;
@@ -536,5 +518,5 @@ layer(makeLayer({ initialInstalled: [otherPlugin] }))((test) => {
 				source.manifest.metadata.packageId,
 			]);
 		});
-	});
-});
+	},
+);

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
@@ -9,8 +9,9 @@ import { TransientValues } from "./transient-values";
 
 const services = TransientValues.layer.pipe(Layer.provideMerge(isolatedDatabaseLayer("transient")));
 
-layer(services)("counting uses of a key", (it) => {
-	it.effect("counts every use made at once and starts over after the time is up", () =>
+withLayer(services).effect(
+	"counts every use made at once and starts over after the time is up",
+	() =>
 		Effect.gen(function* () {
 			const values = yield* TransientValues;
 			const uses = yield* Effect.all(
@@ -24,5 +25,4 @@ layer(services)("counting uses of a key", (it) => {
 			expect(yield* values.count("over", "1 minute")).toBe(1);
 			expect(yield* values.count("over", "1 minute")).toBe(2);
 		}),
-	);
-});
+);

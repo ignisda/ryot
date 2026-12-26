@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Clock, Context, DateTime, Effect, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -73,73 +73,71 @@ const sessionRecord = (now: number, overrides: Partial<SessionRecord> = {}): Ses
 	...overrides,
 });
 
-layer(makeLayer())((test) => {
-	test.effect(
-		"rejects missing, disabled, initializing, mismatched, and lifecycle-blocked sessions",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* makeImpersonationSessions;
-				const state = yield* ImpersonationSessionState;
-				const now = yield* Clock.currentTimeMillis;
-				const active = sessionRecord(now);
+const harness = withLayer(makeLayer);
 
-				yield* state.setSession(null);
-				expect(yield* service.getActive("session-1", "user-1")).toBeNull();
-
-				yield* state.setSession(
-					sessionRecord(now, { disabledAt: DateTime.toDate(DateTime.makeUnsafe(now)) }),
-				);
-				expect(yield* service.getActive("session-1", "user-1")).toBeNull();
-
-				yield* state.setSession(sessionRecord(now, { bootstrapCompletedAt: null }));
-				expect(yield* service.getActive("session-1", "user-1")).toBeNull();
-
-				yield* state.setSession(active);
-				expect(yield* service.getActive("session-1", "other-user")).toBeNull();
-
-				yield* state.setLifecycleActive(true);
-				expect(yield* service.getActive("session-1", "user-1")).toBeNull();
-				expect(yield* state.sessionReads).toEqual([
-					"session-1",
-					"session-1",
-					"session-1",
-					"session-1",
-					"session-1",
-				]);
-				expect(yield* state.lifecycleReads).toEqual([UserId.make("user-1")]);
-			}),
-	);
-});
-
-layer(makeLayer())((test) => {
-	test.effect("expires at the session and impersonation lifetime boundaries", () =>
+harness.effect(
+	"rejects missing, disabled, initializing, mismatched, and lifecycle-blocked sessions",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* makeImpersonationSessions;
 			const state = yield* ImpersonationSessionState;
 			const now = yield* Clock.currentTimeMillis;
+			const active = sessionRecord(now);
 
-			yield* state.setSession(
-				sessionRecord(now, {
-					expiresAt: DateTime.toDate(DateTime.makeUnsafe(now + 1_000)),
-					impersonationExpiresAt: DateTime.toDate(DateTime.makeUnsafe(now + 2_000)),
-				}),
-			);
-			expect(yield* service.getActive("session-1", "user-1")).toEqual({ expiresAt: now + 2_000 });
-			yield* TestClock.adjust("1 second");
+			yield* state.setSession(null);
 			expect(yield* service.getActive("session-1", "user-1")).toBeNull();
 
-			const currentTime = yield* Clock.currentTimeMillis;
 			yield* state.setSession(
-				sessionRecord(currentTime, {
-					expiresAt: DateTime.toDate(DateTime.makeUnsafe(currentTime + 2_000)),
-					impersonationExpiresAt: DateTime.toDate(DateTime.makeUnsafe(currentTime + 1_000)),
-				}),
+				sessionRecord(now, { disabledAt: DateTime.toDate(DateTime.makeUnsafe(now)) }),
 			);
-			expect(yield* service.getActive("session-1", "user-1")).toEqual({
-				expiresAt: currentTime + 1_000,
-			});
-			yield* TestClock.adjust("1 second");
 			expect(yield* service.getActive("session-1", "user-1")).toBeNull();
+
+			yield* state.setSession(sessionRecord(now, { bootstrapCompletedAt: null }));
+			expect(yield* service.getActive("session-1", "user-1")).toBeNull();
+
+			yield* state.setSession(active);
+			expect(yield* service.getActive("session-1", "other-user")).toBeNull();
+
+			yield* state.setLifecycleActive(true);
+			expect(yield* service.getActive("session-1", "user-1")).toBeNull();
+			expect(yield* state.sessionReads).toEqual([
+				"session-1",
+				"session-1",
+				"session-1",
+				"session-1",
+				"session-1",
+			]);
+			expect(yield* state.lifecycleReads).toEqual([UserId.make("user-1")]);
 		}),
-	);
-});
+);
+
+harness.effect("expires at the session and impersonation lifetime boundaries", () =>
+	Effect.gen(function* () {
+		const service = yield* makeImpersonationSessions;
+		const state = yield* ImpersonationSessionState;
+		const now = yield* Clock.currentTimeMillis;
+
+		yield* state.setSession(
+			sessionRecord(now, {
+				expiresAt: DateTime.toDate(DateTime.makeUnsafe(now + 1_000)),
+				impersonationExpiresAt: DateTime.toDate(DateTime.makeUnsafe(now + 2_000)),
+			}),
+		);
+		expect(yield* service.getActive("session-1", "user-1")).toEqual({ expiresAt: now + 2_000 });
+		yield* TestClock.adjust("1 second");
+		expect(yield* service.getActive("session-1", "user-1")).toBeNull();
+
+		const currentTime = yield* Clock.currentTimeMillis;
+		yield* state.setSession(
+			sessionRecord(currentTime, {
+				expiresAt: DateTime.toDate(DateTime.makeUnsafe(currentTime + 2_000)),
+				impersonationExpiresAt: DateTime.toDate(DateTime.makeUnsafe(currentTime + 1_000)),
+			}),
+		);
+		expect(yield* service.getActive("session-1", "user-1")).toEqual({
+			expiresAt: currentTime + 1_000,
+		});
+		yield* TestClock.adjust("1 second");
+		expect(yield* service.getActive("session-1", "user-1")).toBeNull();
+	}),
+);

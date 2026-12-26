@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
 import { utf8ByteLength } from "@ryot-io/ts-utils/bytes";
 import { jsonByteLength } from "@ryot-io/ts-utils/json";
@@ -15,75 +15,70 @@ import {
 	validSandboxSource as validSource,
 } from "./compiler.test-support";
 
-layer(SandboxCompiler.layer)((test) => {
-	test.effect("accepts the source byte boundary and rejects ASCII and multi-byte overflow", () =>
-		Effect.gen(function* () {
-			const commentOverhead = utf8ByteLength("\n/**/");
-			const paddingBytes =
-				SANDBOX_LIMITS.compiler.sourceBytes - utf8ByteLength(validSource) - commentOverhead;
-			const boundarySource = `${validSource}\n/*${"a".repeat(paddingBytes)}*/`;
+const harness = withLayer(SandboxCompiler.layer);
 
-			expect(utf8ByteLength(boundarySource)).toBe(SANDBOX_LIMITS.compiler.sourceBytes);
-			expect((yield* compile(boundarySource)).manifest.slug).toBe("plain-value");
+harness.effect("accepts the source byte boundary and rejects ASCII and multi-byte overflow", () =>
+	Effect.gen(function* () {
+		const commentOverhead = utf8ByteLength("\n/**/");
+		const paddingBytes =
+			SANDBOX_LIMITS.compiler.sourceBytes - utf8ByteLength(validSource) - commentOverhead;
+		const boundarySource = `${validSource}\n/*${"a".repeat(paddingBytes)}*/`;
 
-			for (const source of [
-				`${boundarySource}a`,
-				"🙂".repeat(Math.floor(SANDBOX_LIMITS.compiler.sourceBytes / 4) + 1),
-			]) {
-				const failure = yield* compileFailure(source);
-				expect(failure.diagnostics).toEqual<unknown>([
-					objectContaining({ file: "script.ts", code: "RYOT_SOURCE_SIZE" }),
-				]);
-			}
-		}),
-	);
-});
+		expect(utf8ByteLength(boundarySource)).toBe(SANDBOX_LIMITS.compiler.sourceBytes);
+		expect((yield* compile(boundarySource)).manifest.slug).toBe("plain-value");
 
-layer(SandboxCompiler.layer)((test) => {
-	test.effect("accepts the full manifest byte boundary and rejects static UTF-8 overflow", () =>
-		Effect.gen(function* () {
-			const baseline = yield* compile(validSource);
-			const manifestBytes = jsonByteLength(baseline.manifest);
-			assert(manifestBytes !== null);
-			const padding = SANDBOX_LIMITS.compiler.manifestBytes - manifestBytes;
-			const name = `Plain value${"a".repeat(padding)}`;
-			const boundary = yield* compile(validSource.replace("Plain value", name));
-			expect(jsonByteLength(boundary.manifest)).toBe(SANDBOX_LIMITS.compiler.manifestBytes);
+		for (const source of [
+			`${boundarySource}a`,
+			"🙂".repeat(Math.floor(SANDBOX_LIMITS.compiler.sourceBytes / 4) + 1),
+		]) {
+			const failure = yield* compileFailure(source);
+			expect(failure.diagnostics).toEqual<unknown>([
+				objectContaining({ file: "script.ts", code: "RYOT_SOURCE_SIZE" }),
+			]);
+		}
+	}),
+);
 
-			for (const overflow of ["a", "🙂"]) {
-				const failure = yield* compileFailure(
-					validSource.replace("Plain value", `${name}${overflow}`),
-				);
-				expect(failure.diagnostics).toEqual<unknown>([
-					objectContaining({ file: "script.ts", code: "RYOT_MANIFEST_SIZE" }),
-				]);
-			}
-		}),
-	);
-});
+harness.effect("accepts the full manifest byte boundary and rejects static UTF-8 overflow", () =>
+	Effect.gen(function* () {
+		const baseline = yield* compile(validSource);
+		const manifestBytes = jsonByteLength(baseline.manifest);
+		assert(manifestBytes !== null);
+		const padding = SANDBOX_LIMITS.compiler.manifestBytes - manifestBytes;
+		const name = `Plain value${"a".repeat(padding)}`;
+		const boundary = yield* compile(validSource.replace("Plain value", name));
+		expect(jsonByteLength(boundary.manifest)).toBe(SANDBOX_LIMITS.compiler.manifestBytes);
 
-layer(SandboxCompiler.layer)((test) => {
-	test.effect("caps TypeScript diagnostic entries and serialized UTF-8 bytes", () =>
-		Effect.gen(function* () {
-			const invalidReferences = Array.from(
-				{ length: SANDBOX_LIMITS.compiler.diagnosticCount + 25 },
-				(_, index) => `void missingIdentifier${index};`,
-			).join("\n");
-			const failure = yield* compileFailure(`${validSource}\n${invalidReferences}`);
-
-			expect(failure.diagnostics).toHaveLength(SANDBOX_LIMITS.compiler.diagnosticCount);
-			expect(jsonByteLength(failure.diagnostics)).toBeLessThanOrEqual(
-				SANDBOX_LIMITS.compiler.diagnosticBytes,
+		for (const overflow of ["a", "🙂"]) {
+			const failure = yield* compileFailure(
+				validSource.replace("Plain value", `${name}${overflow}`),
 			);
-		}),
-	);
-});
+			expect(failure.diagnostics).toEqual<unknown>([
+				objectContaining({ file: "script.ts", code: "RYOT_MANIFEST_SIZE" }),
+			]);
+		}
+	}),
+);
 
-layer(SandboxCompiler.layer)((test) => {
-	test.effect("rejects bundled JavaScript over the compiled-module byte limit", () =>
-		Effect.gen(function* () {
-			const enumMembers = Array.from({ length: 25_000 }, (_, index) => `A${index},`).join("");
-			const source = `
+harness.effect("caps TypeScript diagnostic entries and serialized UTF-8 bytes", () =>
+	Effect.gen(function* () {
+		const invalidReferences = Array.from(
+			{ length: SANDBOX_LIMITS.compiler.diagnosticCount + 25 },
+			(_, index) => `void missingIdentifier${index};`,
+		).join("\n");
+		const failure = yield* compileFailure(`${validSource}\n${invalidReferences}`);
+
+		expect(failure.diagnostics).toHaveLength(SANDBOX_LIMITS.compiler.diagnosticCount);
+		expect(jsonByteLength(failure.diagnostics)).toBeLessThanOrEqual(
+			SANDBOX_LIMITS.compiler.diagnosticBytes,
+		);
+	}),
+);
+
+harness.effect("rejects bundled JavaScript over the compiled-module byte limit", () =>
+	Effect.gen(function* () {
+		const enumMembers = Array.from({ length: 25_000 }, (_, index) => `A${index},`).join("");
+		const source = `
 	import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 	import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 	export enum LargeCompiledValue { ${enumMembers} }
@@ -95,12 +90,11 @@ layer(SandboxCompiler.layer)((test) => {
 	  run: () => Effect.succeed({ output: null }),
 	});
 	`;
-			expect(utf8ByteLength(source)).toBeLessThan(SANDBOX_LIMITS.compiler.sourceBytes);
-			const failure = yield* compileFailure(source);
+		expect(utf8ByteLength(source)).toBeLessThan(SANDBOX_LIMITS.compiler.sourceBytes);
+		const failure = yield* compileFailure(source);
 
-			expect(failure.diagnostics).toEqual<unknown>([
-				objectContaining({ file: "script.ts", code: "RYOT_COMPILED_SIZE" }),
-			]);
-		}),
-	);
-});
+		expect(failure.diagnostics).toEqual<unknown>([
+			objectContaining({ file: "script.ts", code: "RYOT_COMPILED_SIZE" }),
+		]);
+	}),
+);

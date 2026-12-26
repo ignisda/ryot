@@ -5,7 +5,7 @@ import {
 	integrationsRecipe,
 	selfPausedIntegrationsRecipe,
 } from "@ryot-io/ryotql-recipes/integrations";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { DateTime, Effect, Layer, Result } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
@@ -96,78 +96,73 @@ const seedIntegration = Effect.fn(function* (
 
 const failed = { status: "failed", failureReason: { code: "source-fetch-failed" } } as const;
 
-layer(testLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
-	test.effect(
-		"counts failures as automatic pausing does and forgets those before the last save",
-		() =>
-			Effect.gen(function* () {
-				const database = yield* DatabaseSession;
-				yield* database.run((db) =>
-					db.insert(user).values({ id: "owner", name: "Owner", email: "owner@example.test" }),
-				);
-				yield* seedIntegration("failing", false, [
-					failed,
-					failed,
-					{ status: "completed" },
-					failed,
-					{ ...failed, refused: true },
-					{ status: "failed", failureReason: { entitlement: "pro", code: "entitlement-required" } },
-				]);
-				yield* seedIntegration("paused-by-ryot", true, [
-					failed,
-					failed,
-					{ ...failed, autoDisabledAt: minute(3) },
-				]);
-				yield* seedIntegration("paused-since-saved", true, [
-					{ ...failed, autoDisabledAt: minute(1) },
-				]);
+withLayer(() => testLayer.pipe(Layer.provide(makeAppConfigLayer()))).effect(
+	"counts failures as automatic pausing does and forgets those before the last save",
+	() =>
+		Effect.gen(function* () {
+			const database = yield* DatabaseSession;
+			yield* database.run((db) =>
+				db.insert(user).values({ id: "owner", name: "Owner", email: "owner@example.test" }),
+			);
+			yield* seedIntegration("failing", false, [
+				failed,
+				failed,
+				{ status: "completed" },
+				failed,
+				{ ...failed, refused: true },
+				{ status: "failed", failureReason: { entitlement: "pro", code: "entitlement-required" } },
+			]);
+			yield* seedIntegration("paused-by-ryot", true, [
+				failed,
+				failed,
+				{ ...failed, autoDisabledAt: minute(3) },
+			]);
+			yield* seedIntegration("paused-since-saved", true, [
+				{ ...failed, autoDisabledAt: minute(1) },
+			]);
 
-				const service = yield* RyotQLService;
-				const owner = UserId.make("owner");
-				const listed = Result.getOrThrow(
-					integrationsRecipe.decode(
-						yield* service.executeForUser(
-							owner,
-							null,
-							"kernel",
-							{
-								arguments: {},
-								pages: { integrations: { limit: 10 } },
-								source: { kind: "inline", document: integrationsRecipe.document },
-							},
-							"internal",
-						),
+			const service = yield* RyotQLService;
+			const owner = UserId.make("owner");
+			const listed = Result.getOrThrow(
+				integrationsRecipe.decode(
+					yield* service.executeForUser(
+						owner,
+						null,
+						"kernel",
+						{
+							arguments: {},
+							pages: { integrations: { limit: 10 } },
+							source: { kind: "inline", document: integrationsRecipe.document },
+						},
+						"internal",
 					),
-				);
-				const health = new Map(listed.items.map((item) => [String(item.id), item.health]));
-				expect(health.get("failing")).toEqual({
-					failures: 2,
-					pausedItself: false,
-					detail: issueDetail,
-					reason: { code: "source-fetch-failed" },
-				});
-				expect(health.get("paused-by-ryot")).toMatchObject({ failures: 1, pausedItself: true });
-				expect(health.get("paused-since-saved")).toMatchObject({
-					failures: 0,
-					pausedItself: false,
-				});
+				),
+			);
+			const health = new Map(listed.items.map((item) => [String(item.id), item.health]));
+			expect(health.get("failing")).toEqual({
+				failures: 2,
+				pausedItself: false,
+				detail: issueDetail,
+				reason: { code: "source-fetch-failed" },
+			});
+			expect(health.get("paused-by-ryot")).toMatchObject({ failures: 1, pausedItself: true });
+			expect(health.get("paused-since-saved")).toMatchObject({ failures: 0, pausedItself: false });
 
-				const paused = Result.getOrThrow(
-					selfPausedIntegrationsRecipe.decode(
-						yield* service.executeForUser(
-							owner,
-							null,
-							"kernel",
-							{
-								arguments: {},
-								pages: { integrations: { limit: 10 } },
-								source: { kind: "inline", document: selfPausedIntegrationsRecipe.document },
-							},
-							"internal",
-						),
+			const paused = Result.getOrThrow(
+				selfPausedIntegrationsRecipe.decode(
+					yield* service.executeForUser(
+						owner,
+						null,
+						"kernel",
+						{
+							arguments: {},
+							pages: { integrations: { limit: 10 } },
+							source: { kind: "inline", document: selfPausedIntegrationsRecipe.document },
+						},
+						"internal",
 					),
-				);
-				expect(paused.map(({ id }) => String(id))).toEqual(["paused-by-ryot"]);
-			}),
-	);
-});
+				),
+			);
+			expect(paused.map(({ id }) => String(id))).toEqual(["paused-by-ryot"]);
+		}),
+);

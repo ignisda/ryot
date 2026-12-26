@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { Text } from "@ryot-io/i18n/text";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Option, Redacted, Ref, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 
@@ -146,75 +146,71 @@ const deliveryTestLayer = (
 		Layer.provideMerge(recordingFetchLayer(options.respond)),
 	);
 
-layer(deliveryTestLayer())((test) => {
-	test.effect("builds the existing request shape for every HTTP notification provider", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			for (const channelSpecifics of specifics) {
-				expect(
-					yield* (yield* service.prepare({ channelSpecifics, text: rendered("hello") })).execute,
-				).toBeUndefined();
-			}
+const harness = withLayer(deliveryTestLayer);
 
-			const captured = yield* (yield* RecordedFetches).requests;
-			expect(captured).toHaveLength(specifics.length);
-			expect(captured[0]?.url).toBe("http://apprise/notify/key");
-			expect(captured[0]?.body).toBe('{"title":"Title","body":"hello"}');
-			expect(captured[1]?.body).toContain('"content":"hello"');
-			expect(captured[2]?.headers["x-gotify-key"]).toBe("token");
-			expect(captured[3]?.headers["authorization"]).toBe("Bearer auth");
-			expect(captured[4]?.headers["access-token"]).toBe("token");
-			expect(captured[5]?.url).toContain("user=user");
-			expect(captured[6]?.url).toContain("k=key");
-			expect(captured[7]?.url).toContain("/botbot/sendMessage");
-		}),
-	);
-});
+harness.effect("builds the existing request shape for every HTTP notification provider", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		for (const channelSpecifics of specifics) {
+			expect(
+				yield* (yield* service.prepare({ channelSpecifics, text: rendered("hello") })).execute,
+			).toBeUndefined();
+		}
 
-layer(deliveryTestLayer())((test) => {
-	test.effect("sends plain Telegram text with an optional topic ID", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			const text = rendered("hello *world*");
-			yield* (yield* service.prepare({ text, channelSpecifics: telegram })).execute;
-			yield* (yield* service.prepare({
-				text,
-				channelSpecifics: { ...telegram, messageThreadId: 42 },
-			})).execute;
+		const captured = yield* (yield* RecordedFetches).requests;
+		expect(captured).toHaveLength(specifics.length);
+		expect(captured[0]?.url).toBe("http://apprise/notify/key");
+		expect(captured[0]?.body).toBe('{"title":"Title","body":"hello"}');
+		expect(captured[1]?.body).toContain('"content":"hello"');
+		expect(captured[2]?.headers["x-gotify-key"]).toBe("token");
+		expect(captured[3]?.headers["authorization"]).toBe("Bearer auth");
+		expect(captured[4]?.headers["access-token"]).toBe("token");
+		expect(captured[5]?.url).toContain("user=user");
+		expect(captured[6]?.url).toContain("k=key");
+		expect(captured[7]?.url).toContain("/botbot/sendMessage");
+	}),
+);
 
-			const captured = yield* (yield* RecordedFetches).requests;
-			expect(captured.map(({ body }) => body)).toEqual([
-				'{"text":"hello *world*","chat_id":"chat"}',
-				'{"text":"hello *world*","chat_id":"chat","message_thread_id":42}',
-			]);
-		}),
-	);
-});
+harness.effect("sends plain Telegram text with an optional topic ID", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		const text = rendered("hello *world*");
+		yield* (yield* service.prepare({ text, channelSpecifics: telegram })).execute;
+		yield* (yield* service.prepare({
+			text,
+			channelSpecifics: { ...telegram, messageThreadId: 42 },
+		})).execute;
 
-layer(
+		const captured = yield* (yield* RecordedFetches).requests;
+		expect(captured.map(({ body }) => body)).toEqual([
+			'{"text":"hello *world*","chat_id":"chat"}',
+			'{"text":"hello *world*","chat_id":"chat","message_thread_id":42}',
+		]);
+	}),
+);
+
+withLayer(() =>
 	deliveryTestLayer({
 		respond: () => new Response('{"error":"secret provider detail"}', { status: 503 }),
 	}),
-)((test) => {
-	test.effect("reports an explicit HTTP rejection as failed without provider response text", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			assertExitFails(
-				yield* Effect.exit(
-					service
-						.prepare({ text: rendered("hello"), channelSpecifics: discord })
-						.pipe(Effect.flatMap(({ execute }) => execute)),
-				),
-				new NotificationDeliveryError({
-					outcome: "failed",
-					message: "Discord rejected request with status 503",
-				}),
-			);
-		}),
-	);
-});
+).effect("reports an explicit HTTP rejection as failed without provider response text", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		assertExitFails(
+			yield* Effect.exit(
+				service
+					.prepare({ text: rendered("hello"), channelSpecifics: discord })
+					.pipe(Effect.flatMap(({ execute }) => execute)),
+			),
+			new NotificationDeliveryError({
+				outcome: "failed",
+				message: "Discord rejected request with status 503",
+			}),
+		);
+	}),
+);
 
-layer(
+withLayer(() =>
 	deliveryTestLayer({
 		respond: ({ url }) => {
 			const { hostname } = new URL(url);
@@ -227,30 +223,28 @@ layer(
 			return Response.json({ status: 0 });
 		},
 	}),
-)((test) => {
-	test.effect("reports structured provider rejection as failed", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			const structuredCases = [
-				{ channelSpecifics: pushover, message: "Pushover rejected the notification" },
-				{ channelSpecifics: pushSafer, message: "PushSafer rejected the notification" },
-				{ channelSpecifics: telegram, message: "Telegram rejected the notification" },
-			];
-			for (const { message, channelSpecifics } of structuredCases) {
-				assertExitFails(
-					yield* Effect.exit(
-						service
-							.prepare({ channelSpecifics, text: rendered("hello") })
-							.pipe(Effect.flatMap(({ execute }) => execute)),
-					),
-					new NotificationDeliveryError({ message, outcome: "failed" }),
-				);
-			}
-		}),
-	);
-});
+).effect("reports structured provider rejection as failed", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		const structuredCases = [
+			{ channelSpecifics: pushover, message: "Pushover rejected the notification" },
+			{ channelSpecifics: pushSafer, message: "PushSafer rejected the notification" },
+			{ channelSpecifics: telegram, message: "Telegram rejected the notification" },
+		];
+		for (const { message, channelSpecifics } of structuredCases) {
+			assertExitFails(
+				yield* Effect.exit(
+					service
+						.prepare({ channelSpecifics, text: rendered("hello") })
+						.pipe(Effect.flatMap(({ execute }) => execute)),
+				),
+				new NotificationDeliveryError({ message, outcome: "failed" }),
+			);
+		}
+	}),
+);
 
-layer(
+withLayer(() =>
 	deliveryTestLayer({
 		respond: ({ url }) => {
 			const { hostname } = new URL(url);
@@ -263,55 +257,51 @@ layer(
 			return Response.json({ status: 2 });
 		},
 	}),
-)((test) => {
-	test.effect("treats missing and unexpected structured success fields as unknown", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			const cases = [
-				{ channelSpecifics: pushover, message: "Pushover response could not be confirmed" },
-				{ channelSpecifics: pushSafer, message: "PushSafer response could not be confirmed" },
-				{ channelSpecifics: telegram, message: "Telegram response could not be confirmed" },
-			];
-			for (const { message, channelSpecifics } of cases) {
-				assertExitFails(
-					yield* Effect.exit(
-						service
-							.prepare({ channelSpecifics, text: rendered("hello") })
-							.pipe(Effect.flatMap(({ execute }) => execute)),
-					),
-					new NotificationDeliveryError({ message, outcome: "unknown" }),
-				);
-			}
-		}),
-	);
-});
+).effect("treats missing and unexpected structured success fields as unknown", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		const cases = [
+			{ channelSpecifics: pushover, message: "Pushover response could not be confirmed" },
+			{ channelSpecifics: pushSafer, message: "PushSafer response could not be confirmed" },
+			{ channelSpecifics: telegram, message: "Telegram response could not be confirmed" },
+		];
+		for (const { message, channelSpecifics } of cases) {
+			assertExitFails(
+				yield* Effect.exit(
+					service
+						.prepare({ channelSpecifics, text: rendered("hello") })
+						.pipe(Effect.flatMap(({ execute }) => execute)),
+				),
+				new NotificationDeliveryError({ message, outcome: "unknown" }),
+			);
+		}
+	}),
+);
 
-layer(
+withLayer(() =>
 	deliveryTestLayer({
 		respond: () => {
 			throw new Error("secret transport detail");
 		},
 	}),
-)((test) => {
-	test.effect("treats HTTP transport errors as unknown", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			assertExitFails(
-				yield* Effect.exit(
-					service
-						.prepare({ text: rendered("hello"), channelSpecifics: discord })
-						.pipe(Effect.flatMap(({ execute }) => execute)),
-				),
-				new NotificationDeliveryError({
-					outcome: "unknown",
-					message: "Discord response could not be confirmed",
-				}),
-			);
-		}),
-	);
-});
+).effect("treats HTTP transport errors as unknown", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		assertExitFails(
+			yield* Effect.exit(
+				service
+					.prepare({ text: rendered("hello"), channelSpecifics: discord })
+					.pipe(Effect.flatMap(({ execute }) => execute)),
+			),
+			new NotificationDeliveryError({
+				outcome: "unknown",
+				message: "Discord response could not be confirmed",
+			}),
+		);
+	}),
+);
 
-layer(
+withLayer(() =>
 	deliveryTestLayer({
 		respond: () =>
 			new Response(
@@ -323,27 +313,26 @@ layer(
 				{ status: 200 },
 			),
 	}),
-)((test) => {
-	test.effect("treats HTTP body read errors as unknown", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			assertExitFails(
-				yield* Effect.exit(
-					service
-						.prepare({ text: rendered("hello"), channelSpecifics: discord })
-						.pipe(Effect.flatMap(({ execute }) => execute)),
-				),
-				new NotificationDeliveryError({
-					outcome: "unknown",
-					message: "Discord response could not be confirmed",
-				}),
-			);
-		}),
-	);
-});
+).effect("treats HTTP body read errors as unknown", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		assertExitFails(
+			yield* Effect.exit(
+				service
+					.prepare({ text: rendered("hello"), channelSpecifics: discord })
+					.pipe(Effect.flatMap(({ execute }) => execute)),
+			),
+			new NotificationDeliveryError({
+				outcome: "unknown",
+				message: "Discord response could not be confirmed",
+			}),
+		);
+	}),
+);
 
-layer(deliveryTestLayer({ config: smtpConfig, mailer: { accepted: [] } }))((test) => {
-	test.effect("reports an SMTP result with no accepted recipients as failed", () =>
+withLayer(() => deliveryTestLayer({ config: smtpConfig, mailer: { accepted: [] } })).effect(
+	"reports an SMTP result with no accepted recipients as failed",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* NotificationDeliveryService;
 			assertExitFails(
@@ -361,61 +350,59 @@ layer(deliveryTestLayer({ config: smtpConfig, mailer: { accepted: [] } }))((test
 				}),
 			);
 		}),
-	);
-});
+);
 
-layer(deliveryTestLayer({ config: smtpConfig }))((test) => {
-	test.effect("renders the generic transactional email", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			yield* (yield* service.prepare({
-				channelSpecifics: { kind: "email", recipient: "recipient@example.com" },
-				text: {
-					locale: "ar",
-					direction: "rtl",
-					title: Text("Title"),
-					body: Text("hello <world> & friends\nsecond line\nthird line"),
-				},
-			})).execute;
+const smtpHarness = withLayer(() => deliveryTestLayer({ config: smtpConfig }));
 
-			const sentMessages = yield* (yield* RecordedMail).sent;
-			expect(sentMessages).toHaveLength(1);
-			expect(sentMessages[0]).toMatchObject({
-				to: "recipient@example.com",
-				from: "Ryot <no-reply@ryot.io>",
-				subject: "hello <world> & friends",
-			});
-			const sent = sentMessages[0];
-			expect(sent?.html).toContain('lang="ar"');
-			expect(sent?.html).toContain('dir="rtl"');
-			expect(sent?.html).toContain("hello &lt;world&gt; &amp; friends");
-			expect(sent?.html).toContain("second line<br/>third line");
-			expect(sent?.text).toBe("hello <world> & friends\nsecond line\nthird line");
-		}),
-	);
-});
+smtpHarness.effect("renders the generic transactional email", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		yield* (yield* service.prepare({
+			channelSpecifics: { kind: "email", recipient: "recipient@example.com" },
+			text: {
+				locale: "ar",
+				direction: "rtl",
+				title: Text("Title"),
+				body: Text("hello <world> & friends\nsecond line\nthird line"),
+			},
+		})).execute;
 
-layer(deliveryTestLayer({ config: smtpConfig }))((test) => {
-	test.effect("bounds the email subject and keeps the whole message in the email", () =>
-		Effect.gen(function* () {
-			const service = yield* NotificationDeliveryService;
-			const body = `${"long ".repeat(60)}ending`;
-			yield* (yield* service.prepare({
-				text: rendered(body),
-				channelSpecifics: { kind: "email", recipient: "recipient@example.com" },
-			})).execute;
+		const sentMessages = yield* (yield* RecordedMail).sent;
+		expect(sentMessages).toHaveLength(1);
+		expect(sentMessages[0]).toMatchObject({
+			to: "recipient@example.com",
+			from: "Ryot <no-reply@ryot.io>",
+			subject: "hello <world> & friends",
+		});
+		const sent = sentMessages[0];
+		expect(sent?.html).toContain('lang="ar"');
+		expect(sent?.html).toContain('dir="rtl"');
+		expect(sent?.html).toContain("hello &lt;world&gt; &amp; friends");
+		expect(sent?.html).toContain("second line<br/>third line");
+		expect(sent?.text).toBe("hello <world> & friends\nsecond line\nthird line");
+	}),
+);
 
-			const [sent] = yield* (yield* RecordedMail).sent;
-			expect(sent?.subject).toHaveLength(120);
-			expect(sent?.subject).toStartWith("long long");
-			expect(sent?.subject).toEndWith("…");
-			expect(sent?.html).toContain(body);
-		}),
-	);
-});
+smtpHarness.effect("bounds the email subject and keeps the whole message in the email", () =>
+	Effect.gen(function* () {
+		const service = yield* NotificationDeliveryService;
+		const body = `${"long ".repeat(60)}ending`;
+		yield* (yield* service.prepare({
+			text: rendered(body),
+			channelSpecifics: { kind: "email", recipient: "recipient@example.com" },
+		})).execute;
 
-layer(NotificationMailer.layer)((test) => {
-	test.effect("reports an address that cannot be sent to as failed", () =>
+		const [sent] = yield* (yield* RecordedMail).sent;
+		expect(sent?.subject).toHaveLength(120);
+		expect(sent?.subject).toStartWith("long long");
+		expect(sent?.subject).toEndWith("…");
+		expect(sent?.html).toContain(body);
+	}),
+);
+
+withLayer(NotificationMailer.layer).effect(
+	"reports an address that cannot be sent to as failed",
+	() =>
 		Effect.gen(function* () {
 			const mailer = yield* NotificationMailer;
 			assertExitFails(
@@ -437,5 +424,4 @@ layer(NotificationMailer.layer)((test) => {
 				}),
 			);
 		}),
-	);
-});
+);

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Logger, type LogLevel, MutableRef, Ref, References } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -36,39 +36,37 @@ const recordedLogsLayer = Layer.unwrap(
 	}),
 );
 
-layer(recordedLogsLayer)((test) => {
-	test.effect(
-		"logs a rejected authenticated request once with its final status and route template",
-		() =>
-			Effect.gen(function* () {
-				const request = HttpServerRequest.fromWeb(
-					new Request("http://server.test/api/widgets/private-token", { method: "POST" }),
-				);
-				const handler = Effect.gen(function* () {
-					annotateHttpResponse(request.modify({ url: "/widgets/private-token" }), {
+withLayer(recordedLogsLayer).effect(
+	"logs a rejected authenticated request once with its final status and route template",
+	() =>
+		Effect.gen(function* () {
+			const request = HttpServerRequest.fromWeb(
+				new Request("http://server.test/api/widgets/private-token", { method: "POST" }),
+			);
+			const handler = Effect.gen(function* () {
+				annotateHttpResponse(request.modify({ url: "/widgets/private-token" }), {
+					userId: "user",
+					traceId: "trace",
+					"http.url": "/widgets/:token",
+				});
+				return yield* Effect.fail("rejected");
+			});
+			const api = handler.pipe(
+				Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 })),
+			);
+			const response = yield* logHttpResponse(api, request, request.url);
+			expect(response.status).toBe(400);
+			expect(yield* (yield* RecordedLogs).entries).toEqual([
+				{
+					logLevel: "Debug",
+					annotations: {
 						userId: "user",
 						traceId: "trace",
+						"http.status": 400,
+						"http.method": "POST",
 						"http.url": "/widgets/:token",
-					});
-					return yield* Effect.fail("rejected");
-				});
-				const api = handler.pipe(
-					Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 })),
-				);
-				const response = yield* logHttpResponse(api, request, request.url);
-				expect(response.status).toBe(400);
-				expect(yield* (yield* RecordedLogs).entries).toEqual([
-					{
-						logLevel: "Debug",
-						annotations: {
-							userId: "user",
-							traceId: "trace",
-							"http.status": 400,
-							"http.method": "POST",
-							"http.url": "/widgets/:token",
-						},
 					},
-				]);
-			}),
-	);
-});
+				},
+			]);
+		}),
+);

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { insertUsers, legacyDatabaseLayer, mediaPluginId } from "./legacy-database.test-support";
@@ -9,8 +9,9 @@ import { withReservedConnection } from "./shared";
 
 const fitnessPluginId = "fitness";
 
-layer(legacyDatabaseLayer("legacy_notification_platforms"))((test) => {
-	test.effect("turns off the notifications a V1 channel did not send", () =>
+withLayer(() => legacyDatabaseLayer("legacy_notification_platforms")).effect(
+	"turns off the notifications a V1 channel did not send",
+	() =>
 		withReservedConnection((connection) =>
 			Effect.gen(function* () {
 				yield* insertUsers(connection, ["reader"]);
@@ -61,5 +62,4 @@ layer(legacyDatabaseLayer("legacy_notification_platforms"))((test) => {
 				expect(yield* read("none")).toHaveLength(19);
 			}),
 		),
-	);
-});
+);

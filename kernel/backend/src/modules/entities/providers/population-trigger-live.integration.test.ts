@@ -10,7 +10,7 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { and, asc, eq } from "drizzle-orm";
 import { Context, Effect, Exit, Layer, Ref, Schema } from "effect";
 
@@ -236,8 +236,9 @@ const triggerLayer = (
 		}),
 	).pipe(Layer.provideMerge(revisionDatabaseLayer), Layer.provide(makeAppConfigLayer()));
 
-layer(triggerLayer("system", { systemSubject: true }))((test) => {
-	test.effect("queues a system request under a deterministic ID", () =>
+withLayer(() => triggerLayer("system", { systemSubject: true })).effect(
+	"queues a system request under a deterministic ID",
+	() =>
 		Effect.gen(function* () {
 			const fixture = yield* PopulationFixture;
 			yield* (yield* EntityPopulationTrigger).request(fixture.request);
@@ -245,94 +246,92 @@ layer(triggerLayer("system", { systemSubject: true }))((test) => {
 				entityPopulationExecutionId(fixture.request.entityId, null, fixture.request.execution),
 			]);
 		}),
-	);
-});
+);
 
-layer(triggerLayer("system", { unavailable: true }))((test) => {
-	test.effect("does not enqueue population for an unavailable installation", () =>
+withLayer(() => triggerLayer("system", { unavailable: true })).effect(
+	"does not enqueue population for an unavailable installation",
+	() =>
 		Effect.gen(function* () {
 			const fixture = yield* PopulationFixture;
 			expect(yield* (yield* EntityPopulationTrigger).request(fixture.request)).toBe(false);
 			expect(yield* fixture.executions).toEqual([]);
 		}),
-	);
-});
+);
 
 for (const scope of ["system", "user"] as const) {
-	layer(triggerLayer(scope, { admissionFails: true, systemSubject: scope === "system" }))(
-		(test) => {
-			test.effect(`rolls back ${scope} population admission and registration together`, () =>
-				Effect.gen(function* () {
-					const fixture = yield* PopulationFixture;
-					const exit = yield* Effect.exit(
-						(yield* EntityPopulationTrigger).request(fixture.request),
-					);
-					expect(Exit.isFailure(exit)).toBe(true);
-					const executionId = entityPopulationExecutionId(
-						fixture.request.entityId,
-						fixture.request.command.accountUserId,
-						fixture.request.execution,
-					);
-					expect(yield* (yield* EnrichmentRequests).get(executionId)).toBeNull();
-					expect(yield* listWorkflowReferences()).toEqual([]);
-					expect(yield* fixture.admissionTransactions).toEqual([true]);
-					expect(yield* fixture.executions).toEqual([]);
-				}),
-			);
-		},
-	);
-}
-
-layer(triggerLayer("user"))((test) => {
-	test.effect("rolls back population admission when its registration conflicts", () =>
+	withLayer(() =>
+		triggerLayer(scope, { admissionFails: true, systemSubject: scope === "system" }),
+	).effect(`rolls back ${scope} population admission and registration together`, () =>
 		Effect.gen(function* () {
 			const fixture = yield* PopulationFixture;
-			const session = yield* DatabaseSession;
+			const exit = yield* Effect.exit((yield* EntityPopulationTrigger).request(fixture.request));
+			expect(Exit.isFailure(exit)).toBe(true);
 			const executionId = entityPopulationExecutionId(
 				fixture.request.entityId,
 				fixture.request.command.accountUserId,
 				fixture.request.execution,
 			);
-			const pluginId = fixture.request.entitySchemaPluginId;
-			assert(pluginId);
-			const [task] = yield* session.run((db) =>
-				db
-					.select({ id: tables.sandboxScript.id, contentHash: tables.sandboxScript.contentHash })
-					.from(tables.sandboxScript)
-					.innerJoin(
-						tables.plugin,
-						eq(tables.plugin.activeRevisionId, tables.sandboxScript.pluginRevisionId),
-					)
-					.where(
-						and(
-							eq(tables.plugin.id, pluginId),
-							eq(tables.sandboxScript.slug, "population-trigger.task"),
-						),
-					),
-			);
-			assert(task);
-			yield* session.transaction(
-				(yield* SandboxWorkflowReferenceRepository).registerInTransaction({
-					userId,
-					pluginId,
-					executionId,
-					contentHash: task.contentHash,
-					scriptId: SandboxScriptId.make(task.id),
-				}),
-			);
-			const registrations = yield* listWorkflowReferences();
-			const exit = yield* Effect.exit((yield* EntityPopulationTrigger).request(fixture.request));
-			expect(Exit.isFailure(exit)).toBe(true);
 			expect(yield* (yield* EnrichmentRequests).get(executionId)).toBeNull();
-			expect(yield* listWorkflowReferences()).toEqual(registrations);
+			expect(yield* listWorkflowReferences()).toEqual([]);
 			expect(yield* fixture.admissionTransactions).toEqual([true]);
 			expect(yield* fixture.executions).toEqual([]);
 		}),
 	);
-});
+}
 
-layer(triggerLayer("user", { staleRequestLookup: true }))((test) => {
-	test.effect("preserves the running same-ID admission and registration after a stale lookup", () =>
+const userHarness = withLayer(() => triggerLayer("user"));
+
+userHarness.effect("rolls back population admission when its registration conflicts", () =>
+	Effect.gen(function* () {
+		const fixture = yield* PopulationFixture;
+		const session = yield* DatabaseSession;
+		const executionId = entityPopulationExecutionId(
+			fixture.request.entityId,
+			fixture.request.command.accountUserId,
+			fixture.request.execution,
+		);
+		const pluginId = fixture.request.entitySchemaPluginId;
+		assert(pluginId);
+		const [task] = yield* session.run((db) =>
+			db
+				.select({ id: tables.sandboxScript.id, contentHash: tables.sandboxScript.contentHash })
+				.from(tables.sandboxScript)
+				.innerJoin(
+					tables.plugin,
+					eq(tables.plugin.activeRevisionId, tables.sandboxScript.pluginRevisionId),
+				)
+				.where(
+					and(
+						eq(tables.plugin.id, pluginId),
+						eq(tables.sandboxScript.slug, "population-trigger.task"),
+					),
+				),
+		);
+		assert(task);
+		yield* session.transaction(
+			(yield* SandboxWorkflowReferenceRepository).registerInTransaction({
+				userId,
+				pluginId,
+				executionId,
+				contentHash: task.contentHash,
+				scriptId: SandboxScriptId.make(task.id),
+			}),
+		);
+		const registrations = yield* listWorkflowReferences();
+		const exit = yield* Effect.exit((yield* EntityPopulationTrigger).request(fixture.request));
+		expect(Exit.isFailure(exit)).toBe(true);
+		expect(yield* (yield* EnrichmentRequests).get(executionId)).toBeNull();
+		expect(yield* listWorkflowReferences()).toEqual(registrations);
+		expect(yield* fixture.admissionTransactions).toEqual([true]);
+		expect(yield* fixture.executions).toEqual([]);
+	}),
+);
+
+const staleRequestHarness = withLayer(() => triggerLayer("user", { staleRequestLookup: true }));
+
+staleRequestHarness.effect(
+	"preserves the running same-ID admission and registration after a stale lookup",
+	() =>
 		Effect.gen(function* () {
 			const fixture = yield* PopulationFixture;
 			const trigger = yield* EntityPopulationTrigger;
@@ -363,54 +362,52 @@ layer(triggerLayer("user", { staleRequestLookup: true }))((test) => {
 			expect(yield* listWorkflowReferences()).toEqual(registrations);
 			expect(yield* fixture.admissionTransactions).toEqual([true, true]);
 		}),
-	);
-});
+);
 
 for (const state of ["succeeded", "failed", "cancelled"] as const) {
-	layer(triggerLayer("user", { staleRequestLookup: true }))((test) => {
-		test.effect(
-			`does not retain a new same-ID registration for a ${state} admission after a stale lookup`,
-			() =>
-				Effect.gen(function* () {
-					const fixture = yield* PopulationFixture;
-					const trigger = yield* EntityPopulationTrigger;
-					expect(yield* trigger.request(fixture.request)).toBe(true);
-					const [original] = yield* fixture.executions;
-					assert(original);
-					yield* (yield* EnrichmentRequests).update(original.executionId, { state });
-					yield* (yield* SandboxWorkflowReferenceRepository).release(original.executionId);
-					expect(yield* trigger.request(fixture.request)).toBe(false);
-					expect(yield* listWorkflowReferences()).toEqual([]);
-					expect(yield* fixture.executionIds).toEqual([original.executionId]);
-					expect(yield* fixture.admissionTransactions).toEqual([true, true]);
-				}),
-		);
-	});
+	staleRequestHarness.effect(
+		`does not retain a new same-ID registration for a ${state} admission after a stale lookup`,
+		() =>
+			Effect.gen(function* () {
+				const fixture = yield* PopulationFixture;
+				const trigger = yield* EntityPopulationTrigger;
+				expect(yield* trigger.request(fixture.request)).toBe(true);
+				const [original] = yield* fixture.executions;
+				assert(original);
+				yield* (yield* EnrichmentRequests).update(original.executionId, { state });
+				yield* (yield* SandboxWorkflowReferenceRepository).release(original.executionId);
+				expect(yield* trigger.request(fixture.request)).toBe(false);
+				expect(yield* listWorkflowReferences()).toEqual([]);
+				expect(yield* fixture.executionIds).toEqual([original.executionId]);
+				expect(yield* fixture.admissionTransactions).toEqual([true, true]);
+			}),
+	);
 }
 
-layer(triggerLayer("system"))((test) => {
-	test.effect("keeps a user-triggered system provider graph shared", () =>
-		Effect.gen(function* () {
-			const fixture = yield* PopulationFixture;
-			yield* (yield* EntityPopulationTrigger).request(fixture.request);
-			const [execution] = yield* fixture.executions;
-			expect(execution?.payload).toMatchObject({
-				level: "full",
-				mode: "ensure",
-				entityScope: { userId, type: "global" },
-				pluginId: fixture.request.entitySchemaPluginId,
-				command: {
-					writeContext: {
-						pluginRevision: { scope: "system", id: fixture.request.entitySchemaPluginId },
-					},
-				},
-			});
-		}),
-	);
-});
+const systemHarness = withLayer(() => triggerLayer("system"));
 
-layer(triggerLayer("system", { globalEntity: true }))((test) => {
-	test.effect("populates a global entity as the interested user", () =>
+systemHarness.effect("keeps a user-triggered system provider graph shared", () =>
+	Effect.gen(function* () {
+		const fixture = yield* PopulationFixture;
+		yield* (yield* EntityPopulationTrigger).request(fixture.request);
+		const [execution] = yield* fixture.executions;
+		expect(execution?.payload).toMatchObject({
+			level: "full",
+			mode: "ensure",
+			entityScope: { userId, type: "global" },
+			pluginId: fixture.request.entitySchemaPluginId,
+			command: {
+				writeContext: {
+					pluginRevision: { scope: "system", id: fixture.request.entitySchemaPluginId },
+				},
+			},
+		});
+	}),
+);
+
+withLayer(() => triggerLayer("system", { globalEntity: true })).effect(
+	"populates a global entity as the interested user",
+	() =>
 		Effect.gen(function* () {
 			const fixture = yield* PopulationFixture;
 			yield* (yield* EntityPopulationTrigger).request(fixture.request);
@@ -424,80 +421,76 @@ layer(triggerLayer("system", { globalEntity: true }))((test) => {
 				},
 			});
 		}),
-	);
-});
+);
 
-layer(triggerLayer("user"))((test) => {
-	test.effect("retains the execution user and exact owner for a private provider graph", () =>
-		Effect.gen(function* () {
-			const fixture = yield* PopulationFixture;
-			yield* (yield* EntityPopulationTrigger).request(fixture.request);
-			const [execution] = yield* fixture.executions;
-			expect(execution?.payload).toMatchObject({
-				entityScope: { userId, type: "user" },
-				pluginId: fixture.request.entitySchemaPluginId,
-				command: {
-					writeContext: {
-						pluginRevision: {
-							scope: "user",
-							ownerId: userId,
-							id: fixture.request.entitySchemaPluginId,
-						},
+userHarness.effect("retains the execution user and exact owner for a private provider graph", () =>
+	Effect.gen(function* () {
+		const fixture = yield* PopulationFixture;
+		yield* (yield* EntityPopulationTrigger).request(fixture.request);
+		const [execution] = yield* fixture.executions;
+		expect(execution?.payload).toMatchObject({
+			entityScope: { userId, type: "user" },
+			pluginId: fixture.request.entitySchemaPluginId,
+			command: {
+				writeContext: {
+					pluginRevision: {
+						scope: "user",
+						ownerId: userId,
+						id: fixture.request.entitySchemaPluginId,
 					},
 				},
-			});
-		}),
-	);
-});
+			},
+		});
+	}),
+);
 
-layer(triggerLayer("user"))((test) => {
-	test.effect(
-		"redispatches the persisted command and pin after a compatible revision and config update",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* PopulationFixture;
-				const trigger = yield* EntityPopulationTrigger;
-				const requests = yield* EnrichmentRequests;
-				expect(yield* trigger.request(fixture.request)).toBe(true);
-				const [original] = yield* fixture.executions;
-				assert(original);
-				const originalRequest = yield* requests.get(original.executionId);
-				assert(originalRequest);
-				const payload = yield* Schema.decodeUnknownEffect(ProviderEntityPopulationPayload)(
-					original.payload,
-				);
-				const pin = payload.command.writeContext?.pluginRevision;
-				assert(pin);
-				const registrations = yield* listWorkflowReferences();
-				const updated = yield* installRevisionPackage(
-					revisionPackage("population-trigger", "two", "record", pin.packageId),
-					userId,
-				);
-				expect(updated.pluginId).toBe<unknown>(fixture.request.entitySchemaPluginId);
-				expect(updated.revisionId).not.toBe(pin.revisionId);
-				const session = yield* DatabaseSession;
-				const configured = yield* session.transaction(
-					configureInstallation(updated.installation.id, { token: "later-token" }),
-				);
-				assert(configured);
-				expect(configured.activeConfigRevisionId).not.toBe(pin.configRevisionId);
-				expect(
-					yield* trigger.request({
-						...fixture.request,
-						command: { ...fixture.request.command, occurredAt: "2026-09-17T00:00:00.000Z" },
-					}),
-				).toBe(true);
-				expect(yield* fixture.executionIds).toEqual([original.executionId]);
-				expect(yield* listWorkflowReferences()).toEqual(registrations);
-				const persisted = yield* requests.get(original.executionId);
-				expect(persisted?.payload).toEqual(originalRequest.payload);
-			}),
-	);
-});
+userHarness.effect(
+	"redispatches the persisted command and pin after a compatible revision and config update",
+	() =>
+		Effect.gen(function* () {
+			const fixture = yield* PopulationFixture;
+			const trigger = yield* EntityPopulationTrigger;
+			const requests = yield* EnrichmentRequests;
+			expect(yield* trigger.request(fixture.request)).toBe(true);
+			const [original] = yield* fixture.executions;
+			assert(original);
+			const originalRequest = yield* requests.get(original.executionId);
+			assert(originalRequest);
+			const payload = yield* Schema.decodeUnknownEffect(ProviderEntityPopulationPayload)(
+				original.payload,
+			);
+			const pin = payload.command.writeContext?.pluginRevision;
+			assert(pin);
+			const registrations = yield* listWorkflowReferences();
+			const updated = yield* installRevisionPackage(
+				revisionPackage("population-trigger", "two", "record", pin.packageId),
+				userId,
+			);
+			expect(updated.pluginId).toBe<unknown>(fixture.request.entitySchemaPluginId);
+			expect(updated.revisionId).not.toBe(pin.revisionId);
+			const session = yield* DatabaseSession;
+			const configured = yield* session.transaction(
+				configureInstallation(updated.installation.id, { token: "later-token" }),
+			);
+			assert(configured);
+			expect(configured.activeConfigRevisionId).not.toBe(pin.configRevisionId);
+			expect(
+				yield* trigger.request({
+					...fixture.request,
+					command: { ...fixture.request.command, occurredAt: "2026-09-17T00:00:00.000Z" },
+				}),
+			).toBe(true);
+			expect(yield* fixture.executionIds).toEqual([original.executionId]);
+			expect(yield* listWorkflowReferences()).toEqual(registrations);
+			const persisted = yield* requests.get(original.executionId);
+			expect(persisted?.payload).toEqual(originalRequest.payload);
+		}),
+);
 
 for (const state of ["succeeded", "failed", "cancelled"] as const) {
-	layer(triggerLayer("user"))((test) => {
-		test.effect(`does not redispatch a ${state} request or allocate another registration`, () =>
+	userHarness.effect(
+		`does not redispatch a ${state} request or allocate another registration`,
+		() =>
 			Effect.gen(function* () {
 				const fixture = yield* PopulationFixture;
 				const trigger = yield* EntityPopulationTrigger;
@@ -511,12 +504,12 @@ for (const state of ["succeeded", "failed", "cancelled"] as const) {
 				expect(yield* fixture.executionIds).toEqual([original.executionId]);
 				expect(yield* listWorkflowReferences()).toEqual([]);
 			}),
-		);
-	});
+	);
 }
 
-layer(triggerLayer("user"))((test) => {
-	test.effect("releases duplicate manual retry registrations and preserves the winning retry", () =>
+userHarness.effect(
+	"releases duplicate manual retry registrations and preserves the winning retry",
+	() =>
 		Effect.gen(function* () {
 			const fixture = yield* PopulationFixture;
 			const trigger = yield* EntityPopulationTrigger;
@@ -557,94 +550,89 @@ layer(triggerLayer("user"))((test) => {
 			);
 			expect(yield* requests.get(losingId)).toBeNull();
 		}),
-	);
-});
+);
 
-layer(triggerLayer("system"))((test) => {
-	test.effect(
-		"brings a queued population forward when a person opens its entity, asking again or joining it",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* PopulationFixture;
-				const trigger = yield* EntityPopulationTrigger;
-				const session = yield* DatabaseSession;
-				const request = (
-					index: number,
-					lane: "background" | "interactive",
-					execution: PopulationExecution,
-				) =>
-					Effect.flatMap(
-						userPopulationRequest({
-							lane,
-							execution,
-							initiator: userId,
-							accountUserId: userId,
-							externalId: `record-${index}`,
-							userId: fixture.request.userId,
-							providerId: fixture.request.providerId,
-							entityId: EntityId.make(`entity-${index}`),
-							entitySchemaSlug: fixture.request.entitySchemaSlug,
-							entitySchemaPluginId: fixture.request.entitySchemaPluginId,
-						}),
-						trigger.request,
-					);
-				const priorities = session.run((db) =>
-					db
-						.select({ priority: tables.job.priority })
-						.from(tables.job)
-						.where(eq(tables.job.kind, EntityPopulationJob.name))
-						.orderBy(asc(tables.job.createdAt)),
-				);
-				for (const index of [0, 1, 2]) {
-					yield* request(index, "background", { level: "full" });
-				}
-				expect(yield* priorities).toEqual([{ priority: 2 }, { priority: 2 }, { priority: 2 }]);
-				yield* request(1, "interactive", { level: "full" });
-				yield* request(2, "interactive", { level: "full", attempt: "opened" });
-				expect(yield* priorities).toEqual([{ priority: 2 }, { priority: 0 }, { priority: 0 }]);
-			}),
-	);
-});
-
-layer(triggerLayer("system"))((test) => {
-	test.effect(
-		"dispatches the requested level under the shared execution ID used by the request command",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* PopulationFixture;
-				const trigger = yield* EntityPopulationTrigger;
-				const accountUserId = userId;
-				const executions: ReadonlyArray<PopulationExecution> = [
-					{ level: "base" },
-					{ level: "full" },
-					{ level: "full", attempt: "manual-retry", retryOf: "failed-request" },
-				];
-				for (const [index, execution] of executions.entries()) {
-					const request = yield* userPopulationRequest({
+systemHarness.effect(
+	"brings a queued population forward when a person opens its entity, asking again or joining it",
+	() =>
+		Effect.gen(function* () {
+			const fixture = yield* PopulationFixture;
+			const trigger = yield* EntityPopulationTrigger;
+			const session = yield* DatabaseSession;
+			const request = (
+				index: number,
+				lane: "background" | "interactive",
+				execution: PopulationExecution,
+			) =>
+				Effect.flatMap(
+					userPopulationRequest({
+						lane,
 						execution,
-						accountUserId,
 						initiator: userId,
+						accountUserId: userId,
 						externalId: `record-${index}`,
 						userId: fixture.request.userId,
 						providerId: fixture.request.providerId,
 						entityId: EntityId.make(`entity-${index}`),
 						entitySchemaSlug: fixture.request.entitySchemaSlug,
 						entitySchemaPluginId: fixture.request.entitySchemaPluginId,
-					});
-					expect(yield* trigger.request(request)).toBe(true);
-					const dispatched = (yield* fixture.executions)[index];
-					const expectedId = entityPopulationExecutionId(
-						EntityId.make(`entity-${index}`),
-						accountUserId,
-						execution,
-					);
-					expect(dispatched?.executionId).toBe(expectedId);
-					expect(dispatched?.payload).toMatchObject({
-						level: execution.level,
-						mode: execution.retryOf ? "refresh" : "ensure",
-						command: { itemIdentity: expectedId, causation: { executionId: expectedId } },
-					});
-				}
-			}),
-	);
-});
+					}),
+					trigger.request,
+				);
+			const priorities = session.run((db) =>
+				db
+					.select({ priority: tables.job.priority })
+					.from(tables.job)
+					.where(eq(tables.job.kind, EntityPopulationJob.name))
+					.orderBy(asc(tables.job.createdAt)),
+			);
+			for (const index of [0, 1, 2]) {
+				yield* request(index, "background", { level: "full" });
+			}
+			expect(yield* priorities).toEqual([{ priority: 2 }, { priority: 2 }, { priority: 2 }]);
+			yield* request(1, "interactive", { level: "full" });
+			yield* request(2, "interactive", { level: "full", attempt: "opened" });
+			expect(yield* priorities).toEqual([{ priority: 2 }, { priority: 0 }, { priority: 0 }]);
+		}),
+);
+
+systemHarness.effect(
+	"dispatches the requested level under the shared execution ID used by the request command",
+	() =>
+		Effect.gen(function* () {
+			const fixture = yield* PopulationFixture;
+			const trigger = yield* EntityPopulationTrigger;
+			const accountUserId = userId;
+			const executions: ReadonlyArray<PopulationExecution> = [
+				{ level: "base" },
+				{ level: "full" },
+				{ level: "full", attempt: "manual-retry", retryOf: "failed-request" },
+			];
+			for (const [index, execution] of executions.entries()) {
+				const request = yield* userPopulationRequest({
+					execution,
+					accountUserId,
+					initiator: userId,
+					externalId: `record-${index}`,
+					userId: fixture.request.userId,
+					providerId: fixture.request.providerId,
+					entityId: EntityId.make(`entity-${index}`),
+					entitySchemaSlug: fixture.request.entitySchemaSlug,
+					entitySchemaPluginId: fixture.request.entitySchemaPluginId,
+				});
+				expect(yield* trigger.request(request)).toBe(true);
+				const dispatched = (yield* fixture.executions)[index];
+				const expectedId = entityPopulationExecutionId(
+					EntityId.make(`entity-${index}`),
+					accountUserId,
+					execution,
+				);
+				expect(dispatched?.executionId).toBe(expectedId);
+				expect(dispatched?.payload).toMatchObject({
+					level: execution.level,
+					mode: execution.retryOf ? "refresh" : "ensure",
+					command: { itemIdentity: expectedId, causation: { executionId: expectedId } },
+				});
+			}
+		}),
+);

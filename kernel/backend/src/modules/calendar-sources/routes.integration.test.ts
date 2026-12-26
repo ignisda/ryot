@@ -7,7 +7,7 @@ import type { AccessClass } from "@ryot-io/contract/oauth";
 import { CalendarSourceSlug, PluginId, UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 import { HttpClientRequest, HttpServer } from "effect/http";
 import { HttpApiMiddleware, HttpApiTest } from "effect/http-api";
@@ -113,75 +113,69 @@ const visibility = (pluginId: string, isHidden: boolean, slug = "dates") => ({
 	slug: CalendarSourceSlug.make(slug),
 });
 
-layer(routesLayer)((test) => {
-	test.effect("hides and shows an effective source for the authenticated user", () =>
-		Effect.gen(function* () {
-			const installed = yield* installRevisionPackage(calendarSourcePackage("alpha"), owner);
-			const api = yield* client;
-			expect(
-				yield* api.calendarSources.setVisibility({ payload: visibility(installed.pluginId, true) }),
-			).toEqual(visibility(installed.pluginId, true));
-			expect(yield* overrides()).toEqual([
-				{ slug: "dates", userId: owner, isHidden: true, pluginId: installed.pluginId },
-			]);
-			yield* api.calendarSources.setVisibility({ payload: visibility(installed.pluginId, true) });
-			expect(yield* overrides()).toHaveLength(1);
-			expect(
-				yield* api.calendarSources.setVisibility({
-					payload: visibility(installed.pluginId, false),
-				}),
-			).toEqual(visibility(installed.pluginId, false));
-			expect(yield* overrides()).toEqual([]);
-		}),
-	);
-});
+const harness = withLayer(routesLayer);
 
-layer(routesLayer)((test) => {
-	test.effect(
-		"returns the same not-found error for missing, uninstalled, and foreign sources",
-		() =>
-			Effect.gen(function* () {
-				const caller = yield* RouteCaller;
-				const own = yield* installRevisionPackage(calendarSourcePackage("own"), owner);
-				const removed = yield* installRevisionPackage(calendarSourcePackage("removed"), owner);
-				const foreign = yield* installRevisionPackage(calendarSourcePackage("foreign"), recipient);
-				yield* uninstallInstallation(removed.installation.id);
-				const api = yield* client;
-				const failures = [];
-				for (const payload of [
-					visibility(own.pluginId, true, "missing"),
-					visibility(removed.pluginId, true),
-					visibility(foreign.pluginId, true),
-				]) {
-					failures.push(yield* Effect.flip(api.calendarSources.setVisibility({ payload })));
-				}
-				yield* caller.sendAs(recipient, "standard");
-				failures.push(
-					yield* Effect.flip(
-						api.calendarSources.setVisibility({ payload: visibility(own.pluginId, true) }),
-					),
-				);
-				for (const failure of failures) {
-					expect(failure).toBeInstanceOf(CalendarSourceNotFound);
-					expect(failure).toMatchObject({ reason: { code: "calendar-source-not-found" } });
-				}
-				expect(yield* overrides()).toEqual([]);
-			}),
-	);
-});
+harness.effect("hides and shows an effective source for the authenticated user", () =>
+	Effect.gen(function* () {
+		const installed = yield* installRevisionPackage(calendarSourcePackage("alpha"), owner);
+		const api = yield* client;
+		expect(
+			yield* api.calendarSources.setVisibility({ payload: visibility(installed.pluginId, true) }),
+		).toEqual(visibility(installed.pluginId, true));
+		expect(yield* overrides()).toEqual([
+			{ slug: "dates", userId: owner, isHidden: true, pluginId: installed.pluginId },
+		]);
+		yield* api.calendarSources.setVisibility({ payload: visibility(installed.pluginId, true) });
+		expect(yield* overrides()).toHaveLength(1);
+		expect(
+			yield* api.calendarSources.setVisibility({ payload: visibility(installed.pluginId, false) }),
+		).toEqual(visibility(installed.pluginId, false));
+		expect(yield* overrides()).toEqual([]);
+	}),
+);
 
-layer(routesLayer)((test) => {
-	test.effect("rejects demo credentials before writing", () =>
+harness.effect(
+	"returns the same not-found error for missing, uninstalled, and foreign sources",
+	() =>
 		Effect.gen(function* () {
 			const caller = yield* RouteCaller;
-			const installed = yield* installRevisionPackage(calendarSourcePackage("alpha"), owner);
-			yield* caller.sendAs(owner, "demo");
+			const own = yield* installRevisionPackage(calendarSourcePackage("own"), owner);
+			const removed = yield* installRevisionPackage(calendarSourcePackage("removed"), owner);
+			const foreign = yield* installRevisionPackage(calendarSourcePackage("foreign"), recipient);
+			yield* uninstallInstallation(removed.installation.id);
 			const api = yield* client;
-			const failure = yield* Effect.flip(
-				api.calendarSources.setVisibility({ payload: visibility(installed.pluginId, true) }),
+			const failures = [];
+			for (const payload of [
+				visibility(own.pluginId, true, "missing"),
+				visibility(removed.pluginId, true),
+				visibility(foreign.pluginId, true),
+			]) {
+				failures.push(yield* Effect.flip(api.calendarSources.setVisibility({ payload })));
+			}
+			yield* caller.sendAs(recipient, "standard");
+			failures.push(
+				yield* Effect.flip(
+					api.calendarSources.setVisibility({ payload: visibility(own.pluginId, true) }),
+				),
 			);
-			expect(failure).toBeInstanceOf(DemoOperationProtected);
+			for (const failure of failures) {
+				expect(failure).toBeInstanceOf(CalendarSourceNotFound);
+				expect(failure).toMatchObject({ reason: { code: "calendar-source-not-found" } });
+			}
 			expect(yield* overrides()).toEqual([]);
 		}),
-	);
-});
+);
+
+harness.effect("rejects demo credentials before writing", () =>
+	Effect.gen(function* () {
+		const caller = yield* RouteCaller;
+		const installed = yield* installRevisionPackage(calendarSourcePackage("alpha"), owner);
+		yield* caller.sendAs(owner, "demo");
+		const api = yield* client;
+		const failure = yield* Effect.flip(
+			api.calendarSources.setVisibility({ payload: visibility(installed.pluginId, true) }),
+		);
+		expect(failure).toBeInstanceOf(DemoOperationProtected);
+		expect(yield* overrides()).toEqual([]);
+	}),
+);

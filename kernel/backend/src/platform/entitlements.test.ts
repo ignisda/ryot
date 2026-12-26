@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { entitlementRequired } from "@ryot-io/contract/schema/entitlement";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Duration, Effect, Layer, Option, Redacted, Ref } from "effect";
 import type { HttpClientRequest } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
@@ -50,29 +50,29 @@ const fakeVerifierLayer = (
 		}),
 	);
 
-layer(fakeVerifierLayer(() => verificationResponse({ valid: true }), Option.none()))((test) => {
-	test.effect("makes no request when the Pro Key is empty", () =>
-		Effect.gen(function* () {
-			const entitlements = yield* EntitlementService;
-			expect(yield* entitlements.has("pro")).toBe(false);
-			expect(yield* (yield* FakeVerifier).requests).toHaveLength(0);
-		}),
-	);
-});
+withLayer(() =>
+	fakeVerifierLayer(() => verificationResponse({ valid: true }), Option.none()),
+).effect("makes no request when the Pro Key is empty", () =>
+	Effect.gen(function* () {
+		const entitlements = yield* EntitlementService;
+		expect(yield* entitlements.has("pro")).toBe(false);
+		expect(yield* (yield* FakeVerifier).requests).toHaveLength(0);
+	}),
+);
 
-layer(fakeVerifierLayer(() => verificationResponse({ valid: true })))((test) => {
-	test.effect("returns true for a valid key", () =>
-		Effect.gen(function* () {
-			const entitlements = yield* EntitlementService;
-			expect(yield* entitlements.has("pro")).toBe(true);
-			const requests = yield* (yield* FakeVerifier).requests;
-			expect(requests.map((request) => request.method)).toEqual(["POST"]);
-			expect(requests.map((request) => request.headers["authorization"])).toEqual([
-				"Bearer pro-key-value",
-			]);
-		}),
-	);
-});
+const harness = withLayer(() => fakeVerifierLayer(() => verificationResponse({ valid: true })));
+
+harness.effect("returns true for a valid key", () =>
+	Effect.gen(function* () {
+		const entitlements = yield* EntitlementService;
+		expect(yield* entitlements.has("pro")).toBe(true);
+		const requests = yield* (yield* FakeVerifier).requests;
+		expect(requests.map((request) => request.method)).toEqual(["POST"]);
+		expect(requests.map((request) => request.headers["authorization"])).toEqual([
+			"Bearer pro-key-value",
+		]);
+	}),
+);
 
 layer(fakeVerifierLayer(() => verificationResponse({ valid: false })))((test) => {
 	test.effect("returns false when the key is no longer valid", () =>
@@ -92,15 +92,13 @@ layer(fakeVerifierLayer(() => verificationResponse({ valid: false })))((test) =>
 	);
 });
 
-layer(fakeVerifierLayer(() => verificationResponse({ valid: true, expiry: "whenever" })))(
-	(test) => {
-		test.effect("returns false when expiry is not a date", () =>
-			Effect.gen(function* () {
-				const entitlements = yield* EntitlementService;
-				expect(yield* entitlements.has("pro")).toBe(false);
-			}),
-		);
-	},
+withLayer(() =>
+	fakeVerifierLayer(() => verificationResponse({ valid: true, expiry: "whenever" })),
+).effect("returns false when expiry is not a date", () =>
+	Effect.gen(function* () {
+		const entitlements = yield* EntitlementService;
+		expect(yield* entitlements.has("pro")).toBe(false);
+	}),
 );
 
 const recoveringVerifierLayer = Layer.unwrap(
@@ -115,8 +113,9 @@ const recoveringVerifierLayer = Layer.unwrap(
 	}),
 );
 
-layer(recoveringVerifierLayer)((test) => {
-	test.effect("withholds Pro when the verifier is unreachable and asks again a minute later", () =>
+withLayer(recoveringVerifierLayer).effect(
+	"withholds Pro when the verifier is unreachable and asks again a minute later",
+	() =>
 		Effect.gen(function* () {
 			const entitlements = yield* EntitlementService;
 			const { requests } = yield* FakeVerifier;
@@ -128,30 +127,25 @@ layer(recoveringVerifierLayer)((test) => {
 			expect(yield* entitlements.has("pro")).toBe(true);
 			expect(yield* requests).toHaveLength(2);
 		}),
-	);
-});
+);
 
-layer(fakeVerifierLayer(() => verificationResponse({ valid: true })))((test) => {
-	test.effect("caches verification so two calls issue exactly one request", () =>
-		Effect.gen(function* () {
-			const entitlements = yield* EntitlementService;
-			expect(yield* entitlements.has("pro")).toBe(true);
-			expect(yield* entitlements.has("pro")).toBe(true);
-			expect(yield* (yield* FakeVerifier).requests).toHaveLength(1);
-		}),
-	);
-});
+harness.effect("caches verification so two calls issue exactly one request", () =>
+	Effect.gen(function* () {
+		const entitlements = yield* EntitlementService;
+		expect(yield* entitlements.has("pro")).toBe(true);
+		expect(yield* entitlements.has("pro")).toBe(true);
+		expect(yield* (yield* FakeVerifier).requests).toHaveLength(1);
+	}),
+);
 
-layer(
+withLayer(() =>
 	fakeVerifierLayer(() => verificationResponse({ valid: true, expiry: "1970-01-01T00:30:00Z" })),
-)((test) => {
-	test.effect("re-compares an unchanged expiry against the clock once the cache lapses", () =>
-		Effect.gen(function* () {
-			const entitlements = yield* EntitlementService;
-			expect(yield* entitlements.has("pro")).toBe(true);
-			yield* TestClock.adjust(Duration.hours(1));
-			expect(yield* entitlements.has("pro")).toBe(false);
-			expect(yield* (yield* FakeVerifier).requests).toHaveLength(2);
-		}),
-	);
-});
+).effect("re-compares an unchanged expiry against the clock once the cache lapses", () =>
+	Effect.gen(function* () {
+		const entitlements = yield* EntitlementService;
+		expect(yield* entitlements.has("pro")).toBe(true);
+		yield* TestClock.adjust(Duration.hours(1));
+		expect(yield* entitlements.has("pro")).toBe(false);
+		expect(yield* (yield* FakeVerifier).requests).toHaveLength(2);
+	}),
+);

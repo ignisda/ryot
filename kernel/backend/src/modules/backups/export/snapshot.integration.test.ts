@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { BackupRunId, UserId } from "@ryot-io/contract/schema/brands";
 import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { Effect, Layer } from "effect";
 
@@ -70,194 +70,176 @@ const eventEntityReferenceSchema: PropertySchema = {
 	},
 };
 
-layer(
+withLayer(() =>
 	Layer.mergeAll(BackupExportRepository.layer, BackupStaging.layer).pipe(
 		Layer.provideMerge(revisionDatabaseLayer),
 	),
-)((test) => {
-	test.effect(
-		"stages nested event entity references within the exact account and schema owners",
-		() =>
-			Effect.gen(function* () {
-				const fixtureNamespace = yield* randomUuid;
-				const fixtureId = (name: string) => `${fixtureNamespace}-${name}`;
-				const ownerId = UserId.make(fixtureId("owner"));
-				const recipientId = UserId.make(fixtureId("recipient"));
-				const session = yield* DatabaseSession;
-				const repository = yield* BackupExportRepository;
-				const staging = yield* BackupStaging;
-				const runId = BackupRunId.make(fixtureId("run"));
-				const schemaOwnerA = fixtureId("schema-owner-a");
-				const schemaOwnerB = fixtureId("schema-owner-b");
-				const sourceA = fixtureId("event-source-a");
-				const sourceB = fixtureId("event-source-b");
-				const recipientSource = fixtureId("event-source-recipient");
-				const kernelSource = fixtureId("event-source-kernel");
-				const targetRoot = fixtureId("target-root");
-				const targetMatrix = fixtureId("target-matrix");
-				const targetNested = fixtureId("target-nested");
-				const targetKernel = fixtureId("target-kernel");
-				const targetOrdinary = fixtureId("target-ordinary");
-				const targetOtherSchemaOwner = fixtureId("target-other-schema-owner");
-				const targetOtherEventOwner = fixtureId("target-other-event-owner");
-				const targetOtherAccount = fixtureId("target-other-account");
-				const targetUserOwned = fixtureId("target-user-owned");
-				const paths = eventEntityReferencePaths(eventEntityReferenceSchema);
-				yield* session.run((db) =>
-					db.insert(user).values([
-						{ id: ownerId, name: "Backup export owner", email: `${ownerId}@example.test` },
-						{
-							id: recipientId,
-							name: "Backup export recipient",
-							email: `${recipientId}@example.test`,
-						},
-					]),
-				);
-				yield* session.run((db) =>
-					db
-						.insert(tables.backupRun)
-						.values({ id: runId, kind: "export", userId: ownerId, status: "completed" }),
-				);
-				yield* staging.begin(runId);
-				yield* session.run((db) =>
-					db.insert(tables.plugin).values([
-						{ id: schemaOwnerA, status: "inactive", packageId: testPluginPackageId() },
-						{ id: schemaOwnerB, status: "inactive", packageId: testPluginPackageId() },
-					]),
-				);
-				yield* session.run((db) =>
-					db
-						.insert(tables.entity)
-						.values([
-							{
-								id: sourceA,
-								userId: ownerId,
-								name: "Source A",
-								entitySchemaSlug: "record",
-								entitySchemaPluginId: schemaOwnerA,
-							},
-							{
-								id: sourceB,
-								userId: ownerId,
-								name: "Source B",
-								entitySchemaSlug: "record",
-								entitySchemaPluginId: schemaOwnerB,
-							},
-							{
-								userId: recipientId,
-								id: recipientSource,
-								name: "Recipient source",
-								entitySchemaSlug: "record",
-								entitySchemaPluginId: schemaOwnerA,
-							},
-							{
-								userId: ownerId,
-								id: kernelSource,
-								name: "Kernel source",
-								entitySchemaSlug: "record",
-							},
-							...[
-								targetRoot,
-								targetMatrix,
-								targetNested,
-								targetKernel,
-								targetOrdinary,
-								targetOtherSchemaOwner,
-								targetOtherEventOwner,
-								targetOtherAccount,
-							].map((id) => ({ id, name: id, entitySchemaSlug: "target" })),
-							{
-								userId: ownerId,
-								name: "User target",
-								id: targetUserOwned,
-								entitySchemaSlug: "target",
-							},
-						]),
-				);
-				const properties = {
-					target: targetRoot,
-					matrix: [[], [targetMatrix, targetMatrix]],
-					details: {
-						note: targetOrdinary,
-						items: [
-							{},
-							{ "target.id": targetNested },
-							{ "target.id": targetNested },
-							{ "target.id": targetUserOwned },
-						],
-					},
-				};
-				yield* session.run((db) =>
-					db.insert(tables.event).values([
-						{
-							properties,
-							userId: ownerId,
-							entityId: sourceA,
-							eventSchemaSlug: "evidence",
-							occurredAt: eventPagesTimestamp,
-							eventSchemaPluginId: schemaOwnerA,
-							id: fixtureId("event-owner-match"),
-						},
-						{
-							userId: ownerId,
-							entityId: sourceB,
-							eventSchemaSlug: "evidence",
-							occurredAt: eventPagesTimestamp,
-							eventSchemaPluginId: schemaOwnerA,
-							id: fixtureId("event-other-schema-owner"),
-							properties: { details: { items: [{ "target.id": targetOtherSchemaOwner }] } },
-						},
-						{
-							userId: ownerId,
-							entityId: sourceA,
-							eventSchemaSlug: "evidence",
-							occurredAt: eventPagesTimestamp,
-							eventSchemaPluginId: schemaOwnerB,
-							id: fixtureId("event-other-event-owner"),
-							properties: { details: { items: [{ "target.id": targetOtherEventOwner }] } },
-						},
-						{
-							userId: ownerId,
-							entityId: kernelSource,
-							eventSchemaSlug: "evidence",
-							occurredAt: eventPagesTimestamp,
-							properties: { target: targetKernel },
-							id: fixtureId("event-kernel-owner-match"),
-						},
-						{
-							userId: recipientId,
-							entityId: recipientSource,
-							eventSchemaSlug: "evidence",
-							occurredAt: eventPagesTimestamp,
-							eventSchemaPluginId: schemaOwnerA,
-							id: fixtureId("event-other-account"),
-							properties: { details: { items: [{ "target.id": targetOtherAccount }] } },
-						},
-					]),
-				);
-
-				const declarations: BackupPropertyReferenceDeclaration[] = [
+).effect("stages nested event entity references within the exact account and schema owners", () =>
+	Effect.gen(function* () {
+		const fixtureNamespace = yield* randomUuid;
+		const fixtureId = (name: string) => `${fixtureNamespace}-${name}`;
+		const ownerId = UserId.make(fixtureId("owner"));
+		const recipientId = UserId.make(fixtureId("recipient"));
+		const session = yield* DatabaseSession;
+		const repository = yield* BackupExportRepository;
+		const staging = yield* BackupStaging;
+		const runId = BackupRunId.make(fixtureId("run"));
+		const schemaOwnerA = fixtureId("schema-owner-a");
+		const schemaOwnerB = fixtureId("schema-owner-b");
+		const sourceA = fixtureId("event-source-a");
+		const sourceB = fixtureId("event-source-b");
+		const recipientSource = fixtureId("event-source-recipient");
+		const kernelSource = fixtureId("event-source-kernel");
+		const targetRoot = fixtureId("target-root");
+		const targetMatrix = fixtureId("target-matrix");
+		const targetNested = fixtureId("target-nested");
+		const targetKernel = fixtureId("target-kernel");
+		const targetOrdinary = fixtureId("target-ordinary");
+		const targetOtherSchemaOwner = fixtureId("target-other-schema-owner");
+		const targetOtherEventOwner = fixtureId("target-other-event-owner");
+		const targetOtherAccount = fixtureId("target-other-account");
+		const targetUserOwned = fixtureId("target-user-owned");
+		const paths = eventEntityReferencePaths(eventEntityReferenceSchema);
+		yield* session.run((db) =>
+			db.insert(user).values([
+				{ id: ownerId, name: "Backup export owner", email: `${ownerId}@example.test` },
+				{ id: recipientId, name: "Backup export recipient", email: `${recipientId}@example.test` },
+			]),
+		);
+		yield* session.run((db) =>
+			db
+				.insert(tables.backupRun)
+				.values({ id: runId, kind: "export", userId: ownerId, status: "completed" }),
+		);
+		yield* staging.begin(runId);
+		yield* session.run((db) =>
+			db.insert(tables.plugin).values([
+				{ id: schemaOwnerA, status: "inactive", packageId: testPluginPackageId() },
+				{ id: schemaOwnerB, status: "inactive", packageId: testPluginPackageId() },
+			]),
+		);
+		yield* session.run((db) =>
+			db
+				.insert(tables.entity)
+				.values([
 					{
-						paths,
-						kind: "event",
-						slug: "evidence",
-						pluginId: schemaOwnerA,
+						id: sourceA,
+						userId: ownerId,
+						name: "Source A",
 						entitySchemaSlug: "record",
 						entitySchemaPluginId: schemaOwnerA,
 					},
 					{
-						paths,
-						kind: "event",
-						pluginId: null,
-						slug: "evidence",
+						id: sourceB,
+						userId: ownerId,
+						name: "Source B",
 						entitySchemaSlug: "record",
-						entitySchemaPluginId: null,
+						entitySchemaPluginId: schemaOwnerB,
 					},
-				];
-				yield* repository.discoverDependencies(runId, ownerId, declarations);
-				expect(
-					(yield* staging.listRecords(runId, "entity-dependencies.ndjson")).map(({ id }) => id),
-				).toEqual([targetKernel, targetMatrix, targetNested, targetRoot].sort());
-			}),
-	);
-});
+					{
+						userId: recipientId,
+						id: recipientSource,
+						name: "Recipient source",
+						entitySchemaSlug: "record",
+						entitySchemaPluginId: schemaOwnerA,
+					},
+					{ userId: ownerId, id: kernelSource, name: "Kernel source", entitySchemaSlug: "record" },
+					...[
+						targetRoot,
+						targetMatrix,
+						targetNested,
+						targetKernel,
+						targetOrdinary,
+						targetOtherSchemaOwner,
+						targetOtherEventOwner,
+						targetOtherAccount,
+					].map((id) => ({ id, name: id, entitySchemaSlug: "target" })),
+					{ userId: ownerId, name: "User target", id: targetUserOwned, entitySchemaSlug: "target" },
+				]),
+		);
+		const properties = {
+			target: targetRoot,
+			matrix: [[], [targetMatrix, targetMatrix]],
+			details: {
+				note: targetOrdinary,
+				items: [
+					{},
+					{ "target.id": targetNested },
+					{ "target.id": targetNested },
+					{ "target.id": targetUserOwned },
+				],
+			},
+		};
+		yield* session.run((db) =>
+			db.insert(tables.event).values([
+				{
+					properties,
+					userId: ownerId,
+					entityId: sourceA,
+					eventSchemaSlug: "evidence",
+					occurredAt: eventPagesTimestamp,
+					eventSchemaPluginId: schemaOwnerA,
+					id: fixtureId("event-owner-match"),
+				},
+				{
+					userId: ownerId,
+					entityId: sourceB,
+					eventSchemaSlug: "evidence",
+					occurredAt: eventPagesTimestamp,
+					eventSchemaPluginId: schemaOwnerA,
+					id: fixtureId("event-other-schema-owner"),
+					properties: { details: { items: [{ "target.id": targetOtherSchemaOwner }] } },
+				},
+				{
+					userId: ownerId,
+					entityId: sourceA,
+					eventSchemaSlug: "evidence",
+					occurredAt: eventPagesTimestamp,
+					eventSchemaPluginId: schemaOwnerB,
+					id: fixtureId("event-other-event-owner"),
+					properties: { details: { items: [{ "target.id": targetOtherEventOwner }] } },
+				},
+				{
+					userId: ownerId,
+					entityId: kernelSource,
+					eventSchemaSlug: "evidence",
+					occurredAt: eventPagesTimestamp,
+					properties: { target: targetKernel },
+					id: fixtureId("event-kernel-owner-match"),
+				},
+				{
+					userId: recipientId,
+					entityId: recipientSource,
+					eventSchemaSlug: "evidence",
+					occurredAt: eventPagesTimestamp,
+					eventSchemaPluginId: schemaOwnerA,
+					id: fixtureId("event-other-account"),
+					properties: { details: { items: [{ "target.id": targetOtherAccount }] } },
+				},
+			]),
+		);
+
+		const declarations: BackupPropertyReferenceDeclaration[] = [
+			{
+				paths,
+				kind: "event",
+				slug: "evidence",
+				pluginId: schemaOwnerA,
+				entitySchemaSlug: "record",
+				entitySchemaPluginId: schemaOwnerA,
+			},
+			{
+				paths,
+				kind: "event",
+				pluginId: null,
+				slug: "evidence",
+				entitySchemaSlug: "record",
+				entitySchemaPluginId: null,
+			},
+		];
+		yield* repository.discoverDependencies(runId, ownerId, declarations);
+		expect(
+			(yield* staging.listRecords(runId, "entity-dependencies.ndjson")).map(({ id }) => id),
+		).toEqual([targetKernel, targetMatrix, targetNested, targetRoot].sort());
+	}),
+);

@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Schema } from "effect";
 import { Workflow } from "effect/workflow";
 
@@ -115,16 +115,14 @@ const runRetirement = Effect.fnUntraced(function* (calls: Array<string>) {
 	).pipe(Effect.provide(context), Effect.result);
 }, Effect.scoped);
 
-layer(
+withLayer(() =>
 	ImportsRepository.layer.pipe(Layer.provideMerge(isolatedDatabaseLayer("lifecycle_retirement"))),
-)((test) => {
-	test.effect(
-		"retires a boot-injected owner before deleting idempotency keys even when no source write occurred",
-		() =>
-			Effect.gen(function* () {
-				const calls: Array<string> = [];
-				expect((yield* runRetirement(calls))._tag).toBe("Success");
-				expect(calls).toEqual(["interrupt", "delete", "complete"]);
-			}),
-	);
-});
+).effect(
+	"retires a boot-injected owner before deleting idempotency keys even when no source write occurred",
+	() =>
+		Effect.gen(function* () {
+			const calls: Array<string> = [];
+			expect((yield* runRetirement(calls))._tag).toBe("Success");
+			expect(calls).toEqual(["interrupt", "delete", "complete"]);
+		}),
+);

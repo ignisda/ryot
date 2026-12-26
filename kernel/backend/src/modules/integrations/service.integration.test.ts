@@ -21,7 +21,7 @@ import {
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Logger, Ref } from "effect";
 
 import {
@@ -240,7 +240,7 @@ describe("update", () => {
 		providerSpecifics: { kind: "mu", token: "stored-token", baseUrl: "https://old.example.com" },
 	});
 
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			stored: muIntegration,
 			dependencies: ({ stored }) => ({
@@ -262,21 +262,19 @@ describe("update", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("preserves a stored secret omitted from a provider settings update", () =>
-			Effect.gen(function* () {
-				const service = yield* IntegrationsService;
-				const updated = yield* service.update(muIntegration.userId, muIntegration.id, {
-					providerSpecifics: { kind: "mu", baseUrl: "https://new.example.com" },
-				});
+	).effect("preserves a stored secret omitted from a provider settings update", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			const updated = yield* service.update(muIntegration.userId, muIntegration.id, {
+				providerSpecifics: { kind: "mu", baseUrl: "https://new.example.com" },
+			});
 
-				expect(updated).toEqual({ id: muIntegration.id });
-				expect(
-					(yield* (yield* FakeIntegrationDependencies).storedIntegration)?.providerSpecifics,
-				).toEqual({ kind: "mu", token: "stored-token", baseUrl: "https://new.example.com" });
-			}),
-		);
-	});
+			expect(updated).toEqual({ id: muIntegration.id });
+			expect(
+				(yield* (yield* FakeIntegrationDependencies).storedIntegration)?.providerSpecifics,
+			).toEqual({ kind: "mu", token: "stored-token", baseUrl: "https://new.example.com" });
+		}),
+	);
 
 	const sharedProviderIntegration = makeIntegration({
 		provider: "shared-provider",
@@ -294,7 +292,7 @@ describe("update", () => {
 		description: { namespace: "example-plugin", key: "test.replacement-provider" },
 	} satisfies IntegrationSource;
 
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			dependencies: ({ record }) => ({
 				catalog: {
@@ -308,23 +306,21 @@ describe("update", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("does not expose stored settings to a replacement provider owner", () =>
-			Effect.gen(function* () {
-				const service = yield* IntegrationsService;
-				const error = yield* Effect.flip(
-					service.update(sharedProviderIntegration.userId, sharedProviderIntegration.id, {
-						providerSpecifics: { token: "replacement-token" },
-					}),
-				);
+	).effect("does not expose stored settings to a replacement provider owner", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			const error = yield* Effect.flip(
+				service.update(sharedProviderIntegration.userId, sharedProviderIntegration.id, {
+					providerSpecifics: { token: "replacement-token" },
+				}),
+			);
 
-				expect(error).toMatchObject({
-					reason: { code: "provider-not-found", provider: "shared-provider" },
-				});
-				expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual([]);
-			}),
-		);
-	});
+			expect(error).toMatchObject({
+				reason: { code: "provider-not-found", provider: "shared-provider" },
+			});
+			expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual([]);
+		}),
+	);
 
 	const proSinkProvider = {
 		slug: "pro-sink",
@@ -342,7 +338,7 @@ describe("update", () => {
 		pluginInstallationId: "example-installation-id",
 	});
 
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			entitlements: [],
 			dependencies: () => ({
@@ -356,18 +352,16 @@ describe("update", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("requires the provider entitlement before updating an existing integration", () =>
-			Effect.gen(function* () {
-				const service = yield* IntegrationsService;
-				const exit = yield* Effect.exit(
-					service.update(proSinkIntegration.userId, proSinkIntegration.id, { isDisabled: true }),
-				);
+	).effect("requires the provider entitlement before updating an existing integration", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			const exit = yield* Effect.exit(
+				service.update(proSinkIntegration.userId, proSinkIntegration.id, { isDisabled: true }),
+			);
 
-				assertExitFails(exit, entitlementRequired("pro"));
-			}),
-		);
-	});
+			assertExitFails(exit, entitlementRequired("pro"));
+		}),
+	);
 });
 
 describe("create", () => {
@@ -384,7 +378,7 @@ describe("create", () => {
 		},
 	} satisfies IntegrationSource;
 
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			dependencies: ({ record }) => ({
 				catalog: {
@@ -398,28 +392,26 @@ describe("create", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("returns only the id without fetching client detail after persisting secrets", () =>
-			Effect.gen(function* () {
-				const service = yield* IntegrationsService;
-				for (const [minimumProgress, maximumProgress] of [
-					[0, 100],
-					[50, 50],
-				] as const) {
-					const result = yield* service.create(user, {
-						minimumProgress,
-						maximumProgress,
-						providerSpecifics: { token: "create-secret" },
-						provider: { ...pushProvider.reference, slug: pushProvider.slug },
-					});
-					expect(result).toEqual({ id: makeIntegration().id });
-				}
-				expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)?.input).toEqual({
-					token: "create-secret",
+	).effect("returns only the id without fetching client detail after persisting secrets", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			for (const [minimumProgress, maximumProgress] of [
+				[0, 100],
+				[50, 50],
+			] as const) {
+				const result = yield* service.create(user, {
+					minimumProgress,
+					maximumProgress,
+					providerSpecifics: { token: "create-secret" },
+					provider: { ...pushProvider.reference, slug: pushProvider.slug },
 				});
-			}),
-		);
-	});
+				expect(result).toEqual({ id: makeIntegration().id });
+			}
+			expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)?.input).toEqual({
+				token: "create-secret",
+			});
+		}),
+	);
 
 	layer(
 		makeServiceLayer({
@@ -485,7 +477,7 @@ describe("create", () => {
 		description: { namespace: "example-plugin", key: "test.pro-gated-sink-provider" },
 	} satisfies IntegrationSource;
 
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			entitlements: [],
 			dependencies: () => ({
@@ -496,21 +488,19 @@ describe("create", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("requires the provider entitlement before creating an integration", () =>
-			Effect.gen(function* () {
-				const service = yield* IntegrationsService;
-				const exit = yield* Effect.exit(
-					service.create(user, {
-						providerSpecifics: {},
-						provider: { ...proSinkProvider.reference, slug: "pro-sink" },
-					}),
-				);
+	).effect("requires the provider entitlement before creating an integration", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			const exit = yield* Effect.exit(
+				service.create(user, {
+					providerSpecifics: {},
+					provider: { ...proSinkProvider.reference, slug: "pro-sink" },
+				}),
+			);
 
-				assertExitFails(exit, entitlementRequired("pro"));
-			}),
-		);
-	});
+			assertExitFails(exit, entitlementRequired("pro"));
+		}),
+	);
 });
 
 describe("installation availability", () => {
@@ -525,7 +515,7 @@ describe("installation availability", () => {
 		pluginInstallationId: "example-installation-id",
 	});
 
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			dependencies: () => ({
 				catalog: unavailableCatalog,
@@ -536,14 +526,12 @@ describe("installation availability", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("skips scheduled yank runs for an unavailable system installation", () =>
-			Effect.gen(function* () {
-				const service = yield* IntegrationsService;
-				expect(yield* service.prepareYankRuns(null)).toBeUndefined();
-			}),
-		);
-	});
+	).effect("skips scheduled yank runs for an unavailable system installation", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			expect(yield* service.prepareYankRuns(null)).toBeUndefined();
+		}),
+	);
 });
 
 describe("prepareYankRuns", () => {
@@ -608,8 +596,9 @@ describe("prepareYankRuns", () => {
 			}),
 		});
 
-	layer(layerFor(true, false))((test) => {
-		test.effect("rechecks missing setup on each tick without creating reports", () =>
+	withLayer(() => layerFor(true, false)).effect(
+		"rechecks missing setup on each tick without creating reports",
+		() =>
 			Effect.gen(function* () {
 				const service = yield* IntegrationsService;
 				expect(yield* service.prepareYankRuns(null)).toBeUndefined();
@@ -628,16 +617,15 @@ describe("prepareYankRuns", () => {
 					})),
 				);
 			}),
-		);
-	});
+	);
 
-	layer(layerFor(true, true, true))((test) => {
-		test.effect("waits without admitting when the executable is unavailable", () =>
+	withLayer(() => layerFor(true, true, true)).effect(
+		"waits without admitting when the executable is unavailable",
+		() =>
 			Effect.gen(function* () {
 				expect(yield* (yield* IntegrationsService).prepareYankRuns(null)).toBeUndefined();
 			}),
-		);
-	});
+	);
 });
 
 describe("releaseRecoveryRun", () => {
@@ -649,7 +637,7 @@ describe("releaseRecoveryRun", () => {
 		["pending", true],
 		["cancelling", true],
 	] as const) {
-		layer(
+		withLayer(() =>
 			makeServiceLayer({
 				dependencies: ({ record }) => ({
 					repository: { isUserDisabled: () => Effect.succeed(true) },
@@ -670,20 +658,18 @@ describe("releaseRecoveryRun", () => {
 					},
 				}),
 			}),
-		)((test) => {
-			test.effect(`cancels a disabled account's ${status} run with pins=${pinned}`, () =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					expect(yield* service.releaseRecoveryRun({ ...run, integrationId })).toBe(false);
-					expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual([
-						{ method: "cancel", input: ingestionTestScope },
-						{ method: "settle", input: { status: "cancelled", scope: ingestionTestScope } },
-					]);
-				}),
-			);
-		});
+		).effect(`cancels a disabled account's ${status} run with pins=${pinned}`, () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				expect(yield* service.releaseRecoveryRun({ ...run, integrationId })).toBe(false);
+				expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual([
+					{ method: "cancel", input: ingestionTestScope },
+					{ method: "settle", input: { status: "cancelled", scope: ingestionTestScope } },
+				]);
+			}),
+		);
 	}
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			dependencies: () => ({
 				repository: { isUserDisabled: () => Effect.succeed(false) },
@@ -694,15 +680,13 @@ describe("releaseRecoveryRun", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("releases an active account's pinned pending run", () =>
-			Effect.gen(function* () {
-				expect(
-					yield* (yield* IntegrationsService).releaseRecoveryRun({ ...run, integrationId }),
-				).toBe(true);
-			}),
-		);
-	});
+	).effect("releases an active account's pinned pending run", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* (yield* IntegrationsService).releaseRecoveryRun({ ...run, integrationId }),
+			).toBe(true);
+		}),
+	);
 });
 
 describe("handleWebhook", () => {
@@ -711,7 +695,7 @@ describe("handleWebhook", () => {
 		provider: "example-sink",
 		pluginInstallationId: "example-installation-id",
 	});
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			dependencies: () => ({
 				repository: {
@@ -746,62 +730,58 @@ describe("handleWebhook", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("logs admission constraint failures without request or database contents", () =>
-			Effect.gen(function* () {
-				const messages: unknown[] = [];
-				const logger = Logger.make<unknown, void>((entry) => {
-					messages.push(entry.message);
-				});
-				const service = yield* IntegrationsService;
-				const error = yield* Effect.flip(
-					service.handleWebhook({
-						rawBody: "private-webhook-body",
-						contentType: "application/json",
-						webhookToken: IntegrationWebhookToken.make("private-webhook-token"),
-					}),
-				).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([logger])));
+	).effect("logs admission constraint failures without request or database contents", () =>
+		Effect.gen(function* () {
+			const messages: unknown[] = [];
+			const logger = Logger.make<unknown, void>((entry) => {
+				messages.push(entry.message);
+			});
+			const service = yield* IntegrationsService;
+			const error = yield* Effect.flip(
+				service.handleWebhook({
+					rawBody: "private-webhook-body",
+					contentType: "application/json",
+					webhookToken: IntegrationWebhookToken.make("private-webhook-token"),
+				}),
+			).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([logger])));
 
-				expect(error).toMatchObject({
-					_tag: "IntegrationRequestError",
-					reason: { code: "queue-unavailable", operation: "integration-delivery-admission" },
-				});
-				expect(messages).toEqual([
-					[
-						"Integration delivery admission failed",
-						{
-							code: "23514",
-							constraint: "import_run_block_check",
-							integrationId: admissionIntegration.id,
-						},
-					],
-				]);
-			}),
-		);
-	});
+			expect(error).toMatchObject({
+				_tag: "IntegrationRequestError",
+				reason: { code: "queue-unavailable", operation: "integration-delivery-admission" },
+			});
+			expect(messages).toEqual([
+				[
+					"Integration delivery admission failed",
+					{
+						code: "23514",
+						constraint: "import_run_block_check",
+						integrationId: admissionIntegration.id,
+					},
+				],
+			]);
+		}),
+	);
 
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			dependencies: () => ({ repository: { getByWebhookToken: () => Effect.succeed(null) } }),
 		}),
-	)((test) => {
-		test.effect("rejects an unknown webhook token", () =>
-			Effect.gen(function* () {
-				const service = yield* IntegrationsService;
-				const error = yield* Effect.flip(
-					service.handleWebhook({
-						rawBody: "{}",
-						contentType: "application/json",
-						webhookToken: IntegrationWebhookToken.make("unknown-webhook-token"),
-					}),
-				);
-				expect(error).toMatchObject({
-					_tag: "IntegrationNotFoundError",
-					reason: { code: "integration-webhook-not-found" },
-				});
-			}),
-		);
-	});
+	).effect("rejects an unknown webhook token", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			const error = yield* Effect.flip(
+				service.handleWebhook({
+					rawBody: "{}",
+					contentType: "application/json",
+					webhookToken: IntegrationWebhookToken.make("unknown-webhook-token"),
+				}),
+			);
+			expect(error).toMatchObject({
+				_tag: "IntegrationNotFoundError",
+				reason: { code: "integration-webhook-not-found" },
+			});
+		}),
+	);
 
 	const sinkIntegration = makeIntegration({
 		lot: "sink",
@@ -825,7 +805,7 @@ describe("handleWebhook", () => {
 	] as const) {
 		const failureReason =
 			code === "entitlement-required" ? entitlementRequiredReason("pro") : { code };
-		layer(
+		withLayer(() =>
 			makeServiceLayer({
 				entitlements: code === "entitlement-required" ? [] : ["pro"],
 				dependencies: () => ({
@@ -847,21 +827,19 @@ describe("handleWebhook", () => {
 					},
 				}),
 			}),
-		)((test) => {
-			test.effect(`classifies ${code} before making the delivery recoverable`, () =>
-				Effect.gen(function* () {
-					yield* (yield* IntegrationsService).handleWebhook({
-						rawBody: "{}",
-						webhookToken: testWebhookToken,
-						contentType: "application/json",
-					});
-					expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)).toMatchObject({
-						method: "admitDelivery",
-						input: { failureReason },
-					});
-				}),
-			);
-		});
+		).effect(`classifies ${code} before making the delivery recoverable`, () =>
+			Effect.gen(function* () {
+				yield* (yield* IntegrationsService).handleWebhook({
+					rawBody: "{}",
+					webhookToken: testWebhookToken,
+					contentType: "application/json",
+				});
+				expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)).toMatchObject({
+					method: "admitDelivery",
+					input: { failureReason },
+				});
+			}),
+		);
 	}
 
 	const lambdaIntegration = makeIntegration({
@@ -883,7 +861,7 @@ describe("handleWebhook", () => {
 		'--abc\r\nContent-Disposition: form-data; name="payload"\r\n\r\n{"event":"example.logged"}\r\n--abc--';
 	const contentType = "multipart/form-data; boundary=abc";
 
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			dependencies: ({ record }) => ({
 				catalog: {
@@ -899,28 +877,22 @@ describe("handleWebhook", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect(
-			"stores the untouched request transport before dispatching the run identifier",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					yield* service.handleWebhook({ rawBody, contentType, webhookToken: testWebhookToken });
-					const calls = yield* (yield* FakeIntegrationDependencies).calls;
-					expect(calls.find((call) => call.method === "admitDelivery")?.input).toMatchObject({
-						webhook: { rawBody, contentType },
-					});
-					expect(calls.at(-1)?.input).toMatchObject({
-						payload: { runId: makeRun("completed").id },
-					});
-					expect(calls.at(-1)?.input).not.toHaveProperty("payload.webhook");
-				}),
-		);
-	});
+	).effect("stores the untouched request transport before dispatching the run identifier", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			yield* service.handleWebhook({ rawBody, contentType, webhookToken: testWebhookToken });
+			const calls = yield* (yield* FakeIntegrationDependencies).calls;
+			expect(calls.find((call) => call.method === "admitDelivery")?.input).toMatchObject({
+				webhook: { rawBody, contentType },
+			});
+			expect(calls.at(-1)?.input).toMatchObject({ payload: { runId: makeRun("completed").id } });
+			expect(calls.at(-1)?.input).not.toHaveProperty("payload.webhook");
+		}),
+	);
 });
 
 describe("syncAll", () => {
-	layer(
+	withLayer(() =>
 		makeServiceLayer({
 			entitlements: [],
 			dependencies: () => ({
@@ -930,24 +902,22 @@ describe("syncAll", () => {
 				},
 			}),
 		}),
-	)((test) => {
-		test.effect("queues a user-scoped integration sync", () =>
-			Effect.gen(function* () {
-				const userId = UserId.make("sync-user");
-				const result = yield* (yield* IntegrationsService).syncAll(userId);
+	).effect("queues a user-scoped integration sync", () =>
+		Effect.gen(function* () {
+			const userId = UserId.make("sync-user");
+			const result = yield* (yield* IntegrationsService).syncAll(userId);
 
-				expect(result.executionId).toMatch(/^integration-sync-/);
-				expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)).toEqual({
-					method: "enqueue",
-					input: {
-						payload: { userId },
-						kind: "integration-sync",
-						options: { userId, id: result.executionId },
-					},
-				});
-			}),
-		);
-	});
+			expect(result.executionId).toMatch(/^integration-sync-/);
+			expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)).toEqual({
+				method: "enqueue",
+				input: {
+					payload: { userId },
+					kind: "integration-sync",
+					options: { userId, id: result.executionId },
+				},
+			});
+		}),
+	);
 });
 
 describe("managed asset settings", () => {
@@ -968,7 +938,7 @@ describe("managed asset settings", () => {
 		pluginInstallationId: assetProvider.installationId,
 	});
 
-	layer(
+	withLayer(() =>
 		Layer.provideMerge(
 			makeServiceLayer({
 				stored: assetIntegration,
@@ -987,28 +957,26 @@ describe("managed asset settings", () => {
 			}),
 			BunCrypto.layerSecureRandom,
 		),
-	)((test) => {
-		test.effect("rejects another user's managed asset on integration create and update", () =>
-			Effect.gen(function* () {
-				const service = yield* IntegrationsService;
-				const foreign = yield* insertManagedAsset(UserId.make("integration-asset-foreign"));
-				const forbidden = new IntegrationRequestError({ reason: { code: "asset-forbidden" } });
-				assertExitFails(
-					yield* Effect.exit(
-						service.create(user, {
-							providerSpecifics: { image: foreign },
-							provider: { ...assetProvider.reference, slug: assetProvider.slug },
-						}),
-					),
-					forbidden,
-				);
-				assertExitFails(
-					yield* Effect.exit(
-						service.update(user.id, assetIntegration.id, { providerSpecifics: { image: foreign } }),
-					),
-					forbidden,
-				);
-			}),
-		);
-	});
+	).effect("rejects another user's managed asset on integration create and update", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			const foreign = yield* insertManagedAsset(UserId.make("integration-asset-foreign"));
+			const forbidden = new IntegrationRequestError({ reason: { code: "asset-forbidden" } });
+			assertExitFails(
+				yield* Effect.exit(
+					service.create(user, {
+						providerSpecifics: { image: foreign },
+						provider: { ...assetProvider.reference, slug: assetProvider.slug },
+					}),
+				),
+				forbidden,
+			);
+			assertExitFails(
+				yield* Effect.exit(
+					service.update(user.id, assetIntegration.id, { providerSpecifics: { image: foreign } }),
+				),
+				forbidden,
+			);
+		}),
+	);
 });

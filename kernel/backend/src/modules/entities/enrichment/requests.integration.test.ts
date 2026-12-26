@@ -5,7 +5,7 @@ import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { eq, inArray } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -536,37 +536,37 @@ layer(requestLayer)((test) => {
 	);
 });
 
-layer(requestLayer)((test) => {
-	test.effect("prunes only old terminal requests superseded for the same actor and target", () =>
-		Effect.gen(function* () {
-			const requests = yield* EnrichmentRequests;
-			const fixture = yield* RequestFixture;
-			const now = yield* DateTime.now;
-			yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.subtract(now, { days: 8 })));
-			for (const id of ["superseded", "latest", "other-actor"]) {
-				yield* requests.ensure(fixture.input(id, { externalId: id }));
-				yield* requests.update(id, { state: "failed", failureKind: "timeout" });
-			}
-			yield* requests.ensure(fixture.input("active", { externalId: "active" }));
-			yield* TestClock.setTime(DateTime.toEpochMillis(now));
-			yield* requests.ensure(fixture.input("recent", { externalId: "recent" }));
-			yield* requests.update("recent", { state: "succeeded" });
-			for (const externalId of ["superseded", "active", "recent", "other-actor"]) {
-				yield* requests.ensure(
-					fixture.input(`${externalId}-replacement`, {
-						externalId,
-						requester: externalId === "other-actor" ? recipient : owner,
-					}),
-				);
-			}
-			yield* requests.prune();
-			expect(yield* requests.get("superseded")).toBeNull();
-			for (const id of ["latest", "active", "recent", "other-actor"]) {
-				expect(yield* requests.get(id)).not.toBeNull();
-			}
-		}),
-	);
-});
+const harness = withLayer(requestLayer);
+
+harness.effect("prunes only old terminal requests superseded for the same actor and target", () =>
+	Effect.gen(function* () {
+		const requests = yield* EnrichmentRequests;
+		const fixture = yield* RequestFixture;
+		const now = yield* DateTime.now;
+		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.subtract(now, { days: 8 })));
+		for (const id of ["superseded", "latest", "other-actor"]) {
+			yield* requests.ensure(fixture.input(id, { externalId: id }));
+			yield* requests.update(id, { state: "failed", failureKind: "timeout" });
+		}
+		yield* requests.ensure(fixture.input("active", { externalId: "active" }));
+		yield* TestClock.setTime(DateTime.toEpochMillis(now));
+		yield* requests.ensure(fixture.input("recent", { externalId: "recent" }));
+		yield* requests.update("recent", { state: "succeeded" });
+		for (const externalId of ["superseded", "active", "recent", "other-actor"]) {
+			yield* requests.ensure(
+				fixture.input(`${externalId}-replacement`, {
+					externalId,
+					requester: externalId === "other-actor" ? recipient : owner,
+				}),
+			);
+		}
+		yield* requests.prune();
+		expect(yield* requests.get("superseded")).toBeNull();
+		for (const id of ["latest", "active", "recent", "other-actor"]) {
+			expect(yield* requests.get(id)).not.toBeNull();
+		}
+	}),
+);
 
 layer(requestLayer)((test) => {
 	test.effect(
@@ -652,26 +652,24 @@ layer(requestLayer)((test) => {
 	);
 });
 
-layer(requestLayer)((test) => {
-	test.effect("cancels the active requests of deleted entities and settles their waiters", () =>
-		Effect.gen(function* () {
-			const requests = yield* EnrichmentRequests;
-			const fixture = yield* RequestFixture;
-			const session = yield* DatabaseSession;
-			const refreshing = yield* requests.ensure(
-				fixture.input("deleted-refresh", {
-					populationMode: "refresh",
-					populationPin: "deleted-pin",
-					completes: waiter("deleted-refresh"),
-				}),
-			);
-			const kept = yield* requests.ensure(
-				fixture.input("unrelated", { entityId: null, externalId: "unrelated" }),
-			);
-			yield* session.transaction(requests.cancelForEntities([fixture.entityId]));
-			expect(completed).toContain("deleted-refresh");
-			expect(yield* requests.get(refreshing.id)).toMatchObject({ state: "cancelled" });
-			expect(yield* requests.get(kept.id)).toMatchObject({ state: "queued" });
-		}),
-	);
-});
+harness.effect("cancels the active requests of deleted entities and settles their waiters", () =>
+	Effect.gen(function* () {
+		const requests = yield* EnrichmentRequests;
+		const fixture = yield* RequestFixture;
+		const session = yield* DatabaseSession;
+		const refreshing = yield* requests.ensure(
+			fixture.input("deleted-refresh", {
+				populationMode: "refresh",
+				populationPin: "deleted-pin",
+				completes: waiter("deleted-refresh"),
+			}),
+		);
+		const kept = yield* requests.ensure(
+			fixture.input("unrelated", { entityId: null, externalId: "unrelated" }),
+		);
+		yield* session.transaction(requests.cancelForEntities([fixture.entityId]));
+		expect(completed).toContain("deleted-refresh");
+		expect(yield* requests.get(refreshing.id)).toMatchObject({ state: "cancelled" });
+		expect(yield* requests.get(kept.id)).toMatchObject({ state: "queued" });
+	}),
+);

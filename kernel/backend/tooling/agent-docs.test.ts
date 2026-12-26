@@ -5,7 +5,7 @@ import { PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { compileClientPluginModule } from "@ryot-io/plugin-build/client/module";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
 import { clientDeclarationHash } from "@ryot-io/plugin-client-contract";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { agentDocs, readAgentDocsFiles } from "./agent-docs";
@@ -136,33 +136,31 @@ it.effect("refuses components it cannot flatten, topics two pages share and miss
 	}),
 );
 
-layer(Layer.merge(BunServices.layer, compilerPlatformLayer))((test) => {
-	test.effect(
-		"compiles the screen presentation examples",
-		() =>
-			Effect.gen(function* () {
-				const { topics } = yield* agentDocs(yield* readAgentDocsFiles());
-				const screens = topics.find(({ topic }) => topic === "plugins/screens")?.content ?? "";
-				const start = screens.indexOf("## Present data");
-				const section = screens.slice(start, screens.indexOf("\n## ", start + 1));
-				const examples = [...section.matchAll(/```tsx\n([\s\S]*?)\n```/g)].map(
-					([, source = ""]) => source,
-				);
-				expect(start).toBeGreaterThan(-1);
-				expect(examples.length).toBeGreaterThan(0);
-				for (const source of examples) {
-					const entry = "client/page.tsx";
-					const result = yield* compileClientPluginModule({
-						catalog: {},
-						kind: "plugin",
-						publicExports: { page: { entry, kind: "page" } },
-						files: { [entry]: new TextEncoder().encode(source) },
-						packageId: PluginPackageId.make("reference/examples"),
-						clientDeclarationHash: clientDeclarationHash({ homeView: null }),
-					});
-					expect(result.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
-				}
-			}),
-		{ timeout: 180_000 },
-	);
-});
+withLayer(() => Layer.merge(BunServices.layer, compilerPlatformLayer)).effect(
+	"compiles the screen presentation examples",
+	() =>
+		Effect.gen(function* () {
+			const { topics } = yield* agentDocs(yield* readAgentDocsFiles());
+			const screens = topics.find(({ topic }) => topic === "plugins/screens")?.content ?? "";
+			const start = screens.indexOf("## Present data");
+			const section = screens.slice(start, screens.indexOf("\n## ", start + 1));
+			const examples = [...section.matchAll(/```tsx\n([\s\S]*?)\n```/g)].map(
+				([, source = ""]) => source,
+			);
+			expect(start).toBeGreaterThan(-1);
+			expect(examples.length).toBeGreaterThan(0);
+			for (const source of examples) {
+				const entry = "client/page.tsx";
+				const result = yield* compileClientPluginModule({
+					catalog: {},
+					kind: "plugin",
+					publicExports: { page: { entry, kind: "page" } },
+					files: { [entry]: new TextEncoder().encode(source) },
+					packageId: PluginPackageId.make("reference/examples"),
+					clientDeclarationHash: clientDeclarationHash({ homeView: null }),
+				});
+				expect(result.artifact.files.some(({ name }) => name === "module.js")).toBe(true);
+			}
+		}),
+	{ timeout: 180_000 },
+);

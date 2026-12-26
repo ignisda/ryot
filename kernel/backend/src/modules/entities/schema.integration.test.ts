@@ -1,15 +1,16 @@
 import { expect } from "bun:test";
 
 import { testPluginPackageId } from "@ryot-io/contract/testing";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Result } from "effect";
 
 import { revisionDatabaseLayer } from "#modules/plugins/packages/revision.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
 
-layer(revisionDatabaseLayer)((test) => {
-	test.effect("qualifies external identities across nullable ownership and provenance", () =>
+withLayer(revisionDatabaseLayer).effect(
+	"qualifies external identities across nullable ownership and provenance",
+	() =>
 		Effect.gen(function* () {
 			const session = yield* DatabaseSession;
 			yield* session.run((db) =>
@@ -66,5 +67,4 @@ layer(revisionDatabaseLayer)((test) => {
 				expect(Result.isFailure(duplicate)).toBe(shouldBeUnique);
 			}
 		}),
-	);
-});
+);

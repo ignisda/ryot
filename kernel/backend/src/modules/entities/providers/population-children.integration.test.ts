@@ -14,7 +14,7 @@ import {
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import type { EntityRelationshipDefinitions } from "@ryot-io/definitions/snapshot";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
@@ -143,8 +143,9 @@ const providerWritesLayer = Layer.unwrap(
 	}),
 );
 
-layer(providerWritesLayer)((it) => {
-	it.effect("commits children in provider order with their authoritative child relationships", () =>
+withLayer(providerWritesLayer).effect(
+	"commits children in provider order with their authoritative child relationships",
+	() =>
 		Effect.gen(function* () {
 			const children = yield* writeChildEntitySet({
 				command,
@@ -173,8 +174,7 @@ layer(providerWritesLayer)((it) => {
 				},
 			]);
 		}),
-	);
-});
+);
 
 class FakeRootPopulation extends Context.Service<
 	FakeRootPopulation,
@@ -266,8 +266,9 @@ const rootPopulationLayer = Layer.unwrap(
 	}),
 ).pipe(Layer.provideMerge(revisionDatabaseLayer));
 
-layer(rootPopulationLayer)((it) => {
-	it.effect("uses command causation for deterministic root and final lifecycle writes", () => {
+withLayer(rootPopulationLayer).effect(
+	"uses command causation for deterministic root and final lifecycle writes",
+	() => {
 		return Effect.gen(function* () {
 			const fake = yield* FakeRootPopulation;
 			const payload = fake.payload;
@@ -285,5 +286,5 @@ layer(rootPopulationLayer)((it) => {
 			expect(commands[0]?.population).toBeDefined();
 			expect(commands[1]?.population).toEqual(commands[0]?.population);
 		});
-	});
-});
+	},
+);

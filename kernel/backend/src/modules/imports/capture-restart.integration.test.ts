@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { BunServices } from "@effect/platform-bun";
 import { ImportRunId, UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { and, eq } from "drizzle-orm";
 import { Effect, FileSystem, Layer, Redacted } from "effect";
 
@@ -18,8 +18,9 @@ import { IsolatedDatabase, isolatedDatabaseLayer } from "#testing/isolated-datab
 import { IngestionCaptures } from "./capture-service";
 import { ImportsRepository } from "./repository";
 
-layer(Layer.mergeAll(BunServices.layer, isolatedDatabaseLayer("capture_restart")))((test) => {
-	test.effect("restarts publication from reserved or permanent bytes", () =>
+withLayer(() => Layer.mergeAll(BunServices.layer, isolatedDatabaseLayer("capture_restart"))).effect(
+	"restarts publication from reserved or permanent bytes",
+	() =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem;
 			const database = yield* DatabaseSession;
@@ -112,5 +113,4 @@ layer(Layer.mergeAll(BunServices.layer, isolatedDatabaseLayer("capture_restart")
 				expect(captures).toHaveLength(1);
 			}
 		}),
-	);
-});
+);

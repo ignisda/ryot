@@ -5,7 +5,7 @@ import { DbError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { InstanceAdminRequestFailure } from "@ryot-io/instance-contract/account-admin";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -130,8 +130,9 @@ const instanceAdminLayer = (options: {
 		BunCrypto.layerSecureRandom,
 	);
 
-layer(instanceAdminLayer({ rows: [], disableLocalAuth: true }))((test) => {
-	test.effect("blocks password reset when local auth is disabled", () =>
+withLayer(() => instanceAdminLayer({ rows: [], disableLocalAuth: true })).effect(
+	"blocks password reset when local auth is disabled",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* InstanceAdminService;
 			const exit = yield* Effect.exit(service.resetUserPassword(UserId.make("user_1")));
@@ -140,50 +141,47 @@ layer(instanceAdminLayer({ rows: [], disableLocalAuth: true }))((test) => {
 				new InstanceAdminRequestFailure({ reason: { code: "local-auth-disabled" } }),
 			);
 		}),
-	);
-});
+);
 
-layer(instanceAdminLayer({ rows: [{ id: "user_1", disabledAt: null }] }))((test) => {
-	test.effect("disables an enabled user and revokes access", () =>
-		Effect.gen(function* () {
-			const service = yield* InstanceAdminService;
-			const result = yield* service.setUserDisabled(UserId.make("user_1"), true);
+const harness = withLayer(() => instanceAdminLayer({ rows: [{ id: "user_1", disabledAt: null }] }));
 
-			const auth = yield* FakeInstanceAdminAuth;
-			const updateInput = yield* auth.lastDisabledUpdate;
-			expect(result).toEqual({ id: UserId.make("user_1") });
-			expect(yield* auth.accessRevoked).toBe(true);
-			expect(updateInput?.disabledAt).toBeInstanceOf(Date);
-			expect(updateInput?.updatedAt).toEqual<unknown>(updateInput?.disabledAt);
-		}),
-	);
-});
+harness.effect("disables an enabled user and revokes access", () =>
+	Effect.gen(function* () {
+		const service = yield* InstanceAdminService;
+		const result = yield* service.setUserDisabled(UserId.make("user_1"), true);
+
+		const auth = yield* FakeInstanceAdminAuth;
+		const updateInput = yield* auth.lastDisabledUpdate;
+		expect(result).toEqual({ id: UserId.make("user_1") });
+		expect(yield* auth.accessRevoked).toBe(true);
+		expect(updateInput?.disabledAt).toBeInstanceOf(Date);
+		expect(updateInput?.updatedAt).toEqual<unknown>(updateInput?.disabledAt);
+	}),
+);
 
 const existingDisabledAt = new Date("2024-01-02T00:00:00Z");
 
-layer(instanceAdminLayer({ rows: [{ id: "user_1", disabledAt: existingDisabledAt }] }))((test) => {
-	test.effect("preserves an existing disabledAt when disabling an already-disabled user", () =>
-		Effect.gen(function* () {
-			const service = yield* InstanceAdminService;
-			const result = yield* service.setUserDisabled(UserId.make("user_1"), true);
+withLayer(() =>
+	instanceAdminLayer({ rows: [{ id: "user_1", disabledAt: existingDisabledAt }] }),
+).effect("preserves an existing disabledAt when disabling an already-disabled user", () =>
+	Effect.gen(function* () {
+		const service = yield* InstanceAdminService;
+		const result = yield* service.setUserDisabled(UserId.make("user_1"), true);
 
-			const auth = yield* FakeInstanceAdminAuth;
-			expect(result).toEqual({ id: UserId.make("user_1") });
-			expect(yield* auth.accessRevoked).toBe(true);
-			expect((yield* auth.lastDisabledUpdate)?.disabledAt).toBe(existingDisabledAt);
-		}),
-	);
-});
+		const auth = yield* FakeInstanceAdminAuth;
+		expect(result).toEqual({ id: UserId.make("user_1") });
+		expect(yield* auth.accessRevoked).toBe(true);
+		expect((yield* auth.lastDisabledUpdate)?.disabledAt).toBe(existingDisabledAt);
+	}),
+);
 
-layer(instanceAdminLayer({ rows: [{ id: "user_1", disabledAt: null }] }))((test) => {
-	test.effect("enabling an already-enabled user does not revoke access", () =>
-		Effect.gen(function* () {
-			const service = yield* InstanceAdminService;
-			const result = yield* service.setUserDisabled(UserId.make("user_1"), false);
+harness.effect("enabling an already-enabled user does not revoke access", () =>
+	Effect.gen(function* () {
+		const service = yield* InstanceAdminService;
+		const result = yield* service.setUserDisabled(UserId.make("user_1"), false);
 
-			expect(result).toEqual({ id: UserId.make("user_1") });
-			expect(yield* (yield* FakeInstanceAdminAuth).accessRevoked).toBe(false);
-			expect(yield* (yield* FakeInstanceAdminAuth).rebuilds).toEqual([]);
-		}),
-	);
-});
+		expect(result).toEqual({ id: UserId.make("user_1") });
+		expect(yield* (yield* FakeInstanceAdminAuth).accessRevoked).toBe(false);
+		expect(yield* (yield* FakeInstanceAdminAuth).rebuilds).toEqual([]);
+	}),
+);

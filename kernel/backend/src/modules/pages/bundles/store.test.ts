@@ -7,7 +7,7 @@ import {
 	CLIENT_BRIDGE_PROTOCOL_VERSION,
 	CLIENT_COMPILER_VERSION,
 } from "@ryot-io/plugin-client-contract";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { ImageClientArtifacts } from "./image-artifacts";
@@ -87,26 +87,24 @@ const storeLayer = ClientArtifactStore.layer.pipe(
 	Layer.provideMerge(Layer.merge(Layer.succeed(ImageClientArtifacts, image), fakeRepositoryLayer)),
 );
 
-layer(storeLayer)((test) => {
-	test.effect(
-		"uses in-memory bytes for image artifacts and persisted bytes for shipped and private hashes",
-		() =>
-			Effect.gen(function* () {
-				const store = yield* ClientArtifactStore;
-				expect((yield* store.findFile(publicHash, file.name))?.contents).toEqual(
-					new Uint8Array([10]),
-				);
-				expect(yield* store.describe(publicHash)).toMatchObject({ files: [{ name: "module.js" }] });
-				expect((yield* store.findFile(shippedHash, file.name))?.contents).toEqual(
-					new Uint8Array([20]),
-				);
-				expect(yield* store.describe(privateHash)).not.toBeNull();
-				expect(store.isPublic(shippedHash)).toBe(true);
-				expect(store.isPublic(privateHash)).toBe(false);
-				expect(yield* (yield* FakeClientArtifactsRepository).databaseReads).toEqual([
-					`file:${shippedHash}/module.js`,
-					`describe:${privateHash}`,
-				]);
-			}),
-	);
-});
+withLayer(storeLayer).effect(
+	"uses in-memory bytes for image artifacts and persisted bytes for shipped and private hashes",
+	() =>
+		Effect.gen(function* () {
+			const store = yield* ClientArtifactStore;
+			expect((yield* store.findFile(publicHash, file.name))?.contents).toEqual(
+				new Uint8Array([10]),
+			);
+			expect(yield* store.describe(publicHash)).toMatchObject({ files: [{ name: "module.js" }] });
+			expect((yield* store.findFile(shippedHash, file.name))?.contents).toEqual(
+				new Uint8Array([20]),
+			);
+			expect(yield* store.describe(privateHash)).not.toBeNull();
+			expect(store.isPublic(shippedHash)).toBe(true);
+			expect(store.isPublic(privateHash)).toBe(false);
+			expect(yield* (yield* FakeClientArtifactsRepository).databaseReads).toEqual([
+				`file:${shippedHash}/module.js`,
+				`describe:${privateHash}`,
+			]);
+		}),
+);

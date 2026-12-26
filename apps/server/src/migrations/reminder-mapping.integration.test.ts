@@ -1,14 +1,15 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { insertUsers, legacyDatabaseLayer, mediaPluginId } from "./legacy-database.test-support";
 import { buildReminderMigrationSql } from "./reminder-mapping";
 import { withReservedConnection } from "./shared";
 
-layer(legacyDatabaseLayer("legacy_reminders"))((test) => {
-	test.effect("imports a payload keyed by the V1 template field names as needs scheduling", () =>
+withLayer(() => legacyDatabaseLayer("legacy_reminders")).effect(
+	"imports a payload keyed by the V1 template field names as needs scheduling",
+	() =>
 		withReservedConnection((connection) =>
 			Effect.gen(function* () {
 				yield* insertUsers(connection, ["reader"]);
@@ -49,5 +50,4 @@ layer(legacyDatabaseLayer("legacy_reminders"))((test) => {
 				]);
 			}),
 		),
-	);
-});
+);

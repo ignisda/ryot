@@ -32,7 +32,7 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { scriptsDigestOf } from "@ryot-io/sandbox/host/executor.test-support";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
 import { Cause, Context, Effect, Exit, Layer, Option, Ref } from "effect";
 import { Headers } from "effect/http";
@@ -425,42 +425,42 @@ const invoke = (input: {
 		}),
 	).pipe(Effect.map(({ result }) => result));
 
-layer(makeLayer({ currentUserId: USER_ONE, available: [systemUserOperation] }))((test) => {
-	test.effect("reuses a keyed operation admission identity and cached result", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			const request = {
-				payload: { value: "same" },
-				packageId: SYSTEM_PACKAGE_ID,
-				idempotencyKey: "operation-request-1",
-			};
-			expect(yield* invoke(request)).toBe("ok");
-			expect(yield* invoke(request)).toBe("ok");
-			expect(yield* invoke({ ...request, contentHash: SOURCE_HASH })).toBe("ok");
-			expect(yield* Effect.flip(invoke({ ...request, contentHash: "stale" }))).toMatchObject({
-				_tag: "PluginConflictError",
-				reason: { code: "source-revision-stale" },
-			});
-			expect(yield* fake.captured).toHaveLength(1);
-		}),
-	);
-});
+const userHarness = withLayer(() =>
+	makeLayer({ currentUserId: USER_ONE, available: [systemUserOperation] }),
+);
 
-layer(makeLayer({ currentUserId: USER_ONE, available: [systemUserOperation] }))((test) => {
-	test.effect("derives distinct operation admission identities for distinct keys", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			const request = { payload: { value: "same" }, packageId: SYSTEM_PACKAGE_ID };
-			expect(yield* invoke({ ...request, idempotencyKey: "operation-request-1" })).toBe("ok");
-			expect(yield* invoke({ ...request, idempotencyKey: "operation-request-2" })).toBe("ok");
-			const captured = yield* fake.captured;
-			expect(captured).toHaveLength(2);
-			expect(captured[0]).not.toEqual(captured[1]);
-		}),
-	);
-});
+userHarness.effect("reuses a keyed operation admission identity and cached result", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		const request = {
+			payload: { value: "same" },
+			packageId: SYSTEM_PACKAGE_ID,
+			idempotencyKey: "operation-request-1",
+		};
+		expect(yield* invoke(request)).toBe("ok");
+		expect(yield* invoke(request)).toBe("ok");
+		expect(yield* invoke({ ...request, contentHash: SOURCE_HASH })).toBe("ok");
+		expect(yield* Effect.flip(invoke({ ...request, contentHash: "stale" }))).toMatchObject({
+			_tag: "PluginConflictError",
+			reason: { code: "source-revision-stale" },
+		});
+		expect(yield* fake.captured).toHaveLength(1);
+	}),
+);
 
-layer(
+userHarness.effect("derives distinct operation admission identities for distinct keys", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		const request = { payload: { value: "same" }, packageId: SYSTEM_PACKAGE_ID };
+		expect(yield* invoke({ ...request, idempotencyKey: "operation-request-1" })).toBe("ok");
+		expect(yield* invoke({ ...request, idempotencyKey: "operation-request-2" })).toBe("ok");
+		const captured = yield* fake.captured;
+		expect(captured).toHaveLength(2);
+		expect(captured[0]).not.toEqual(captured[1]);
+	}),
+);
+
+withLayer(() =>
 	makeLayer({
 		currentUserId: USER_ONE,
 		available: [
@@ -474,64 +474,60 @@ layer(
 			},
 		],
 	}),
-)((test) => {
-	test.effect(
-		"admits same-name targets by exact owner and carries their verified pins without a UI hash",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeOperationDependencies;
-				expect(yield* invoke({ packageId: PRIVATE_PACKAGE_ID })).toBe("ok");
-				expect(yield* invoke({ packageId: SYSTEM_PACKAGE_ID })).toBe("ok");
-				expect(yield* fake.events).toEqual(["lock", "dispatch", "lock", "dispatch"]);
-				expect(yield* fake.captured).toMatchObject([
-					{
-						principal: {
-							scriptId: "same-name-private-script",
-							pluginRevision: {
-								scope: "user",
-								id: PRIVATE_ID,
-								revisionId: "fixture-revision",
-								configRevisionId: "fixture-config",
-							},
+).effect(
+	"admits same-name targets by exact owner and carries their verified pins without a UI hash",
+	() =>
+		Effect.gen(function* () {
+			const fake = yield* FakeOperationDependencies;
+			expect(yield* invoke({ packageId: PRIVATE_PACKAGE_ID })).toBe("ok");
+			expect(yield* invoke({ packageId: SYSTEM_PACKAGE_ID })).toBe("ok");
+			expect(yield* fake.events).toEqual(["lock", "dispatch", "lock", "dispatch"]);
+			expect(yield* fake.captured).toMatchObject([
+				{
+					principal: {
+						scriptId: "same-name-private-script",
+						pluginRevision: {
+							scope: "user",
+							id: PRIVATE_ID,
+							revisionId: "fixture-revision",
+							configRevisionId: "fixture-config",
 						},
 					},
-					{
-						principal: {
-							scriptId: "install-fixture-user-1-script",
-							pluginRevision: {
-								id: SYSTEM_ID,
-								scope: "system",
-								revisionId: "fixture-revision",
-								configRevisionId: "fixture-config",
-							},
+				},
+				{
+					principal: {
+						scriptId: "install-fixture-user-1-script",
+						pluginRevision: {
+							id: SYSTEM_ID,
+							scope: "system",
+							revisionId: "fixture-revision",
+							configRevisionId: "fixture-config",
 						},
 					},
-				]);
-			}),
-	);
-});
+				},
+			]);
+		}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		currentUserId: USER_ONE,
 		available: [systemUserOperation],
 		activeSourceHash: "next-source-hash",
 	}),
-)((test) => {
-	test.effect("rejects a plugin operation when its active source revision changed", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			expectError(
-				yield* Effect.exit(invoke({ contentHash: SOURCE_HASH, packageId: SYSTEM_PACKAGE_ID })),
-				PluginConflictError,
-			);
-			expect(yield* fake.captured).toEqual([]);
-			expect(yield* fake.events).toEqual(["lock", "revision"]);
-		}),
-	);
-});
+).effect("rejects a plugin operation when its active source revision changed", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		expectError(
+			yield* Effect.exit(invoke({ contentHash: SOURCE_HASH, packageId: SYSTEM_PACKAGE_ID })),
+			PluginConflictError,
+		);
+		expect(yield* fake.captured).toEqual([]);
+		expect(yield* fake.events).toEqual(["lock", "revision"]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		currentUserId: USER_TWO,
 		privateInstallation: privateInstallation(),
@@ -545,194 +541,173 @@ layer(
 			},
 		],
 	}),
-)((test) => {
-	test.effect("returns NotFound for a plugin owned only by another user", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			expectError(
-				yield* Effect.exit(invoke({ packageId: PRIVATE_PACKAGE_ID })),
-				PluginNotFoundError,
-			);
-			expect(yield* fake.packageLookups).toEqual([`${USER_TWO}:${PRIVATE_PACKAGE_ID}`]);
-			expect(yield* fake.availableLookups).toBe(0);
-		}),
-	);
-});
+).effect("returns NotFound for a plugin owned only by another user", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		expectError(yield* Effect.exit(invoke({ packageId: PRIVATE_PACKAGE_ID })), PluginNotFoundError);
+		expect(yield* fake.packageLookups).toEqual([`${USER_TWO}:${PRIVATE_PACKAGE_ID}`]);
+		expect(yield* fake.availableLookups).toBe(0);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		currentUserId: USER_ONE,
 		available: [systemUserOperation],
 		privateInstallation: privateInstallation(),
 	}),
-)((test) => {
-	test.effect("reports the stored private package identity for an owned quarantined plugin", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			const exit = yield* Effect.exit(invoke({ packageId: PRIVATE_PACKAGE_ID }));
-			assert(Exit.isFailure(exit));
-			expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toEqual(
-				new PluginConflictError({
-					reason: {
-						pluginId: PRIVATE_ID,
-						packageId: PRIVATE_PACKAGE_ID,
-						code: "package-identity-conflict",
-					},
-				}),
-			);
-			expect(yield* fake.packageLookups).toEqual([`${USER_ONE}:${PRIVATE_PACKAGE_ID}`]);
-			expect(yield* fake.availableLookups).toBe(0);
-			expect(yield* fake.events).toEqual(["lock"]);
-		}),
-	);
-});
+).effect("reports the stored private package identity for an owned quarantined plugin", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		const exit = yield* Effect.exit(invoke({ packageId: PRIVATE_PACKAGE_ID }));
+		assert(Exit.isFailure(exit));
+		expect(Option.getOrThrow(Cause.findErrorOption(exit.cause))).toEqual(
+			new PluginConflictError({
+				reason: {
+					pluginId: PRIVATE_ID,
+					packageId: PRIVATE_PACKAGE_ID,
+					code: "package-identity-conflict",
+				},
+			}),
+		);
+		expect(yield* fake.packageLookups).toEqual([`${USER_ONE}:${PRIVATE_PACKAGE_ID}`]);
+		expect(yield* fake.availableLookups).toBe(0);
+		expect(yield* fake.events).toEqual(["lock"]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({ accessClass: "demo", currentUserId: USER_ONE, available: [systemUserOperation] }),
-)((test) => {
-	test.effect("dispatches a demo-accessible system user operation for demo credentials", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			expect(yield* invoke({ packageId: SYSTEM_PACKAGE_ID })).toBe("ok");
-			expect(yield* fake.events).toEqual(["lock", "dispatch"]);
-		}),
-	);
-});
+).effect("dispatches a demo-accessible system user operation for demo credentials", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		expect(yield* invoke({ packageId: SYSTEM_PACKAGE_ID })).toBe("ok");
+		expect(yield* fake.events).toEqual(["lock", "dispatch"]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		accessClass: "demo",
 		currentUserId: USER_ONE,
 		available: [{ ...systemUserOperation, demoAccess: "protected" }],
 	}),
-)((test) => {
-	test.effect("rejects a protected system user operation for demo credentials", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			expectError(
-				yield* Effect.exit(invoke({ packageId: SYSTEM_PACKAGE_ID })),
-				DemoOperationProtected,
-			);
-			expect(yield* fake.events).toEqual(["lock"]);
-		}),
-	);
-});
+).effect("rejects a protected system user operation for demo credentials", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		expectError(
+			yield* Effect.exit(invoke({ packageId: SYSTEM_PACKAGE_ID })),
+			DemoOperationProtected,
+		);
+		expect(yield* fake.events).toEqual(["lock"]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		entitlements: [],
 		currentUserId: USER_ONE,
 		available: [{ ...systemUserOperation, entitlement: "pro" }],
 	}),
-)((test) => {
-	test.effect("rejects an operation declaring an entitlement the instance lacks", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			expect(yield* Effect.flip(invoke({ packageId: SYSTEM_PACKAGE_ID }))).toEqual(
-				entitlementRequired("pro"),
-			);
-			expect(yield* fake.captured).toEqual([]);
-		}),
-	);
-});
+).effect("rejects an operation declaring an entitlement the instance lacks", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		expect(yield* Effect.flip(invoke({ packageId: SYSTEM_PACKAGE_ID }))).toEqual(
+			entitlementRequired("pro"),
+		);
+		expect(yield* fake.captured).toEqual([]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({ writeAccess: "confirm", currentUserId: USER_ONE, available: [systemUserOperation] }),
-)((test) => {
-	test.effect("refuses unconfirmed writes from credentials that cannot write unattended", () =>
+).effect("refuses unconfirmed writes from credentials that cannot write unattended", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		expectError(yield* Effect.exit(invoke({ packageId: SYSTEM_PACKAGE_ID })), WriteAccessDenied);
+		expect(yield* fake.events).toEqual(["lock"]);
+		expect(yield* invoke({ writeConfirmed: true, packageId: SYSTEM_PACKAGE_ID })).toBe("ok");
+	}),
+);
+
+withLayer(() => makeLayer({ accessClass: "demo", currentUserId: USER_ONE })).effect(
+	"rejects private user operations for demo credentials even when the manifest allows them",
+	() =>
 		Effect.gen(function* () {
 			const fake = yield* FakeOperationDependencies;
-			expectError(yield* Effect.exit(invoke({ packageId: SYSTEM_PACKAGE_ID })), WriteAccessDenied);
-			expect(yield* fake.events).toEqual(["lock"]);
-			expect(yield* invoke({ writeConfirmed: true, packageId: SYSTEM_PACKAGE_ID })).toBe("ok");
-		}),
-	);
-});
-
-layer(makeLayer({ accessClass: "demo", currentUserId: USER_ONE }))((test) => {
-	test.effect(
-		"rejects private user operations for demo credentials even when the manifest allows them",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeOperationDependencies;
-				yield* fake.offerOperations([
-					{
-						scope: "user",
-						ownerId: USER_ONE,
-						pluginId: PRIVATE_ID,
-						demoAccess: "allowed",
-						installationId: "install-private-user-1",
-					},
-				]);
-				expectError(
-					yield* Effect.exit(invoke({ packageId: PRIVATE_PACKAGE_ID })),
-					DemoOperationProtected,
-				);
-				expect(yield* fake.events).toEqual(["lock"]);
-			}),
-	);
-});
-
-layer(makeLayer({ available: [systemUserOperation] }))((test) => {
-	test.effect("rejects an unauthenticated call", () =>
-		Effect.gen(function* () {
-			expectError(yield* Effect.exit(invoke({ packageId: SYSTEM_PACKAGE_ID })), AuthUnauthorized);
-		}),
-	);
-});
-
-layer(makeLayer({ currentUserId: USER_ONE, available: [systemUserOperation] }))((test) => {
-	test.effect("refuses operations from a read-only frame before dispatch", () =>
-		Effect.gen(function* () {
-			const fake = yield* FakeOperationDependencies;
-			assertExitFails(
-				yield* Effect.exit(invoke({ readOnlyFrame: true, packageId: SYSTEM_PACKAGE_ID })),
-				new ReadOnlyFrame({ reason: { code: "read-only-frame" } }),
+			yield* fake.offerOperations([
+				{
+					scope: "user",
+					ownerId: USER_ONE,
+					pluginId: PRIVATE_ID,
+					demoAccess: "allowed",
+					installationId: "install-private-user-1",
+				},
+			]);
+			expectError(
+				yield* Effect.exit(invoke({ packageId: PRIVATE_PACKAGE_ID })),
+				DemoOperationProtected,
 			);
-			expect(yield* fake.captured).toEqual([]);
-			expect(yield* invoke({ packageId: SYSTEM_PACKAGE_ID })).toBe("ok");
-			expect(yield* fake.captured).toHaveLength(1);
+			expect(yield* fake.events).toEqual(["lock"]);
 		}),
-	);
-});
+);
 
-layer(makeLayer({ available: [systemUserOperation] }))((test) => {
-	test.effect(
-		"dispatches trusted user commands through ordinary admission without bearer headers and rejects changed pins",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* OperationsService;
-				const fake = yield* FakeOperationDependencies;
-				const request = {
-					payload: {},
-					userId: USER_ONE,
-					packageId: SYSTEM_PACKAGE_ID,
-					writeConfirmed: true as const,
-					operationSlug: OPERATION_SLUG,
-					idempotencyKey: "trusted-operation",
-				};
-				const receipt = { result: "ok", committed: { events: [] } };
-				expect(yield* service.invokeTrusted(request)).toEqual(receipt);
-				expect(yield* service.invokeTrusted(request)).toEqual(receipt);
-				expect(yield* fake.captured).toHaveLength(1);
-				expect(
-					yield* Effect.flip(
-						service.invokeTrusted({
-							...request,
-							sourcePin: {
-								configRevisionId: "changed",
-								revisionId: "fixture-revision",
-								installationId: systemUserOperation.installationId,
-							},
-						}),
-					),
-				).toMatchObject({ _tag: "PluginConflictError", reason: { code: "source-revision-stale" } });
-				expect(
-					yield* Effect.flip(service.invoke({ ...request, headers: Headers.empty })),
-				).toMatchObject({ _tag: "AuthUnauthorized" });
-			}),
-	);
-});
+const harness = withLayer(() => makeLayer({ available: [systemUserOperation] }));
+
+harness.effect("rejects an unauthenticated call", () =>
+	Effect.gen(function* () {
+		expectError(yield* Effect.exit(invoke({ packageId: SYSTEM_PACKAGE_ID })), AuthUnauthorized);
+	}),
+);
+
+userHarness.effect("refuses operations from a read-only frame before dispatch", () =>
+	Effect.gen(function* () {
+		const fake = yield* FakeOperationDependencies;
+		assertExitFails(
+			yield* Effect.exit(invoke({ readOnlyFrame: true, packageId: SYSTEM_PACKAGE_ID })),
+			new ReadOnlyFrame({ reason: { code: "read-only-frame" } }),
+		);
+		expect(yield* fake.captured).toEqual([]);
+		expect(yield* invoke({ packageId: SYSTEM_PACKAGE_ID })).toBe("ok");
+		expect(yield* fake.captured).toHaveLength(1);
+	}),
+);
+
+harness.effect(
+	"dispatches trusted user commands through ordinary admission without bearer headers and rejects changed pins",
+	() =>
+		Effect.gen(function* () {
+			const service = yield* OperationsService;
+			const fake = yield* FakeOperationDependencies;
+			const request = {
+				payload: {},
+				userId: USER_ONE,
+				packageId: SYSTEM_PACKAGE_ID,
+				writeConfirmed: true as const,
+				operationSlug: OPERATION_SLUG,
+				idempotencyKey: "trusted-operation",
+			};
+			const receipt = { result: "ok", committed: { events: [] } };
+			expect(yield* service.invokeTrusted(request)).toEqual(receipt);
+			expect(yield* service.invokeTrusted(request)).toEqual(receipt);
+			expect(yield* fake.captured).toHaveLength(1);
+			expect(
+				yield* Effect.flip(
+					service.invokeTrusted({
+						...request,
+						sourcePin: {
+							configRevisionId: "changed",
+							revisionId: "fixture-revision",
+							installationId: systemUserOperation.installationId,
+						},
+					}),
+				),
+			).toMatchObject({ _tag: "PluginConflictError", reason: { code: "source-revision-stale" } });
+			expect(
+				yield* Effect.flip(service.invoke({ ...request, headers: Headers.empty })),
+			).toMatchObject({ _tag: "AuthUnauthorized" });
+		}),
+);
 
 const pluginRejection = { key: "rejection.blocked", namespace: "plugin-fixture" };
 const returnedChanges = {
@@ -752,59 +727,53 @@ const returnedChanges = {
 	},
 };
 
-layer(
+withLayer(() =>
 	makeLayer({
 		currentUserId: USER_ONE,
 		sandboxValue: returnedChanges,
 		available: [systemUserOperation],
 	}),
-)((test) => {
-	test.effect("runs an operation and commits its returned changes once per key", () =>
-		Effect.gen(function* () {
-			const service = yield* OperationsService;
-			const fake = yield* FakeOperationDependencies;
-			const request = {
-				payload: {},
-				headers: Headers.empty,
-				packageId: SYSTEM_PACKAGE_ID,
-				operationSlug: OPERATION_SLUG,
-				idempotencyKey: "direct-operation",
-			};
-			const receipt = {
-				result: "saved",
-				committed: {
-					events: [
-						{
-							itemIdentity: "entry",
-							kind: "create" as const,
-							eventId: EventId.make("event-entry"),
-						},
-					],
-				},
-			};
-			expect(yield* service.invoke(request)).toEqual(receipt);
-			expect(yield* service.invoke(request)).toEqual(receipt);
-			expect((yield* fake.events).filter((event) => event !== "lock")).toEqual([
-				"dispatch",
-				"commit",
-			]);
-			const [run] = yield* fake.captured;
-			expect(run).toMatchObject({
-				lane: "interactive",
-				principal: { subject: { type: "user", userId: USER_ONE } },
-			});
-			const commits = yield* fake.commits;
-			expect(commits).toHaveLength(1);
-			expect(commits[0]).toMatchObject({
-				changes: returnedChanges.changes,
-				subject: { type: "user", userId: USER_ONE },
-				causation: { depth: 0, source: "api", initiator: { kind: "user", id: USER_ONE } },
-			});
-		}),
-	);
-});
+).effect("runs an operation and commits its returned changes once per key", () =>
+	Effect.gen(function* () {
+		const service = yield* OperationsService;
+		const fake = yield* FakeOperationDependencies;
+		const request = {
+			payload: {},
+			headers: Headers.empty,
+			packageId: SYSTEM_PACKAGE_ID,
+			operationSlug: OPERATION_SLUG,
+			idempotencyKey: "direct-operation",
+		};
+		const receipt = {
+			result: "saved",
+			committed: {
+				events: [
+					{ itemIdentity: "entry", kind: "create" as const, eventId: EventId.make("event-entry") },
+				],
+			},
+		};
+		expect(yield* service.invoke(request)).toEqual(receipt);
+		expect(yield* service.invoke(request)).toEqual(receipt);
+		expect((yield* fake.events).filter((event) => event !== "lock")).toEqual([
+			"dispatch",
+			"commit",
+		]);
+		const [run] = yield* fake.captured;
+		expect(run).toMatchObject({
+			lane: "interactive",
+			principal: { subject: { type: "user", userId: USER_ONE } },
+		});
+		const commits = yield* fake.commits;
+		expect(commits).toHaveLength(1);
+		expect(commits[0]).toMatchObject({
+			changes: returnedChanges.changes,
+			subject: { type: "user", userId: USER_ONE },
+			causation: { depth: 0, source: "api", initiator: { kind: "user", id: USER_ONE } },
+		});
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		currentUserId: USER_ONE,
 		sandboxValue: returnedChanges,
@@ -813,17 +782,15 @@ layer(
 			reason: { code: "policy-rejected", message: pluginRejection },
 		}),
 	}),
-)((test) => {
-	test.effect("maps a policy rejection of returned changes to a 422 with the policy's reason", () =>
-		Effect.gen(function* () {
-			expect(yield* Effect.flip(invoke({ packageId: SYSTEM_PACKAGE_ID }))).toEqual(
-				new PluginOperationRejected({ reason: pluginRejection }),
-			);
-		}),
-	);
-});
+).effect("maps a policy rejection of returned changes to a 422 with the policy's reason", () =>
+	Effect.gen(function* () {
+		expect(yield* Effect.flip(invoke({ packageId: SYSTEM_PACKAGE_ID }))).toEqual(
+			new PluginOperationRejected({ reason: pluginRejection }),
+		);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		currentUserId: USER_ONE,
 		sandboxValue: returnedChanges,
@@ -832,42 +799,38 @@ layer(
 			reason: { operation: "merge", code: "operation-denied" },
 		}),
 	}),
-)((test) => {
-	test.effect(
-		"rejects returned changes the entity user-data rules refuse, with the refusal's reason",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* Effect.flip(invoke({ packageId: SYSTEM_PACKAGE_ID }))).toEqual(
-					new PluginOperationRejected({
-						reason: kernelMessage("error.entity-user-data.operation-denied"),
-					}),
-				);
-			}),
-	);
-});
+).effect(
+	"rejects returned changes the entity user-data rules refuse, with the refusal's reason",
+	() =>
+		Effect.gen(function* () {
+			expect(yield* Effect.flip(invoke({ packageId: SYSTEM_PACKAGE_ID }))).toEqual(
+				new PluginOperationRejected({
+					reason: kernelMessage("error.entity-user-data.operation-denied"),
+				}),
+			);
+		}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		currentUserId: USER_ONE,
 		sandboxValue: returnedChanges,
 		available: [systemUserOperation],
 		commitFailure: new EventBadRequest({ reason: { code: "root-entity-required" } }),
 	}),
-)((test) => {
-	test.effect("reports invalid returned changes as a plugin invocation failure", () =>
-		Effect.gen(function* () {
-			expect(yield* Effect.flip(invoke({ packageId: SYSTEM_PACKAGE_ID }))).toMatchObject({
-				_tag: "PluginInvocationError",
-				reason: {
-					code: "runtime-failed",
-					diagnostics: [
-						objectContaining({
-							phase: "output",
-							message: "Changes were rejected (EventBadRequest: root-entity-required)",
-						}),
-					],
-				},
-			});
-		}),
-	);
-});
+).effect("reports invalid returned changes as a plugin invocation failure", () =>
+	Effect.gen(function* () {
+		expect(yield* Effect.flip(invoke({ packageId: SYSTEM_PACKAGE_ID }))).toMatchObject({
+			_tag: "PluginInvocationError",
+			reason: {
+				code: "runtime-failed",
+				diagnostics: [
+					objectContaining({
+						phase: "output",
+						message: "Changes were rejected (EventBadRequest: root-entity-required)",
+					}),
+				],
+			},
+		});
+	}),
+);

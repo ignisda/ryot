@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -11,8 +11,9 @@ import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 import { makeAccountAdmission } from "./account-admission";
 
-layer(isolatedDatabaseLayer("account_admission_test"))((test) => {
-	test.effect("refuses mutations for a retiring or deleted account", () =>
+withLayer(() => isolatedDatabaseLayer("account_admission_test")).effect(
+	"refuses mutations for a retiring or deleted account",
+	() =>
 		Effect.gen(function* () {
 			const session = yield* DatabaseSession;
 			const admission = yield* makeAccountAdmission;
@@ -33,5 +34,4 @@ layer(isolatedDatabaseLayer("account_admission_test"))((test) => {
 			yield* session.run((db) => db.delete(tables.user).where(eq(tables.user.id, account)));
 			expect(yield* refusal).toBe("Mutation command belongs to a retired account");
 		}),
-	);
-});
+);

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { insertUsers, legacyDatabaseLayer, mediaPluginId } from "./legacy-database.test-support";
@@ -17,15 +17,14 @@ const migratedRatings = [
 	["twentyfold-top", "100"],
 ];
 
-layer(legacyDatabaseLayer("legacy_review_ratings"))((test) => {
-	test.effect(
-		"brings each user's oversized ratings back to the 0-100 scale they were given on",
-		() =>
-			withReservedConnection((connection) =>
-				Effect.gen(function* () {
-					yield* insertUsers(connection, ["ordinary", "tenfold", "twentyfold"]);
-					yield* connection.executeRaw(
-						`DO $$ BEGIN
+withLayer(() => legacyDatabaseLayer("legacy_review_ratings")).effect(
+	"brings each user's oversized ratings back to the 0-100 scale they were given on",
+	() =>
+		withReservedConnection((connection) =>
+			Effect.gen(function* () {
+				yield* insertUsers(connection, ["ordinary", "tenfold", "twentyfold"]);
+				yield* connection.executeRaw(
+					`DO $$ BEGIN
 					INSERT INTO "metadata" ("id", "lot", "source", "identifier", "title")
 					VALUES ('movie', 'movie', 'tmdb', '1', 'Synthetic Movie');
 					INSERT INTO "entity" ("id", "name", "entity_schema_slug", "entity_schema_plugin_id", "properties")
@@ -39,16 +38,15 @@ layer(legacyDatabaseLayer("legacy_review_ratings"))((test) => {
 						('twentyfold', 'twentyfold', 'movie', 600, NULL),
 						('twentyfold-top', 'twentyfold', 'movie', 2000, NULL);
 					END $$`,
+					[],
+				);
+				yield* connection.executeRaw(buildReviewMigrationSql(mediaPluginId), []);
+				expect(
+					yield* connection.executeValues(
+						`SELECT id, trim_scale((properties ->> 'rating')::numeric)::text FROM "event" ORDER BY id`,
 						[],
-					);
-					yield* connection.executeRaw(buildReviewMigrationSql(mediaPluginId), []);
-					expect(
-						yield* connection.executeValues(
-							`SELECT id, trim_scale((properties ->> 'rating')::numeric)::text FROM "event" ORDER BY id`,
-							[],
-						),
-					).toEqual(migratedRatings);
-				}),
-			),
-	);
-});
+					),
+				).toEqual(migratedRatings);
+			}),
+		),
+);

@@ -10,7 +10,7 @@ import {
 	clientDeclarationHash,
 } from "@ryot-io/plugin-client-contract";
 import { assert } from "@ryot-io/testing/assert";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, layer, withLayer } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Result, Struct } from "effect";
@@ -88,6 +88,8 @@ it("matches immutable client artifacts by exact bytes", () => {
 		),
 	).toBe(false);
 });
+
+const harness = withLayer(revisionDatabaseLayer);
 
 describe("plugin repository revisions", () => {
 	layer(revisionDatabaseLayer)((test) => {
@@ -337,403 +339,379 @@ describe("plugin repository revisions", () => {
 		);
 	});
 
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"selects the booted kernel artifact after downgrade and prunes only unpinned old code",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* PluginRepository;
-					const runtime = yield* PluginRuntimeResolver;
-					const first = revisionPackage().scripts[0];
-					assert(first);
-					const { entry: _entry, ...script } = first;
-					const old = { ...script, source: "old" };
-					const newer = { ...old, source: "new", compiledCode: "new", contentHash: "new-kernel" };
-					expect(yield* runtime.findKernelScript(old.slug)).toBeNull();
-					yield* repository.persistKernelScript(old);
-					const retained = yield* runtime.findKernelScript(old.slug);
-					assert(retained);
-					yield* repository.persistKernelScript(newer);
-					expect((yield* runtime.findKernelScript(old.slug))?.contentHash).toBe(newer.contentHash);
-					const newerRow = yield* runtime.findKernelScript(old.slug);
-					assert(newerRow);
-					yield* session.run((db) =>
-						db
-							.insert(tables.automationTrigger)
-							.values({
-								depth: 0,
-								source: "api",
-								operation: "emit",
-								category: "signal",
-								lane: "interactive",
-								occurredAt: expired,
-								id: "kernel-trigger",
-								resourceKind: "signal",
-								initiatorKind: "system",
-								payloadPrunedAt: expired,
-								executionId: "kernel-command",
-								rootExecutionId: "kernel-command",
-							}),
-					);
-					yield* session.run((db) =>
-						db
-							.insert(tables.scriptRun)
-							.values({
-								id: "kernel-run",
-								status: "failed",
-								kind: "after-hook",
-								scriptSlug: newer.slug,
-								artifactsExpireAt: expired,
-								triggerId: "kernel-trigger",
-								sandboxScriptId: newerRow.id,
-								hookSlug: "kernel.notification",
-								hookName: "Kernel notification",
-								scriptContentHash: newer.contentHash,
-							}),
-					);
-					yield* repository.persistKernelScript(old);
-					expect((yield* runtime.findKernelScript(old.slug))?.id).toBe(retained.id);
-					expect(
-						Result.isFailure(
-							yield* Effect.result(
-								repository.persistKernelScript({ ...old, compiledCode: "conflicting-code" }),
-							),
+	harness.effect(
+		"selects the booted kernel artifact after downgrade and prunes only unpinned old code",
+		() =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const repository = yield* PluginRepository;
+				const runtime = yield* PluginRuntimeResolver;
+				const first = revisionPackage().scripts[0];
+				assert(first);
+				const { entry: _entry, ...script } = first;
+				const old = { ...script, source: "old" };
+				const newer = { ...old, source: "new", compiledCode: "new", contentHash: "new-kernel" };
+				expect(yield* runtime.findKernelScript(old.slug)).toBeNull();
+				yield* repository.persistKernelScript(old);
+				const retained = yield* runtime.findKernelScript(old.slug);
+				assert(retained);
+				yield* repository.persistKernelScript(newer);
+				expect((yield* runtime.findKernelScript(old.slug))?.contentHash).toBe(newer.contentHash);
+				const newerRow = yield* runtime.findKernelScript(old.slug);
+				assert(newerRow);
+				yield* session.run((db) =>
+					db
+						.insert(tables.automationTrigger)
+						.values({
+							depth: 0,
+							source: "api",
+							operation: "emit",
+							category: "signal",
+							lane: "interactive",
+							occurredAt: expired,
+							id: "kernel-trigger",
+							resourceKind: "signal",
+							initiatorKind: "system",
+							payloadPrunedAt: expired,
+							executionId: "kernel-command",
+							rootExecutionId: "kernel-command",
+						}),
+				);
+				yield* session.run((db) =>
+					db
+						.insert(tables.scriptRun)
+						.values({
+							id: "kernel-run",
+							status: "failed",
+							kind: "after-hook",
+							scriptSlug: newer.slug,
+							artifactsExpireAt: expired,
+							triggerId: "kernel-trigger",
+							sandboxScriptId: newerRow.id,
+							hookSlug: "kernel.notification",
+							hookName: "Kernel notification",
+							scriptContentHash: newer.contentHash,
+						}),
+				);
+				yield* repository.persistKernelScript(old);
+				expect((yield* runtime.findKernelScript(old.slug))?.id).toBe(retained.id);
+				expect(
+					Result.isFailure(
+						yield* Effect.result(
+							repository.persistKernelScript({ ...old, compiledCode: "conflicting-code" }),
 						),
-					).toBe(true);
-					expect((yield* runtime.findKernelScript(old.slug))?.id).toBe(retained.id);
-					yield* repository.deleteUnreferencedScripts(
-						new Set(yield* repository.listPersistedLivenessContentHashes(cleanupNow)),
-						cleanupInput,
-					);
-					expect(yield* session.run((db) => db.select().from(tables.sandboxScript))).toHaveLength(
-						2,
-					);
-					yield* session.run((db) =>
-						db
-							.update(tables.scriptRun)
-							.set({ sandboxScriptId: null })
-							.where(eq(tables.scriptRun.id, "kernel-run")),
-					);
-					yield* repository.deleteUnreferencedScripts(
-						new Set(yield* repository.listPersistedLivenessContentHashes(cleanupNow)),
-						cleanupInput,
-					);
-					expect(
-						(yield* session.run((db) => db.select().from(tables.sandboxScript))).map(
-							({ id }) => id,
-						),
-					).toEqual([retained.id]);
-				}),
-		);
-	});
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"resolves portable provider identity and preserves it across package upgrades",
-			() =>
-				Effect.gen(function* () {
-					const repository = yield* PluginRepository;
-					const initialPackage = revisionPackage();
-					const installed = yield* installRevisionPackage(initialPackage);
-					const before = yield* repository.resolveProviderBySlugs({
+					),
+				).toBe(true);
+				expect((yield* runtime.findKernelScript(old.slug))?.id).toBe(retained.id);
+				yield* repository.deleteUnreferencedScripts(
+					new Set(yield* repository.listPersistedLivenessContentHashes(cleanupNow)),
+					cleanupInput,
+				);
+				expect(yield* session.run((db) => db.select().from(tables.sandboxScript))).toHaveLength(2);
+				yield* session.run((db) =>
+					db
+						.update(tables.scriptRun)
+						.set({ sandboxScriptId: null })
+						.where(eq(tables.scriptRun.id, "kernel-run")),
+				);
+				yield* repository.deleteUnreferencedScripts(
+					new Set(yield* repository.listPersistedLivenessContentHashes(cleanupNow)),
+					cleanupInput,
+				);
+				expect(
+					(yield* session.run((db) => db.select().from(tables.sandboxScript))).map(({ id }) => id),
+				).toEqual([retained.id]);
+			}),
+	);
+	harness.effect(
+		"resolves portable provider identity and preserves it across package upgrades",
+		() =>
+			Effect.gen(function* () {
+				const repository = yield* PluginRepository;
+				const initialPackage = revisionPackage();
+				const installed = yield* installRevisionPackage(initialPackage);
+				const before = yield* repository.resolveProviderBySlugs({
+					pluginId: installed.pluginId,
+					providerSlug: "fixture-provider",
+				});
+				assert(before);
+				yield* installRevisionPackage(
+					revisionPackage(
+						"fixture",
+						"v2",
+						"fixture-entity",
+						initialPackage.manifest.metadata.packageId,
+					),
+				);
+				expect(
+					yield* repository.resolveProviderBySlugs({
 						pluginId: installed.pluginId,
 						providerSlug: "fixture-provider",
-					});
-					assert(before);
-					yield* installRevisionPackage(
-						revisionPackage(
-							"fixture",
-							"v2",
-							"fixture-entity",
-							initialPackage.manifest.metadata.packageId,
-						),
-					);
-					expect(
-						yield* repository.resolveProviderBySlugs({
-							pluginId: installed.pluginId,
-							providerSlug: "fixture-provider",
-						}),
-					).toEqual(before);
-					expect(
-						yield* repository.resolveProviderBySlugs({
-							pluginId: "other-plugin",
-							providerSlug: "fixture-provider",
-						}),
-					).toBeNull();
-				}),
-		);
-	});
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"fences entity references by stable plugin ownership rather than a colliding schema slug",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* PluginRepository;
-					const first = yield* installRevisionPackage(revisionPackage("notes"), owner);
-					const other = yield* installRevisionPackage(
-						revisionPackage("notes"),
-						UserId.make("recipient"),
-					);
-					yield* session.run((db) =>
-						db
-							.insert(tables.entity)
-							.values({
-								userId: owner,
-								name: "Owned notes",
-								entitySchemaSlug: "notes-entity",
-								entitySchemaPluginId: first.pluginId,
-							}),
-					);
-					expect(yield* repository.hasEntityReferences(first.pluginId)).toBe(true);
-					expect(yield* repository.hasEntityReferences(other.pluginId)).toBe(false);
-				}),
-		);
-	});
-
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"detects provider-backed references even when the entity has another definition owner",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* PluginRepository;
-					const installed = yield* installRevisionPackage(revisionPackage());
-					const provider = yield* repository.resolveProviderBySlugs({
-						pluginId: installed.pluginId,
+					}),
+				).toEqual(before);
+				expect(
+					yield* repository.resolveProviderBySlugs({
+						pluginId: "other-plugin",
 						providerSlug: "fixture-provider",
-					});
-					assert(provider);
-					yield* session.run((db) =>
-						db
-							.insert(tables.entity)
-							.values({
-								userId: owner,
-								name: "Provider entity",
-								providerId: provider.id,
-								entitySchemaSlug: "kernel-entity",
-							}),
-					);
-					expect(yield* repository.hasEntityReferences(installed.pluginId)).toBe(true);
-				}),
-		);
-	});
-
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect("fences integrations on the exact plugin and optional installation", () =>
+					}),
+				).toBeNull();
+			}),
+	);
+	harness.effect(
+		"fences entity references by stable plugin ownership rather than a colliding schema slug",
+		() =>
 			Effect.gen(function* () {
 				const session = yield* DatabaseSession;
 				const repository = yield* PluginRepository;
 				const first = yield* installRevisionPackage(revisionPackage("notes"), owner);
-				const second = yield* installRevisionPackage(
+				const other = yield* installRevisionPackage(
 					revisionPackage("notes"),
 					UserId.make("recipient"),
 				);
 				yield* session.run((db) =>
 					db
-						.insert(tables.integration)
+						.insert(tables.entity)
 						.values({
-							lot: "sink",
 							userId: owner,
-							providerSpecifics: {},
-							provider: "notes-sink",
-							clientProviderSpecifics: {},
-							webhookToken: crypto.randomUUID(),
-							pluginInstallationId: first.installation.id,
-							extraSettings: { disableOnContinuousErrors: false },
+							name: "Owned notes",
+							entitySchemaSlug: "notes-entity",
+							entitySchemaPluginId: first.pluginId,
 						}),
 				);
-				expect(yield* repository.hasIntegrationReferences({ pluginId: first.pluginId })).toBe(true);
-				expect(yield* repository.hasIntegrationReferences({ pluginId: second.pluginId })).toBe(
-					false,
-				);
-				expect(
-					yield* repository.hasIntegrationReferences({
-						pluginId: first.pluginId,
-						pluginInstallationId: second.installation.id,
-					}),
-				).toBe(false);
+				expect(yield* repository.hasEntityReferences(first.pluginId)).toBe(true);
+				expect(yield* repository.hasEntityReferences(other.pluginId)).toBe(false);
 			}),
-		);
-	});
+	);
 
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect("re-ingests a package whose only change is its stored script metadata", () =>
+	harness.effect(
+		"detects provider-backed references even when the entity has another definition owner",
+		() =>
 			Effect.gen(function* () {
 				const session = yield* DatabaseSession;
-				const current = revisionPackage("reingest");
-				const stale = {
-					...current,
-					scripts: current.scripts.map((script) =>
-						script.metadata.kind === "provider"
-							? {
-									...script,
-									metadata: {
-										...script.metadata,
-										providerOperations: ["details", "search"] as const,
-									},
-								}
-							: script,
-					),
-				};
-				const staleHash = pluginContentHash(
-					stale.source.hash,
-					stale.manifest,
-					stale.catalogs,
-					stale.scripts,
-				);
-				const currentHash = pluginContentHash(
-					current.source.hash,
-					current.manifest,
-					current.catalogs,
-					current.scripts,
-				);
-				expect(currentHash).not.toBe(staleHash);
-				const first = yield* installRevisionPackage({ ...stale, contentHash: staleHash });
-				const second = yield* installRevisionPackage({ ...current, contentHash: currentHash });
-				expect(second.pluginId).toBe(first.pluginId);
-				expect(second.revisionId).not.toBe(first.revisionId);
-				const stored = yield* session.run((db) =>
-					db
-						.select({ slug: tables.sandboxScript.slug, metadata: tables.sandboxScript.metadata })
-						.from(tables.sandboxScript)
-						.where(eq(tables.sandboxScript.pluginRevisionId, second.revisionId)),
-				);
-				expect(
-					Object.fromEntries(
-						stored
-							.filter(({ metadata }) => metadata.kind === "provider")
-							.map(({ slug, metadata }) => [slug, metadata.providerOperations]),
-					),
-				).toEqual({
-					"reingest-provider.search": ["search"],
-					"reingest-provider.details": ["details"],
-				});
-			}),
-		);
-	});
-
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect("enforces one immutable script per revision and slug", () =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
+				const repository = yield* PluginRepository;
 				const installed = yield* installRevisionPackage(revisionPackage());
-				const [script] = yield* session.run((db) =>
+				const provider = yield* repository.resolveProviderBySlugs({
+					pluginId: installed.pluginId,
+					providerSlug: "fixture-provider",
+				});
+				assert(provider);
+				yield* session.run((db) =>
+					db
+						.insert(tables.entity)
+						.values({
+							userId: owner,
+							name: "Provider entity",
+							providerId: provider.id,
+							entitySchemaSlug: "kernel-entity",
+						}),
+				);
+				expect(yield* repository.hasEntityReferences(installed.pluginId)).toBe(true);
+			}),
+	);
+
+	harness.effect("fences integrations on the exact plugin and optional installation", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* PluginRepository;
+			const first = yield* installRevisionPackage(revisionPackage("notes"), owner);
+			const second = yield* installRevisionPackage(
+				revisionPackage("notes"),
+				UserId.make("recipient"),
+			);
+			yield* session.run((db) =>
+				db
+					.insert(tables.integration)
+					.values({
+						lot: "sink",
+						userId: owner,
+						providerSpecifics: {},
+						provider: "notes-sink",
+						clientProviderSpecifics: {},
+						webhookToken: crypto.randomUUID(),
+						pluginInstallationId: first.installation.id,
+						extraSettings: { disableOnContinuousErrors: false },
+					}),
+			);
+			expect(yield* repository.hasIntegrationReferences({ pluginId: first.pluginId })).toBe(true);
+			expect(yield* repository.hasIntegrationReferences({ pluginId: second.pluginId })).toBe(false);
+			expect(
+				yield* repository.hasIntegrationReferences({
+					pluginId: first.pluginId,
+					pluginInstallationId: second.installation.id,
+				}),
+			).toBe(false);
+		}),
+	);
+
+	harness.effect("re-ingests a package whose only change is its stored script metadata", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const current = revisionPackage("reingest");
+			const stale = {
+				...current,
+				scripts: current.scripts.map((script) =>
+					script.metadata.kind === "provider"
+						? {
+								...script,
+								metadata: {
+									...script.metadata,
+									providerOperations: ["details", "search"] as const,
+								},
+							}
+						: script,
+				),
+			};
+			const staleHash = pluginContentHash(
+				stale.source.hash,
+				stale.manifest,
+				stale.catalogs,
+				stale.scripts,
+			);
+			const currentHash = pluginContentHash(
+				current.source.hash,
+				current.manifest,
+				current.catalogs,
+				current.scripts,
+			);
+			expect(currentHash).not.toBe(staleHash);
+			const first = yield* installRevisionPackage({ ...stale, contentHash: staleHash });
+			const second = yield* installRevisionPackage({ ...current, contentHash: currentHash });
+			expect(second.pluginId).toBe(first.pluginId);
+			expect(second.revisionId).not.toBe(first.revisionId);
+			const stored = yield* session.run((db) =>
+				db
+					.select({ slug: tables.sandboxScript.slug, metadata: tables.sandboxScript.metadata })
+					.from(tables.sandboxScript)
+					.where(eq(tables.sandboxScript.pluginRevisionId, second.revisionId)),
+			);
+			expect(
+				Object.fromEntries(
+					stored
+						.filter(({ metadata }) => metadata.kind === "provider")
+						.map(({ slug, metadata }) => [slug, metadata.providerOperations]),
+				),
+			).toEqual({
+				"reingest-provider.search": ["search"],
+				"reingest-provider.details": ["details"],
+			});
+		}),
+	);
+
+	harness.effect("enforces one immutable script per revision and slug", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const installed = yield* installRevisionPackage(revisionPackage());
+			const [script] = yield* session.run((db) =>
+				db
+					.select()
+					.from(tables.sandboxScript)
+					.where(eq(tables.sandboxScript.pluginRevisionId, installed.revisionId))
+					.limit(1),
+			);
+			assert(script);
+			const duplicate = yield* Effect.result(
+				session.transaction(
+					session.run((db) =>
+						db
+							.insert(tables.sandboxScript)
+							.values({ ...script, id: "conflicting-script", contentHash: "different-hash" }),
+					),
+				),
+			);
+			expect(Result.isFailure(duplicate)).toBe(true);
+		}),
+	);
+
+	harness.effect("enforces scoped package identity while allowing duplicate metadata", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const packageId = testPluginPackageId();
+			yield* session.run((db) =>
+				db.insert(tables.plugin).values([
+					{ packageId, id: "system", status: "inactive" },
+					{ packageId, id: "owner", ownerId: "owner", status: "inactive" },
+					{ packageId, id: "recipient", status: "inactive", ownerId: "recipient" },
+					{
+						ownerId: "owner",
+						id: "independent",
+						status: "inactive",
+						packageId: testPluginPackageId(),
+					},
+				]),
+			);
+			for (const duplicate of [
+				{ packageId, status: "inactive", id: "second-system" },
+				{ packageId, ownerId: "owner", id: "second-owner", status: "inactive" },
+			]) {
+				const result = yield* Effect.result(
+					session.transaction(session.run((db) => db.insert(tables.plugin).values(duplicate))),
+				);
+				expect(Result.isFailure(result)).toBe(true);
+			}
+		}),
+	);
+
+	harness.effect(
+		"retains a complete old executable revision while a workflow can still call its siblings",
+		() =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const repository = yield* PluginRepository;
+				const initialPackage = revisionPackage();
+				const first = yield* installRevisionPackage(initialPackage);
+				const [root] = yield* session.run((db) =>
 					db
 						.select()
 						.from(tables.sandboxScript)
-						.where(eq(tables.sandboxScript.pluginRevisionId, installed.revisionId))
-						.limit(1),
-				);
-				assert(script);
-				const duplicate = yield* Effect.result(
-					session.transaction(
-						session.run((db) =>
-							db
-								.insert(tables.sandboxScript)
-								.values({ ...script, id: "conflicting-script", contentHash: "different-hash" }),
+						.where(
+							and(
+								eq(tables.sandboxScript.pluginRevisionId, first.revisionId),
+								eq(tables.sandboxScript.slug, "fixture.workflow"),
+							),
 						),
+				);
+				assert(root);
+				yield* session.run((db) =>
+					db
+						.insert(tables.sandboxWorkflowReference)
+						.values({
+							scriptId: root.id,
+							executionId: "suspended",
+							pluginInstallationId: first.installation.id,
+						}),
+				);
+				yield* installRevisionPackage(
+					revisionPackage(
+						"fixture",
+						"v2",
+						"fixture-entity",
+						initialPackage.manifest.metadata.packageId,
 					),
 				);
-				expect(Result.isFailure(duplicate)).toBe(true);
-			}),
-		);
-	});
-
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect("enforces scoped package identity while allowing duplicate metadata", () =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const packageId = testPluginPackageId();
-				yield* session.run((db) =>
-					db.insert(tables.plugin).values([
-						{ packageId, id: "system", status: "inactive" },
-						{ packageId, id: "owner", ownerId: "owner", status: "inactive" },
-						{ packageId, id: "recipient", status: "inactive", ownerId: "recipient" },
-						{
-							ownerId: "owner",
-							id: "independent",
-							status: "inactive",
-							packageId: testPluginPackageId(),
-						},
-					]),
-				);
-				for (const duplicate of [
-					{ packageId, status: "inactive", id: "second-system" },
-					{ packageId, ownerId: "owner", id: "second-owner", status: "inactive" },
-				]) {
-					const result = yield* Effect.result(
-						session.transaction(session.run((db) => db.insert(tables.plugin).values(duplicate))),
-					);
-					expect(Result.isFailure(result)).toBe(true);
-				}
-			}),
-		);
-	});
-
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"retains a complete old executable revision while a workflow can still call its siblings",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* PluginRepository;
-					const initialPackage = revisionPackage();
-					const first = yield* installRevisionPackage(initialPackage);
-					const [root] = yield* session.run((db) =>
+				yield* repository.deleteUnreferencedScripts(new Set(), cleanupInput);
+				expect(
+					(yield* session.run((db) =>
 						db
 							.select()
 							.from(tables.sandboxScript)
-							.where(
-								and(
-									eq(tables.sandboxScript.pluginRevisionId, first.revisionId),
-									eq(tables.sandboxScript.slug, "fixture.workflow"),
-								),
-							),
-					);
-					assert(root);
+							.where(eq(tables.sandboxScript.pluginRevisionId, first.revisionId)),
+					)).length,
+				).toBe(5);
+				expect(yield* repository.listPersistedLivenessContentHashes(cleanupNow)).toContain(
+					"fixture.task-v1",
+				);
+				yield* session.run((db) => db.delete(tables.sandboxWorkflowReference));
+				yield* repository.deleteUnreferencedScripts(new Set(), cleanupInput);
+				expect(
 					yield* session.run((db) =>
 						db
-							.insert(tables.sandboxWorkflowReference)
-							.values({
-								scriptId: root.id,
-								executionId: "suspended",
-								pluginInstallationId: first.installation.id,
-							}),
-					);
-					yield* installRevisionPackage(
-						revisionPackage(
-							"fixture",
-							"v2",
-							"fixture-entity",
-							initialPackage.manifest.metadata.packageId,
-						),
-					);
-					yield* repository.deleteUnreferencedScripts(new Set(), cleanupInput);
-					expect(
-						(yield* session.run((db) =>
-							db
-								.select()
-								.from(tables.sandboxScript)
-								.where(eq(tables.sandboxScript.pluginRevisionId, first.revisionId)),
-						)).length,
-					).toBe(5);
-					expect(yield* repository.listPersistedLivenessContentHashes(cleanupNow)).toContain(
-						"fixture.task-v1",
-					);
-					yield* session.run((db) => db.delete(tables.sandboxWorkflowReference));
-					yield* repository.deleteUnreferencedScripts(new Set(), cleanupInput);
-					expect(
-						yield* session.run((db) =>
-							db
-								.select()
-								.from(tables.sandboxScript)
-								.where(eq(tables.sandboxScript.pluginRevisionId, first.revisionId)),
-						),
-					).toEqual([]);
-				}),
-		);
-	});
+							.select()
+							.from(tables.sandboxScript)
+							.where(eq(tables.sandboxScript.pluginRevisionId, first.revisionId)),
+					),
+				).toEqual([]);
+			}),
+	);
 	layer(revisionDatabaseLayer)((test) => {
 		test.effect("deletes only unreferenced inactive private tombstones", () =>
 			Effect.gen(function* () {
@@ -830,243 +808,237 @@ describe("plugin repository revisions", () => {
 		);
 	});
 
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect("keeps a script alive through each retention reference on its own", () =>
+	harness.effect("keeps a script alive through each retention reference on its own", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* PluginRepository;
+			const initial = revisionPackage();
+			const first = yield* installRevisionPackage(initial, owner);
+			const second = yield* installRevisionPackage(
+				revisionPackage("fixture", "v2", "fixture-entity", initial.manifest.metadata.packageId),
+				owner,
+			);
+			const scripts = yield* session.run((db) => db.select().from(tables.sandboxScript));
+			const scriptIn = (revisionId: string, slug: string) => {
+				const script = scripts.find(
+					(candidate) => candidate.pluginRevisionId === revisionId && candidate.slug === slug,
+				);
+				assert(script);
+				return script;
+			};
+			const automation = scriptIn(first.revisionId, "fixture.automation");
+			const task = scriptIn(first.revisionId, "fixture.task");
+			const newer = scriptIn(second.revisionId, "fixture.task");
+			const configRevisionId = first.installation.activeConfigRevisionId;
+			assert(configRevisionId);
+			yield* session.run((db) =>
+				db
+					.insert(tables.automationTrigger)
+					.values({
+						depth: 0,
+						source: "api",
+						operation: "emit",
+						category: "signal",
+						lane: "interactive",
+						occurredAt: expired,
+						id: "liveness-trigger",
+						resourceKind: "signal",
+						initiatorKind: "system",
+						payloadPrunedAt: expired,
+						executionId: "liveness-command",
+						rootExecutionId: "liveness-command",
+					}),
+			);
+			const run = (
+				overrides: Partial<typeof tables.scriptRun.$inferInsert>,
+			): typeof tables.scriptRun.$inferInsert => ({
+				status: "failed",
+				id: "liveness-run",
+				kind: "after-hook",
+				hookName: "Fixture",
+				artifactsExpireAt: expired,
+				scriptSlug: automation.slug,
+				triggerId: "liveness-trigger",
+				hookSlug: "fixture.automation",
+				scriptContentHash: automation.contentHash,
+				...overrides,
+			});
+			const revisionRun = (overrides: Partial<typeof tables.scriptRun.$inferInsert>) =>
+				run({
+					executionUserId: "owner",
+					pluginId: first.pluginId,
+					pluginRevisionId: first.revisionId,
+					pluginConfigRevisionId: configRevisionId,
+					...overrides,
+				});
+			const reference = { executionId: "liveness-workflow" };
+			const cases = [
+				{
+					dead: [task],
+					alive: [automation],
+					name: "a run of the script",
+					run: run({ sandboxScriptId: automation.id }),
+				},
+				{
+					dead: [],
+					alive: [automation, task],
+					name: "a running run of the revision",
+					run: revisionRun({ status: "running", sandboxScriptId: automation.id }),
+				},
+				{
+					dead: [],
+					alive: [automation, task],
+					name: "a run of the revision with unexpired artifacts",
+					run: revisionRun({
+						status: "succeeded",
+						artifactsExpireAt: unexpired,
+						sandboxScriptId: automation.id,
+					}),
+				},
+				{
+					dead: [task],
+					alive: [automation],
+					name: "an expired run of the revision",
+					run: revisionRun({ status: "succeeded", sandboxScriptId: automation.id }),
+				},
+				{
+					alive: [],
+					dead: [automation, task],
+					name: "a workflow reference to another revision",
+					workflowReference: { ...reference, scriptId: newer.id },
+				},
+			];
+			for (const { dead, alive, run: runValues, workflowReference } of cases) {
+				yield* session.run((db) => db.delete(tables.scriptRun));
+				yield* session.run((db) => db.delete(tables.sandboxWorkflowReference));
+				if (runValues) {
+					yield* session.run((db) => db.insert(tables.scriptRun).values(runValues));
+				}
+				if (workflowReference) {
+					yield* session.run((db) =>
+						db.insert(tables.sandboxWorkflowReference).values(workflowReference),
+					);
+				}
+				const hashes = yield* repository.listPersistedLivenessContentHashes(cleanupNow);
+				expect(alive.every(({ contentHash }) => hashes.includes(contentHash))).toBe(true);
+				expect(dead.some(({ contentHash }) => hashes.includes(contentHash))).toBe(false);
+			}
+		}),
+	);
+
+	harness.effect(
+		"prunes a config payload unless a workflow reference names its installation or plugin",
+		() =>
 			Effect.gen(function* () {
 				const session = yield* DatabaseSession;
 				const repository = yield* PluginRepository;
-				const initial = revisionPackage();
-				const first = yield* installRevisionPackage(initial, owner);
-				const second = yield* installRevisionPackage(
-					revisionPackage("fixture", "v2", "fixture-entity", initial.manifest.metadata.packageId),
+				const installations = yield* PluginInstallationRepository;
+				const mine = yield* installRevisionPackage(revisionPackage(), owner);
+				const other = yield* installRevisionPackage(
+					revisionPackage("other", "v1", "other-entity"),
 					owner,
 				);
-				const scripts = yield* session.run((db) => db.select().from(tables.sandboxScript));
-				const scriptIn = (revisionId: string, slug: string) => {
-					const script = scripts.find(
-						(candidate) => candidate.pluginRevisionId === revisionId && candidate.slug === slug,
-					);
-					assert(script);
-					return script;
-				};
-				const automation = scriptIn(first.revisionId, "fixture.automation");
-				const task = scriptIn(first.revisionId, "fixture.task");
-				const newer = scriptIn(second.revisionId, "fixture.task");
-				const configRevisionId = first.installation.activeConfigRevisionId;
-				assert(configRevisionId);
-				yield* session.run((db) =>
-					db
-						.insert(tables.automationTrigger)
-						.values({
-							depth: 0,
-							source: "api",
-							operation: "emit",
-							category: "signal",
-							lane: "interactive",
-							occurredAt: expired,
-							id: "liveness-trigger",
-							resourceKind: "signal",
-							initiatorKind: "system",
-							payloadPrunedAt: expired,
-							executionId: "liveness-command",
-							rootExecutionId: "liveness-command",
-						}),
-				);
-				const run = (
-					overrides: Partial<typeof tables.scriptRun.$inferInsert>,
-				): typeof tables.scriptRun.$inferInsert => ({
-					status: "failed",
-					id: "liveness-run",
-					kind: "after-hook",
-					hookName: "Fixture",
-					artifactsExpireAt: expired,
-					scriptSlug: automation.slug,
-					triggerId: "liveness-trigger",
-					hookSlug: "fixture.automation",
-					scriptContentHash: automation.contentHash,
-					...overrides,
-				});
-				const revisionRun = (overrides: Partial<typeof tables.scriptRun.$inferInsert>) =>
-					run({
-						executionUserId: "owner",
-						pluginId: first.pluginId,
-						pluginRevisionId: first.revisionId,
-						pluginConfigRevisionId: configRevisionId,
-						...overrides,
-					});
-				const reference = { executionId: "liveness-workflow" };
+				const scriptOf = (revisionId: string) =>
+					session
+						.run((db) =>
+							db
+								.select()
+								.from(tables.sandboxScript)
+								.where(eq(tables.sandboxScript.pluginRevisionId, revisionId)),
+						)
+						.pipe(
+							Effect.map(([script]) => {
+								assert(script);
+								return script;
+							}),
+						);
+				const mineScript = yield* scriptOf(mine.revisionId);
+				const otherScript = yield* scriptOf(other.revisionId);
 				const cases = [
+					{ pruned: true, reference: null },
 					{
-						dead: [task],
-						alive: [automation],
-						name: "a run of the script",
-						run: run({ sandboxScriptId: automation.id }),
+						pruned: false,
+						reference: { scriptId: otherScript.id, pluginInstallationId: mine.installation.id },
 					},
-					{
-						dead: [],
-						alive: [automation, task],
-						name: "a running run of the revision",
-						run: revisionRun({ status: "running", sandboxScriptId: automation.id }),
-					},
-					{
-						dead: [],
-						alive: [automation, task],
-						name: "a run of the revision with unexpired artifacts",
-						run: revisionRun({
-							status: "succeeded",
-							artifactsExpireAt: unexpired,
-							sandboxScriptId: automation.id,
-						}),
-					},
-					{
-						dead: [task],
-						alive: [automation],
-						name: "an expired run of the revision",
-						run: revisionRun({ status: "succeeded", sandboxScriptId: automation.id }),
-					},
-					{
-						alive: [],
-						dead: [automation, task],
-						name: "a workflow reference to another revision",
-						workflowReference: { ...reference, scriptId: newer.id },
-					},
+					{ pruned: false, reference: { scriptId: mineScript.id, pluginInstallationId: null } },
+					{ pruned: true, reference: { scriptId: otherScript.id, pluginInstallationId: null } },
 				];
-				for (const { dead, alive, run: runValues, workflowReference } of cases) {
-					yield* session.run((db) => db.delete(tables.scriptRun));
+				for (const [index, { pruned, reference }] of cases.entries()) {
 					yield* session.run((db) => db.delete(tables.sandboxWorkflowReference));
-					if (runValues) {
-						yield* session.run((db) => db.insert(tables.scriptRun).values(runValues));
-					}
-					if (workflowReference) {
+					const [active] = yield* session.run((db) =>
+						db
+							.select()
+							.from(tables.pluginInstallation)
+							.where(eq(tables.pluginInstallation.id, mine.installation.id)),
+					);
+					const targetId = active?.activeConfigRevisionId;
+					assert(targetId);
+					yield* installations.updateState({
+						sortOrder: 0,
+						isHidden: false,
+						id: mine.installation.id,
+						config: { token: `token-${index}` },
+					});
+					if (reference) {
 						yield* session.run((db) =>
-							db.insert(tables.sandboxWorkflowReference).values(workflowReference),
+							db
+								.insert(tables.sandboxWorkflowReference)
+								.values({ ...reference, executionId: "prune-workflow" }),
 						);
 					}
-					const hashes = yield* repository.listPersistedLivenessContentHashes(cleanupNow);
-					expect(alive.every(({ contentHash }) => hashes.includes(contentHash))).toBe(true);
-					expect(dead.some(({ contentHash }) => hashes.includes(contentHash))).toBe(false);
+					yield* repository.pruneRevisionArtifacts({ ...cleanupInput, retryWindowDays: 7 });
+					const [target] = yield* session.run((db) =>
+						db
+							.select()
+							.from(tables.pluginConfigRevision)
+							.where(eq(tables.pluginConfigRevision.id, targetId)),
+					);
+					assert(target);
+					expect(target.encryptedPayload === null).toBe(pruned);
 				}
 			}),
-		);
-	});
-
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"prunes a config payload unless a workflow reference names its installation or plugin",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* PluginRepository;
-					const installations = yield* PluginInstallationRepository;
-					const mine = yield* installRevisionPackage(revisionPackage(), owner);
-					const other = yield* installRevisionPackage(
-						revisionPackage("other", "v1", "other-entity"),
-						owner,
-					);
-					const scriptOf = (revisionId: string) =>
-						session
-							.run((db) =>
-								db
-									.select()
-									.from(tables.sandboxScript)
-									.where(eq(tables.sandboxScript.pluginRevisionId, revisionId)),
-							)
-							.pipe(
-								Effect.map(([script]) => {
-									assert(script);
-									return script;
-								}),
-							);
-					const mineScript = yield* scriptOf(mine.revisionId);
-					const otherScript = yield* scriptOf(other.revisionId);
-					const cases = [
-						{ pruned: true, reference: null },
-						{
-							pruned: false,
-							reference: { scriptId: otherScript.id, pluginInstallationId: mine.installation.id },
-						},
-						{ pruned: false, reference: { scriptId: mineScript.id, pluginInstallationId: null } },
-						{ pruned: true, reference: { scriptId: otherScript.id, pluginInstallationId: null } },
-					];
-					for (const [index, { pruned, reference }] of cases.entries()) {
-						yield* session.run((db) => db.delete(tables.sandboxWorkflowReference));
-						const [active] = yield* session.run((db) =>
-							db
-								.select()
-								.from(tables.pluginInstallation)
-								.where(eq(tables.pluginInstallation.id, mine.installation.id)),
-						);
-						const targetId = active?.activeConfigRevisionId;
-						assert(targetId);
-						yield* installations.updateState({
-							sortOrder: 0,
-							isHidden: false,
-							id: mine.installation.id,
-							config: { token: `token-${index}` },
+	);
+	harness.effect(
+		"keeps a private plugin this release can't read out of bulk reads but reachable by its owner",
+		() =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const repository = yield* PluginRepository;
+				const packageId = testPluginPackageId();
+				yield* seedPluginRevision({
+					packageId,
+					ownerId: owner,
+					userIds: [owner],
+					pluginId: "unreadable-plugin",
+					revisionId: "unreadable-revision",
+					storedManifest: (manifest) => Struct.omit(manifest, ["ryotRelease"]),
+				});
+				const readableId = yield* session.transaction(
+					Effect.gen(function* () {
+						yield* repository.lockIngestion();
+						return yield* repository.persist(revisionPackage("readable"), {
+							scope: "user",
+							ownerId: owner,
 						});
-						if (reference) {
-							yield* session.run((db) =>
-								db
-									.insert(tables.sandboxWorkflowReference)
-									.values({ ...reference, executionId: "prune-workflow" }),
-							);
-						}
-						yield* repository.pruneRevisionArtifacts({ ...cleanupInput, retryWindowDays: 7 });
-						const [target] = yield* session.run((db) =>
-							db
-								.select()
-								.from(tables.pluginConfigRevision)
-								.where(eq(tables.pluginConfigRevision.id, targetId)),
-						);
-						assert(target);
-						expect(target.encryptedPayload === null).toBe(pruned);
-					}
-				}),
-		);
-	});
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"keeps a private plugin this release can't read out of bulk reads but reachable by its owner",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* PluginRepository;
-					const packageId = testPluginPackageId();
-					yield* seedPluginRevision({
-						packageId,
-						ownerId: owner,
-						userIds: [owner],
-						pluginId: "unreadable-plugin",
-						revisionId: "unreadable-revision",
-						storedManifest: (manifest) => Struct.omit(manifest, ["ryotRelease"]),
-					});
-					const readableId = yield* session.transaction(
-						Effect.gen(function* () {
-							yield* repository.lockIngestion();
-							return yield* repository.persist(revisionPackage("readable"), {
-								scope: "user",
-								ownerId: owner,
-							});
-						}),
-					);
-					const incompatible = new PluginRevisionIncompatibleError({
-						pluginId: "unreadable-plugin",
-						requirement: { code: "rebuild-required" },
-					});
-					expect((yield* repository.listPrivateForUser(owner)).map(({ id }) => id)).toEqual([
-						readableId,
-					]);
-					expect(yield* repository.listUnreadablePrivateForUser(owner)).toMatchObject([
-						{ packageId, id: "unreadable-plugin", unreadable: incompatible },
-					]);
-					expect(
-						yield* repository.findPrivateTargetForUser("unreadable-plugin", owner),
-					).toMatchObject({ packageId, scope: "user", unreadable: incompatible });
-					expect(yield* repository.findPrivateByPackageIdForUser(packageId, owner)).toMatchObject({
-						status: "active",
-						id: "unreadable-plugin",
-					});
-				}),
-		);
-	});
+					}),
+				);
+				const incompatible = new PluginRevisionIncompatibleError({
+					pluginId: "unreadable-plugin",
+					requirement: { code: "rebuild-required" },
+				});
+				expect((yield* repository.listPrivateForUser(owner)).map(({ id }) => id)).toEqual([
+					readableId,
+				]);
+				expect(yield* repository.listUnreadablePrivateForUser(owner)).toMatchObject([
+					{ packageId, id: "unreadable-plugin", unreadable: incompatible },
+				]);
+				expect(
+					yield* repository.findPrivateTargetForUser("unreadable-plugin", owner),
+				).toMatchObject({ packageId, scope: "user", unreadable: incompatible });
+				expect(yield* repository.findPrivateByPackageIdForUser(packageId, owner)).toMatchObject({
+					status: "active",
+					id: "unreadable-plugin",
+				});
+			}),
+	);
 });

@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 
@@ -63,109 +63,105 @@ const seedRun = Effect.fn(function* () {
 	);
 });
 
+const harness = withLayer(revisionDatabaseLayer);
+
 describe("automation database constraints", () => {
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect("rejects unmarked pruning and incomplete automation causation", () =>
+	harness.effect("rejects unmarked pruning and incomplete automation causation", () =>
+		Effect.gen(function* () {
+			yield* (yield* DatabaseSession).run((db) =>
+				Effect.gen(function* () {
+					const invalid: Array<typeof tables.automationTrigger.$inferInsert> = [
+						{ ...trigger, payloadPrunedAt: null },
+						{ ...trigger, depth: 1, source: "automation", parentTriggerId: "parent" },
+					];
+					for (const row of invalid) {
+						expect(
+							Result.isFailure(
+								yield* Effect.result(
+									db.transaction((tx) => tx.insert(tables.automationTrigger).values(row)),
+								),
+							),
+						).toBe(true);
+					}
+					yield* db
+						.insert(tables.automationTrigger)
+						.values({
+							...trigger,
+							depth: 1,
+							source: "automation",
+							parentRunId: "pruned-parent-run",
+							parentTriggerId: "pruned-parent-trigger",
+						});
+					expect((yield* db.select().from(tables.automationTrigger)).length).toBe(1);
+				}),
+			);
+		}),
+	);
+
+	harness.effect(
+		"enforces complete package pins, exact ownership, policy restrictions, and after-hook identity",
+		() =>
 			Effect.gen(function* () {
 				yield* (yield* DatabaseSession).run((db) =>
 					Effect.gen(function* () {
-						const invalid: Array<typeof tables.automationTrigger.$inferInsert> = [
-							{ ...trigger, payloadPrunedAt: null },
-							{ ...trigger, depth: 1, source: "automation", parentTriggerId: "parent" },
+						const run = yield* seedRun();
+						const other = yield* installRevisionPackage(
+							revisionPackage("other"),
+							UserId.make("recipient"),
+						);
+						const [otherScript] = yield* db
+							.select()
+							.from(tables.sandboxScript)
+							.where(eq(tables.sandboxScript.pluginRevisionId, other.revisionId));
+						assert(otherScript && other.installation.activeConfigRevisionId);
+						const invalid: Array<typeof tables.scriptRun.$inferInsert> = [
+							{ ...run, pluginId: null },
+							{ ...run, pluginId: other.pluginId },
+							{ ...run, pluginConfigRevisionId: other.installation.activeConfigRevisionId },
+							{ ...run, sandboxScriptId: otherScript.id },
+							{ ...run, status: "queued", sandboxScriptId: null },
+							{ ...run, kind: "workflow" },
+							{ ...run, hookSlug: null },
 						];
 						for (const row of invalid) {
 							expect(
 								Result.isFailure(
 									yield* Effect.result(
-										db.transaction((tx) => tx.insert(tables.automationTrigger).values(row)),
+										db.transaction((tx) => tx.insert(tables.scriptRun).values(row)),
 									),
 								),
 							).toBe(true);
 						}
+						yield* db.insert(tables.scriptRun).values(run);
 						yield* db
-							.insert(tables.automationTrigger)
-							.values({
-								...trigger,
-								depth: 1,
-								source: "automation",
-								parentRunId: "pruned-parent-run",
-								parentTriggerId: "pruned-parent-trigger",
-							});
-						expect((yield* db.select().from(tables.automationTrigger)).length).toBe(1);
+							.insert(tables.scriptRun)
+							.values({ ...run, id: "recipient-run", executionUserId: "owner" });
+						expect((yield* db.select().from(tables.scriptRun)).length).toBe(2);
 					}),
 				);
 			}),
-		);
-	});
+	);
 
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"enforces complete package pins, exact ownership, policy restrictions, and after-hook identity",
-			() =>
+	harness.effect("cascades recipient-owned history without deleting a shared trigger", () =>
+		Effect.gen(function* () {
+			yield* (yield* DatabaseSession).run((db) =>
 				Effect.gen(function* () {
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							const run = yield* seedRun();
-							const other = yield* installRevisionPackage(
-								revisionPackage("other"),
-								UserId.make("recipient"),
-							);
-							const [otherScript] = yield* db
-								.select()
-								.from(tables.sandboxScript)
-								.where(eq(tables.sandboxScript.pluginRevisionId, other.revisionId));
-							assert(otherScript && other.installation.activeConfigRevisionId);
-							const invalid: Array<typeof tables.scriptRun.$inferInsert> = [
-								{ ...run, pluginId: null },
-								{ ...run, pluginId: other.pluginId },
-								{ ...run, pluginConfigRevisionId: other.installation.activeConfigRevisionId },
-								{ ...run, sandboxScriptId: otherScript.id },
-								{ ...run, status: "queued", sandboxScriptId: null },
-								{ ...run, kind: "workflow" },
-								{ ...run, hookSlug: null },
-							];
-							for (const row of invalid) {
-								expect(
-									Result.isFailure(
-										yield* Effect.result(
-											db.transaction((tx) => tx.insert(tables.scriptRun).values(row)),
-										),
-									),
-								).toBe(true);
-							}
-							yield* db.insert(tables.scriptRun).values(run);
-							yield* db
-								.insert(tables.scriptRun)
-								.values({ ...run, id: "recipient-run", executionUserId: "owner" });
-							expect((yield* db.select().from(tables.scriptRun)).length).toBe(2);
-						}),
-					);
+					const run = yield* seedRun();
+					yield* db.insert(tables.scriptRun).values({ ...run, executionUserId: "owner" });
+					yield* db.insert(tables.automationTriggerRecipient).values([
+						{ userId: "owner", triggerId: trigger.id },
+						{ userId: "recipient", triggerId: trigger.id },
+					]);
+					yield* db.delete(tables.user).where(eq(tables.user.id, "owner"));
+					expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
+					expect((yield* db.select().from(tables.automationTrigger)).map(({ id }) => id)).toEqual([
+						trigger.id,
+					]);
+					expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([
+						{ userId: "recipient", triggerId: trigger.id },
+					]);
 				}),
-		);
-	});
-
-	layer(revisionDatabaseLayer)((test) => {
-		test.effect("cascades recipient-owned history without deleting a shared trigger", () =>
-			Effect.gen(function* () {
-				yield* (yield* DatabaseSession).run((db) =>
-					Effect.gen(function* () {
-						const run = yield* seedRun();
-						yield* db.insert(tables.scriptRun).values({ ...run, executionUserId: "owner" });
-						yield* db.insert(tables.automationTriggerRecipient).values([
-							{ userId: "owner", triggerId: trigger.id },
-							{ userId: "recipient", triggerId: trigger.id },
-						]);
-						yield* db.delete(tables.user).where(eq(tables.user.id, "owner"));
-						expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
-						expect((yield* db.select().from(tables.automationTrigger)).map(({ id }) => id)).toEqual(
-							[trigger.id],
-						);
-						expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([
-							{ userId: "recipient", triggerId: trigger.id },
-						]);
-					}),
-				);
-			}),
-		);
-	});
+			);
+		}),
+	);
 });

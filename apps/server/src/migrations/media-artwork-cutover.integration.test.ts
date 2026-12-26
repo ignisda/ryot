@@ -1,15 +1,16 @@
 import { expect } from "bun:test";
 
 import { DatabaseSession } from "@ryot-io/kernel-backend/platform/db/session";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { legacyDatabaseLayer, mediaPluginId } from "./legacy-database.test-support";
 import { MediaArtworkCutoverLive } from "./media-artwork-cutover";
 
-layer(legacyDatabaseLayer("media_artwork_cutover"))((test) => {
-	test.effect("moves provider images once and preserves artwork on user-authored entities", () =>
+withLayer(() => legacyDatabaseLayer("media_artwork_cutover")).effect(
+	"moves provider images once and preserves artwork on user-authored entities",
+	() =>
 		Effect.gen(function* () {
 			const session = yield* DatabaseSession;
 			yield* session.run((db) =>
@@ -63,5 +64,4 @@ layer(legacyDatabaseLayer("media_artwork_cutover"))((test) => {
 				},
 			]);
 		}),
-	);
-});
+);

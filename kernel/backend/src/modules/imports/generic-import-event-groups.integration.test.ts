@@ -790,11 +790,11 @@ layer(
 									position: 0,
 									pluginId: plugin.id,
 									executionUserId: fixture.userId,
+									script: { slug: "guard", contentHash: "hash", id: SandboxScriptId.make("guard") },
 									plugin: {
 										revisionId: plugin.revisionId,
 										configRevisionId: plugin.configRevisionId,
 									},
-									script: { slug: "guard", contentHash: "hash", id: SandboxScriptId.make("guard") },
 								},
 							]),
 					}),

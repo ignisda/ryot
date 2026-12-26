@@ -10,7 +10,7 @@ import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { emptySandboxExecutionMetadata } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Cause, Context, Effect, Exit, Layer, Option, Predicate, Ref } from "effect";
 
 import { ContentReportsRepository } from "#modules/content-reports/repository";
@@ -185,7 +185,7 @@ const assertFailureInstance = <A, E>(
 	expect(failure.value).toBeInstanceOf(error);
 };
 
-layer(
+withLayer(() =>
 	makeLayer({
 		optionsSchema,
 		hidden: ["hidden-external"],
@@ -202,40 +202,38 @@ layer(
 				},
 			}),
 	}),
-)((test) => {
-	test.effect(
-		"executes one provider search and returns its singular response without hidden items",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* makeProviderEntitySearchService;
-				const result = yield* service.search(
-					user,
-					{ page: 2, providerId, pageSize: 10, query: "record", options: { passRawQuery: true } },
-					false,
-				);
+).effect(
+	"executes one provider search and returns its singular response without hidden items",
+	() =>
+		Effect.gen(function* () {
+			const service = yield* makeProviderEntitySearchService;
+			const result = yield* service.search(
+				user,
+				{ page: 2, providerId, pageSize: 10, query: "record", options: { passRawQuery: true } },
+				false,
+			);
 
-				const executions = yield* (yield* FakeProviderSearch).executions;
-				expect(result.items.map(({ externalId }) => externalId)).toEqual([
-					"search-script-id-external",
-				]);
-				expect(executions).toHaveLength(1);
-				expect(executions[0]?.principal.subject).toEqual({ type: "user", userId: user.id });
-			}),
-	);
-});
+			const executions = yield* (yield* FakeProviderSearch).executions;
+			expect(result.items.map(({ externalId }) => externalId)).toEqual([
+				"search-script-id-external",
+			]);
+			expect(executions).toHaveLength(1);
+			expect(executions[0]?.principal.subject).toEqual({ type: "user", userId: user.id });
+		}),
+);
 
-layer(makeLayer({ optionsSchema, execute: () => Effect.die("unused") }))((test) => {
-	test.effect("returns static options without executing the auxiliary operation", () =>
+withLayer(() => makeLayer({ optionsSchema, execute: () => Effect.die("unused") })).effect(
+	"returns static options without executing the auxiliary operation",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* makeProviderEntitySearchService;
 			const schema = yield* service.resolveSearchOptionsSchema(user, providerId);
 			expect(schema).toEqual(optionsSchema);
 			expect((yield* (yield* FakeProviderSearch).executions).length).toBe(0);
 		}),
-	);
-});
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		execute: () => Effect.die("unused"),
 		optionsSchema: {
@@ -251,19 +249,17 @@ layer(
 			},
 		} satisfies PropertySchema,
 	}),
-)((test) => {
-	test.effect("keeps required static options validation for omitted options", () =>
-		Effect.gen(function* () {
-			const service = yield* makeProviderEntitySearchService;
-			const exit = yield* Effect.exit(
-				service.search(user, { page: 1, providerId, pageSize: 20, query: "record" }, false),
-			);
-			assertFailureInstance(exit, ProviderEntityBadRequest);
-		}),
-	);
-});
+).effect("keeps required static options validation for omitted options", () =>
+	Effect.gen(function* () {
+		const service = yield* makeProviderEntitySearchService;
+		const exit = yield* Effect.exit(
+			service.search(user, { page: 1, providerId, pageSize: 20, query: "record" }, false),
+		);
+		assertFailureInstance(exit, ProviderEntityBadRequest);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		optionsSchema: dynamicOptionsSchema,
 		execute: () =>
@@ -274,62 +270,56 @@ layer(
 				value: { sources: { statuses: [{ value: "active", label: "Active" }] } },
 			}),
 	}),
-)((test) => {
-	test.effect("materializes dynamic search options and reuses the cached result", () =>
-		Effect.gen(function* () {
-			const service = yield* makeProviderEntitySearchService;
-			const schema = yield* service.resolveSearchOptionsSchema(user, providerId);
-			expect(schema).toMatchObject({
-				fields: {
-					status: { choices: { kind: "static", values: [{ value: "active", label: "Active" }] } },
-				},
-			});
-			expect(yield* service.resolveSearchOptionsSchema(user, providerId)).toEqual(schema);
-			const executions = yield* (yield* FakeProviderSearch).executions;
-			expect(executions).toHaveLength(1);
-		}),
-	);
-});
+).effect("materializes dynamic search options and reuses the cached result", () =>
+	Effect.gen(function* () {
+		const service = yield* makeProviderEntitySearchService;
+		const schema = yield* service.resolveSearchOptionsSchema(user, providerId);
+		expect(schema).toMatchObject({
+			fields: {
+				status: { choices: { kind: "static", values: [{ value: "active", label: "Active" }] } },
+			},
+		});
+		expect(yield* service.resolveSearchOptionsSchema(user, providerId)).toEqual(schema);
+		const executions = yield* (yield* FakeProviderSearch).executions;
+		expect(executions).toHaveLength(1);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		optionsSchema: dynamicOptionsSchema,
 		searchOptionsError: "unsupported_operation",
 		execute: () =>
 			Effect.succeed({ logs: [], error: null, value: { items: [] }, status: "completed" as const }),
 	}),
-)((test) => {
-	test.effect("keeps plain dynamic searches available when options resolution fails", () =>
-		Effect.gen(function* () {
-			const service = yield* makeProviderEntitySearchService;
-			yield* service.search(user, { page: 1, providerId, pageSize: 20, query: "record" }, false);
-			const executions = yield* (yield* FakeProviderSearch).executions;
-			expect(executions).toHaveLength(1);
-			expect(executions[0]).toMatchObject({
-				principal: { scriptId: searchScript.id },
-				input: { operation: "search", input: { query: "record" } },
-			});
-			expect(executions[0]?.input).not.toHaveProperty("input.options");
-		}),
-	);
-});
+).effect("keeps plain dynamic searches available when options resolution fails", () =>
+	Effect.gen(function* () {
+		const service = yield* makeProviderEntitySearchService;
+		yield* service.search(user, { page: 1, providerId, pageSize: 20, query: "record" }, false);
+		const executions = yield* (yield* FakeProviderSearch).executions;
+		expect(executions).toHaveLength(1);
+		expect(executions[0]).toMatchObject({
+			principal: { scriptId: searchScript.id },
+			input: { operation: "search", input: { query: "record" } },
+		});
+		expect(executions[0]?.input).not.toHaveProperty("input.options");
+	}),
+);
 
-layer(makeLayer({ optionsSchema: dynamicOptionsSchema, searchOptionsError: "script_unavailable" }))(
-	(test) => {
-		test.effect("rejects filtered dynamic searches when options resolution fails", () =>
-			Effect.gen(function* () {
-				const service = yield* makeProviderEntitySearchService;
-				const exit = yield* Effect.exit(
-					service.search(
-						user,
-						{ page: 1, providerId, pageSize: 20, query: "record", options: { status: "active" } },
-						false,
-					),
-				);
-				assertFailureInstance(exit, ProviderEntityBadRequest);
-			}),
+withLayer(() =>
+	makeLayer({ optionsSchema: dynamicOptionsSchema, searchOptionsError: "script_unavailable" }),
+).effect("rejects filtered dynamic searches when options resolution fails", () =>
+	Effect.gen(function* () {
+		const service = yield* makeProviderEntitySearchService;
+		const exit = yield* Effect.exit(
+			service.search(
+				user,
+				{ page: 1, providerId, pageSize: 20, query: "record", options: { status: "active" } },
+				false,
+			),
 		);
-	},
+		assertFailureInstance(exit, ProviderEntityBadRequest);
+	}),
 );
 
 const dynamicOptionsExecute: Execute = (input) =>
@@ -342,29 +332,28 @@ const dynamicOptionsExecute: Execute = (input) =>
 			: { items: [] },
 	});
 
-layer(makeLayer({ execute: dynamicOptionsExecute, optionsSchema: dynamicOptionsSchema }))(
-	(test) => {
-		test.effect("validates dynamic option membership before provider search execution", () =>
-			Effect.gen(function* () {
-				const service = yield* makeProviderEntitySearchService;
-				const exit = yield* Effect.exit(
-					service.search(
-						user,
-						{ page: 1, providerId, pageSize: 20, query: "record", options: { status: "unknown" } },
-						false,
-					),
-				);
-				assertFailureInstance(exit, ProviderEntityBadRequest);
-				const executions = yield* (yield* FakeProviderSearch).executions;
-				expect(executions).toHaveLength(1);
-				expect(executions[0]?.input).toMatchObject({ operation: "search-options" });
-			}),
+withLayer(() =>
+	makeLayer({ execute: dynamicOptionsExecute, optionsSchema: dynamicOptionsSchema }),
+).effect("validates dynamic option membership before provider search execution", () =>
+	Effect.gen(function* () {
+		const service = yield* makeProviderEntitySearchService;
+		const exit = yield* Effect.exit(
+			service.search(
+				user,
+				{ page: 1, providerId, pageSize: 20, query: "record", options: { status: "unknown" } },
+				false,
+			),
 		);
-	},
+		assertFailureInstance(exit, ProviderEntityBadRequest);
+		const executions = yield* (yield* FakeProviderSearch).executions;
+		expect(executions).toHaveLength(1);
+		expect(executions[0]?.input).toMatchObject({ operation: "search-options" });
+	}),
 );
 
-layer(makeLayer({ searchError: "inactive_provider" }))((test) => {
-	test.effect("rejects a missing provider", () =>
+withLayer(() => makeLayer({ searchError: "inactive_provider" })).effect(
+	"rejects a missing provider",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* makeProviderEntitySearchService;
 			const exit = yield* Effect.exit(
@@ -372,10 +361,9 @@ layer(makeLayer({ searchError: "inactive_provider" }))((test) => {
 			);
 			assertFailureInstance(exit, ProviderEntityNotFound);
 		}),
-	);
-});
+);
 
-layer(
+withLayer(() =>
 	makeLayer({
 		execute: () =>
 			Effect.succeed({
@@ -385,14 +373,12 @@ layer(
 				status: "completed" as const,
 			}),
 	}),
-)((test) => {
-	test.effect("fails the whole request when provider output cannot be decoded", () =>
-		Effect.gen(function* () {
-			const service = yield* makeProviderEntitySearchService;
-			const exit = yield* Effect.exit(
-				service.search(user, { page: 1, providerId, pageSize: 20, query: "record" }, false),
-			);
-			assertFailureInstance(exit, ProviderEntityBadRequest);
-		}),
-	);
-});
+).effect("fails the whole request when provider output cannot be decoded", () =>
+	Effect.gen(function* () {
+		const service = yield* makeProviderEntitySearchService;
+		const exit = yield* Effect.exit(
+			service.search(user, { page: 1, providerId, pageSize: 20, query: "record" }, false),
+		);
+		assertFailureInstance(exit, ProviderEntityBadRequest);
+	}),
+);

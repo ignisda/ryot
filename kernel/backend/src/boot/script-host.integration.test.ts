@@ -25,7 +25,7 @@ import { TimeZone, UTC } from "@ryot-io/contract/schema/time-zone";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { buildDefinitionSnapshot, type DefinitionSource } from "@ryot-io/definitions/snapshot";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Option, Ref, Result } from "effect";
 
 import { AuthRepository } from "#modules/accounts/auth/repository";
@@ -464,32 +464,30 @@ const runGetCurrentIntegration = (subject: SandboxExecutionSubject) =>
 		),
 	);
 
+const harness = withLayer(hostFunctionsLayer);
+
 describe("getUserPreferences", () => {
-	layer(hostFunctionsLayer())((test) => {
-		test.effect("reads authoritative preferences and preserves missing-user failures", () =>
-			Effect.gen(function* () {
-				const auth = yield* AuthRepository;
-				const functions = yield* makeAdditionalScriptHostFunctions;
-				const userId = UserId.make("user-1");
-				const timeZone = TimeZone.make("Asia/Tokyo");
-				yield* auth.patchUserPreferences(userId, {
-					disableIntegrations: true,
-					reportingTimeZone: timeZone,
-				});
-				expect(yield* functions.getUserPreferences(runInput({ userId, type: "user" }))).toEqual({
-					timeZone,
-					disableIntegrations: true,
-				});
-				expect(
-					yield* Effect.flip(
-						functions.getUserPreferences(
-							runInput({ type: "user", userId: UserId.make("missing") }),
-						),
-					),
-				).toEqual({ message: "User not found" });
-			}),
-		);
-	});
+	harness.effect("reads authoritative preferences and preserves missing-user failures", () =>
+		Effect.gen(function* () {
+			const auth = yield* AuthRepository;
+			const functions = yield* makeAdditionalScriptHostFunctions;
+			const userId = UserId.make("user-1");
+			const timeZone = TimeZone.make("Asia/Tokyo");
+			yield* auth.patchUserPreferences(userId, {
+				disableIntegrations: true,
+				reportingTimeZone: timeZone,
+			});
+			expect(yield* functions.getUserPreferences(runInput({ userId, type: "user" }))).toEqual({
+				timeZone,
+				disableIntegrations: true,
+			});
+			expect(
+				yield* Effect.flip(
+					functions.getUserPreferences(runInput({ type: "user", userId: UserId.make("missing") })),
+				),
+			).toEqual({ message: "User not found" });
+		}),
+	);
 });
 
 const runGetOAuthAccessToken = (
@@ -544,70 +542,66 @@ describe("getOAuthAccessToken", () => {
 		integrationRunId: ImportRunId.make("run-trusted"),
 	} satisfies SandboxExecutionSubject;
 
-	layer(
+	withLayer(() =>
 		hostFunctionsLayer({
 			executionSettings: () => integrationRunExecutionSettings("connection-1"),
 			oauthAccessToken: () =>
 				Effect.succeed({ accessToken: "access-1", expiresAt: "2026-01-01T01:00:00.000Z" }),
 		}),
-	)((test) => {
-		test.effect("forwards the trusted integration run scope to the connection owner", () =>
-			Effect.gen(function* () {
-				const result = yield* runGetOAuthAccessToken(integrationRunSubject);
+	).effect("forwards the trusted integration run scope to the connection owner", () =>
+		Effect.gen(function* () {
+			const result = yield* runGetOAuthAccessToken(integrationRunSubject);
 
-				expect(Result.getOrThrow(result)).toEqual({
-					accessToken: "access-1",
-					expiresAt: "2026-01-01T01:00:00.000Z",
+			expect(Result.getOrThrow(result)).toEqual({
+				accessToken: "access-1",
+				expiresAt: "2026-01-01T01:00:00.000Z",
+			});
+			expect(yield* (yield* HostFunctionCalls).oauthTokenRequests).toEqual([
+				{
+					field: "account",
+					userId: "user-1",
+					pluginId: "plugin-1",
+					integrationId: "int-trusted",
+					connectionId: "connection-1",
+					integrationRunId: "run-trusted",
+				},
+			]);
+		}),
+	);
+
+	harness.effect("rejects executions that are not a running integration's plugin run", () =>
+		Effect.gen(function* () {
+			const cases = [
+				{
+					subject: {
+						type: "user",
+						userId: UserId.make("user-1"),
+						integrationId: IntegrationId.make("int-trusted"),
+					} satisfies SandboxExecutionSubject,
+				},
+				{ subject: integrationRunSubject, principalFacts: { pluginRevision: null } },
+				{
+					subject: automationSubject({
+						kind: "integration",
+						integrationId: IntegrationId.make("int-trusted"),
+					}),
+				},
+			];
+			for (const { subject, principalFacts } of cases) {
+				const result = yield* runGetOAuthAccessToken(
+					subject,
+					principalFacts ?? { pluginRevision: systemPluginRevision },
+				);
+				const failure = Option.getOrThrow(Result.getFailure(result));
+				expect(failure.message).toContain("available only");
+				expect(failure.data).toEqual({
+					code: "unavailable-operation",
+					operation: "getOAuthAccessToken",
 				});
-				expect(yield* (yield* HostFunctionCalls).oauthTokenRequests).toEqual([
-					{
-						field: "account",
-						userId: "user-1",
-						pluginId: "plugin-1",
-						integrationId: "int-trusted",
-						connectionId: "connection-1",
-						integrationRunId: "run-trusted",
-					},
-				]);
-			}),
-		);
-	});
-
-	layer(hostFunctionsLayer())((test) => {
-		test.effect("rejects executions that are not a running integration's plugin run", () =>
-			Effect.gen(function* () {
-				const cases = [
-					{
-						subject: {
-							type: "user",
-							userId: UserId.make("user-1"),
-							integrationId: IntegrationId.make("int-trusted"),
-						} satisfies SandboxExecutionSubject,
-					},
-					{ subject: integrationRunSubject, principalFacts: { pluginRevision: null } },
-					{
-						subject: automationSubject({
-							kind: "integration",
-							integrationId: IntegrationId.make("int-trusted"),
-						}),
-					},
-				];
-				for (const { subject, principalFacts } of cases) {
-					const result = yield* runGetOAuthAccessToken(
-						subject,
-						principalFacts ?? { pluginRevision: systemPluginRevision },
-					);
-					const failure = Option.getOrThrow(Result.getFailure(result));
-					expect(failure.message).toContain("available only");
-					expect(failure.data).toEqual({
-						code: "unavailable-operation",
-						operation: "getOAuthAccessToken",
-					});
-				}
-				expect(yield* (yield* HostFunctionCalls).oauthTokenRequests).toEqual([]);
-			}),
-		);
-	});
+			}
+			expect(yield* (yield* HostFunctionCalls).oauthTokenRequests).toEqual([]);
+		}),
+	);
 });
 
 describe("invalidateOAuthAccessToken", () => {
@@ -618,102 +612,98 @@ describe("invalidateOAuthAccessToken", () => {
 		integrationRunId: ImportRunId.make("run-trusted"),
 	} satisfies SandboxExecutionSubject;
 
-	layer(
+	withLayer(() =>
 		hostFunctionsLayer({
 			oauthAccessTokenInvalidation: () => Effect.succeed(null),
 			executionSettings: () => integrationRunExecutionSettings("connection-1"),
 		}),
-	)((test) => {
-		test.effect("forwards the trusted integration run scope and supplied access token", () =>
-			Effect.gen(function* () {
-				const result = yield* runInvalidateOAuthAccessToken(integrationRunSubject);
+	).effect("forwards the trusted integration run scope and supplied access token", () =>
+		Effect.gen(function* () {
+			const result = yield* runInvalidateOAuthAccessToken(integrationRunSubject);
 
-				expect(Result.getOrThrow(result)).toBeNull();
-				expect(yield* (yield* HostFunctionCalls).oauthTokenInvalidations).toEqual([
-					{
-						field: "account",
-						userId: "user-1",
-						pluginId: "plugin-1",
-						accessToken: "access-1",
-						integrationId: "int-trusted",
-						connectionId: "connection-1",
-						integrationRunId: "run-trusted",
-					},
-				]);
-			}),
-		);
-	});
+			expect(Result.getOrThrow(result)).toBeNull();
+			expect(yield* (yield* HostFunctionCalls).oauthTokenInvalidations).toEqual([
+				{
+					field: "account",
+					userId: "user-1",
+					pluginId: "plugin-1",
+					accessToken: "access-1",
+					integrationId: "int-trusted",
+					connectionId: "connection-1",
+					integrationRunId: "run-trusted",
+				},
+			]);
+		}),
+	);
 });
 
+const integrationHarness = withLayer(() =>
+	hostFunctionsLayer({ integration: (input) => Effect.succeed(ownedIntegration(input)) }),
+);
+
 describe("getCurrentIntegration", () => {
-	layer(hostFunctionsLayer({ integration: (input) => Effect.succeed(ownedIntegration(input)) }))(
-		(test) => {
-			test.effect("resolves the integration the operation execution was dispatched for", () =>
-				Effect.gen(function* () {
-					const result = yield* runGetCurrentIntegration({
-						type: "user",
-						userId: UserId.make("user-1"),
-						integrationId: IntegrationId.make("int-trusted"),
-					});
+	integrationHarness.effect(
+		"resolves the integration the operation execution was dispatched for",
+		() =>
+			Effect.gen(function* () {
+				const result = yield* runGetCurrentIntegration({
+					type: "user",
+					userId: UserId.make("user-1"),
+					integrationId: IntegrationId.make("int-trusted"),
+				});
 
-					expect(yield* (yield* HostFunctionCalls).integrationLookups).toEqual<unknown>([
-						{ userId: "user-1", integrationId: "int-trusted" },
-					]);
-					const integration = Result.getOrThrow(result);
-					expect(integration.id).toBe<unknown>("int-trusted");
-					expect(integration).not.toHaveProperty("pluginSlug");
-					expect(integration.providerSpecifics).toEqual({
-						kind: "lambda_yank",
-						token: "lambda-token",
-						baseUrl: "https://lambda.example",
-					});
-				}),
-			);
-		},
+				expect(yield* (yield* HostFunctionCalls).integrationLookups).toEqual<unknown>([
+					{ userId: "user-1", integrationId: "int-trusted" },
+				]);
+				const integration = Result.getOrThrow(result);
+				expect(integration.id).toBe<unknown>("int-trusted");
+				expect(integration).not.toHaveProperty("pluginSlug");
+				expect(integration.providerSpecifics).toEqual({
+					kind: "lambda_yank",
+					token: "lambda-token",
+					baseUrl: "https://lambda.example",
+				});
+			}),
 	);
 
-	layer(hostFunctionsLayer({ integration: (input) => Effect.succeed(ownedIntegration(input)) }))(
-		(test) => {
-			test.effect("resolves the integration a subscription execution originated from", () =>
-				Effect.gen(function* () {
-					const result = yield* runGetCurrentIntegration(
-						automationSubject({
-							kind: "integration",
-							integrationId: IntegrationId.make("int-origin"),
-						}),
-					);
+	integrationHarness.effect(
+		"resolves the integration a subscription execution originated from",
+		() =>
+			Effect.gen(function* () {
+				const result = yield* runGetCurrentIntegration(
+					automationSubject({
+						kind: "integration",
+						integrationId: IntegrationId.make("int-origin"),
+					}),
+				);
 
-					expect(yield* (yield* HostFunctionCalls).integrationLookups).toEqual<unknown>([
-						{ userId: "user-1", integrationId: "int-origin" },
-					]);
-					expect(Result.getOrThrow(result).id).toBe<unknown>("int-origin");
-				}),
-			);
-		},
+				expect(yield* (yield* HostFunctionCalls).integrationLookups).toEqual<unknown>([
+					{ userId: "user-1", integrationId: "int-origin" },
+				]);
+				expect(Result.getOrThrow(result).id).toBe<unknown>("int-origin");
+			}),
 	);
 
-	layer(hostFunctionsLayer({ integration: () => Effect.die("must not reach the repository") }))(
-		(test) => {
-			test.effect("fails when the execution has no integration in scope", () =>
-				Effect.forEach(
-					[
-						{ type: "user", userId: UserId.make("user-1") },
-						automationSubject({ kind: "api" }),
-					] satisfies SandboxExecutionSubject[],
-					(subject) =>
-						Effect.gen(function* () {
-							const result = yield* runGetCurrentIntegration(subject);
+	withLayer(() =>
+		hostFunctionsLayer({ integration: () => Effect.die("must not reach the repository") }),
+	).effect("fails when the execution has no integration in scope", () =>
+		Effect.forEach(
+			[
+				{ type: "user", userId: UserId.make("user-1") },
+				automationSubject({ kind: "api" }),
+			] satisfies SandboxExecutionSubject[],
+			(subject) =>
+				Effect.gen(function* () {
+					const result = yield* runGetCurrentIntegration(subject);
 
-							const failure = Option.getOrThrow(Result.getFailure(result));
-							expect(failure.message).toContain("available only");
-							expect(failure.data).toEqual({
-								code: "unavailable-operation",
-								operation: "getCurrentIntegration",
-							});
-						}),
-				),
-			);
-		},
+					const failure = Option.getOrThrow(Result.getFailure(result));
+					expect(failure.message).toContain("available only");
+					expect(failure.data).toEqual({
+						code: "unavailable-operation",
+						operation: "getCurrentIntegration",
+					});
+				}),
+		),
 	);
 
 	const selectedSettings = {
@@ -733,7 +723,7 @@ describe("getCurrentIntegration", () => {
 		maximumProgress: 99,
 		providerSpecifics: { filter: "live", provider: "live", kind: "lambda_yank" },
 	};
-	layer(
+	withLayer(() =>
 		hostFunctionsLayer({
 			integration: (input) =>
 				Effect.succeed({ ...ownedIntegration(input), ...liveIntegrationSettings }),
@@ -742,59 +732,56 @@ describe("getCurrentIntegration", () => {
 				integration: runId === "run-1" ? selectedSettings : changedSettings,
 			}),
 		}),
-	)((test) => {
-		test.effect(
-			"uses the admitted integration settings while later runs use their own snapshot",
-			() =>
-				Effect.gen(function* () {
-					const functions = yield* makeAdditionalScriptHostFunctions;
-					const userId = UserId.make("user-1");
-					const integrationId = IntegrationId.make("int-trusted");
-					const readForRun = (runId: string) =>
-						functions.getCurrentIntegration({
-							...runInput(
-								{ userId, type: "user", integrationId, integrationRunId: ImportRunId.make(runId) },
-								SANDBOX_HOST_CAPABILITIES,
-								{ pluginRevision: ingestionTestRevision },
-							),
-							executionId: `${runId}-import`,
-						});
-					yield* readForRun("run-1");
-					liveIntegrationSettings = {
-						minimumProgress: 30,
-						maximumProgress: 70,
-						providerSpecifics: { provider: "other", filter: "changed", kind: "lambda_yank" },
-					};
-					const activeRun = yield* readForRun("run-1");
-					const nextRun = yield* readForRun("run-2");
+	).effect("uses the admitted integration settings while later runs use their own snapshot", () =>
+		Effect.gen(function* () {
+			const functions = yield* makeAdditionalScriptHostFunctions;
+			const userId = UserId.make("user-1");
+			const integrationId = IntegrationId.make("int-trusted");
+			const readForRun = (runId: string) =>
+				functions.getCurrentIntegration({
+					...runInput(
+						{ userId, type: "user", integrationId, integrationRunId: ImportRunId.make(runId) },
+						SANDBOX_HOST_CAPABILITIES,
+						{ pluginRevision: ingestionTestRevision },
+					),
+					executionId: `${runId}-import`,
+				});
+			yield* readForRun("run-1");
+			liveIntegrationSettings = {
+				minimumProgress: 30,
+				maximumProgress: 70,
+				providerSpecifics: { provider: "other", filter: "changed", kind: "lambda_yank" },
+			};
+			const activeRun = yield* readForRun("run-1");
+			const nextRun = yield* readForRun("run-2");
 
-					expect(activeRun.name).toBe("Study");
-					expect(nextRun.name).toBeNull();
-					expect(activeRun.providerSpecifics).toEqual({
-						filter: "item",
-						kind: "lambda_yank",
-						provider: "provider",
-					});
-					expect(activeRun.minimumProgress).toBe(10);
-					expect(activeRun.maximumProgress).toBe(80);
-					expect(nextRun.providerSpecifics).toEqual({
-						filter: "entry",
-						provider: "other",
-						kind: "lambda_yank",
-					});
-					expect(nextRun.minimumProgress).toBe(20);
-					expect(nextRun.maximumProgress).toBe(90);
-					expect(yield* (yield* HostFunctionCalls).sourceStateLookups).toEqual(
-						["run-1", "run-1", "run-2"].map((runId) => ({ runId, userId })),
-					);
-				}),
-		);
-	});
+			expect(activeRun.name).toBe("Study");
+			expect(nextRun.name).toBeNull();
+			expect(activeRun.providerSpecifics).toEqual({
+				filter: "item",
+				kind: "lambda_yank",
+				provider: "provider",
+			});
+			expect(activeRun.minimumProgress).toBe(10);
+			expect(activeRun.maximumProgress).toBe(80);
+			expect(nextRun.providerSpecifics).toEqual({
+				filter: "entry",
+				provider: "other",
+				kind: "lambda_yank",
+			});
+			expect(nextRun.minimumProgress).toBe(20);
+			expect(nextRun.maximumProgress).toBe(90);
+			expect(yield* (yield* HostFunctionCalls).sourceStateLookups).toEqual(
+				["run-1", "run-1", "run-2"].map((runId) => ({ runId, userId })),
+			);
+		}),
+	);
 });
 
 describe("getUserSettings", () => {
-	layer(hostFunctionsLayer({ liveUserSettings: { timezone: "UTC" } }))((test) => {
-		test.effect("keeps non-ingestion settings live", () =>
+	withLayer(() => hostFunctionsLayer({ liveUserSettings: { timezone: "UTC" } })).effect(
+		"keeps non-ingestion settings live",
+		() =>
 			Effect.gen(function* () {
 				const functions = yield* makeAdditionalScriptHostFunctions;
 				const userId = UserId.make("user-1");
@@ -808,72 +795,68 @@ describe("getUserSettings", () => {
 					}),
 				).toEqual({ timezone: "UTC" });
 			}),
-		);
-	});
+	);
 	let liveUserSettings: Record<string, JsonValue> = { timezone: "UTC" };
-	layer(
+	withLayer(() =>
 		hostFunctionsLayer({
 			liveUserSettings: () => liveUserSettings,
 			executionSettings: (runId) => ({
 				userSettings: { timezone: runId === "run-1" ? "America/Los_Angeles" : "Asia/Tokyo" },
 			}),
 		}),
-	)((test) => {
-		test.effect("uses the accepted timezone for child and durable host executions", () =>
-			Effect.gen(function* () {
-				const functions = yield* makeAdditionalScriptHostFunctions;
-				const userId = UserId.make("user-1");
-				const readForRun = (runId: string, executionId: string, context: Record<string, unknown>) =>
-					functions.getUserSettings({
-						...runInput(
-							{ userId, type: "user", importRunId: ImportRunId.make(runId) },
-							["getUserSettings"],
-							{ pluginRevision: ingestionTestRevision },
-						),
-						context,
-						executionId,
-					});
-				expect(yield* readForRun("run-1", "run-1-import-child-collect-0", {})).toEqual({
-					timezone: "America/Los_Angeles",
+	).effect("uses the accepted timezone for child and durable host executions", () =>
+		Effect.gen(function* () {
+			const functions = yield* makeAdditionalScriptHostFunctions;
+			const userId = UserId.make("user-1");
+			const readForRun = (runId: string, executionId: string, context: Record<string, unknown>) =>
+				functions.getUserSettings({
+					...runInput(
+						{ userId, type: "user", importRunId: ImportRunId.make(runId) },
+						["getUserSettings"],
+						{ pluginRevision: ingestionTestRevision },
+					),
+					context,
+					executionId,
 				});
-				liveUserSettings = { timezone: "Europe/Paris" };
-				expect(yield* readForRun("run-1", "run-1-import-host-1", { runId: "forged-run" })).toEqual({
-					timezone: "America/Los_Angeles",
-				});
-				expect(
-					yield* readForRun("run-2", "run-2-import-child-collect-0", { runId: "run-1" }),
-				).toEqual({ timezone: "Asia/Tokyo" });
-				expect(yield* (yield* HostFunctionCalls).sourceStateLookups).toEqual(
-					["run-1", "run-1", "run-2"].map((runId) => ({ runId, userId })),
-				);
-			}),
-		);
-	});
-	layer(hostFunctionsLayer())((test) => {
-		test.effect("rejects admitted settings from a different pinned plugin", () =>
-			Effect.gen(function* () {
-				const functions = yield* makeAdditionalScriptHostFunctions;
-				const userId = UserId.make("user-1");
-				const result = yield* Effect.result(
-					functions.getUserSettings({
-						...runInput(
-							{ userId, type: "user", importRunId: ImportRunId.make("run-1") },
-							["getUserSettings"],
-							{ pluginRevision: systemPluginRevision },
-						),
-						context: { runId: "forged-run" },
-						executionId: "run-1-import-host-1",
-					}),
-				);
+			expect(yield* readForRun("run-1", "run-1-import-child-collect-0", {})).toEqual({
+				timezone: "America/Los_Angeles",
+			});
+			liveUserSettings = { timezone: "Europe/Paris" };
+			expect(yield* readForRun("run-1", "run-1-import-host-1", { runId: "forged-run" })).toEqual({
+				timezone: "America/Los_Angeles",
+			});
+			expect(
+				yield* readForRun("run-2", "run-2-import-child-collect-0", { runId: "run-1" }),
+			).toEqual({ timezone: "Asia/Tokyo" });
+			expect(yield* (yield* HostFunctionCalls).sourceStateLookups).toEqual(
+				["run-1", "run-1", "run-2"].map((runId) => ({ runId, userId })),
+			);
+		}),
+	);
+	harness.effect("rejects admitted settings from a different pinned plugin", () =>
+		Effect.gen(function* () {
+			const functions = yield* makeAdditionalScriptHostFunctions;
+			const userId = UserId.make("user-1");
+			const result = yield* Effect.result(
+				functions.getUserSettings({
+					...runInput(
+						{ userId, type: "user", importRunId: ImportRunId.make("run-1") },
+						["getUserSettings"],
+						{ pluginRevision: systemPluginRevision },
+					),
+					context: { runId: "forged-run" },
+					executionId: "run-1-import-host-1",
+				}),
+			);
 
-				expect(Option.getOrThrow(Result.getFailure(result)).message).toBe(
-					"Admitted ingestion execution settings are unavailable",
-				);
-			}),
-		);
-	});
-	layer(hostFunctionsLayer({ installationUnavailable: true }))((test) => {
-		test.effect("rejects admitted settings after the live installation is deleted", () =>
+			expect(Option.getOrThrow(Result.getFailure(result)).message).toBe(
+				"Admitted ingestion execution settings are unavailable",
+			);
+		}),
+	);
+	withLayer(() => hostFunctionsLayer({ installationUnavailable: true })).effect(
+		"rejects admitted settings after the live installation is deleted",
+		() =>
 			Effect.gen(function* () {
 				const functions = yield* makeAdditionalScriptHostFunctions;
 				const userId = UserId.make("user-1");
@@ -892,40 +875,34 @@ describe("getUserSettings", () => {
 					"Plugin installation not found",
 				);
 			}),
-		);
-	});
-	layer(
+	);
+	withLayer(() =>
 		hostFunctionsLayer({
 			executionSettings: () => ({
 				userSettings: { timezone: "x".repeat(PLUGIN_USER_SETTINGS_MAX_BYTES) },
 			}),
 		}),
-	)((test) => {
-		test.effect("rejects settings larger than the sandbox bound", () =>
-			Effect.gen(function* () {
-				const functions = yield* makeAdditionalScriptHostFunctions;
-				const result = yield* Effect.result(
-					functions.getUserSettings({
-						...runInput(
-							{
-								type: "user",
-								userId: UserId.make("user-1"),
-								importRunId: ImportRunId.make("run-1"),
-							},
-							["getUserSettings"],
-							{ pluginRevision: ingestionTestRevision },
-						),
-						executionId: "run-1-import-host-1",
-					}),
-				);
-				expect(Option.getOrThrow(Result.getFailure(result)).message).toBe(
-					`Plugin user settings exceed ${PLUGIN_USER_SETTINGS_MAX_BYTES} UTF-8 bytes`,
-				);
-			}),
-		);
-	});
-	layer(hostFunctionsLayer({ sourceStateRunId: "run-1" }))((test) => {
-		test.effect("rejects a run ID that does not own the accepted settings snapshot", () =>
+	).effect("rejects settings larger than the sandbox bound", () =>
+		Effect.gen(function* () {
+			const functions = yield* makeAdditionalScriptHostFunctions;
+			const result = yield* Effect.result(
+				functions.getUserSettings({
+					...runInput(
+						{ type: "user", userId: UserId.make("user-1"), importRunId: ImportRunId.make("run-1") },
+						["getUserSettings"],
+						{ pluginRevision: ingestionTestRevision },
+					),
+					executionId: "run-1-import-host-1",
+				}),
+			);
+			expect(Option.getOrThrow(Result.getFailure(result)).message).toBe(
+				`Plugin user settings exceed ${PLUGIN_USER_SETTINGS_MAX_BYTES} UTF-8 bytes`,
+			);
+		}),
+	);
+	withLayer(() => hostFunctionsLayer({ sourceStateRunId: "run-1" })).effect(
+		"rejects a run ID that does not own the accepted settings snapshot",
+		() =>
 			Effect.gen(function* () {
 				const functions = yield* makeAdditionalScriptHostFunctions;
 				const userId = UserId.make("user-1");
@@ -948,8 +925,7 @@ describe("getUserSettings", () => {
 					{ userId, runId: "different-run" },
 				]);
 			}),
-		);
-	});
+	);
 });
 
 const pluginConfigSchema = {
@@ -979,8 +955,9 @@ const runGetPluginConfig = (principalFacts: Partial<ScriptExecutionPrincipal>) =
 	);
 
 describe("getPluginConfig", () => {
-	layer(hostFunctionsLayer({ pluginConfig: () => Effect.succeed({}) }))((test) => {
-		test.effect("returns a boundary reason for missing required configuration", () =>
+	withLayer(() => hostFunctionsLayer({ pluginConfig: () => Effect.succeed({}) })).effect(
+		"returns a boundary reason for missing required configuration",
+		() =>
 			Effect.gen(function* () {
 				const result = yield* runGetPluginConfig({
 					pluginRevision: { ...systemPluginRevision, configSchema: pluginConfigSchema },
@@ -990,24 +967,18 @@ describe("getPluginConfig", () => {
 				expect(failure.message).toContain("not configured");
 				expect(failure.data).toEqual({ keys: ["apiToken"], code: "missing-required-config" });
 			}),
-		);
-	});
+	);
 
-	layer(hostFunctionsLayer({ pluginConfig: () => Effect.die("must not resolve unpinned config") }))(
-		(test) => {
-			test.effect("rejects config access before resolving without a trusted pin", () =>
-				Effect.gen(function* () {
-					const result = yield* runGetPluginConfig({});
+	withLayer(() =>
+		hostFunctionsLayer({ pluginConfig: () => Effect.die("must not resolve unpinned config") }),
+	).effect("rejects config access before resolving without a trusted pin", () =>
+		Effect.gen(function* () {
+			const result = yield* runGetPluginConfig({});
 
-					const failure = Option.getOrThrow(Result.getFailure(result));
-					expect(failure.message).toContain("active plugin scripts");
-					expect(failure.data).toEqual({
-						operation: "getPluginConfig",
-						code: "unavailable-operation",
-					});
-				}),
-			);
-		},
+			const failure = Option.getOrThrow(Result.getFailure(result));
+			expect(failure.message).toContain("active plugin scripts");
+			expect(failure.data).toEqual({ operation: "getPluginConfig", code: "unavailable-operation" });
+		}),
 	);
 });
 
@@ -1021,104 +992,99 @@ const runExecuteRyotql = (input: ScriptRunInput, document: PluginRyotQLDocument 
 	);
 
 describe("executeRyotql", () => {
-	layer(hostFunctionsLayer())((test) => {
-		test.effect("executes with the schema scope of the pinned revision", () =>
-			Effect.gen(function* () {
-				const result = yield* runExecuteRyotql({
+	harness.effect("executes with the schema scope of the pinned revision", () =>
+		Effect.gen(function* () {
+			const result = yield* runExecuteRyotql({
+				...runInput({ type: "system" }),
+				principal: {
+					...runInput({ type: "system" }).principal,
+					pluginRevision: systemPluginRevision,
+					metadata: { kind: "operation", runtimeImports: [], capabilities: ["executeRyotql"] },
+				},
+			});
+
+			const calls = yield* HostFunctionCalls;
+			expect(Result.getOrThrow(result)).toEqual(ryotqlResponse);
+			expect(yield* calls.ryotqlPluginCalls).toEqual([
+				{
+					document: { source: { kind: "inline", document: ryotqlDocument } },
+					scope: {
+						eventSchemas: [],
+						signalSchemaSlugs: [],
+						entitySchemaSlugs: ["example"],
+						pluginId: systemPluginRevision.id,
+						packageId: systemPluginRevision.packageId,
+						relationshipSchemaSlugs: ["example-link"],
+						pluginRevisionId: systemPluginRevision.revisionId,
+					},
+				},
+			]);
+			expect(yield* calls.ryotqlUserCalls).toEqual([]);
+		}),
+	);
+
+	harness.effect("stamps inline parameter text with the run's plugin namespace", () =>
+		Effect.gen(function* () {
+			const label = { key: "query-parameter.name" };
+			const parameters = {
+				fields: { name: { label, type: "string", description: "Name" } },
+			} as const;
+			yield* runExecuteRyotql(
+				{
 					...runInput({ type: "system" }),
 					principal: {
 						...runInput({ type: "system" }).principal,
 						pluginRevision: systemPluginRevision,
 						metadata: { kind: "operation", runtimeImports: [], capabilities: ["executeRyotql"] },
 					},
-				});
+				},
+				{ ...ryotqlDocument, parameters },
+			);
 
-				const calls = yield* HostFunctionCalls;
-				expect(Result.getOrThrow(result)).toEqual(ryotqlResponse);
-				expect(yield* calls.ryotqlPluginCalls).toEqual([
-					{
-						document: { source: { kind: "inline", document: ryotqlDocument } },
-						scope: {
-							eventSchemas: [],
-							signalSchemaSlugs: [],
-							entitySchemaSlugs: ["example"],
-							pluginId: systemPluginRevision.id,
-							packageId: systemPluginRevision.packageId,
-							relationshipSchemaSlugs: ["example-link"],
-							pluginRevisionId: systemPluginRevision.revisionId,
-						},
-					},
-				]);
-				expect(yield* calls.ryotqlUserCalls).toEqual([]);
-			}),
-		);
-	});
-
-	layer(hostFunctionsLayer())((test) => {
-		test.effect("stamps inline parameter text with the run's plugin namespace", () =>
-			Effect.gen(function* () {
-				const label = { key: "query-parameter.name" };
-				const parameters = {
-					fields: { name: { label, type: "string", description: "Name" } },
-				} as const;
-				yield* runExecuteRyotql(
-					{
-						...runInput({ type: "system" }),
-						principal: {
-							...runInput({ type: "system" }).principal,
-							pluginRevision: systemPluginRevision,
-							metadata: { kind: "operation", runtimeImports: [], capabilities: ["executeRyotql"] },
-						},
-					},
-					{ ...ryotqlDocument, parameters },
-				);
-
-				expect(yield* (yield* HostFunctionCalls).ryotqlPluginCalls).toMatchObject([
-					{
-						document: {
-							source: {
-								kind: "inline",
-								document: {
-									...ryotqlDocument,
-									parameters: {
-										fields: {
-											name: {
-												type: "string",
-												description: "Name",
-												label: { ...label, namespace: systemPluginRevision.id },
-											},
+			expect(yield* (yield* HostFunctionCalls).ryotqlPluginCalls).toMatchObject([
+				{
+					document: {
+						source: {
+							kind: "inline",
+							document: {
+								...ryotqlDocument,
+								parameters: {
+									fields: {
+										name: {
+											type: "string",
+											description: "Name",
+											label: { ...label, namespace: systemPluginRevision.id },
 										},
 									},
 								},
 							},
 						},
 					},
-				]);
-			}),
-		);
-	});
+				},
+			]);
+		}),
+	);
 
-	layer(hostFunctionsLayer())((test) => {
-		test.effect("keeps delegated execution in the user scope with the plugin audience", () =>
-			Effect.gen(function* () {
-				const result = yield* runExecuteRyotql(runInput(automationSubject({ kind: "api" })));
+	harness.effect("keeps delegated execution in the user scope with the plugin audience", () =>
+		Effect.gen(function* () {
+			const result = yield* runExecuteRyotql(runInput(automationSubject({ kind: "api" })));
 
-				const calls = yield* HostFunctionCalls;
-				expect(Result.getOrThrow(result)).toEqual(ryotqlResponse);
-				expect(yield* calls.ryotqlPluginCalls).toEqual([]);
-				expect(yield* calls.ryotqlUserCalls).toEqual([
-					{
-						executionNow: undefined,
-						document: { source: { kind: "inline", document: ryotqlDocument } },
-						scope: { userId: "user-1", accessClass: "standard", definitionContext: undefined },
-					},
-				]);
-			}),
-		);
-	});
+			const calls = yield* HostFunctionCalls;
+			expect(Result.getOrThrow(result)).toEqual(ryotqlResponse);
+			expect(yield* calls.ryotqlPluginCalls).toEqual([]);
+			expect(yield* calls.ryotqlUserCalls).toEqual([
+				{
+					executionNow: undefined,
+					document: { source: { kind: "inline", document: ryotqlDocument } },
+					scope: { userId: "user-1", accessClass: "standard", definitionContext: undefined },
+				},
+			]);
+		}),
+	);
 
-	layer(hostFunctionsLayer())((test) => {
-		test.effect("reads a query script's run at its start time with the caller's access class", () =>
+	harness.effect(
+		"reads a query script's run at its start time with the caller's access class",
+		() =>
 			Effect.gen(function* () {
 				yield* runExecuteRyotql(
 					runInput(
@@ -1136,25 +1102,22 @@ describe("executeRyotql", () => {
 					},
 				]);
 			}),
-		);
-	});
+	);
 
-	layer(hostFunctionsLayer())((test) => {
-		test.effect("rejects unpinned system execution", () =>
-			Effect.gen(function* () {
-				const result = yield* runExecuteRyotql({
-					...runInput({ type: "system" }),
-					principal: {
-						...runInput({ type: "system" }).principal,
-						metadata: { kind: "operation", runtimeImports: [], capabilities: ["executeRyotql"] },
-					},
-				});
+	harness.effect("rejects unpinned system execution", () =>
+		Effect.gen(function* () {
+			const result = yield* runExecuteRyotql({
+				...runInput({ type: "system" }),
+				principal: {
+					...runInput({ type: "system" }).principal,
+					metadata: { kind: "operation", runtimeImports: [], capabilities: ["executeRyotql"] },
+				},
+			});
 
-				const failure = Option.getOrThrow(Result.getFailure(result));
-				expect(failure.message).toContain("pinned system plugin script");
-				expect(failure.data).toEqual({ operation: "executeRyotql", code: "unavailable-operation" });
-				expect(yield* (yield* HostFunctionCalls).ryotqlPluginCalls).toEqual([]);
-			}),
-		);
-	});
+			const failure = Option.getOrThrow(Result.getFailure(result));
+			expect(failure.message).toContain("pinned system plugin script");
+			expect(failure.data).toEqual({ operation: "executeRyotql", code: "unavailable-operation" });
+			expect(yield* (yield* HostFunctionCalls).ryotqlPluginCalls).toEqual([]);
+		}),
+	);
 });

@@ -22,7 +22,7 @@ import {
 	projectionProcessing,
 	projectionProcessingMeasures,
 } from "@ryot-io/ryotql-recipes/projection-status";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -149,8 +149,9 @@ const eventRows = rows(event, {
 	],
 });
 
-layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
-	test.effect("reports a read's processing from the folds the kernel routes its events to", () =>
+withLayer(() => databaseLayer.pipe(Layer.provide(makeAppConfigLayer()))).effect(
+	"reports a read's processing from the folds the kernel routes its events to",
+	() =>
 		Effect.gen(function* () {
 			expect(yield* executeQueryItems(perSubject)).toEqual([
 				{ id: "a", processing: "ready" },
@@ -185,5 +186,4 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 			yield* run(sql`update derived_rebuild set status = 'failed'`);
 			expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 4, pending: 1 }]);
 		}),
-	);
-});
+);

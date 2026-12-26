@@ -21,7 +21,7 @@ import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { buildDefinitionSnapshot, type DefinitionSource } from "@ryot-io/definitions/snapshot";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -297,7 +297,7 @@ const recordEntityScope = () =>
 		entitySchemaSlug: EntitySchemaSlug.make("record"),
 	});
 
-layer(
+withLayer(() =>
 	makeServiceLayer({
 		definitions: makeDefinitionsLayer([], { "item-library": ["clear", "merge"] }),
 		entitiesRepository: makeEntitiesRepository({
@@ -313,20 +313,18 @@ layer(
 				}),
 		}),
 	}),
-)((test) => {
-	test.effect("rejects clearing user state when the entity schema denies it", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				clear(EntityId.make("library-entity"), kernelSchema("item-library")),
-			);
+).effect("rejects clearing user state when the entity schema denies it", () =>
+	Effect.gen(function* () {
+		const exit = yield* Effect.exit(
+			clear(EntityId.make("library-entity"), kernelSchema("item-library")),
+		);
 
-			assertExitFails(
-				exit,
-				new EntityUserDataBadRequest({ reason: { operation: "clear", code: "operation-denied" } }),
-			);
-		}),
-	);
-});
+		assertExitFails(
+			exit,
+			new EntityUserDataBadRequest({ reason: { operation: "clear", code: "operation-denied" } }),
+		);
+	}),
+);
 
 const changingScope = Layer.unwrap(
 	Effect.sync(() => {
@@ -350,14 +348,14 @@ const changingScope = Layer.unwrap(
 	}),
 );
 
-layer(changingScope)((test) => {
-	test.effect("rejects a concurrent scope addition before persisting a removal", () =>
+withLayer(changingScope).effect(
+	"rejects a concurrent scope addition before persisting a removal",
+	() =>
 		Effect.gen(function* () {
 			const exit = yield* Effect.exit(clear(EntityId.make("entity-1")));
 			assertExitFails(exit, new EntityUserDataBadRequest({ reason: { code: "state-conflict" } }));
 		}),
-	);
-});
+);
 
 const retainedChildClear = makeServiceLayer({
 	eventsRepository: makeEventsRepository({
@@ -478,20 +476,18 @@ const retainedChildClear = makeServiceLayer({
 	),
 });
 
-layer(retainedChildClear)((test) => {
-	test.effect(
-		"clears detached session history and the detached child's own retained evidence",
-		() =>
-			Effect.gen(function* () {
-				const cleared = yield* clear(EntityId.make("entity-1"));
-				expect(cleared.result.deletedEventsCount).toBe(2);
-				expect(cleared.events.map((change) => change.itemIdentity)).toEqual([
-					"event:evidence:delete",
-					"event:history:delete",
-				]);
-			}),
-	);
-});
+withLayer(retainedChildClear).effect(
+	"clears detached session history and the detached child's own retained evidence",
+	() =>
+		Effect.gen(function* () {
+			const cleared = yield* clear(EntityId.make("entity-1"));
+			expect(cleared.result.deletedEventsCount).toBe(2);
+			expect(cleared.events.map((change) => change.itemIdentity)).toEqual([
+				"event:evidence:delete",
+				"event:history:delete",
+			]);
+		}),
+);
 
 const failedPreparation = recordingServiceLayer<string>(({ record }) => ({
 	entitiesRepository: makeEntitiesRepository({ getEntityScopeForUser: recordEntityScope }),
@@ -530,8 +526,9 @@ const failedPreparation = recordingServiceLayer<string>(({ record }) => ({
 	}),
 }));
 
-layer(failedPreparation.layer)((test) => {
-	test.effect("does not persist any clear change when preparation fails", () =>
+withLayer(failedPreparation.layer).effect(
+	"does not persist any clear change when preparation fails",
+	() =>
 		Effect.gen(function* () {
 			const exit = yield* Effect.exit(clear(EntityId.make("entity-1")));
 
@@ -544,25 +541,19 @@ layer(failedPreparation.layer)((test) => {
 				"prepare:target-relationship-2",
 			]);
 		}),
-	);
-});
+);
 
-layer(makeServiceLayer())((test) => {
-	test.effect("rejects merging an entity into itself", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				merge({ mergeFrom: EntityId.make("entity-id"), mergeInto: EntityId.make("entity-id") }),
-			);
+withLayer(makeServiceLayer).effect("rejects merging an entity into itself", () =>
+	Effect.gen(function* () {
+		const exit = yield* Effect.exit(
+			merge({ mergeFrom: EntityId.make("entity-id"), mergeInto: EntityId.make("entity-id") }),
+		);
 
-			assertExitFails(
-				exit,
-				new EntityUserDataBadRequest({ reason: { code: "same-entity-merge" } }),
-			);
-		}),
-	);
-});
+		assertExitFails(exit, new EntityUserDataBadRequest({ reason: { code: "same-entity-merge" } }));
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeServiceLayer({
 		definitions: makeDefinitionsLayer([], { blocked: ["merge"] }),
 		entitiesRepository: makeEntitiesRepository({
@@ -570,25 +561,23 @@ layer(
 				Effect.succeed(makeMergeScope({ entityId, entitySchemaSlug: "blocked" })),
 		}),
 	}),
-)((test) => {
-	test.effect("rejects merging when the schema denies it", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				merge(
-					{ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") },
-					kernelSchema("blocked"),
-				),
-			);
+).effect("rejects merging when the schema denies it", () =>
+	Effect.gen(function* () {
+		const exit = yield* Effect.exit(
+			merge(
+				{ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") },
+				kernelSchema("blocked"),
+			),
+		);
 
-			assertExitFails(
-				exit,
-				new EntityUserDataBadRequest({ reason: { operation: "merge", code: "operation-denied" } }),
-			);
-		}),
-	);
-});
+		assertExitFails(
+			exit,
+			new EntityUserDataBadRequest({ reason: { operation: "merge", code: "operation-denied" } }),
+		);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeServiceLayer({
 		entitiesRepository: makeEntitiesRepository({
 			getEntityMergeScopeForUser: ({ entityId }) =>
@@ -600,22 +589,20 @@ layer(
 				),
 		}),
 	}),
-)((test) => {
-	test.effect("rejects merging entities from different schemas", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				merge({ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") }),
-			);
+).effect("rejects merging entities from different schemas", () =>
+	Effect.gen(function* () {
+		const exit = yield* Effect.exit(
+			merge({ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") }),
+		);
 
-			assertExitFails(
-				exit,
-				new EntityUserDataBadRequest({ reason: { code: "entity-schema-mismatch" } }),
-			);
-		}),
-	);
-});
+		assertExitFails(
+			exit,
+			new EntityUserDataBadRequest({ reason: { code: "entity-schema-mismatch" } }),
+		);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeServiceLayer({
 		definitions: makeDefinitionsLayer(["kind"]),
 		entitiesRepository: makeEntitiesRepository({
@@ -628,22 +615,20 @@ layer(
 				),
 		}),
 	}),
-)((test) => {
-	test.effect("rejects merging entities with mismatched declared identity properties", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				merge({ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") }),
-			);
+).effect("rejects merging entities with mismatched declared identity properties", () =>
+	Effect.gen(function* () {
+		const exit = yield* Effect.exit(
+			merge({ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") }),
+		);
 
-			assertExitFails(
-				exit,
-				new EntityUserDataBadRequest({
-					reason: { property: "kind", code: "identity-property-mismatch" },
-				}),
-			);
-		}),
-	);
-});
+		assertExitFails(
+			exit,
+			new EntityUserDataBadRequest({
+				reason: { property: "kind", code: "identity-property-mismatch" },
+			}),
+		);
+	}),
+);
 
 const mergeMoves = recordingServiceLayer<string>(({ record }) => ({
 	entitiesRepository: makeEntitiesRepository({
@@ -707,8 +692,9 @@ const mergeMoves = recordingServiceLayer<string>(({ record }) => ({
 	}),
 }));
 
-layer(mergeMoves.layer)((test) => {
-	test.effect("moves events and relationships when the schema has no merge identity metadata", () =>
+withLayer(mergeMoves.layer).effect(
+	"moves events and relationships when the schema has no merge identity metadata",
+	() =>
 		Effect.gen(function* () {
 			const merged = yield* merge({
 				mergeFrom: EntityId.make("from"),
@@ -744,5 +730,4 @@ layer(mergeMoves.layer)((test) => {
 				"persist:relationship:delete",
 			]);
 		}),
-	);
-});
+);

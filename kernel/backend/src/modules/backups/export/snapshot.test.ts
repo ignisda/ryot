@@ -20,7 +20,7 @@ import { clientArtifactMetadata, clientDeclarationHash } from "@ryot-io/plugin-c
 import { column, document, field, rows, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
 import { Context, Effect, FileSystem, Layer, Ref } from "effect";
 
@@ -628,82 +628,78 @@ const privateRecordsExportLayer = (unreadable: ReadonlyArray<UnreadablePrivatePl
 		),
 	);
 
-layer(privateRecordsExportLayer())((test) => {
-	test.effect(
-		"exports private records from their persisted package when effective ownership differs",
-		() =>
-			Effect.gen(function* () {
-				const snapshot = yield* BackupExportSnapshot;
-				const prepared = yield* snapshot.prepareExportSnapshot(
-					userId,
-					privateRecordsEventsPath,
-					privateRecordsRunId,
-				);
-				const fs = yield* FileSystem.FileSystem;
-				const records = yield* collectExportFixtureRecords(prepared, fs);
-				expect(prepared.records.installations.map(({ packageKey }) => packageKey)).toEqual([
-					systemKey,
-					privateKey,
-				]);
-				expect(prepared.records.privatePlugins).toEqual<unknown>([
-					objectContaining({
-						key: privateKey,
-						contentHash: privateSourceHash,
-						source: fixturePluginSource.files,
-						compiledClient: privateCompiledClient,
-						packageId: privateManifest.metadata.packageId,
-					}),
-				]);
-				expect(records.calendarSourceOverrides).toEqual([
-					{ isHidden: true, pluginKey: privateKey, slug: "retained-dates" },
-				]);
-				expect(records.entities).toEqual<unknown>([
-					objectContaining({
-						id: "private-entity",
-						entitySchemaPluginKey: privateKey,
-						properties: { title: "Private title", relatedEntityId: "private-entity" },
-					}),
-				]);
-				expect(prepared.redactions).toContain("/entities/private-entity/properties/token");
-				expect(prepared.records.installations[0]).toMatchObject({
-					config: {},
-					configuredSecretPaths: [],
-				});
-				expect(prepared.records.installations[1]?.config).toEqual({
-					unit: "minutes",
-					region: "local",
-				});
-				expect(prepared.records.installations[1]?.configuredSecretPaths).toEqual([
-					"/token",
-					"/accountToken",
-				]);
-				expect(prepared.redactions).toContain(
-					'/installations/["user","test~1fixture"]/config/token',
-				);
-				expect(prepared.records.installations[1]).not.toHaveProperty("id");
-				expect(prepared.records.installations[1]).not.toHaveProperty("activeConfigRevisionId");
-				expect(prepared.records.installations[1]).toMatchObject({
-					hiddenIntent: false,
-					isInitialized: true,
-					lifecycleIntent: "incompatible",
-					incompatibilityReason: "package-identity-conflict",
-				});
-				expect(records.integrations).toEqual<unknown>([
-					objectContaining({
-						packageKey: privateKey,
-						configuredSecretPaths: ["/credentials/token"],
-						providerSpecifics: { credentials: {}, endpoint: "local" },
-					}),
-				]);
-				expect(prepared.requiredPlugins).toMatchObject([
-					{ version: "1.0.0", packageId: systemPackageId, contentHash: "a".repeat(64) },
-				]);
-			}),
-	);
-});
+withLayer(privateRecordsExportLayer).effect(
+	"exports private records from their persisted package when effective ownership differs",
+	() =>
+		Effect.gen(function* () {
+			const snapshot = yield* BackupExportSnapshot;
+			const prepared = yield* snapshot.prepareExportSnapshot(
+				userId,
+				privateRecordsEventsPath,
+				privateRecordsRunId,
+			);
+			const fs = yield* FileSystem.FileSystem;
+			const records = yield* collectExportFixtureRecords(prepared, fs);
+			expect(prepared.records.installations.map(({ packageKey }) => packageKey)).toEqual([
+				systemKey,
+				privateKey,
+			]);
+			expect(prepared.records.privatePlugins).toEqual<unknown>([
+				objectContaining({
+					key: privateKey,
+					contentHash: privateSourceHash,
+					source: fixturePluginSource.files,
+					compiledClient: privateCompiledClient,
+					packageId: privateManifest.metadata.packageId,
+				}),
+			]);
+			expect(records.calendarSourceOverrides).toEqual([
+				{ isHidden: true, pluginKey: privateKey, slug: "retained-dates" },
+			]);
+			expect(records.entities).toEqual<unknown>([
+				objectContaining({
+					id: "private-entity",
+					entitySchemaPluginKey: privateKey,
+					properties: { title: "Private title", relatedEntityId: "private-entity" },
+				}),
+			]);
+			expect(prepared.redactions).toContain("/entities/private-entity/properties/token");
+			expect(prepared.records.installations[0]).toMatchObject({
+				config: {},
+				configuredSecretPaths: [],
+			});
+			expect(prepared.records.installations[1]?.config).toEqual({
+				unit: "minutes",
+				region: "local",
+			});
+			expect(prepared.records.installations[1]?.configuredSecretPaths).toEqual([
+				"/token",
+				"/accountToken",
+			]);
+			expect(prepared.redactions).toContain('/installations/["user","test~1fixture"]/config/token');
+			expect(prepared.records.installations[1]).not.toHaveProperty("id");
+			expect(prepared.records.installations[1]).not.toHaveProperty("activeConfigRevisionId");
+			expect(prepared.records.installations[1]).toMatchObject({
+				hiddenIntent: false,
+				isInitialized: true,
+				lifecycleIntent: "incompatible",
+				incompatibilityReason: "package-identity-conflict",
+			});
+			expect(records.integrations).toEqual<unknown>([
+				objectContaining({
+					packageKey: privateKey,
+					configuredSecretPaths: ["/credentials/token"],
+					providerSpecifics: { credentials: {}, endpoint: "local" },
+				}),
+			]);
+			expect(prepared.requiredPlugins).toMatchObject([
+				{ version: "1.0.0", packageId: systemPackageId, contentHash: "a".repeat(64) },
+			]);
+		}),
+);
 
 const unreadablePackageId = PluginPackageId.make("test/unreadable");
-layer(
+withLayer(() =>
 	privateRecordsExportLayer([
 		{
 			scope: "user",
@@ -719,21 +715,17 @@ layer(
 			}),
 		},
 	]),
-)((test) => {
-	test.effect(
-		"refuses to export while a private plugin can't be read instead of leaving it out",
-		() =>
-			Effect.gen(function* () {
-				const snapshot = yield* BackupExportSnapshot;
-				assertExitFails(
-					yield* Effect.exit(
-						snapshot.prepareExportSnapshot(userId, privateRecordsEventsPath, privateRecordsRunId),
-					),
-					new BackupPluginUnreadable({ packageId: unreadablePackageId }),
-				);
-			}),
-	);
-});
+).effect("refuses to export while a private plugin can't be read instead of leaving it out", () =>
+	Effect.gen(function* () {
+		const snapshot = yield* BackupExportSnapshot;
+		assertExitFails(
+			yield* Effect.exit(
+				snapshot.prepareExportSnapshot(userId, privateRecordsEventsPath, privateRecordsRunId),
+			),
+			new BackupPluginUnreadable({ packageId: unreadablePackageId }),
+		);
+	}),
+);
 
 const eventPagesPath = `${tmpdir()}/backup-export-events-${crypto.randomUUID()}.ndjson`;
 const eventPagesRunId = BackupRunId.make("backup-export-event-pages-test");
@@ -923,41 +915,35 @@ const eventPagesExportLayer = withExportReads((reads) =>
 	),
 );
 
-layer(eventPagesExportLayer)((test) => {
-	test.effect("reuses one export context across every event page", () =>
-		Effect.gen(function* () {
-			const snapshot = yield* BackupExportSnapshot;
-			const prepared = yield* snapshot.prepareExportSnapshot(
-				userId,
-				eventPagesPath,
-				eventPagesRunId,
-			);
-			const reads = yield* FakeExportReads;
-			expect(yield* Ref.get(reads.portableReads)).toBe(1);
-			expect(yield* Ref.get(reads.privateReads)).toBe(1);
-			expect(yield* Ref.get(reads.installationReads)).toBe(1);
-			expect(yield* Ref.get(reads.integrationReads)).toBe(1);
-			expect(prepared.redactions).toEqual([
-				"/events/event-1/properties/token",
-				"/events/event-2/properties/token",
-			]);
-			const fs = yield* FileSystem.FileSystem;
-			const eventSection = prepared.sections.find(({ path }) => path === "events.ndjson");
-			assert(eventSection !== undefined);
-			expect(eventSection.count).toBe(2);
-			const eventBytes = yield* fs.readFile(eventSection.filePath);
-			const eventHash = new IncrementalSha256();
-			eventHash.update(eventBytes);
-			expect(eventSection.bytes).toBe(eventBytes.byteLength);
-			expect(eventSection.sha256).toBe(eventHash.digest().sha256);
-			const written = Array.from(
-				decodeNdjson([eventBytes], ARCHIVE_CODECS["events.ndjson"], eventSection.path),
-			);
-			expect(written.map(({ id }) => id)).toEqual(["event-1", "event-2"]);
-			expect(written.map(({ properties }) => properties)).toEqual([
-				{ note: "first", image: { type: "local", key: "sha-permanent/event-1.bin" } },
-				{ note: "second", image: { type: "local", key: "sha-permanent/event-2.bin" } },
-			]);
-		}),
-	);
-});
+withLayer(eventPagesExportLayer).effect("reuses one export context across every event page", () =>
+	Effect.gen(function* () {
+		const snapshot = yield* BackupExportSnapshot;
+		const prepared = yield* snapshot.prepareExportSnapshot(userId, eventPagesPath, eventPagesRunId);
+		const reads = yield* FakeExportReads;
+		expect(yield* Ref.get(reads.portableReads)).toBe(1);
+		expect(yield* Ref.get(reads.privateReads)).toBe(1);
+		expect(yield* Ref.get(reads.installationReads)).toBe(1);
+		expect(yield* Ref.get(reads.integrationReads)).toBe(1);
+		expect(prepared.redactions).toEqual([
+			"/events/event-1/properties/token",
+			"/events/event-2/properties/token",
+		]);
+		const fs = yield* FileSystem.FileSystem;
+		const eventSection = prepared.sections.find(({ path }) => path === "events.ndjson");
+		assert(eventSection !== undefined);
+		expect(eventSection.count).toBe(2);
+		const eventBytes = yield* fs.readFile(eventSection.filePath);
+		const eventHash = new IncrementalSha256();
+		eventHash.update(eventBytes);
+		expect(eventSection.bytes).toBe(eventBytes.byteLength);
+		expect(eventSection.sha256).toBe(eventHash.digest().sha256);
+		const written = Array.from(
+			decodeNdjson([eventBytes], ARCHIVE_CODECS["events.ndjson"], eventSection.path),
+		);
+		expect(written.map(({ id }) => id)).toEqual(["event-1", "event-2"]);
+		expect(written.map(({ properties }) => properties)).toEqual([
+			{ note: "first", image: { type: "local", key: "sha-permanent/event-1.bin" } },
+			{ note: "second", image: { type: "local", key: "sha-permanent/event-2.bin" } },
+		]);
+	}),
+);

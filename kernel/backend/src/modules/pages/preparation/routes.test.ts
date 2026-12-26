@@ -9,7 +9,7 @@ import {
 } from "@ryot-io/contract/modules/pages/schemas";
 import { PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 import { HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
 import { HttpApiMiddleware, HttpApiTest } from "effect/http-api";
@@ -129,8 +129,9 @@ const routesLayer = Layer.unwrap(
 	}),
 );
 
-layer(routesLayer)((test) => {
-	test.effect("serves the document of a current identity to its authenticated user", () =>
+withLayer(routesLayer).effect(
+	"serves the document of a current identity to its authenticated user",
+	() =>
 		Effect.gen(function* () {
 			const api = yield* client;
 			const credentials = yield* RouteCredentials;
@@ -150,5 +151,4 @@ layer(routesLayer)((test) => {
 			expect(unauthenticated).toBeInstanceOf(AuthUnauthorized);
 			expect(yield* credentials.requests).toEqual(["user-1:current", "user-1:superseded"]);
 		}),
-	);
-});
+);

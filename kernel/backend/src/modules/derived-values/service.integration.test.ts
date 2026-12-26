@@ -34,7 +34,7 @@ import { KERNEL_NAMESPACE } from "@ryot-io/i18n/message";
 import { SANDBOX_LIMITS, sandboxContextError } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { randomUuid } from "@ryot-io/testing/random";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
@@ -1418,47 +1418,45 @@ layer(testLayer)((test) => {
 	);
 });
 
-layer(testLayer)((test) => {
-	test.effect(
-		"stores a fold's refresh time in the user's reporting time zone and resolves it again in a new one",
-		() =>
-			Effect.gen(function* () {
-				const refreshes = new Map<string, FoldRefresh>();
-				const { first, second, installed } = yield* setup((subject) =>
-					Effect.map(countingFold(subject), (output) => {
-						const refresh = refreshes.get(subject.subjectEntityId);
-						return refresh === undefined ? output : { ...output, refresh };
-					}),
-				);
-				refreshes.set(first, { date: "2026-12-01" });
-				refreshes.set(second, { instant: "2026-12-01T10:00:00.000Z" });
-				yield* setReportingTimeZone("Asia/Kolkata");
-				yield* createEvents(installed.pluginId, [
-					{ value: "one", entityId: first },
-					{ value: "two", entityId: second },
-				]);
-				expect(yield* refreshOf(first)).toEqual([
-					{ on: "2026-12-01", at: "2026-11-30T18:30:00.000Z" },
-				]);
-				expect(yield* refreshOf(second)).toEqual([{ on: null, at: "2026-12-01T10:00:00.000Z" }]);
+const harness = withLayer(testLayer);
 
-				const session = yield* DatabaseSession;
-				const marks = yield* FoldMarks;
-				yield* setReportingTimeZone("America/New_York");
-				yield* session.transaction(
-					marks.resolveTimeZone(userId, TimeZone.make("America/New_York")),
-				);
-				expect(yield* refreshOf(first)).toEqual([
-					{ on: "2026-12-01", at: "2026-12-01T05:00:00.000Z" },
-				]);
-				expect(yield* refreshOf(second)).toEqual([{ on: null, at: "2026-12-01T10:00:00.000Z" }]);
+harness.effect(
+	"stores a fold's refresh time in the user's reporting time zone and resolves it again in a new one",
+	() =>
+		Effect.gen(function* () {
+			const refreshes = new Map<string, FoldRefresh>();
+			const { first, second, installed } = yield* setup((subject) =>
+				Effect.map(countingFold(subject), (output) => {
+					const refresh = refreshes.get(subject.subjectEntityId);
+					return refresh === undefined ? output : { ...output, refresh };
+				}),
+			);
+			refreshes.set(first, { date: "2026-12-01" });
+			refreshes.set(second, { instant: "2026-12-01T10:00:00.000Z" });
+			yield* setReportingTimeZone("Asia/Kolkata");
+			yield* createEvents(installed.pluginId, [
+				{ value: "one", entityId: first },
+				{ value: "two", entityId: second },
+			]);
+			expect(yield* refreshOf(first)).toEqual([
+				{ on: "2026-12-01", at: "2026-11-30T18:30:00.000Z" },
+			]);
+			expect(yield* refreshOf(second)).toEqual([{ on: null, at: "2026-12-01T10:00:00.000Z" }]);
 
-				refreshes.delete(first);
-				yield* createEvents(installed.pluginId, [{ value: "three", entityId: first }]);
-				expect(yield* refreshOf(first)).toEqual([{ on: null, at: null }]);
-			}),
-	);
-});
+			const session = yield* DatabaseSession;
+			const marks = yield* FoldMarks;
+			yield* setReportingTimeZone("America/New_York");
+			yield* session.transaction(marks.resolveTimeZone(userId, TimeZone.make("America/New_York")));
+			expect(yield* refreshOf(first)).toEqual([
+				{ on: "2026-12-01", at: "2026-12-01T05:00:00.000Z" },
+			]);
+			expect(yield* refreshOf(second)).toEqual([{ on: null, at: "2026-12-01T10:00:00.000Z" }]);
+
+			refreshes.delete(first);
+			yield* createEvents(installed.pluginId, [{ value: "three", entityId: first }]);
+			expect(yield* refreshOf(first)).toEqual([{ on: null, at: null }]);
+		}),
+);
 
 layer(testLayer)((test) => {
 	test.effect(
@@ -2658,59 +2656,57 @@ layer(testLayer)((test) => {
 	);
 });
 
-layer(testLayer)((test) => {
-	test.effect("folds a kernel collection from its kernel events", () =>
-		Effect.gen(function* () {
-			const definitions = yield* DefinitionRepository.make.pipe(
-				Effect.provideServiceEffect(DefinitionCatalog, DefinitionCatalog.make),
-			);
-			const session = yield* DatabaseSession;
-			yield* session.transaction(definitions.replaceKernelDefinitions(kernelDefinitionSource()));
-			yield* (yield* DefinitionCatalog).replaceKernel;
-			const { first } = yield* setup();
-			const kernel = { kind: "kernel" } as const;
-			const dependent = yield* installDependent(
-				dependentPackage([
+harness.effect("folds a kernel collection from its kernel events", () =>
+	Effect.gen(function* () {
+		const definitions = yield* DefinitionRepository.make.pipe(
+			Effect.provideServiceEffect(DefinitionCatalog, DefinitionCatalog.make),
+		);
+		const session = yield* DatabaseSession;
+		yield* session.transaction(definitions.replaceKernelDefinitions(kernelDefinitionSource()));
+		yield* (yield* DefinitionCatalog).replaceKernel;
+		const { first } = yield* setup();
+		const kernel = { kind: "kernel" } as const;
+		const dependent = yield* installDependent(
+			dependentPackage([
+				{
+					entityProperties: [],
+					rollups: [activityRollup],
+					scriptSlug: "dependent.task",
+					subject: { owner: kernel, entitySchemaSlug: "collection" },
+					events: [{ owner: kernel, eventSchemaSlug: "add-entity-to-collection" }],
+				},
+			]),
+			countingFold,
+		);
+		const collection = EntityId.make(yield* randomUuid);
+		yield* session.run((db) =>
+			db
+				.insert(tables.entity)
+				.values({ userId, name: "Shelf", id: collection, entitySchemaSlug: "collection" }),
+		);
+		const events = yield* EventsRepository;
+		yield* write((transaction) =>
+			Effect.flatMap(randomUuid, (id) =>
+				events.createEvents(transaction, [
 					{
-						entityProperties: [],
-						rollups: [activityRollup],
-						scriptSlug: "dependent.task",
-						subject: { owner: kernel, entitySchemaSlug: "collection" },
-						events: [{ owner: kernel, eventSchemaSlug: "add-entity-to-collection" }],
+						userId,
+						entityId: collection,
+						id: EventId.make(id),
+						eventSchemaPluginId: null,
+						propertiesSchema: { fields: {} },
+						eventSchemaSlug: EventSchemaSlug.make("add-entity-to-collection"),
+						properties: { entityId: first, entitySchemaSlug: "folded-entity" },
+						eventSchemaName: { key: "test.added", namespace: KERNEL_NAMESPACE },
+						occurredAt: DateTime.toDate(DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")),
 					},
 				]),
-				countingFold,
-			);
-			const collection = EntityId.make(yield* randomUuid);
-			yield* session.run((db) =>
-				db
-					.insert(tables.entity)
-					.values({ userId, name: "Shelf", id: collection, entitySchemaSlug: "collection" }),
-			);
-			const events = yield* EventsRepository;
-			yield* write((transaction) =>
-				Effect.flatMap(randomUuid, (id) =>
-					events.createEvents(transaction, [
-						{
-							userId,
-							entityId: collection,
-							id: EventId.make(id),
-							eventSchemaPluginId: null,
-							propertiesSchema: { fields: {} },
-							eventSchemaSlug: EventSchemaSlug.make("add-entity-to-collection"),
-							properties: { entityId: first, entitySchemaSlug: "folded-entity" },
-							eventSchemaName: { key: "test.added", namespace: KERNEL_NAMESPACE },
-							occurredAt: DateTime.toDate(DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")),
-						},
-					]),
-				),
-			);
-			expect(dependent.folded).toEqual([]);
-			yield* runFoldJob(dependent.pluginId, [collection]);
-			expect(dependent.folded).toEqual([collection]);
-			expect(yield* pluginSubject(dependent.pluginId, collection)).toEqual([
-				{ status: "ready", value: { runs: 1 } },
-			]);
-		}),
-	);
-});
+			),
+		);
+		expect(dependent.folded).toEqual([]);
+		yield* runFoldJob(dependent.pluginId, [collection]);
+		expect(dependent.folded).toEqual([collection]);
+		expect(yield* pluginSubject(dependent.pluginId, collection)).toEqual([
+			{ status: "ready", value: { runs: 1 } },
+		]);
+	}),
+);

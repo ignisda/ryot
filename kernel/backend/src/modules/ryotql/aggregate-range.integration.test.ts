@@ -372,13 +372,13 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 						field(
 							"count",
 							count(source, {
+								joins: [
+									join("inner", batch, eq(column(source, "sessionEntityId"), column(batch, "id"))),
+								],
 								where: and(
 									baseline ? or(range) : range,
 									eq(column(source, "entityId"), column(root, "id")),
 								),
-								joins: [
-									join("inner", batch, eq(column(source, "sessionEntityId"), column(batch, "id"))),
-								],
 							}),
 						),
 					],

@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer, Ref, Result } from "effect";
 
@@ -78,8 +78,9 @@ const collectionQueriesLayer = Layer.unwrap(
 	}),
 );
 
-layer(collectionQueriesLayer)((test) => {
-	test.effect("filters plugin collections and preserves membership entity owners", () =>
+withLayer(collectionQueriesLayer).effect(
+	"filters plugin collections and preserves membership entity owners",
+	() =>
 		Effect.gen(function* () {
 			const repository = yield* CollectionsRepository;
 			const userId = UserId.make("user");
@@ -106,8 +107,7 @@ layer(collectionQueriesLayer)((test) => {
 			expect(byId?.sql).toContain("is null");
 			expect(membership?.columns).toContain("entitySchemaPluginId");
 		}),
-	);
-});
+);
 
 const insertCollectionRows = Effect.gen(function* () {
 	const session = yield* DatabaseSession;

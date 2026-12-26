@@ -8,7 +8,7 @@ import { UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { InstanceAdminRequestFailure } from "@ryot-io/instance-contract/account-admin";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Cause, Context, Effect, Exit, Layer, Option, Ref } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
@@ -102,104 +102,96 @@ const failure = <A, E>(exit: Exit.Exit<A, E>) => {
 	return error.value;
 };
 
-layer(makeLayer())((test) => {
-	test.effect(
-		"rejects handoffs while the target is initializing or has an active lifecycle operation",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* makeImpersonationHandoffs;
-				const state = yield* HandoffTestState;
-				const userId = UserId.make(targetUser.id);
+const harness = withLayer(makeLayer);
 
-				yield* state.setUser({ ...targetUser, bootstrapCompletedAt: null });
-				expect(failure(yield* Effect.exit(service.create(userId, authorization())))).toEqual(
-					new InstanceAdminRequestFailure({ reason: { code: "user-initializing" } }),
-				);
-
-				yield* state.setUser(targetUser);
-				yield* state.setLifecycleActive(true);
-				expect(failure(yield* Effect.exit(service.create(userId, authorization())))).toEqual(
-					new InstanceAdminRequestFailure({ reason: { code: "user-unavailable" } }),
-				);
-			}),
-	);
-});
-
-layer(makeLayer())((test) => {
-	test.effect("rejects untrusted redirects and malformed authorization challenges", () =>
-		Effect.gen(function* () {
-			const service = yield* makeImpersonationHandoffs;
-			const userId = UserId.make(targetUser.id);
-			const invalid = [
-				authorization({ redirectUri: "https://attacker.example/auth/callback" }),
-				authorization({ codeChallenge: "too-short" }),
-				authorization({ state: "short" }),
-				authorization({ nonce: "short" }),
-			];
-
-			for (const value of invalid) {
-				expect(failure(yield* Effect.exit(service.create(userId, value)))).toEqual(
-					new InstanceAdminRequestFailure({
-						reason: { code: "invalid-impersonation-authorization" },
-					}),
-				);
-			}
-		}),
-	);
-});
-
-layer(makeLayer())((test) => {
-	test.effect("keeps the redeemable handoff ticket out of the stored key", () =>
-		Effect.gen(function* () {
-			const service = yield* makeImpersonationHandoffs;
-			const userId = UserId.make(targetUser.id);
-			const { ticket } = yield* service.create(userId, authorization());
-
-			const stored = yield* (yield* DatabaseSession).run((db) =>
-				db.select({ key: transientValue.key }).from(transientValue),
-			);
-			expect(stored).toHaveLength(1);
-			expect(stored[0]?.key).not.toContain(ticket);
-		}),
-	);
-});
-
-layer(makeLayer())((test) => {
-	test.effect("rechecks the current target after consuming the handoff", () =>
+harness.effect(
+	"rejects handoffs while the target is initializing or has an active lifecycle operation",
+	() =>
 		Effect.gen(function* () {
 			const service = yield* makeImpersonationHandoffs;
 			const state = yield* HandoffTestState;
 			const userId = UserId.make(targetUser.id);
-			const { ticket } = yield* service.create(userId, authorization());
-			yield* state.setUser({ ...targetUser, disabledAt: targetUser.bootstrapCompletedAt });
 
-			expect(failure(yield* Effect.exit(service.consume(ticket)))).toEqual(
-				new InstanceAdminRequestFailure({ reason: { code: "user-disabled" } }),
+			yield* state.setUser({ ...targetUser, bootstrapCompletedAt: null });
+			expect(failure(yield* Effect.exit(service.create(userId, authorization())))).toEqual(
+				new InstanceAdminRequestFailure({ reason: { code: "user-initializing" } }),
 			);
-			expect(yield* state.userReads).toEqual([targetUser.id, targetUser.id]);
-			expect(yield* (yield* DatabaseSession).run((db) => db.select().from(transientValue))).toEqual(
-				[],
+
+			yield* state.setUser(targetUser);
+			yield* state.setLifecycleActive(true);
+			expect(failure(yield* Effect.exit(service.create(userId, authorization())))).toEqual(
+				new InstanceAdminRequestFailure({ reason: { code: "user-unavailable" } }),
 			);
 		}),
-	);
-});
+);
 
-layer(makeLayer())((test) => {
-	test.effect("atomically consumes each handoff once", () =>
-		Effect.gen(function* () {
-			const service = yield* makeImpersonationHandoffs;
-			const { ticket } = yield* service.create(UserId.make(targetUser.id), authorization());
-			const exits = yield* Effect.forEach(
-				[service.consume(ticket), service.consume(ticket)],
-				Effect.exit,
-				{ concurrency: "unbounded" },
+harness.effect("rejects untrusted redirects and malformed authorization challenges", () =>
+	Effect.gen(function* () {
+		const service = yield* makeImpersonationHandoffs;
+		const userId = UserId.make(targetUser.id);
+		const invalid = [
+			authorization({ redirectUri: "https://attacker.example/auth/callback" }),
+			authorization({ codeChallenge: "too-short" }),
+			authorization({ state: "short" }),
+			authorization({ nonce: "short" }),
+		];
+
+		for (const value of invalid) {
+			expect(failure(yield* Effect.exit(service.create(userId, value)))).toEqual(
+				new InstanceAdminRequestFailure({
+					reason: { code: "invalid-impersonation-authorization" },
+				}),
 			);
+		}
+	}),
+);
 
-			expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
-			expect(exits.filter(Exit.isFailure)).toHaveLength(1);
-			const failed = exits.find(Exit.isFailure);
-			assert(failed !== undefined);
-			expect(failure(failed)).toBeInstanceOf(ImpersonationHandoffInvalid);
-		}),
-	);
-});
+harness.effect("keeps the redeemable handoff ticket out of the stored key", () =>
+	Effect.gen(function* () {
+		const service = yield* makeImpersonationHandoffs;
+		const userId = UserId.make(targetUser.id);
+		const { ticket } = yield* service.create(userId, authorization());
+
+		const stored = yield* (yield* DatabaseSession).run((db) =>
+			db.select({ key: transientValue.key }).from(transientValue),
+		);
+		expect(stored).toHaveLength(1);
+		expect(stored[0]?.key).not.toContain(ticket);
+	}),
+);
+
+harness.effect("rechecks the current target after consuming the handoff", () =>
+	Effect.gen(function* () {
+		const service = yield* makeImpersonationHandoffs;
+		const state = yield* HandoffTestState;
+		const userId = UserId.make(targetUser.id);
+		const { ticket } = yield* service.create(userId, authorization());
+		yield* state.setUser({ ...targetUser, disabledAt: targetUser.bootstrapCompletedAt });
+
+		expect(failure(yield* Effect.exit(service.consume(ticket)))).toEqual(
+			new InstanceAdminRequestFailure({ reason: { code: "user-disabled" } }),
+		);
+		expect(yield* state.userReads).toEqual([targetUser.id, targetUser.id]);
+		expect(yield* (yield* DatabaseSession).run((db) => db.select().from(transientValue))).toEqual(
+			[],
+		);
+	}),
+);
+
+harness.effect("atomically consumes each handoff once", () =>
+	Effect.gen(function* () {
+		const service = yield* makeImpersonationHandoffs;
+		const { ticket } = yield* service.create(UserId.make(targetUser.id), authorization());
+		const exits = yield* Effect.forEach(
+			[service.consume(ticket), service.consume(ticket)],
+			Effect.exit,
+			{ concurrency: "unbounded" },
+		);
+
+		expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
+		expect(exits.filter(Exit.isFailure)).toHaveLength(1);
+		const failed = exits.find(Exit.isFailure);
+		assert(failed !== undefined);
+		expect(failure(failed)).toBeInstanceOf(ImpersonationHandoffInvalid);
+	}),
+);

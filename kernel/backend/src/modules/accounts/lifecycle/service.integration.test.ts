@@ -4,7 +4,7 @@ import { DbError } from "@ryot-io/contract/errors";
 import { OAUTH_WEB_CLIENT_ID } from "@ryot-io/contract/oauth";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { anyOf } from "@ryot-io/testing/matchers";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
 import { eq, isNotNull } from "drizzle-orm";
@@ -160,170 +160,162 @@ const authorization = {
 	writeAccess: "unattended",
 	credential: { kind: "oauth", sessionId: "owner-session", clientId: OAUTH_WEB_CLIENT_ID },
 } as const;
-layer(lifecycleLayer(JobQueue.layer, "cloud"))((test) => {
-	test.effect(
-		"matches the Cloud handoff to the signed-in user without accepting direct deletion",
-		() =>
-			Effect.gen(function* () {
-				yield* seedAccess(null);
-				const service = yield* UserLifecycleService;
-				expect(yield* service.selfDeletion(owner, authorization, true)).toEqual({
-					state: "denied",
-				});
-				const handoff = yield* service.selfDeletion(owner, authorization, false);
-				if (handoff.state !== "cloud") {
-					throw new Error("Missing handoff");
-				}
-				expect(yield* service.resolveDeletionTicket(handoff.ticket)).toEqual({ userId: owner });
-				expect(yield* service.resolveDeletionTicket("unknown")).toEqual({ userId: null });
-				expect((yield* accessState).operations).toEqual([]);
-			}),
-	);
-});
-layer(lifecycleLayer(JobQueue.layer))((test) => {
-	test.effect(
-		"revokes access in the transaction that creates the operation and queues its job",
-		() =>
-			Effect.gen(function* () {
-				yield* seedAccess(null);
-				const service = yield* UserLifecycleService;
-				expect(
-					yield* service.selfDeletion(owner, { ...authorization, accessClass: "demo" }, true),
-				).toEqual({ state: "denied" });
-				expect(
-					yield* service.selfDeletion(
-						owner,
-						{
-							...authorization,
-							credential: { ...authorization.credential, sessionId: "other-session" },
+withLayer(() => lifecycleLayer(JobQueue.layer, "cloud")).effect(
+	"matches the Cloud handoff to the signed-in user without accepting direct deletion",
+	() =>
+		Effect.gen(function* () {
+			yield* seedAccess(null);
+			const service = yield* UserLifecycleService;
+			expect(yield* service.selfDeletion(owner, authorization, true)).toEqual({ state: "denied" });
+			const handoff = yield* service.selfDeletion(owner, authorization, false);
+			if (handoff.state !== "cloud") {
+				throw new Error("Missing handoff");
+			}
+			expect(yield* service.resolveDeletionTicket(handoff.ticket)).toEqual({ userId: owner });
+			expect(yield* service.resolveDeletionTicket("unknown")).toEqual({ userId: null });
+			expect((yield* accessState).operations).toEqual([]);
+		}),
+);
+const harness = withLayer(() => lifecycleLayer(JobQueue.layer));
+
+harness.effect(
+	"revokes access in the transaction that creates the operation and queues its job",
+	() =>
+		Effect.gen(function* () {
+			yield* seedAccess(null);
+			const service = yield* UserLifecycleService;
+			expect(
+				yield* service.selfDeletion(owner, { ...authorization, accessClass: "demo" }, true),
+			).toEqual({ state: "denied" });
+			expect(
+				yield* service.selfDeletion(
+					owner,
+					{
+						...authorization,
+						credential: { ...authorization.credential, sessionId: "other-session" },
+					},
+					true,
+				),
+			).toEqual({ state: "reauthenticate" });
+			const { operationId } = yield* service.deleteUser(owner);
+			const revoked = yield* accessState;
+			expect(revoked).toEqual<unknown>({
+				retiring: true,
+				disabledAt: anyOf(Date),
+				resetLinks: ["other-reset"],
+				sessions: ["other-session"],
+				jobs: [{ key: operationId }],
+				revokedTokens: ["owner-refresh"],
+				operations: [{ id: operationId, status: "pending" }],
+			});
+			expect(yield* service.deleteUser(owner)).toEqual({ operationId });
+			expect(yield* accessState).toEqual(revoked);
+			expect(yield* service.deletionStatus(operationId)).toEqual({ status: "pending" });
+			const repository = yield* UserLifecycleRepository;
+			const database = yield* DatabaseSession;
+			yield* database.run((db) =>
+				db
+					.insert(userLifecycleOperation)
+					.values({
+						userId: owner,
+						kind: "reset",
+						id: "prior-reset",
+						status: "completed",
+						metadata: { email: "owner@example.test" },
+						resetResult: {
+							userId: owner,
+							email: "owner@example.test",
+							resetUrl: "https://example.test/reset",
 						},
-						true,
-					),
-				).toEqual({ state: "reauthenticate" });
-				const { operationId } = yield* service.deleteUser(owner);
-				const revoked = yield* accessState;
-				expect(revoked).toEqual<unknown>({
-					retiring: true,
-					disabledAt: anyOf(Date),
-					resetLinks: ["other-reset"],
-					sessions: ["other-session"],
-					jobs: [{ key: operationId }],
-					revokedTokens: ["owner-refresh"],
-					operations: [{ id: operationId, status: "pending" }],
-				});
-				expect(yield* service.deleteUser(owner)).toEqual({ operationId });
-				expect(yield* accessState).toEqual(revoked);
-				expect(yield* service.deletionStatus(operationId)).toEqual({ status: "pending" });
-				const repository = yield* UserLifecycleRepository;
-				const database = yield* DatabaseSession;
+					}),
+			);
+			expect(yield* service.deletionStatus("prior-reset")).toEqual({ status: null });
+			yield* repository.markRunning(operationId);
+			yield* database.transaction(repository.markCompleted(operationId, null));
+			expect(yield* service.deletionStatus(operationId)).toEqual({ status: "completed" });
+			expect(yield* repository.markRunning(operationId)).toBeNull();
+			expect(
 				yield* database.run((db) =>
 					db
-						.insert(userLifecycleOperation)
-						.values({
-							userId: owner,
-							kind: "reset",
-							id: "prior-reset",
-							status: "completed",
-							metadata: { email: "owner@example.test" },
-							resetResult: {
-								userId: owner,
-								email: "owner@example.test",
-								resetUrl: "https://example.test/reset",
-							},
-						}),
-				);
-				expect(yield* service.deletionStatus("prior-reset")).toEqual({ status: null });
-				yield* repository.markRunning(operationId);
-				yield* database.transaction(repository.markCompleted(operationId, null));
-				expect(yield* service.deletionStatus(operationId)).toEqual({ status: "completed" });
-				expect(yield* repository.markRunning(operationId)).toBeNull();
-				expect(
-					yield* database.run((db) =>
-						db
-							.select({
-								metadata: userLifecycleOperation.metadata,
-								resetResult: userLifecycleOperation.resetResult,
-							})
-							.from(userLifecycleOperation),
-					),
-				).toEqual([
-					{ metadata: {}, resetResult: null },
-					{ metadata: {}, resetResult: null },
-				]);
-			}),
-	);
-});
+						.select({
+							metadata: userLifecycleOperation.metadata,
+							resetResult: userLifecycleOperation.resetResult,
+						})
+						.from(userLifecycleOperation),
+				),
+			).toEqual([
+				{ metadata: {}, resetResult: null },
+				{ metadata: {}, resetResult: null },
+			]);
+		}),
+);
 
-layer(
+withLayer(() =>
 	lifecycleLayer(
 		Layer.mock(JobQueue)({
 			enqueue: () => Effect.fail(new DbError({ message: "queue unavailable" })),
 		}),
 	),
-)((test) => {
-	test.effect("keeps every access when the operation's transaction rolls back", () =>
+).effect("keeps every access when the operation's transaction rolls back", () =>
+	Effect.gen(function* () {
+		yield* seedAccess(null);
+		const service = yield* UserLifecycleService;
+		assertExitFails(
+			yield* Effect.exit(service.deleteUser(owner)),
+			new DbError({ message: "queue unavailable" }),
+		);
+		expect(yield* accessState).toEqual({
+			jobs: [],
+			operations: [],
+			retiring: false,
+			disabledAt: null,
+			revokedTokens: [],
+			resetLinks: ["other-reset", "owner-reset"],
+			sessions: ["other-session", "owner-session"],
+		});
+	}),
+);
+
+harness.effect(
+	"revokes access again when it reactivates a failed operation, keeping an earlier disable time",
+	() =>
 		Effect.gen(function* () {
-			yield* seedAccess(null);
-			const service = yield* UserLifecycleService;
-			assertExitFails(
-				yield* Effect.exit(service.deleteUser(owner)),
-				new DbError({ message: "queue unavailable" }),
+			yield* seedAccess(earlierDisabledAt);
+			const database = yield* DatabaseSession;
+			yield* database.run((db) =>
+				db
+					.insert(userLifecycleOperation)
+					.values({
+						userId: owner,
+						kind: "reset",
+						status: "failed",
+						id: "failed-operation",
+						failure: { code: "object-cleanup-failed" },
+						metadata: {
+							locators: [],
+							accounts: [],
+							usesLocalAuth: true,
+							recreatedAccountId: "account",
+							user: {
+								id: owner,
+								name: "Owner",
+								emailVerified: true,
+								email: "owner@example.test",
+								disabledAt: earlierDisabledAt.toISOString(),
+							},
+						},
+					}),
 			);
+			const service = yield* UserLifecycleService;
+			expect(yield* service.resetUser(owner)).toEqual({ operationId: "failed-operation" });
 			expect(yield* accessState).toEqual({
-				jobs: [],
-				operations: [],
 				retiring: false,
-				disabledAt: null,
-				revokedTokens: [],
-				resetLinks: ["other-reset", "owner-reset"],
-				sessions: ["other-session", "owner-session"],
+				resetLinks: ["other-reset"],
+				sessions: ["other-session"],
+				disabledAt: earlierDisabledAt,
+				revokedTokens: ["owner-refresh"],
+				jobs: [{ key: "failed-operation" }],
+				operations: [{ status: "pending", id: "failed-operation" }],
 			});
 		}),
-	);
-});
-
-layer(lifecycleLayer(JobQueue.layer))((test) => {
-	test.effect(
-		"revokes access again when it reactivates a failed operation, keeping an earlier disable time",
-		() =>
-			Effect.gen(function* () {
-				yield* seedAccess(earlierDisabledAt);
-				const database = yield* DatabaseSession;
-				yield* database.run((db) =>
-					db
-						.insert(userLifecycleOperation)
-						.values({
-							userId: owner,
-							kind: "reset",
-							status: "failed",
-							id: "failed-operation",
-							failure: { code: "object-cleanup-failed" },
-							metadata: {
-								locators: [],
-								accounts: [],
-								usesLocalAuth: true,
-								recreatedAccountId: "account",
-								user: {
-									id: owner,
-									name: "Owner",
-									emailVerified: true,
-									email: "owner@example.test",
-									disabledAt: earlierDisabledAt.toISOString(),
-								},
-							},
-						}),
-				);
-				const service = yield* UserLifecycleService;
-				expect(yield* service.resetUser(owner)).toEqual({ operationId: "failed-operation" });
-				expect(yield* accessState).toEqual({
-					retiring: false,
-					resetLinks: ["other-reset"],
-					sessions: ["other-session"],
-					disabledAt: earlierDisabledAt,
-					revokedTokens: ["owner-refresh"],
-					jobs: [{ key: "failed-operation" }],
-					operations: [{ status: "pending", id: "failed-operation" }],
-				});
-			}),
-	);
-});
+);

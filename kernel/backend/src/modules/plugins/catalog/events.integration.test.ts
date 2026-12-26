@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -26,47 +26,45 @@ const hubLayer = Layer.sync(PluginCatalogHub, () =>
 	makePluginCatalogHub((userId) => Effect.succeed(`version-${userId}`)),
 );
 
-layer(hubLayer)((test) => {
-	test.effect("broadcasts to every subscribed user and closes queues with their scope", () =>
-		Effect.gen(function* () {
-			const hub = yield* PluginCatalogHub;
-			const firstUser = UserId.make("user-1");
-			const secondUser = UserId.make("user-2");
-			const released = yield* Effect.scoped(
-				Effect.gen(function* () {
-					const first = yield* hub.subscribe(firstUser);
-					const second = yield* hub.subscribe(secondUser);
-					expect(decode(yield* Queue.take(first))).toBe(connectedFrame("user-1"));
-					expect(decode(yield* Queue.take(second))).toBe(connectedFrame("user-2"));
+const harness = withLayer(hubLayer);
 
-					yield* hub.broadcastAll();
-					expect(decode(yield* Queue.take(first))).toBe("event: catalog-invalidated\ndata:\n\n");
-					expect(decode(yield* Queue.take(second))).toBe("event: catalog-invalidated\ndata:\n\n");
-					return first;
-				}),
-			);
+harness.effect("broadcasts to every subscribed user and closes queues with their scope", () =>
+	Effect.gen(function* () {
+		const hub = yield* PluginCatalogHub;
+		const firstUser = UserId.make("user-1");
+		const secondUser = UserId.make("user-2");
+		const released = yield* Effect.scoped(
+			Effect.gen(function* () {
+				const first = yield* hub.subscribe(firstUser);
+				const second = yield* hub.subscribe(secondUser);
+				expect(decode(yield* Queue.take(first))).toBe(connectedFrame("user-1"));
+				expect(decode(yield* Queue.take(second))).toBe(connectedFrame("user-2"));
 
-			expect(yield* Queue.offer(released, new Uint8Array())).toBe(false);
-		}),
-	);
-});
+				yield* hub.broadcastAll();
+				expect(decode(yield* Queue.take(first))).toBe("event: catalog-invalidated\ndata:\n\n");
+				expect(decode(yield* Queue.take(second))).toBe("event: catalog-invalidated\ndata:\n\n");
+				return first;
+			}),
+		);
 
-layer(hubLayer)((test) => {
-	test.effect("emits a heartbeat after 25 seconds", () =>
-		Effect.gen(function* () {
-			const hub = yield* PluginCatalogHub;
-			const messages = yield* Queue.unbounded<string>();
-			const fiber = yield* hub.stream(UserId.make("user-1")).pipe(
-				Stream.runForEach((message) => Queue.offer(messages, decode(message))),
-				Effect.forkChild,
-			);
-			expect(yield* Queue.take(messages)).toBe(connectedFrame("user-1"));
-			yield* TestClock.adjust("25 seconds");
-			expect(yield* Queue.take(messages)).toBe(": ping\n\n");
-			yield* Fiber.interrupt(fiber);
-		}),
-	);
-});
+		expect(yield* Queue.offer(released, new Uint8Array())).toBe(false);
+	}),
+);
+
+harness.effect("emits a heartbeat after 25 seconds", () =>
+	Effect.gen(function* () {
+		const hub = yield* PluginCatalogHub;
+		const messages = yield* Queue.unbounded<string>();
+		const fiber = yield* hub.stream(UserId.make("user-1")).pipe(
+			Stream.runForEach((message) => Queue.offer(messages, decode(message))),
+			Effect.forkChild,
+		);
+		expect(yield* Queue.take(messages)).toBe(connectedFrame("user-1"));
+		yield* TestClock.adjust("25 seconds");
+		expect(yield* Queue.take(messages)).toBe(": ping\n\n");
+		yield* Fiber.interrupt(fiber);
+	}),
+);
 
 const invalidatedFrame = "event: catalog-invalidated\ndata:\n\n";
 
@@ -94,8 +92,9 @@ const gatedHubLayer = Layer.effect(
 	),
 );
 
-layer(gatedHubLayer)((test) => {
-	test.effect("queues an invalidation published while the connected version is read", () =>
+withLayer(gatedHubLayer).effect(
+	"queues an invalidation published while the connected version is read",
+	() =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const hub = yield* PluginCatalogHub;
@@ -111,8 +110,7 @@ layer(gatedHubLayer)((test) => {
 				expect(decode(yield* Queue.take(queue))).toBe(connectedFrame("user-1"));
 			}),
 		),
-	);
-});
+);
 
 const deliveryLayer = Layer.mergeAll(
 	PluginCatalogInvalidatorLive,

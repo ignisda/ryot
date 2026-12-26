@@ -18,7 +18,7 @@ import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -672,8 +672,9 @@ layer(orderingLayer())((test) => {
 	);
 });
 
-layer(orderingLayer([]))((test) => {
-	test.effect("requires Pro to reorder and leaves the stored order unchanged", () =>
+withLayer(() => orderingLayer([])).effect(
+	"requires Pro to reorder and leaves the stored order unchanged",
+	() =>
 		Effect.gen(function* () {
 			const ordering = yield* makeCollectionOrderingService;
 			const fixture = yield* makeFixture({ memberCount: 2 });
@@ -692,5 +693,4 @@ layer(orderingLayer([]))((test) => {
 			);
 			expect(yield* orderedMemberIds(fixture.collectionId)).toEqual(before);
 		}),
-	);
-});
+);

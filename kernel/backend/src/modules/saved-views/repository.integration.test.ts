@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { PluginId, PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { revisionDatabaseLayer } from "#modules/plugins/packages/revision.test-support";
@@ -11,8 +11,9 @@ import { seedPluginRevision } from "#testing/plugin-revision";
 
 import { SavedViewsRepository } from "./repository";
 
-layer(SavedViewsRepository.layer.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
-	test.effect("finds exact kernel and plugin definition owners", () =>
+withLayer(() => SavedViewsRepository.layer.pipe(Layer.provideMerge(revisionDatabaseLayer))).effect(
+	"finds exact kernel and plugin definition owners",
+	() =>
 		Effect.gen(function* () {
 			const repository = yield* SavedViewsRepository;
 			const userId = UserId.make("owner");
@@ -51,5 +52,4 @@ layer(SavedViewsRepository.layer.pipe(Layer.provideMerge(revisionDatabaseLayer))
 			]);
 			expect([plugin?.isBuiltin, plugin?.pluginId]).toEqual([true, "owner-1"]);
 		}),
-	);
-});
+);

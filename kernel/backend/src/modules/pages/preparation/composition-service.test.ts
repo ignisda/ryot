@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import type { ClientPageCompositionIdentity } from "@ryot-io/contract/modules/pages/schemas";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { stableStringify } from "@ryot-io/ts-utils/json";
@@ -119,8 +119,9 @@ const compositionLayer = composition.pipe(
 	),
 );
 
-layer(compositionLayer)((test) => {
-	test.effect("persists only an immutable composition manifest and detects key conflicts", () =>
+withLayer(compositionLayer).effect(
+	"persists only an immutable composition manifest and detects key conflicts",
+	() =>
 		Effect.gen(function* () {
 			const repository = yield* FakeCompositionRepository;
 			const described = yield* DescribedArtifacts;
@@ -152,5 +153,4 @@ layer(compositionLayer)((test) => {
 			yield* repository.replaceRow({ ...stored, identity: { ...stored.identity, name: "Other" } });
 			expect(Exit.isFailure(yield* Effect.exit(compositions.getOrMaterialize(graph)))).toBe(true);
 		}),
-	);
-});
+);

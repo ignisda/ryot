@@ -15,7 +15,7 @@ import { buildDefinitionSnapshot, type DefinitionSnapshot } from "@ryot-io/defin
 import { mergeManifestDefinitions } from "@ryot-io/definitions/source";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { it, layer } from "@ryot-io/testing/effect-test";
+import { it, layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Stream } from "effect";
 
 import { managedAssetProperty } from "#lib/domain/managed-asset-writes.test-support";
@@ -734,7 +734,7 @@ layer(restoreWriterLayer())((test) => {
 });
 
 const systemProviderPlugin = revisionPackage("shared", "v1", "bottle");
-layer(
+withLayer(() =>
 	restoreWriterLayer({
 		activeSystemPlugins: [
 			{
@@ -748,63 +748,61 @@ layer(
 			},
 		],
 	}),
-)((test) => {
-	test.effect("rejects user entities with system-provider provenance during preflight", () =>
-		Effect.gen(function* () {
-			const source = systemProviderPlugin;
-			const packageId = source.manifest.metadata.packageId;
-			const key = pluginPackageKey({ packageId, scope: "system" });
-			const entity = provenanceRecords().entities[0];
-			assert(entity);
-			const records: ArchiveRecords = {
-				...emptyArchiveRecords(),
-				entities: [
+).effect("rejects user entities with system-provider provenance during preflight", () =>
+	Effect.gen(function* () {
+		const source = systemProviderPlugin;
+		const packageId = source.manifest.metadata.packageId;
+		const key = pluginPackageKey({ packageId, scope: "system" });
+		const entity = provenanceRecords().entities[0];
+		assert(entity);
+		const records: ArchiveRecords = {
+			...emptyArchiveRecords(),
+			entities: [
+				{
+					...entity,
+					externalId: "external",
+					entitySchemaSlug: "bottle",
+					entitySchemaPluginKey: key,
+					properties: { kind: "one", name: "Private" },
+					provider: { pluginKey: key, providerSlug: "shared-provider" },
+				},
+			],
+		};
+		const definitions = buildDefinitionSnapshot(
+			mergeManifestDefinitions(
+				{
+					savedViews: [],
+					entitySchemas: [],
+					signalSchemas: [],
+					calendarSources: [],
+					relationshipSchemas: [],
+				},
+				[{ id: "system-owner", manifest: source.manifest }],
+			),
+		);
+		const exit = yield* Effect.exit(
+			preflightFixtureRecords(
+				UserId.make("recipient"),
+				records,
+				{ count: 0, sha256: "", read: () => Stream.empty },
+				new Map([[key, "system-owner"]]),
+				definitions,
+				[
 					{
-						...entity,
-						externalId: "external",
-						entitySchemaSlug: "bottle",
-						entitySchemaPluginKey: key,
-						properties: { kind: "one", name: "Private" },
-						provider: { pluginKey: key, providerSlug: "shared-provider" },
+						packageId,
+						version: "v1",
+						contentHash: source.contentHash,
+						definitionContract: archivePluginDefinitionContract(source.manifest),
 					},
 				],
-			};
-			const definitions = buildDefinitionSnapshot(
-				mergeManifestDefinitions(
-					{
-						savedViews: [],
-						entitySchemas: [],
-						signalSchemas: [],
-						calendarSources: [],
-						relationshipSchemas: [],
-					},
-					[{ id: "system-owner", manifest: source.manifest }],
-				),
-			);
-			const exit = yield* Effect.exit(
-				preflightFixtureRecords(
-					UserId.make("recipient"),
-					records,
-					{ count: 0, sha256: "", read: () => Stream.empty },
-					new Map([[key, "system-owner"]]),
-					definitions,
-					[
-						{
-							packageId,
-							version: "v1",
-							contentHash: source.contentHash,
-							definitionContract: archivePluginDefinitionContract(source.manifest),
-						},
-					],
-				),
-			);
-			assertExitFails(
-				exit,
-				archiveError("invalid_entry", "Backup user entity cannot use a system provider"),
-			);
-		}),
-	);
-});
+			),
+		);
+		assertExitFails(
+			exit,
+			archiveError("invalid_entry", "Backup user entity cannot use a system provider"),
+		);
+	}),
+);
 
 const bootstrapEntity = (
 	id: string,
@@ -856,97 +854,96 @@ it.effect("does not map provider-backed or externally identified rows", () =>
 	}),
 );
 
-layer(restoreWriterLayer())((test) => {
-	test.effect("restores no publisher that is reserved or belongs to system plugins", () =>
-		Effect.gen(function* () {
-			for (const publisher of ["ryot", "shipped", "restored"]) {
-				yield* restoreArchivedEvents([], undefined, publisher);
-			}
-			expect(yield* (yield* FakeRestorePersistence).restoredPublishers).toEqual([
-				null,
-				null,
-				"restored",
-			]);
-		}),
-	);
-});
+const harness = withLayer(restoreWriterLayer);
 
-layer(restoreWriterLayer())((test) => {
-	test.effect("restores nested source facts while remapping required occurrence references", () =>
-		Effect.gen(function* () {
-			const propertiesSchema: PropertySchema = {
-				fields: {
-					sourceRun: { type: "string", label: "Source run", description: "Source identity" },
-					calendarDate: { type: "date", label: "Date", description: "Recorded calendar date" },
-					basis: {
-						type: "object",
-						label: "Basis",
-						description: "Frozen source quantity",
-						properties: {
-							unit: { label: "Unit", type: "string", description: "Recorded unit" },
-							total: { type: "number", label: "Total", description: "Recorded total" },
-						},
+harness.effect("restores no publisher that is reserved or belongs to system plugins", () =>
+	Effect.gen(function* () {
+		for (const publisher of ["ryot", "shipped", "restored"]) {
+			yield* restoreArchivedEvents([], undefined, publisher);
+		}
+		expect(yield* (yield* FakeRestorePersistence).restoredPublishers).toEqual([
+			null,
+			null,
+			"restored",
+		]);
+	}),
+);
+
+harness.effect("restores nested source facts while remapping required occurrence references", () =>
+	Effect.gen(function* () {
+		const propertiesSchema: PropertySchema = {
+			fields: {
+				sourceRun: { type: "string", label: "Source run", description: "Source identity" },
+				calendarDate: { type: "date", label: "Date", description: "Recorded calendar date" },
+				basis: {
+					type: "object",
+					label: "Basis",
+					description: "Frozen source quantity",
+					properties: {
+						unit: { label: "Unit", type: "string", description: "Recorded unit" },
+						total: { type: "number", label: "Total", description: "Recorded total" },
 					},
-					groups: {
-						type: "array",
-						label: "Groups",
-						description: "Ordered occurrence evidence",
-						items: {
-							type: "object",
-							label: "Group",
-							description: "Retained group",
-							properties: {
-								note: { label: "Note", type: "string", description: "Opaque source text" },
-								entityIds: {
-									type: "array",
-									label: "References",
-									description: "Retained identities",
-									items: {
-										type: "string",
-										label: "Reference",
-										description: "Retained entity",
-										reference: { required: true, kind: "entity-id" },
-									},
+				},
+				groups: {
+					type: "array",
+					label: "Groups",
+					description: "Ordered occurrence evidence",
+					items: {
+						type: "object",
+						label: "Group",
+						description: "Retained group",
+						properties: {
+							note: { label: "Note", type: "string", description: "Opaque source text" },
+							entityIds: {
+								type: "array",
+								label: "References",
+								description: "Retained identities",
+								items: {
+									type: "string",
+									label: "Reference",
+									description: "Retained entity",
+									reference: { required: true, kind: "entity-id" },
 								},
 							},
 						},
 					},
 				},
-			};
-			const properties = {
-				calendarDate: "2026-02-03",
-				sourceRun: "source-run-untouched",
-				basis: { total: 12.5, unit: "units" },
-				groups: [
-					{ note: "archived-bootstrap", entityIds: ["archived-bootstrap", "archived-bootstrap"] },
-					{ note: "empty", entityIds: [] },
-				],
-			};
-			yield* restoreArchivedEvents(
-				[{ ...archivedEvent("source-event"), properties, sessionEntityId: "archived-bootstrap" }],
-				propertiesSchema,
-			);
-			const restored = yield* FakeRestorePersistence;
-			const [entity] = yield* restored.restoredEntities;
-			assert(entity?.id);
-			const [event] = yield* restored.restoredEvents;
-			expect(event).toMatchObject({ entityId: entity.id, sessionEntityId: entity.id });
-			expect(event?.properties).toEqual({
-				calendarDate: "2026-02-03",
-				sourceRun: "source-run-untouched",
-				basis: { total: 12.5, unit: "units" },
-				groups: [
-					{ note: "archived-bootstrap", entityIds: [entity.id, entity.id] },
-					{ note: "empty", entityIds: [] },
-				],
-			});
-			expect(entity.id).not.toBe("archived-bootstrap");
-		}),
-	);
-});
+			},
+		};
+		const properties = {
+			calendarDate: "2026-02-03",
+			sourceRun: "source-run-untouched",
+			basis: { total: 12.5, unit: "units" },
+			groups: [
+				{ note: "archived-bootstrap", entityIds: ["archived-bootstrap", "archived-bootstrap"] },
+				{ note: "empty", entityIds: [] },
+			],
+		};
+		yield* restoreArchivedEvents(
+			[{ ...archivedEvent("source-event"), properties, sessionEntityId: "archived-bootstrap" }],
+			propertiesSchema,
+		);
+		const restored = yield* FakeRestorePersistence;
+		const [entity] = yield* restored.restoredEntities;
+		assert(entity?.id);
+		const [event] = yield* restored.restoredEvents;
+		expect(event).toMatchObject({ entityId: entity.id, sessionEntityId: entity.id });
+		expect(event?.properties).toEqual({
+			calendarDate: "2026-02-03",
+			sourceRun: "source-run-untouched",
+			basis: { total: 12.5, unit: "units" },
+			groups: [
+				{ note: "archived-bootstrap", entityIds: [entity.id, entity.id] },
+				{ note: "empty", entityIds: [] },
+			],
+		});
+		expect(entity.id).not.toBe("archived-bootstrap");
+	}),
+);
 
-layer(restoreWriterLayer())((test) => {
-	test.effect("remaps optional event reference cycles across pages and drops missing targets", () =>
+harness.effect(
+	"remaps optional event reference cycles across pages and drops missing targets",
+	() =>
 		Effect.gen(function* () {
 			yield* restoreArchivedEvents(
 				[
@@ -984,38 +981,35 @@ layer(restoreWriterLayer())((test) => {
 			});
 			expect(byOrder.get("note-dropped")?.properties).not.toHaveProperty("about");
 		}),
-	);
-});
+);
 
-layer(restoreWriterLayer())((test) => {
-	test.effect("rejects an unmapped required nested entity before inserting archived events", () =>
-		Effect.gen(function* () {
-			const error = yield* restoreArchivedEvents(
-				[{ ...archivedEvent("source-event"), properties: { references: ["missing-entity"] } }],
-				{
-					fields: {
-						references: {
-							type: "array",
-							label: "References",
-							description: "Retained entity identities",
-							items: {
-								type: "string",
-								label: "Reference",
-								description: "Retained entity",
-								reference: { required: true, kind: "entity-id" },
-							},
+harness.effect("rejects an unmapped required nested entity before inserting archived events", () =>
+	Effect.gen(function* () {
+		const error = yield* restoreArchivedEvents(
+			[{ ...archivedEvent("source-event"), properties: { references: ["missing-entity"] } }],
+			{
+				fields: {
+					references: {
+						type: "array",
+						label: "References",
+						description: "Retained entity identities",
+						items: {
+							type: "string",
+							label: "Reference",
+							description: "Retained entity",
+							reference: { required: true, kind: "entity-id" },
 						},
 					},
 				},
-			).pipe(Effect.flip);
-			expect(error).toMatchObject({
-				_tag: "BackupArchiveError",
-				reason: "missing_reference_mapping",
-			});
-			expect(yield* (yield* FakeRestorePersistence).restoredEvents).toEqual([]);
-		}),
-	);
-});
+			},
+		).pipe(Effect.flip);
+		expect(error).toMatchObject({
+			_tag: "BackupArchiveError",
+			reason: "missing_reference_mapping",
+		});
+		expect(yield* (yield* FakeRestorePersistence).restoredEvents).toEqual([]);
+	}),
+);
 
 const archivedAsset = { type: "s3" as const, key: "archived/asset.png" };
 const restoredAsset = { type: "s3" as const, key: "permanent/restored-asset.png" };

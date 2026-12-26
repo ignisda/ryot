@@ -16,7 +16,7 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
@@ -459,59 +459,57 @@ layer(pagesLayer)((test) => {
 	);
 });
 
-layer(pagesLayer)("plugin draft previews", (test) => {
-	test.effect(
-		"routes the built draft in place of the active revision, with no operations, until a newer build",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PagesService;
-				const available = yield* AvailablePlugins;
-				const user = { id: UserId.make("user-1") };
-				const prepared = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
-					yield* service.prepare(user, draftTarget),
-				);
-				const draftContributor = {
-					installationId: null,
-					kind: "plugin" as const,
-					contentHash: "draft-hash",
-					packageId: plugin.packageId,
-					revisionId: "draft-revision",
-					pluginId: draftTarget.pluginId,
-				};
-				expect(prepared.identity).toMatchObject({
-					target: draftTarget,
-					pluginId: plugin.id,
-					operationTargets: [],
-					kind: "plugin-draft",
-					exportName: "alternate",
-					contentHash: "draft-hash",
-					contributors: [draftContributor],
-				});
-				expect(prepared.context).toMatchObject({
-					target: draftTarget,
-					route: { params: { id: "one" } },
-					renderer: { kind: "plugin", pluginId: plugin.id, exportName: "alternate" },
-				});
-				expect(prepared.draftCatalogs).toEqual({ en: {} });
-				expect(yield* service.isIdentityCurrent(user.id, prepared.identity)).toBe(true);
-				yield* available.revoke;
-				expect((yield* service.prepare(user, draftTarget)).identity.contributors).toEqual([
-					draftContributor,
-				]);
+withLayer(pagesLayer).effect(
+	"routes the built draft in place of the active revision, with no operations, until a newer build",
+	() =>
+		Effect.gen(function* () {
+			const service = yield* PagesService;
+			const available = yield* AvailablePlugins;
+			const user = { id: UserId.make("user-1") };
+			const prepared = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
+				yield* service.prepare(user, draftTarget),
+			);
+			const draftContributor = {
+				installationId: null,
+				kind: "plugin" as const,
+				contentHash: "draft-hash",
+				packageId: plugin.packageId,
+				revisionId: "draft-revision",
+				pluginId: draftTarget.pluginId,
+			};
+			expect(prepared.identity).toMatchObject({
+				target: draftTarget,
+				pluginId: plugin.id,
+				operationTargets: [],
+				kind: "plugin-draft",
+				exportName: "alternate",
+				contentHash: "draft-hash",
+				contributors: [draftContributor],
+			});
+			expect(prepared.context).toMatchObject({
+				target: draftTarget,
+				route: { params: { id: "one" } },
+				renderer: { kind: "plugin", pluginId: plugin.id, exportName: "alternate" },
+			});
+			expect(prepared.draftCatalogs).toEqual({ en: {} });
+			expect(yield* service.isIdentityCurrent(user.id, prepared.identity)).toBe(true);
+			yield* available.revoke;
+			expect((yield* service.prepare(user, draftTarget)).identity.contributors).toEqual([
+				draftContributor,
+			]);
 
-				const stale = new ClientPagePreparationError({
-					reason: { pluginId: plugin.id, code: "plugin-draft-stale" },
-				});
-				assertExitFails(
-					yield* Effect.exit(service.prepare({ id: UserId.make("other") }, draftTarget)),
-					stale,
-				);
-				yield* available.buildDraft(4);
-				assertExitFails(yield* Effect.exit(service.prepare(user, draftTarget)), stale);
-				assertExitFails(
-					yield* Effect.exit(service.document(user, prepared.identity)),
-					new ClientPageDocumentStale({ reason: { code: "client-page-document-stale" } }),
-				);
-			}),
-	);
-});
+			const stale = new ClientPagePreparationError({
+				reason: { pluginId: plugin.id, code: "plugin-draft-stale" },
+			});
+			assertExitFails(
+				yield* Effect.exit(service.prepare({ id: UserId.make("other") }, draftTarget)),
+				stale,
+			);
+			yield* available.buildDraft(4);
+			assertExitFails(yield* Effect.exit(service.prepare(user, draftTarget)), stale);
+			assertExitFails(
+				yield* Effect.exit(service.document(user, prepared.identity)),
+				new ClientPageDocumentStale({ reason: { code: "client-page-document-stale" } }),
+			);
+		}),
+);

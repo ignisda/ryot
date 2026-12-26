@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { pluginConfigEnvironmentKey } from "@ryot-io/contract/modules/plugins/plugin-config";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 
@@ -41,8 +41,9 @@ const hostLayer = Layer.mergeAll(
 	}),
 );
 
-layer(hostLayer)((test) => {
-	test.effect("late host reads retain exact config pins after environment reactivation", () =>
+withLayer(hostLayer).effect(
+	"late host reads retain exact config pins after environment reactivation",
+	() =>
 		Effect.gen(function* () {
 			const plugin = revisionPackage("pinned-config");
 			const environmentKey = pluginConfigEnvironmentKey(
@@ -147,5 +148,4 @@ layer(hostLayer)((test) => {
 				).toMatchObject({ _tag: "Failure" });
 			}
 		}),
-	);
-});
+);

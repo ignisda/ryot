@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { IntegrationId, PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
@@ -345,151 +345,135 @@ const waitForLockedTransaction = Effect.fn(function* (attempts?: number) {
 });
 
 describe("integration client settings projection", () => {
-	layer(
+	withLayer(() =>
 		userPluginIngestionLayer.pipe(
 			Layer.provideMerge(repositoryLayer),
 			Layer.provideMerge(revisionDatabaseLayer),
 		),
-	)((test) => {
-		test.effect(
-			"strips secrets on create and update and recomputes when the revision changes",
-			() =>
-				Effect.gen(function* () {
-					const original = providerPackage("v1", false);
-					const installed = yield* installRevisionPackage(original, owner);
-					const integrations = yield* IntegrationsRepository;
-					const created = yield* integrations.createForUser({
+	).effect("strips secrets on create and update and recomputes when the revision changes", () =>
+		Effect.gen(function* () {
+			const original = providerPackage("v1", false);
+			const installed = yield* installRevisionPackage(original, owner);
+			const integrations = yield* IntegrationsRepository;
+			const created = yield* integrations.createForUser({
+				...integration,
+				userId: owner,
+				provider: "notes-push",
+				pluginInstallationId: installed.installation.id,
+				providerSpecifics: { kind: "notes", token: "secret-a", endpoint: "https://notes.test" },
+			});
+			expect(
+				(yield* integrations.getForUser({ userId: owner, integrationId: created.id }))
+					?.providerSpecifics,
+			).toMatchObject({ token: "secret-a" });
+			const client = clientProviderSpecifics(created.id);
+			expect(yield* client).toEqual({ kind: "notes", endpoint: "https://notes.test" });
+			yield* integrations.updateForUser({
+				userId: owner,
+				integrationId: created.id,
+				providerSpecifics: { kind: "notes", token: "secret-b", endpoint: "https://other.test" },
+			});
+			expect(yield* client).toEqual({ kind: "notes", endpoint: "https://other.test" });
+			yield* (yield* DatabaseSession).transaction(
+				persistUserPlugin(providerPackage("v2", true, original.manifest.metadata.packageId), {
+					scope: "user",
+					ownerId: owner,
+				}),
+			);
+			expect(yield* client).toEqual({ kind: "notes" });
+		}),
+	);
+
+	withLayer(() => repositoryLayer.pipe(Layer.provideMerge(revisionDatabaseLayer))).effect(
+		"computes restored settings and keeps only the kind for an undeclared provider",
+		() =>
+			Effect.gen(function* () {
+				const installed = yield* installRevisionPackage(providerPackage("v1", false), owner);
+				const integrations = yield* IntegrationsRepository;
+				const restore = (id: string, provider: string) =>
+					integrations.insertMany([
+						{
+							...integration,
+							id,
+							provider,
+							name: null,
+							sourceKey: id,
+							userId: owner,
+							lastFinishedAt: null,
+							createdAt: timestamp,
+							updatedAt: timestamp,
+							pluginInstallationId: installed.installation.id,
+							providerSpecifics: { kind: "notes", token: "secret", endpoint: "https://notes.test" },
+						},
+					]);
+				yield* restore("declared", "notes-push");
+				yield* restore("undeclared", "removed-push");
+				expect(yield* clientProviderSpecifics(IntegrationId.make("declared"))).toEqual({
+					kind: "notes",
+					endpoint: "https://notes.test",
+				});
+				expect(yield* clientProviderSpecifics(IntegrationId.make("undeclared"))).toEqual({
+					kind: "notes",
+				});
+			}),
+	);
+
+	withLayer(committedDatabaseLayer).effect(
+		"recomputes settings from the committed revision when a save races a revision change",
+		() =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const integrations = yield* IntegrationsRepository;
+				const inTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+					session.transaction(effect);
+				const original = providerPackage("v1", false);
+				const installed = yield* installRevisionPackage(original, owner);
+				const created = yield* inTransaction(
+					integrations.createForUser({
 						...integration,
 						userId: owner,
 						provider: "notes-push",
 						pluginInstallationId: installed.installation.id,
 						providerSpecifics: { kind: "notes", token: "secret-a", endpoint: "https://notes.test" },
-					});
-					expect(
-						(yield* integrations.getForUser({ userId: owner, integrationId: created.id }))
-							?.providerSpecifics,
-					).toMatchObject({ token: "secret-a" });
-					const client = clientProviderSpecifics(created.id);
-					expect(yield* client).toEqual({ kind: "notes", endpoint: "https://notes.test" });
-					yield* integrations.updateForUser({
-						userId: owner,
-						integrationId: created.id,
-						providerSpecifics: { kind: "notes", token: "secret-b", endpoint: "https://other.test" },
-					});
-					expect(yield* client).toEqual({ kind: "notes", endpoint: "https://other.test" });
-					yield* (yield* DatabaseSession).transaction(
-						persistUserPlugin(providerPackage("v2", true, original.manifest.metadata.packageId), {
-							scope: "user",
-							ownerId: owner,
+					}),
+				);
+				const persisted = yield* Deferred.make<void>();
+				const release = yield* Deferred.make<void>();
+				const revisionChange = yield* Effect.forkChild(
+					inTransaction(
+						Effect.gen(function* () {
+							yield* persistUserPlugin(
+								providerPackage("v2", true, original.manifest.metadata.packageId),
+								{ scope: "user", ownerId: owner },
+							);
+							yield* Deferred.succeed(persisted, undefined);
+							yield* Deferred.await(release);
 						}),
-					);
-					expect(yield* client).toEqual({ kind: "notes" });
-				}),
-		);
-	});
-
-	layer(repositoryLayer.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
-		test.effect(
-			"computes restored settings and keeps only the kind for an undeclared provider",
-			() =>
-				Effect.gen(function* () {
-					const installed = yield* installRevisionPackage(providerPackage("v1", false), owner);
-					const integrations = yield* IntegrationsRepository;
-					const restore = (id: string, provider: string) =>
-						integrations.insertMany([
-							{
-								...integration,
-								id,
-								provider,
-								name: null,
-								sourceKey: id,
-								userId: owner,
-								lastFinishedAt: null,
-								createdAt: timestamp,
-								updatedAt: timestamp,
-								pluginInstallationId: installed.installation.id,
-								providerSpecifics: {
-									kind: "notes",
-									token: "secret",
-									endpoint: "https://notes.test",
-								},
-							},
-						]);
-					yield* restore("declared", "notes-push");
-					yield* restore("undeclared", "removed-push");
-					expect(yield* clientProviderSpecifics(IntegrationId.make("declared"))).toEqual({
-						kind: "notes",
-						endpoint: "https://notes.test",
-					});
-					expect(yield* clientProviderSpecifics(IntegrationId.make("undeclared"))).toEqual({
-						kind: "notes",
-					});
-				}),
-		);
-	});
-
-	layer(committedDatabaseLayer)((test) => {
-		test.effect(
-			"recomputes settings from the committed revision when a save races a revision change",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const integrations = yield* IntegrationsRepository;
-					const inTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-						session.transaction(effect);
-					const original = providerPackage("v1", false);
-					const installed = yield* installRevisionPackage(original, owner);
-					const created = yield* inTransaction(
-						integrations.createForUser({
-							...integration,
+					),
+				);
+				yield* Deferred.await(persisted);
+				const save = yield* Effect.forkChild(
+					inTransaction(
+						integrations.updateForUser({
 							userId: owner,
-							provider: "notes-push",
-							pluginInstallationId: installed.installation.id,
+							integrationId: created.id,
 							providerSpecifics: {
 								kind: "notes",
-								token: "secret-a",
-								endpoint: "https://notes.test",
+								token: "secret-b",
+								endpoint: "https://other.test",
 							},
 						}),
-					);
-					const persisted = yield* Deferred.make<void>();
-					const release = yield* Deferred.make<void>();
-					const revisionChange = yield* Effect.forkChild(
-						inTransaction(
-							Effect.gen(function* () {
-								yield* persistUserPlugin(
-									providerPackage("v2", true, original.manifest.metadata.packageId),
-									{ scope: "user", ownerId: owner },
-								);
-								yield* Deferred.succeed(persisted, undefined);
-								yield* Deferred.await(release);
-							}),
-						),
-					);
-					yield* Deferred.await(persisted);
-					const save = yield* Effect.forkChild(
-						inTransaction(
-							integrations.updateForUser({
-								userId: owner,
-								integrationId: created.id,
-								providerSpecifics: {
-									kind: "notes",
-									token: "secret-b",
-									endpoint: "https://other.test",
-								},
-							}),
-						),
-					);
-					expect(yield* waitForLockedTransaction()).toBe(true);
-					yield* Deferred.succeed(release, undefined);
-					yield* Fiber.join(revisionChange);
-					yield* Fiber.join(save);
-					expect(yield* clientProviderSpecifics(created.id)).toEqual({ kind: "notes" });
-					expect(
-						(yield* integrations.getForUser({ userId: owner, integrationId: created.id }))
-							?.providerSpecifics,
-					).toMatchObject({ endpoint: "https://other.test" });
-				}),
-		);
-	});
+					),
+				);
+				expect(yield* waitForLockedTransaction()).toBe(true);
+				yield* Deferred.succeed(release, undefined);
+				yield* Fiber.join(revisionChange);
+				yield* Fiber.join(save);
+				expect(yield* clientProviderSpecifics(created.id)).toEqual({ kind: "notes" });
+				expect(
+					(yield* integrations.getForUser({ userId: owner, integrationId: created.id }))
+						?.providerSpecifics,
+				).toMatchObject({ endpoint: "https://other.test" });
+			}),
+	);
 });

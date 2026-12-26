@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
@@ -82,16 +82,14 @@ const runs = [
 	run({ runId: "run-2", userId: "user-2", integrationId: "integration-2" }),
 ];
 
-layer(makeSyncLayer({}))((test) => {
-	test.effect("prepares runs for the requested user", () =>
-		Effect.gen(function* () {
-			const userId = UserId.make("user-1");
-			yield* runIntegrationSyncJob({ userId }, job);
+withLayer(() => makeSyncLayer({})).effect("prepares runs for the requested user", () =>
+	Effect.gen(function* () {
+		const userId = UserId.make("user-1");
+		yield* runIntegrationSyncJob({ userId }, job);
 
-			expect(yield* (yield* FakeIntegrationSync).preparedFor).toEqual([userId]);
-		}),
-	);
-});
+		expect(yield* (yield* FakeIntegrationSync).preparedFor).toEqual([userId]);
+	}),
+);
 
 const blockedFront = Array.from({ length: 105 }, (_unused, index) =>
 	run({
@@ -106,7 +104,7 @@ const recoveryTail = [
 ];
 const fairnessCalls: { before: string; after: null | IngestionRecoveryCursor }[] = [];
 const fairnessReleases: string[] = [];
-layer(
+withLayer(() =>
 	makeSyncLayer({
 		release: (owner) =>
 			Effect.sync(() => {
@@ -132,59 +130,55 @@ layer(
 				};
 			}),
 	}),
-)((test) => {
-	test.effect(
-		"passes more than 100 unreleasable owners to reach ready and cancelling tails with a fixed finite snapshot",
-		() =>
-			Effect.gen(function* () {
-				yield* runIntegrationSyncJob(payload, job);
-				expect(fairnessCalls).toHaveLength(2);
-				expect(fairnessCalls[1]?.before).toBe(fairnessCalls[0]?.before);
-				expect(fairnessCalls[1]?.after?.id).toBe<unknown>("blocked-099");
-				expect(fairnessReleases).toEqual(
-					[...blockedFront, ...recoveryTail].map((owner) => owner.runId),
-				);
-				expect(
-					(yield* (yield* FakeIntegrationSync).executions).map((owner) => owner.executionId),
-				).toEqual(["ready-tail"]);
-			}),
-	);
-});
-
-layer(makeSyncLayer({ recovery: runs, execute: (options) => Effect.succeed(options.executionId) }))(
-	(test) => {
-		test.effect("dispatches a process run for every eligible integration from the body", () =>
-			Effect.gen(function* () {
-				yield* runIntegrationSyncJob(payload, job);
-
-				expect(yield* (yield* FakeIntegrationSync).executions).toMatchObject([
-					{
-						discard: true,
-						executionId: "run-1",
-						payload: {
-							runId: "run-1",
-							userId: "user-1",
-							integrationId: "integration-1",
-							accountUserId: UserId.make("user-1"),
-						},
-					},
-					{
-						discard: true,
-						executionId: "run-2",
-						payload: {
-							runId: "run-2",
-							userId: "user-2",
-							integrationId: "integration-2",
-							accountUserId: UserId.make("user-2"),
-						},
-					},
-				]);
-			}),
-		);
-	},
+).effect(
+	"passes more than 100 unreleasable owners to reach ready and cancelling tails with a fixed finite snapshot",
+	() =>
+		Effect.gen(function* () {
+			yield* runIntegrationSyncJob(payload, job);
+			expect(fairnessCalls).toHaveLength(2);
+			expect(fairnessCalls[1]?.before).toBe(fairnessCalls[0]?.before);
+			expect(fairnessCalls[1]?.after?.id).toBe<unknown>("blocked-099");
+			expect(fairnessReleases).toEqual(
+				[...blockedFront, ...recoveryTail].map((owner) => owner.runId),
+			);
+			expect(
+				(yield* (yield* FakeIntegrationSync).executions).map((owner) => owner.executionId),
+			).toEqual(["ready-tail"]);
+		}),
 );
 
-layer(
+withLayer(() =>
+	makeSyncLayer({ recovery: runs, execute: (options) => Effect.succeed(options.executionId) }),
+).effect("dispatches a process run for every eligible integration from the body", () =>
+	Effect.gen(function* () {
+		yield* runIntegrationSyncJob(payload, job);
+
+		expect(yield* (yield* FakeIntegrationSync).executions).toMatchObject([
+			{
+				discard: true,
+				executionId: "run-1",
+				payload: {
+					runId: "run-1",
+					userId: "user-1",
+					integrationId: "integration-1",
+					accountUserId: UserId.make("user-1"),
+				},
+			},
+			{
+				discard: true,
+				executionId: "run-2",
+				payload: {
+					runId: "run-2",
+					userId: "user-2",
+					integrationId: "integration-2",
+					accountUserId: UserId.make("user-2"),
+				},
+			},
+		]);
+	}),
+);
+
+withLayer(() =>
 	makeSyncLayer({
 		recovery: runs,
 		execute: (options) =>
@@ -192,17 +186,15 @@ layer(
 				? Effect.die("dispatch boom")
 				: Effect.succeed(options.executionId),
 	}),
-)((test) => {
-	test.effect("swallows a run dispatch failure and continues to the remaining runs", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(runIntegrationSyncJob(payload, job));
-			expect(exit._tag).toBe("Success");
-			expect(
-				(yield* (yield* FakeIntegrationSync).executions).map(({ executionId }) => executionId),
-			).toEqual(["run-1", "run-2"]);
-		}),
-	);
-});
+).effect("swallows a run dispatch failure and continues to the remaining runs", () =>
+	Effect.gen(function* () {
+		const exit = yield* Effect.exit(runIntegrationSyncJob(payload, job));
+		expect(exit._tag).toBe("Success");
+		expect(
+			(yield* (yield* FakeIntegrationSync).executions).map(({ executionId }) => executionId),
+		).toEqual(["run-1", "run-2"]);
+	}),
+);
 
 const committed: IntegrationSyncRun[] = [];
 const admissionOrder: string[] = [];
@@ -211,7 +203,7 @@ const concurrent = run({
 	runId: "postcutoff-delivery",
 	integrationId: "integration-1",
 });
-layer(
+withLayer(() =>
 	makeSyncLayer({
 		prepare: () =>
 			Effect.sync(() => {
@@ -238,22 +230,20 @@ layer(
 				};
 			}),
 	}),
-)((test) => {
-	test.effect("discovers committed yank runs only through the post-admission snapshot", () =>
-		Effect.gen(function* () {
-			yield* runIntegrationSyncJob(payload, job);
-			expect(admissionOrder).toEqual(["admission", "cutoff", "scan"]);
-			expect(
-				(yield* (yield* FakeIntegrationSync).executions).map((owner) => owner.executionId),
-			).toEqual(runs.map((owner) => owner.runId));
-		}),
-	);
-});
+).effect("discovers committed yank runs only through the post-admission snapshot", () =>
+	Effect.gen(function* () {
+		yield* runIntegrationSyncJob(payload, job);
+		expect(admissionOrder).toEqual(["admission", "cutoff", "scan"]);
+		expect(
+			(yield* (yield* FakeIntegrationSync).executions).map((owner) => owner.executionId),
+		).toEqual(runs.map((owner) => owner.runId));
+	}),
+);
 
 const partialAdmissions: IntegrationSyncRun[] = [];
 let admissionAttempts = 0;
 let partialCutoffs = 0;
-layer(
+withLayer(() =>
 	makeSyncLayer({
 		page: () => Effect.sync(() => ({ next: null, runs: [...partialAdmissions] })),
 		cutoff: () =>
@@ -275,37 +265,33 @@ layer(
 				return yield* Effect.void;
 			}),
 	}),
-)((test) => {
-	test.effect("recovers earlier committed owners after partial admission fails and retries", () =>
-		Effect.gen(function* () {
-			const first = yield* Effect.exit(runIntegrationSyncJob(payload, job));
-			expect(first._tag).toBe("Failure");
-			expect(partialAdmissions.map((owner) => owner.runId)).toEqual<unknown>(["run-1"]);
-			expect(partialCutoffs).toBe(0);
-			expect(yield* (yield* FakeIntegrationSync).executions).toEqual([]);
-			yield* runIntegrationSyncJob(payload, job);
-			expect(admissionAttempts).toBe(2);
-			expect(partialCutoffs).toBe(1);
-			expect(
-				(yield* (yield* FakeIntegrationSync).executions).map((owner) => owner.executionId),
-			).toEqual(["run-1", "run-2"]);
-		}),
-	);
-});
+).effect("recovers earlier committed owners after partial admission fails and retries", () =>
+	Effect.gen(function* () {
+		const first = yield* Effect.exit(runIntegrationSyncJob(payload, job));
+		expect(first._tag).toBe("Failure");
+		expect(partialAdmissions.map((owner) => owner.runId)).toEqual<unknown>(["run-1"]);
+		expect(partialCutoffs).toBe(0);
+		expect(yield* (yield* FakeIntegrationSync).executions).toEqual([]);
+		yield* runIntegrationSyncJob(payload, job);
+		expect(admissionAttempts).toBe(2);
+		expect(partialCutoffs).toBe(1);
+		expect(
+			(yield* (yield* FakeIntegrationSync).executions).map((owner) => owner.executionId),
+		).toEqual(["run-1", "run-2"]);
+	}),
+);
 
-layer(
+withLayer(() =>
 	makeSyncLayer({
 		recovery: runs,
 		release: (owner) =>
 			owner.runId === "run-1" ? Effect.die("release failed") : Effect.succeed(true),
 	}),
-)((test) => {
-	test.effect("continues past a failed release without dispatching that owner", () =>
-		Effect.gen(function* () {
-			yield* runIntegrationSyncJob(payload, job);
-			expect(
-				(yield* (yield* FakeIntegrationSync).executions).map((owner) => owner.executionId),
-			).toEqual(["run-2"]);
-		}),
-	);
-});
+).effect("continues past a failed release without dispatching that owner", () =>
+	Effect.gen(function* () {
+		yield* runIntegrationSyncJob(payload, job);
+		expect(
+			(yield* (yield* FakeIntegrationSync).executions).map((owner) => owner.executionId),
+		).toEqual(["run-2"]);
+	}),
+);

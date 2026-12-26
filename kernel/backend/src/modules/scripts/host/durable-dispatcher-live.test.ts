@@ -20,7 +20,7 @@ import type { SandboxInlineProgress } from "@ryot-io/sandbox/host/inline-progres
 import { makeSandboxShortWait } from "@ryot-io/sandbox/host/short-wait";
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
 import type { Scope } from "effect";
 import {
@@ -253,34 +253,34 @@ const hostCallLayer = (authority?: SandboxExecutionAuthority["Service"]) =>
 		}),
 	);
 
-layer(hostCallLayer())((test) => {
-	test.effect("journals each durable host call as one activity of the script's workflow", () =>
-		Effect.gen(function* () {
-			const executionId = "sandbox-parent";
-			const payload = {
-				subject,
-				scriptId,
-				input: {},
-				executionId,
-				lane: "background" as const,
-				resolutionMode: "exact" as const,
-				startedAt: "2026-08-06T00:00:00.000Z",
-			};
-			const dispatcher = yield* SandboxDurableHostDispatcher;
-			for (const index of [0, 1]) {
-				expect(
-					yield* dispatcher.dispatch(settingsRequest(index), payload, principal, executionId),
-				).toEqual(settingsRead);
-			}
-			const recorded = yield* RecordedHostCalls;
-			expect(yield* recorded.calls).toBe(2);
-			expect(yield* recorded.activities).toEqual([
-				"sandbox-host-0-getUserSettings",
-				"sandbox-host-1-getUserSettings",
-			]);
-		}),
-	);
-});
+const hostHarness = withLayer(hostCallLayer);
+
+hostHarness.effect("journals each durable host call as one activity of the script's workflow", () =>
+	Effect.gen(function* () {
+		const executionId = "sandbox-parent";
+		const payload = {
+			subject,
+			scriptId,
+			input: {},
+			executionId,
+			lane: "background" as const,
+			resolutionMode: "exact" as const,
+			startedAt: "2026-08-06T00:00:00.000Z",
+		};
+		const dispatcher = yield* SandboxDurableHostDispatcher;
+		for (const index of [0, 1]) {
+			expect(
+				yield* dispatcher.dispatch(settingsRequest(index), payload, principal, executionId),
+			).toEqual(settingsRead);
+		}
+		const recorded = yield* RecordedHostCalls;
+		expect(yield* recorded.calls).toBe(2);
+		expect(yield* recorded.activities).toEqual([
+			"sandbox-host-0-getUserSettings",
+			"sandbox-host-1-getUserSettings",
+		]);
+	}),
+);
 
 const runInlineHostCall = Effect.fnUntraced(function* (
 	request: ReturnType<typeof settingsRequest> = settingsRequest(2),
@@ -300,8 +300,9 @@ const runInlineHostCall = Effect.fnUntraced(function* (
 	return { result, pending: yield* Ref.get(pending) };
 });
 
-layer(hostCallLayer())((test) => {
-	test.effect("settles a host call inline and checkpoints its result without an activity", () =>
+hostHarness.effect(
+	"settles a host call inline and checkpoints its result without an activity",
+	() =>
 		Effect.gen(function* () {
 			const settled = yield* runInlineHostCall();
 			expect(settled.result).toEqual([settingsRead]);
@@ -310,32 +311,27 @@ layer(hostCallLayer())((test) => {
 			expect(yield* recorded.calls).toBe(1);
 			expect(yield* recorded.activities).toEqual([]);
 		}),
-	);
-});
+);
 
-layer(hostCallLayer())((test) => {
-	test.effect("defers the run when a host call cannot settle inline", () =>
-		Effect.gen(function* () {
-			expect(
-				yield* runInlineHostCall({ ...settingsRequest(2), name: "getUserPreferences" }),
-			).toEqual({ pending: [], result: null });
-			expect(yield* (yield* RecordedHostCalls).calls).toBe(0);
-		}),
-	);
-});
+hostHarness.effect("defers the run when a host call cannot settle inline", () =>
+	Effect.gen(function* () {
+		expect(yield* runInlineHostCall({ ...settingsRequest(2), name: "getUserPreferences" })).toEqual(
+			{ pending: [], result: null },
+		);
+		expect(yield* (yield* RecordedHostCalls).calls).toBe(0);
+	}),
+);
 
-layer(
+withLayer(() =>
 	hostCallLayer({
 		resolve: () => Effect.fail(new SandboxRunError({ message: "Revoked", kind: "script-failure" })),
 	}),
-)((test) => {
-	test.effect("settles inline host calls on the run's authority without resolving it again", () =>
-		Effect.gen(function* () {
-			expect((yield* runInlineHostCall()).result).toEqual([settingsRead]);
-			expect(yield* (yield* RecordedHostCalls).calls).toBe(1);
-		}),
-	);
-});
+).effect("settles inline host calls on the run's authority without resolving it again", () =>
+	Effect.gen(function* () {
+		expect((yield* runInlineHostCall()).result).toEqual([settingsRead]);
+		expect(yield* (yield* RecordedHostCalls).calls).toBe(1);
+	}),
+);
 
 class RecordedImportHostInputs extends Context.Service<
 	RecordedImportHostInputs,
@@ -373,8 +369,9 @@ const importHostDispatchLayer = Layer.unwrap(
 	}),
 );
 
-layer(importHostDispatchLayer)((test) => {
-	test.effect("dispatches durable import host calls with their trusted run subject", () =>
+withLayer(importHostDispatchLayer).effect(
+	"dispatches durable import host calls with their trusted run subject",
+	() =>
 		Effect.gen(function* () {
 			const importRunId = ImportRunId.make("run-1");
 			const importSubject = { importRunId, type: "user" as const, userId: UserId.make("user-1") };
@@ -412,8 +409,7 @@ layer(importHostDispatchLayer)((test) => {
 				{ context, subject: importSubject, executionId: "run-1-import-host-1" },
 			]);
 		}),
-	);
-});
+);
 
 const providerOrigin = "https://provider.test";
 const openOrigin = "https://open.test";
@@ -677,10 +673,7 @@ const httpCase = (
 		unknown,
 		Scope.Scope | Layer.Success<ReturnType<typeof httpDispatchLayer>>
 	>,
-) =>
-	layer(httpDispatchLayer(options))((test) => {
-		test.effect(name, body);
-	});
+) => withLayer(() => httpDispatchLayer(options)).effect(name, body);
 
 const httpEvents = (events: ReadonlyArray<string>) => withPrefix(events, "http:");
 
@@ -1545,32 +1538,30 @@ const interruptedDispatchLayer = Layer.unwrap(
 	}),
 );
 
-layer(interruptedDispatchLayer)((test) => {
-	test.effect("does not swallow coordination interruption", () =>
-		Effect.gen(function* () {
-			const dispatcher = yield* SandboxDurableHostDispatcher;
-			const exit = yield* Effect.exit(
-				dispatcher.dispatch(
-					{
-						index: 0,
-						kind: "host",
-						name: "httpCall",
-						args: { capability: "httpCall", args: ["GET", "https://provider.test"] },
-					},
-					{
-						scriptId,
-						input: {},
-						lane: "background",
-						resolutionMode: "exact",
-						subject: principal.subject,
-						executionId: interruptedExecutionId,
-						startedAt: "2026-01-01T00:00:00.000Z",
-					},
-					principal,
-					interruptedExecutionId,
-				),
-			);
-			expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true);
-		}),
-	);
-});
+withLayer(interruptedDispatchLayer).effect("does not swallow coordination interruption", () =>
+	Effect.gen(function* () {
+		const dispatcher = yield* SandboxDurableHostDispatcher;
+		const exit = yield* Effect.exit(
+			dispatcher.dispatch(
+				{
+					index: 0,
+					kind: "host",
+					name: "httpCall",
+					args: { capability: "httpCall", args: ["GET", "https://provider.test"] },
+				},
+				{
+					scriptId,
+					input: {},
+					lane: "background",
+					resolutionMode: "exact",
+					subject: principal.subject,
+					executionId: interruptedExecutionId,
+					startedAt: "2026-01-01T00:00:00.000Z",
+				},
+				principal,
+				interruptedExecutionId,
+			),
+		);
+		expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(true);
+	}),
+);

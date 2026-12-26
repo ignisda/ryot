@@ -4,7 +4,7 @@ import { BunServices } from "@effect/platform-bun";
 import { fixtureManifest, testPluginPackageId } from "@ryot-io/contract/testing";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Cause, Context, Effect, Exit, Layer } from "effect";
 
 import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
@@ -76,8 +76,9 @@ const expectWorkerUnavailable = (exit: Exit.Exit<unknown, unknown>) => {
 	expect(Cause.squash(exit.cause)).toMatchObject({ _tag: "CompilerWorkerUnavailable" });
 };
 
-layer(ingestionLayer(1), { excludeTestServices: true })((test) => {
-	test.effect("fails a system install whose source check outlasts the worker time limit", () =>
+withLayer(() => ingestionLayer(1)).live(
+	"fails a system install whose source check outlasts the worker time limit",
+	() =>
 		Effect.gen(function* () {
 			const ingestion = yield* PluginIngestionService;
 			const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
@@ -87,78 +88,68 @@ layer(ingestionLayer(1), { excludeTestServices: true })((test) => {
 			);
 			yield* expectNoPlugins;
 		}),
-	);
-});
+);
 
-layer(ingestionLayer(500), { excludeTestServices: true })((test) => {
-	test.effect(
-		"rolls back a persisted system package whose definition set outlasts the worker time limit",
-		() =>
-			Effect.gen(function* () {
-				const ingestion = yield* PluginIngestionService;
-				const repository = yield* PluginRepository;
-				const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
-				const normalized = normalizePluginPackage(yield* normalizeInMemorySource(source));
+withLayer(() => ingestionLayer(500)).live(
+	"rolls back a persisted system package whose definition set outlasts the worker time limit",
+	() =>
+		Effect.gen(function* () {
+			const ingestion = yield* PluginIngestionService;
+			const repository = yield* PluginRepository;
+			const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
+			const normalized = normalizePluginPackage(yield* normalizeInMemorySource(source));
 
-				const exit = yield* Effect.exit(
-					ingestion.synchronizeSystemPlugins(
-						[],
-						repository.persist(normalized, { ownerId: null, scope: "system" }),
-					),
+			const exit = yield* Effect.exit(
+				ingestion.synchronizeSystemPlugins(
+					[],
+					repository.persist(normalized, { ownerId: null, scope: "system" }),
+				),
+			);
+
+			expectWorkerUnavailable(exit);
+			yield* expectNoPlugins;
+		}),
+);
+
+withLayer(database).live(
+	"reuses the last successful full definition check only for identical inputs and validator",
+	() =>
+		Effect.gen(function* () {
+			const synchronize = Effect.fnUntraced(function* (timeoutMs: number, validatorHash?: string) {
+				const services = yield* Layer.build(ingestionService(timeoutMs, validatorHash));
+				yield* Context.get(services, PluginIngestionService).synchronizeSystemPlugins(
+					[],
+					Effect.void,
 				);
-
-				expectWorkerUnavailable(exit);
-				yield* expectNoPlugins;
-			}),
-	);
-});
-
-layer(database, { excludeTestServices: true })((test) => {
-	test.effect(
-		"reuses the last successful full definition check only for identical inputs and validator",
-		() =>
-			Effect.gen(function* () {
-				const synchronize = Effect.fnUntraced(function* (
-					timeoutMs: number,
-					validatorHash?: string,
-				) {
-					const services = yield* Layer.build(ingestionService(timeoutMs, validatorHash));
-					yield* Context.get(services, PluginIngestionService).synchronizeSystemPlugins(
-						[],
-						Effect.void,
-					);
-				});
-				yield* synchronize(60_000);
-				yield* synchronize(1);
-				expectWorkerUnavailable(yield* Effect.exit(synchronize(1, "changed")));
-				yield* synchronize(1);
-			}),
-	);
-});
-layer(ingestionLayer(60_000), { excludeTestServices: true })((test) => {
-	test.effect(
-		"rejecting one declaration rolls back every bundled revision and the validation record",
-		() =>
-			Effect.gen(function* () {
-				const ingestion = yield* PluginIngestionService;
-				const first = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
-				const invalid = fixtureManifest(testPluginPackageId());
-				const [signal] = invalid.signalSchemas;
-				assert(signal);
-				const second = yield* loadPluginSource(fixturePackageRoot(), {
-					...invalid,
-					signalSchemas: [{ ...signal, notificationHookSlug: "missing.notification" }],
-				});
-				const exit = yield* Effect.exit(
-					ingestion.synchronizeSystemPlugins([first, second], Effect.void),
-				);
-				assert(Exit.isFailure(exit));
-				expect(Cause.squash(exit.cause)).toMatchObject({ _tag: "PluginValidationError" });
-				yield* expectNoPlugins;
-				const session = yield* DatabaseSession;
-				expect(
-					yield* session.run((db) => db.select().from(tables.systemDefinitionValidation)),
-				).toEqual([]);
-			}),
-	);
-});
+			});
+			yield* synchronize(60_000);
+			yield* synchronize(1);
+			expectWorkerUnavailable(yield* Effect.exit(synchronize(1, "changed")));
+			yield* synchronize(1);
+		}),
+);
+withLayer(() => ingestionLayer(60_000)).live(
+	"rejecting one declaration rolls back every bundled revision and the validation record",
+	() =>
+		Effect.gen(function* () {
+			const ingestion = yield* PluginIngestionService;
+			const first = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
+			const invalid = fixtureManifest(testPluginPackageId());
+			const [signal] = invalid.signalSchemas;
+			assert(signal);
+			const second = yield* loadPluginSource(fixturePackageRoot(), {
+				...invalid,
+				signalSchemas: [{ ...signal, notificationHookSlug: "missing.notification" }],
+			});
+			const exit = yield* Effect.exit(
+				ingestion.synchronizeSystemPlugins([first, second], Effect.void),
+			);
+			assert(Exit.isFailure(exit));
+			expect(Cause.squash(exit.cause)).toMatchObject({ _tag: "PluginValidationError" });
+			yield* expectNoPlugins;
+			const session = yield* DatabaseSession;
+			expect(
+				yield* session.run((db) => db.select().from(tables.systemDefinitionValidation)),
+			).toEqual([]);
+		}),
+);

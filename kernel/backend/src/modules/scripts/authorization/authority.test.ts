@@ -4,7 +4,7 @@ import { SandboxRunError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { SandboxExecutionAuthority } from "@ryot-io/sandbox/host/authority";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
@@ -15,39 +15,37 @@ import { makeUserPluginRevision, makeUserPrincipal } from "./principal.test-supp
 
 const owner = UserId.make("owner");
 
-layer(
+withLayer(() =>
 	SandboxExecutionAuthorityLive.pipe(
 		Layer.provide(
 			Layer.mergeAll(Layer.mock(DatabaseSession)({}), makeSandboxRepositoryTestLayer()),
 		),
 	),
-)("plugin build authority", (test) => {
-	test.effect("trusts a build as its owner without a pin", () =>
-		Effect.gen(function* () {
-			const authority = yield* SandboxExecutionAuthority;
-			expect(
-				yield* authority.resolve(
-					makeUserPrincipal({ subject: { userId: owner, type: "plugin-build" } }),
-				),
-			).toBe("user");
-			assertExitFails(
-				yield* Effect.exit(
-					authority.resolve(
-						makeUserPrincipal({
-							subject: { userId: owner, type: "plugin-build" },
-							pluginRevision: makeUserPluginRevision({
-								slug: "built",
-								ownerId: owner,
-								compiledHashes: {},
-							}),
+).effect("trusts a build as its owner without a pin", () =>
+	Effect.gen(function* () {
+		const authority = yield* SandboxExecutionAuthority;
+		expect(
+			yield* authority.resolve(
+				makeUserPrincipal({ subject: { userId: owner, type: "plugin-build" } }),
+			),
+		).toBe("user");
+		assertExitFails(
+			yield* Effect.exit(
+				authority.resolve(
+					makeUserPrincipal({
+						subject: { userId: owner, type: "plugin-build" },
+						pluginRevision: makeUserPluginRevision({
+							slug: "built",
+							ownerId: owner,
+							compiledHashes: {},
 						}),
-					),
+					}),
 				),
-				new SandboxRunError({
-					kind: "missing-artifact",
-					message: "Sandbox execution pin does not match its stored authority",
-				}),
-			);
-		}),
-	);
-});
+			),
+			new SandboxRunError({
+				kind: "missing-artifact",
+				message: "Sandbox execution pin does not match its stored authority",
+			}),
+		);
+	}),
+);

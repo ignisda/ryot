@@ -8,7 +8,7 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@ryot-io/testing/effect-test";
+import { withLayer } from "@ryot-io/testing/effect-test";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
@@ -46,8 +46,9 @@ const roots = Layer.mergeAll(
 	implementWorkflow(ProcessIntegrationRunWorkflow, firstActivity),
 ).pipe(Layer.provideMerge(inactiveEngine));
 
-layer(isolatedDatabaseLayer("import_cancellation"))((test) => {
-	test.effect("cancels both persisted roots after restart before their first activation", () =>
+withLayer(() => isolatedDatabaseLayer("import_cancellation")).effect(
+	"cancels both persisted roots after restart before their first activation",
+	() =>
 		Effect.gen(function* () {
 			const database = yield* DatabaseSession;
 			const userId = UserId.make("owner");
@@ -137,5 +138,4 @@ layer(isolatedDatabaseLayer("import_cancellation"))((test) => {
 				}).pipe(Effect.provide(services));
 			}).pipe(Effect.scoped);
 		}),
-	);
-});
+);
