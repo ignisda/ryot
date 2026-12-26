@@ -2,7 +2,6 @@ import { Layer } from "effect";
 
 import { AuthServiceLive } from "#modules/accounts/auth/layer";
 import { ChangeSetsLive } from "#modules/changes/layer";
-import { RelationshipSchemaReaderLive } from "#modules/definitions/layer";
 import { DefinitionRepository } from "#modules/definitions/repository";
 import { EntitiesRepositoryLive } from "#modules/entities/repository";
 import { ImportsServiceLive, IngestionExecutionLive } from "#modules/imports/layer";
@@ -36,7 +35,6 @@ export const TestSupportServicesLive = Layer.mergeAll(
 				RelationshipsRepository.layer,
 				PluginIngestionServiceLive,
 				PluginInstallationRuntimeLive,
-				RelationshipSchemaReaderLive,
 			),
 		),
 		Layer.provide(DefinitionRepository.layer),

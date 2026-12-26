@@ -16,7 +16,6 @@ import {
 	type ListedEntity,
 } from "@ryot-io/contract/modules/entities/schemas";
 import { EventBadRequest } from "@ryot-io/contract/modules/events/schemas";
-import type { EntitySchemaReference } from "@ryot-io/contract/modules/plugins/references";
 import {
 	AutomationExecutionId,
 	EntityId,
@@ -31,7 +30,6 @@ import {
 	SandboxScriptId,
 	UserId,
 } from "@ryot-io/contract/schema/brands";
-import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { scriptsDigestOf } from "@ryot-io/sandbox/host/executor.test-support";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
@@ -47,7 +45,7 @@ import type { Changes, RelationshipEvent } from "#modules/changes/changes";
 import { CommitConflict } from "#modules/changes/conflict";
 import { type CommitResult, emptyCommitResult } from "#modules/changes/receipts";
 import { ChangeSets } from "#modules/changes/service";
-import { RelationshipSchemaReader } from "#modules/definitions/relationship-schemas";
+import { DefinitionRepository } from "#modules/definitions/repository";
 import { EntitiesRepository } from "#modules/entities/repository";
 import type { DomainLifecycleCommand } from "#modules/entities/write-context";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
@@ -100,52 +98,22 @@ const membership = {
 };
 const memberOfSchema = {
 	pluginId: null,
-	isBuiltin: true,
 	slug: "member-of",
 	sourceEntitySchemaSlug: null,
 	targetEntitySchemaSlug: null,
-	id: RelationshipSchemaSlug.make("member-of"),
-	name: { namespace: "kernel", key: "test.member-of" },
+	name: { key: "test.member-of" },
 	propertiesSchema: { fields: {}, unknownKeys: "passthrough" as const },
-};
-const collectionPropertiesSchema = {
-	fields: {
-		description: { label: "Description", type: "string" as const, description: "Description" },
-		membershipFields: {
-			type: "array" as const,
-			label: "Membership Fields",
-			description: "Membership Fields",
-			items: {
-				properties: {},
-				label: "Field",
-				description: "Field",
-				type: "object" as const,
-				unknownKeys: "passthrough" as const,
-			},
-		},
-	},
-} satisfies PropertySchema;
-const collectionEntitySchema = {
-	id: EntitySchemaSlug.make("collection"),
-	propertiesSchema: collectionPropertiesSchema,
-	entitySchemaSlug: EntitySchemaSlug.make("collection"),
-	entitySchema: {
-		owner: { kind: "kernel" },
-		slug: EntitySchemaSlug.make("collection"),
-	} satisfies EntitySchemaReference,
 };
 const addEventSchema = {
 	pluginId: null,
 	slug: "add-entity-to-collection",
 	propertiesSchema: { fields: {} },
 	name: { key: "test.add-entity-to-collection" },
-	id: EventSchemaSlug.make("add-event-schema-id"),
 };
 const removeEventSchema = {
 	pluginId: null,
 	propertiesSchema: { fields: {} },
 	slug: "remove-entity-from-collection",
-	id: EventSchemaSlug.make("remove-event-schema-id"),
 	name: { key: "test.remove-entity-from-collection" },
 };
 const noteFields = [{ key: "note", type: "text", label: "Note", required: false }];
@@ -168,7 +136,6 @@ const committedDeletion: RelationshipWriteResult = {
 	},
 };
 const mockCollections = Layer.mock(CollectionsRepository);
-const mockRelationshipSchemas = Layer.mock(RelationshipSchemaReader);
 
 type EntityDeleteCall = readonly [
 	NonNullable<NonNullable<Changes["entities"]>["deletes"]>,
@@ -314,11 +281,6 @@ const makeServiceLayer = (
 					findMembership: () => Effect.succeed(null),
 					findCollectionsByNameForUser: () => Effect.succeed([]),
 					getCollectionById: () => Effect.succeed(collectionEntity),
-					getBuiltinCollectionSchema: () => Effect.succeed(collectionEntitySchema),
-					findBuiltinEventSchemaBySlug: (reference) =>
-						Effect.succeed(
-							reference.slug === "add-entity-to-collection" ? addEventSchema : removeEventSchema,
-						),
 					getEntityForMembership: () =>
 						Effect.succeed({
 							id: entityId,
@@ -328,7 +290,22 @@ const makeServiceLayer = (
 						}),
 					...options.collections,
 				}),
-				mockRelationshipSchemas({ findKernelBySlug: () => Effect.succeed(memberOfSchema) }),
+				Layer.mock(DefinitionRepository)({
+					findGlobalRelationshipSchema: () => Effect.succeed(memberOfSchema),
+					findGlobalEntitySchema: () =>
+						Effect.succeed({
+							pluginId: null,
+							icon: "collection",
+							slug: "collection",
+							mergeIdentityProperties: [],
+							name: { key: "test.collection" },
+							propertiesSchema: { fields: {} },
+							eventSchemas: {
+								[addEventSchema.slug]: addEventSchema,
+								[removeEventSchema.slug]: removeEventSchema,
+							},
+						}),
+				}),
 				Layer.mock(ChangeSets)({
 					commit: fakeCommit(({ changes, command: lifecycle, options: { writer } }) => {
 						const userId = writer.kind === "kernel" ? writer.scopeUserId : null;
@@ -665,7 +642,7 @@ layer(
 				expect(input).toMatchObject({
 					userId: user.id,
 					lifecycle: { kernelCollection: true },
-					entitySchemaSlug: collectionEntitySchema.entitySchema.slug,
+					entitySchemaSlug: collectionEntity.entitySchemaSlug,
 					target: {
 						kind: "update",
 						entityId: collectionId,
@@ -728,7 +705,7 @@ layer(makeServiceLayer())((test) => {
 				expect(result).toEqual({ id: collectionId });
 				const [[deletes, lifecycle] = []] = yield* (yield* CollectionCalls).deletedEntities;
 				expect(deletes).toEqual([
-					{ entityId: collectionId, entitySchemaSlug: collectionEntitySchema.entitySchemaSlug },
+					{ entityId: collectionId, entitySchemaSlug: collectionEntity.entitySchemaSlug },
 				]);
 				expect(lifecycle).toMatchObject({
 					kernelCollection: true,
@@ -811,7 +788,10 @@ layer(makeServiceLayer())((test) => {
 						entitySchemaSlug: "record",
 					},
 					event: {
-						...membershipEvent(addEventSchema.id, "collection:add-membership"),
+						...membershipEvent(
+							EventSchemaSlug.make(addEventSchema.slug),
+							"collection:add-membership",
+						),
 						occurredAt: membershipCommand?.occurredAt,
 					},
 				});
@@ -850,8 +830,11 @@ layer(
 				const [created] = yield* calls.eventCreates;
 				expect(created).toMatchObject({
 					command: relationshipCommand,
-					event: membershipEvent(removeEventSchema.id, "collection:remove-membership"),
 					properties: { relationshipId, relationshipProperties: { rank: 3, note: "kept" } },
+					event: membershipEvent(
+						EventSchemaSlug.make(removeEventSchema.slug),
+						"collection:remove-membership",
+					),
 				});
 			}),
 		testTimeout,

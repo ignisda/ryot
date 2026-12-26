@@ -1,20 +1,14 @@
 import { COLLECTION_MEMBERSHIP_SLUG } from "@ryot-io/contract/modules/collections/membership";
-import type {
-	EntitySchemaReference,
-	EventSchemaReference,
-} from "@ryot-io/contract/modules/plugins/references";
 import type { UserId } from "@ryot-io/contract/schema/brands";
 import {
 	EntityId,
 	EntitySchemaSlug,
-	EventSchemaSlug,
 	RelationshipId,
 	SandboxProviderId,
 } from "@ryot-io/contract/schema/brands";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
-import { DefinitionRepository } from "#modules/definitions/repository";
 import { DatabaseSession } from "#platform/db/session";
 import * as schema from "#schema/tables/combined";
 
@@ -73,27 +67,6 @@ export class CollectionsRepository extends Context.Service<CollectionsRepository
 	{
 		make: Effect.gen(function* () {
 			const session = yield* DatabaseSession;
-			const definitions = yield* DefinitionRepository;
-			const getBuiltinCollectionSchema = Effect.fn(
-				"CollectionsRepository.getBuiltinCollectionSchema",
-			)(function* () {
-				const definition = yield* definitions.findGlobalEntitySchema({
-					owner: { kind: "kernel" },
-					slug: EntitySchemaSlug.make("collection"),
-				});
-				return definition
-					? {
-							id: EntitySchemaSlug.make(definition.slug),
-							propertiesSchema: definition.propertiesSchema,
-							entitySchemaSlug: EntitySchemaSlug.make(definition.slug),
-							entitySchema: {
-								owner: { kind: "kernel" },
-								slug: EntitySchemaSlug.make(definition.slug),
-							} satisfies EntitySchemaReference,
-						}
-					: null;
-			});
-
 			const findCollectionsByNameForUser = Effect.fn(
 				"CollectionsRepository.findCollectionsByNameForUser",
 			)(function* (input: { userId: UserId; names: ReadonlyArray<string> }) {
@@ -181,21 +154,12 @@ export class CollectionsRepository extends Context.Service<CollectionsRepository
 				},
 			);
 
-			const findBuiltinEventSchemaBySlug = Effect.fn(
-				"CollectionsRepository.findBuiltinEventSchemaBySlug",
-			)(function* (reference: EventSchemaReference) {
-				const event = yield* definitions.findGlobalEventSchema(reference);
-				return event ? { ...event, id: EventSchemaSlug.make(event.slug) } : null;
-			});
-
 			return {
 				findMembership,
 				getOrderRevision,
 				getCollectionById,
 				getEntityForMembership,
-				getBuiltinCollectionSchema,
 				findCollectionsByNameForUser,
-				findBuiltinEventSchemaBySlug,
 			};
 		}),
 	},

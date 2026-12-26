@@ -33,7 +33,6 @@ import { CommitConflict } from "#modules/changes/conflict";
 import { ChangeSets } from "#modules/changes/service";
 import { CollectionsRepository } from "#modules/collections/repository";
 import { CollectionsService } from "#modules/collections/service";
-import { RelationshipSchemaReader } from "#modules/definitions/relationship-schemas";
 import { DefinitionRepository } from "#modules/definitions/repository";
 import { EntityImportWorkflowOperations } from "#modules/entities/providers/operations-workflow";
 import { StatementLog } from "#modules/entities/statement-recording.test-support";
@@ -495,9 +494,7 @@ layer(
 	Layer.provideMerge(
 		Layer.mergeAll(
 			Layer.provideMerge(
-				CollectionsService.layer.pipe(
-					Layer.provide(Layer.merge(CollectionsRepository.layer, RelationshipSchemaReader.layer)),
-				),
+				CollectionsService.layer.pipe(Layer.provide(CollectionsRepository.layer)),
 				Layer.provideMerge(SandboxRepository.layer, eventGroupWorkflowLayer),
 			),
 			Layer.mock(JobQueue)({}),

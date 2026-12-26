@@ -16,7 +16,13 @@ import {
 } from "@ryot-io/contract/modules/collections/schemas";
 import type { EntityBadRequest, EntityNotFound } from "@ryot-io/contract/modules/entities/schemas";
 import type { RelationshipBadRequest } from "@ryot-io/contract/modules/relationships/schemas";
-import { type EntityId, EventSchemaSlug, type UserId } from "@ryot-io/contract/schema/brands";
+import {
+	type EntityId,
+	EntitySchemaSlug,
+	EventSchemaSlug,
+	RelationshipSchemaSlug,
+	type UserId,
+} from "@ryot-io/contract/schema/brands";
 import { parsePropertyValues } from "@ryot-io/contract/schema/property-values";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
@@ -31,7 +37,7 @@ import {
 import type { CommitConflict } from "#modules/changes/conflict";
 import { savedEntity } from "#modules/changes/receipts";
 import { ChangeSets } from "#modules/changes/service";
-import { RelationshipSchemaReader } from "#modules/definitions/relationship-schemas";
+import { DefinitionRepository } from "#modules/definitions/repository";
 import {
 	type DomainLifecycleCommand,
 	kernelCollectionLifecycleCommand,
@@ -143,47 +149,39 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 		make: Effect.gen(function* () {
 			const changes = yield* ChangeSets;
 			const repository = yield* CollectionsRepository;
-			const relationshipSchemasRepository = yield* RelationshipSchemaReader;
-			const memberOfSchema = yield* Effect.cached(
-				relationshipSchemasRepository
-					.findKernelBySlug(COLLECTION_MEMBERSHIP_SLUG)
+			const definitions = yield* DefinitionRepository;
+			const memberOfSlug = yield* Effect.cached(
+				definitions
+					.findGlobalRelationshipSchema({
+						owner: { kind: "kernel" },
+						slug: RelationshipSchemaSlug.make(COLLECTION_MEMBERSHIP_SLUG),
+					})
 					.pipe(
 						Effect.flatMap(
 							requireBuiltinOrDie("member-of relationship schema not found in database"),
 						),
+						Effect.map((schema) => schema.slug),
 					),
 			);
-
 			const collectionEntitySchema = yield* Effect.cached(
-				repository
-					.getBuiltinCollectionSchema()
+				definitions
+					.findGlobalEntitySchema({
+						owner: { kind: "kernel" },
+						slug: EntitySchemaSlug.make("collection"),
+					})
 					.pipe(
 						Effect.flatMap(
 							requireBuiltinOrDie("builtin collection entity schema not found in database"),
 						),
 					),
 			);
-
-			const getBuiltinCollectionEventSchema = Effect.fn(
-				"CollectionsService.getBuiltinCollectionEventSchema",
-			)(function* (slug: string) {
-				const entitySchema = yield* collectionEntitySchema;
-				return yield* repository.findBuiltinEventSchemaBySlug({
-					owner: { kind: "kernel" },
-					slug: EventSchemaSlug.make(slug),
-					entitySchemaSlug: entitySchema.entitySchemaSlug,
-				});
-			});
-
-			const addEventSchema = yield* Effect.cached(
-				getBuiltinCollectionEventSchema("add-entity-to-collection"),
+			const collectionSlug = Effect.map(collectionEntitySchema, (schema) =>
+				EntitySchemaSlug.make(schema.slug),
 			);
-
-			const removeEventSchema = yield* Effect.cached(
-				getBuiltinCollectionEventSchema("remove-entity-from-collection"),
-			);
-
-			const memberOfSlug = Effect.map(memberOfSchema, (schema) => schema.slug);
+			const membershipEventSlug = (slug: string) =>
+				Effect.map(collectionEntitySchema, ({ eventSchemas }) =>
+					eventSchemas[slug] ? EventSchemaSlug.make(slug) : null,
+				);
 
 			const assertNameAvailable = Effect.fnUntraced(function* (
 				userId: UserId,
@@ -237,15 +235,15 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 					prepareCollectionFields(payload.fields ?? [], new Set()),
 				);
 				yield* assertNameAvailable(user.id, name);
-				const entitySchema = yield* collectionEntitySchema;
+				const entitySchemaSlug = yield* collectionSlug;
 				const lifecycle = kernelCollectionLifecycleCommand(command);
 				const created = yield* saveCollection(
 					user.id,
 					{
 						name,
+						entitySchemaSlug,
 						target: { kind: "create" },
 						itemIdentity: lifecycle.itemIdentity,
-						entitySchemaSlug: entitySchema.entitySchemaSlug,
 						properties: collectionProperties(payload.description, fields),
 					},
 					lifecycle,
@@ -279,14 +277,14 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 					),
 				);
 				yield* assertNameAvailable(user.id, name, current.id);
-				const entitySchema = yield* collectionEntitySchema;
+				const entitySchemaSlug = yield* collectionSlug;
 				const lifecycle = kernelCollectionLifecycleCommand(command);
 				const updated = yield* saveCollection(
 					user.id,
 					{
 						name,
+						entitySchemaSlug,
 						itemIdentity: lifecycle.itemIdentity,
-						entitySchemaSlug: entitySchema.entitySchemaSlug,
 						properties: collectionProperties(payload.description, fields),
 						target: {
 							kind: "update",
@@ -323,19 +321,10 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 				payload: DeleteCollectionBody,
 				command: DomainLifecycleCommand,
 			) {
-				const entitySchema = yield* collectionEntitySchema;
+				const entitySchemaSlug = yield* collectionSlug;
 				const deleted = yield* changes
 					.commit(
-						{
-							entities: {
-								deletes: [
-									{
-										entityId: payload.collectionId,
-										entitySchemaSlug: entitySchema.entitySchemaSlug,
-									},
-								],
-							},
-						},
+						{ entities: { deletes: [{ entitySchemaSlug, entityId: payload.collectionId }] } },
 						kernelCollectionLifecycleCommand(command),
 						{ writer: kernelWriter(user.id) },
 					)
@@ -395,7 +384,7 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 							}),
 					),
 				);
-				const addEvent = yield* addEventSchema;
+				const addEvent = yield* membershipEventSlug("add-entity-to-collection");
 				const relationship = {
 					properties,
 					source: input.member,
@@ -409,7 +398,7 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 						? { ensures: [relationship] }
 						: { upserts: [{ ...relationship, propertiesMode: "replace" }] }),
 					events: addEvent
-						? [membershipEvent({ ...input, change: "add", eventSchemaSlug: addEvent.id })]
+						? [membershipEvent({ ...input, change: "add", eventSchemaSlug: addEvent })]
 						: [],
 				};
 				return parts;
@@ -445,7 +434,7 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 					readonly memberSchemaSlug: string;
 				}>;
 			}) {
-				const { entitySchemaSlug } = yield* collectionEntitySchema;
+				const entitySchemaSlug = yield* collectionSlug;
 				const creates = new Map<string, CollectionCreate>();
 				const upserts: Array<
 					NonNullable<NonNullable<Changes["relationships"]>["upserts"]>[number]
@@ -587,7 +576,7 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 						},
 					});
 				}
-				const removeEvent = yield* removeEventSchema;
+				const removeEvent = yield* membershipEventSlug("remove-entity-from-collection");
 				const { occurredAt, itemIdentity } = input.command;
 				return yield* commitMembership(
 					{ ...input, change: "remove" },
@@ -599,7 +588,7 @@ export class CollectionsService extends Context.Service<CollectionsService>()(
 										occurredAt,
 										itemIdentity,
 										change: "remove",
-										eventSchemaSlug: removeEvent.id,
+										eventSchemaSlug: removeEvent,
 										memberSchemaSlug: entity.entitySchemaSlug,
 										collection: { kind: "existing", entityId: input.collectionId },
 									}),

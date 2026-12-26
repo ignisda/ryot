@@ -24,7 +24,7 @@ import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { kernelWriter } from "#modules/changes/changes";
 import { savedEntity } from "#modules/changes/receipts";
 import { ChangeSets } from "#modules/changes/service";
-import { RelationshipSchemaReader } from "#modules/definitions/relationship-schemas";
+import { DefinitionRepository } from "#modules/definitions/repository";
 import { EntitiesRepository } from "#modules/entities/repository";
 import { PluginInstallationService } from "#modules/plugins/installations/service";
 import { RelationshipsRepository } from "#modules/relationships/repository";
@@ -89,7 +89,7 @@ export class TestSupportService extends Context.Service<TestSupportService>()(
 			const changeSets = yield* ChangeSets;
 			const relationships = yield* RelationshipsRepository;
 			const pluginInstallations = yield* PluginInstallationService;
-			const relationshipSchemas = yield* RelationshipSchemaReader;
+			const definitions = yield* DefinitionRepository;
 			const stampSeededRelatedLevel = (
 				entityId: EntityId,
 				populatedAt: Date | null,
@@ -182,7 +182,7 @@ export class TestSupportService extends Context.Service<TestSupportService>()(
 
 			const upsertGlobalRelationship = Effect.fn("TestSupportService.upsertGlobalRelationship")(
 				function* (input: UpsertGlobalRelationshipBody) {
-					const schema = yield* relationshipSchemas.findByReference(input.relationshipSchema, null);
+					const schema = yield* definitions.findGlobalRelationshipSchema(input.relationshipSchema);
 					if (!schema) {
 						return yield* new TestSupportBadRequest({
 							reason: { code: "invalid-request", diagnostic: "Relationship schema not found" },
