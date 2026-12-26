@@ -30,6 +30,7 @@ import {
 	Fragment,
 	type MouseEvent,
 	type PointerEvent,
+	type ReactNode,
 	type RefObject,
 	useContext,
 	useEffect,
@@ -112,13 +113,35 @@ export const usePluginScreenSurface = () => {
 	return context;
 };
 
-export const useRyotViewport = () => {
-	const { compact, safeAreaTop, safeAreaBottom } = usePluginChrome();
+type PluginViewport = Pick<PluginChromeValue, "compact" | "safeAreaTop" | "safeAreaBottom">;
 
-	return useMemo(
+const PluginViewportContext = createContext<undefined | PluginViewport>(undefined);
+
+export function PluginViewportProvider({
+	compact,
+	children,
+	safeAreaTop,
+	safeAreaBottom,
+}: PluginViewport & { readonly children: ReactNode }) {
+	const viewport = useMemo(
 		() => ({ compact, safeAreaTop, safeAreaBottom }),
 		[compact, safeAreaTop, safeAreaBottom],
 	);
+	return (
+		<PluginViewportContext value={viewport}>
+			<ViewportProvider compact={compact} safeAreaBottom={safeAreaBottom}>
+				{children}
+			</ViewportProvider>
+		</PluginViewportContext>
+	);
+}
+
+export const useRyotViewport = () => {
+	const viewport = useContext(PluginViewportContext);
+	if (!viewport) {
+		throw new Error("Plugin viewport hooks must be used within a mounted plugin router");
+	}
+	return viewport;
 };
 
 /** Publishes the active screen's title: a message the host renders, or user-authored text. */
@@ -653,7 +676,11 @@ export const PluginRouter = () => {
 
 	return (
 		<PluginChromeContext.Provider value={chrome}>
-			<ViewportProvider compact={chrome.compact} safeAreaBottom={safeAreaBottom}>
+			<PluginViewportProvider
+				compact={compact}
+				safeAreaTop={safeAreaTop}
+				safeAreaBottom={safeAreaBottom}
+			>
 				<div
 					ref={rootRef}
 					style={
@@ -680,7 +707,7 @@ export const PluginRouter = () => {
 					))}
 					{edgeBack && <EdgeStrip onEnd={endDrag} onMove={moveDrag} onStart={beginDrag} />}
 				</div>
-			</ViewportProvider>
+			</PluginViewportProvider>
 		</PluginChromeContext.Provider>
 	);
 };

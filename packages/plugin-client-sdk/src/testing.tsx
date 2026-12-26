@@ -61,6 +61,7 @@ import type { BackgroundOperationAdapterRequest, RyotClientAdapter } from "./cli
 import { createRyotClient } from "./client/client";
 import type { RyotClientError } from "./client/errors";
 import { pluginText } from "./i18n/messages";
+import { PluginViewportProvider } from "./navigation/routing";
 import { createPluginNavigationStore, type PluginRouterNavigation } from "./navigation/store";
 import type { EntityPresentationRegistration } from "./presentations/entity-results";
 import { makeRyotPluginLayer, makeRyotPluginRuntime } from "./runtime/runtime";
@@ -233,6 +234,15 @@ const compositionMetadata = {
 const decodeBootstrapProof = Schema.decodeUnknownResult(PluginBridgeBootstrapProof);
 
 const decodeClientMessage = Schema.decodeUnknownResult(PluginBridgeClientMessage);
+
+export function TestViewportProvider(props: {
+	readonly compact?: boolean;
+	readonly children: ReactNode;
+	readonly safeAreaTop?: number;
+	readonly safeAreaBottom?: number;
+}) {
+	return <PluginViewportProvider compact={false} safeAreaTop={0} safeAreaBottom={0} {...props} />;
+}
 
 /** An `I18nProvider` for components rendered without the bridge, as `testBridgeLocale` sets up. */
 export const TestI18nProvider = (props: {

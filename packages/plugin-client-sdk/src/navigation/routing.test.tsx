@@ -36,6 +36,7 @@ import {
 	type PluginRouterDefinition,
 	usePluginParams,
 	usePluginSearch,
+	useRyotViewport,
 } from "./routing";
 import { createPluginNavigationStore, type PluginRouterNavigation } from "./store";
 
@@ -359,7 +360,27 @@ afterEach(() => {
 	);
 });
 
+function Viewport() {
+	const { compact, safeAreaTop, safeAreaBottom } = useRyotViewport();
+	return <output>{compact ? safeAreaTop : safeAreaBottom}</output>;
+}
+
 describe("PluginRouter", () => {
+	it.live("updates the mounted screen when layout and safe area change independently", () =>
+		Effect.sync(() => {
+			const { store, setEdge, container, sendLocation } = mount([
+				{ path: "/viewport", component: Viewport },
+			]);
+			sendLocation("/viewport");
+			act(() => store.setViewport({ safeAreaTop: 59, safeAreaBottom: 34 }));
+			expect(container.querySelector("output")?.textContent).toBe("34");
+			setEdge({ compact: true, edgeBack: false });
+			expect(container.querySelector("output")?.textContent).toBe("59");
+			act(() => store.setViewport({ safeAreaTop: 20, safeAreaBottom: 34 }));
+			expect(container.querySelector("output")?.textContent).toBe("20");
+		}),
+	);
+
 	it.live(
 		"opens explicit routes without treating an undeclared root as home",
 		() =>
