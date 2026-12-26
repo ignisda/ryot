@@ -38,6 +38,7 @@ import {
 	emptyScriptsDigest,
 	makeUserPrincipal,
 } from "#modules/scripts/authorization/principal.test-support";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { makeActivity } from "#platform/workflow/scope";
 import {
@@ -54,7 +55,6 @@ import { RecordedScriptRuns, recordedScriptRunsLayer } from "../history/reposito
 import { SandboxDurableHostDispatcher } from "../host/durable-dispatcher";
 import { KernelWorkflowReferences } from "../registry/kernel-workflow-references";
 import { SandboxPluginScriptResolver } from "../registry/plugin-script-resolver";
-import { SandboxRepository } from "../registry/repository";
 import {
 	SandboxWorkflowReferenceRegistrationError,
 	SandboxWorkflowReferenceRepository,
@@ -196,7 +196,7 @@ layer(
 					Layer.mock(SandboxPluginScriptResolver)({
 						findActiveScriptById: () => Effect.die("Pinned runs must not resolve active scripts"),
 					}),
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						getScriptPin: (scriptId, expected) =>
 							calls
 								.record("pin-requests", { scriptId, expected })
@@ -321,7 +321,7 @@ layer(
 						findActiveScriptById: () =>
 							Effect.die("Source-zero runs must not resolve active scripts"),
 					}),
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						getScriptPin: (scriptId, expected) =>
 							calls
 								.record("pin-requests", { scriptId, expected })
@@ -638,7 +638,7 @@ layer(
 										(exit) => new Workflow.Complete({ exit }),
 									),
 					}),
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						getScriptPin: () => Effect.succeed(pluginWorkflowPin(suspendedScriptId)),
 					}),
 					Layer.mock(SandboxWorkflowReferenceRepository)({
@@ -731,7 +731,7 @@ layer(
 						findActiveScriptById: () => Effect.die("unused"),
 					}),
 					unusedKernelWorkflowReferencesLayer,
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						resolveWorkflowCallScript: () => Effect.succeed(null),
 						getScriptPin: () =>
 							Effect.succeed({
@@ -870,7 +870,7 @@ layer(
 					mutationAdmissionTestLayer,
 					controlledWorkflowDependencies,
 					activityEngineLayer("failed-workflow"),
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						getScriptPin: () =>
 							Effect.succeed(pluginWorkflowPin(SandboxScriptId.make("workflow-script"))),
 					}),
@@ -945,7 +945,7 @@ layer(
 			controlledWorkflowDependencies,
 			Layer.mock(ScriptChanges)({}),
 			activityEngineLayer("inactive-plugin-workflow"),
-			Layer.mock(SandboxRepository)({
+			makeSandboxRepositoryTestLayer({
 				getScriptPin: () =>
 					Effect.succeed(pluginWorkflowPin(SandboxScriptId.make("workflow-script"))),
 			}),
@@ -1160,7 +1160,7 @@ const inlineWorkflowLayer = (executionId: string, principal?: ScriptExecutionPri
 								.pipe(Effect.as({ value: "written", state: "success" as const })),
 					}),
 					activityEngineLayer(executionId),
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						resolveWorkflowCallScript: () => Effect.succeed(null),
 						getScriptPin: () =>
 							Effect.succeed(
@@ -1581,7 +1581,7 @@ layer(
 								return options.executionId;
 							}),
 					}),
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						resolveWorkflowCallScript: () =>
 							Effect.succeed({
 								kind: "operation" as const,

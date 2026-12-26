@@ -18,10 +18,11 @@ import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { emptyScriptsDigest } from "#modules/scripts/authorization/principal.test-support";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { SandboxPluginScriptResolver } from "../registry/plugin-script-resolver";
-import { SandboxRepository } from "../registry/repository";
+import type { SandboxRepository } from "../registry/repository";
 import { SandboxWorkflowReferenceRepository } from "../registry/workflow-references";
 import { ScriptExecutionService } from "./service";
 import { SandboxWorkflowPinning } from "./workflow";
@@ -30,7 +31,6 @@ import { ScriptExecutionWorkflowPayload } from "./workflow-payload";
 const scriptId = SandboxScriptId.make("script-id");
 const executingUserId = UserId.make("user-1");
 const storedScript = { id: scriptId, contentHash: "compiled-hash" };
-const mockRepository = Layer.mock(SandboxRepository);
 
 type WorkflowExecution = Parameters<WorkflowEngine["Service"]["execute"]>[1];
 
@@ -74,7 +74,7 @@ const makeServiceLayer = <Repository>(options: {
 
 layer(
 	makeServiceLayer({
-		repository: mockRepository({}),
+		repository: makeSandboxRepositoryTestLayer(),
 		execute: () =>
 			Effect.fail(new SandboxRunError({ kind: "script-failure", message: "script failed" })),
 	}),
@@ -105,7 +105,7 @@ layer(
 	);
 });
 
-layer(makeServiceLayer({ repository: mockRepository({}) }))((test) => {
+layer(makeServiceLayer({ repository: makeSandboxRepositoryTestLayer() }))((test) => {
 	test.effect(
 		"rejects workflow input above the workflow limit before dispatch",
 		() =>
@@ -172,7 +172,7 @@ const revisionPinRepository = Layer.unwrap(
 		const active = yield* Ref.make(originalRevision);
 		const expectedRevisions = yield* Ref.make<ReadonlyArray<ExpectedRevision>>([]);
 		return Layer.merge(
-			mockRepository({
+			makeSandboxRepositoryTestLayer({
 				getScriptPin: (_scriptId, expectedRevision) =>
 					Ref.update(expectedRevisions, (all) => [...all, expectedRevision]).pipe(
 						Effect.andThen(Ref.get(active)),

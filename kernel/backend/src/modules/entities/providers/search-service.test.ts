@@ -23,7 +23,7 @@ import { makeUserPrincipal } from "#modules/scripts/authorization/principal.test
 import type { ScriptCall } from "#modules/scripts/executions/calls";
 import { scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
 import type { SandboxExecutionResult } from "#modules/scripts/executions/result";
-import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 
 import { makeProviderEntitySearchService } from "./search-service";
 
@@ -164,7 +164,7 @@ const makeLayer = (input?: {
 										: Effect.succeed(input?.optionsScript ?? searchOptionsScript),
 								}),
 				}),
-				Layer.mock(SandboxRepository)({
+				makeSandboxRepositoryTestLayer({
 					pinnedPrincipal: (scriptId, subject) =>
 						Effect.succeed(makeUserPrincipal({ subject, scriptId })),
 				}),

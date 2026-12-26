@@ -46,7 +46,7 @@ import { type ChangeSetFailure, ChangeSets } from "#modules/changes/service";
 import { EntityUserDataBadRequest } from "#modules/entities/user-data/errors";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
-import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { entitlementsLayer } from "#platform/entitlements.test-support";
 
@@ -292,48 +292,38 @@ const makeLayer = (input: {
 							),
 						),
 				}),
-				Layer.succeed(
-					SandboxRepository,
-					SandboxRepository.of({
-						getNetworkAccess: () => Effect.die("Operation admission sends no HTTP"),
-						getScript: () => Effect.die("Operation admission only reads verified pins"),
-						getScriptPin: () => Effect.die("Operation admission reads pinned principals"),
-						getSchemaScope: () => Effect.die("Operation admission does not read schema scope"),
-						isPluginScript: () => Effect.die("Operation admission requires an exact plugin target"),
-						resolveWorkflowCallScript: () =>
-							Effect.die("Operations do not resolve child scripts at admission"),
-						pinnedPrincipal: (scriptId, subject) =>
-							Effect.map(Ref.get(state.available), (available) => {
-								const match = available.find(
-									(candidate) => resolvedOperation(candidate).script.id === scriptId,
-								);
-								if (!match) {
-									return null;
-								}
-								const { plugin, script } = resolvedOperation(match);
-								return {
-									subject,
-									scriptId,
-									providerId: null,
-									scriptSlug: script.slug,
-									metadata: script.metadata,
-									contentHash: script.contentHash,
-									pluginRevision: {
-										id: match.pluginId,
-										scope: plugin.scope,
-										workflowScripts: {},
-										packageId: plugin.packageId,
-										ownerId: plugin.ownerUserId,
-										userBootstrapScriptSlugs: [],
-										configSchema: plugin.manifest.configSchema,
-										scriptsDigest: scriptsDigestOf(plugin.compiledHashes),
-										revisionId: PluginRevisionId.make(plugin.pluginRevisionId),
-										configRevisionId: PluginConfigRevisionId.make(plugin.pluginConfigRevisionId),
-									},
-								};
-							}),
-					}),
-				),
+				makeSandboxRepositoryTestLayer({
+					pinnedPrincipal: (scriptId, subject) =>
+						Effect.map(Ref.get(state.available), (available) => {
+							const match = available.find(
+								(candidate) => resolvedOperation(candidate).script.id === scriptId,
+							);
+							if (!match) {
+								return null;
+							}
+							const { plugin, script } = resolvedOperation(match);
+							return {
+								subject,
+								scriptId,
+								providerId: null,
+								scriptSlug: script.slug,
+								metadata: script.metadata,
+								contentHash: script.contentHash,
+								pluginRevision: {
+									id: match.pluginId,
+									scope: plugin.scope,
+									workflowScripts: {},
+									packageId: plugin.packageId,
+									ownerId: plugin.ownerUserId,
+									userBootstrapScriptSlugs: [],
+									configSchema: plugin.manifest.configSchema,
+									scriptsDigest: scriptsDigestOf(plugin.compiledHashes),
+									revisionId: PluginRevisionId.make(plugin.pluginRevisionId),
+									configRevisionId: PluginConfigRevisionId.make(plugin.pluginConfigRevisionId),
+								},
+							};
+						}),
+				}),
 				scriptCallsLayer((runInput) =>
 					recordEvent("dispatch").pipe(
 						Effect.andThen(Ref.update(state.captured, (all) => [...all, runInput])),

@@ -55,7 +55,7 @@ import {
 } from "#modules/scripts/executions/result";
 import { ScriptChanges, type ScriptChangesInput } from "#modules/scripts/executions/script-changes";
 import { ScriptRunRepository } from "#modules/scripts/history/repository";
-import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { WriteTransaction } from "#platform/db/write-transaction";
 import * as tables from "#schema/tables/combined";
@@ -2190,7 +2190,7 @@ describe("LifecyclePolicies PostgreSQL", () => {
 				Layer.mergeAll(
 					Layer.mock(AutomationPlannerResolver)({}),
 					Layer.mock(EntitiesRepository)({}),
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						pinnedPrincipal: () => Effect.fail(new DbError({ message: "Script pin read failed" })),
 					}),
 					scriptCallsLayer(() => Effect.die("A policy whose pin read failed must not run")),

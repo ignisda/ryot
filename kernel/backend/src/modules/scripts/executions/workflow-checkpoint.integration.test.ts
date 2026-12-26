@@ -37,6 +37,7 @@ import {
 } from "effect/workflow/WorkflowEngine";
 
 import type { ScriptExecutionPrincipal } from "#modules/scripts/authorization/principal";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { JobQueue } from "#platform/jobs/queue";
 import { WorkflowAccounts } from "#platform/workflow/account";
 import { implementWorkflow } from "#platform/workflow/scope";
@@ -50,7 +51,6 @@ import type { SandboxHttpProgress, ScriptInlineProgress } from "../host/http-pro
 import { httpProgressPhases } from "../host/http-progress.test-support";
 import { ExecutableArtifacts } from "../registry/executable-artifacts";
 import { KernelWorkflowReferences } from "../registry/kernel-workflow-references";
-import { SandboxRepository } from "../registry/repository";
 import { SandboxWorkflowReferenceRepository } from "../registry/workflow-references";
 import type { SandboxReplayInput } from "./replay";
 import { ScriptChanges, type ScriptChangesInput } from "./script-changes";
@@ -225,7 +225,7 @@ const makeHarness = (harnessOptions: HarnessOptions = {}) => {
 		harnessOptions.dispatcher
 			? Layer.succeed(SandboxDurableHostDispatcher, harnessOptions.dispatcher)
 			: Layer.mock(SandboxDurableHostDispatcher)({ dispatch: () => Effect.die("unused") }),
-		Layer.mock(SandboxRepository)({ resolveWorkflowCallScript: () => Effect.succeed(null) }),
+		makeSandboxRepositoryTestLayer({ resolveWorkflowCallScript: () => Effect.succeed(null) }),
 		Layer.mock(ExecutableArtifacts)({ get: () => Effect.die("Sandbox must not start") }),
 		Layer.mock(KernelWorkflowReferences)({
 			execute: (_slug, input, _lane, childId) =>

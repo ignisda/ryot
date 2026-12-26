@@ -43,6 +43,7 @@ import {
 	SandboxStateStoreLive,
 } from "#modules/scripts/host/sandbox-host-live";
 import { SandboxCompiler } from "#modules/scripts/registry/compiler";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { Broadcast } from "#platform/broadcast";
 import { PgClientLive } from "#platform/db/postgres";
 import { DatabaseSession } from "#platform/db/session";
@@ -56,7 +57,6 @@ import { testDatabaseUrl } from "#testing/database";
 import { makeAppConfigLayer, testExecutionId } from "#testing/effect";
 
 import { SandboxDurableHostDispatcher } from "../host/durable-dispatcher";
-import { SandboxRepository } from "../registry/repository";
 import {
 	compiledArtifactsLayer,
 	unusedKernelWorkflowReferencesLayer,
@@ -200,13 +200,9 @@ const makeHeadroomLayer = Layer.provideMerge(
 			const workflowInfrastructure = WorkflowEngineLive.pipe(
 				Layer.provide(Layer.merge(infrastructure, JobHandlers.layer)),
 			);
-			const repository: SandboxRepository["Service"] = {
+			const repositoryLayer = makeSandboxRepositoryTestLayer({
 				isPluginScript: () => Effect.succeed(false),
 				resolveWorkflowCallScript: () => Effect.succeed(null),
-				getScriptPin: () => Effect.die("Sandbox script pinning is unused"),
-				getSchemaScope: () => Effect.die("Sandbox schema scope is unused"),
-				pinnedPrincipal: () => Effect.die("Sandbox script pinning is unused"),
-				getNetworkAccess: () => Effect.die("Sandbox network access is unused"),
 				getScript: (scriptId) =>
 					Effect.suspend(() => {
 						const fixture = controlFactory.fixture;
@@ -221,8 +217,7 @@ const makeHeadroomLayer = Layer.provideMerge(
 								})
 							: Effect.die("Sandbox fixture was not compiled before queue execution");
 					}),
-			};
-			const repositoryLayer = Layer.succeed(SandboxRepository, repository);
+			});
 			const artifactLayer = compiledArtifactsLayer(repositoryLayer);
 			const fixtureServices = Layer.mergeAll(artifactLayer, unusedKernelWorkflowReferencesLayer);
 			const dispatcher = Layer.effect(

@@ -25,6 +25,7 @@ import {
 	SandboxHostFunctionsLive,
 } from "#modules/scripts/host/sandbox-host-live";
 import { SandboxCompiler } from "#modules/scripts/registry/compiler";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { Broadcast } from "#platform/broadcast";
 import { DatabaseSession } from "#platform/db/session";
 import { JobQueue } from "#platform/jobs/queue";
@@ -37,7 +38,6 @@ import { isolatedDatabaseLayer } from "#testing/isolated-database";
 import { recordedScriptRunsLayer } from "../history/repository.test-support";
 import { SandboxDurableHostDispatcher } from "../host/durable-dispatcher";
 import { SandboxPluginScriptResolver } from "../registry/plugin-script-resolver";
-import { SandboxRepository } from "../registry/repository";
 import { SandboxWorkflowReferenceRepository } from "../registry/workflow-references";
 import { ScriptCalls } from "./calls";
 import {
@@ -145,7 +145,7 @@ export const realSandboxLayer = (
 							: null;
 					}),
 				);
-			const repository = Layer.succeed(SandboxRepository, {
+			const repository = makeSandboxRepositoryTestLayer({
 				getScriptPin: pinOf,
 				isPluginScript: () => Effect.succeed(true),
 				resolveWorkflowCallScript: () => Effect.succeed(null),

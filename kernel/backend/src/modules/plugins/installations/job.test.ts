@@ -13,6 +13,7 @@ import type { ScriptCall } from "#modules/scripts/executions/calls";
 import { scriptCallResult, scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
 import { ScriptChanges } from "#modules/scripts/executions/script-changes";
 import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { SandboxWorkflowReferenceRepository } from "#modules/scripts/registry/workflow-references";
 
 import { PluginCatalogInvalidator } from "../catalog/events";
@@ -216,7 +217,7 @@ const workflowLayer = (input: {
 						lockCatalog: () => Effect.void,
 						resolveInstallationBootstrap: () => Ref.get(bootstrap),
 					}),
-					Layer.mock(SandboxRepository)({
+					makeSandboxRepositoryTestLayer({
 						getScriptPin: bootstrapPin(scriptPinLookups, bootstrap),
 						pinnedPrincipal: (scriptId, subject, pinned = {}) =>
 							Effect.map(

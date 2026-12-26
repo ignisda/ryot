@@ -28,6 +28,7 @@ import { PluginUserSettingsWriter } from "#modules/plugins/preferences/user-sett
 import { RelationshipsService } from "#modules/relationships/service";
 import type { ScriptExecutionPrincipal } from "#modules/scripts/authorization/principal";
 import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { JobQueue } from "#platform/jobs/queue";
 import type { UsageObserver } from "#platform/usage";
 import { uncountedUsageLayer } from "#testing/effect";
@@ -198,7 +199,7 @@ const partialChangeSets = (
 			Layer.mock(NotificationsService)({}),
 			Layer.mock(FoldMarks)({}),
 			Layer.mock(JobQueue)({}),
-			Layer.mock(SandboxRepository)({}),
+			makeSandboxRepositoryTestLayer(),
 			present.usage ?? uncountedUsageLayer,
 		),
 	).pipe(

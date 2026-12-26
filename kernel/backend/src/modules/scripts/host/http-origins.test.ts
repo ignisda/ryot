@@ -29,7 +29,7 @@ import {
 	executeSandboxHttp,
 	prepareSandboxHttpRequest,
 } from "#modules/scripts/host/runtime-host-functions";
-import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { withEgressPolicy } from "#platform/egress/http-client";
 
 const userId = UserId.make("user-1");
@@ -85,7 +85,7 @@ const originsLayer = (options: {
 	ScriptHttpOrigins.layer.pipe(
 		Layer.provide(
 			Layer.mergeAll(
-				Layer.mock(SandboxRepository)({
+				makeSandboxRepositoryTestLayer({
 					getNetworkAccess: (revisionId) =>
 						revisionId === activeRevisionId && options.activeNetwork !== undefined
 							? Effect.succeed(options.activeNetwork)

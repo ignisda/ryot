@@ -42,7 +42,7 @@ import { ScriptExecutionPrincipal } from "#modules/scripts/authorization/princip
 import { emptySchemaScope } from "#modules/scripts/authorization/principal.test-support";
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
 import { KernelWorkflowReferences } from "#modules/scripts/registry/kernel-workflow-references";
-import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { JobQueue } from "#platform/jobs/queue";
 import { TransientValues } from "#platform/transient-values";
 import { makeWorkflowActivityEngine } from "#testing/effect";
@@ -74,7 +74,7 @@ const entitySchemaSlugsByRevision: Record<string, ReadonlyArray<string>> = {
 	"provider-owner-revision": ["record"],
 	[ingestionTestRevision.revisionId]: ["record", "group"],
 };
-const sandboxRepositoryLayer = Layer.mock(SandboxRepository)({
+const sandboxRepositoryLayer = makeSandboxRepositoryTestLayer({
 	getSchemaScope: (revisionId) =>
 		Effect.succeed({
 			...emptySchemaScope,

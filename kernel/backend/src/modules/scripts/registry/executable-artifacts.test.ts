@@ -11,9 +11,11 @@ import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
+
 import { compiledArtifactsLayer } from "../executions/fixtures.test-support";
 import { ExecutableArtifacts } from "./executable-artifacts";
-import { SandboxRepository } from "./repository";
+import type { SandboxRepository } from "./repository";
 
 type StoredScript = NonNullable<
 	Effect.Success<ReturnType<SandboxRepository["Service"]["getScript"]>>
@@ -34,18 +36,7 @@ const compiledScript = (
 });
 
 const repositoryLayer = (getScript: SandboxRepository["Service"]["getScript"]) =>
-	Layer.succeed(
-		SandboxRepository,
-		SandboxRepository.of({
-			getScript,
-			getScriptPin: () => Effect.die("script pins are unused"),
-			pinnedPrincipal: () => Effect.die("script pins are unused"),
-			getSchemaScope: () => Effect.die("schema scopes are unused"),
-			getNetworkAccess: () => Effect.die("network access is unused"),
-			isPluginScript: () => Effect.die("plugin script checks are unused"),
-			resolveWorkflowCallScript: () => Effect.die("workflow call resolution is unused"),
-		}),
-	);
+	makeSandboxRepositoryTestLayer({ getScript });
 
 const missingArtifact = () =>
 	new SandboxRunError({

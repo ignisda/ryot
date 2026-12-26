@@ -54,7 +54,8 @@ import {
 	emptySchemaScope,
 	emptyScriptsDigest,
 } from "#modules/scripts/authorization/principal.test-support";
-import { SandboxRepository } from "#modules/scripts/registry/repository";
+import type { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { entitlementsLayer } from "#platform/entitlements.test-support";
 import { user } from "#schema/tables/auth";
@@ -315,7 +316,7 @@ const hostFunctionsLayer = (
 					}),
 				),
 				entitlementsLayer([]),
-				Layer.mock(SandboxRepository)({
+				makeSandboxRepositoryTestLayer({
 					resolveWorkflowCallScript:
 						options.resolveWorkflowCallScript ?? (() => Effect.succeed(null)),
 					getSchemaScope: (revisionId) =>

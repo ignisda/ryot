@@ -2,9 +2,11 @@ import type { SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { Effect, Layer } from "effect";
 
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
+
 import { ExecutableArtifacts } from "../registry/executable-artifacts";
 import { KernelWorkflowReferences } from "../registry/kernel-workflow-references";
-import { SandboxRepository } from "../registry/repository";
+import type { SandboxRepository } from "../registry/repository";
 
 export const compiledArtifactsLayer = <E, R>(repository: Layer.Layer<SandboxRepository, E, R>) =>
 	Layer.effect(ExecutableArtifacts, ExecutableArtifacts.make).pipe(Layer.provideMerge(repository));
@@ -19,7 +21,7 @@ export const scriptRepositoryLayer = (
 		id: SandboxScriptId,
 	) => Effect.Success<ReturnType<SandboxRepository["Service"]["getScript"]>>,
 	extra: Partial<SandboxRepository["Service"]> = {},
-) => Layer.mock(SandboxRepository)({ ...extra, getScript: (id) => Effect.succeed(scriptOf(id)) });
+) => makeSandboxRepositoryTestLayer({ ...extra, getScript: (id) => Effect.succeed(scriptOf(id)) });
 
 export const hotSwapScript = <Metadata>(
 	id: SandboxScriptId,

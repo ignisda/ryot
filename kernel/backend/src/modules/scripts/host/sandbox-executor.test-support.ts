@@ -5,7 +5,7 @@ import { Effect, FileSystem, Layer } from "effect";
 import { Reactivity } from "effect/reactivity";
 
 import { SandboxExecutionAuthorityLive } from "#modules/scripts/authorization/authority";
-import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 import { ServerRun } from "#platform/server-run";
 import { makeAppConfigLayer, testExecutionId } from "#testing/effect";
@@ -33,7 +33,7 @@ export const hostlessSandboxExecutorLayer = Layer.unwrap(
 				Layer.mergeAll(
 					SandboxExecutionAuthorityLive.pipe(
 						Layer.provide(
-							Layer.mergeAll(Layer.mock(DatabaseSession)({}), Layer.mock(SandboxRepository)({})),
+							Layer.mergeAll(Layer.mock(DatabaseSession)({}), makeSandboxRepositoryTestLayer()),
 						),
 					),
 					SandboxHostFunctionsLive.pipe(

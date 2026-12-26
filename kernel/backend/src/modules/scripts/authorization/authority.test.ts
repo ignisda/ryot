@@ -7,9 +7,9 @@ import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
+import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { DatabaseSession } from "#platform/db/session";
 
-import { SandboxRepository } from "../registry/repository";
 import { SandboxExecutionAuthorityLive } from "./authority";
 import { makeUserPluginRevision, makeUserPrincipal } from "./principal.test-support";
 
@@ -18,7 +18,7 @@ const owner = UserId.make("owner");
 layer(
 	SandboxExecutionAuthorityLive.pipe(
 		Layer.provide(
-			Layer.mergeAll(Layer.mock(DatabaseSession)({}), Layer.mock(SandboxRepository)({})),
+			Layer.mergeAll(Layer.mock(DatabaseSession)({}), makeSandboxRepositoryTestLayer()),
 		),
 	),
 )("plugin build authority", (test) => {
