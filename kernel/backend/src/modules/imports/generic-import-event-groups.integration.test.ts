@@ -2,7 +2,6 @@ import { expect } from "bun:test";
 
 import { BunCrypto } from "@effect/platform-bun";
 import type { DbError } from "@ryot-io/contract/errors";
-import type { IngestionIssue, IngestionOutcome } from "@ryot-io/contract/modules/imports/ingestion";
 import { PluginBeforeHook } from "@ryot-io/contract/modules/plugins/manifest/hooks";
 import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import {
@@ -40,6 +39,10 @@ import {
 	eventGroupFixture,
 	eventGroupWorkflowLayer,
 } from "#modules/events/event-groups.test-support";
+import {
+	makeImportBatchRecorder,
+	makeImportsRepositoryTestLayer,
+} from "#modules/imports/repository.test-support";
 import { makeIdempotencyKeys } from "#modules/mutations/idempotency";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
@@ -56,7 +59,7 @@ import { runGenericImportChunk } from "./generic-import-workflow";
 import { ingestionTestRun, ingestionTestSource } from "./ingestion.test-support";
 import { IntegrationEventWrites } from "./integration-event-writes";
 import { genericImportOperationIdentity } from "./outcomes";
-import { ImportsRepository, type RunKeyEntity } from "./repository";
+import type { RunKeyEntity } from "./repository";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 
 const noteSchemas = [
@@ -115,10 +118,9 @@ const chunkFixture = Effect.fnUntraced(function* (
 	const [item] = items;
 	assert(item);
 	const runKeys = new Map<string, RunKeyEntity>();
-	const outcomes = new Map<string, IngestionOutcome>();
+	const { methods, outcomes } = makeImportBatchRecorder(0);
 	const transfers = new Map<string, string>();
 	const activities: Array<{ readonly name: string; readonly exit: unknown }> = [];
-	const issues = new Map<string, IngestionIssue>();
 	const scope = { runId, userId: fixture.userId };
 	const importLayer = Layer.mergeAll(
 		Layer.mock(ImportSourceStateStore)({
@@ -134,25 +136,13 @@ const chunkFixture = Effect.fnUntraced(function* (
 		Layer.mock(IngestionCaptures)({
 			read: () => Effect.succeed(Buffer.from(JSON.stringify({ items, failures: [] }))),
 		}),
-		Layer.mock(ImportsRepository)({
+		makeImportsRepositoryTestLayer({
+			...methods,
 			lockOutcomes: () => Effect.void,
 			getBatch: () => Effect.succeed(null),
 			startBatch: () => Effect.succeed(true),
 			projectBatch: () => Effect.succeed(true),
 			registerBatch: () => Effect.succeed(true),
-			getBatchIssues: () => Effect.sync(() => [...issues.values()].map((data) => ({ data }))),
-			recordedOutcomeIds: (_scope, ids) =>
-				Effect.sync(() => new Set(ids.filter((id) => outcomes.has(id)))),
-			recordIssue: (_scope, issue) =>
-				Effect.sync(() => {
-					issues.set(issue.id, issue);
-					return true;
-				}),
-			recordOutcome: (_scope, outcome) =>
-				Effect.sync(() => {
-					outcomes.set(outcome.operationId, outcome);
-					return true;
-				}),
 			recordRunKeys: (_scope, entities) =>
 				Effect.sync(() => {
 					for (const { runKey, ...entity } of entities) {
@@ -171,25 +161,6 @@ const chunkFixture = Effect.fnUntraced(function* (
 						const entity = runKeys.get(runKey);
 						return entity === undefined ? [] : [{ ...entity, runKey }];
 					}),
-				),
-			getCapture: () =>
-				Effect.succeed({
-					ordinal: 0,
-					id: "capture",
-					state: "sealed",
-					checkpoint: null,
-					phase: "application",
-					payload: { byteSize: 0, locator: "owned", checksum: "fingerprint" },
-				}),
-			getOutcomes: (_scope, ids) =>
-				Effect.sync(
-					() =>
-						new Map(
-							ids.flatMap((id) => {
-								const outcome = outcomes.get(id);
-								return outcome === undefined ? [] : [[id, outcome] as const];
-							}),
-						),
 				),
 			getIngestionRunControl: () =>
 				Effect.succeed(

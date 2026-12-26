@@ -7,6 +7,8 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
+
 import { genericIngestionBatchResult, reconcileGenericIngestionBatch } from "./batch-results";
 import { IngestionCaptures } from "./capture-service";
 import {
@@ -17,7 +19,6 @@ import {
 	ingestionTestScope,
 } from "./ingestion.test-support";
 import { genericImportOperationIdentity } from "./outcomes";
-import { ImportsRepository } from "./repository";
 
 const batch: IngestionBatch = {
 	ordinal: 0,
@@ -101,7 +102,7 @@ it.effect(
 				Layer.mock(IngestionCaptures)({
 					read: () => Effect.succeed(Buffer.from(JSON.stringify(chunk))),
 				}),
-				Layer.mock(ImportsRepository)({
+				makeImportsRepositoryTestLayer({
 					getBatchIssues: () => Effect.succeed([]),
 					getIngestionRunControl: () => Effect.succeed(ingestionTestRun()),
 					projectBatch: (_scope, value) =>

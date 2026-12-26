@@ -5,10 +5,11 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
 import { makeImportRunCancellationService } from "./cancellation-service";
-import { ImportsRepository } from "./repository";
+import type { ImportsRepository } from "./repository";
 
 const runId = ImportRunId.make("run-1");
 const scope = { runId, userId: UserId.make("user-1") };
@@ -31,7 +32,7 @@ const makeLayer = (run: RunControl) =>
 					interrupt: (workflow, executionId) =>
 						Ref.update(events, (all) => [...all, { executionId, workflowName: workflow._tag }]),
 				}),
-				Layer.mock(ImportsRepository)({
+				makeImportsRepositoryTestLayer({
 					getRunControlForUser: (input) =>
 						Effect.sync(() =>
 							input.userId === scope.userId && run && status && input.runId === run.id

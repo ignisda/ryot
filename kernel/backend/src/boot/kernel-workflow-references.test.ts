@@ -34,7 +34,8 @@ import { EntitiesRepository } from "#modules/entities/repository";
 import { IngestionCaptures } from "#modules/imports/capture-service";
 import { GenericImportChunks } from "#modules/imports/generic-import-workflow";
 import { ingestionTestRevision, ingestionTestRun } from "#modules/imports/ingestion.test-support";
-import { ImportsRepository } from "#modules/imports/repository";
+import type { ImportsRepository } from "#modules/imports/repository";
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { IntegrationsRepository } from "#modules/integrations/repository";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
@@ -92,7 +93,6 @@ const executionAuthorityLayer = Layer.succeed(SandboxExecutionAuthority, {
 		),
 });
 
-const mockImportsRepository = Layer.mock(ImportsRepository);
 const captureDependencies = Layer.mergeAll(
 	executionAuthorityLayer,
 	sandboxRepositoryLayer,
@@ -102,7 +102,7 @@ const captureDependencies = Layer.mergeAll(
 );
 const mockIntegrationsRepository = Layer.mock(IntegrationsRepository);
 const unownedRepositories = Layer.mergeAll(
-	mockImportsRepository({
+	makeImportsRepositoryTestLayer({
 		getRunById: () => Effect.succeed(null),
 		getIngestionRunControl: () => Effect.succeed(null),
 	}),
@@ -401,7 +401,9 @@ layer(
 				unusedEngineLayer,
 				makePluginRuntimeResolverTestLayer(),
 				mockIntegrationsRepository({}),
-				mockImportsRepository({ getIngestionRunControl: () => Effect.succeed(ingestionTestRun()) }),
+				makeImportsRepositoryTestLayer({
+					getIngestionRunControl: () => Effect.succeed(ingestionTestRun()),
+				}),
 				Layer.mock(ExecutionFileStore)({
 					resolveOutputs: () => Effect.die("Replay must not resolve a temporary handle"),
 				}),
@@ -550,7 +552,7 @@ layer(
 });
 
 const ownedRepositories = Layer.mergeAll(
-	mockImportsRepository({
+	makeImportsRepositoryTestLayer({
 		getIngestionRunControl: (scope) =>
 			Effect.succeed({
 				...ingestionTestRun(),

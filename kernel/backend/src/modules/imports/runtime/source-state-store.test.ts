@@ -14,13 +14,13 @@ import {
 	IngestionPayloadError,
 	IngestionPayloads,
 } from "#modules/assets/storage/ingestion-payloads";
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { PluginConfigEncryptionKey } from "#modules/plugins/configuration/encryption-key";
 import { createPluginConfigEncryption } from "#platform/config/plugin-config-encryption";
 import { makeAppConfigLayer } from "#testing/effect";
 
 import { IngestionCaptures } from "../capture-service";
 import { ingestionTestScope, ingestionTestSource } from "../ingestion.test-support";
-import { ImportsRepository } from "../repository";
 import { ImportSourceStateStore } from "./source-state-store";
 import { ImportRunError } from "./workflow-errors";
 
@@ -35,7 +35,7 @@ const runStateCase = (changeInput: boolean) =>
 		const captures = new Map<string, IngestionCapture>();
 		const bytes = new Map<string, Uint8Array>();
 		const dependencies = Layer.mergeAll(
-			Layer.mock(ImportsRepository)({
+			makeImportsRepositoryTestLayer({
 				getCapture: (_scope, id) => Effect.sync(() => captures.get(id) ?? null),
 			}),
 			Layer.mock(IngestionCaptures)({

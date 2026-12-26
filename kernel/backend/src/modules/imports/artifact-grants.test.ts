@@ -7,10 +7,11 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
+
 import { ingestionArtifactGrants } from "./artifact-grants";
 import { IngestionCaptures } from "./capture-service";
 import { ingestionTestRun, ingestionTestScope } from "./ingestion.test-support";
-import { ImportsRepository } from "./repository";
 
 it.effect(
 	"grants a staged handle only to its pinned owner",
@@ -20,7 +21,7 @@ it.effect(
 			const run = ingestionTestRun();
 			const ownerExecutionId = run.pins?.executionId ?? "";
 			const dependencies = Layer.mergeAll(
-				Layer.mock(ImportsRepository)({
+				makeImportsRepositoryTestLayer({
 					getStagingOwner: (userId, owner) =>
 						Effect.succeed(
 							userId === ingestionTestScope.userId && owner === ownerExecutionId ? run : null,
@@ -74,7 +75,7 @@ it.effect(
 		Effect.gen(function* () {
 			const reads: unknown[] = [];
 			const dependencies = Layer.mergeAll(
-				Layer.mock(ImportsRepository)({
+				makeImportsRepositoryTestLayer({
 					getIngestionRunControl: () => Effect.succeed(ingestionTestRun()),
 					getCapture: () =>
 						Effect.succeed({
@@ -163,7 +164,7 @@ it.effect(
 		Effect.gen(function* () {
 			const reads: string[] = [];
 			const dependencies = Layer.mergeAll(
-				Layer.mock(ImportsRepository)({
+				makeImportsRepositoryTestLayer({
 					getIngestionRunControl: (scope) =>
 						Effect.succeed(scope.userId === ingestionTestScope.userId ? ingestionTestRun() : null),
 					getCapture: (_scope, id) =>

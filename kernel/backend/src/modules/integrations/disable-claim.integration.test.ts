@@ -8,7 +8,7 @@ import { Context, Effect, Layer, Ref } from "effect";
 import { DataImportAdmission } from "#modules/imports/data-admission";
 import { IngestionExecution } from "#modules/imports/execution-service";
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
-import { ImportsRepository } from "#modules/imports/repository";
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { IngestionRetirement } from "#modules/imports/retirement-service";
 import { ImportsService } from "#modules/imports/service";
 import { OAuthConnectionsService } from "#modules/oauth-connections/service";
@@ -46,7 +46,7 @@ const makeLayer = (
 				databaseLayer,
 				Layer.mock(DataImportAdmission)({}),
 				Layer.mock(IntegrationIngestion)({}),
-				Layer.mock(ImportsRepository)({}),
+				makeImportsRepositoryTestLayer(),
 				Layer.mock(IngestionExecution)({}),
 				Layer.mock(IngestionRetirement)({}),
 				Layer.mock(IngestionReadinessService)({}),

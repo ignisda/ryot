@@ -14,6 +14,7 @@ import { WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { makeAppConfigLayer, workflowAccountsTestLayer } from "#testing/effect";
 import {
@@ -32,7 +33,6 @@ import {
 	ingestionTestScope,
 	ingestionTestSource,
 } from "./ingestion.test-support";
-import { ImportsRepository } from "./repository";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 
 const command = rootLifecycleCommand({
@@ -65,7 +65,7 @@ const rootCase = (
 			makeDefinitionRepositoryTestLayer(),
 			Layer.succeed(WorkflowInstance, instance),
 			makeWorkflowEngineTestLayer({ activityExecute: executeTestActivity }),
-			Layer.mock(ImportsRepository)({
+			makeImportsRepositoryTestLayer({
 				listBatches: () => Effect.succeed([]),
 				getIngestionRunControl: () => Effect.sync(() => run),
 				startIngestion: () =>

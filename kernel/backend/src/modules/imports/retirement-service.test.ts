@@ -5,6 +5,7 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
 import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
@@ -12,7 +13,6 @@ import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-suppo
 import { IngestionCaptures } from "./capture-service";
 import { IngestionExecution } from "./execution-service";
 import { ingestionTestScope } from "./ingestion.test-support";
-import { ImportsRepository } from "./repository";
 import { IngestionRetirement } from "./retirement-service";
 
 for (const mode of ["removal", "quarantine"] as const) {
@@ -27,7 +27,7 @@ for (const mode of ["removal", "quarantine"] as const) {
 					WorkflowExecutionNotifications.layer,
 					mutationAdmissionTestLayer,
 					Layer.mock(IngestionCaptures)({}),
-					Layer.mock(ImportsRepository)({
+					makeImportsRepositoryTestLayer({
 						retireRuns: () =>
 							Effect.sync(() => {
 								events.push("cancel-owners");

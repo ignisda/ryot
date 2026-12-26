@@ -8,12 +8,13 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { it } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer } from "effect";
 
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { makeUserPrincipal } from "#modules/scripts/authorization/principal.test-support";
 
 import { IngestionArtifactStagingLive } from "./artifact-staging";
 import { IngestionCaptures } from "./capture-service";
 import { ingestionTestRun, ingestionTestScope } from "./ingestion.test-support";
-import { ImportsRepository } from "./repository";
+import type { ImportsRepository } from "./repository";
 import { ImportRunError } from "./runtime/workflow-errors";
 
 type StageInput = Parameters<IngestionCaptures["Service"]["stage"]>[0];
@@ -56,7 +57,7 @@ const makeStagingPort = Effect.fnUntraced(function* (
 		IngestionArtifactStagingLive.pipe(
 			Layer.provide(
 				Layer.mergeAll(
-					Layer.mock(ImportsRepository)({
+					makeImportsRepositoryTestLayer({
 						getStagingOwner: (userId, executionId) =>
 							Effect.sync(() => {
 								expect({ userId, executionId }).toEqual({

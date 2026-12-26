@@ -15,6 +15,7 @@ import {
 	IngestionPayloadError,
 	IngestionPayloads,
 } from "#modules/assets/storage/ingestion-payloads";
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { makeAppConfigLayer, workflowAccountsTestLayer } from "#testing/effect";
 
 import { IngestionCaptures } from "./capture-service";
@@ -23,7 +24,7 @@ import {
 	ingestionTestRun,
 	ingestionTestScope,
 } from "./ingestion.test-support";
-import { ImportsRepository } from "./repository";
+import type { ImportsRepository } from "./repository";
 import { ImportRunError } from "./runtime/workflow-errors";
 
 const fixture = Effect.fnUntraced(function* (
@@ -65,7 +66,7 @@ const fixture = Effect.fnUntraced(function* (
 		ingestionTestDatabase(),
 		BunFileSystem.layer,
 		makeAppConfigLayer(),
-		Layer.mock(ImportsRepository)({
+		makeImportsRepositoryTestLayer({
 			getCapture: () => Effect.sync(() => capture),
 			getIngestionRunControl: () => Effect.sync(() => run),
 			getPayloadReservation: () => Effect.sync(() => reservation ?? null),

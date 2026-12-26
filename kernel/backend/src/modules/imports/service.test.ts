@@ -11,6 +11,7 @@ import { Effect, Exit, Layer } from "effect";
 
 import { AuthRepository } from "#modules/accounts/auth/repository";
 import { UploadIntentsService } from "#modules/assets/uploads/intents";
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { IngestionReadinessService } from "#modules/plugins/catalog/readiness-service";
 import { SourceCatalog, type UploadSource } from "#modules/plugins/catalog/sources";
 import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-settings-reader";
@@ -26,7 +27,6 @@ import {
 	ingestionTestRun,
 	ingestionTestScope,
 } from "./ingestion.test-support";
-import { ImportsRepository } from "./repository";
 import type { ImportSourceState } from "./runtime/source-state";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 import { ImportRunError } from "./runtime/workflow-errors";
@@ -141,7 +141,7 @@ const serviceCase = (
 			Layer.mock(SignedTickets)({}),
 			Layer.mock(UploadIntentsService)({}),
 			Layer.mock(DataImportAdmission)({}),
-			Layer.mock(ImportsRepository)({
+			makeImportsRepositoryTestLayer({
 				getIngestionRunControl: () =>
 					Effect.succeed(ingestionTestRun({ plan: null, pins: null, status: "pending" })),
 				findRunByAdmissionKey: () =>

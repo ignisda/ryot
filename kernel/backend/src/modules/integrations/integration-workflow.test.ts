@@ -31,7 +31,7 @@ import {
 	IntegrationConfirmationError,
 	IntegrationIngestion,
 } from "#modules/imports/integration-ingestion";
-import { ImportsRepository } from "#modules/imports/repository";
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { SourceCatalog } from "#modules/plugins/catalog/sources";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
@@ -90,7 +90,7 @@ const rootCase = (
 				WorkflowEngine,
 				options.engine ?? makeWorkflowEngine({ activityExecute: executeTestActivity }),
 			),
-			Layer.mock(ImportsRepository)({}),
+			makeImportsRepositoryTestLayer(),
 			Layer.mock(IngestionExecution)({
 				prepareSettlement: (input) => Effect.succeed(input.status),
 				finishSettlement: (input) =>

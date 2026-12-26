@@ -9,6 +9,7 @@ import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { IngestionReadinessService } from "#modules/plugins/catalog/readiness-service";
 import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-settings-reader";
@@ -24,7 +25,6 @@ import {
 	ingestionTestSource,
 } from "./ingestion.test-support";
 import { IntegrationIngestion, type IntegrationIngestionSource } from "./integration-ingestion";
-import { ImportsRepository } from "./repository";
 import type { PreparedIngestionRelease } from "./runtime/prepared-release";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 import { ImportRunError } from "./runtime/workflow-errors";
@@ -78,7 +78,7 @@ const runCase = (
 			mutationAdmissionTestLayer,
 			Layer.mock(IngestionCaptures)({ recover: () => record("recover", null) }),
 			Layer.mock(IngestionExecution)({ cleanup: (scope) => record("cleanup", scope) }),
-			Layer.mock(ImportsRepository)({
+			makeImportsRepositoryTestLayer({
 				getCapture: () => Effect.succeed(null),
 				getIngestionRun: () => Effect.sync(() => run),
 				getIngestionRunControl: () => Effect.sync(() => run),

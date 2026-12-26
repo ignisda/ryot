@@ -1,11 +1,7 @@
 import { expect } from "bun:test";
 
 import { EntityBadRequest } from "@ryot-io/contract/modules/entities/schemas";
-import type {
-	IngestionBatch,
-	IngestionIssue,
-	IngestionOutcome,
-} from "@ryot-io/contract/modules/imports/ingestion";
+import type { IngestionBatch } from "@ryot-io/contract/modules/imports/ingestion";
 import { AutomationExecutionId } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { fixtureManifest } from "@ryot-io/contract/testing";
@@ -24,6 +20,10 @@ import { CollectionsService } from "#modules/collections/service";
 import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
 import { EntityImportWorkflowOperations } from "#modules/entities/providers/operations-workflow";
 import { EntitiesRepository } from "#modules/entities/repository";
+import {
+	makeImportBatchRecorder,
+	makeImportsRepositoryTestLayer,
+} from "#modules/imports/repository.test-support";
 import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
 import type { ScriptPluginRevision } from "#modules/scripts/authorization/principal";
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
@@ -45,7 +45,7 @@ import {
 	ingestionTestSource,
 } from "./ingestion.test-support";
 import { IntegrationEventWrites } from "./integration-event-writes";
-import { ImportsRepository } from "./repository";
+import type { ImportsRepository } from "./repository";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 
 const command = rootLifecycleCommand({
@@ -77,8 +77,7 @@ const applyCase = (
 ) =>
 	Effect.gen(function* () {
 		const batches = new Map<string, IngestionBatch>();
-		const outcomes = new Map<string, IngestionOutcome>();
-		const issues = new Map<string, IngestionIssue>();
+		const { issues, methods, outcomes } = makeImportBatchRecorder(64);
 		const registrations: string[][] = [];
 		const starts: Parameters<ImportsRepository["Service"]["startBatch"]>[] = [];
 		let definitionReads = 0;
@@ -125,32 +124,20 @@ const applyCase = (
 			Layer.mock(IngestionCaptures)({
 				read: () => Effect.succeed(Buffer.from(JSON.stringify(chunk))),
 			}),
-			Layer.mock(ImportsRepository)({
+			makeImportsRepositoryTestLayer({
+				...methods,
 				recordTransferredEvents: () => Effect.void,
 				getBatch: (_scope, id) => Effect.sync(() => batches.get(id) ?? null),
-				getBatchIssues: () => Effect.sync(() => [...issues.values()].map((data) => ({ data }))),
 				startBatch: (...input) =>
 					Effect.sync(() => {
 						starts.push(input);
 						return true;
 					}),
-				recordedOutcomeIds: (_scope, ids) =>
-					Effect.sync(() => new Set(ids.filter((id) => outcomes.has(id)))),
 				getIngestionRunControl: () =>
 					Effect.succeed(ingestionTestRun({ status: cancelled ? "cancelling" : "running" })),
-				recordIssue: (_scope, issue) =>
-					Effect.sync(() => {
-						issues.set(issue.id, issue);
-						return true;
-					}),
 				projectBatch: (_scope, batch) =>
 					Effect.sync(() => {
 						batches.set(batch.id, batch);
-						return true;
-					}),
-				recordOutcome: (_scope, outcome) =>
-					Effect.sync(() => {
-						outcomes.set(outcome.operationId, outcome);
 						return true;
 					}),
 				registerBatch: (_scope, batch, ids) =>
@@ -159,25 +146,6 @@ const applyCase = (
 						batches.set(batch.id, batch);
 						return true;
 					}),
-				getCapture: () =>
-					Effect.succeed({
-						ordinal: 64,
-						id: "capture",
-						state: "sealed",
-						checkpoint: null,
-						phase: "application",
-						payload: { byteSize: 0, locator: "owned", checksum: "fingerprint" },
-					}),
-				getOutcomes: (_scope, ids) =>
-					Effect.sync(
-						() =>
-							new Map(
-								ids.flatMap((id) => {
-									const outcome = outcomes.get(id);
-									return outcome === undefined ? [] : [[id, outcome] as const];
-								}),
-							),
-					),
 			}),
 			makeDefinitionRepositoryTestLayer({
 				getSnapshotForContext: () =>

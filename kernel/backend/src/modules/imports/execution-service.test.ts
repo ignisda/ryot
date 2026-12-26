@@ -7,6 +7,7 @@ import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
 
+import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
 import { uncountedUsageLayer } from "#testing/effect";
 import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
@@ -18,7 +19,6 @@ import {
 	ingestionTestRun,
 	ingestionTestScope,
 } from "./ingestion.test-support";
-import { ImportsRepository } from "./repository";
 import { ImportWorkflowPinning } from "./workflow-pinning";
 
 for (const mode of ["removal", "quarantine"] as const) {
@@ -77,7 +77,7 @@ for (const mode of ["removal", "quarantine"] as const) {
 								return Option.some(new Workflow.Complete({ exit: Exit.void }));
 							}),
 					}),
-					Layer.mock(ImportsRepository)({
+					makeImportsRepositoryTestLayer({
 						hasStartedBatch: () => Effect.succeed(true),
 						getIngestionRunControl: () => Effect.sync(() => run),
 						listBatches: () => Effect.succeed([{ data: batch, result: null }]),
