@@ -378,7 +378,7 @@ END $$;
 `;
 
 // Provider media suggestions (rebuilt by V2 on population) are not migrated; this guard fails
-// loudly if a user-authored suggestion is found. See "Slim Migration Strategy" in AGENTS.md.
+// loudly if a user-authored suggestion is found. See "Model And Restart Behavior" in README.md.
 export const buildMetadataToMetadataRelationshipMigrationSql = () => `
 DO $$
 DECLARE

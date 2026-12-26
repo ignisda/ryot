@@ -427,7 +427,7 @@ export const buildRelationshipTargetValuesSql = (targets: ResolvedRelationshipTa
 
 // Session temp table of every entity id referenced by V1 user data, used to restrict provider
 // entity migration to the referenced subset. Created without ON COMMIT DROP so it survives across
-// the separate autocommit statements of phase 3. See "Slim Migration Strategy" in AGENTS.md.
+// the separate autocommit statements of phase 3. See "Model And Restart Behavior" in README.md.
 export const buildReferencedGlobalEntityIdsSql = () => `
 DO $$
 DECLARE
