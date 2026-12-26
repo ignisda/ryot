@@ -47,7 +47,6 @@ import { ownText, PublishedAnswer, usePublishedText } from "./values";
 const Glance = lazy(() => import("./glance"));
 
 const MEASURES_AT_A_GLANCE = 3;
-/** How many numbers one preview can read at a time. */
 const NUMBERS_AT_ONCE = 12;
 
 type ItemKind = ShareSources["items"][number];
@@ -110,7 +109,6 @@ type View =
 	| { readonly kind: "item"; readonly item: ItemKind }
 	| { readonly name: string; readonly kind: "entries"; readonly trackerId: string };
 
-/** Everything a page can show, taken from the person's own library. */
 export function SectionPicker({
 	only,
 	onPick,

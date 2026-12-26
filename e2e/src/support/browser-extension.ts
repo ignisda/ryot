@@ -108,7 +108,6 @@ export const openPopup = Effect.fnUntraced(function* (
 	return popup;
 });
 
-/** One integration's row in the popup, with its status and action. */
 export const popupRow = (popup: Playwright.Page, name: string) =>
 	popup.getByText(name, { exact: true }).locator("xpath=ancestor::*[.//button][1]");
 

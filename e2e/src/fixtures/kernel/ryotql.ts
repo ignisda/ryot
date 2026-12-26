@@ -24,7 +24,6 @@ export const executeRyotQL = (client: Client, request: RyotQLPayload) =>
 
 type RequestOptions = Omit<RyotQLPayload, "source" | "arguments">;
 
-/** Turns a recipe's inline request into an execution payload for a harness target. */
 type RecipeRequest<Error, Requirements> = (
 	request: unknown,
 	target: HarnessTarget,

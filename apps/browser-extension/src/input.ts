@@ -3,7 +3,6 @@ import { browser } from "wxt/browser";
 
 const IDLE_SECONDS = 60;
 
-/** Whether someone is using the computer. */
 export const input = {
 	state: Effect.tryPromise(() => browser.idle.queryState(IDLE_SECONDS)),
 	watch: (changed: () => void) => {

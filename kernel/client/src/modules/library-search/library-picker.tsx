@@ -47,7 +47,6 @@ export function LibraryItemContent(props: {
 	);
 }
 
-/** Chooses among the person's own items: one at a time, or several to act on together. */
 export function LibraryPicker(props: {
 	readonly title: Text;
 	readonly onClose: () => void;

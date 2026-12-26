@@ -25,7 +25,6 @@ type Translate = (message: Message) => Text;
 
 type CatalogGroup = CatalogEntryGroup & { readonly entries: readonly CatalogEntry[] };
 
-/** The served plugin names of the client catalog, keyed by installation. */
 export const pluginNamesByInstallation = (
 	catalog: PluginClientCatalog,
 ): ReadonlyMap<string, Message> =>

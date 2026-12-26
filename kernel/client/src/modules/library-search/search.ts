@@ -11,7 +11,6 @@ import type { LibraryView } from "./views";
 export const SEARCH_DEBOUNCE_MS = 120;
 export const COMMIT_BUDGET_MS = 450;
 const LIBRARY_HITS_PER_VIEW = 8;
-/** How many hits of a view one page of the library picker holds. */
 const LIBRARY_PAGE_HITS = 20;
 /** Shorter queries share too few letter groups with a name to tell a misspelling from another word. */
 const SIMILAR_QUERY_MIN = 4;

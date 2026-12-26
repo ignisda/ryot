@@ -89,7 +89,6 @@ export const mcpToolValue = (text: string) =>
 		),
 	)(text).pipe(Effect.map(({ value }) => value));
 
-/** Calls a tool in an initialized MCP session. */
 export const callMcpTool = (
 	headers: Record<string, string>,
 	session: string,

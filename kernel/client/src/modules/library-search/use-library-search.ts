@@ -65,7 +65,6 @@ const searchesItems = (view: LibraryView, schema: undefined | EntitySchemaRefere
 				sameDeclaration({ slug: subject.slug, owner: subject.owner }, schema)),
 	);
 
-/** The person's own items matching a query, of one schema or of every plugin's. */
 export function useLibrarySearch(input: {
 	readonly query: string;
 	readonly enabled: boolean;

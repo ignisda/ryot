@@ -77,7 +77,6 @@ export const pageQuery = defineKernelQuery(
 	{ cancelOnUnmount: true },
 );
 
-/** Reads the page again after it changed somewhere else. */
 export const reloadPageMutation = defineKernelMutation(
 	({ input, hostServices: h }: KernelOperationContext<string>) =>
 		runHostGroup(h, "publishing", (api) => api.page({ params: { page: input } })),

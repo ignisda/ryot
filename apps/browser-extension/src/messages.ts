@@ -16,7 +16,6 @@ export const READ_PAGE = "read-page";
 
 const Tab = Schema.NullOr(Schema.Struct({ id: Schema.Finite, url: Schema.String }));
 
-/** Sent by the popup and the setup page. */
 export const ControlMessage = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("refresh") }),
 	Schema.Struct({ type: Schema.Literal("disconnect") }),

@@ -78,7 +78,6 @@ function LinkDates({ link }: { readonly link: PageLink }) {
 	);
 }
 
-/** One link to the page, ready to send. */
 function PageLinkField({ link, page }: { readonly page: string; readonly link: PageLink }) {
 	const t = useT();
 	const share = useShareAction();
@@ -162,7 +161,6 @@ export function FirstAudience(props: {
 	);
 }
 
-/** Who can open a published page, and the links they use. */
 export function PageAccess({
 	page,
 	origin,

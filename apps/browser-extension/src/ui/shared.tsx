@@ -30,7 +30,6 @@ export const useIntegrationTitle = () => {
 		formatDisplayText(t, integration.name ?? integration.provider);
 };
 
-/** Why nothing reaches Ryot, if something is wrong. */
 export const Problems = ({ problem, compatibility }: ExtensionStatus) => {
 	const t = useT();
 	if (compatibility.code === "client-update-required") {

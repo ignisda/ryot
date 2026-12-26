@@ -12,7 +12,6 @@ import { usePluginCatalog } from "#/modules/plugins/catalog/provider";
 import { PrivacyLink } from "./privacy-link";
 import type { Usage, UsageStatus } from "./usage";
 
-/** Saves an answer to the question, telling whether it is being saved or could not be. */
 export const useUsageChoice = (usage: Usage, status: UsageStatus) => {
 	const [state, setState] = useState<"idle" | "failed" | "saving">("idle");
 	const choose = (allowed: boolean, country: null | string, onSaved: () => void) => {

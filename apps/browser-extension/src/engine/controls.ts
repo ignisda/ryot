@@ -14,7 +14,6 @@ import type { RyotServer } from "./server";
 import { type Connection, items, LocaleCatalogs, Problem } from "./state";
 import type { Store } from "./store";
 
-/** What an integration is doing on the page a person is looking at. */
 const PageStatus = Schema.Struct({
 	integrationId: IntegrationId,
 	label: Schema.NullOr(DisplayText),
@@ -43,7 +42,6 @@ export const ExtensionStatus = Schema.Struct({
 });
 export type ExtensionStatus = typeof ExtensionStatus.Type;
 
-/** What a person sees and changes from the extension's own pages. */
 export const makeControls = (store: Store, outbox: Outbox, server: RyotServer) => {
 	return {
 		disconnect: server.revoke.pipe(Effect.andThen(store.clear)),

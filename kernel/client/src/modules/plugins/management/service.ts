@@ -404,7 +404,6 @@ export const pluginArchiveInspectionMutation = defineKernelMutation(
 		hostServices.runtime.runSync(PluginManagementService).inspect(hostServices.scope, input),
 );
 
-/** The caller's installed plugins, as the management screen lists them. */
 export const managedInstallationsQuery = createRyotQuery<
 	void,
 	readonly ManagedPluginInstallation[],

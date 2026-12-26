@@ -31,7 +31,6 @@ export function RunHistory(props: { readonly label: Text; readonly children: Rea
 	);
 }
 
-/** The run in progress, above its history. */
 export function LiveRunCard(props: {
 	readonly title: string;
 	readonly children: ReactNode;

@@ -128,7 +128,6 @@ const settingsSections = settingsGroups.flatMap(
 );
 export type SettingsSectionSlug = SettingsSection["slug"];
 
-/** Where a plugin's own preferences open from its entry under Plugins. */
 const PLUGIN_PREFERENCES_PATH = "/settings/plugin-preferences/";
 
 const matchesSection = (pathname: string, section: SettingsSection) =>

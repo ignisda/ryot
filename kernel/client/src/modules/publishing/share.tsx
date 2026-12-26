@@ -165,7 +165,6 @@ export function useShareScreen() {
 	};
 }
 
-/** Shares what the person is looking at, without leaving it. */
 export function ShareWindow({
 	target,
 	onClose,

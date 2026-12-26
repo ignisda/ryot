@@ -527,7 +527,6 @@ function DraftRow(props: {
 	);
 }
 
-/** A draft's build diagnostics, with links to preview it, download it and read its source. */
 function DraftActions(props: {
 	readonly name: Text;
 	readonly pending: boolean;

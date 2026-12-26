@@ -177,7 +177,6 @@ export const ingestionBlockReasonsMessage = (
 			});
 };
 
-/** What went wrong in the words of the plugin that ran, when it said. */
 export const importRunFailureDetail = (reason: null | ImportRunFailureReason) =>
 	reason !== null && "detail" in reason ? reason.detail : undefined;
 

@@ -83,7 +83,6 @@ export function usePhotoUpload() {
 	};
 }
 
-/** Everything that can be changed about one section. */
 export function SectionSettings({
 	section,
 	preview,
@@ -128,7 +127,6 @@ export function SectionSettings({
 	);
 }
 
-/** The look of the whole page and the order of what is on it. */
 export function PageSettings({
 	draft,
 	onMove,

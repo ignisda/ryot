@@ -35,7 +35,6 @@ export function ControlGroup({
 	);
 }
 
-/** What the section leaves out, so nothing goes missing without a word. */
 export function LeftOut({ preview }: { readonly preview: SectionPreview }) {
 	const t = useT();
 	return (

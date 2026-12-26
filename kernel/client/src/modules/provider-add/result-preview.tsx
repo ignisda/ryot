@@ -16,7 +16,6 @@ const PREVIEW_ART = {
 	wide: "aspect-video w-56",
 };
 
-/** What a search source says about one result, to tell it from its namesakes before adding it. */
 export function ProviderSearchResultPreview(
 	props: Omit<ComponentProps<typeof ProviderSearchResultRow>, "onPreview"> & {
 		readonly onBack: () => void;

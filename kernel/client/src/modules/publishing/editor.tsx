@@ -153,7 +153,6 @@ function SectionState({
 	) : null;
 }
 
-/** The top of the page, edited where visitors will read it. */
 function EditableHeader({
 	cover,
 	draft,
@@ -846,7 +845,6 @@ function VisitorView({
 	);
 }
 
-/** One section as visitors see it. Choosing it opens its settings. */
 function EditableSection({
 	name,
 	title,

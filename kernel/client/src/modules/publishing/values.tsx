@@ -21,7 +21,6 @@ const inLocale = (translations: Exclude<PublishedText, string>, locale: string) 
 	return texts.get(locale) ?? texts.get(SOURCE_LOCALE) ?? "";
 };
 
-/** The points of a chart, by the column that measures them. */
 export const chartPoints = (
 	{ items }: Pick<PublishedSection, "items">,
 	measured: Pick<PublishedColumn, "id">,
@@ -130,7 +129,6 @@ export function Period({
 	);
 }
 
-/** The chosen details of an item, in the space under its name. */
 export function ItemCaption({
 	item,
 	columns,
@@ -156,7 +154,6 @@ export function ItemCaption({
 	);
 }
 
-/** Every chosen detail of one item, each beside its name. */
 export function ItemDetails({
 	item,
 	columns,

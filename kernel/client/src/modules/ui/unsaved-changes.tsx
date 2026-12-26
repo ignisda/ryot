@@ -3,7 +3,6 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { DestructiveConfirmation } from "@ryot-io/plugin-ui-sdk";
 import { useBlocker } from "@tanstack/react-router";
 
-/** Asks before someone leaves a form with changes they have not saved. */
 export function UnsavedChanges(props: { readonly dirty: boolean }) {
 	const t = useT();
 	const blocker = useBlocker({

@@ -8,7 +8,6 @@ import { canObserve } from "../permissions";
 
 const failedAnswer: ControlAnswer = { failed: true, status: null };
 
-/** Asks the background for something. The answer says whether it happened. */
 export const control = (message: ControlMessage) =>
 	Effect.tryPromise((): Promise<unknown> => browser.runtime.sendMessage(message)).pipe(
 		Effect.map(Schema.decodeUnknownOption(ControlAnswer)),

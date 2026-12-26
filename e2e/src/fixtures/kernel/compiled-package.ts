@@ -33,7 +33,6 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 /** What a private upload needs: the source tree and the manifest naming its package and release. */
 export type PluginSourcePackage = Pick<CompiledPluginPackage, "source" | "manifest">;
 
-/** A package compiled for tests, with the source tree it builds from. */
 export type CompiledPluginPackage = { readonly source: PluginSourceTree } & Omit<
 	PluginArchivePackage,
 	"recordedManifest"

@@ -1,7 +1,6 @@
 import { useBlocker, useRouteContext, useRouter } from "@tanstack/react-router";
 import { useCallback } from "react";
 
-/** Lets the browser's Back close whatever is on top before it leaves the page. */
 export function BackClosesOverlays() {
 	const { backInterceptors } = useRouteContext({ from: "__root__" });
 	useBlocker({

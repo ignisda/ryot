@@ -156,7 +156,6 @@ export const createDraftSession = ({
 };
 export type DraftSession = ReturnType<typeof createDraftSession>;
 
-/** An identifier no other section of the page uses. */
 export const newSectionId = (sections: readonly PageSection[]) => {
 	const used = new Set(sections.map(({ id }) => id));
 	let next = sections.length + 1;

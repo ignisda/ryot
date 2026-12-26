@@ -178,7 +178,6 @@ const installExported = (client: Client, archive: Uint8Array, fileName: string) 
 		return { review, installation: yield* settledPrivateInstallation(client, installed.id) };
 	});
 
-/** Adds an item of the tracker and logs it with the tracker's operation. */
 const logNewItem = (
 	client: Client,
 	tracker: { readonly pluginId: string; readonly packageId: string },
