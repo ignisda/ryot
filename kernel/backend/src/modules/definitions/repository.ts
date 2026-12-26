@@ -11,7 +11,6 @@ import {
 	definitionKey,
 	definitionOwnerPluginId,
 	type EntitySchemaReference,
-	type EventSchemaReference,
 } from "@ryot-io/contract/modules/plugins/references";
 import type { UserId } from "@ryot-io/contract/schema/brands";
 import {
@@ -1130,17 +1129,6 @@ export class DefinitionRepository extends Context.Service<DefinitionRepository>(
 				},
 			);
 
-			const findGlobalEventSchema = Effect.fn("DefinitionRepository.findGlobalEventSchema")(
-				function* (reference: EventSchemaReference) {
-					const rows = yield* catalog.global();
-					const row = rows.eventSchemas.find(
-						(event) =>
-							matches([reference])(event) && event.entitySchemaSlug === reference.entitySchemaSlug,
-					);
-					return row ? toEventSchema(row) : null;
-				},
-			);
-
 			const findGlobalRelationshipSchema = Effect.fn(
 				"DefinitionRepository.findGlobalRelationshipSchema",
 			)(function* (reference: DeclarationReference) {
@@ -1192,7 +1180,6 @@ export class DefinitionRepository extends Context.Service<DefinitionRepository>(
 				listUserStateParents,
 				findUserSignalSchema,
 				getSnapshotForContext,
-				findGlobalEventSchema,
 				findUserEntitySchemas,
 				findGlobalEntitySchema,
 				findGlobalSignalSchema,
