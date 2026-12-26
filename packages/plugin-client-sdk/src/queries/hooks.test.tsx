@@ -1,4 +1,4 @@
-import { afterEach, describe, expect } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { PluginId, PluginPackageId } from "@ryot-io/contract/schema/brands";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
@@ -9,15 +9,11 @@ import { fireEvent, getByRole, waitFor } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Fiber, Schema } from "effect";
 import { act, type ReactNode, useEffect } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
 import type { RyotClientAdapter } from "../client/adapter";
 import { ChangesConflict, RyotClientError } from "../client/errors";
-import {
-	createTestDeviceStorage,
-	createTestRyotClock,
-	waitForMessagePortMacrotask,
-} from "../testing";
+import { setupReactTests } from "../react.test-support";
+import { createTestDeviceStorage, waitForMessagePortMacrotask } from "../testing";
 import {
 	createRyotHostQuery,
 	createRyotMutation,
@@ -34,8 +30,6 @@ import { useRyotSubmission } from "./submission-hook";
 
 const orderSchema = Schema.Struct({ order: Schema.Literals(["newest", "oldest"]) });
 const ORDER_ENTRY = '["fixture","order"]';
-
-type TestClock = ReturnType<typeof createTestRyotClock>;
 
 function LabelView(props: { readonly writes: readonly string[] }) {
 	const value = useDeviceStorage({
@@ -108,18 +102,9 @@ const clickButton = (container: HTMLElement) =>
 			return Promise.resolve();
 		}),
 	);
-const roots: Root[] = [];
-const clocks: TestClock[] = [];
-const makeClock = (adapter: Partial<RyotClientAdapter> = {}) => {
-	const clock = createTestRyotClock(adapter);
-	clocks.push(clock);
-	return clock;
-};
+const { makeRoot, makeClock } = setupReactTests();
 const render = (children: ReactNode, clock = makeClock(), hostServices?: RyotHostServices) => {
-	const container = document.createElement("div");
-	document.body.append(container);
-	const root = createRoot(container);
-	roots.push(root);
+	const { root, container } = makeRoot();
 	act(() =>
 		root.render(
 			<RyotProvider runtime={clock.runtime} hostServices={hostServices}>
@@ -129,22 +114,6 @@ const render = (children: ReactNode, clock = makeClock(), hostServices?: RyotHos
 	);
 	return { root, clock, container };
 };
-afterEach(() => {
-	for (const root of roots.splice(0)) {
-		act(() => root.unmount());
-	}
-	return Effect.runPromise(
-		Effect.andThen(
-			Effect.forEach(clocks.splice(0), (clock) => Effect.promise(() => clock.dispose()), {
-				discard: true,
-				concurrency: "unbounded",
-			}),
-			Effect.sync(() => {
-				document.body.innerHTML = "";
-			}),
-		),
-	);
-});
 
 describe("Effect-native React definitions", () => {
 	it.live(

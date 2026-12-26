@@ -20,14 +20,14 @@ import { waitFor } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Match } from "effect";
 import { act, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
 import type { EntityUpdate, RyotClientAdapter } from "../client/adapter";
 import type { RyotNavigationTarget } from "../client/navigation-target";
 import { PluginScreenFrame } from "../plugin-screen";
 import { RyotProvider, useRyot } from "../queries/provider";
+import { setupReactTests } from "../react.test-support";
 import { useEntityRefresh } from "../refresh/entity-hooks";
-import { createTestRyotClock, TestI18nProvider, waitForMessagePortMacrotask } from "../testing";
+import { TestI18nProvider, waitForMessagePortMacrotask } from "../testing";
 import {
 	createPluginRouteResolver,
 	type EntityRendererProps,
@@ -120,17 +120,7 @@ const Home = () => {
 	);
 };
 
-let roots: Root[] = [];
-let clocks: Array<ReturnType<typeof createTestRyotClock>> = [];
-
-const makeClock = (
-	overrides: Partial<RyotClientAdapter> = {},
-	navigation?: PluginRouterNavigation,
-) => {
-	const clock = createTestRyotClock(overrides, navigation);
-	clocks.push(clock);
-	return clock;
-};
+const { makeRoot, makeClock } = setupReactTests();
 
 const DRAG_START = 1_000;
 const DRAG_END = 1_400;
@@ -295,10 +285,7 @@ const requireButton = (container: HTMLElement, name: string) => {
 };
 
 const renderRouter = (channel: ReturnType<typeof openChannel>) => {
-	const container = document.createElement("div");
-	document.body.append(container);
-	const root = createRoot(container);
-	roots.push(root);
+	const { root, container } = makeRoot();
 
 	act(() => {
 		root.render(
@@ -340,24 +327,8 @@ const mount = (routes: Array<{ path: string; component: typeof ItemRoute }> = []
 };
 
 afterEach(() => {
-	for (const root of roots) {
-		act(() => root.unmount());
-	}
-	roots = [];
-	const disposing = clocks;
-	clocks = [];
-	return Effect.runPromise(
-		Effect.andThen(
-			Effect.forEach(disposing, (clock) => Effect.promise(() => clock.dispose()), {
-				discard: true,
-				concurrency: "unbounded",
-			}),
-			Effect.sync(() => {
-				mountCount = 0;
-				entityMountCount = 0;
-			}),
-		),
-	);
+	mountCount = 0;
+	entityMountCount = 0;
 });
 
 function Viewport() {
@@ -639,10 +610,7 @@ describe("PluginRouter", () => {
 
 	it("dispatches plugin preferences without inventing an installation href", () => {
 		const channel = openChannel();
-		const container = document.createElement("div");
-		document.body.append(container);
-		const root = createRoot(container);
-		roots.push(root);
+		const { root, container } = makeRoot();
 		act(() => {
 			root.render(
 				<TestI18nProvider>
@@ -675,10 +643,7 @@ describe("PluginRouter", () => {
 
 	it("composes click handlers and lets consumers cancel navigation", () => {
 		const channel = openChannel();
-		const container = document.createElement("div");
-		document.body.append(container);
-		const root = createRoot(container);
-		roots.push(root);
+		const { root, container } = makeRoot();
 		let clicks = 0;
 		act(() => {
 			root.render(

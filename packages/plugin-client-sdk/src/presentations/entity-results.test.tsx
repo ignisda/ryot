@@ -8,14 +8,14 @@ import { fireEvent } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Result } from "effect";
 import { act, type ReactNode, useState, useSyncExternalStore } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
 import type { EntityUpdate, RyotClientAdapter } from "../client/adapter";
 import { createPluginRouteResolver, PluginLink, PluginRouter } from "../navigation/routing";
 import { createPluginNavigationStore } from "../navigation/store";
 import { RyotProvider } from "../queries/provider";
+import { setupReactTests } from "../react.test-support";
 import { usePageRefresh } from "../refresh/page-registry";
-import { createTestRyotClock, TestI18nProvider } from "../testing";
+import { TestI18nProvider } from "../testing";
 import {
 	defineEntityPresentation,
 	type EntityPresentationRegistration,
@@ -67,9 +67,7 @@ const presentationsAt = (references: readonly EntityReference[], revision: numbe
 const presentationRevision = (source: undefined | EntityPresentationSource) =>
 	typeof source?.revision === "number" ? source.revision : -1;
 
-type Clock = ReturnType<typeof createTestRyotClock>;
-let roots: Root[] = [];
-let clocks: Clock[] = [];
+const { makeRoot, makeClock, unmountRoots } = setupReactTests();
 const originalIntersectionObserver = globalThis.IntersectionObserver;
 const Inactive = () => null;
 
@@ -106,7 +104,7 @@ const render = (
 		registerShortcut: () => () => undefined,
 		completeTransition: store.completeTransition,
 	};
-	const clock = createTestRyotClock(
+	const clock = makeClock(
 		{
 			navigate: () => undefined,
 			watchEntities: () => ({ update: () => undefined, dispose: () => undefined }),
@@ -114,17 +112,13 @@ const render = (
 		},
 		navigation,
 	);
-	clocks.push(clock);
 	store.setLocation({
 		compact: false,
 		leading: "none",
 		edgeBack: false,
 		entry: { index: 0, key: "home", location: { path: "/", search: "", kind: "route" } },
 	});
-	const container = document.createElement("div");
-	document.body.append(container);
-	const root = createRoot(container);
-	roots.push(root);
+	const { root, container } = makeRoot();
 	const draw = (next: ReactNode) =>
 		act(() => {
 			current = next;
@@ -155,7 +149,7 @@ const render = (
 	return { draw, clock, navigate, container };
 };
 
-const flush = (clock: Clock) =>
+const flush = (clock: ReturnType<typeof makeClock>) =>
 	Effect.replicateEffect(
 		Effect.promise(() => Promise.resolve(clock.advance(0))),
 		6,
@@ -173,24 +167,7 @@ const clickRetry = (container: HTMLElement) => {
 };
 
 afterEach(() => {
-	for (const root of roots) {
-		act(() => root.unmount());
-	}
-	roots = [];
-	const disposing = clocks;
-	clocks = [];
-	return Effect.runPromise(
-		Effect.andThen(
-			Effect.forEach(disposing, (clock) => Effect.promise(() => clock.dispose()), {
-				discard: true,
-				concurrency: "unbounded",
-			}),
-			Effect.sync(() => {
-				globalThis.IntersectionObserver = originalIntersectionObserver;
-				document.body.innerHTML = "";
-			}),
-		),
-	);
+	globalThis.IntersectionObserver = originalIntersectionObserver;
 });
 
 const installIntersectionObserver = () => {
@@ -403,8 +380,7 @@ describe("EntityResults", () => {
 				expect(definitionLoads).toBe(1);
 				expect(preparations).toBe(2);
 				expect(mounts).toBe(40);
-				act(() => roots[0]?.unmount());
-				roots = [];
+				unmountRoots();
 				const fresh = render([registration], gridPage());
 				yield* flush(fresh.clock);
 				expect(definitionLoads).toBe(2);
@@ -699,8 +675,7 @@ describe("EntityResults", () => {
 					expect(observers).toHaveLength(2);
 					expect(interests.at(-1)).toEqual({ assets: [], visible: [], foreground: [] });
 				}
-				act(() => roots[0]?.unmount());
-				roots = [];
+				unmountRoots();
 				expect(observers.every(({ disconnected }) => disconnected)).toBe(true);
 				expect(disposals).toBeGreaterThan(0);
 			}),

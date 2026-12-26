@@ -1,4 +1,4 @@
-import { afterEach, describe, expect } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import type { EntityWatch } from "@ryot-io/plugin-client-contract";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
@@ -6,7 +6,6 @@ import { waitFor } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Fiber } from "effect";
 import { act, useEffect } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
 import { ActiveScreenContext } from "../active-screen";
 import type { EntityUpdate } from "../client/adapter";
@@ -14,10 +13,9 @@ import { RyotClientError } from "../client/errors";
 import { createRyotQuery, type RyotQueryOptions } from "../queries/definitions";
 import { type RyotQueryResult, useRyotQuery } from "../queries/hooks";
 import { RyotProvider } from "../queries/provider";
-import { createTestRyotClock } from "../testing";
+import { setupReactTests } from "../react.test-support";
 
-const roots: Root[] = [];
-const clocks: ReturnType<typeof createTestRyotClock>[] = [];
+const { makeRoot, makeClock } = setupReactTests();
 const entityWatch: RyotQueryOptions<string, string>["entityWatch"] = ({ data, input }) => ({
 	foreground: [input],
 	visible: data ? [data] : [],
@@ -38,7 +36,7 @@ const mountQueries = (
 		readonly signal: AbortSignal;
 		readonly resume: (result: Effect.Effect<string, RyotClientError>) => void;
 	}> = [];
-	const clock = createTestRyotClock({
+	const clock = makeClock({
 		watchEntities: (interest, hint) => {
 			const watch = { hint, disposed: false, interests: [interest] };
 			watches.push(watch);
@@ -50,7 +48,6 @@ const mountQueries = (
 			};
 		},
 	});
-	clocks.push(clock);
 	const initialData = options.initialData;
 	const query = createRyotQuery<string, string>(
 		() =>
@@ -71,10 +68,7 @@ const mountQueries = (
 		});
 		return <p>{result.data ?? "pending"}</p>;
 	};
-	const container = document.createElement("div");
-	document.body.append(container);
-	const root = createRoot(container);
-	roots.push(root);
+	const { root } = makeRoot();
 	const render = (
 		consumers: readonly {
 			readonly id: string;
@@ -104,23 +98,6 @@ const pageHint = () => {
 		document.dispatchEvent(new Event("visibilitychange"));
 	});
 };
-
-afterEach(() => {
-	for (const root of roots.splice(0)) {
-		act(() => root.unmount());
-	}
-	return Effect.runPromise(
-		Effect.andThen(
-			Effect.forEach(clocks.splice(0), (clock) => Effect.promise(() => clock.dispose()), {
-				discard: true,
-				concurrency: "unbounded",
-			}),
-			Effect.sync(() => {
-				document.body.innerHTML = "";
-			}),
-		),
-	);
-});
 
 describe("automatic query refresh", () => {
 	it.live(

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import type { ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import { testTimeout } from "@ryot-io/testing/test-timeout";
@@ -6,29 +6,21 @@ import { waitFor } from "@testing-library/dom";
 import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 import { act, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
 
 import type { RyotClientAdapter } from "../client/adapter";
 import { RyotClientError } from "../client/errors";
 import { RyotProvider } from "../queries/provider";
-import { createTestRyotClock } from "../testing";
+import { setupReactTests } from "../react.test-support";
 import { ManagedAssetProvider, useManagedAssetUrl } from "./provider";
 
-type TestClock = ReturnType<typeof createTestRyotClock>;
-
-const roots: Root[] = [];
-const clocks: TestClock[] = [];
+const { makeRoot, makeClock } = setupReactTests();
 
 const makeLocators = (count: number): readonly ManagedAssetLocator[] =>
 	Array.from({ length: count }, (_, index) => ({ type: "s3", key: `asset-${index}` }));
 
 const render = (adapter: Partial<RyotClientAdapter>, children: ReactNode) => {
-	const clock = createTestRyotClock(adapter);
-	clocks.push(clock);
-	const container = document.createElement("div");
-	document.body.append(container);
-	const root = createRoot(container);
-	roots.push(root);
+	const clock = makeClock(adapter);
+	const { root, container } = makeRoot();
 	act(() => root.render(<RyotProvider runtime={clock.runtime}>{children}</RyotProvider>));
 	return {
 		clock,
@@ -52,23 +44,6 @@ const successfulAdapter = (
 			})),
 		);
 	},
-});
-
-afterEach(() => {
-	for (const root of roots.splice(0)) {
-		act(() => root.unmount());
-	}
-	return Effect.runPromise(
-		Effect.andThen(
-			Effect.forEach(clocks.splice(0), (clock) => Effect.promise(() => clock.dispose()), {
-				discard: true,
-				concurrency: "unbounded",
-			}),
-			Effect.sync(() => {
-				document.body.innerHTML = "";
-			}),
-		),
-	);
 });
 
 describe("ManagedAssetProvider", () => {
@@ -121,13 +96,9 @@ describe("ManagedAssetProvider", () => {
 		() =>
 			Effect.gen(function* () {
 				const calls: (readonly ManagedAssetLocator[])[] = [];
-				const clock = createTestRyotClock(successfulAdapter(calls, "2026-09-04T12:05:00.000Z"));
-				clocks.push(clock);
+				const clock = makeClock(successfulAdapter(calls, "2026-09-04T12:05:00.000Z"));
 				yield* Effect.promise(() => clock.setTime(Date.parse("2026-09-04T12:00:00.000Z")));
-				const container = document.createElement("div");
-				document.body.append(container);
-				const root = createRoot(container);
-				roots.push(root);
+				const { root } = makeRoot();
 				act(() =>
 					root.render(
 						<RyotProvider runtime={clock.runtime}>
@@ -151,7 +122,7 @@ describe("ManagedAssetProvider", () => {
 			Effect.gen(function* () {
 				const asset = { type: "s3", key: "cover" } as const;
 				let calls = 0;
-				const clock = createTestRyotClock({
+				const clock = makeClock({
 					resolveAssets: (assets) => {
 						calls++;
 						if (calls > 1) {
@@ -166,13 +137,9 @@ describe("ManagedAssetProvider", () => {
 						);
 					},
 				});
-				clocks.push(clock);
 				yield* Effect.promise(() => clock.setTime(Date.parse("2026-09-04T12:00:00.000Z")));
 				const Probe = () => <p>{useManagedAssetUrl(asset) ?? "placeholder"}</p>;
-				const container = document.createElement("div");
-				document.body.append(container);
-				const root = createRoot(container);
-				roots.push(root);
+				const { root, container } = makeRoot();
 				act(() =>
 					root.render(
 						<RyotProvider runtime={clock.runtime}>
