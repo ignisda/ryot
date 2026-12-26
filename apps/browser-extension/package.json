@@ -31,7 +31,6 @@
 		"@ryot-io/testing": "workspace:*",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
-		"@voila.dev/effect-bun-test": "catalog:",
 		"@wxt-dev/auto-icons": "2.0.0",
 		"@wxt-dev/module-react": "1.2.2",
 		"bun-types": "catalog:",

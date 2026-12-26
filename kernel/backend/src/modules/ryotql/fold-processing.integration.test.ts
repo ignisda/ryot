@@ -22,8 +22,7 @@ import {
 	projectionProcessing,
 	projectionProcessingMeasures,
 } from "@ryot-io/ryotql-recipes/projection-status";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -151,43 +150,40 @@ const eventRows = rows(event, {
 });
 
 layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
-	test.effect(
-		"reports a read's processing from the folds the kernel routes its events to",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* executeQueryItems(perSubject)).toEqual([
-					{ id: "a", processing: "ready" },
-					{ id: "b", processing: "ready" },
-					{ id: "batch", processing: "ready" },
-					{ id: "c", processing: "failed" },
-					{ id: "d", processing: "ready" },
-					{ id: "part", processing: "pending" },
-				]);
-				expect(yield* executeQueryItems(allEvents)).toEqual([{ failed: 1, pending: 1 }]);
-				expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 1, pending: 1 }]);
-				expect(yield* executeQueryItems(eventRows)).toEqual([
-					{ id: "a-1", processing: "ready" },
-					{ id: "c-1", processing: "failed" },
-					{ id: "d-1", processing: "ready" },
-					{ id: "part-1", processing: "pending" },
-				]);
+	test.effect("reports a read's processing from the folds the kernel routes its events to", () =>
+		Effect.gen(function* () {
+			expect(yield* executeQueryItems(perSubject)).toEqual([
+				{ id: "a", processing: "ready" },
+				{ id: "b", processing: "ready" },
+				{ id: "batch", processing: "ready" },
+				{ id: "c", processing: "failed" },
+				{ id: "d", processing: "ready" },
+				{ id: "part", processing: "pending" },
+			]);
+			expect(yield* executeQueryItems(allEvents)).toEqual([{ failed: 1, pending: 1 }]);
+			expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 1, pending: 1 }]);
+			expect(yield* executeQueryItems(eventRows)).toEqual([
+				{ id: "a-1", processing: "ready" },
+				{ id: "c-1", processing: "failed" },
+				{ id: "d-1", processing: "ready" },
+				{ id: "part-1", processing: "pending" },
+			]);
 
-				yield* run(sql`insert into derived_rebuild (user_id, plugin_id, status)
+			yield* run(sql`insert into derived_rebuild (user_id, plugin_id, status)
 					values ('owner', 'folding', 'pending')`);
-				expect(yield* executeQueryItems(perSubject)).toEqual([
-					{ id: "a", processing: "pending" },
-					{ id: "b", processing: "ready" },
-					{ id: "batch", processing: "ready" },
-					{ id: "c", processing: "failed" },
-					{ id: "d", processing: "ready" },
-					{ id: "part", processing: "pending" },
-				]);
-				expect(yield* executeQueryItems(allEvents)).toEqual([{ failed: 1, pending: 2 }]);
-				expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 1, pending: 4 }]);
+			expect(yield* executeQueryItems(perSubject)).toEqual([
+				{ id: "a", processing: "pending" },
+				{ id: "b", processing: "ready" },
+				{ id: "batch", processing: "ready" },
+				{ id: "c", processing: "failed" },
+				{ id: "d", processing: "ready" },
+				{ id: "part", processing: "pending" },
+			]);
+			expect(yield* executeQueryItems(allEvents)).toEqual([{ failed: 1, pending: 2 }]);
+			expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 1, pending: 4 }]);
 
-				yield* run(sql`update derived_rebuild set status = 'failed'`);
-				expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 4, pending: 1 }]);
-			}),
-		testTimeout,
+			yield* run(sql`update derived_rebuild set status = 'failed'`);
+			expect(yield* executeQueryItems(perEvent)).toEqual([{ failed: 4, pending: 1 }]);
+		}),
 	);
 });

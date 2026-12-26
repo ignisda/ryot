@@ -6,8 +6,7 @@ import type { IngestionCapture, IngestionRun } from "@ryot-io/contract/modules/i
 import { PluginId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
 import {
@@ -224,7 +223,6 @@ it.effect(
 			).pipe(Effect.provideContext(test.context));
 			expect(test.events.filter((event) => event === "delete")).toHaveLength(1);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -255,7 +253,6 @@ it.effect(
 			expect(test.state().capture).toBeNull();
 			expect(test.state().stored).toBeNull();
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -302,94 +299,84 @@ it.effect(
 			expect(test.state().stored).not.toBeNull();
 			expect(test.state().reservation?.released).toBe(false);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"recovers a durable reservation whose publication dispatch did not start",
-	() =>
-		Effect.gen(function* () {
-			const test = yield* fixture("recovery");
-			yield* Effect.flatMap(IngestionCaptures, (service) =>
-				service.recover(ingestionTestScope),
-			).pipe(Effect.provideContext(test.context));
-			expect(test.state().capture).toMatchObject({
-				id: "page-1",
-				state: "sealed",
-				phase: "collection",
-				checkpoint: { page: 1 },
-			});
-			expect(test.state().reservation?.recoveryBytes).toBeNull();
-			expect(new TextDecoder().decode(test.state().stored ?? new Uint8Array())).toBe(
-				"captured records",
-			);
-		}),
-	testTimeout,
+it.effect("recovers a durable reservation whose publication dispatch did not start", () =>
+	Effect.gen(function* () {
+		const test = yield* fixture("recovery");
+		yield* Effect.flatMap(IngestionCaptures, (service) => service.recover(ingestionTestScope)).pipe(
+			Effect.provideContext(test.context),
+		);
+		expect(test.state().capture).toMatchObject({
+			id: "page-1",
+			state: "sealed",
+			phase: "collection",
+			checkpoint: { page: 1 },
+		});
+		expect(test.state().reservation?.recoveryBytes).toBeNull();
+		expect(new TextDecoder().decode(test.state().stored ?? new Uint8Array())).toBe(
+			"captured records",
+		);
+	}),
 );
 
-it.effect(
-	"removes bytes a publication stores after retirement has released its reservation",
-	() =>
-		Effect.gen(function* () {
-			const test = yield* fixture("retirement");
-			const publication = yield* Effect.flatMap(IngestionCaptures, (service) =>
-				service.publish({
-					ordinal: 64,
-					id: "page-1",
-					maxBytes: 1024,
-					state: "sealed",
-					bytes: test.bytes,
-					phase: "collection",
-					checkpoint: { page: 1 },
-					scope: ingestionTestScope,
-				}),
-			).pipe(Effect.provideContext(test.context), Effect.forkChild);
-			yield* Deferred.await(test.started);
-			test.status("cancelling");
-			const retirement = yield* Effect.flatMap(IngestionCaptures, (service) =>
-				service.retire(ingestionTestScope),
-			).pipe(Effect.provideContext(test.context), Effect.forkChild);
-			yield* Fiber.join(retirement);
-			expect(test.state().reservation?.released).toBe(true);
-			yield* Deferred.succeed(test.continueWrite, undefined);
-			expect((yield* Fiber.await(publication))._tag).toBe("Failure");
-			expect(test.events.indexOf("write")).toBeGreaterThan(test.events.indexOf("release"));
-			expect(test.state().stored).toBeNull();
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"resumes a reservation without collector bytes and reuses its published result",
-	() =>
-		Effect.gen(function* () {
-			const test = yield* fixture("recovery");
-			const input = {
+it.effect("removes bytes a publication stores after retirement has released its reservation", () =>
+	Effect.gen(function* () {
+		const test = yield* fixture("retirement");
+		const publication = yield* Effect.flatMap(IngestionCaptures, (service) =>
+			service.publish({
 				ordinal: 64,
 				id: "page-1",
 				maxBytes: 1024,
+				state: "sealed",
+				bytes: test.bytes,
+				phase: "collection",
 				checkpoint: { page: 1 },
-				state: "sealed" as const,
 				scope: ingestionTestScope,
-				phase: "collection" as const,
-			};
-			const first = yield* Effect.flatMap(IngestionCaptures, (service) =>
-				service.resume(input),
-			).pipe(Effect.provideContext(test.context));
-			const second = yield* Effect.flatMap(IngestionCaptures, (service) =>
-				service.resume(input),
-			).pipe(Effect.provideContext(test.context));
-			expect(first).toEqual(second);
-			expect(first?.payload?.checksum).toBe(ingestionPayloadDigest(test.bytes));
-			expect(test.events).toEqual(["write", "publish"]);
-			const changed = yield* Effect.flatMap(IngestionCaptures, (service) =>
-				service.resume({ ...input, checkpoint: { page: 2 } }),
-			).pipe(Effect.exit, Effect.provideContext(test.context));
-			assertExitFails(
-				changed,
-				new ImportRunError({ message: "Ingestion payload reservation identity changed" }),
-			);
-			expect(test.events).toEqual(["write", "publish"]);
-		}),
-	testTimeout,
+			}),
+		).pipe(Effect.provideContext(test.context), Effect.forkChild);
+		yield* Deferred.await(test.started);
+		test.status("cancelling");
+		const retirement = yield* Effect.flatMap(IngestionCaptures, (service) =>
+			service.retire(ingestionTestScope),
+		).pipe(Effect.provideContext(test.context), Effect.forkChild);
+		yield* Fiber.join(retirement);
+		expect(test.state().reservation?.released).toBe(true);
+		yield* Deferred.succeed(test.continueWrite, undefined);
+		expect((yield* Fiber.await(publication))._tag).toBe("Failure");
+		expect(test.events.indexOf("write")).toBeGreaterThan(test.events.indexOf("release"));
+		expect(test.state().stored).toBeNull();
+	}),
+);
+
+it.effect("resumes a reservation without collector bytes and reuses its published result", () =>
+	Effect.gen(function* () {
+		const test = yield* fixture("recovery");
+		const input = {
+			ordinal: 64,
+			id: "page-1",
+			maxBytes: 1024,
+			checkpoint: { page: 1 },
+			state: "sealed" as const,
+			scope: ingestionTestScope,
+			phase: "collection" as const,
+		};
+		const first = yield* Effect.flatMap(IngestionCaptures, (service) => service.resume(input)).pipe(
+			Effect.provideContext(test.context),
+		);
+		const second = yield* Effect.flatMap(IngestionCaptures, (service) =>
+			service.resume(input),
+		).pipe(Effect.provideContext(test.context));
+		expect(first).toEqual(second);
+		expect(first?.payload?.checksum).toBe(ingestionPayloadDigest(test.bytes));
+		expect(test.events).toEqual(["write", "publish"]);
+		const changed = yield* Effect.flatMap(IngestionCaptures, (service) =>
+			service.resume({ ...input, checkpoint: { page: 2 } }),
+		).pipe(Effect.exit, Effect.provideContext(test.context));
+		assertExitFails(
+			changed,
+			new ImportRunError({ message: "Ingestion payload reservation identity changed" }),
+		);
+		expect(test.events).toEqual(["write", "publish"]);
+	}),
 );

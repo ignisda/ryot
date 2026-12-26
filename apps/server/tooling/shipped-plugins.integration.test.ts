@@ -2,23 +2,19 @@ import {
 	pluginLoadLayer,
 	verifyPluginSandboxScriptsLoad,
 } from "@ryot-io/kernel-backend/modules/scripts/plugin-load.test-support";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { readShippedPlugins } from "./shipped-plugins";
 
 layer(pluginLoadLayer, { excludeTestServices: true })((test) => {
-	test.effect(
-		"compiles and loads every shipped plugin's declared sandbox scripts",
-		() =>
-			readShippedPlugins.pipe(
-				Effect.flatMap((plugins) =>
-					Effect.forEach(plugins, ({ root }) => verifyPluginSandboxScriptsLoad(root), {
-						discard: true,
-					}),
-				),
+	test.effect("compiles and loads every shipped plugin's declared sandbox scripts", () =>
+		readShippedPlugins.pipe(
+			Effect.flatMap((plugins) =>
+				Effect.forEach(plugins, ({ root }) => verifyPluginSandboxScriptsLoad(root), {
+					discard: true,
+				}),
 			),
-		testTimeout,
+		),
 	);
 });

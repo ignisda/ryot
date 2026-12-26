@@ -3,9 +3,8 @@ import { expect } from "bun:test";
 import { SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Context, Deferred, Effect, Fiber, Layer, Redacted } from "effect";
 
@@ -149,64 +148,61 @@ const storedSourceHashes = Effect.gen(function* () {
 });
 
 layer(realCollectorLayer, { excludeTestServices: true })((test) => {
-	test.effect(
-		"deletes unreferenced plugin sources, skipping one a persist holds",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const collector = yield* ScriptGarbageCollector;
-				yield* installCollectorPackage("gc-source");
-				const [referenced] = (yield* storedSourceHashes).sources;
-				assert(referenced !== undefined);
-				yield* session.run((db) =>
-					db.insert(tables.pluginSource).values({ hash: orphanSource.hash }),
-				);
-				yield* session.run((db) =>
-					db
-						.insert(tables.pluginSourceFile)
-						.values({
-							path: orphanSource.path,
-							sourceHash: orphanSource.hash,
-							contents: Buffer.from("export default {};\n"),
-						}),
-				);
-				const { url } = yield* IsolatedDatabase;
-				const persist = Context.get(
-					yield* Layer.build(
-						DatabaseSession.layer.pipe(
-							Layer.provide(makeAppConfigLayer({ database: { url: Redacted.make(url) } })),
-							Layer.fresh,
-						),
+	test.effect("deletes unreferenced plugin sources, skipping one a persist holds", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const collector = yield* ScriptGarbageCollector;
+			yield* installCollectorPackage("gc-source");
+			const [referenced] = (yield* storedSourceHashes).sources;
+			assert(referenced !== undefined);
+			yield* session.run((db) =>
+				db.insert(tables.pluginSource).values({ hash: orphanSource.hash }),
+			);
+			yield* session.run((db) =>
+				db
+					.insert(tables.pluginSourceFile)
+					.values({
+						path: orphanSource.path,
+						sourceHash: orphanSource.hash,
+						contents: Buffer.from("export default {};\n"),
+					}),
+			);
+			const { url } = yield* IsolatedDatabase;
+			const persist = Context.get(
+				yield* Layer.build(
+					DatabaseSession.layer.pipe(
+						Layer.provide(makeAppConfigLayer({ database: { url: Redacted.make(url) } })),
+						Layer.fresh,
 					),
-					DatabaseSession,
-				);
-				const held = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const holder = yield* Effect.forkChild(
-					persist.transaction(
-						Effect.gen(function* () {
-							yield* persist.run((db) =>
-								db
-									.select({ hash: tables.pluginSource.hash })
-									.from(tables.pluginSource)
-									.where(eq(tables.pluginSource.hash, orphanSource.hash))
-									.for("key share"),
-							);
-							yield* Deferred.succeed(held, undefined);
-							yield* Deferred.await(release);
-						}),
-					),
-				);
-				yield* Deferred.await(held);
-				yield* collector.collect().pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
-				const retained = yield* storedSourceHashes;
-				expect(retained.files).toEqual([orphanSource.hash]);
-				expect(new Set(retained.sources)).toEqual(new Set([referenced, orphanSource.hash]));
-				yield* Fiber.join(holder);
-				yield* collector.collect();
-				expect(yield* storedSourceHashes).toEqual({ files: [], sources: [referenced] });
-			}).pipe(Effect.scoped),
-		testTimeout,
+				),
+				DatabaseSession,
+			);
+			const held = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const holder = yield* Effect.forkChild(
+				persist.transaction(
+					Effect.gen(function* () {
+						yield* persist.run((db) =>
+							db
+								.select({ hash: tables.pluginSource.hash })
+								.from(tables.pluginSource)
+								.where(eq(tables.pluginSource.hash, orphanSource.hash))
+								.for("key share"),
+						);
+						yield* Deferred.succeed(held, undefined);
+						yield* Deferred.await(release);
+					}),
+				),
+			);
+			yield* Deferred.await(held);
+			yield* collector.collect().pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
+			const retained = yield* storedSourceHashes;
+			expect(retained.files).toEqual([orphanSource.hash]);
+			expect(new Set(retained.sources)).toEqual(new Set([referenced, orphanSource.hash]));
+			yield* Fiber.join(holder);
+			yield* collector.collect();
+			expect(yield* storedSourceHashes).toEqual({ files: [], sources: [referenced] });
+		}).pipe(Effect.scoped),
 	);
 
 	test.effect(
@@ -277,7 +273,6 @@ layer(realCollectorLayer, { excludeTestServices: true })((test) => {
 				expect(yield* scriptRevisions).toEqual([]);
 				expect(yield* storedPlugins).toEqual([]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -334,7 +329,6 @@ layer(realCollectorLayer, { excludeTestServices: true })((test) => {
 					),
 				).toEqual([]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -415,90 +409,83 @@ layer(realCollectorLayer, { excludeTestServices: true })((test) => {
 					sorted([installed.revisionId, next.pluginRevisionId]),
 				);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps an inactive plugin while it has a workspace",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const repository = yield* PluginRepository;
-				const workspaces = yield* PluginDraftRepository;
-				const collector = yield* ScriptGarbageCollector;
-				const pluginId = yield* session.transaction(
-					Effect.gen(function* () {
-						const reserved = yield* repository.reservePrivatePlugin({
-							ownerId: "owner",
-							packageId: testPluginPackageId(),
-						});
-						assert(reserved !== null);
-						yield* workspaces.create({
-							origin: "user",
-							pluginId: reserved,
-							tree: workspaceTree,
-							ownerUserId: "owner",
-						});
-						return reserved;
-					}),
-				);
-				yield* repository.deactivate(pluginId);
-				const storedPlugins = session.run((db) =>
+	test.effect("keeps an inactive plugin while it has a workspace", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* PluginRepository;
+			const workspaces = yield* PluginDraftRepository;
+			const collector = yield* ScriptGarbageCollector;
+			const pluginId = yield* session.transaction(
+				Effect.gen(function* () {
+					const reserved = yield* repository.reservePrivatePlugin({
+						ownerId: "owner",
+						packageId: testPluginPackageId(),
+					});
+					assert(reserved !== null);
+					yield* workspaces.create({
+						origin: "user",
+						pluginId: reserved,
+						tree: workspaceTree,
+						ownerUserId: "owner",
+					});
+					return reserved;
+				}),
+			);
+			yield* repository.deactivate(pluginId);
+			const storedPlugins = session.run((db) =>
+				db
+					.select({ id: tables.plugin.id })
+					.from(tables.plugin)
+					.where(eq(tables.plugin.id, pluginId)),
+			);
+			yield* collector.collect(scheduledCollection);
+			expect(yield* storedPlugins).toEqual([{ id: pluginId }]);
+
+			yield* workspaces.remove(pluginId);
+			yield* collector.collect(scheduledCollection);
+			expect(yield* storedPlugins).toEqual([]);
+		}),
+	);
+
+	test.effect("defers for suspension pins while explicit collection preserves their scripts", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const references = yield* SandboxWorkflowReferenceRepository;
+			const repository = yield* PluginRepository;
+			const collector = yield* ScriptGarbageCollector;
+			const { script, installed } = yield* installCollectorPackage("gc-suspension");
+			yield* session.transaction(
+				Effect.gen(function* () {
+					yield* references.lockIngestionShared([]);
+					yield* references.registerInTransaction({
+						pluginId: installed.pluginId,
+						contentHash: script.contentHash,
+						executionId: "suspended-gc-workflow",
+						scriptId: SandboxScriptId.make(script.id),
+					});
+				}),
+			);
+			yield* repository.deactivate(installed.pluginId);
+			expect(yield* collector.collect(scheduledCollection)).toEqual({ removedCount: 0 });
+			yield* collector.collect();
+			expect(
+				yield* session.run((db) =>
 					db
-						.select({ id: tables.plugin.id })
-						.from(tables.plugin)
-						.where(eq(tables.plugin.id, pluginId)),
-				);
-				yield* collector.collect(scheduledCollection);
-				expect(yield* storedPlugins).toEqual([{ id: pluginId }]);
-
-				yield* workspaces.remove(pluginId);
-				yield* collector.collect(scheduledCollection);
-				expect(yield* storedPlugins).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"defers for suspension pins while explicit collection preserves their scripts",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const references = yield* SandboxWorkflowReferenceRepository;
-				const repository = yield* PluginRepository;
-				const collector = yield* ScriptGarbageCollector;
-				const { script, installed } = yield* installCollectorPackage("gc-suspension");
-				yield* session.transaction(
-					Effect.gen(function* () {
-						yield* references.lockIngestionShared([]);
-						yield* references.registerInTransaction({
-							pluginId: installed.pluginId,
-							contentHash: script.contentHash,
-							executionId: "suspended-gc-workflow",
-							scriptId: SandboxScriptId.make(script.id),
-						});
-					}),
-				);
-				yield* repository.deactivate(installed.pluginId);
-				expect(yield* collector.collect(scheduledCollection)).toEqual({ removedCount: 0 });
-				yield* collector.collect();
-				expect(
-					yield* session.run((db) =>
-						db
-							.select({ id: tables.sandboxScript.id })
-							.from(tables.sandboxScript)
-							.where(eq(tables.sandboxScript.id, script.id)),
-					),
-				).toEqual([{ id: script.id }]);
-				yield* references.release("suspended-gc-workflow");
-				yield* collector.collect(scheduledCollection);
-				expect(
-					yield* session.run((db) =>
-						db.select().from(tables.sandboxScript).where(eq(tables.sandboxScript.id, script.id)),
-					),
-				).toEqual([]);
-			}),
-		testTimeout,
+						.select({ id: tables.sandboxScript.id })
+						.from(tables.sandboxScript)
+						.where(eq(tables.sandboxScript.id, script.id)),
+				),
+			).toEqual([{ id: script.id }]);
+			yield* references.release("suspended-gc-workflow");
+			yield* collector.collect(scheduledCollection);
+			expect(
+				yield* session.run((db) =>
+					db.select().from(tables.sandboxScript).where(eq(tables.sandboxScript.id, script.id)),
+				),
+			).toEqual([]);
+		}),
 	);
 
 	test.effect(
@@ -552,6 +539,5 @@ layer(realCollectorLayer, { excludeTestServices: true })((test) => {
 					),
 				).toEqual([]);
 			}).pipe(Effect.scoped),
-		testTimeout,
 	);
 });

@@ -4,8 +4,7 @@ import type { ProviderAsset } from "@ryot-io/contract/modules/assets/schemas";
 import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { EntityId, type SandboxProviderId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 
@@ -224,98 +223,85 @@ layer(services)((test) => {
 				expect(yield* h.images()).toEqual(["four*", "one", "wide*"]);
 				expect(yield* h.isComplete).toBe(true);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps the held images when the provider cannot list them all or fails partway",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const h = yield* harness("partial-set");
-				yield* h.details(artwork("held"));
-				yield* h.request();
-				yield* h.run(more(1, artwork("discarded")), {
-					page: {
-						assets: [artwork("limited")],
-						coverage: { status: "source-limited", reason: "Incomplete fixture" },
-					},
-				});
-				yield* h.request(owner, { refreshKey: "again" });
-				yield* h.run(more(1, artwork("failed")), more(1));
+	test.effect("keeps the held images when the provider cannot list them all or fails partway", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const h = yield* harness("partial-set");
+			yield* h.details(artwork("held"));
+			yield* h.request();
+			yield* h.run(more(1, artwork("discarded")), {
+				page: {
+					assets: [artwork("limited")],
+					coverage: { status: "source-limited", reason: "Incomplete fixture" },
+				},
+			});
+			yield* h.request(owner, { refreshKey: "again" });
+			yield* h.run(more(1, artwork("failed")), more(1));
+			expect(
+				yield* requests.latest({
+					requester: owner,
+					operation: "assets",
+					entityId: EntityId.make("partial-set"),
+				}),
+			).toMatchObject({ state: "failed", failureKind: "invalid-output" });
+			expect(yield* h.images()).toEqual(["held*"]);
+			expect(yield* h.images(false)).toEqual([]);
+			expect(yield* h.isComplete).toBe(false);
+		}),
+	);
+
+	test.effect("does not publish a set whose details changed while it was fetched", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("outdated-set");
+			yield* h.details(artwork("old"));
+			yield* h.request();
+			yield* h.run({
+				...complete(artwork("old"), artwork("extra")),
+				meanwhile: Effect.orDie(h.details(artwork("new"))),
+			});
+			expect(yield* h.images()).toEqual(["new*", "old"]);
+			expect(yield* h.request()).toBe(true);
+			yield* h.run(complete(artwork("new")));
+			expect(yield* h.images()).toEqual(["new*"]);
+		}),
+	);
+
+	test.effect("shares one fetch between people looking at the same entity", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const { pluginId } = yield* ArtworkFixture;
+			const h = yield* harness("shared-set");
+			yield* (yield* DatabaseSession).run((db) =>
+				db.insert(pluginInstallation).values({ pluginId, health: "ready", userId: recipient }),
+			);
+			expect(yield* h.request()).toBe(true);
+			expect(yield* h.request(recipient)).toBe(false);
+			expect(yield* h.queued).toHaveLength(1);
+			expect(yield* listWorkflowReferences(pluginId)).toHaveLength(1);
+			yield* h.run(complete(artwork("one")));
+			for (const requester of [owner, recipient]) {
 				expect(
 					yield* requests.latest({
-						requester: owner,
+						requester,
 						operation: "assets",
-						entityId: EntityId.make("partial-set"),
+						entityId: EntityId.make("shared-set"),
 					}),
-				).toMatchObject({ state: "failed", failureKind: "invalid-output" });
-				expect(yield* h.images()).toEqual(["held*"]);
-				expect(yield* h.images(false)).toEqual([]);
-				expect(yield* h.isComplete).toBe(false);
-			}),
-		testTimeout,
+				).toMatchObject({ state: "succeeded" });
+			}
+			expect(yield* listWorkflowReferences(pluginId)).toEqual([]);
+		}),
 	);
 
-	test.effect(
-		"does not publish a set whose details changed while it was fetched",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("outdated-set");
-				yield* h.details(artwork("old"));
-				yield* h.request();
-				yield* h.run({
-					...complete(artwork("old"), artwork("extra")),
-					meanwhile: Effect.orDie(h.details(artwork("new"))),
-				});
-				expect(yield* h.images()).toEqual(["new*", "old"]);
-				expect(yield* h.request()).toBe(true);
-				yield* h.run(complete(artwork("new")));
-				expect(yield* h.images()).toEqual(["new*"]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"shares one fetch between people looking at the same entity",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const { pluginId } = yield* ArtworkFixture;
-				const h = yield* harness("shared-set");
-				yield* (yield* DatabaseSession).run((db) =>
-					db.insert(pluginInstallation).values({ pluginId, health: "ready", userId: recipient }),
-				);
-				expect(yield* h.request()).toBe(true);
-				expect(yield* h.request(recipient)).toBe(false);
-				expect(yield* h.queued).toHaveLength(1);
-				expect(yield* listWorkflowReferences(pluginId)).toHaveLength(1);
-				yield* h.run(complete(artwork("one")));
-				for (const requester of [owner, recipient]) {
-					expect(
-						yield* requests.latest({
-							requester,
-							operation: "assets",
-							entityId: EntityId.make("shared-set"),
-						}),
-					).toMatchObject({ state: "succeeded" });
-				}
-				expect(yield* listWorkflowReferences(pluginId)).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"replaces the images of an entity whose provider lists no full set",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("details-only", "note");
-				yield* h.details(artwork("one"), artwork("two"));
-				yield* h.details(artwork("three"), artwork("two"));
-				expect(yield* h.images()).toEqual(["three*", "two"]);
-				yield* h.details();
-				expect(yield* h.images()).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("replaces the images of an entity whose provider lists no full set", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("details-only", "note");
+			yield* h.details(artwork("one"), artwork("two"));
+			yield* h.details(artwork("three"), artwork("two"));
+			expect(yield* h.images()).toEqual(["three*", "two"]);
+			yield* h.details();
+			expect(yield* h.images()).toEqual([]);
+		}),
 	);
 });

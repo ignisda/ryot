@@ -5,9 +5,8 @@ import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Deferred, Effect, Fiber, Layer } from "effect";
 
@@ -209,21 +208,17 @@ layer(dependencies)((test) => {
 						expect(yield* h.requests.get(loser)).toBeNull();
 					}
 				}),
-			testTimeout,
 		);
 	}
 
-	test.effect(
-		"raises a queued translation to the lane of a later request",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness();
-				expect(yield* h.translations.requestFill({ ...h.input, lane: "background" })).toBe(true);
-				expect(yield* h.priorities).toEqual([2]);
-				expect(yield* h.translations.requestFill(h.input)).toBe(false);
-				expect(yield* h.priorities).toEqual([0]);
-			}),
-		testTimeout,
+	test.effect("raises a queued translation to the lane of a later request", () =>
+		Effect.gen(function* () {
+			const h = yield* harness();
+			expect(yield* h.translations.requestFill({ ...h.input, lane: "background" })).toBe(true);
+			expect(yield* h.priorities).toEqual([2]);
+			expect(yield* h.translations.requestFill(h.input)).toBe(false);
+			expect(yield* h.priorities).toEqual([0]);
+		}),
 	);
 
 	test.effect(
@@ -241,6 +236,5 @@ layer(dependencies)((test) => {
 				expect(yield* h.references).toEqual([]);
 				expect(yield* h.dispatches).toEqual([]);
 			}),
-		testTimeout,
 	);
 });

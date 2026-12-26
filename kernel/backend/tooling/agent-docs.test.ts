@@ -5,7 +5,7 @@ import { PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { compileClientPluginModule } from "@ryot-io/plugin-build/client/module";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
 import { clientDeclarationHash } from "@ryot-io/plugin-client-contract";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { agentDocs, readAgentDocsFiles } from "./agent-docs";

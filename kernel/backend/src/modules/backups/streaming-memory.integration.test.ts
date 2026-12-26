@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
+import { it } from "@ryot-io/testing/effect-test";
 import { captureTestProcess } from "@ryot-io/testing/process";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { testFileDatabaseEnvironment } from "#testing/database";

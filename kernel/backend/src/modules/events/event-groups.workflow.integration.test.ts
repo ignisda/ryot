@@ -12,9 +12,8 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Exit, Layer, Schema } from "effect";
 
@@ -121,7 +120,6 @@ layer(Layer.provideMerge(eventGroupWorkflowLayer, BunCrypto.layerSecureRandom))(
 				expect(folded).toEqual([false, false]);
 				expect(yield* subjectName).toEqual([{ name: "Kept" }]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -134,7 +132,6 @@ layer(Layer.provideMerge(eventGroupWorkflowLayer, BunCrypto.layerSecureRandom))(
 					fixture.result,
 				);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -166,81 +163,74 @@ layer(Layer.provideMerge(eventGroupWorkflowLayer, BunCrypto.layerSecureRandom))(
 				expect((yield* create("anchor")).failure?.reason.code).toBe("mutation-conflict");
 				expect((yield* create("member")).count).toBe(1);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"rolls back direct last-member deletion and permits a complete batch deletion",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* compound();
-				const member = fixture.result.events.find((item) => item.itemIdentity === "member-0");
-				assert(member);
-				assertExitFails(
-					yield* Effect.exit(
-						commitEventChanges(fixture.userId, fixture.command, [eventDelete(member.eventId)]),
-					),
-					new CommitConflict({ reason: { code: "mutation-conflict" } }),
-				);
-				const database = yield* DatabaseSession;
-				expect(
-					yield* database.run((db) =>
-						db
-							.select()
-							.from(tables.event)
-							.where(eq(tables.event.sessionEntityId, fixture.result.entityId)),
-					),
-				).toHaveLength(2);
-				expect(
-					yield* commitEventChanges(
-						fixture.userId,
-						{
-							...fixture.command,
-							...command(yield* randomUuid),
-							writeContext: fixture.command.writeContext,
-						},
-						fixture.result.events.map((item) => eventDelete(item.eventId)),
-					),
-				).toHaveLength(2);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"validates only after a whole entity cascade deletion",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* compound();
-				const deleted = yield* (yield* ChangeSets).commit(
-					{
-						entities: {
-							deletes: [
-								{
-									entityId: fixture.result.entityId,
-									entitySchemaSlug: EntitySchemaSlug.make("session"),
-								},
-							],
-						},
-					},
+	test.effect("rolls back direct last-member deletion and permits a complete batch deletion", () =>
+		Effect.gen(function* () {
+			const fixture = yield* compound();
+			const member = fixture.result.events.find((item) => item.itemIdentity === "member-0");
+			assert(member);
+			assertExitFails(
+				yield* Effect.exit(
+					commitEventChanges(fixture.userId, fixture.command, [eventDelete(member.eventId)]),
+				),
+				new CommitConflict({ reason: { code: "mutation-conflict" } }),
+			);
+			const database = yield* DatabaseSession;
+			expect(
+				yield* database.run((db) =>
+					db
+						.select()
+						.from(tables.event)
+						.where(eq(tables.event.sessionEntityId, fixture.result.entityId)),
+				),
+			).toHaveLength(2);
+			expect(
+				yield* commitEventChanges(
+					fixture.userId,
 					{
 						...fixture.command,
 						...command(yield* randomUuid),
 						writeContext: fixture.command.writeContext,
 					},
-					{ writer: kernelWriter(fixture.userId, definitionOwner(fixture.installed.pluginId)) },
-				);
-				expect(deleted.deleted).toHaveLength(1);
-				const database = yield* DatabaseSession;
-				expect(
-					yield* database.run((db) =>
-						db
-							.select()
-							.from(tables.event)
-							.where(eq(tables.event.sessionEntityId, fixture.result.entityId)),
-					),
-				).toHaveLength(0);
-			}),
-		testTimeout,
+					fixture.result.events.map((item) => eventDelete(item.eventId)),
+				),
+			).toHaveLength(2);
+		}),
+	);
+
+	test.effect("validates only after a whole entity cascade deletion", () =>
+		Effect.gen(function* () {
+			const fixture = yield* compound();
+			const deleted = yield* (yield* ChangeSets).commit(
+				{
+					entities: {
+						deletes: [
+							{
+								entityId: fixture.result.entityId,
+								entitySchemaSlug: EntitySchemaSlug.make("session"),
+							},
+						],
+					},
+				},
+				{
+					...fixture.command,
+					...command(yield* randomUuid),
+					writeContext: fixture.command.writeContext,
+				},
+				{ writer: kernelWriter(fixture.userId, definitionOwner(fixture.installed.pluginId)) },
+			);
+			expect(deleted.deleted).toHaveLength(1);
+			const database = yield* DatabaseSession;
+			expect(
+				yield* database.run((db) =>
+					db
+						.select()
+						.from(tables.event)
+						.where(eq(tables.event.sessionEntityId, fixture.result.entityId)),
+				),
+			).toHaveLength(0);
+		}),
 	);
 
 	test.effect(
@@ -321,7 +311,6 @@ layer(Layer.provideMerge(eventGroupWorkflowLayer, BunCrypto.layerSecureRandom))(
 					),
 				).toEqual(before);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -403,202 +392,189 @@ layer(Layer.provideMerge(eventGroupWorkflowLayer, BunCrypto.layerSecureRandom))(
 					})).events,
 				).toHaveLength(5);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"does not let another exact plugin borrow an existing session anchor",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* compound();
-				const other = yield* eventGroupFixture();
-				const result = yield* createEvents({
-					userId: other.userId,
-					command: other.command,
-					payload: [
-						{
-							entityId: other.subjectId,
-							sessionEntityId: fixture.result.entityId,
-							properties: { position: 0, kind: "primary" },
-							eventSchemaSlug: EventSchemaSlug.make("member"),
-						},
-					],
-				});
-				expect(result.count).toBe(0);
-				expect(result.failure?.reason.code).toBe("session-entity-not-found");
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"finalizes a subject merge after moving its anchor and all retained dependents",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* compound();
-				const [destination] = yield* (yield* EntitiesRepository).insertMany([
+	test.effect("does not let another exact plugin borrow an existing session anchor", () =>
+		Effect.gen(function* () {
+			const fixture = yield* compound();
+			const other = yield* eventGroupFixture();
+			const result = yield* createEvents({
+				userId: other.userId,
+				command: other.command,
+				payload: [
 					{
-						scope: "user",
-						properties: {},
-						populatedAt: null,
-						name: "Destination",
-						userId: fixture.userId,
-						id: EntityId.make(yield* randomUuid),
-						entitySchemaPluginId: fixture.installed.pluginId,
-						entitySchemaSlug: EntitySchemaSlug.make("subject"),
+						entityId: other.subjectId,
+						sessionEntityId: fixture.result.entityId,
+						properties: { position: 0, kind: "primary" },
+						eventSchemaSlug: EventSchemaSlug.make("member"),
 					},
-				]);
-				assert(destination);
-				yield* commitChanges({
-					command: {
-						...fixture.command,
-						...command(yield* randomUuid),
-						writeContext: fixture.command.writeContext,
-					},
-					input: {
-						entities: {
-							merges: [
-								{
-									mergeInto: destination.id,
-									entitySchemaSlug: "subject",
-									mergeFrom: fixture.subjectId,
-								},
-							],
-						},
-					},
-				});
-				const database = yield* DatabaseSession;
-				const rows = yield* database.run((db) =>
-					db.select().from(tables.event).where(eq(tables.event.entityId, destination.id)),
-				);
-				expect(rows.map((row) => row.id).sort()).toEqual(
-					fixture.result.events.map((row) => row.eventId).sort(),
-				);
-			}),
-		testTimeout,
+				],
+			});
+			expect(result.count).toBe(0);
+			expect(result.failure?.reason.code).toBe("session-entity-not-found");
+		}),
 	);
 
-	test.effect(
-		"rejects a session merge that would change retained anchor sessions",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* compound();
-				const [destination] = yield* (yield* EntitiesRepository).insertMany([
-					{
-						scope: "user",
-						properties: {},
-						populatedAt: null,
-						name: "Destination",
-						userId: fixture.userId,
-						id: EntityId.make(yield* randomUuid),
-						entitySchemaPluginId: fixture.installed.pluginId,
-						entitySchemaSlug: EntitySchemaSlug.make("session"),
-					},
-				]);
-				assert(destination);
-				assertExitFails(
-					yield* Effect.exit(
-						commitChanges({
-							command: {
-								...fixture.command,
-								...command(yield* randomUuid),
-								writeContext: fixture.command.writeContext,
-							},
-							input: {
-								entities: {
-									merges: [
-										{
-											mergeInto: destination.id,
-											entitySchemaSlug: "session",
-											mergeFrom: fixture.result.entityId,
-										},
-									],
-								},
-							},
-						}),
-					),
-					new CommitConflict({ reason: { code: "mutation-conflict" } }),
-				);
-				const database = yield* DatabaseSession;
-				expect(
-					yield* database.run((db) =>
-						db
-							.select()
-							.from(tables.event)
-							.where(eq(tables.event.sessionEntityId, fixture.result.entityId)),
-					),
-				).toHaveLength(2);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"admits exactly one concurrent compound command for an absent session key",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* compound();
-				const root = yield* (yield* EntitiesRepository).getByIdForUser({
+	test.effect("finalizes a subject merge after moving its anchor and all retained dependents", () =>
+		Effect.gen(function* () {
+			const fixture = yield* compound();
+			const [destination] = yield* (yield* EntitiesRepository).insertMany([
+				{
+					scope: "user",
+					properties: {},
+					populatedAt: null,
+					name: "Destination",
 					userId: fixture.userId,
-					entityId: fixture.result.entityId,
-				});
-				assert(root);
-				const input = yield* Schema.decodeUnknownEffect(ChangeSet)({
-					entity: {
-						name: root.name,
-						properties: root.properties,
-						entitySchemaSlug: "session",
-						target: {
-							kind: "update",
-							entityId: root.id,
-							expected: { name: root.name, updatedAt: root.updatedAt, properties: root.properties },
-						},
-					},
-					events: {
-						changes: [
+					id: EntityId.make(yield* randomUuid),
+					entitySchemaPluginId: fixture.installed.pluginId,
+					entitySchemaSlug: EntitySchemaSlug.make("subject"),
+				},
+			]);
+			assert(destination);
+			yield* commitChanges({
+				command: {
+					...fixture.command,
+					...command(yield* randomUuid),
+					writeContext: fixture.command.writeContext,
+				},
+				input: {
+					entities: {
+						merges: [
 							{
-								kind: "create",
-								session: { kind: "root" },
-								eventSchemaSlug: "anchor",
-								itemIdentity: "new-anchor",
-								entity: { kind: "existing", entityId: fixture.subjectId },
-								properties: { position: 1, kind: "primary", evidence: "recorded" },
-							},
-							{
-								kind: "create",
-								session: { kind: "root" },
-								eventSchemaSlug: "member",
-								itemIdentity: "new-member",
-								properties: { position: 1, kind: "primary" },
-								entity: { kind: "existing", entityId: fixture.subjectId },
+								mergeInto: destination.id,
+								entitySchemaSlug: "subject",
+								mergeFrom: fixture.subjectId,
 							},
 						],
 					},
-				});
-				const outcomes = yield* Effect.all(
-					Array.from({ length: 2 }, () =>
-						Effect.exit(
-							commitUserCommand({
-								input,
-								command: {
-									...fixture.command,
-									...command(crypto.randomUUID()),
-									writeContext: fixture.command.writeContext,
-								},
-							}),
-						),
+				},
+			});
+			const database = yield* DatabaseSession;
+			const rows = yield* database.run((db) =>
+				db.select().from(tables.event).where(eq(tables.event.entityId, destination.id)),
+			);
+			expect(rows.map((row) => row.id).sort()).toEqual(
+				fixture.result.events.map((row) => row.eventId).sort(),
+			);
+		}),
+	);
+
+	test.effect("rejects a session merge that would change retained anchor sessions", () =>
+		Effect.gen(function* () {
+			const fixture = yield* compound();
+			const [destination] = yield* (yield* EntitiesRepository).insertMany([
+				{
+					scope: "user",
+					properties: {},
+					populatedAt: null,
+					name: "Destination",
+					userId: fixture.userId,
+					id: EntityId.make(yield* randomUuid),
+					entitySchemaPluginId: fixture.installed.pluginId,
+					entitySchemaSlug: EntitySchemaSlug.make("session"),
+				},
+			]);
+			assert(destination);
+			assertExitFails(
+				yield* Effect.exit(
+					commitChanges({
+						command: {
+							...fixture.command,
+							...command(yield* randomUuid),
+							writeContext: fixture.command.writeContext,
+						},
+						input: {
+							entities: {
+								merges: [
+									{
+										mergeInto: destination.id,
+										entitySchemaSlug: "session",
+										mergeFrom: fixture.result.entityId,
+									},
+								],
+							},
+						},
+					}),
+				),
+				new CommitConflict({ reason: { code: "mutation-conflict" } }),
+			);
+			const database = yield* DatabaseSession;
+			expect(
+				yield* database.run((db) =>
+					db
+						.select()
+						.from(tables.event)
+						.where(eq(tables.event.sessionEntityId, fixture.result.entityId)),
+				),
+			).toHaveLength(2);
+		}),
+	);
+
+	test.effect("admits exactly one concurrent compound command for an absent session key", () =>
+		Effect.gen(function* () {
+			const fixture = yield* compound();
+			const root = yield* (yield* EntitiesRepository).getByIdForUser({
+				userId: fixture.userId,
+				entityId: fixture.result.entityId,
+			});
+			assert(root);
+			const input = yield* Schema.decodeUnknownEffect(ChangeSet)({
+				entity: {
+					name: root.name,
+					properties: root.properties,
+					entitySchemaSlug: "session",
+					target: {
+						kind: "update",
+						entityId: root.id,
+						expected: { name: root.name, updatedAt: root.updatedAt, properties: root.properties },
+					},
+				},
+				events: {
+					changes: [
+						{
+							kind: "create",
+							session: { kind: "root" },
+							eventSchemaSlug: "anchor",
+							itemIdentity: "new-anchor",
+							entity: { kind: "existing", entityId: fixture.subjectId },
+							properties: { position: 1, kind: "primary", evidence: "recorded" },
+						},
+						{
+							kind: "create",
+							session: { kind: "root" },
+							eventSchemaSlug: "member",
+							itemIdentity: "new-member",
+							properties: { position: 1, kind: "primary" },
+							entity: { kind: "existing", entityId: fixture.subjectId },
+						},
+					],
+				},
+			});
+			const outcomes = yield* Effect.all(
+				Array.from({ length: 2 }, () =>
+					Effect.exit(
+						commitUserCommand({
+							input,
+							command: {
+								...fixture.command,
+								...command(crypto.randomUUID()),
+								writeContext: fixture.command.writeContext,
+							},
+						}),
 					),
-					{ concurrency: 2 },
-				);
-				expect(outcomes.filter(Exit.isSuccess)).toHaveLength(1);
-				const failed = outcomes.find(Exit.isFailure);
-				assert(failed);
-				assertExitFails(failed, new CommitConflict({ reason: { code: "mutation-conflict" } }));
-				const database = yield* DatabaseSession;
-				expect(
-					yield* database.run((db) =>
-						db.select().from(tables.event).where(eq(tables.event.sessionEntityId, root.id)),
-					),
-				).toHaveLength(4);
-			}),
-		testTimeout,
+				),
+				{ concurrency: 2 },
+			);
+			expect(outcomes.filter(Exit.isSuccess)).toHaveLength(1);
+			const failed = outcomes.find(Exit.isFailure);
+			assert(failed);
+			assertExitFails(failed, new CommitConflict({ reason: { code: "mutation-conflict" } }));
+			const database = yield* DatabaseSession;
+			expect(
+				yield* database.run((db) =>
+					db.select().from(tables.event).where(eq(tables.event.sessionEntityId, root.id)),
+				),
+			).toHaveLength(4);
+		}),
 	);
 });

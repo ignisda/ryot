@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Schema } from "effect";
 import { Workflow } from "effect/workflow";
 
@@ -127,6 +126,5 @@ layer(
 				expect((yield* runRetirement(calls))._tag).toBe("Success");
 				expect(calls).toEqual(["interrupt", "delete", "complete"]);
 			}),
-		testTimeout,
 	);
 });

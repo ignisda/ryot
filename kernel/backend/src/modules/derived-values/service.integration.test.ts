@@ -34,11 +34,10 @@ import { KERNEL_NAMESPACE } from "@ryot-io/i18n/message";
 import { SANDBOX_LIMITS, sandboxContextError } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Exit, Layer, Option, Ref, Schema } from "effect";
 import type { SecureRandom } from "effect/crypto";
@@ -812,38 +811,34 @@ layer(testLayer)((test) => {
 					]);
 				}),
 			),
-		testTimeout,
 	);
 
-	test.effect(
-		"queues a rebuild when an installation reorders rollup measures",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const { first, installed, packageId } = yield* setup();
-					yield* recordInstallSignature(installed.pluginId);
-					yield* createChanged(installed.pluginId, first, ["one"]);
-					const session = yield* DatabaseSession;
-					const marks = yield* FoldMarks;
-					const replays = session.run((db) =>
-						db
-							.select({ id: tables.job.id })
-							.from(tables.job)
-							.where(eq(tables.job.kind, "fold-rebuild")),
-					);
-					const next = yield* installRevisionPackage(
-						foldedPackage(packageId, "v2", "fold", undefined, [
-							{ ...activityRollup, measures: activityRollup.measures.toReversed() },
-						]),
-						userId,
-					);
-					yield* session.transaction(
-						marks.queueRevisionReplay({ userId, pluginId: PluginId.make(next.pluginId) }),
-					);
-					expect(yield* replays).toHaveLength(1);
-				}),
-			),
-		testTimeout,
+	test.effect("queues a rebuild when an installation reorders rollup measures", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { first, installed, packageId } = yield* setup();
+				yield* recordInstallSignature(installed.pluginId);
+				yield* createChanged(installed.pluginId, first, ["one"]);
+				const session = yield* DatabaseSession;
+				const marks = yield* FoldMarks;
+				const replays = session.run((db) =>
+					db
+						.select({ id: tables.job.id })
+						.from(tables.job)
+						.where(eq(tables.job.kind, "fold-rebuild")),
+				);
+				const next = yield* installRevisionPackage(
+					foldedPackage(packageId, "v2", "fold", undefined, [
+						{ ...activityRollup, measures: activityRollup.measures.toReversed() },
+					]),
+					userId,
+				);
+				yield* session.transaction(
+					marks.queueRevisionReplay({ userId, pluginId: PluginId.make(next.pluginId) }),
+				);
+				expect(yield* replays).toHaveLength(1);
+			}),
+		),
 	);
 
 	test.effect(
@@ -866,7 +861,6 @@ layer(testLayer)((test) => {
 					expect(yield* subjectValue(first)).toEqual({ pad, runs: 3 });
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -916,7 +910,6 @@ layer(testLayer)((test) => {
 					expect(recorded.at(-1)?.changes).toHaveLength(1);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -950,7 +943,6 @@ layer(testLayer)((test) => {
 					).toEqual(ids.map(() => 1));
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -994,7 +986,6 @@ layer(testLayer)((test) => {
 					expect(yield* foldJobs(installed.pluginId, [first, second].sort())).toHaveLength(1);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1047,7 +1038,6 @@ layer(testLayer)((test) => {
 					expect(applied.sort()).toEqual(sorted);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1085,7 +1075,6 @@ layer(testLayer)((test) => {
 					expect(yield* subjectState(first)).toEqual([{ replay: true, status: "failed" }]);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1123,53 +1112,49 @@ layer(testLayer)((test) => {
 					);
 				}),
 			),
-		testTimeout,
 	);
 
-	test.effect(
-		"folds a background write's job from its change list, as a full replay would",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const { first, second, recorded, installed } = yield* setup(listingFold(session));
-					const { pluginId } = installed;
-					const [, changed, removed] = yield* write((transaction) =>
-						createValues(transaction, pluginId, first, ["kept", "changed", "removed"]),
-					);
-					assert(changed && removed);
-					yield* background((transaction) =>
-						Effect.gen(function* () {
-							yield* changeValue(transaction, pluginId, changed, "edited");
-							yield* changeValue(transaction, pluginId, removed, null);
-						}),
-					);
-					yield* background((transaction) => createValues(transaction, pluginId, first, ["added"]));
-					yield* runFoldJob(installed.pluginId, [first]);
-					expect(changeShape(recorded.at(-1)?.changes)).toEqual([
-						["changed", "edited", 0, 1],
-						["removed", null, 0, null],
-						[null, "added", null, 0],
-					]);
-					expect(yield* storedChanges(first)).toEqual([]);
-					expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
-					const incremental = yield* derived(first);
-					const marks = yield* FoldMarks;
-					yield* write((transaction) =>
-						marks.absorb(transaction, {
-							userId,
-							ids: new Map(),
-							references: [{ into: first, from: second }],
-						}),
-					);
-					expect(recorded.at(-1)?.changes).toBeNull();
-					expect(yield* derived(first)).toEqual(incremental);
-					expect(incremental.find(({ kind }) => kind === "subject")?.value).toEqual({
-						values: ["added", "edited", "kept"],
-					});
-				}),
-			),
-		testTimeout,
+	test.effect("folds a background write's job from its change list, as a full replay would", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const { first, second, recorded, installed } = yield* setup(listingFold(session));
+				const { pluginId } = installed;
+				const [, changed, removed] = yield* write((transaction) =>
+					createValues(transaction, pluginId, first, ["kept", "changed", "removed"]),
+				);
+				assert(changed && removed);
+				yield* background((transaction) =>
+					Effect.gen(function* () {
+						yield* changeValue(transaction, pluginId, changed, "edited");
+						yield* changeValue(transaction, pluginId, removed, null);
+					}),
+				);
+				yield* background((transaction) => createValues(transaction, pluginId, first, ["added"]));
+				yield* runFoldJob(installed.pluginId, [first]);
+				expect(changeShape(recorded.at(-1)?.changes)).toEqual([
+					["changed", "edited", 0, 1],
+					["removed", null, 0, null],
+					[null, "added", null, 0],
+				]);
+				expect(yield* storedChanges(first)).toEqual([]);
+				expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
+				const incremental = yield* derived(first);
+				const marks = yield* FoldMarks;
+				yield* write((transaction) =>
+					marks.absorb(transaction, {
+						userId,
+						ids: new Map(),
+						references: [{ into: first, from: second }],
+					}),
+				);
+				expect(recorded.at(-1)?.changes).toBeNull();
+				expect(yield* derived(first)).toEqual(incremental);
+				expect(incremental.find(({ kind }) => kind === "subject")?.value).toEqual({
+					values: ["added", "edited", "kept"],
+				});
+			}),
+		),
 	);
 
 	test.effect(
@@ -1221,7 +1206,6 @@ layer(testLayer)((test) => {
 					expect(yield* subjectValue(first)).toEqual(yield* subjectValue(second));
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1241,7 +1225,6 @@ layer(testLayer)((test) => {
 					expect(runs).toHaveLength(1);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1285,7 +1268,6 @@ layer(testLayer)((test) => {
 					expect(yield* storedChanges(first)).toEqual([]);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1346,7 +1328,6 @@ layer(testLayer)((test) => {
 					expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1382,7 +1363,6 @@ layer(testLayer)((test) => {
 					expect(yield* storedChanges(first)).toEqual([]);
 				}),
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1435,7 +1415,6 @@ layer(testLayer)((test) => {
 					expect(yield* subjectState(second)).toEqual([{ replay: true, status: "failed" }]);
 				}),
 			),
-		testTimeout,
 	);
 });
 
@@ -1478,7 +1457,6 @@ layer(testLayer)((test) => {
 				yield* createEvents(installed.pluginId, [{ value: "three", entityId: first }]);
 				expect(yield* refreshOf(first)).toEqual([{ on: null, at: null }]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -1527,7 +1505,6 @@ layer(testLayer)((test) => {
 				expect(yield* refreshOf(first)).toEqual([{ on: null, at: null }]);
 				expect(yield* subjectValue(first)).toEqual({ runs: 2 });
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1553,7 +1530,6 @@ layer(testLayer)((test) => {
 				yield* runFoldJob(installed.pluginId, [first]);
 				expect(recorded).toEqual([{ changes: [], subjectEntityId: first }]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1586,7 +1562,6 @@ layer(testLayer)((test) => {
 					{ changes: null, subjectEntityId: first },
 				]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -1635,118 +1610,104 @@ layer(testLayer)((test) => {
 					{ sort: null, filter: "late", slug: "folded-link" },
 				]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"refolds a link's source when the link's properties change or it is deleted",
-		() =>
-			Effect.gen(function* () {
-				const links = new Map<string, ReadonlyArray<LinkProjected>>();
-				const { first, second, recorded, installed } = yield* setup((subject) =>
-					Effect.map(countingFold(subject), (output) => ({
-						...output,
-						relationships: links.get(subject.subjectEntityId) ?? [],
-					})),
-				);
-				const relationships = yield* RelationshipsRepository;
-				const link = RelationshipId.make(yield* insertLink(installed.pluginId, first, second));
-				links.set(first, [{ relationshipId: link, properties: { state: "open" } }]);
-				yield* createChanged(installed.pluginId, first, ["one"]);
-				expect(yield* linkKeys(link)).toEqual([
-					{ sort: null, filter: "open", slug: "folded-link" },
-				]);
-				links.set(first, [{ relationshipId: link, properties: { state: "noted" } }]);
-				recorded.length = 0;
-				yield* write((transaction) =>
-					relationships.updateRelationshipsById(transaction, [
-						{ id: link, targetEntityId: second, properties: { notes: "Seen twice" } },
-					]),
-				);
-				expect(recorded).toEqual([{ changes: [], subjectEntityId: first }]);
-				expect(yield* linkKeys(link)).toEqual([
-					{ sort: null, filter: "noted", slug: "folded-link" },
-				]);
-				links.set(first, []);
-				recorded.length = 0;
-				yield* write((transaction) => relationships.deleteRelationshipsById(transaction, [link]));
-				expect(recorded).toEqual([{ changes: [], subjectEntityId: first }]);
-				expect(yield* linkKeys(link)).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("refolds a link's source when the link's properties change or it is deleted", () =>
+		Effect.gen(function* () {
+			const links = new Map<string, ReadonlyArray<LinkProjected>>();
+			const { first, second, recorded, installed } = yield* setup((subject) =>
+				Effect.map(countingFold(subject), (output) => ({
+					...output,
+					relationships: links.get(subject.subjectEntityId) ?? [],
+				})),
+			);
+			const relationships = yield* RelationshipsRepository;
+			const link = RelationshipId.make(yield* insertLink(installed.pluginId, first, second));
+			links.set(first, [{ relationshipId: link, properties: { state: "open" } }]);
+			yield* createChanged(installed.pluginId, first, ["one"]);
+			expect(yield* linkKeys(link)).toEqual([{ sort: null, filter: "open", slug: "folded-link" }]);
+			links.set(first, [{ relationshipId: link, properties: { state: "noted" } }]);
+			recorded.length = 0;
+			yield* write((transaction) =>
+				relationships.updateRelationshipsById(transaction, [
+					{ id: link, targetEntityId: second, properties: { notes: "Seen twice" } },
+				]),
+			);
+			expect(recorded).toEqual([{ changes: [], subjectEntityId: first }]);
+			expect(yield* linkKeys(link)).toEqual([{ sort: null, filter: "noted", slug: "folded-link" }]);
+			links.set(first, []);
+			recorded.length = 0;
+			yield* write((transaction) => relationships.deleteRelationshipsById(transaction, [link]));
+			expect(recorded).toEqual([{ changes: [], subjectEntityId: first }]);
+			expect(yield* linkKeys(link)).toEqual([]);
+		}),
 	);
 
-	test.effect(
-		"refolds a collection's members when the collection is deleted",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const definitions = yield* DefinitionRepository.make.pipe(
-					Effect.provideServiceEffect(DefinitionCatalog, DefinitionCatalog.make),
-				);
-				yield* session.transaction(definitions.replaceKernelDefinitions(kernelDefinitionSource()));
-				yield* (yield* DefinitionCatalog).replaceKernel;
-				const { first, recorded } = yield* setup();
-				const collection = EntityId.make(yield* randomUuid);
-				yield* session.run((db) =>
-					db
-						.insert(tables.entity)
-						.values({ userId, name: "Shelf", id: collection, entitySchemaSlug: "collection" }),
-				);
-				const id = yield* randomUuid;
-				yield* session.run((db) =>
-					db
-						.insert(tables.relationship)
-						.values({
-							id,
-							userId,
-							sourceEntityId: first,
-							properties: { rank: 1 },
-							targetEntityId: collection,
-							relationshipSchemaPluginId: null,
-							relationshipSchemaSlug: "member-of",
-						}),
-				);
-				recorded.length = 0;
-				const entities = yield* EntitiesRepository;
-				yield* write((transaction) => entities.deleteByIds(transaction, [collection]));
-				expect(recorded.map(({ subjectEntityId }) => subjectEntityId)).toEqual([first]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"creates pending subjects on an explicit fold request and on absorb",
-		() =>
-			Effect.gen(function* () {
-				const { ids, installed } = yield* setup(countingFold, 3);
-				const [source, requested, absorbed] = ids;
-				assert(source && requested && absorbed);
-				const session = yield* DatabaseSession;
-				const marks = yield* FoldMarks;
-				yield* session.transaction(
-					marks.request(
-						{
-							userId,
-							lane: "background",
-							entityIds: [requested],
-							pluginId: PluginId.make(installed.pluginId),
-						},
-						new WriteTransaction(),
-					),
-				);
-				yield* background((transaction) =>
-					marks.absorb(transaction, {
+	test.effect("refolds a collection's members when the collection is deleted", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const definitions = yield* DefinitionRepository.make.pipe(
+				Effect.provideServiceEffect(DefinitionCatalog, DefinitionCatalog.make),
+			);
+			yield* session.transaction(definitions.replaceKernelDefinitions(kernelDefinitionSource()));
+			yield* (yield* DefinitionCatalog).replaceKernel;
+			const { first, recorded } = yield* setup();
+			const collection = EntityId.make(yield* randomUuid);
+			yield* session.run((db) =>
+				db
+					.insert(tables.entity)
+					.values({ userId, name: "Shelf", id: collection, entitySchemaSlug: "collection" }),
+			);
+			const id = yield* randomUuid;
+			yield* session.run((db) =>
+				db
+					.insert(tables.relationship)
+					.values({
+						id,
 						userId,
-						ids: new Map(),
-						references: [{ from: source, into: absorbed }],
+						sourceEntityId: first,
+						properties: { rank: 1 },
+						targetEntityId: collection,
+						relationshipSchemaPluginId: null,
+						relationshipSchemaSlug: "member-of",
 					}),
-				);
-				for (const entityId of [requested, absorbed]) {
-					expect(yield* subjectState(entityId)).toEqual([{ replay: true, status: "pending" }]);
-				}
-			}),
-		testTimeout,
+			);
+			recorded.length = 0;
+			const entities = yield* EntitiesRepository;
+			yield* write((transaction) => entities.deleteByIds(transaction, [collection]));
+			expect(recorded.map(({ subjectEntityId }) => subjectEntityId)).toEqual([first]);
+		}),
+	);
+
+	test.effect("creates pending subjects on an explicit fold request and on absorb", () =>
+		Effect.gen(function* () {
+			const { ids, installed } = yield* setup(countingFold, 3);
+			const [source, requested, absorbed] = ids;
+			assert(source && requested && absorbed);
+			const session = yield* DatabaseSession;
+			const marks = yield* FoldMarks;
+			yield* session.transaction(
+				marks.request(
+					{
+						userId,
+						lane: "background",
+						entityIds: [requested],
+						pluginId: PluginId.make(installed.pluginId),
+					},
+					new WriteTransaction(),
+				),
+			);
+			yield* background((transaction) =>
+				marks.absorb(transaction, {
+					userId,
+					ids: new Map(),
+					references: [{ from: source, into: absorbed }],
+				}),
+			);
+			for (const entityId of [requested, absorbed]) {
+				expect(yield* subjectState(entityId)).toEqual([{ replay: true, status: "pending" }]);
+			}
+		}),
 	);
 
 	test.effect(
@@ -1790,7 +1751,6 @@ layer(testLayer)((test) => {
 						.sort(),
 				).toEqual([...ids].sort());
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1883,7 +1843,6 @@ layer(testLayer)((test) => {
 				expect(yield* rebuildMarker).toEqual([{ revision: 2, status: "failed" }]);
 				yield* session.run((db) => db.execute("drop trigger refuse_fold_jobs on job"));
 			}),
-		testTimeout,
 	);
 });
 
@@ -1991,7 +1950,6 @@ layer(testLayer)((test) => {
 				expect(yield* rollupRows(first)).toEqual([]);
 				expect(yield* rollupRows(second)).toEqual([dated]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -2043,7 +2001,6 @@ layer(testLayer)((test) => {
 					{ at: null, day: null, item: null, amount: null, occurrences: 1, kind: "counted" },
 				]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -2135,24 +2092,20 @@ layer(testLayer)((test) => {
 				expect(yield* subjectState(first)).toEqual([{ replay: true, status: "pending" }]);
 				expect(yield* subjectState(second)).toEqual([{ replay: true, status: "pending" }]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"replays nothing for an upgraded revision that keeps the fold signature",
-		() =>
-			Effect.gen(function* () {
-				const { first, installed, packageId } = yield* setup(countingFold, 2, null);
-				yield* recordInstallSignature(installed.pluginId);
-				yield* createChanged(installed.pluginId, first, ["one"]);
+	test.effect("replays nothing for an upgraded revision that keeps the fold signature", () =>
+		Effect.gen(function* () {
+			const { first, installed, packageId } = yield* setup(countingFold, 2, null);
+			yield* recordInstallSignature(installed.pluginId);
+			yield* createChanged(installed.pluginId, first, ["one"]);
 
-				const next = yield* installRevisionPackage(foldedPackage(packageId, "v2"));
-				yield* activate(next.pluginId);
-				yield* runRevisionReplayJob(next.pluginId);
-				expect(yield* rebuildsOf(next.pluginId)).toEqual([]);
-				expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
-			}),
-		testTimeout,
+			const next = yield* installRevisionPackage(foldedPackage(packageId, "v2"));
+			yield* activate(next.pluginId);
+			yield* runRevisionReplayJob(next.pluginId);
+			expect(yield* rebuildsOf(next.pluginId)).toEqual([]);
+			expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
+		}),
 	);
 
 	test.effect(
@@ -2179,55 +2132,45 @@ layer(testLayer)((test) => {
 				expect(yield* rebuildsOf(pluginId)).toEqual([]);
 				expect(yield* rebuildsOf(pluginId, recipient)).toEqual([]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"skips an installation that is not ready",
-		() =>
-			Effect.gen(function* () {
-				const { first, installed, packageId } = yield* setup();
-				yield* createChanged(installed.pluginId, first, ["one"]);
+	test.effect("skips an installation that is not ready", () =>
+		Effect.gen(function* () {
+			const { first, installed, packageId } = yield* setup();
+			yield* createChanged(installed.pluginId, first, ["one"]);
 
-				const next = yield* installRevisionPackage(
-					foldedPackage(packageId, "v2", "changed-fold"),
-					userId,
-				);
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ health: "installing" })
-						.where(eq(tables.pluginInstallation.id, next.installation.id)),
-				);
-				yield* activate(next.pluginId);
-				yield* runRevisionReplayJob(next.pluginId);
-				expect(yield* rebuildsOf(next.pluginId)).toEqual([]);
-				expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
-			}),
-		testTimeout,
+			const next = yield* installRevisionPackage(
+				foldedPackage(packageId, "v2", "changed-fold"),
+				userId,
+			);
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ health: "installing" })
+					.where(eq(tables.pluginInstallation.id, next.installation.id)),
+			);
+			yield* activate(next.pluginId);
+			yield* runRevisionReplayJob(next.pluginId);
+			expect(yield* rebuildsOf(next.pluginId)).toEqual([]);
+			expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
+		}),
 	);
 
-	test.effect(
-		"skips a disabled user, whose folds cannot run",
-		() =>
-			Effect.gen(function* () {
-				const { installed, packageId } = yield* setup(countingFold, 2, null);
-				yield* installFor(installed.pluginId, recipient);
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.update(tables.user)
-						.set({ disabledAt: new Date() })
-						.where(eq(tables.user.id, recipient)),
-				);
+	test.effect("skips a disabled user, whose folds cannot run", () =>
+		Effect.gen(function* () {
+			const { installed, packageId } = yield* setup(countingFold, 2, null);
+			yield* installFor(installed.pluginId, recipient);
+			yield* (yield* DatabaseSession).run((db) =>
+				db.update(tables.user).set({ disabledAt: new Date() }).where(eq(tables.user.id, recipient)),
+			);
 
-				const next = yield* installRevisionPackage(foldedPackage(packageId, "v2", "changed-fold"));
-				yield* activate(next.pluginId);
-				yield* runRevisionReplayJob(next.pluginId);
-				expect(yield* rebuildsOf(next.pluginId)).toEqual([{ status: "pending" }]);
-				expect(yield* rebuildsOf(next.pluginId, recipient)).toEqual([]);
-				expect(yield* queuedJobs("fold-rebuild", `${recipient}:${next.pluginId}`)).toEqual([]);
-			}),
-		testTimeout,
+			const next = yield* installRevisionPackage(foldedPackage(packageId, "v2", "changed-fold"));
+			yield* activate(next.pluginId);
+			yield* runRevisionReplayJob(next.pluginId);
+			expect(yield* rebuildsOf(next.pluginId)).toEqual([{ status: "pending" }]);
+			expect(yield* rebuildsOf(next.pluginId, recipient)).toEqual([]);
+			expect(yield* queuedJobs("fold-rebuild", `${recipient}:${next.pluginId}`)).toEqual([]);
+		}),
 	);
 });
 
@@ -2403,66 +2346,62 @@ layer(testLayer)((test) => {
 				]);
 				expect(yield* keyedRollups(installed.pluginId, first)).toEqual([]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"fails a fold of another owner's subject that writes event projections",
-		() =>
-			Effect.gen(function* () {
-				const { first, installed, packageId } = yield* setup();
-				const dependency = { packageId, scope: "user" } as const;
-				const owner = { kind: "package", ...dependency } as const;
-				const dependent = yield* installDependent(
-					dependentPackage(
-						[
-							{
-								entityProperties: [],
-								scriptSlug: "dependent.task",
-								events: [{ owner, eventSchemaSlug: "changed" }],
-								subject: { owner, entitySchemaSlug: "folded-entity" },
-							},
-						],
-						{ folded: dependency },
+	test.effect("fails a fold of another owner's subject that writes event projections", () =>
+		Effect.gen(function* () {
+			const { first, installed, packageId } = yield* setup();
+			const dependency = { packageId, scope: "user" } as const;
+			const owner = { kind: "package", ...dependency } as const;
+			const dependent = yield* installDependent(
+				dependentPackage(
+					[
+						{
+							entityProperties: [],
+							scriptSlug: "dependent.task",
+							events: [{ owner, eventSchemaSlug: "changed" }],
+							subject: { owner, entitySchemaSlug: "folded-entity" },
+						},
+					],
+					{ folded: dependency },
+				),
+				countingFold,
+			);
+			yield* createChanged(installed.pluginId, first, ["one"]);
+			yield* runFoldJob(dependent.pluginId, [first]);
+			const [event] = yield* createChanged(installed.pluginId, first, ["two"]);
+			assert(event);
+			const folds = yield* Folds;
+			assertExitFails(
+				yield* Effect.exit(
+					Effect.flatMap(
+						writer(() => Effect.void),
+						(folding) =>
+							folds.fold(
+								{
+									userId,
+									lane: "background",
+									entityIds: [first],
+									pluginId: PluginId.make(dependent.pluginId),
+								},
+								folding,
+							),
 					),
-					countingFold,
-				);
-				yield* createChanged(installed.pluginId, first, ["one"]);
-				yield* runFoldJob(dependent.pluginId, [first]);
-				const [event] = yield* createChanged(installed.pluginId, first, ["two"]);
-				assert(event);
-				const folds = yield* Folds;
-				assertExitFails(
-					yield* Effect.exit(
-						Effect.flatMap(
-							writer(() => Effect.void),
-							(folding) =>
-								folds.fold(
-									{
-										userId,
-										lane: "background",
-										entityIds: [first],
-										pluginId: PluginId.make(dependent.pluginId),
-									},
-									folding,
-								),
-						),
-					),
-					new DbError({
-						message: "A fold of another owner's subject can write only its value and rollup rows",
-					}),
-				);
-				expect(dependent.folded).toEqual([first, first]);
-				expect(yield* pluginSubject(dependent.pluginId, first)).toEqual([
-					{ status: "pending", value: { runs: 1 } },
-				]);
-				expect(yield* derived(first)).toContainEqual({
-					kind: "event",
-					targetId: event.id,
-					value: { value: "two" },
-				});
-			}),
-		testTimeout,
+				),
+				new DbError({
+					message: "A fold of another owner's subject can write only its value and rollup rows",
+				}),
+			);
+			expect(dependent.folded).toEqual([first, first]);
+			expect(yield* pluginSubject(dependent.pluginId, first)).toEqual([
+				{ status: "pending", value: { runs: 1 } },
+			]);
+			expect(yield* derived(first)).toContainEqual({
+				kind: "event",
+				targetId: event.id,
+				value: { value: "two" },
+			});
+		}),
 	);
 });
 
@@ -2572,7 +2511,6 @@ layer(testLayer)((test) => {
 				yield* runRevisionReplayJob(reschemed.pluginId);
 				expect(yield* rebuildsOf(dependent.pluginId)).toEqual([{ status: "pending" }]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -2601,7 +2539,6 @@ layer(testLayer)((test) => {
 				expect(yield* rebuildsOf(dependent.pluginId)).toEqual([]);
 				expect(yield* needsUpdate(dependent.pluginId)).toEqual([{ needsUpdate: true }]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -2644,7 +2581,6 @@ layer(testLayer)((test) => {
 					}),
 				{ discard: true },
 			),
-		testTimeout,
 	);
 
 	test.effect(
@@ -2666,7 +2602,6 @@ layer(testLayer)((test) => {
 				expect(yield* rebuildsOf(installed.pluginId)).toEqual([{ status: "pending" }]);
 				expect(yield* rebuildsOf(dependent.pluginId)).toEqual([]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -2700,7 +2635,6 @@ layer(testLayer)((test) => {
 					{ status: "ready", value: { runs: 3 } },
 				]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -2721,66 +2655,62 @@ layer(testLayer)((test) => {
 				yield* checkInstallation(pluginId);
 				expect(yield* rebuildsOf(pluginId)).toEqual([]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(testLayer)((test) => {
-	test.effect(
-		"folds a kernel collection from its kernel events",
-		() =>
-			Effect.gen(function* () {
-				const definitions = yield* DefinitionRepository.make.pipe(
-					Effect.provideServiceEffect(DefinitionCatalog, DefinitionCatalog.make),
-				);
-				const session = yield* DatabaseSession;
-				yield* session.transaction(definitions.replaceKernelDefinitions(kernelDefinitionSource()));
-				yield* (yield* DefinitionCatalog).replaceKernel;
-				const { first } = yield* setup();
-				const kernel = { kind: "kernel" } as const;
-				const dependent = yield* installDependent(
-					dependentPackage([
+	test.effect("folds a kernel collection from its kernel events", () =>
+		Effect.gen(function* () {
+			const definitions = yield* DefinitionRepository.make.pipe(
+				Effect.provideServiceEffect(DefinitionCatalog, DefinitionCatalog.make),
+			);
+			const session = yield* DatabaseSession;
+			yield* session.transaction(definitions.replaceKernelDefinitions(kernelDefinitionSource()));
+			yield* (yield* DefinitionCatalog).replaceKernel;
+			const { first } = yield* setup();
+			const kernel = { kind: "kernel" } as const;
+			const dependent = yield* installDependent(
+				dependentPackage([
+					{
+						entityProperties: [],
+						rollups: [activityRollup],
+						scriptSlug: "dependent.task",
+						subject: { owner: kernel, entitySchemaSlug: "collection" },
+						events: [{ owner: kernel, eventSchemaSlug: "add-entity-to-collection" }],
+					},
+				]),
+				countingFold,
+			);
+			const collection = EntityId.make(yield* randomUuid);
+			yield* session.run((db) =>
+				db
+					.insert(tables.entity)
+					.values({ userId, name: "Shelf", id: collection, entitySchemaSlug: "collection" }),
+			);
+			const events = yield* EventsRepository;
+			yield* write((transaction) =>
+				Effect.flatMap(randomUuid, (id) =>
+					events.createEvents(transaction, [
 						{
-							entityProperties: [],
-							rollups: [activityRollup],
-							scriptSlug: "dependent.task",
-							subject: { owner: kernel, entitySchemaSlug: "collection" },
-							events: [{ owner: kernel, eventSchemaSlug: "add-entity-to-collection" }],
+							userId,
+							entityId: collection,
+							id: EventId.make(id),
+							eventSchemaPluginId: null,
+							propertiesSchema: { fields: {} },
+							eventSchemaSlug: EventSchemaSlug.make("add-entity-to-collection"),
+							properties: { entityId: first, entitySchemaSlug: "folded-entity" },
+							eventSchemaName: { key: "test.added", namespace: KERNEL_NAMESPACE },
+							occurredAt: DateTime.toDate(DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")),
 						},
 					]),
-					countingFold,
-				);
-				const collection = EntityId.make(yield* randomUuid);
-				yield* session.run((db) =>
-					db
-						.insert(tables.entity)
-						.values({ userId, name: "Shelf", id: collection, entitySchemaSlug: "collection" }),
-				);
-				const events = yield* EventsRepository;
-				yield* write((transaction) =>
-					Effect.flatMap(randomUuid, (id) =>
-						events.createEvents(transaction, [
-							{
-								userId,
-								entityId: collection,
-								id: EventId.make(id),
-								eventSchemaPluginId: null,
-								propertiesSchema: { fields: {} },
-								eventSchemaSlug: EventSchemaSlug.make("add-entity-to-collection"),
-								properties: { entityId: first, entitySchemaSlug: "folded-entity" },
-								eventSchemaName: { key: "test.added", namespace: KERNEL_NAMESPACE },
-								occurredAt: DateTime.toDate(DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")),
-							},
-						]),
-					),
-				);
-				expect(dependent.folded).toEqual([]);
-				yield* runFoldJob(dependent.pluginId, [collection]);
-				expect(dependent.folded).toEqual([collection]);
-				expect(yield* pluginSubject(dependent.pluginId, collection)).toEqual([
-					{ status: "ready", value: { runs: 1 } },
-				]);
-			}),
-		testTimeout,
+				),
+			);
+			expect(dependent.folded).toEqual([]);
+			yield* runFoldJob(dependent.pluginId, [collection]);
+			expect(dependent.folded).toEqual([collection]);
+			expect(yield* pluginSubject(dependent.pluginId, collection)).toEqual([
+				{ status: "ready", value: { runs: 1 } },
+			]);
+		}),
 	);
 });

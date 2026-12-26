@@ -10,8 +10,7 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -192,57 +191,54 @@ const installGlobalHooks = Effect.fn(function* () {
 });
 
 layer(relationshipChangeSetsLayer())((test) => {
-	test.effect(
-		"persists global system automation item and batch writes with user attribution",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const input = yield* installGlobalHooks();
-				const { sourceEntityId: ownedSourceEntityId, targetEntityId: ownedTargetEntityId } = input;
-				const singleCommand = { ...automationCommand("system-item"), accountUserId: null };
-				const created = yield* upsertGlobalRelationship(input, singleCommand);
-				expect(created).toMatchObject({ userId: null, properties: { rank: 1 } });
-				const group = {
-					relationshipSchema: input.relationshipSchema,
-					selector: {
-						type: "anchored" as const,
-						direction: "outgoing" as const,
-						anchorEntityId: ownedSourceEntityId,
+	test.effect("persists global system automation item and batch writes with user attribution", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const input = yield* installGlobalHooks();
+			const { sourceEntityId: ownedSourceEntityId, targetEntityId: ownedTargetEntityId } = input;
+			const singleCommand = { ...automationCommand("system-item"), accountUserId: null };
+			const created = yield* upsertGlobalRelationship(input, singleCommand);
+			expect(created).toMatchObject({ userId: null, properties: { rank: 1 } });
+			const group = {
+				relationshipSchema: input.relationshipSchema,
+				selector: {
+					type: "anchored" as const,
+					direction: "outgoing" as const,
+					anchorEntityId: ownedSourceEntityId,
+				},
+				relationships: [
+					{
+						properties: { rank: 2 },
+						sourceEntityId: ownedSourceEntityId,
+						targetEntityId: ownedTargetEntityId,
 					},
-					relationships: [
-						{
-							properties: { rank: 2 },
-							sourceEntityId: ownedSourceEntityId,
-							targetEntityId: ownedTargetEntityId,
-						},
-						{
-							properties: { rank: 3 },
-							sourceEntityId: ownedSourceEntityId,
-							targetEntityId: ownedSourceEntityId,
-						},
-					],
-				};
-				const batchCommand = { ...automationCommand("system-batch"), accountUserId: null };
-				const reconciled = yield* reconcileGlobal([group], batchCommand);
-				expect(reconciled).toEqual([{ created: 1, updated: 1, deleted: 0, upserted: 2 }]);
-				const relationships = yield* session.run((db) => db.select().from(tables.relationship));
-				expect(relationships).toHaveLength(2);
-				expect(
-					relationships.find((row) => row.targetEntityId === ownedTargetEntityId)?.properties,
-				).toEqual({ rank: 2 });
-				expect(
-					relationships.find((row) => row.targetEntityId === ownedSourceEntityId)?.properties,
-				).toEqual({ rank: 3 });
-				const triggers = yield* session.run((db) => db.select().from(tables.automationTrigger));
-				expect(triggers.some(({ operation }) => operation === "batch")).toBe(true);
-				expect(
-					triggers.every(
-						({ initiatorId, initiatorKind }) =>
-							initiatorKind === "user" && initiatorId === "initiator",
-					),
-				).toBe(true);
-			}),
-		testTimeout,
+					{
+						properties: { rank: 3 },
+						sourceEntityId: ownedSourceEntityId,
+						targetEntityId: ownedSourceEntityId,
+					},
+				],
+			};
+			const batchCommand = { ...automationCommand("system-batch"), accountUserId: null };
+			const reconciled = yield* reconcileGlobal([group], batchCommand);
+			expect(reconciled).toEqual([{ created: 1, updated: 1, deleted: 0, upserted: 2 }]);
+			const relationships = yield* session.run((db) => db.select().from(tables.relationship));
+			expect(relationships).toHaveLength(2);
+			expect(
+				relationships.find((row) => row.targetEntityId === ownedTargetEntityId)?.properties,
+			).toEqual({ rank: 2 });
+			expect(
+				relationships.find((row) => row.targetEntityId === ownedSourceEntityId)?.properties,
+			).toEqual({ rank: 3 });
+			const triggers = yield* session.run((db) => db.select().from(tables.automationTrigger));
+			expect(triggers.some(({ operation }) => operation === "batch")).toBe(true);
+			expect(
+				triggers.every(
+					({ initiatorId, initiatorKind }) =>
+						initiatorKind === "user" && initiatorId === "initiator",
+				),
+			).toBe(true);
+		}),
 	);
 });
 
@@ -288,6 +284,5 @@ layer(relationshipChangeSetsLayer())((test) => {
 				expect(missingRoot).toMatchObject({ message: "Mutation command account is missing" });
 				expect(yield* session.run((db) => db.select().from(tables.relationship))).toHaveLength(1);
 			}),
-		testTimeout,
 	);
 });

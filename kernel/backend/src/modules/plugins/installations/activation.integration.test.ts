@@ -12,10 +12,9 @@ import { PluginId, PluginPackageId, UserId } from "@ryot-io/contract/schema/bran
 import { fixtureManifest, testPluginPackageId } from "@ryot-io/contract/testing";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { stringContaining } from "@ryot-io/testing/matchers";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, like } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -205,7 +204,6 @@ layer(privatePluginServiceLayer(uploadsLayer))("private plugin activation routin
 				expect(cleared.activeHash).toBe(unchanged.contentHash);
 				expect(cleared.pending).toBeUndefined();
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -247,59 +245,52 @@ layer(privatePluginServiceLayer(uploadsLayer))("private plugin activation routin
 				expect(after.pending).toBeUndefined();
 				expect(after.plugin.activeRevisionId).toBe(before.plugin.activeRevisionId);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"keeps a first install pushed with authority pending and without an installation",
-		() =>
-			Effect.gen(function* () {
-				const packageId = testPluginPackageId();
-				const pushed = yield* push(upload(manifest(packageId, { httpOrigins: [reached] })));
-				const state = yield* pluginState(packageId);
-				expect(pushed).toEqual({
-					status: "pending",
-					contentHash: pushed.contentHash,
-					pluginId: PluginId.make(state.plugin.id),
-				});
-				expect(state.plugin).toMatchObject({ status: "pending", activeRevisionId: null });
-				expect(state.installations).toEqual([]);
-				expect(state.pendingHash).toBe(pushed.contentHash);
-				expect(state.pending).toMatchObject({ source: "push", baseRevisionId: null });
-			}),
-		testTimeout,
+	it.effect("keeps a first install pushed with authority pending and without an installation", () =>
+		Effect.gen(function* () {
+			const packageId = testPluginPackageId();
+			const pushed = yield* push(upload(manifest(packageId, { httpOrigins: [reached] })));
+			const state = yield* pluginState(packageId);
+			expect(pushed).toEqual({
+				status: "pending",
+				contentHash: pushed.contentHash,
+				pluginId: PluginId.make(state.plugin.id),
+			});
+			expect(state.plugin).toMatchObject({ status: "pending", activeRevisionId: null });
+			expect(state.installations).toEqual([]);
+			expect(state.pendingHash).toBe(pushed.contentHash);
+			expect(state.pending).toMatchObject({ source: "push", baseRevisionId: null });
+		}),
 	);
 
-	it.effect(
-		"activates a pending update approved in Ryot for the review it showed",
-		() =>
-			Effect.gen(function* () {
-				const packageId = testPluginPackageId();
-				const installed = yield* installApproved(
-					upload(manifest(packageId, { httpOrigins: [reached] })),
-				);
-				assert(installed.status === "active");
-				const pending = yield* pushPending(
-					packageId,
-					upload(manifest(packageId, { httpOrigins: [reached, added] })),
-				);
+	it.effect("activates a pending update approved in Ryot for the review it showed", () =>
+		Effect.gen(function* () {
+			const packageId = testPluginPackageId();
+			const installed = yield* installApproved(
+				upload(manifest(packageId, { httpOrigins: [reached] })),
+			);
+			assert(installed.status === "active");
+			const pending = yield* pushPending(
+				packageId,
+				upload(manifest(packageId, { httpOrigins: [reached, added] })),
+			);
 
-				expect(yield* Effect.flip(approve(pending, false))).toEqual(approvalRequired);
-				expect(
-					yield* Effect.flip(approve({ ...pending, reviewRevision: pending.reviewRevision + 1 })),
-				).toEqual(stale);
-				expect((yield* pluginState(packageId)).pendingHash).toBe(pending.contentHash);
+			expect(yield* Effect.flip(approve(pending, false))).toEqual(approvalRequired);
+			expect(
+				yield* Effect.flip(approve({ ...pending, reviewRevision: pending.reviewRevision + 1 })),
+			).toEqual(stale);
+			expect((yield* pluginState(packageId)).pendingHash).toBe(pending.contentHash);
 
-				expect(yield* approve(pending)).toEqual({ id: installed.id, pluginId: installed.pluginId });
-				const approved = yield* pluginState(packageId);
-				expect(approved.activeHash).toBe(pending.contentHash);
-				expect(approved.pending).toBeUndefined();
-				expect(approved.installations).toEqual([{ id: installed.id }]);
-				expect(yield* Effect.flip(approve(pending))).toEqual(
-					new PluginNotFoundError({ reason: { code: "pending-activation-not-found" } }),
-				);
-			}),
-		testTimeout,
+			expect(yield* approve(pending)).toEqual({ id: installed.id, pluginId: installed.pluginId });
+			const approved = yield* pluginState(packageId);
+			expect(approved.activeHash).toBe(pending.contentHash);
+			expect(approved.pending).toBeUndefined();
+			expect(approved.installations).toEqual([{ id: installed.id }]);
+			expect(yield* Effect.flip(approve(pending))).toEqual(
+				new PluginNotFoundError({ reason: { code: "pending-activation-not-found" } }),
+			);
+		}),
 	);
 
 	it.effect(
@@ -339,191 +330,173 @@ layer(privatePluginServiceLayer(uploadsLayer))("private plugin activation routin
 				expect(declined.pending).toBeUndefined();
 				expect(declined.activeHash).toBe(first.activeHash);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"installs a plugin that was only pending when its activation is approved",
-		() =>
-			Effect.gen(function* () {
-				const packageId = testPluginPackageId();
-				const pending = yield* pushPending(
-					packageId,
-					upload(manifest(packageId, { httpOrigins: [reached] })),
-				);
+	it.effect("installs a plugin that was only pending when its activation is approved", () =>
+		Effect.gen(function* () {
+			const packageId = testPluginPackageId();
+			const pending = yield* pushPending(
+				packageId,
+				upload(manifest(packageId, { httpOrigins: [reached] })),
+			);
 
-				const approved = yield* approve(pending);
-				const state = yield* pluginState(packageId);
-				expect(approved).toEqual({ id: approved.id, pluginId: PluginId.make(state.plugin.id) });
-				expect(state.plugin.status).toBe("active");
-				expect(state.activeHash).toBe(pending.contentHash);
-				expect(state.pending).toBeUndefined();
-				expect(state.installations).toEqual([{ id: approved.id }]);
-			}),
-		testTimeout,
+			const approved = yield* approve(pending);
+			const state = yield* pluginState(packageId);
+			expect(approved).toEqual({ id: approved.id, pluginId: PluginId.make(state.plugin.id) });
+			expect(state.plugin.status).toBe("active");
+			expect(state.activeHash).toBe(pending.contentHash);
+			expect(state.pending).toBeUndefined();
+			expect(state.installations).toEqual([{ id: approved.id }]);
+		}),
 	);
 
-	it.effect(
-		"keeps running the active revision when a pending update is declined",
-		() =>
-			Effect.gen(function* () {
-				const packageId = testPluginPackageId();
-				yield* installApproved(upload(manifest(packageId, { httpOrigins: [reached] })));
-				const before = yield* pluginState(packageId);
-				const pending = yield* pushPending(
-					packageId,
-					upload(manifest(packageId, { httpOrigins: [reached, added] })),
-				);
+	it.effect("keeps running the active revision when a pending update is declined", () =>
+		Effect.gen(function* () {
+			const packageId = testPluginPackageId();
+			yield* installApproved(upload(manifest(packageId, { httpOrigins: [reached] })));
+			const before = yield* pluginState(packageId);
+			const pending = yield* pushPending(
+				packageId,
+				upload(manifest(packageId, { httpOrigins: [reached, added] })),
+			);
 
-				expect(yield* Effect.flip(decline(pending, false))).toEqual(approvalRequired);
-				expect(
-					yield* Effect.flip(decline({ ...pending, reviewRevision: pending.reviewRevision + 1 })),
-				).toEqual(stale);
-				yield* decline(pending);
-				const declined = yield* pluginState(packageId);
-				expect(declined.pending).toBeUndefined();
-				expect(declined.plugin.status).toBe("active");
-				expect(declined.activeHash).toBe(before.activeHash);
-				expect(declined.installations).toEqual(before.installations);
-			}),
-		testTimeout,
+			expect(yield* Effect.flip(decline(pending, false))).toEqual(approvalRequired);
+			expect(
+				yield* Effect.flip(decline({ ...pending, reviewRevision: pending.reviewRevision + 1 })),
+			).toEqual(stale);
+			yield* decline(pending);
+			const declined = yield* pluginState(packageId);
+			expect(declined.pending).toBeUndefined();
+			expect(declined.plugin.status).toBe("active");
+			expect(declined.activeHash).toBe(before.activeHash);
+			expect(declined.installations).toEqual(before.installations);
+		}),
 	);
 
-	it.effect(
-		"refuses to approve a pending activation whose dependency was uninstalled",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const libraryId = testPluginPackageId();
-				const library = manifest(libraryId, {
-					entitySchemas: fixtureManifest(libraryId).entitySchemas,
-				});
-				const installed = yield* installApproved(upload(library));
-				assert(installed.status === "active");
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ health: "ready" })
-						.where(eq(tables.pluginInstallation.id, installed.id)),
-				);
-				const browsed = { scope: "user", kind: "package", packageId: libraryId } as const;
-				const packageId = testPluginPackageId();
-				const browsing = manifest(packageId, {
-					httpOrigins: [reached],
-					dependencies: { library: { scope: "user", packageId: libraryId } },
-					queries: {
-						items: {
-							kind: "document",
-							title: "Library items",
-							description: "Library items",
-							document: {
-								controls: {
-									filter: {
-										alias: "item",
-										kind: "browse",
-										schemas: [{ owner: browsed, slug: "fixture-entity" }],
-									},
+	it.effect("refuses to approve a pending activation whose dependency was uninstalled", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const libraryId = testPluginPackageId();
+			const library = manifest(libraryId, {
+				entitySchemas: fixtureManifest(libraryId).entitySchemas,
+			});
+			const installed = yield* installApproved(upload(library));
+			assert(installed.status === "active");
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ health: "ready" })
+					.where(eq(tables.pluginInstallation.id, installed.id)),
+			);
+			const browsed = { scope: "user", kind: "package", packageId: libraryId } as const;
+			const packageId = testPluginPackageId();
+			const browsing = manifest(packageId, {
+				httpOrigins: [reached],
+				dependencies: { library: { scope: "user", packageId: libraryId } },
+				queries: {
+					items: {
+						kind: "document",
+						title: "Library items",
+						description: "Library items",
+						document: {
+							controls: {
+								filter: {
+									alias: "item",
+									kind: "browse",
+									schemas: [{ owner: browsed, slug: "fixture-entity" }],
 								},
-								queries: {
-									items: {
-										where: { type: "filter" },
-										from: { alias: "item", table: "entity" },
-										output: {
-											orderBy: [],
-											type: "rows",
-											pagination: { limit: 1 },
-											fields: [
-												{ key: "id", expr: { field: "id", type: "column", tableAlias: "item" } },
-											],
-										},
+							},
+							queries: {
+								items: {
+									where: { type: "filter" },
+									from: { alias: "item", table: "entity" },
+									output: {
+										orderBy: [],
+										type: "rows",
+										pagination: { limit: 1 },
+										fields: [
+											{ key: "id", expr: { field: "id", type: "column", tableAlias: "item" } },
+										],
 									},
 								},
 							},
 						},
 					},
-				});
-				const pending = yield* pushPending(packageId, upload(browsing));
+				},
+			});
+			const pending = yield* pushPending(packageId, upload(browsing));
 
-				const dependency = yield* pluginState(libraryId);
-				assert(dependency.plugin.activationId);
-				yield* (yield* PluginInstallationService).uninstallPlugin(
-					owner,
-					installed.id,
-					dependency.plugin.activationId,
-				);
-				const invalid = { _tag: "PluginRequestError", reason: { code: "validation-failed" } };
-				expect(yield* Effect.flip(approve(pending))).toMatchObject(invalid);
-				expect(yield* Effect.flip(push(upload(browsing)))).toMatchObject(invalid);
-				expect((yield* pluginState(packageId)).plugin.status).toBe("pending");
-			}),
-		testTimeout,
+			const dependency = yield* pluginState(libraryId);
+			assert(dependency.plugin.activationId);
+			yield* (yield* PluginInstallationService).uninstallPlugin(
+				owner,
+				installed.id,
+				dependency.plugin.activationId,
+			);
+			const invalid = { _tag: "PluginRequestError", reason: { code: "validation-failed" } };
+			expect(yield* Effect.flip(approve(pending))).toMatchObject(invalid);
+			expect(yield* Effect.flip(push(upload(browsing)))).toMatchObject(invalid);
+			expect((yield* pluginState(packageId)).plugin.status).toBe("pending");
+		}),
 	);
 
-	it.effect(
-		"refuses an activation whose dependencies would form a cycle",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const markReady = (id: string) =>
-					session.run((db) =>
-						db
-							.update(tables.pluginInstallation)
-							.set({ health: "ready" })
-							.where(eq(tables.pluginInstallation.id, id)),
-					);
-				const libraryId = testPluginPackageId();
-				const library = manifest(libraryId);
-				const installedLibrary = yield* installApproved(upload(library));
-				assert(installedLibrary.status === "active");
-				yield* markReady(installedLibrary.id);
-				const shelfId = testPluginPackageId();
-				const shelf = yield* installApproved(
-					upload(
-						manifest(shelfId, {
-							dependencies: { library: { scope: "user", packageId: libraryId } },
-						}),
-					),
+	it.effect("refuses an activation whose dependencies would form a cycle", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const markReady = (id: string) =>
+				session.run((db) =>
+					db
+						.update(tables.pluginInstallation)
+						.set({ health: "ready" })
+						.where(eq(tables.pluginInstallation.id, id)),
 				);
-				assert(shelf.status === "active");
-				yield* markReady(shelf.id);
+			const libraryId = testPluginPackageId();
+			const library = manifest(libraryId);
+			const installedLibrary = yield* installApproved(upload(library));
+			assert(installedLibrary.status === "active");
+			yield* markReady(installedLibrary.id);
+			const shelfId = testPluginPackageId();
+			const shelf = yield* installApproved(
+				upload(
+					manifest(shelfId, { dependencies: { library: { scope: "user", packageId: libraryId } } }),
+				),
+			);
+			assert(shelf.status === "active");
+			yield* markReady(shelf.id);
 
-				const cyclic = {
-					...library,
-					metadata: { ...library.metadata, version: "1.1.0" },
-					dependencies: { shelf: { packageId: shelfId, scope: "user" as const } },
-				};
-				expect(yield* Effect.flip(push(upload(cyclic)))).toMatchObject({
-					_tag: "PluginRequestError",
-					reason: {
-						code: "validation-failed",
-						diagnostics: [{ message: stringContaining("Dependencies form a cycle") }],
-					},
-				});
-				expect((yield* pluginState(libraryId)).plugin.status).toBe("active");
-			}),
-		testTimeout,
+			const cyclic = {
+				...library,
+				metadata: { ...library.metadata, version: "1.1.0" },
+				dependencies: { shelf: { packageId: shelfId, scope: "user" as const } },
+			};
+			expect(yield* Effect.flip(push(upload(cyclic)))).toMatchObject({
+				_tag: "PluginRequestError",
+				reason: {
+					code: "validation-failed",
+					diagnostics: [{ message: stringContaining("Dependencies form a cycle") }],
+				},
+			});
+			expect((yield* pluginState(libraryId)).plugin.status).toBe("active");
+		}),
 	);
 
-	it.effect(
-		"refuses a candidate with more changes than a review can show",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginInstallationService;
-				const packageId = testPluginPackageId();
-				const httpOrigins = Array.from(
-					{ length: PLUGIN_ACTIVATION_REVIEW_LIMITS.changes + 1 },
-					(_, index) => `https://site-${index}.example.test`,
-				);
-				const token = upload(manifest(packageId, { httpOrigins }));
+	it.effect("refuses a candidate with more changes than a review can show", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginInstallationService;
+			const packageId = testPluginPackageId();
+			const httpOrigins = Array.from(
+				{ length: PLUGIN_ACTIVATION_REVIEW_LIMITS.changes + 1 },
+				(_, index) => `https://site-${index}.example.test`,
+			);
+			const token = upload(manifest(packageId, { httpOrigins }));
 
-				expect(
-					yield* Effect.flip(service.inspectPrivatePlugin({ userId: owner, uploadToken: token })),
-				).toEqual(new PluginRequestError({ reason: { code: "activation-review-too-large" } }));
-				expect(yield* Effect.flip(push(token))).toEqual(
-					new PluginRequestError({ reason: { code: "activation-review-too-large" } }),
-				);
-			}),
-		testTimeout,
+			expect(
+				yield* Effect.flip(service.inspectPrivatePlugin({ userId: owner, uploadToken: token })),
+			).toEqual(new PluginRequestError({ reason: { code: "activation-review-too-large" } }));
+			expect(yield* Effect.flip(push(token))).toEqual(
+				new PluginRequestError({ reason: { code: "activation-review-too-large" } }),
+			);
+		}),
 	);
 
 	it.effect(
@@ -542,26 +515,22 @@ layer(privatePluginServiceLayer(uploadsLayer))("private plugin activation routin
 				expect(declined.installations).toEqual([]);
 				expect(declined.plugin).toMatchObject({ status: "pending", activeRevisionId: null });
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"refuses a push of another publisher than the one the first push adopted",
-		() =>
-			Effect.gen(function* () {
-				const adopted = yield* push(upload(manifest(testPluginPackageId())));
-				expect(adopted.status).toBe("active");
-				const other = PluginPackageId.make(`other/${yield* randomUuid}`);
-				expect(yield* Effect.flip(push(upload(manifest(other))))).toEqual(
-					new PluginConflictError({ reason: { publisher: "test", code: "publisher-mismatch" } }),
-				);
-				const session = yield* DatabaseSession;
-				expect(
-					yield* session.run((db) =>
-						db.select().from(tables.plugin).where(eq(tables.plugin.packageId, other)),
-					),
-				).toEqual([]);
-			}),
-		testTimeout,
+	it.effect("refuses a push of another publisher than the one the first push adopted", () =>
+		Effect.gen(function* () {
+			const adopted = yield* push(upload(manifest(testPluginPackageId())));
+			expect(adopted.status).toBe("active");
+			const other = PluginPackageId.make(`other/${yield* randomUuid}`);
+			expect(yield* Effect.flip(push(upload(manifest(other))))).toEqual(
+				new PluginConflictError({ reason: { publisher: "test", code: "publisher-mismatch" } }),
+			);
+			const session = yield* DatabaseSession;
+			expect(
+				yield* session.run((db) =>
+					db.select().from(tables.plugin).where(eq(tables.plugin.packageId, other)),
+				),
+			).toEqual([]);
+		}),
 	);
 });

@@ -10,8 +10,7 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { fixtureManifest } from "@ryot-io/contract/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -172,51 +171,44 @@ layer(originsLayer({ providers: queriedProviders, config: { server: " https://co
 					).toEqual(["allowed", "allowed", "allowed", "allowed", "allowed"]);
 					expect(queriedProviders).toEqual([["almanac", "greenhouse"]]);
 				}),
-			testTimeout,
 		);
 	},
 );
 
 layer(originsLayer({}))((test) => {
-	test.effect(
-		"allows a provider's own origins only to that provider's runs",
-		() =>
-			Effect.gen(function* () {
-				const feeds = makeUserRunInput({
-					principal: {
-						pluginRevision: revision,
-						scriptSlug: "plugin-1.feeds.details",
-						metadata: { kind: "provider", runtimeImports: [], slug: "plugin-1.feeds" },
-					},
-				});
-				expect(yield* permit("https://feeds.example.org/show.xml", feeds)).toBe("allowed");
-				expect(yield* permit("https://feeds.example.org/show.xml")).toMatchObject({
-					data: { code: "origin-not-declared", origin: "https://feeds.example.org" },
-				});
-			}),
-		testTimeout,
+	test.effect("allows a provider's own origins only to that provider's runs", () =>
+		Effect.gen(function* () {
+			const feeds = makeUserRunInput({
+				principal: {
+					pluginRevision: revision,
+					scriptSlug: "plugin-1.feeds.details",
+					metadata: { kind: "provider", runtimeImports: [], slug: "plugin-1.feeds" },
+				},
+			});
+			expect(yield* permit("https://feeds.example.org/show.xml", feeds)).toBe("allowed");
+			expect(yield* permit("https://feeds.example.org/show.xml")).toMatchObject({
+				data: { code: "origin-not-declared", origin: "https://feeds.example.org" },
+			});
+		}),
 	);
 
-	test.effect(
-		"refuses other origins with an error that names the origin",
-		() =>
-			Effect.gen(function* () {
-				const refused = yield* Effect.all([
-					permit("https://planner.lan/library"),
-					permit("http://greenhouse.lan/api"),
-					permit("https://cdn.example.com/photo.jpg"),
-					permit("https://a.b.cdn.example.com/photo.jpg"),
-					permit("https://api.example.com", makeUserRunInput()),
-				]);
-				expect(refused.map((error) => error !== "allowed" && error.data)).toEqual([
-					{ code: "origin-not-declared", origin: "https://planner.lan" },
-					{ code: "origin-not-declared", origin: "http://greenhouse.lan" },
-					{ code: "origin-not-declared", origin: "https://cdn.example.com" },
-					{ code: "origin-not-declared", origin: "https://a.b.cdn.example.com" },
-					{ code: "origin-not-declared", origin: "https://api.example.com" },
-				]);
-			}),
-		testTimeout,
+	test.effect("refuses other origins with an error that names the origin", () =>
+		Effect.gen(function* () {
+			const refused = yield* Effect.all([
+				permit("https://planner.lan/library"),
+				permit("http://greenhouse.lan/api"),
+				permit("https://cdn.example.com/photo.jpg"),
+				permit("https://a.b.cdn.example.com/photo.jpg"),
+				permit("https://api.example.com", makeUserRunInput()),
+			]);
+			expect(refused.map((error) => error !== "allowed" && error.data)).toEqual([
+				{ code: "origin-not-declared", origin: "https://planner.lan" },
+				{ code: "origin-not-declared", origin: "http://greenhouse.lan" },
+				{ code: "origin-not-declared", origin: "https://cdn.example.com" },
+				{ code: "origin-not-declared", origin: "https://a.b.cdn.example.com" },
+				{ code: "origin-not-declared", origin: "https://api.example.com" },
+			]);
+		}),
 	);
 });
 
@@ -225,19 +217,16 @@ layer(
 		state: admittedState({ source: "library", sourcePayload: { apiUrl: "https://library.lan/" } }),
 	}),
 )((test) => {
-	test.effect(
-		"allows the servers in the input an import run was admitted with",
-		() =>
-			Effect.gen(function* () {
-				const importRun = makeUserRunInput({
-					principal: {
-						pluginRevision: revision,
-						subject: { userId, type: "user", importRunId: ImportRunId.make("run-1") },
-					},
-				});
-				expect(yield* permit("https://library.lan/items", importRun)).toBe("allowed");
-			}),
-		testTimeout,
+	test.effect("allows the servers in the input an import run was admitted with", () =>
+		Effect.gen(function* () {
+			const importRun = makeUserRunInput({
+				principal: {
+					pluginRevision: revision,
+					subject: { userId, type: "user", importRunId: ImportRunId.make("run-1") },
+				},
+			});
+			expect(yield* permit("https://library.lan/items", importRun)).toBe("allowed");
+		}),
 	);
 });
 
@@ -250,19 +239,16 @@ layer(
 		}),
 	}),
 )((test) => {
-	test.effect(
-		"allows the servers in the settings an integration run was admitted with",
-		() =>
-			Effect.gen(function* () {
-				const integrationRun = makeUserRunInput({
-					principal: {
-						pluginRevision: revision,
-						subject: { userId, type: "user", integrationRunId: ImportRunId.make("run-2") },
-					},
-				});
-				expect(yield* permit("https://almanac.lan/api", integrationRun)).toBe("allowed");
-			}),
-		testTimeout,
+	test.effect("allows the servers in the settings an integration run was admitted with", () =>
+		Effect.gen(function* () {
+			const integrationRun = makeUserRunInput({
+				principal: {
+					pluginRevision: revision,
+					subject: { userId, type: "user", integrationRunId: ImportRunId.make("run-2") },
+				},
+			});
+			expect(yield* permit("https://almanac.lan/api", integrationRun)).toBe("allowed");
+		}),
 	);
 });
 
@@ -282,7 +268,6 @@ layer(originsLayer({}))((test) => {
 					data: { code: "origin-not-declared", origin: "https://library.lan" },
 				});
 			}),
-		testTimeout,
 	);
 });
 
@@ -332,23 +317,19 @@ layer(originsLayer({ providers: systemProviders }))((test) => {
 				expect(sent).toEqual([]);
 				expect(systemProviders).toEqual([]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(
 	originsLayer({ networkAccess: Effect.fail(new DbError({ message: "database unavailable" })) }),
 )((test) => {
-	test.effect(
-		"fails the call as uncertain when the plugin's sites cannot be read",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* permit("https://api.example.com")).toEqual({
-					data: { code: "external-uncertain" },
-					message: "httpCall could not check whether the plugin may call https://api.example.com",
-				});
-			}),
-		testTimeout,
+	test.effect("fails the call as uncertain when the plugin's sites cannot be read", () =>
+		Effect.gen(function* () {
+			expect(yield* permit("https://api.example.com")).toEqual({
+				data: { code: "external-uncertain" },
+				message: "httpCall could not check whether the plugin may call https://api.example.com",
+			});
+		}),
 	);
 });
 
@@ -367,32 +348,26 @@ layer(
 		},
 	}),
 )((test) => {
-	test.effect(
-		"limits a dry run to the origins its plugin's active revision also allows",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* permit("https://api.example.com/items", dryRun)).toBe("allowed");
-				expect(yield* permit("https://images.cdn.example.com/photo.jpg", dryRun)).toMatchObject({
-					data: { code: "origin-not-declared", origin: "https://images.cdn.example.com" },
-				});
-				expect(yield* permit("https://config.lan/status", dryRun)).toMatchObject({
-					data: { code: "origin-not-declared", origin: "https://config.lan" },
-				});
-				expect(yield* permit("https://config.lan/status")).toBe("allowed");
-			}),
-		testTimeout,
+	test.effect("limits a dry run to the origins its plugin's active revision also allows", () =>
+		Effect.gen(function* () {
+			expect(yield* permit("https://api.example.com/items", dryRun)).toBe("allowed");
+			expect(yield* permit("https://images.cdn.example.com/photo.jpg", dryRun)).toMatchObject({
+				data: { code: "origin-not-declared", origin: "https://images.cdn.example.com" },
+			});
+			expect(yield* permit("https://config.lan/status", dryRun)).toMatchObject({
+				data: { code: "origin-not-declared", origin: "https://config.lan" },
+			});
+			expect(yield* permit("https://config.lan/status")).toBe("allowed");
+		}),
 	);
 });
 
 layer(originsLayer({}))((test) => {
-	test.effect(
-		"refuses every origin to a dry run of a plugin with no active revision",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* permit("https://api.example.com/items", dryRun)).toMatchObject({
-					data: { code: "origin-not-declared", origin: "https://api.example.com" },
-				});
-			}),
-		testTimeout,
+	test.effect("refuses every origin to a dry run of a plugin with no active revision", () =>
+		Effect.gen(function* () {
+			expect(yield* permit("https://api.example.com/items", dryRun)).toMatchObject({
+				data: { code: "origin-not-declared", origin: "https://api.example.com" },
+			});
+		}),
 	);
 });

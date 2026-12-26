@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Effect, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 

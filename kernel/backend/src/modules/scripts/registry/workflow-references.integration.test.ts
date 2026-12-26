@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer, Ref } from "effect";
@@ -125,90 +124,82 @@ const makeRegisterLayer = (options: {
 	);
 
 layer(makeRegisterLayer({ active: true, pluginScope: "user" }))((test) => {
-	test.effect(
-		"refuses private plugin registration without user installation subject",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* SandboxWorkflowReferenceRepository;
-				yield* repository.lockIngestionShared([]);
-				const exit = yield* Effect.exit(repository.registerInTransaction(input));
-				assertExitFails(
-					exit,
-					new SandboxWorkflowReferenceRegistrationError({
-						reason: "plugin-inactive",
-						message: "Private plugin 'fixture' requires an exact user installation",
-					}),
-				);
-				expect((yield* (yield* RegistrationDatabase).events).slice(1)).toEqual(["plugin"]);
-			}),
-		testTimeout,
+	test.effect("refuses private plugin registration without user installation subject", () =>
+		Effect.gen(function* () {
+			const repository = yield* SandboxWorkflowReferenceRepository;
+			yield* repository.lockIngestionShared([]);
+			const exit = yield* Effect.exit(repository.registerInTransaction(input));
+			assertExitFails(
+				exit,
+				new SandboxWorkflowReferenceRegistrationError({
+					reason: "plugin-inactive",
+					message: "Private plugin 'fixture' requires an exact user installation",
+				}),
+			);
+			expect((yield* (yield* RegistrationDatabase).events).slice(1)).toEqual(["plugin"]);
+		}),
 	);
 });
 
 layer(revisionDatabaseLayer)((test) => {
-	test.effect(
-		"validates the referenced script, preserves replay, and releases the pin",
-		() =>
-			Effect.gen(function* () {
-				const installed = yield* installRevisionPackage(revisionPackage("pinned"));
-				const other = yield* installRevisionPackage(revisionPackage("other"));
-				const session = yield* DatabaseSession;
-				const repository = yield* SandboxWorkflowReferenceRepository;
-				const [script] = yield* session.run((db) =>
-					db
-						.select()
-						.from(schema.sandboxScript)
-						.where(eq(schema.sandboxScript.pluginRevisionId, installed.revisionId))
-						.limit(1),
-				);
-				assert(script);
-				const pin = {
-					userId: "owner",
-					pluginId: installed.pluginId,
-					contentHash: script.contentHash,
-					executionId: "pinned-execution",
-					scriptId: SandboxScriptId.make(script.id),
-				};
-				yield* session.transaction(
-					Effect.gen(function* () {
-						yield* repository.lockIngestionShared(["owner"]);
-						assertExitFails(
-							yield* Effect.exit(
-								repository.registerInTransaction({ ...pin, contentHash: "wrong" }),
-							),
-							new SandboxWorkflowReferenceRegistrationError({
-								reason: "script-mismatch",
-								message: `Script '${script.id}' does not match plugin '${installed.pluginId}' and its content hash`,
-							}),
-						);
-						assertExitFails(
-							yield* Effect.exit(
-								repository.registerInTransaction({ ...pin, pluginId: other.pluginId }),
-							),
-							new SandboxWorkflowReferenceRegistrationError({
-								reason: "script-mismatch",
-								message: `Script '${script.id}' does not match plugin '${other.pluginId}' and its content hash`,
-							}),
-						);
-						expect(yield* repository.registerInTransaction(pin)).toEqual({ status: "registered" });
-						expect(yield* repository.registerInTransaction(pin)).toEqual({
-							status: "already-registered",
-						});
-					}),
-				);
-				expect(yield* listWorkflowReferences(installed.pluginId)).toEqual([
-					{
-						pluginId: pin.pluginId,
-						scriptId: pin.scriptId,
-						executionId: pin.executionId,
-						contentHash: pin.contentHash,
-						pluginInstallationId: installed.installation.id,
-					},
-				]);
-				yield* repository.release(pin.executionId);
-				yield* repository.release(pin.executionId);
-				expect(yield* listWorkflowReferences(installed.pluginId)).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("validates the referenced script, preserves replay, and releases the pin", () =>
+		Effect.gen(function* () {
+			const installed = yield* installRevisionPackage(revisionPackage("pinned"));
+			const other = yield* installRevisionPackage(revisionPackage("other"));
+			const session = yield* DatabaseSession;
+			const repository = yield* SandboxWorkflowReferenceRepository;
+			const [script] = yield* session.run((db) =>
+				db
+					.select()
+					.from(schema.sandboxScript)
+					.where(eq(schema.sandboxScript.pluginRevisionId, installed.revisionId))
+					.limit(1),
+			);
+			assert(script);
+			const pin = {
+				userId: "owner",
+				pluginId: installed.pluginId,
+				contentHash: script.contentHash,
+				executionId: "pinned-execution",
+				scriptId: SandboxScriptId.make(script.id),
+			};
+			yield* session.transaction(
+				Effect.gen(function* () {
+					yield* repository.lockIngestionShared(["owner"]);
+					assertExitFails(
+						yield* Effect.exit(repository.registerInTransaction({ ...pin, contentHash: "wrong" })),
+						new SandboxWorkflowReferenceRegistrationError({
+							reason: "script-mismatch",
+							message: `Script '${script.id}' does not match plugin '${installed.pluginId}' and its content hash`,
+						}),
+					);
+					assertExitFails(
+						yield* Effect.exit(
+							repository.registerInTransaction({ ...pin, pluginId: other.pluginId }),
+						),
+						new SandboxWorkflowReferenceRegistrationError({
+							reason: "script-mismatch",
+							message: `Script '${script.id}' does not match plugin '${other.pluginId}' and its content hash`,
+						}),
+					);
+					expect(yield* repository.registerInTransaction(pin)).toEqual({ status: "registered" });
+					expect(yield* repository.registerInTransaction(pin)).toEqual({
+						status: "already-registered",
+					});
+				}),
+			);
+			expect(yield* listWorkflowReferences(installed.pluginId)).toEqual([
+				{
+					pluginId: pin.pluginId,
+					scriptId: pin.scriptId,
+					executionId: pin.executionId,
+					contentHash: pin.contentHash,
+					pluginInstallationId: installed.installation.id,
+				},
+			]);
+			yield* repository.release(pin.executionId);
+			yield* repository.release(pin.executionId);
+			expect(yield* listWorkflowReferences(installed.pluginId)).toEqual([]);
+		}),
 	);
 });

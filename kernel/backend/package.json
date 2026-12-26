@@ -132,7 +132,6 @@
 		"@testcontainers/postgresql": "catalog:",
 		"@types/pg": "8.23.1",
 		"@types/react": "catalog:",
-		"@voila.dev/effect-bun-test": "catalog:",
 		"bun-types": "catalog:",
 		"drizzle-kit": "catalog:",
 		"testcontainers": "catalog:"

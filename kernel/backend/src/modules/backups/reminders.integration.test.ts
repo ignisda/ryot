@@ -3,9 +3,8 @@ import { expect } from "bun:test";
 import { BunFileSystem } from "@effect/platform-bun";
 import { BackupRunId, EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, FileSystem, Layer, Stream } from "effect";
 
@@ -249,6 +248,5 @@ layer(services)((test) => {
 				expect(yield* session.run((db) => db.select().from(tables.notification))).toEqual([]);
 				expect(yield* session.run((db) => db.select().from(tables.scriptRun))).toEqual([]);
 			}),
-		testTimeout,
 	);
 });

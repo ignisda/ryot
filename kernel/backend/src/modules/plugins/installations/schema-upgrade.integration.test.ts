@@ -6,8 +6,7 @@ import { type PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest, manifestCatalogs, testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -171,64 +170,60 @@ layer(privatePluginServiceLayer(uploadsLayer))("private plugin schema upgrades",
 				expect(after.items).toEqual(before.items);
 				expect(after.pending).toBeUndefined();
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"checks compatibility again when approving a staged update",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginInstallationService;
-				const database = yield* DatabaseSession;
-				const ingestion = yield* PluginIngestionLock;
-				const pendingActivations = yield* PluginPendingActivationRepository;
-				const packageId = testPluginPackageId();
-				const installed = yield* installApproved(upload(manifest(packageId)));
-				const before = yield* pluginState(packageId);
-				const candidate = manifest(packageId, ({ name: _name, ...fields }) => fields);
-				const built = recordedAsBuilt(
-					withCatalogs({ manifest: candidate, compiledScripts: [], source: fixturePluginSource }),
-				);
-				const normalized = normalizePluginPackage(
-					yield* normalizePluginSource(built.manifest, archiveSource(built)),
-				);
-				const pending = yield* database.transaction(
-					Effect.gen(function* () {
-						const staged = yield* ingestion.stageUserPlugin(normalized, {
-							scope: "user",
-							ownerId: owner,
-							pluginId: installed.pluginId,
-						});
-						return yield* pendingActivations.upsert({
-							source: "push",
-							ownerUserId: owner,
-							pluginId: staged.pluginId,
-							revisionId: staged.pluginRevisionId,
-							baseRevisionId: before.plugin.activeRevisionId,
-							review: {
-								changes: [],
-								metadata: candidate.metadata,
-								catalogs: manifestCatalogs(candidate),
-							},
-						});
+	it.effect("checks compatibility again when approving a staged update", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginInstallationService;
+			const database = yield* DatabaseSession;
+			const ingestion = yield* PluginIngestionLock;
+			const pendingActivations = yield* PluginPendingActivationRepository;
+			const packageId = testPluginPackageId();
+			const installed = yield* installApproved(upload(manifest(packageId)));
+			const before = yield* pluginState(packageId);
+			const candidate = manifest(packageId, ({ name: _name, ...fields }) => fields);
+			const built = recordedAsBuilt(
+				withCatalogs({ manifest: candidate, compiledScripts: [], source: fixturePluginSource }),
+			);
+			const normalized = normalizePluginPackage(
+				yield* normalizePluginSource(built.manifest, archiveSource(built)),
+			);
+			const pending = yield* database.transaction(
+				Effect.gen(function* () {
+					const staged = yield* ingestion.stageUserPlugin(normalized, {
+						scope: "user",
+						ownerId: owner,
+						pluginId: installed.pluginId,
+					});
+					return yield* pendingActivations.upsert({
+						source: "push",
+						ownerUserId: owner,
+						pluginId: staged.pluginId,
+						revisionId: staged.pluginRevisionId,
+						baseRevisionId: before.plugin.activeRevisionId,
+						review: {
+							changes: [],
+							metadata: candidate.metadata,
+							catalogs: manifestCatalogs(candidate),
+						},
+					});
+				}),
+			);
+			assertExitFails(
+				yield* Effect.exit(
+					service.approvePendingActivation({
+						userId: owner,
+						firstParty: true,
+						pendingActivationId: pending.id,
+						reviewRevision: pending.reviewRevision,
 					}),
-				);
-				assertExitFails(
-					yield* Effect.exit(
-						service.approvePendingActivation({
-							userId: owner,
-							firstParty: true,
-							pendingActivationId: pending.id,
-							reviewRevision: pending.reviewRevision,
-						}),
-					),
-					incompatible("entity:fixture-entity.name", "property-removed"),
-				);
-				const after = yield* pluginState(packageId);
-				expect(after.activeHash).toBe(before.activeHash);
-				expect(after.pending?.id).toBe(pending.id);
-			}),
-		testTimeout,
+				),
+				incompatible("entity:fixture-entity.name", "property-removed"),
+			);
+			const after = yield* pluginState(packageId);
+			expect(after.activeHash).toBe(before.activeHash);
+			expect(after.pending?.id).toBe(pending.id);
+		}),
 	);
 
 	it.effect(
@@ -271,6 +266,5 @@ layer(privatePluginServiceLayer(uploadsLayer))("private plugin schema upgrades",
 				);
 				expect(installation?.userSettings).toEqual({ theme: "light" });
 			}),
-		testTimeout,
 	);
 });

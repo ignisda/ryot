@@ -2,8 +2,7 @@ import { describe, expect } from "bun:test";
 
 import { DbError } from "@ryot-io/contract/errors";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
@@ -44,7 +43,6 @@ describe("RelationshipsRepository PostgreSQL", () => {
 						.pipe(Effect.catchTag("DbError", () => Effect.void));
 					expect(yield* repository.findRelationship(baseInput)).toEqual(found);
 				}),
-			testTimeout,
 		);
 	});
 });

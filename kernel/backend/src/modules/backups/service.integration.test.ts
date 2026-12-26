@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import type { CurrentUserValue } from "@ryot-io/contract/auth-middleware";
 import { BackupRunId, UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { ObjectStorageService } from "#modules/assets/storage/object-storage";
@@ -133,56 +132,47 @@ const makeLayer = (input: {
 
 layer(makeLayer({ run: { ...completedRun, progress: 50, expiresAt: null, status: "pending" } }))(
 	(test) => {
-		test.effect(
-			"rejects download and deletion while a run is pending or running",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* BackupsService;
-					expect(yield* service.createDownloadTicket(user, runId).pipe(Effect.flip)).toMatchObject({
-						_tag: "BackupConflict",
-						reason: { code: "export-still-running" },
-					});
-					expect(yield* service.deleteRun(user, runId).pipe(Effect.flip)).toMatchObject({
-						_tag: "BackupConflict",
-						reason: { code: "run-still-active" },
-					});
-					yield* (yield* FakeBackupRuns).setRunStatus("running");
-					expect(yield* service.createDownloadTicket(user, runId).pipe(Effect.flip)).toMatchObject({
-						_tag: "BackupConflict",
-						reason: { code: "export-still-running" },
-					});
-					expect(yield* service.deleteRun(user, runId).pipe(Effect.flip)).toMatchObject({
-						_tag: "BackupConflict",
-						reason: { code: "run-still-active" },
-					});
-				}),
-			testTimeout,
+		test.effect("rejects download and deletion while a run is pending or running", () =>
+			Effect.gen(function* () {
+				const service = yield* BackupsService;
+				expect(yield* service.createDownloadTicket(user, runId).pipe(Effect.flip)).toMatchObject({
+					_tag: "BackupConflict",
+					reason: { code: "export-still-running" },
+				});
+				expect(yield* service.deleteRun(user, runId).pipe(Effect.flip)).toMatchObject({
+					_tag: "BackupConflict",
+					reason: { code: "run-still-active" },
+				});
+				yield* (yield* FakeBackupRuns).setRunStatus("running");
+				expect(yield* service.createDownloadTicket(user, runId).pipe(Effect.flip)).toMatchObject({
+					_tag: "BackupConflict",
+					reason: { code: "export-still-running" },
+				});
+				expect(yield* service.deleteRun(user, runId).pipe(Effect.flip)).toMatchObject({
+					_tag: "BackupConflict",
+					reason: { code: "run-still-active" },
+				});
+			}),
 		);
 	},
 );
 
 layer(makeLayer({ artifact, run: completedRun }))((test) => {
-	test.effect(
-		"deletes an artifact before its run and performs cleanup in the same order",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* BackupsService;
-				expect(yield* service.deleteRun(user, runId)).toEqual({ id: runId });
-				expect(yield* (yield* FakeBackupRuns).calls).toEqual(["artifact", "run"]);
-			}),
-		testTimeout,
+	test.effect("deletes an artifact before its run and performs cleanup in the same order", () =>
+		Effect.gen(function* () {
+			const service = yield* BackupsService;
+			expect(yield* service.deleteRun(user, runId)).toEqual({ id: runId });
+			expect(yield* (yield* FakeBackupRuns).calls).toEqual(["artifact", "run"]);
+		}),
 	);
 });
 
 layer(makeLayer({ expiredArtifacts: [artifact] }))((test) => {
-	test.effect(
-		"deletes expired artifact objects before race-safe run cleanup",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* BackupsService;
-				yield* service.cleanupExpiredArtifacts(100);
-				expect(yield* (yield* FakeBackupRuns).calls).toEqual(["artifact", "run"]);
-			}),
-		testTimeout,
+	test.effect("deletes expired artifact objects before race-safe run cleanup", () =>
+		Effect.gen(function* () {
+			const service = yield* BackupsService;
+			yield* service.cleanupExpiredArtifacts(100);
+			expect(yield* (yield* FakeBackupRuns).calls).toEqual(["artifact", "run"]);
+		}),
 	);
 });

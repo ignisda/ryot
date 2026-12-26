@@ -68,9 +68,8 @@ import { passkeyCountRecipe, twoFactorStatusRecipe } from "@ryot-io/ryotql-recip
 import type { RyotQLAudience } from "@ryot-io/ryotql/catalog";
 import { MAX_PAGE_ROWS, queryPaging } from "@ryot-io/ryotql/paging";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Result } from "effect";
 
@@ -570,115 +569,109 @@ const owner = { userId: "owner", audience: "kernel" } as const;
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"groups repeated local hours and calendar years in PostgreSQL",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* RyotQLService;
-					const timeZone = "America/New_York";
-					const response = yield* service.executeForUser(
-						"owner",
-						null,
-						"kernel",
-						{
-							source: {
-								kind: "inline",
-								document: {
-									queries: {
-										rows: rows(table("user", "account"), {
-											fields: [
-												field(
-													"beforeGap",
-													localHour(castDate(literal("2024-03-10T06:30:00Z")), { timeZone }),
-												),
-												field(
-													"afterGap",
-													localHour(castDate(literal("2024-03-10T07:30:00Z")), { timeZone }),
-												),
-												field(
-													"firstHour",
-													localHour(castDate(literal("2024-11-03T05:30:00Z")), { timeZone }),
-												),
-												field(
-													"secondHour",
-													localHour(castDate(literal("2024-11-03T06:30:00Z")), { timeZone }),
-												),
-												field(
-													"year",
-													dateBucket(castDate(literal("2024-01-01T02:00:00Z")), {
-														timeZone,
-														bucket: "year",
-													}),
-												),
-											],
-										}),
-									},
+		test.effect("groups repeated local hours and calendar years in PostgreSQL", () =>
+			Effect.gen(function* () {
+				const service = yield* RyotQLService;
+				const timeZone = "America/New_York";
+				const response = yield* service.executeForUser(
+					"owner",
+					null,
+					"kernel",
+					{
+						source: {
+							kind: "inline",
+							document: {
+								queries: {
+									rows: rows(table("user", "account"), {
+										fields: [
+											field(
+												"beforeGap",
+												localHour(castDate(literal("2024-03-10T06:30:00Z")), { timeZone }),
+											),
+											field(
+												"afterGap",
+												localHour(castDate(literal("2024-03-10T07:30:00Z")), { timeZone }),
+											),
+											field(
+												"firstHour",
+												localHour(castDate(literal("2024-11-03T05:30:00Z")), { timeZone }),
+											),
+											field(
+												"secondHour",
+												localHour(castDate(literal("2024-11-03T06:30:00Z")), { timeZone }),
+											),
+											field(
+												"year",
+												dateBucket(castDate(literal("2024-01-01T02:00:00Z")), {
+													timeZone,
+													bucket: "year",
+												}),
+											),
+										],
+									}),
 								},
 							},
 						},
-						"internal",
-					);
-					expect(rowsOf(response).items).toEqual([
-						{
-							afterGap: 3,
-							beforeGap: 1,
-							firstHour: 1,
-							secondHour: 1,
-							year: "2023-01-01T05:00:00.000Z",
-						},
-					]);
-				}),
-			testTimeout,
+					},
+					"internal",
+				);
+				expect(rowsOf(response).items).toEqual([
+					{
+						afterGap: 3,
+						beforeGap: 1,
+						firstHour: 1,
+						secondHour: 1,
+						year: "2023-01-01T05:00:00.000Z",
+					},
+				]);
+			}),
 		);
 
-		test.effect(
-			"buckets weeks from each user's resolved week start",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* RyotQLService;
-					const database = yield* DatabaseSession;
-					yield* database.run((db) =>
-						db
-							.update(user)
-							.set({ preferences: { ...defaultUserPreferences, interfaceLocale: "en-AU" } })
-							.where(eq(user.id, "plain")),
-					);
-					const weekOf = (userId: string) =>
-						Effect.map(
-							service.executeForUser(
-								userId,
-								null,
-								"kernel",
-								{
-									source: {
-										kind: "inline",
-										document: {
-											queries: {
-												rows: rows(table("user", "account"), {
-													limit: 1,
-													fields: [
-														field(
-															"week",
-															dateBucket(castDate(literal("2024-03-13T16:00:00Z")), {
-																bucket: "week",
-																timeZone: "America/New_York",
-															}),
-														),
-													],
-												}),
-											},
+		test.effect("buckets weeks from each user's resolved week start", () =>
+			Effect.gen(function* () {
+				const service = yield* RyotQLService;
+				const database = yield* DatabaseSession;
+				yield* database.run((db) =>
+					db
+						.update(user)
+						.set({ preferences: { ...defaultUserPreferences, interfaceLocale: "en-AU" } })
+						.where(eq(user.id, "plain")),
+				);
+				const weekOf = (userId: string) =>
+					Effect.map(
+						service.executeForUser(
+							userId,
+							null,
+							"kernel",
+							{
+								source: {
+									kind: "inline",
+									document: {
+										queries: {
+											rows: rows(table("user", "account"), {
+												limit: 1,
+												fields: [
+													field(
+														"week",
+														dateBucket(castDate(literal("2024-03-13T16:00:00Z")), {
+															bucket: "week",
+															timeZone: "America/New_York",
+														}),
+													),
+												],
+											}),
 										},
 									},
 								},
-								"internal",
-							),
-							(response) => rowsOf(response).items,
-						);
-					expect(yield* weekOf("owner")).toEqual([{ week: "2024-03-10T05:00:00.000Z" }]);
-					expect(yield* weekOf("other")).toEqual([{ week: "2024-03-11T04:00:00.000Z" }]);
-					expect(yield* weekOf("plain")).toEqual([{ week: "2024-03-11T04:00:00.000Z" }]);
-				}),
-			testTimeout,
+							},
+							"internal",
+						),
+						(response) => rowsOf(response).items,
+					);
+				expect(yield* weekOf("owner")).toEqual([{ week: "2024-03-10T05:00:00.000Z" }]);
+				expect(yield* weekOf("other")).toEqual([{ week: "2024-03-11T04:00:00.000Z" }]);
+				expect(yield* weekOf("plain")).toEqual([{ week: "2024-03-11T04:00:00.000Z" }]);
+			}),
 		);
 	},
 );
@@ -686,142 +679,139 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"returns local calendar dates across zones and supports RyotQL operations",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* RyotQLService;
-					const users = table("user", "account");
-					const sameInstant = castDate(literal("2024-03-01T00:30:00Z"));
-					const response = yield* service.executeForAdmin({
-						source: {
-							kind: "inline",
-							document: {
-								queries: {
-									rows: rows(users, {
-										limit: 1,
-										fields: [
-											field("utc", localDate(sameInstant, { timeZone: "UTC" })),
-											field("pacific", localDate(sameInstant, { timeZone: "America/Los_Angeles" })),
-											field("missing", localDate(castDate(literal(null)), { timeZone: "UTC" })),
-										],
-									}),
-								},
+		test.effect("returns local calendar dates across zones and supports RyotQL operations", () =>
+			Effect.gen(function* () {
+				const service = yield* RyotQLService;
+				const users = table("user", "account");
+				const sameInstant = castDate(literal("2024-03-01T00:30:00Z"));
+				const response = yield* service.executeForAdmin({
+					source: {
+						kind: "inline",
+						document: {
+							queries: {
+								rows: rows(users, {
+									limit: 1,
+									fields: [
+										field("utc", localDate(sameInstant, { timeZone: "UTC" })),
+										field("pacific", localDate(sameInstant, { timeZone: "America/Los_Angeles" })),
+										field("missing", localDate(castDate(literal(null)), { timeZone: "UTC" })),
+									],
+								}),
 							},
 						},
-					});
-					expect(rowsOf(response).items).toEqual([
-						{ missing: null, utc: "2024-03-01", pacific: "2024-02-29" },
-					]);
+					},
+				});
+				expect(rowsOf(response).items).toEqual([
+					{ missing: null, utc: "2024-03-01", pacific: "2024-02-29" },
+				]);
 
-					const filterDate = localDate(sameInstant, { timeZone: "America/Los_Angeles" });
-					const filtered = yield* service.executeForAdmin({
-						source: {
-							kind: "inline",
-							document: {
-								queries: {
-									rows: rows(users, {
-										orderBy: [ascending(column(users, "id"))],
-										fields: [field("id", column(users, "id"))],
-										where: queryEq(filterDate, literal("2024-02-29")),
-									}),
-								},
+				const filterDate = localDate(sameInstant, { timeZone: "America/Los_Angeles" });
+				const filtered = yield* service.executeForAdmin({
+					source: {
+						kind: "inline",
+						document: {
+							queries: {
+								rows: rows(users, {
+									orderBy: [ascending(column(users, "id"))],
+									fields: [field("id", column(users, "id"))],
+									where: queryEq(filterDate, literal("2024-02-29")),
+								}),
 							},
 						},
-					});
-					expect(rowsOf(filtered).items).toEqual([
-						{ id: "mixed" },
-						{ id: "other" },
-						{ id: "owner" },
-						{ id: "plain" },
-					]);
+					},
+				});
+				expect(rowsOf(filtered).items).toEqual([
+					{ id: "mixed" },
+					{ id: "other" },
+					{ id: "owner" },
+					{ id: "plain" },
+				]);
 
-					const createdDay = localDate(column(users, "createdAt"), { timeZone: "UTC" });
-					const pages = yield* collectPages(
-						rows(users, {
-							orderBy: [ascending(createdDay)],
-							fields: [field("id", column(users, "id")), field("day", createdDay)],
-						}),
-					);
-					expect(pages.map((row) => row["id"])).toEqual(["mixed", "other", "owner", "plain"]);
+				const createdDay = localDate(column(users, "createdAt"), { timeZone: "UTC" });
+				const pages = yield* collectPages(
+					rows(users, {
+						orderBy: [ascending(createdDay)],
+						fields: [field("id", column(users, "id")), field("day", createdDay)],
+					}),
+				);
+				expect(pages.map((row) => row["id"])).toEqual(["mixed", "other", "owner", "plain"]);
 
-					const grouped = yield* service.executeForAdmin({
-						source: {
-							kind: "inline",
-							document: {
-								queries: {
-									groups: aggregate(users, {
-										limit: 10,
-										orderBy: [groupAscending("day")],
-										groupBy: [field("day", createdDay)],
-										measures: [measure("count", { function: "count" })],
-									}),
-								},
+				const grouped = yield* service.executeForAdmin({
+					source: {
+						kind: "inline",
+						document: {
+							queries: {
+								groups: aggregate(users, {
+									limit: 10,
+									orderBy: [groupAscending("day")],
+									groupBy: [field("day", createdDay)],
+									measures: [measure("count", { function: "count" })],
+								}),
 							},
 						},
-					});
-					expect(grouped.data["groups"]).toMatchObject({
-						type: "aggregate",
-						items: [{ count: 4, day: pages[0]?.["day"] }],
-					});
+					},
+				});
+				expect(grouped.data["groups"]).toMatchObject({
+					type: "aggregate",
+					items: [{ count: 4, day: pages[0]?.["day"] }],
+				});
 
-					const groupPage = (after: null | string) =>
-						service
-							.executeForAdmin({
-								pages: { groups: { after: after ?? undefined } },
-								source: {
-									kind: "inline",
-									document: {
-										queries: {
-											groups: aggregate(users, {
-												limit: 3,
+				const groupPage = (after: null | string) =>
+					service
+						.executeForAdmin({
+							pages: { groups: { after: after ?? undefined } },
+							source: {
+								kind: "inline",
+								document: {
+									queries: {
+										groups: aggregate(users, {
+											limit: 3,
 
-												orderBy: [measureDescending("count")],
-												groupBy: [field("id", column(users, "id"))],
-												measures: [measure("count", { function: "count" })],
-											}),
-										},
+											orderBy: [measureDescending("count")],
+											groupBy: [field("id", column(users, "id"))],
+											measures: [measure("count", { function: "count" })],
+										}),
 									},
 								},
-							})
-							.pipe(
-								Effect.map(({ data }) => {
-									const result = data["groups"];
-									assert(result?.type === "aggregate" && result.pageInfo);
-									return {
-										after: result.pageInfo.nextCursor,
-										ids: result.items.map((item) => item["id"]),
-									};
-								}),
-							);
-					const first = yield* groupPage(null);
-					const second = yield* groupPage(first.after);
-					const groupPages = [first.ids, second.ids];
-					expect(second.after).toBeNull();
-					expect(groupPages).toEqual([["mixed", "other", "owner"], ["plain"]]);
+							},
+						})
+						.pipe(
+							Effect.map(({ data }) => {
+								const result = data["groups"];
+								assert(result?.type === "aggregate" && result.pageInfo);
+								return {
+									after: result.pageInfo.nextCursor,
+									ids: result.items.map((item) => item["id"]),
+								};
+							}),
+						);
+				const first = yield* groupPage(null);
+				const second = yield* groupPage(first.after);
+				const groupPages = [first.ids, second.ids];
+				expect(second.after).toBeNull();
+				expect(groupPages).toEqual([["mixed", "other", "owner"], ["plain"]]);
 
-					const choices = jsonElementsJoin("inner", "choice", literal(["date-only", "instant"]));
-					const sameDay = conditional(
-						queryEq(column(choices, "ordinal"), literal(1)),
-						literal("2024-02-29"),
-						localDate(castDate(literal("2024-02-29T12:00:00Z")), { timeZone: "UTC" }),
-					);
-					const distinct = yield* service.executeForAdmin({
-						source: {
-							kind: "inline",
-							document: {
-								queries: {
-									days: aggregate(users, {
-										joins: [choices],
-										measures: [measure("count", { expr: sameDay, function: "countDistinct" })],
-									}),
-								},
+				const choices = jsonElementsJoin("inner", "choice", literal(["date-only", "instant"]));
+				const sameDay = conditional(
+					queryEq(column(choices, "ordinal"), literal(1)),
+					literal("2024-02-29"),
+					localDate(castDate(literal("2024-02-29T12:00:00Z")), { timeZone: "UTC" }),
+				);
+				const distinct = yield* service.executeForAdmin({
+					source: {
+						kind: "inline",
+						document: {
+							queries: {
+								days: aggregate(users, {
+									joins: [choices],
+									measures: [measure("count", { expr: sameDay, function: "countDistinct" })],
+								}),
 							},
 						},
-					});
-					expect(distinct.data["days"]).toEqual({ type: "aggregate", items: [{ count: 1 }] });
-				}),
-			testTimeout,
+					},
+				});
+				expect(distinct.data["days"]).toEqual({ type: "aggregate", items: [{ count: 1 }] });
+			}),
 		);
 	},
 );
@@ -843,131 +833,168 @@ const derived = (input: {
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"reads fold outputs and their status across metrics and ranked cursor pages",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const service = yield* RyotQLService;
-					const ids = ["rank-a", "rank-b", "rank-c", "rank-d", "rank-empty"];
-					const projection = {
-						propertiesSchema: {
-							fields: { score: { label: "Score", description: "Score", type: "number" as const } },
-						},
-					};
-					yield* session.run((db) =>
-						db
-							.update(pluginInstallation)
-							.set({ health: "ready" })
-							.where(eq(pluginInstallation.id, "owner-private")),
-					);
-					yield* session.run((db) =>
-						db
-							.insert(definitionEventSchema)
-							.values({
-								projection,
-								position: 1,
-								slug: "projected",
-								id: "private-projected",
-								entitySchemaId: "private-entity",
-								propertiesSchema: { fields: {} },
-								name: { key: "test.projected", namespace: "private-plugin" },
-							}),
-					);
-					yield* session.run((db) =>
-						db
-							.insert(definitionRelationshipSchema)
-							.values({
-								...definition("projected-link", "private-plugin", 1),
-								projection,
-								propertiesSchema: { fields: {} },
-							}),
-					);
-					yield* session.run((db) =>
-						db
-							.insert(entity)
-							.values(
-								ids.map((id) => ({
-									id,
-									name: id,
-									userId: "owner",
-									entitySchemaSlug: "private-entity",
-									entitySchemaPluginId: "private-plugin",
-								})),
-							),
-					);
-					for (const [index, id] of ids.slice(0, 4).entries()) {
-						yield* session.run((db) =>
-							db
-								.insert(event)
-								.values({
-									occurredAt,
-									entityId: id,
-									userId: "owner",
-									id: `${id}-event`,
-									eventSchemaSlug: "projected",
-									eventSchemaPluginId: "private-plugin",
-								}),
-						);
-						yield* session.run((db) =>
-							db
-								.insert(derivedValue)
-								.values([
-									derived({
-										targetId: id,
-										kind: "subject",
-										subjectEntityId: id,
-										status: (["ready", "ready", "pending", "failed"] as const)[index],
-									}),
-									...(index < 2
-										? [
-												derived({
-													kind: "event",
-													subjectEntityId: id,
-													value: { score: 8 },
-													targetId: `${id}-event`,
-												}),
-											]
-										: []),
-								]),
-						);
-					}
-					const source = table("event", "source");
-					const subjects = table("entity", "subjects");
-					const score = castNumber(jsonPath(column(source, "projection"), "score"));
-					const total = sum(source, score, {
-						where: and(
-							gte(column(source, "occurredAt"), castDate(literal("1969-01-01"))),
-							lt(column(source, "occurredAt"), castDate(literal("1971-01-01"))),
-							queryEq(column(source, "entityId"), column(subjects, "id")),
+		test.effect("reads fold outputs and their status across metrics and ranked cursor pages", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const service = yield* RyotQLService;
+				const ids = ["rank-a", "rank-b", "rank-c", "rank-d", "rank-empty"];
+				const projection = {
+					propertiesSchema: {
+						fields: { score: { label: "Score", description: "Score", type: "number" as const } },
+					},
+				};
+				yield* session.run((db) =>
+					db
+						.update(pluginInstallation)
+						.set({ health: "ready" })
+						.where(eq(pluginInstallation.id, "owner-private")),
+				);
+				yield* session.run((db) =>
+					db
+						.insert(definitionEventSchema)
+						.values({
+							projection,
+							position: 1,
+							slug: "projected",
+							id: "private-projected",
+							entitySchemaId: "private-entity",
+							propertiesSchema: { fields: {} },
+							name: { key: "test.projected", namespace: "private-plugin" },
+						}),
+				);
+				yield* session.run((db) =>
+					db
+						.insert(definitionRelationshipSchema)
+						.values({
+							...definition("projected-link", "private-plugin", 1),
+							projection,
+							propertiesSchema: { fields: {} },
+						}),
+				);
+				yield* session.run((db) =>
+					db
+						.insert(entity)
+						.values(
+							ids.map((id) => ({
+								id,
+								name: id,
+								userId: "owner",
+								entitySchemaSlug: "private-entity",
+								entitySchemaPluginId: "private-plugin",
+							})),
 						),
-					});
-					const ranking = rows(subjects, {
-						orderBy: [descending(total)],
-						where: inArray(column(subjects, "id"), ids.map(literal)),
-						fields: [field("id", column(subjects, "id")), field("total", total)],
-					});
-					expect(yield* collectPages(ranking, owner)).toEqual([
-						{ total: 8, id: "rank-a" },
-						{ total: 8, id: "rank-b" },
-						{ total: null, id: "rank-c" },
-						{ total: null, id: "rank-d" },
-						{ total: null, id: "rank-empty" },
-					]);
-					expect(
-						(yield* service.executeForUser(
+				);
+				for (const [index, id] of ids.slice(0, 4).entries()) {
+					yield* session.run((db) =>
+						db
+							.insert(event)
+							.values({
+								occurredAt,
+								entityId: id,
+								userId: "owner",
+								id: `${id}-event`,
+								eventSchemaSlug: "projected",
+								eventSchemaPluginId: "private-plugin",
+							}),
+					);
+					yield* session.run((db) =>
+						db
+							.insert(derivedValue)
+							.values([
+								derived({
+									targetId: id,
+									kind: "subject",
+									subjectEntityId: id,
+									status: (["ready", "ready", "pending", "failed"] as const)[index],
+								}),
+								...(index < 2
+									? [
+											derived({
+												kind: "event",
+												subjectEntityId: id,
+												value: { score: 8 },
+												targetId: `${id}-event`,
+											}),
+										]
+									: []),
+							]),
+					);
+				}
+				const source = table("event", "source");
+				const subjects = table("entity", "subjects");
+				const score = castNumber(jsonPath(column(source, "projection"), "score"));
+				const total = sum(source, score, {
+					where: and(
+						gte(column(source, "occurredAt"), castDate(literal("1969-01-01"))),
+						lt(column(source, "occurredAt"), castDate(literal("1971-01-01"))),
+						queryEq(column(source, "entityId"), column(subjects, "id")),
+					),
+				});
+				const ranking = rows(subjects, {
+					orderBy: [descending(total)],
+					where: inArray(column(subjects, "id"), ids.map(literal)),
+					fields: [field("id", column(subjects, "id")), field("total", total)],
+				});
+				expect(yield* collectPages(ranking, owner)).toEqual([
+					{ total: 8, id: "rank-a" },
+					{ total: 8, id: "rank-b" },
+					{ total: null, id: "rank-c" },
+					{ total: null, id: "rank-d" },
+					{ total: null, id: "rank-empty" },
+				]);
+				expect(
+					(yield* service.executeForUser(
+						"owner",
+						null,
+						"plugin",
+						{
+							source: {
+								kind: "inline",
+								document: {
+									queries: {
+										totals: aggregate(source, {
+											measures: [
+												measure("sum", { expr: score, function: "sum" }),
+												measure("max", { expr: score, function: "maximum" }),
+											],
+										}),
+									},
+								},
+							},
+						},
+						"internal",
+					)).data["totals"],
+				).toEqual({ type: "aggregate", items: [{ max: 8, sum: 16 }] });
+				expect(yield* readRows(owner, "event", ["id", "projectionStatus"])).toEqual([
+					{ id: "rank-a-event", projectionStatus: "ready" },
+					{ id: "rank-b-event", projectionStatus: "ready" },
+					{ id: "rank-c-event", projectionStatus: "pending" },
+					{ id: "rank-d-event", projectionStatus: "failed" },
+				]);
+				expect(
+					rowsOf(
+						yield* service.executeForUser(
 							"owner",
 							null,
-							"plugin",
+							"kernel",
 							{
 								source: {
 									kind: "inline",
 									document: {
 										queries: {
-											totals: aggregate(source, {
-												measures: [
-													measure("sum", { expr: score, function: "sum" }),
-													measure("max", { expr: score, function: "maximum" }),
+											rows: rows(subjects, {
+												orderBy: [ascending(column(subjects, "id"))],
+												where: queryEq(column(subjects, "id"), literal("rank-empty")),
+												fields: [
+													field("status", column(source, "projectionStatus")),
+													field("value", column(source, "projection")),
+												],
+												joins: [
+													join(
+														"left",
+														source,
+														queryEq(column(source, "entityId"), column(subjects, "id")),
+													),
 												],
 											}),
 										},
@@ -975,109 +1002,66 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 								},
 							},
 							"internal",
-						)).data["totals"],
-					).toEqual({ type: "aggregate", items: [{ max: 8, sum: 16 }] });
-					expect(yield* readRows(owner, "event", ["id", "projectionStatus"])).toEqual([
-						{ id: "rank-a-event", projectionStatus: "ready" },
-						{ id: "rank-b-event", projectionStatus: "ready" },
-						{ id: "rank-c-event", projectionStatus: "pending" },
-						{ id: "rank-d-event", projectionStatus: "failed" },
-					]);
-					expect(
-						rowsOf(
-							yield* service.executeForUser(
-								"owner",
-								null,
-								"kernel",
-								{
-									source: {
-										kind: "inline",
-										document: {
-											queries: {
-												rows: rows(subjects, {
-													orderBy: [ascending(column(subjects, "id"))],
-													where: queryEq(column(subjects, "id"), literal("rank-empty")),
-													fields: [
-														field("status", column(source, "projectionStatus")),
-														field("value", column(source, "projection")),
-													],
-													joins: [
-														join(
-															"left",
-															source,
-															queryEq(column(source, "entityId"), column(subjects, "id")),
-														),
-													],
-												}),
-											},
-										},
-									},
-								},
-								"internal",
-							),
-						).items,
-					).toEqual([{ value: null, status: "none" }]);
-					yield* session.run((db) =>
-						db
-							.insert(relationship)
-							.values(
-								["projected-link", "private-link"].map((slug) => ({
-									userId: "owner",
-									id: `${slug}-row`,
-									sourceEntityId: "rank-a",
-									targetEntityId: "rank-b",
-									relationshipSchemaSlug: slug,
-									relationshipSchemaPluginId: "private-plugin",
-								})),
-							),
-					);
-					const links = () =>
-						readRows(owner, "relationship", ["id", "projection", "projectionStatus"]);
-					expect(yield* links()).toEqual([
-						{ projection: null, id: "private-link-row", projectionStatus: "none" },
-						{ projection: null, id: "projected-link-row", projectionStatus: "pending" },
-					]);
-					yield* session.run((db) =>
-						db
-							.insert(derivedValue)
-							.values(
-								derived({
-									value: { score: 4 },
-									kind: "relationship",
-									subjectEntityId: "rank-a",
-									targetId: "projected-link-row",
-								}),
-							),
-					);
-					expect((yield* links())[1]).toEqual({
-						id: "projected-link-row",
-						projection: { score: 4 },
-						projectionStatus: "ready",
-					});
-					yield* session.run((db) =>
-						db
-							.update(derivedValue)
-							.set({ status: "failed" })
-							.where(sql`${derivedValue.kind} = 'subject' and ${derivedValue.targetId} = 'rank-a'`),
-					);
-					expect((yield* links())[1]).toEqual({
-						id: "projected-link-row",
-						projection: { score: 4 },
-						projectionStatus: "failed",
-					});
-					expect(
-						(yield* readRows(owner, "event", ["id", "projection", "projectionStatus"]))[0],
-					).toEqual({ id: "rank-a-event", projection: { score: 8 }, projectionStatus: "failed" });
-					yield* session.run((db) =>
-						db.delete(derivedValue).where(eq(derivedValue.targetId, "rank-a-event")),
-					);
-					const ranked = yield* collectPages(ranking, owner);
-					expect(ranked.find((row) => row["id"] === "rank-a")).toEqual({
-						total: null,
-						id: "rank-a",
-					});
-				}),
-			testTimeout,
+						),
+					).items,
+				).toEqual([{ value: null, status: "none" }]);
+				yield* session.run((db) =>
+					db
+						.insert(relationship)
+						.values(
+							["projected-link", "private-link"].map((slug) => ({
+								userId: "owner",
+								id: `${slug}-row`,
+								sourceEntityId: "rank-a",
+								targetEntityId: "rank-b",
+								relationshipSchemaSlug: slug,
+								relationshipSchemaPluginId: "private-plugin",
+							})),
+						),
+				);
+				const links = () =>
+					readRows(owner, "relationship", ["id", "projection", "projectionStatus"]);
+				expect(yield* links()).toEqual([
+					{ projection: null, id: "private-link-row", projectionStatus: "none" },
+					{ projection: null, id: "projected-link-row", projectionStatus: "pending" },
+				]);
+				yield* session.run((db) =>
+					db
+						.insert(derivedValue)
+						.values(
+							derived({
+								value: { score: 4 },
+								kind: "relationship",
+								subjectEntityId: "rank-a",
+								targetId: "projected-link-row",
+							}),
+						),
+				);
+				expect((yield* links())[1]).toEqual({
+					id: "projected-link-row",
+					projection: { score: 4 },
+					projectionStatus: "ready",
+				});
+				yield* session.run((db) =>
+					db
+						.update(derivedValue)
+						.set({ status: "failed" })
+						.where(sql`${derivedValue.kind} = 'subject' and ${derivedValue.targetId} = 'rank-a'`),
+				);
+				expect((yield* links())[1]).toEqual({
+					id: "projected-link-row",
+					projection: { score: 4 },
+					projectionStatus: "failed",
+				});
+				expect(
+					(yield* readRows(owner, "event", ["id", "projection", "projectionStatus"]))[0],
+				).toEqual({ id: "rank-a-event", projection: { score: 8 }, projectionStatus: "failed" });
+				yield* session.run((db) =>
+					db.delete(derivedValue).where(eq(derivedValue.targetId, "rank-a-event")),
+				);
+				const ranked = yield* collectPages(ranking, owner);
+				expect(ranked.find((row) => row["id"] === "rank-a")).toEqual({ total: null, id: "rank-a" });
+			}),
 		);
 	},
 );
@@ -1117,7 +1101,6 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 					);
 					expect(seen).toEqual({ enabled: true, available: true });
 				}),
-			testTimeout,
 		);
 	},
 );
@@ -1149,7 +1132,6 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 						});
 					}
 				}),
-			testTimeout,
 		);
 	},
 );
@@ -1157,129 +1139,123 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"counts only the current user's passkeys",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* RyotQLService;
-					const session = yield* DatabaseSession;
-					const recipe = passkeyCountRecipe;
-					const count = (userId: string) =>
-						service
-							.executeForUser(
+		test.effect("counts only the current user's passkeys", () =>
+			Effect.gen(function* () {
+				const service = yield* RyotQLService;
+				const session = yield* DatabaseSession;
+				const recipe = passkeyCountRecipe;
+				const count = (userId: string) =>
+					service
+						.executeForUser(
+							userId,
+							null,
+							"kernel",
+							{ source: { kind: "inline", document: recipe.document } },
+							"internal",
+						)
+						.pipe(Effect.map((response) => Result.getOrThrow(recipe.decode(response))));
+				expect(yield* count("owner")).toBe(0);
+				yield* session.run((db) =>
+					db
+						.insert(passkey)
+						.values(
+							["owner", "owner", "other"].map((userId, index) => ({
 								userId,
-								null,
-								"kernel",
-								{ source: { kind: "inline", document: recipe.document } },
-								"internal",
-							)
-							.pipe(Effect.map((response) => Result.getOrThrow(recipe.decode(response))));
-					expect(yield* count("owner")).toBe(0);
-					yield* session.run((db) =>
-						db
-							.insert(passkey)
-							.values(
-								["owner", "owner", "other"].map((userId, index) => ({
-									userId,
-									counter: 0,
-									backedUp: true,
-									publicKey: "key",
-									id: `passkey-${index}`,
-									deviceType: "multiDevice",
-									credentialID: `credential-${index}`,
-								})),
-							),
-					);
-					expect(yield* count("owner")).toBe(2);
-					expect(yield* count("other")).toBe(1);
-				}),
-			testTimeout,
-		);
-	},
-);
-
-layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
-	"ryotql catalog harness",
-	(test) => {
-		test.effect(
-			"reads owned OAuth status with query-time expiry and no credential fields",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					yield* session.run((db) =>
-						db.insert(oauthConnection).values(
-							(
-								[
-									{ id: "pending", status: "pending", expiresAt: futureExpiry },
-									{ id: "authorized", status: "authorized", expiresAt: futureExpiry },
-									{ id: "connected", expiresAt: null, status: "connected" },
-									{ id: "lapsed", status: "pending", expiresAt: occurredAt },
-									{ status: "authorized", expiresAt: occurredAt, id: "lapsed-authorized" },
-									{ status: "connected", expiresAt: occurredAt, id: "lapsed-connected" },
-									{ id: "failed", status: "failed", expiresAt: occurredAt },
-									{ id: "expired", status: "expired", expiresAt: futureExpiry },
-								] satisfies ReadonlyArray<
-									Pick<typeof oauthConnection.$inferInsert, "id" | "status" | "expiresAt">
-								>
-							).map((row) => ({
-								id: row.id,
-								userId: "owner",
-								field: "account",
-								stateHash: row.id,
-								status: row.status,
-								expiresAt: row.expiresAt,
-								oauthProviderSlug: "test-oauth",
-								client: { kind: "web" as const },
-								pluginInstallationId: "owner-private",
-								tokenUrlOrigin: "https://example.test",
-								integrationProviderSlug: "test-integration",
+								counter: 0,
+								backedUp: true,
+								publicKey: "key",
+								id: `passkey-${index}`,
+								deviceType: "multiDevice",
+								credentialID: `credential-${index}`,
 							})),
 						),
-					);
-					const service = yield* RyotQLService;
-					const recipe = oauthConnectionStatusRecipe;
-					const readStatus = (userId: string, id: string) =>
-						service
-							.executeForUser(
-								userId,
-								null,
-								"kernel",
-								{ arguments: { id }, source: { kind: "inline", document: recipe.document } },
-								"internal",
-							)
-							.pipe(Effect.map((response) => Result.getOrThrow(recipe.decode(response))));
-					for (const [id, status] of [
-						["pending", "pending"],
-						["authorized", "authorized"],
-						["connected", "connected"],
-						["lapsed", "expired"],
-						["lapsed-authorized", "expired"],
-						["lapsed-connected", "expired"],
-						["failed", "failed"],
-						["expired", "expired"],
-					] as const) {
-						expect(yield* readStatus("owner", id)).toEqual(Option.some(status));
-					}
-					expect(yield* readStatus("other", "pending")).toEqual(Option.none());
-					const connection = table("oauthConnection", "connection");
-					const response = yield* service.executeForUser(
-						"owner",
-						null,
-						"kernel",
-						{
-							source: {
-								kind: "inline",
-								document: { queries: { rows: rows(connection, { fields: [star(connection)] }) } },
-							},
+				);
+				expect(yield* count("owner")).toBe(2);
+				expect(yield* count("other")).toBe(1);
+			}),
+		);
+	},
+);
+
+layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
+	"ryotql catalog harness",
+	(test) => {
+		test.effect("reads owned OAuth status with query-time expiry and no credential fields", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				yield* session.run((db) =>
+					db.insert(oauthConnection).values(
+						(
+							[
+								{ id: "pending", status: "pending", expiresAt: futureExpiry },
+								{ id: "authorized", status: "authorized", expiresAt: futureExpiry },
+								{ id: "connected", expiresAt: null, status: "connected" },
+								{ id: "lapsed", status: "pending", expiresAt: occurredAt },
+								{ status: "authorized", expiresAt: occurredAt, id: "lapsed-authorized" },
+								{ status: "connected", expiresAt: occurredAt, id: "lapsed-connected" },
+								{ id: "failed", status: "failed", expiresAt: occurredAt },
+								{ id: "expired", status: "expired", expiresAt: futureExpiry },
+							] satisfies ReadonlyArray<
+								Pick<typeof oauthConnection.$inferInsert, "id" | "status" | "expiresAt">
+							>
+						).map((row) => ({
+							id: row.id,
+							userId: "owner",
+							field: "account",
+							stateHash: row.id,
+							status: row.status,
+							expiresAt: row.expiresAt,
+							oauthProviderSlug: "test-oauth",
+							client: { kind: "web" as const },
+							pluginInstallationId: "owner-private",
+							tokenUrlOrigin: "https://example.test",
+							integrationProviderSlug: "test-integration",
+						})),
+					),
+				);
+				const service = yield* RyotQLService;
+				const recipe = oauthConnectionStatusRecipe;
+				const readStatus = (userId: string, id: string) =>
+					service
+						.executeForUser(
+							userId,
+							null,
+							"kernel",
+							{ arguments: { id }, source: { kind: "inline", document: recipe.document } },
+							"internal",
+						)
+						.pipe(Effect.map((response) => Result.getOrThrow(recipe.decode(response))));
+				for (const [id, status] of [
+					["pending", "pending"],
+					["authorized", "authorized"],
+					["connected", "connected"],
+					["lapsed", "expired"],
+					["lapsed-authorized", "expired"],
+					["lapsed-connected", "expired"],
+					["failed", "failed"],
+					["expired", "expired"],
+				] as const) {
+					expect(yield* readStatus("owner", id)).toEqual(Option.some(status));
+				}
+				expect(yield* readStatus("other", "pending")).toEqual(Option.none());
+				const connection = table("oauthConnection", "connection");
+				const response = yield* service.executeForUser(
+					"owner",
+					null,
+					"kernel",
+					{
+						source: {
+							kind: "inline",
+							document: { queries: { rows: rows(connection, { fields: [star(connection)] }) } },
 						},
-						"internal",
-					);
-					expect(rowsOf(response).items.find(({ id }) => id === "failed")).toEqual({
-						id: "failed",
-						status: "failed",
-					});
-				}),
-			testTimeout,
+					},
+					"internal",
+				);
+				expect(rowsOf(response).items.find(({ id }) => id === "failed")).toEqual({
+					id: "failed",
+					status: "failed",
+				});
+			}),
 		);
 	},
 );
@@ -1395,151 +1371,113 @@ const collectPages = (query: ReturnType<typeof rows>, reader: Reader = "admin") 
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"reports no projection for source events without a projection declaration",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					yield* session.run((db) =>
-						db
-							.insert(event)
-							.values({
-								properties: {},
-								userId: "owner",
-								occurredAt: new Date(),
-								eventSchemaSlug: "source",
-								id: "projection-source-owner",
-								entityId: "stream-entity-owner",
-							}),
-					);
-					expect(yield* readRows(owner, "event", ["id", "projection", "projectionStatus"])).toEqual(
-						[{ projection: null, projectionStatus: "none", id: "projection-source-owner" }],
-					);
-					expect(yield* readRows(other, "event", ["id", "projection", "projectionStatus"])).toEqual(
-						[],
-					);
-				}),
-			testTimeout,
-		);
-
-		test.effect(
-			"executes recipe documents and decodes correlated includes and admin totals",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* RyotQLService;
-					const userRecipe = entityDefinitionsRecipe;
-					const userRecipeRequest = {
-						arguments: {},
-						source: { kind: "inline", document: userRecipe.document } as const,
-						pages: Object.fromEntries(
-							Object.entries(userRecipe.document.queries).flatMap(([key, query]) =>
-								queryPaging(query) === null ? [] : [[key, { limit: 20 }]],
-							),
-						),
-					};
-					const entities = Result.getOrThrow(
-						userRecipe.decode(
-							yield* service.executeForUser("owner", null, "kernel", userRecipeRequest, "internal"),
-						),
-					);
-					expect(
-						entities.items.find(({ slug }) => slug === "kernel-entity")?.eventSchemas.items,
-					).toMatchObject([{ slug: "kernel-event" }]);
-
-					const pendingRecipe = pluginPendingActivationsRecipe;
-					const pending = Result.getOrThrow(
-						pendingRecipe.decode(
-							yield* service.executeForUser(
-								"owner",
-								null,
-								"kernel",
-								{
-									arguments: {},
-									pages: { activations: { limit: 20 } },
-									source: { kind: "inline", document: pendingRecipe.document },
-								},
-								"internal",
-							),
-						),
-					);
-					expect(pending.items).toMatchObject([
-						{
-							source: "push",
-							reviewRevision: 0,
-							id: "private-pending",
-							pluginId: "private-plugin",
-							review: {
-								catalogs: {},
-								metadata: fixtureManifest().metadata,
-								changes: [{ kind: "site", origin: "https://feeds.example.test" }],
-							},
-						},
-					]);
-
-					const usersRecipe = instanceAdminUsersRecipe;
-					const usersRecipeRequest = {
-						arguments: { search: "example.test" },
-						source: { kind: "inline", document: usersRecipe.document } as const,
-						pages: Object.fromEntries(
-							Object.entries(usersRecipe.document.queries).flatMap(([key, query]) =>
-								queryPaging(query) === null ? [] : [[key, { limit: 2 }]],
-							),
-						),
-					};
-					const users = Result.getOrThrow(
-						usersRecipe.decode(yield* service.executeForAdmin(usersRecipeRequest)),
-					);
-					expect(users.total).toBe(4);
-					expect(users.pageInfo.hasMore).toBe(true);
-
-					const reportRecipe = migrationReportRecipe;
-					const reportRecipeRequest = {
-						arguments: {},
-						source: { kind: "inline", document: reportRecipe.document } as const,
-						pages: Object.fromEntries(
-							Object.entries(reportRecipe.document.queries).flatMap(([key, query]) =>
-								queryPaging(query) === null ? [] : [[key, { limit: 3 }]],
-							),
-						),
-					};
-					const report = Result.getOrThrow(
-						reportRecipe.decode(yield* service.executeForAdmin(reportRecipeRequest)),
-					);
-					expect(report.items.map(({ level }) => level)).toEqual(["warning", "warning", "info"]);
-				}),
-			testTimeout,
-		);
-	},
-);
-
-layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
-	"ryotql catalog harness",
-	(test) => {
-		test.effect(
-			"pages numeric primary keys with admin cursors and derives detail totals",
-			() =>
-				Effect.gen(function* () {
-					const report = table("migrationReport", "report");
-					const items = yield* collectPages(
-						rows(report, {
-							orderBy: [],
-							fields: [
-								field("seq", column(report, "seq")),
-								field("message", column(report, "message")),
-								field("totalDetails", column(report, "totalDetails")),
-							],
+		test.effect("reports no projection for source events without a projection declaration", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				yield* session.run((db) =>
+					db
+						.insert(event)
+						.values({
+							properties: {},
+							userId: "owner",
+							occurredAt: new Date(),
+							eventSchemaSlug: "source",
+							id: "projection-source-owner",
+							entityId: "stream-entity-owner",
 						}),
-					);
+				);
+				expect(yield* readRows(owner, "event", ["id", "projection", "projectionStatus"])).toEqual([
+					{ projection: null, projectionStatus: "none", id: "projection-source-owner" },
+				]);
+				expect(yield* readRows(other, "event", ["id", "projection", "projectionStatus"])).toEqual(
+					[],
+				);
+			}),
+		);
 
-					expect(items).toEqual([
-						{ seq: 1, message: "first", totalDetails: null },
-						{ seq: 2, message: "second", totalDetails: null },
-						{ seq: 3, message: "third", totalDetails: null },
-						{ seq: 4, totalDetails: 0, message: "uncounted" },
-						{ seq: 5, totalDetails: 5, message: "counted" },
-					]);
-				}),
-			testTimeout,
+		test.effect("executes recipe documents and decodes correlated includes and admin totals", () =>
+			Effect.gen(function* () {
+				const service = yield* RyotQLService;
+				const userRecipe = entityDefinitionsRecipe;
+				const userRecipeRequest = {
+					arguments: {},
+					source: { kind: "inline", document: userRecipe.document } as const,
+					pages: Object.fromEntries(
+						Object.entries(userRecipe.document.queries).flatMap(([key, query]) =>
+							queryPaging(query) === null ? [] : [[key, { limit: 20 }]],
+						),
+					),
+				};
+				const entities = Result.getOrThrow(
+					userRecipe.decode(
+						yield* service.executeForUser("owner", null, "kernel", userRecipeRequest, "internal"),
+					),
+				);
+				expect(
+					entities.items.find(({ slug }) => slug === "kernel-entity")?.eventSchemas.items,
+				).toMatchObject([{ slug: "kernel-event" }]);
+
+				const pendingRecipe = pluginPendingActivationsRecipe;
+				const pending = Result.getOrThrow(
+					pendingRecipe.decode(
+						yield* service.executeForUser(
+							"owner",
+							null,
+							"kernel",
+							{
+								arguments: {},
+								pages: { activations: { limit: 20 } },
+								source: { kind: "inline", document: pendingRecipe.document },
+							},
+							"internal",
+						),
+					),
+				);
+				expect(pending.items).toMatchObject([
+					{
+						source: "push",
+						reviewRevision: 0,
+						id: "private-pending",
+						pluginId: "private-plugin",
+						review: {
+							catalogs: {},
+							metadata: fixtureManifest().metadata,
+							changes: [{ kind: "site", origin: "https://feeds.example.test" }],
+						},
+					},
+				]);
+
+				const usersRecipe = instanceAdminUsersRecipe;
+				const usersRecipeRequest = {
+					arguments: { search: "example.test" },
+					source: { kind: "inline", document: usersRecipe.document } as const,
+					pages: Object.fromEntries(
+						Object.entries(usersRecipe.document.queries).flatMap(([key, query]) =>
+							queryPaging(query) === null ? [] : [[key, { limit: 2 }]],
+						),
+					),
+				};
+				const users = Result.getOrThrow(
+					usersRecipe.decode(yield* service.executeForAdmin(usersRecipeRequest)),
+				);
+				expect(users.total).toBe(4);
+				expect(users.pageInfo.hasMore).toBe(true);
+
+				const reportRecipe = migrationReportRecipe;
+				const reportRecipeRequest = {
+					arguments: {},
+					source: { kind: "inline", document: reportRecipe.document } as const,
+					pages: Object.fromEntries(
+						Object.entries(reportRecipe.document.queries).flatMap(([key, query]) =>
+							queryPaging(query) === null ? [] : [[key, { limit: 3 }]],
+						),
+					),
+				};
+				const report = Result.getOrThrow(
+					reportRecipe.decode(yield* service.executeForAdmin(reportRecipeRequest)),
+				);
+				expect(report.items.map(({ level }) => level)).toEqual(["warning", "warning", "info"]);
+			}),
 		);
 	},
 );
@@ -1547,55 +1485,28 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"pages timestamp cursors at full database precision",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					yield* session.run((db) =>
-						db.insert(backupRun).values([
-							{
-								kind: "export",
-								userId: "owner",
-								id: "precision-a",
-								status: "completed",
-								createdAt: sql`'2026-01-01T00:00:00.100Z'::timestamptz`,
-							},
-							{
-								kind: "export",
-								userId: "owner",
-								id: "precision-b",
-								status: "completed",
-								createdAt: sql`'2026-01-01T00:00:00.200Z'::timestamptz`,
-							},
-							{
-								kind: "export",
-								userId: "owner",
-								id: "precision-c",
-								status: "completed",
-								createdAt: sql`'2026-01-01T00:00:00.300Z'::timestamptz`,
-							},
-						]),
-					);
-					const runs = table("backupRun", "runs");
-					const ids = ["precision-a", "precision-b", "precision-c"].map(literal);
-					const fields = [field("id", column(runs, "id"))];
-					const where = inArray(column(runs, "id"), ids);
+		test.effect("pages numeric primary keys with admin cursors and derives detail totals", () =>
+			Effect.gen(function* () {
+				const report = table("migrationReport", "report");
+				const items = yield* collectPages(
+					rows(report, {
+						orderBy: [],
+						fields: [
+							field("seq", column(report, "seq")),
+							field("message", column(report, "message")),
+							field("totalDetails", column(report, "totalDetails")),
+						],
+					}),
+				);
 
-					expect(
-						yield* collectPages(
-							rows(runs, { where, fields, orderBy: [ascending(column(runs, "createdAt"))] }),
-							owner,
-						),
-					).toEqual([{ id: "precision-a" }, { id: "precision-b" }, { id: "precision-c" }]);
-					expect(
-						yield* collectPages(
-							rows(runs, { where, fields, orderBy: [descending(column(runs, "createdAt"))] }),
-							owner,
-						),
-					).toEqual([{ id: "precision-c" }, { id: "precision-b" }, { id: "precision-a" }]);
-				}),
-			testTimeout,
+				expect(items).toEqual([
+					{ seq: 1, message: "first", totalDetails: null },
+					{ seq: 2, message: "second", totalDetails: null },
+					{ seq: 3, message: "third", totalDetails: null },
+					{ seq: 4, totalDetails: 0, message: "uncounted" },
+					{ seq: 5, totalDetails: 5, message: "counted" },
+				]);
+			}),
 		);
 	},
 );
@@ -1603,132 +1514,176 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"pages composite primary keys with every key column as a tie breaker",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					yield* session.run((db) =>
-						db.insert(entityTranslation).values([
-							{ language: "en", sourceContentGeneration: 1, entityId: "stream-entity-other" },
-							{ language: "en", sourceContentGeneration: 1, entityId: "stream-entity-owner" },
-							{ language: "de", sourceContentGeneration: 1, entityId: "stream-entity-owner" },
-						]),
-					);
-					const translations = table("entityTranslation", "translations");
-					const entityIds = ["stream-entity-other", "stream-entity-owner"].map(literal);
-					const where = inArray(column(translations, "entityId"), entityIds);
-					const fields = [
-						field("entityId", column(translations, "entityId")),
-						field("language", column(translations, "language")),
-					];
+		test.effect("pages timestamp cursors at full database precision", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				yield* session.run((db) =>
+					db.insert(backupRun).values([
+						{
+							kind: "export",
+							userId: "owner",
+							id: "precision-a",
+							status: "completed",
+							createdAt: sql`'2026-01-01T00:00:00.100Z'::timestamptz`,
+						},
+						{
+							kind: "export",
+							userId: "owner",
+							id: "precision-b",
+							status: "completed",
+							createdAt: sql`'2026-01-01T00:00:00.200Z'::timestamptz`,
+						},
+						{
+							kind: "export",
+							userId: "owner",
+							id: "precision-c",
+							status: "completed",
+							createdAt: sql`'2026-01-01T00:00:00.300Z'::timestamptz`,
+						},
+					]),
+				);
+				const runs = table("backupRun", "runs");
+				const ids = ["precision-a", "precision-b", "precision-c"].map(literal);
+				const fields = [field("id", column(runs, "id"))];
+				const where = inArray(column(runs, "id"), ids);
 
-					expect(yield* collectPages(rows(translations, { where, fields, orderBy: [] }))).toEqual([
-						{ language: "en", entityId: "stream-entity-other" },
-						{ language: "de", entityId: "stream-entity-owner" },
-						{ language: "en", entityId: "stream-entity-owner" },
-					]);
+				expect(
+					yield* collectPages(
+						rows(runs, { where, fields, orderBy: [ascending(column(runs, "createdAt"))] }),
+						owner,
+					),
+				).toEqual([{ id: "precision-a" }, { id: "precision-b" }, { id: "precision-c" }]);
+				expect(
+					yield* collectPages(
+						rows(runs, { where, fields, orderBy: [descending(column(runs, "createdAt"))] }),
+						owner,
+					),
+				).toEqual([{ id: "precision-c" }, { id: "precision-b" }, { id: "precision-a" }]);
+			}),
+		);
+	},
+);
+
+layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
+	"ryotql catalog harness",
+	(test) => {
+		test.effect("pages composite primary keys with every key column as a tie breaker", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				yield* session.run((db) =>
+					db.insert(entityTranslation).values([
+						{ language: "en", sourceContentGeneration: 1, entityId: "stream-entity-other" },
+						{ language: "en", sourceContentGeneration: 1, entityId: "stream-entity-owner" },
+						{ language: "de", sourceContentGeneration: 1, entityId: "stream-entity-owner" },
+					]),
+				);
+				const translations = table("entityTranslation", "translations");
+				const entityIds = ["stream-entity-other", "stream-entity-owner"].map(literal);
+				const where = inArray(column(translations, "entityId"), entityIds);
+				const fields = [
+					field("entityId", column(translations, "entityId")),
+					field("language", column(translations, "language")),
+				];
+
+				expect(yield* collectPages(rows(translations, { where, fields, orderBy: [] }))).toEqual([
+					{ language: "en", entityId: "stream-entity-other" },
+					{ language: "de", entityId: "stream-entity-owner" },
+					{ language: "en", entityId: "stream-entity-owner" },
+				]);
+				expect(
+					yield* collectPages(
+						rows(translations, {
+							where,
+							fields,
+							orderBy: [descending(column(translations, "language"))],
+						}),
+					),
+				).toEqual([
+					{ language: "en", entityId: "stream-entity-other" },
+					{ language: "en", entityId: "stream-entity-owner" },
+					{ language: "de", entityId: "stream-entity-owner" },
+				]);
+			}),
+		);
+	},
+);
+
+layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
+	"ryotql catalog harness",
+	(test) => {
+		test.effect("reads ownership relative to the reader instead of exposing the owner", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				yield* session.run((db) =>
+					Effect.gen(function* () {
+						yield* db
+							.insert(entity)
+							.values({
+								userId: null,
+								name: "Global record",
+								id: "ownership-global",
+								entitySchemaSlug: "record",
+							});
+						yield* db
+							.insert(relationship)
+							.values(
+								["owner", "other"].map((userId) => ({
+									userId,
+									id: `ownership-${userId}`,
+									sourceEntityId: "ownership-global",
+									targetEntityId: "ownership-global",
+									relationshipSchemaSlug: "ownership",
+								})),
+							);
+					}),
+				);
+				const entityIds = new Set(["ownership-global", "stream-entity-owner"]);
+				for (const audience of ["kernel", "plugin"] as const) {
 					expect(
-						yield* collectPages(
-							rows(translations, {
-								where,
-								fields,
-								orderBy: [descending(column(translations, "language"))],
-							}),
+						(yield* readRows({ audience, userId: "owner" }, "entity", ["id", "ownership"])).filter(
+							({ id }) => typeof id === "string" && entityIds.has(id),
 						),
 					).toEqual([
-						{ language: "en", entityId: "stream-entity-other" },
-						{ language: "en", entityId: "stream-entity-owner" },
-						{ language: "de", entityId: "stream-entity-owner" },
+						{ ownership: "global", id: "ownership-global" },
+						{ ownership: "own", id: "stream-entity-owner" },
 					]);
-				}),
-			testTimeout,
-		);
-	},
-);
-
-layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
-	"ryotql catalog harness",
-	(test) => {
-		test.effect(
-			"reads ownership relative to the reader instead of exposing the owner",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					yield* session.run((db) =>
-						Effect.gen(function* () {
-							yield* db
-								.insert(entity)
-								.values({
-									userId: null,
-									name: "Global record",
-									id: "ownership-global",
-									entitySchemaSlug: "record",
-								});
-							yield* db
-								.insert(relationship)
-								.values(
-									["owner", "other"].map((userId) => ({
-										userId,
-										id: `ownership-${userId}`,
-										sourceEntityId: "ownership-global",
-										targetEntityId: "ownership-global",
-										relationshipSchemaSlug: "ownership",
-									})),
-								);
-						}),
-					);
-					const entityIds = new Set(["ownership-global", "stream-entity-owner"]);
-					for (const audience of ["kernel", "plugin"] as const) {
-						expect(
-							(yield* readRows({ audience, userId: "owner" }, "entity", [
-								"id",
-								"ownership",
-							])).filter(({ id }) => typeof id === "string" && entityIds.has(id)),
-						).toEqual([
-							{ ownership: "global", id: "ownership-global" },
-							{ ownership: "own", id: "stream-entity-owner" },
-						]);
-					}
-					expect(yield* ownershipLinks(owner)).toEqual([
-						{ ownership: "own", id: "ownership-owner" },
-					]);
-					expect(yield* ownershipLinks("admin")).toEqual([
-						{ ownership: "user", id: "ownership-other" },
-						{ ownership: "user", id: "ownership-owner" },
-					]);
-					const root = table("entity", "root");
-					const hidden = table("entity", "hidden");
-					const service = yield* RyotQLService;
-					const joined = yield* service.executeForUser(
-						"owner",
-						null,
-						"plugin",
-						{
-							source: {
-								kind: "inline",
-								document: {
-									queries: {
-										rows: rows(root, {
-											fields: [field("hidden", column(hidden, "ownership"))],
-											where: queryEq(column(root, "id"), literal("ownership-global")),
-											joins: [
-												join(
-													"left",
-													hidden,
-													queryEq(column(hidden, "id"), literal("stream-entity-other")),
-												),
-											],
-										}),
-									},
+				}
+				expect(yield* ownershipLinks(owner)).toEqual([{ ownership: "own", id: "ownership-owner" }]);
+				expect(yield* ownershipLinks("admin")).toEqual([
+					{ ownership: "user", id: "ownership-other" },
+					{ ownership: "user", id: "ownership-owner" },
+				]);
+				const root = table("entity", "root");
+				const hidden = table("entity", "hidden");
+				const service = yield* RyotQLService;
+				const joined = yield* service.executeForUser(
+					"owner",
+					null,
+					"plugin",
+					{
+						source: {
+							kind: "inline",
+							document: {
+								queries: {
+									rows: rows(root, {
+										fields: [field("hidden", column(hidden, "ownership"))],
+										where: queryEq(column(root, "id"), literal("ownership-global")),
+										joins: [
+											join(
+												"left",
+												hidden,
+												queryEq(column(hidden, "id"), literal("stream-entity-other")),
+											),
+										],
+									}),
 								},
 							},
 						},
-						"internal",
-					);
-					expect(rowsOf(joined).items).toEqual([{ hidden: null }]);
-				}),
-			testTimeout,
+					},
+					"internal",
+				);
+				expect(rowsOf(joined).items).toEqual([{ hidden: null }]);
+			}),
 		);
 		test.effect(
 			"compiles ownership comparisons to owner predicates that match the computed value",
@@ -1880,33 +1835,29 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 					);
 					expect(rowsOf(unmatched).items).toEqual([]);
 				}),
-			testTimeout,
 		);
-		test.effect(
-			"hides uninstalled installations from users but not from admins",
-			() =>
-				Effect.gen(function* () {
-					for (const audience of ["kernel", "plugin"] as const) {
-						expect(
-							yield* readRows({ audience, userId: "owner" }, "pluginInstallation", ["id"]),
-						).toEqual([
-							{ id: "installed" },
-							{ id: "owner-disabled" },
-							{ id: "owner-private" },
-							{ id: "owner-system" },
-						]);
-					}
-					expect(yield* readRows("admin", "pluginInstallation", ["id"])).toEqual([
+		test.effect("hides uninstalled installations from users but not from admins", () =>
+			Effect.gen(function* () {
+				for (const audience of ["kernel", "plugin"] as const) {
+					expect(
+						yield* readRows({ audience, userId: "owner" }, "pluginInstallation", ["id"]),
+					).toEqual([
 						{ id: "installed" },
-						{ id: "other-private" },
-						{ id: "other-system" },
 						{ id: "owner-disabled" },
 						{ id: "owner-private" },
 						{ id: "owner-system" },
-						{ id: "uninstalled" },
 					]);
-				}),
-			testTimeout,
+				}
+				expect(yield* readRows("admin", "pluginInstallation", ["id"])).toEqual([
+					{ id: "installed" },
+					{ id: "other-private" },
+					{ id: "other-system" },
+					{ id: "owner-disabled" },
+					{ id: "owner-private" },
+					{ id: "owner-system" },
+					{ id: "uninstalled" },
+				]);
+			}),
 		);
 	},
 );
@@ -1914,31 +1865,28 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"expands admin-only fields only for admin wildcards",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* RyotQLService;
-					const profile = table("user", "profile");
-					const document = { queries: { rows: rows(profile, { fields: [star(profile)] }) } };
+		test.effect("expands admin-only fields only for admin wildcards", () =>
+			Effect.gen(function* () {
+				const service = yield* RyotQLService;
+				const profile = table("user", "profile");
+				const document = { queries: { rows: rows(profile, { fields: [star(profile)] }) } };
 
-					const [userItem] = rowsOf(
-						yield* service.executeForUser(
-							"owner",
-							null,
-							"kernel",
-							{ source: { kind: "inline", document: document } },
-							"internal",
-						),
-					).items;
-					const [adminItem] = rowsOf(
-						yield* service.executeForAdmin({ source: { kind: "inline", document: document } }),
-					).items;
+				const [userItem] = rowsOf(
+					yield* service.executeForUser(
+						"owner",
+						null,
+						"kernel",
+						{ source: { kind: "inline", document: document } },
+						"internal",
+					),
+				).items;
+				const [adminItem] = rowsOf(
+					yield* service.executeForAdmin({ source: { kind: "inline", document: document } }),
+				).items;
 
-					expect(userItem).not.toHaveProperty("authState");
-					expect(adminItem).toHaveProperty("authState");
-				}),
-			testTimeout,
+				expect(userItem).not.toHaveProperty("authState");
+				expect(adminItem).toHaveProperty("authState");
+			}),
 		);
 	},
 );
@@ -1946,19 +1894,16 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"shows users only themselves and classifies auth state for admins",
-			() =>
-				Effect.gen(function* () {
-					expect(yield* readRows(owner, "user", ["id"])).toEqual([{ id: "owner" }]);
-					expect(yield* readRows("admin", "user", ["id", "authState"])).toEqual([
-						{ id: "mixed", authState: "mixed" },
-						{ id: "other", authState: "oidc" },
-						{ id: "owner", authState: "credential" },
-						{ id: "plain", authState: "none" },
-					]);
-				}),
-			testTimeout,
+		test.effect("shows users only themselves and classifies auth state for admins", () =>
+			Effect.gen(function* () {
+				expect(yield* readRows(owner, "user", ["id"])).toEqual([{ id: "owner" }]);
+				expect(yield* readRows("admin", "user", ["id", "authState"])).toEqual([
+					{ id: "mixed", authState: "mixed" },
+					{ id: "other", authState: "oidc" },
+					{ id: "owner", authState: "credential" },
+					{ id: "plain", authState: "none" },
+				]);
+			}),
 		);
 	},
 );
@@ -1966,43 +1911,38 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"scopes backups and saved views to their owner without artifact keys",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* RyotQLService;
-					const backups = table("backupRun", "backups");
-					const [backup, ...rest] = rowsOf(
-						yield* service.executeForUser(
-							"owner",
-							null,
-							"kernel",
-							{
-								source: {
-									kind: "inline",
-									document: { queries: { rows: rows(backups, { fields: [star(backups)] }) } },
-								},
-							},
-							"internal",
-						),
-					).items;
-
-					expect(rest).toEqual([]);
-					expect(backup).toMatchObject({ id: "backup-owner", artifactProvider: "local" });
-					expect(Object.values(backup ?? {})).not.toContain("secret-key");
-					expect(yield* readRows(other, "backupRun", ["id"])).toEqual([{ id: "backup-other" }]);
-					expect(yield* readRows(owner, "savedView", ["id"])).toEqual([
-						{ id: builtinSavedViewId("owner", definitionOwner("system-plugin"), "system-home") },
-						{ id: builtinSavedViewId("owner", definitionOwner("private-plugin"), "private-home") },
+		test.effect("scopes backups and saved views to their owner without artifact keys", () =>
+			Effect.gen(function* () {
+				const service = yield* RyotQLService;
+				const backups = table("backupRun", "backups");
+				const [backup, ...rest] = rowsOf(
+					yield* service.executeForUser(
+						"owner",
+						null,
+						"kernel",
 						{
-							id: builtinSavedViewId("owner", definitionOwner("disabled-plugin"), "disabled-home"),
+							source: {
+								kind: "inline",
+								document: { queries: { rows: rows(backups, { fields: [star(backups)] }) } },
+							},
 						},
-					]);
-					expect(yield* readRows(other, "savedView", ["id"])).toEqual([
-						{ id: builtinSavedViewId("other", definitionOwner("system-plugin"), "system-home") },
-					]);
-				}),
-			testTimeout,
+						"internal",
+					),
+				).items;
+
+				expect(rest).toEqual([]);
+				expect(backup).toMatchObject({ id: "backup-owner", artifactProvider: "local" });
+				expect(Object.values(backup ?? {})).not.toContain("secret-key");
+				expect(yield* readRows(other, "backupRun", ["id"])).toEqual([{ id: "backup-other" }]);
+				expect(yield* readRows(owner, "savedView", ["id"])).toEqual([
+					{ id: builtinSavedViewId("owner", definitionOwner("system-plugin"), "system-home") },
+					{ id: builtinSavedViewId("owner", definitionOwner("private-plugin"), "private-home") },
+					{ id: builtinSavedViewId("owner", definitionOwner("disabled-plugin"), "disabled-home") },
+				]);
+				expect(yield* readRows(other, "savedView", ["id"])).toEqual([
+					{ id: builtinSavedViewId("other", definitionOwner("system-plugin"), "system-home") },
+				]);
+			}),
 		);
 	},
 );
@@ -2056,44 +1996,38 @@ const groupsOf = (count: number) => ({
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"cuts a page within the screen budget and resumes after its last row",
-			() =>
-				Effect.gen(function* () {
-					const query = { rows: paddedViews(400 * 1024) };
-					const first = pageOf(yield* executeOnScreen({}, query), "rows");
-					expect(first.ids).toEqual(ownedViews.slice(0, 2));
-					expect(first.pageInfo.hasMore).toBe(true);
-					expect(first.pageInfo.nextCursor).toBeTypeOf("string");
-					const second = pageOf(
-						yield* executeOnScreen(
-							{ pages: { rows: { after: first.pageInfo.nextCursor ?? undefined } } },
-							query,
-						),
-						"rows",
-					);
-					expect(second.ids).toEqual(ownedViews.slice(2));
-					expect(second.pageInfo).toMatchObject({ hasMore: false, nextCursor: null });
-				}),
-			testTimeout,
+		test.effect("cuts a page within the screen budget and resumes after its last row", () =>
+			Effect.gen(function* () {
+				const query = { rows: paddedViews(400 * 1024) };
+				const first = pageOf(yield* executeOnScreen({}, query), "rows");
+				expect(first.ids).toEqual(ownedViews.slice(0, 2));
+				expect(first.pageInfo.hasMore).toBe(true);
+				expect(first.pageInfo.nextCursor).toBeTypeOf("string");
+				const second = pageOf(
+					yield* executeOnScreen(
+						{ pages: { rows: { after: first.pageInfo.nextCursor ?? undefined } } },
+						query,
+					),
+					"rows",
+				);
+				expect(second.ids).toEqual(ownedViews.slice(2));
+				expect(second.pageInfo).toMatchObject({ hasMore: false, nextCursor: null });
+			}),
 		);
 
-		test.effect(
-			"splits the budget evenly between pageable queries",
-			() =>
-				Effect.gen(function* () {
-					const response = yield* executeOnScreen(
-						{},
-						{ first: paddedViews(300 * 1024), second: paddedViews(300 * 1024) },
-					);
-					for (const name of ["first", "second"]) {
-						expect(pageOf(response, name)).toMatchObject({
-							ids: ownedViews.slice(0, 1),
-							pageInfo: { hasMore: true },
-						});
-					}
-				}),
-			testTimeout,
+		test.effect("splits the budget evenly between pageable queries", () =>
+			Effect.gen(function* () {
+				const response = yield* executeOnScreen(
+					{},
+					{ first: paddedViews(300 * 1024), second: paddedViews(300 * 1024) },
+				);
+				for (const name of ["first", "second"]) {
+					expect(pageOf(response, name)).toMatchObject({
+						ids: ownedViews.slice(0, 1),
+						pageInfo: { hasMore: true },
+					});
+				}
+			}),
 		);
 
 		test.effect(
@@ -2106,7 +2040,6 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 						reason: { query: "groups", limit: MAX_PAGE_ROWS, code: "too-many-groups" },
 					});
 				}),
-			testTimeout,
 		);
 	},
 );
@@ -2114,53 +2047,90 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"reads plugin revision metadata and redacted installation projections",
-			() =>
-				Effect.gen(function* () {
-					expect(
-						(yield* readRows(owner, "plugin", ["id", "description", "activeRevisionId"])).find(
-							(row) => row["id"] === "system-plugin",
-						),
-					).toEqual({
-						id: "system-plugin",
-						activeRevisionId: "system-plugin-revision",
-						description: {
-							namespace: "system-plugin",
-							key: `test.${systemPluginName}-description`,
+		test.effect("reads plugin revision metadata and redacted installation projections", () =>
+			Effect.gen(function* () {
+				expect(
+					(yield* readRows(owner, "plugin", ["id", "description", "activeRevisionId"])).find(
+						(row) => row["id"] === "system-plugin",
+					),
+				).toEqual({
+					id: "system-plugin",
+					activeRevisionId: "system-plugin-revision",
+					description: { namespace: "system-plugin", key: `test.${systemPluginName}-description` },
+				});
+				expect(
+					(yield* readRows(owner, "pluginInstallation", [
+						"id",
+						"config",
+						"healthReason",
+						"configuredSecrets",
+					])).find((row) => row["id"] === "owner-private"),
+				).toEqual({
+					id: "owner-private",
+					healthReason: "configured",
+					config: { visible: "yes" },
+					configuredSecrets: ["token"],
+				});
+			}),
+		);
+	},
+);
+
+layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
+	"ryotql catalog harness",
+	(test) => {
+		test.effect("never exposes secret config defaults through plugin or readiness reads", () =>
+			Effect.gen(function* () {
+				const secretDefault = "default-secret-value";
+				yield* insertPlugin({
+					slug: "secret",
+					homeView: null,
+					ownerId: "owner",
+					id: "secret-plugin",
+					configSchema: {
+						unknownKeys: "strict",
+						fields: {
+							apiToken: {
+								secret: true,
+								type: "string",
+								description: "API token",
+								defaultValue: secretDefault,
+								label: { key: "test.api-token" },
+							},
 						},
-					});
-					expect(
-						(yield* readRows(owner, "pluginInstallation", [
-							"id",
-							"config",
-							"healthReason",
-							"configuredSecrets",
-						])).find((row) => row["id"] === "owner-private"),
-					).toEqual({
-						id: "owner-private",
-						healthReason: "configured",
-						config: { visible: "yes" },
-						configuredSecrets: ["token"],
-					});
-				}),
-			testTimeout,
-		);
-	},
-);
-
-layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
-	"ryotql catalog harness",
-	(test) => {
-		test.effect(
-			"never exposes secret config defaults through plugin or readiness reads",
-			() =>
-				Effect.gen(function* () {
-					const secretDefault = "default-secret-value";
-					yield* insertPlugin({
-						slug: "secret",
-						homeView: null,
-						ownerId: "owner",
+					},
+				});
+				const session = yield* DatabaseSession;
+				yield* session.run((db) =>
+					Effect.gen(function* () {
+						yield* db
+							.insert(pluginInstallation)
+							.values({ userId: "owner", id: "owner-secret", pluginId: "secret-plugin" });
+						yield* db
+							.insert(pluginConfigRevision)
+							.values(
+								configRevision("secret-config", "secret-plugin-revision", ["apiToken"], {
+									ownerUserId: "owner",
+									pluginInstallationId: "owner-secret",
+								}),
+							);
+						yield* db
+							.update(pluginInstallation)
+							.set({ health: "ready", activeConfigRevisionId: "secret-config" })
+							.where(eq(pluginInstallation.id, "owner-secret"));
+						yield* db
+							.insert(definitionImportSource)
+							.values(
+								importSourceDefinition("import-secret", "secret-plugin", [], "private.import"),
+							);
+					}),
+				);
+				for (const audience of ["kernel", "plugin"] as const) {
+					const row = (yield* readRows({ audience, userId: "owner" }, "plugin", [
+						"id",
+						"configSchema",
+					])).find((item) => item["id"] === "secret-plugin");
+					expect(row).toEqual({
 						id: "secret-plugin",
 						configSchema: {
 							unknownKeys: "strict",
@@ -2169,66 +2139,18 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 									secret: true,
 									type: "string",
 									description: "API token",
-									defaultValue: secretDefault,
 									label: { key: "test.api-token" },
 								},
 							},
 						},
 					});
-					const session = yield* DatabaseSession;
-					yield* session.run((db) =>
-						Effect.gen(function* () {
-							yield* db
-								.insert(pluginInstallation)
-								.values({ userId: "owner", id: "owner-secret", pluginId: "secret-plugin" });
-							yield* db
-								.insert(pluginConfigRevision)
-								.values(
-									configRevision("secret-config", "secret-plugin-revision", ["apiToken"], {
-										ownerUserId: "owner",
-										pluginInstallationId: "owner-secret",
-									}),
-								);
-							yield* db
-								.update(pluginInstallation)
-								.set({ health: "ready", activeConfigRevisionId: "secret-config" })
-								.where(eq(pluginInstallation.id, "owner-secret"));
-							yield* db
-								.insert(definitionImportSource)
-								.values(
-									importSourceDefinition("import-secret", "secret-plugin", [], "private.import"),
-								);
-						}),
-					);
-					for (const audience of ["kernel", "plugin"] as const) {
-						const row = (yield* readRows({ audience, userId: "owner" }, "plugin", [
-							"id",
-							"configSchema",
-						])).find((item) => item["id"] === "secret-plugin");
-						expect(row).toEqual({
-							id: "secret-plugin",
-							configSchema: {
-								unknownKeys: "strict",
-								fields: {
-									apiToken: {
-										secret: true,
-										type: "string",
-										description: "API token",
-										label: { key: "test.api-token" },
-									},
-								},
-							},
-						});
-					}
-					const source = (yield* readRows(owner, "importSource", ["id", "readinessMetadata"])).find(
-						(item) => item["id"] === "import-secret",
-					);
-					expect(source?.["readinessMetadata"]).toMatchObject({
-						availableConfigKeys: ["apiToken"],
-					});
-					expect(stableStringify(source)).not.toContain(secretDefault);
-				}),
-			testTimeout,
+				}
+				const source = (yield* readRows(owner, "importSource", ["id", "readinessMetadata"])).find(
+					(item) => item["id"] === "import-secret",
+				);
+				expect(source?.["readinessMetadata"]).toMatchObject({ availableConfigKeys: ["apiToken"] });
+				expect(stableStringify(source)).not.toContain(secretDefault);
+			}),
 		);
 	},
 );
@@ -2236,39 +2158,36 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"exposes only effective definitions to their user in every audience",
-			() =>
-				Effect.gen(function* () {
-					for (const audience of ["kernel", "plugin"] as const) {
-						expect(
-							yield* readRows({ audience, userId: "owner" }, "entitySchema", ["id", "pluginId"]),
-						).toEqual([
-							{ pluginId: null, id: "kernel-entity" },
-							{ id: "private-entity", pluginId: "private-plugin" },
-							{ id: "system-entity", pluginId: "system-plugin" },
-						]);
-					}
-					expect(yield* readRows(other, "entitySchema", ["id"])).toEqual([
-						{ id: "kernel-entity" },
-						{ id: "other-entity" },
-						{ id: "system-entity" },
-					]);
+		test.effect("exposes only effective definitions to their user in every audience", () =>
+			Effect.gen(function* () {
+				for (const audience of ["kernel", "plugin"] as const) {
 					expect(
-						yield* readRows(owner, "eventSchema", ["id", "pluginId", "entitySchemaSlug"]),
+						yield* readRows({ audience, userId: "owner" }, "entitySchema", ["id", "pluginId"]),
 					).toEqual([
-						{ pluginId: null, id: "kernel-event", entitySchemaSlug: "kernel-entity" },
-						{ id: "system-event", pluginId: "system-plugin", entitySchemaSlug: "system-entity" },
+						{ pluginId: null, id: "kernel-entity" },
+						{ id: "private-entity", pluginId: "private-plugin" },
+						{ id: "system-entity", pluginId: "system-plugin" },
 					]);
-					expect(yield* readRows(owner, "relationshipSchema", ["id"])).toEqual([
-						{ id: "kernel-link" },
-						{ id: "private-link" },
-					]);
-					expect(yield* readRows(other, "relationshipSchema", ["id"])).toEqual([
-						{ id: "kernel-link" },
-					]);
-				}),
-			testTimeout,
+				}
+				expect(yield* readRows(other, "entitySchema", ["id"])).toEqual([
+					{ id: "kernel-entity" },
+					{ id: "other-entity" },
+					{ id: "system-entity" },
+				]);
+				expect(
+					yield* readRows(owner, "eventSchema", ["id", "pluginId", "entitySchemaSlug"]),
+				).toEqual([
+					{ pluginId: null, id: "kernel-event", entitySchemaSlug: "kernel-entity" },
+					{ id: "system-event", pluginId: "system-plugin", entitySchemaSlug: "system-entity" },
+				]);
+				expect(yield* readRows(owner, "relationshipSchema", ["id"])).toEqual([
+					{ id: "kernel-link" },
+					{ id: "private-link" },
+				]);
+				expect(yield* readRows(other, "relationshipSchema", ["id"])).toEqual([
+					{ id: "kernel-link" },
+				]);
+			}),
 		);
 	},
 );
@@ -2276,44 +2195,35 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"derives import source readiness and integration provider scripts",
-			() =>
-				Effect.gen(function* () {
-					expect(
-						yield* readRows(owner, "importSource", [
-							"id",
-							"missingPluginConfigKeys",
-							"isStartable",
-						]),
-					).toEqual([
-						{ isStartable: true, id: "import-private", missingPluginConfigKeys: [] },
-						{
-							isStartable: false,
-							id: "import-sys-missing",
-							missingPluginConfigKeys: [
-								pluginConfigEnvironmentKey(systemPackageId, "clientSecret"),
-							],
-						},
-						{ isStartable: false, id: "import-sys-no-script", missingPluginConfigKeys: [] },
-						{ isStartable: true, id: "import-sys-ready", missingPluginConfigKeys: [] },
-						{
-							isStartable: true,
-							missingPluginConfigKeys: [],
-							id: `kernel:data-json:${owner.userId}`,
-						},
-					]);
-					expect(yield* readRows(other, "importSource", ["id"])).not.toContainEqual({
-						id: "import-private",
-					});
-					expect(yield* readRows(owner, "integrationProvider", ["id", "hasScript"])).toEqual([
-						{ hasScript: true, id: `kernel:data-json:${owner.userId}` },
-						{ hasScript: false, id: "provider-missing" },
-						{ hasScript: true, id: "provider-push" },
-						{ hasScript: true, id: "provider-yank" },
-					]);
-				}),
-			testTimeout,
+		test.effect("derives import source readiness and integration provider scripts", () =>
+			Effect.gen(function* () {
+				expect(
+					yield* readRows(owner, "importSource", ["id", "missingPluginConfigKeys", "isStartable"]),
+				).toEqual([
+					{ isStartable: true, id: "import-private", missingPluginConfigKeys: [] },
+					{
+						isStartable: false,
+						id: "import-sys-missing",
+						missingPluginConfigKeys: [pluginConfigEnvironmentKey(systemPackageId, "clientSecret")],
+					},
+					{ isStartable: false, id: "import-sys-no-script", missingPluginConfigKeys: [] },
+					{ isStartable: true, id: "import-sys-ready", missingPluginConfigKeys: [] },
+					{
+						isStartable: true,
+						missingPluginConfigKeys: [],
+						id: `kernel:data-json:${owner.userId}`,
+					},
+				]);
+				expect(yield* readRows(other, "importSource", ["id"])).not.toContainEqual({
+					id: "import-private",
+				});
+				expect(yield* readRows(owner, "integrationProvider", ["id", "hasScript"])).toEqual([
+					{ hasScript: true, id: `kernel:data-json:${owner.userId}` },
+					{ hasScript: false, id: "provider-missing" },
+					{ hasScript: true, id: "provider-push" },
+					{ hasScript: true, id: "provider-yank" },
+				]);
+			}),
 		);
 	},
 );
@@ -2321,28 +2231,25 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"never returns sandbox script bodies to admins",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* RyotQLService;
-					const scripts = table("sandboxScript", "scripts");
-					const items = rowsOf(
-						yield* service.executeForAdmin({
-							source: {
-								kind: "inline",
-								document: { queries: { rows: rows(scripts, { fields: [star(scripts)] }) } },
-							},
-						}),
-					).items;
+		test.effect("never returns sandbox script bodies to admins", () =>
+			Effect.gen(function* () {
+				const service = yield* RyotQLService;
+				const scripts = table("sandboxScript", "scripts");
+				const items = rowsOf(
+					yield* service.executeForAdmin({
+						source: {
+							kind: "inline",
+							document: { queries: { rows: rows(scripts, { fields: [star(scripts)] }) } },
+						},
+					}),
+				).items;
 
-					expect(items).toHaveLength(4);
-					for (const item of items) {
-						expect(Object.values(item)).not.toContain("private-source");
-						expect(Object.values(item)).not.toContain("private-code");
-					}
-				}),
-			testTimeout,
+				expect(items).toHaveLength(4);
+				for (const item of items) {
+					expect(Object.values(item)).not.toContain("private-source");
+					expect(Object.values(item)).not.toContain("private-code");
+				}
+			}),
 		);
 	},
 );
@@ -2379,116 +2286,113 @@ const ids = (values: readonly string[]) => values.map((id) => ({ id }));
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"matches text prefixes and substrings with literal pattern characters",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const mixed = [
-						["p01", "Alphabet", "ALPHA"],
-						["p02", "the alphabet", "alpha"],
-						["p03", "a\\%b tail", "a\\%b"],
-						["p04", "a%b tail", "a\\%b"],
-						["p05", "a\\Zb tail", "a\\%b"],
-						["p06", "x a\\%b", "a\\%b"],
-						["p07", "\\lead", "\\"],
-						["p08", "%lead", "\\"],
-						["p09", "_x tail", "_x"],
-						["p10", "yx tail", "_x"],
-						["p11", "%pct", "%"],
-						["p12", "no pct", "%"],
-						["p13", "a %", "%"],
-					] as const;
+		test.effect("matches text prefixes and substrings with literal pattern characters", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const mixed = [
+					["p01", "Alphabet", "ALPHA"],
+					["p02", "the alphabet", "alpha"],
+					["p03", "a\\%b tail", "a\\%b"],
+					["p04", "a%b tail", "a\\%b"],
+					["p05", "a\\Zb tail", "a\\%b"],
+					["p06", "x a\\%b", "a\\%b"],
+					["p07", "\\lead", "\\"],
+					["p08", "%lead", "\\"],
+					["p09", "_x tail", "_x"],
+					["p10", "yx tail", "_x"],
+					["p11", "%pct", "%"],
+					["p12", "no pct", "%"],
+					["p13", "a %", "%"],
+				] as const;
 
-					yield* session.run((db) =>
-						db.insert(entity).values([
-							...(
-								[
-									["a", "Alphabet"],
-									["b", "the alphabet"],
-									["c", "a\\%b tail"],
-									["d", "a%b tail"],
-									["e", "a\\Zb tail"],
-									["f", "\\lead"],
-									["g", "_x tail"],
-									["h", "yx tail"],
-									["i", "%pct"],
-									["j", "mid a\\%b _x"],
-									["k", "Pet Sematary"],
-								] as const
-							).map(([id, name]) => ({ id, name, userId: "plain", entitySchemaSlug: "probe" })),
-							...mixed.map(([id, name, entitySchemaSlug]) => ({
-								id,
-								name,
-								userId: "mixed",
-								entitySchemaSlug,
-								externalId: id === "p01" ? "ext-1" : null,
-							})),
-						]),
-					);
-					const name = column(matchSource, "name");
-					const slug = column(matchSource, "entitySchemaSlug");
-					const externalId = column(matchSource, "externalId");
-					const pairs = mixed.map(([id]) => id);
-					const cases: readonly {
-						readonly nullNeedle: string;
-						readonly columns: readonly string[];
-						readonly literals: readonly (readonly [string, readonly string[]])[];
-						readonly match: (left: ScalarExpression, right: ScalarExpression) => Predicate;
-					}[] = [
-						{
-							match: startsWith,
-							nullNeedle: "ext",
-							columns: ["p01", "p03", "p07", "p09", "p11"],
-							literals: [
-								["alpha", ["a"]],
-								["a\\%b", ["c"]],
-								["\\", ["f"]],
-								["_x", ["g"]],
-								["%", ["i"]],
-							],
-						},
-						{
-							match: contains,
-							nullNeedle: "xt-",
-							columns: ["p01", "p02", "p03", "p06", "p07", "p09", "p11", "p13"],
-							literals: [
-								["alpha", ["a", "b"]],
-								["a\\%b", ["c", "j"]],
-								["\\", ["c", "e", "f", "j"]],
-								["_x", ["g", "j"]],
-								["%", ["c", "d", "i", "j"]],
-							],
-						},
-					];
-					expect(yield* matchingIds("plain", resembles(name, literal("pet semetary")))).toEqual(
-						ids(["k"]),
-					);
-					expect(yield* matchingIds("plain", resembles(name, literal("sea monster")))).toEqual([]);
-					expect(
-						yield* matchingIds(
-							"plain",
-							gte(resemblance(name, literal("pet semetary")), literal(0.5)),
-						),
-					).toEqual(ids(["k"]));
-					for (const { match, columns, literals, nullNeedle } of cases) {
-						for (const [needle, expected] of literals) {
-							expect(yield* matchingIds("plain", match(name, literal(needle)))).toEqual(
-								ids(expected),
-							);
-						}
-						expect(yield* matchingIds("mixed", match(name, slug))).toEqual(ids(columns));
-						expect(yield* matchingIds("mixed", match(externalId, literal(nullNeedle)))).toEqual(
-							ids(["p01"]),
+				yield* session.run((db) =>
+					db.insert(entity).values([
+						...(
+							[
+								["a", "Alphabet"],
+								["b", "the alphabet"],
+								["c", "a\\%b tail"],
+								["d", "a%b tail"],
+								["e", "a\\Zb tail"],
+								["f", "\\lead"],
+								["g", "_x tail"],
+								["h", "yx tail"],
+								["i", "%pct"],
+								["j", "mid a\\%b _x"],
+								["k", "Pet Sematary"],
+							] as const
+						).map(([id, name]) => ({ id, name, userId: "plain", entitySchemaSlug: "probe" })),
+						...mixed.map(([id, name, entitySchemaSlug]) => ({
+							id,
+							name,
+							userId: "mixed",
+							entitySchemaSlug,
+							externalId: id === "p01" ? "ext-1" : null,
+						})),
+					]),
+				);
+				const name = column(matchSource, "name");
+				const slug = column(matchSource, "entitySchemaSlug");
+				const externalId = column(matchSource, "externalId");
+				const pairs = mixed.map(([id]) => id);
+				const cases: readonly {
+					readonly nullNeedle: string;
+					readonly columns: readonly string[];
+					readonly literals: readonly (readonly [string, readonly string[]])[];
+					readonly match: (left: ScalarExpression, right: ScalarExpression) => Predicate;
+				}[] = [
+					{
+						match: startsWith,
+						nullNeedle: "ext",
+						columns: ["p01", "p03", "p07", "p09", "p11"],
+						literals: [
+							["alpha", ["a"]],
+							["a\\%b", ["c"]],
+							["\\", ["f"]],
+							["_x", ["g"]],
+							["%", ["i"]],
+						],
+					},
+					{
+						match: contains,
+						nullNeedle: "xt-",
+						columns: ["p01", "p02", "p03", "p06", "p07", "p09", "p11", "p13"],
+						literals: [
+							["alpha", ["a", "b"]],
+							["a\\%b", ["c", "j"]],
+							["\\", ["c", "e", "f", "j"]],
+							["_x", ["g", "j"]],
+							["%", ["c", "d", "i", "j"]],
+						],
+					},
+				];
+				expect(yield* matchingIds("plain", resembles(name, literal("pet semetary")))).toEqual(
+					ids(["k"]),
+				);
+				expect(yield* matchingIds("plain", resembles(name, literal("sea monster")))).toEqual([]);
+				expect(
+					yield* matchingIds(
+						"plain",
+						gte(resemblance(name, literal("pet semetary")), literal(0.5)),
+					),
+				).toEqual(ids(["k"]));
+				for (const { match, columns, literals, nullNeedle } of cases) {
+					for (const [needle, expected] of literals) {
+						expect(yield* matchingIds("plain", match(name, literal(needle)))).toEqual(
+							ids(expected),
 						);
-						expect(
-							yield* matchingIds("mixed", not(match(externalId, literal(nullNeedle)))),
-						).toEqual(ids(pairs.slice(1)));
-						expect(yield* matchingIds("mixed", not(match(externalId, slug)))).toEqual(ids(pairs));
-						expect(yield* matchingIds("mixed", not(match(name, externalId)))).toEqual(ids(pairs));
 					}
-				}),
-			testTimeout,
+					expect(yield* matchingIds("mixed", match(name, slug))).toEqual(ids(columns));
+					expect(yield* matchingIds("mixed", match(externalId, literal(nullNeedle)))).toEqual(
+						ids(["p01"]),
+					);
+					expect(yield* matchingIds("mixed", not(match(externalId, literal(nullNeedle))))).toEqual(
+						ids(pairs.slice(1)),
+					);
+					expect(yield* matchingIds("mixed", not(match(externalId, slug)))).toEqual(ids(pairs));
+					expect(yield* matchingIds("mixed", not(match(name, externalId)))).toEqual(ids(pairs));
+				}
+			}),
 		);
 	},
 );
@@ -2614,7 +2518,6 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 					expect(secondScreen.items.map((item) => item["id"])).toEqual(["presentation-two"]);
 					expect(secondScreen.pageInfo).toMatchObject({ hasMore: false, nextCursor: null });
 				}),
-			testTimeout,
 		);
 	},
 );
@@ -2622,169 +2525,166 @@ layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 layer(catalogDatabaseLayer.pipe(Layer.provide(makeAppConfigLayer())))(
 	"ryotql catalog harness",
 	(test) => {
-		test.effect(
-			"reads only the owner's plugin workspaces and the text of their text files",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const service = yield* RyotQLService;
-					yield* insertPlugin({
-						slug: "screen",
-						homeView: null,
-						ownerId: "owner",
-						id: "screen-plugin",
-						client: { homeView: null, routes: { "/": "page" } },
-					});
-					yield* session.run((db) =>
-						Effect.gen(function* () {
-							yield* db
-								.insert(pluginRevisionCatalog)
-								.values({
-									locale: "en",
-									pluginRevisionId: "private-plugin-revision",
-									catalog: {
-										"test.private-name": [{ type: 0, value: "Private" }],
-										"test.private-description": [{ type: 0, value: "Not a name" }],
-									},
-								});
-							yield* db.insert(pluginDraft).values([
-								{
-									origin: "user",
-									draftRevision: 2,
-									ownerUserId: "owner",
-									builtDraftRevision: 2,
-									updatedAt: occurredAt,
-									pluginId: "private-plugin",
-									draftSourceHash: "owner-hash",
-									builtRevisionId: "private-plugin-revision",
-									lastBuild: { diagnostics: [], status: "built", draftRevision: 2 },
+		test.effect("reads only the owner's plugin workspaces and the text of their text files", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const service = yield* RyotQLService;
+				yield* insertPlugin({
+					slug: "screen",
+					homeView: null,
+					ownerId: "owner",
+					id: "screen-plugin",
+					client: { homeView: null, routes: { "/": "page" } },
+				});
+				yield* session.run((db) =>
+					Effect.gen(function* () {
+						yield* db
+							.insert(pluginRevisionCatalog)
+							.values({
+								locale: "en",
+								pluginRevisionId: "private-plugin-revision",
+								catalog: {
+									"test.private-name": [{ type: 0, value: "Private" }],
+									"test.private-description": [{ type: 0, value: "Not a name" }],
 								},
-								{
-									draftRevision: 1,
-									origin: "assistant",
-									ownerUserId: "owner",
-									builtDraftRevision: 1,
-									builtPreviewable: true,
-									pluginId: "screen-plugin",
-									draftSourceHash: "screen-hash",
-									builtRevisionId: "screen-plugin-revision",
-									lastBuild: { diagnostics: [], status: "built", draftRevision: 1 },
-								},
-								{
-									origin: "user",
-									ownerUserId: "other",
-									pluginId: "other-plugin",
-									draftSourceHash: "other-hash",
-								},
-							]);
-							yield* db.insert(pluginDraftFile).values([
-								{
-									isText: true,
-									path: "manifest/plugin.ts",
-									pluginId: "private-plugin",
-									contents: Buffer.from("export default {};\n"),
-								},
-								{
-									isText: false,
-									path: "assets/icon.png",
-									pluginId: "private-plugin",
-									contents: Buffer.from([0xff, 0xd8, 0xff]),
-								},
-								{
-									isText: true,
-									pluginId: "other-plugin",
-									path: "manifest/plugin.ts",
-									contents: Buffer.from("export default { other: true };\n"),
-								},
-							]);
-							yield* db.update(user).set({ pluginPublisher: "test" }).where(eq(user.id, "owner"));
-							yield* db.update(user).set({ pluginPublisher: "other" }).where(eq(user.id, "other"));
-						}),
+							});
+						yield* db.insert(pluginDraft).values([
+							{
+								origin: "user",
+								draftRevision: 2,
+								ownerUserId: "owner",
+								builtDraftRevision: 2,
+								updatedAt: occurredAt,
+								pluginId: "private-plugin",
+								draftSourceHash: "owner-hash",
+								builtRevisionId: "private-plugin-revision",
+								lastBuild: { diagnostics: [], status: "built", draftRevision: 2 },
+							},
+							{
+								draftRevision: 1,
+								origin: "assistant",
+								ownerUserId: "owner",
+								builtDraftRevision: 1,
+								builtPreviewable: true,
+								pluginId: "screen-plugin",
+								draftSourceHash: "screen-hash",
+								builtRevisionId: "screen-plugin-revision",
+								lastBuild: { diagnostics: [], status: "built", draftRevision: 1 },
+							},
+							{
+								origin: "user",
+								ownerUserId: "other",
+								pluginId: "other-plugin",
+								draftSourceHash: "other-hash",
+							},
+						]);
+						yield* db.insert(pluginDraftFile).values([
+							{
+								isText: true,
+								path: "manifest/plugin.ts",
+								pluginId: "private-plugin",
+								contents: Buffer.from("export default {};\n"),
+							},
+							{
+								isText: false,
+								path: "assets/icon.png",
+								pluginId: "private-plugin",
+								contents: Buffer.from([0xff, 0xd8, 0xff]),
+							},
+							{
+								isText: true,
+								pluginId: "other-plugin",
+								path: "manifest/plugin.ts",
+								contents: Buffer.from("export default { other: true };\n"),
+							},
+						]);
+						yield* db.update(user).set({ pluginPublisher: "test" }).where(eq(user.id, "owner"));
+						yield* db.update(user).set({ pluginPublisher: "other" }).where(eq(user.id, "other"));
+					}),
+				);
+				const execute = (
+					userId: string,
+					document: RyotQLDocument,
+					argumentsValue: Readonly<Record<string, string>> = {},
+				) =>
+					service.executeForUser(
+						userId,
+						null,
+						"kernel",
+						{ arguments: argumentsValue, source: { document, kind: "inline" } },
+						"internal",
 					);
-					const execute = (
-						userId: string,
-						document: RyotQLDocument,
-						argumentsValue: Readonly<Record<string, string>> = {},
-					) =>
-						service.executeForUser(
-							userId,
-							null,
-							"kernel",
-							{ arguments: argumentsValue, source: { document, kind: "inline" } },
-							"internal",
-						);
-					const workspaces = (userId: string) =>
-						execute(userId, pluginDraftsRecipe.document).pipe(
-							Effect.map((response) => Result.getOrThrow(pluginDraftsRecipe.decode(response))),
-						);
-					const files = (pluginId: string) =>
-						execute("owner", pluginDraftFilesRecipe.document, { pluginId }).pipe(
-							Effect.map((response) => Result.getOrThrow(pluginDraftFilesRecipe.decode(response))),
-						);
-					const file = (pluginId: string, path: string) =>
-						execute("owner", pluginDraftFileRecipe.document, { path, pluginId }).pipe(
-							Effect.map((response) => Result.getOrThrow(pluginDraftFileRecipe.decode(response))),
-						);
-					const publisher = (userId: string) =>
-						execute(userId, pluginPublisherRecipe.document).pipe(
-							Effect.map((response) => Result.getOrThrow(pluginPublisherRecipe.decode(response))),
-						);
+				const workspaces = (userId: string) =>
+					execute(userId, pluginDraftsRecipe.document).pipe(
+						Effect.map((response) => Result.getOrThrow(pluginDraftsRecipe.decode(response))),
+					);
+				const files = (pluginId: string) =>
+					execute("owner", pluginDraftFilesRecipe.document, { pluginId }).pipe(
+						Effect.map((response) => Result.getOrThrow(pluginDraftFilesRecipe.decode(response))),
+					);
+				const file = (pluginId: string, path: string) =>
+					execute("owner", pluginDraftFileRecipe.document, { path, pluginId }).pipe(
+						Effect.map((response) => Result.getOrThrow(pluginDraftFileRecipe.decode(response))),
+					);
+				const publisher = (userId: string) =>
+					execute(userId, pluginPublisherRecipe.document).pipe(
+						Effect.map((response) => Result.getOrThrow(pluginPublisherRecipe.decode(response))),
+					);
 
-					const { items: ownerWorkspaces } = yield* workspaces("owner");
-					expect(
-						ownerWorkspaces.map(({ pluginId, nameCatalogs }) => ({ pluginId, nameCatalogs })),
-					).toEqual<unknown>([
-						{ nameCatalogs: null, pluginId: "screen-plugin" },
-						{
-							pluginId: "private-plugin",
-							nameCatalogs: { en: { "test.private-name": [{ type: 0, value: "Private" }] } },
+				const { items: ownerWorkspaces } = yield* workspaces("owner");
+				expect(
+					ownerWorkspaces.map(({ pluginId, nameCatalogs }) => ({ pluginId, nameCatalogs })),
+				).toEqual<unknown>([
+					{ nameCatalogs: null, pluginId: "screen-plugin" },
+					{
+						pluginId: "private-plugin",
+						nameCatalogs: { en: { "test.private-name": [{ type: 0, value: "Private" }] } },
+					},
+				]);
+				expect(ownerWorkspaces).toMatchObject([
+					{
+						isActivated: true,
+						build: {
+							isActive: true,
+							status: "built",
+							contentHash: "screen-plugin-hash",
+							preview: { pluginId: "screen-plugin", revisionId: "screen-plugin-revision" },
 						},
-					]);
-					expect(ownerWorkspaces).toMatchObject([
-						{
-							isActivated: true,
-							build: {
-								isActive: true,
-								status: "built",
-								contentHash: "screen-plugin-hash",
-								preview: { pluginId: "screen-plugin", revisionId: "screen-plugin-revision" },
-							},
+					},
+					{
+						isActivated: true,
+						build: {
+							preview: null,
+							isActive: true,
+							status: "built",
+							contentHash: "private-plugin-hash",
 						},
-						{
-							isActivated: true,
-							build: {
-								preview: null,
-								isActive: true,
-								status: "built",
-								contentHash: "private-plugin-hash",
-							},
-						},
-					]);
-					const { items: otherWorkspaces } = yield* workspaces("other");
-					expect(
-						otherWorkspaces.map(({ name, build, pluginId }) => ({ name, build, pluginId })),
-					).toEqual<unknown>([
-						{ name: null, pluginId: "other-plugin", build: { status: "unbuilt" } },
-					]);
-					expect((yield* files("private-plugin")).items).toEqual([
-						{ isText: false, path: "assets/icon.png" },
-						{ isText: true, path: "manifest/plugin.ts" },
-					]);
-					expect((yield* files("other-plugin")).items).toEqual([]);
-					expect(yield* file("private-plugin", "manifest/plugin.ts")).toEqual({
-						path: "manifest/plugin.ts",
-						text: "export default {};\n",
-					});
-					expect(yield* file("private-plugin", "assets/icon.png")).toEqual({
-						text: null,
-						path: "assets/icon.png",
-					});
-					expect(yield* file("other-plugin", "manifest/plugin.ts")).toBeUndefined();
-					expect(yield* publisher("owner")).toEqual({ canChange: false, publisher: "test" });
-					expect(yield* publisher("other")).toEqual({ canChange: true, publisher: "other" });
-					expect(yield* publisher("plain")).toEqual({ canChange: true, publisher: null });
-				}),
-			testTimeout,
+					},
+				]);
+				const { items: otherWorkspaces } = yield* workspaces("other");
+				expect(
+					otherWorkspaces.map(({ name, build, pluginId }) => ({ name, build, pluginId })),
+				).toEqual<unknown>([
+					{ name: null, pluginId: "other-plugin", build: { status: "unbuilt" } },
+				]);
+				expect((yield* files("private-plugin")).items).toEqual([
+					{ isText: false, path: "assets/icon.png" },
+					{ isText: true, path: "manifest/plugin.ts" },
+				]);
+				expect((yield* files("other-plugin")).items).toEqual([]);
+				expect(yield* file("private-plugin", "manifest/plugin.ts")).toEqual({
+					path: "manifest/plugin.ts",
+					text: "export default {};\n",
+				});
+				expect(yield* file("private-plugin", "assets/icon.png")).toEqual({
+					text: null,
+					path: "assets/icon.png",
+				});
+				expect(yield* file("other-plugin", "manifest/plugin.ts")).toBeUndefined();
+				expect(yield* publisher("owner")).toEqual({ canChange: false, publisher: "test" });
+				expect(yield* publisher("other")).toEqual({ canChange: true, publisher: "other" });
+				expect(yield* publisher("plain")).toEqual({ canChange: true, publisher: null });
+			}),
 		);
 	},
 );

@@ -26,7 +26,7 @@ import {
 } from "@ryot-io/ryotql-recipes/collections";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
 import { TestClock } from "effect/testing";

@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { fixtureManifest } from "@ryot-io/contract/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { validateImportSourceInputSchemas } from "./validation";
@@ -26,66 +25,60 @@ const importSource = {
 	},
 };
 
-it.effect(
-	"rejects import fields reserved by the runtime",
-	() =>
-		Effect.gen(function* () {
-			for (const field of ["source", "integrationId", "integrationContext"]) {
-				const manifest = fixtureManifest();
-				const error = yield* Effect.flip(
-					validateImportSourceInputSchemas({
-						...manifest,
-						importSources: [
-							{
-								...importSource,
-								inputSchema: {
-									unknownKeys: "strict",
-									fields: {
-										[field]: {
-											type: "string",
-											description: "Reserved",
-											label: { key: "test.reserved" },
-										},
+it.effect("rejects import fields reserved by the runtime", () =>
+	Effect.gen(function* () {
+		for (const field of ["source", "integrationId", "integrationContext"]) {
+			const manifest = fixtureManifest();
+			const error = yield* Effect.flip(
+				validateImportSourceInputSchemas({
+					...manifest,
+					importSources: [
+						{
+							...importSource,
+							inputSchema: {
+								unknownKeys: "strict",
+								fields: {
+									[field]: {
+										type: "string",
+										description: "Reserved",
+										label: { key: "test.reserved" },
 									},
 								},
 							},
-						],
-					}),
-				);
-				expect(error.issues).toContain(
-					`Import source fixture in plugin test/fixture declares reserved input field: ${field}`,
-				);
-			}
-		}),
-	testTimeout,
+						},
+					],
+				}),
+			);
+			expect(error.issues).toContain(
+				`Import source fixture in plugin test/fixture declares reserved input field: ${field}`,
+			);
+		}
+	}),
 );
 
-it.effect(
-	"rejects upload-token fields without upload format",
-	() =>
-		Effect.gen(function* () {
-			for (const field of ["uploadToken", "historyUploadToken"]) {
-				const manifest = fixtureManifest();
-				const error = yield* Effect.flip(
-					validateImportSourceInputSchemas({
-						...manifest,
-						importSources: [
-							{
-								...importSource,
-								inputSchema: {
-									unknownKeys: "strict",
-									fields: {
-										[field]: { type: "string", description: "Token", label: { key: "test.token" } },
-									},
+it.effect("rejects upload-token fields without upload format", () =>
+	Effect.gen(function* () {
+		for (const field of ["uploadToken", "historyUploadToken"]) {
+			const manifest = fixtureManifest();
+			const error = yield* Effect.flip(
+				validateImportSourceInputSchemas({
+					...manifest,
+					importSources: [
+						{
+							...importSource,
+							inputSchema: {
+								unknownKeys: "strict",
+								fields: {
+									[field]: { type: "string", description: "Token", label: { key: "test.token" } },
 								},
 							},
-						],
-					}),
-				);
-				expect(error.issues).toContain(
-					`Import source fixture in plugin test/fixture declares upload token field without upload format: ${field}`,
-				);
-			}
-		}),
-	testTimeout,
+						},
+					],
+				}),
+			);
+			expect(error.issues).toContain(
+				`Import source fixture in plugin test/fixture declares upload token field without upload format: ${field}`,
+			);
+		}
+	}),
 );

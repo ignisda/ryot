@@ -8,8 +8,7 @@ import { JsonValue } from "@ryot-io/contract/schema/json";
 import { column, defineRecipe, inArray, selectedField, selectedRows, table } from "@ryot-io/ryotql";
 import { parameters } from "@ryot-io/ryotql/authoring";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
@@ -246,30 +245,26 @@ layer(catalogLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				});
 				expect((yield* readEntity(owner, entityId)).populationStatus).toEqual(own);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"reports work admitted for the entity's provider identity before it attached",
-		() =>
-			Effect.gen(function* () {
-				const entityId = yield* seedEntity("unattached");
-				yield* appendRequest(entityId, "unattached-import", { entityId: null, state: "failed" });
-				expect((yield* readEntity(owner, entityId)).populationStatus).toEqual({
-					state: "failed",
-					availability: "complete",
-				});
-				yield* appendRequest(entityId, "other-scope", {
-					entityId: null,
-					state: "running",
-					scopeUserId: owner,
-				});
-				expect((yield* readEntity(owner, entityId)).populationStatus).toEqual({
-					state: "failed",
-					availability: "complete",
-				});
-			}),
-		testTimeout,
+	test.effect("reports work admitted for the entity's provider identity before it attached", () =>
+		Effect.gen(function* () {
+			const entityId = yield* seedEntity("unattached");
+			yield* appendRequest(entityId, "unattached-import", { entityId: null, state: "failed" });
+			expect((yield* readEntity(owner, entityId)).populationStatus).toEqual({
+				state: "failed",
+				availability: "complete",
+			});
+			yield* appendRequest(entityId, "other-scope", {
+				entityId: null,
+				state: "running",
+				scopeUserId: owner,
+			});
+			expect((yield* readEntity(owner, entityId)).populationStatus).toEqual({
+				state: "failed",
+				availability: "complete",
+			});
+		}),
 	);
 
 	test.effect(
@@ -290,7 +285,6 @@ layer(catalogLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					availability: "none",
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -357,63 +351,59 @@ layer(catalogLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				expect(negative.properties).toEqual(canonicalProperties);
 				expect(negative.translationStatus).toEqual({ state: "succeeded", availability: "none" });
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"reports the full image set as held only for the details it was fetched for",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const note = yield* seedEntity("artless-note", { entitySchemaSlug: "note" });
-				expect((yield* readEntity(owner, note)).assetStatus).toEqual({
-					state: "idle",
-					availability: "none",
-				});
-				const entityId = yield* seedEntity("artwork");
-				expect((yield* readEntity(owner, entityId)).assetStatus).toEqual({
-					state: "idle",
-					availability: "missing",
-				});
-				yield* session.run((db) =>
-					db
-						.insert(entityProviderAsset)
-						.values({
-							entityId,
-							position: 0,
-							published: true,
+	test.effect("reports the full image set as held only for the details it was fetched for", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const note = yield* seedEntity("artless-note", { entitySchemaSlug: "note" });
+			expect((yield* readEntity(owner, note)).assetStatus).toEqual({
+				state: "idle",
+				availability: "none",
+			});
+			const entityId = yield* seedEntity("artwork");
+			expect((yield* readEntity(owner, entityId)).assetStatus).toEqual({
+				state: "idle",
+				availability: "missing",
+			});
+			yield* session.run((db) =>
+				db
+					.insert(entityProviderAsset)
+					.values({
+						entityId,
+						position: 0,
+						published: true,
+						purpose: "cover",
+						sourceId: "cover",
+						asset: {
+							type: "remote",
 							purpose: "cover",
 							sourceId: "cover",
-							asset: {
-								type: "remote",
-								purpose: "cover",
-								sourceId: "cover",
-								url: "https://assets.example.test/cover.jpg",
-							},
-						}),
-				);
-				yield* appendRequest(entityId, "artwork-failed", {
-					level: null,
-					state: "failed",
-					operation: "assets",
-					sourceGeneration: 1,
-				});
-				expect((yield* readEntity(owner, entityId)).assetStatus).toEqual({
-					state: "failed",
-					availability: "partial",
-				});
-				yield* session.run((db) =>
-					db.update(entity).set({ completeAssetGeneration: 1 }).where(eq(entity.id, entityId)),
-				);
-				expect((yield* readEntity(owner, entityId)).assetStatus.availability).toBe("complete");
-				yield* session.run((db) =>
-					db.update(entity).set({ assetGeneration: 2 }).where(eq(entity.id, entityId)),
-				);
-				expect((yield* readEntity(owner, entityId)).assetStatus).toEqual({
-					state: "idle",
-					availability: "partial",
-				});
-			}),
-		testTimeout,
+							url: "https://assets.example.test/cover.jpg",
+						},
+					}),
+			);
+			yield* appendRequest(entityId, "artwork-failed", {
+				level: null,
+				state: "failed",
+				operation: "assets",
+				sourceGeneration: 1,
+			});
+			expect((yield* readEntity(owner, entityId)).assetStatus).toEqual({
+				state: "failed",
+				availability: "partial",
+			});
+			yield* session.run((db) =>
+				db.update(entity).set({ completeAssetGeneration: 1 }).where(eq(entity.id, entityId)),
+			);
+			expect((yield* readEntity(owner, entityId)).assetStatus.availability).toBe("complete");
+			yield* session.run((db) =>
+				db.update(entity).set({ assetGeneration: 2 }).where(eq(entity.id, entityId)),
+			);
+			expect((yield* readEntity(owner, entityId)).assetStatus).toEqual({
+				state: "idle",
+				availability: "partial",
+			});
+		}),
 	);
 });

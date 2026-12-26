@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import type { EnrichmentRequestPatch } from "#modules/entities/enrichment/repository";
@@ -104,22 +103,18 @@ layer(jobLayer(completed({ name: "Libro de Prueba", properties: { title: "Libro 
 					]);
 					expect(yield* evidence.released).toEqual([requestId]);
 				}),
-			testTimeout,
 		);
 	},
 );
 
 layer(jobLayer(completed({})))((test) => {
-	test.effect(
-		"writes a successful empty negative cache",
-		() =>
-			Effect.gen(function* () {
-				yield* run();
-				expect(yield* (yield* TranslationEvidence).upserts).toMatchObject([
-					{ name: null, properties: null },
-				]);
-			}),
-		testTimeout,
+	test.effect("writes a successful empty negative cache", () =>
+		Effect.gen(function* () {
+			yield* run();
+			expect(yield* (yield* TranslationEvidence).upserts).toMatchObject([
+				{ name: null, properties: null },
+			]);
+		}),
 	);
 });
 
@@ -129,36 +124,30 @@ layer(
 		error: { phase: "execute", kind: "script-failure", message: "Translate script failed" },
 	}),
 )((test) => {
-	test.effect(
-		"fails the request with the script's reported error",
-		() =>
-			Effect.gen(function* () {
-				yield* run();
-				const evidence = yield* TranslationEvidence;
-				expect((yield* evidence.updates).at(-1)).toEqual({
-					attempt: 1,
-					state: "failed",
-					failureKind: "script-failure",
-				});
-				expect(yield* evidence.upserts).toEqual([]);
-				expect(yield* evidence.released).toEqual([requestId]);
-			}),
-		testTimeout,
+	test.effect("fails the request with the script's reported error", () =>
+		Effect.gen(function* () {
+			yield* run();
+			const evidence = yield* TranslationEvidence;
+			expect((yield* evidence.updates).at(-1)).toEqual({
+				attempt: 1,
+				state: "failed",
+				failureKind: "script-failure",
+			});
+			expect(yield* evidence.upserts).toEqual([]);
+			expect(yield* evidence.released).toEqual([requestId]);
+		}),
 	);
 });
 
 layer(jobLayer(completed({ name: 12345 })))((test) => {
-	test.effect(
-		"fails the request when the result does not decode as a translation",
-		() =>
-			Effect.gen(function* () {
-				yield* run();
-				expect((yield* (yield* TranslationEvidence).updates).at(-1)).toMatchObject({
-					state: "failed",
-					failureKind: "invalid-output",
-				});
-			}),
-		testTimeout,
+	test.effect("fails the request when the result does not decode as a translation", () =>
+		Effect.gen(function* () {
+			yield* run();
+			expect((yield* (yield* TranslationEvidence).updates).at(-1)).toMatchObject({
+				state: "failed",
+				failureKind: "invalid-output",
+			});
+		}),
 	);
 });
 
@@ -168,21 +157,18 @@ layer(
 		error: { phase: "execute", kind: "infrastructure", message: "Daemon unavailable" },
 	}),
 )((test) => {
-	test.effect(
-		"leaves a transient failure to the job's next attempt and fails the last one",
-		() =>
-			Effect.gen(function* () {
-				const evidence = yield* TranslationEvidence;
-				expect((yield* Effect.flip(run(1))).kind).toBe("infrastructure");
-				expect((yield* evidence.updates).at(-1)).toMatchObject({ state: "retrying" });
-				expect(yield* evidence.released).toEqual([]);
-				yield* run(EntityTranslationJob.maxAttempts);
-				expect((yield* evidence.updates).at(-1)).toMatchObject({
-					state: "failed",
-					failureKind: "infrastructure",
-				});
-				expect(yield* evidence.released).toEqual([requestId]);
-			}),
-		testTimeout,
+	test.effect("leaves a transient failure to the job's next attempt and fails the last one", () =>
+		Effect.gen(function* () {
+			const evidence = yield* TranslationEvidence;
+			expect((yield* Effect.flip(run(1))).kind).toBe("infrastructure");
+			expect((yield* evidence.updates).at(-1)).toMatchObject({ state: "retrying" });
+			expect(yield* evidence.released).toEqual([]);
+			yield* run(EntityTranslationJob.maxAttempts);
+			expect((yield* evidence.updates).at(-1)).toMatchObject({
+				state: "failed",
+				failureKind: "infrastructure",
+			});
+			expect(yield* evidence.released).toEqual([requestId]);
+		}),
 	);
 });

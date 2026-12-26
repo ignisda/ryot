@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
 import { emptySandboxExecutionMetadata } from "@ryot-io/contract/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { FoldMarks } from "#modules/derived-values/marks";
@@ -348,57 +347,47 @@ const runWorkflow = runPluginInstallationJob(
 );
 
 layer(workflowLayer({ bootstrap: resolved() }))((test) => {
-	test.effect(
-		"runs bootstrap entries in declared order with owner subject and stable ids",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationWorkflow;
-				yield* runWorkflow;
-				const first = pluginInstallationBootstrapExecutionId(installationId, activationId, "first");
-				const second = pluginInstallationBootstrapExecutionId(
-					installationId,
+	test.effect("runs bootstrap entries in declared order with owner subject and stable ids", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationWorkflow;
+			yield* runWorkflow;
+			const first = pluginInstallationBootstrapExecutionId(installationId, activationId, "first");
+			const second = pluginInstallationBootstrapExecutionId(installationId, activationId, "second");
+			expect(yield* fake.order).toEqual([
+				`commit:${first}-first-id-hash`,
+				`commit:${second}-second-id-hash`,
+				"health:ready",
+				"invalidate",
+				"replay:folds",
+			]);
+			expect(
+				(yield* fake.executions).map(({ subject, scriptId, executionId, initialization }) => ({
+					subject,
+					scriptId,
+					executionId,
+					activationId: initialization?.activationId,
+				})),
+			).toEqual([
+				{
 					activationId,
-					"second",
-				);
-				expect(yield* fake.order).toEqual([
-					`commit:${first}-first-id-hash`,
-					`commit:${second}-second-id-hash`,
-					"health:ready",
-					"invalidate",
-					"replay:folds",
-				]);
-				expect(
-					(yield* fake.executions).map(({ subject, scriptId, executionId, initialization }) => ({
-						subject,
-						scriptId,
-						executionId,
-						activationId: initialization?.activationId,
-					})),
-				).toEqual([
-					{
-						activationId,
-						executionId: first,
-						subject: { userId, type: "user" },
-						scriptId: SandboxScriptId.make("first-id"),
-					},
-					{
-						activationId,
-						executionId: second,
-						subject: { userId, type: "user" },
-						scriptId: SandboxScriptId.make("second-id"),
-					},
-				]);
-				expect(
-					(yield* fake.registrations).map(({ scriptId, executionId }) => ({
-						scriptId,
-						executionId,
-					})),
-				).toEqual([
-					{ executionId: first, scriptId: SandboxScriptId.make("first-id") },
-					{ executionId: second, scriptId: SandboxScriptId.make("second-id") },
-				]);
-			}),
-		testTimeout,
+					executionId: first,
+					subject: { userId, type: "user" },
+					scriptId: SandboxScriptId.make("first-id"),
+				},
+				{
+					activationId,
+					executionId: second,
+					subject: { userId, type: "user" },
+					scriptId: SandboxScriptId.make("second-id"),
+				},
+			]);
+			expect(
+				(yield* fake.registrations).map(({ scriptId, executionId }) => ({ scriptId, executionId })),
+			).toEqual([
+				{ executionId: first, scriptId: SandboxScriptId.make("first-id") },
+				{ executionId: second, scriptId: SandboxScriptId.make("second-id") },
+			]);
+		}),
 	);
 });
 
@@ -409,59 +398,53 @@ layer(
 		}),
 	}),
 )((test) => {
-	test.effect(
-		"ensures declared entities as a durable step before later script entries",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationWorkflow;
-				ensuredEntities.length = 0;
-				yield* runWorkflow;
-				expect(yield* fake.order).toEqual([
-					"ensure:library",
-					`commit:${pluginInstallationBootstrapExecutionId(installationId, activationId, "first")}-first-id-hash`,
-					"health:ready",
-					"invalidate",
-					"replay:folds",
-				]);
-				expect(ensuredEntities).toEqual<unknown>([
-					{
-						userId,
-						installedAt,
+	test.effect("ensures declared entities as a durable step before later script entries", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationWorkflow;
+			ensuredEntities.length = 0;
+			yield* runWorkflow;
+			expect(yield* fake.order).toEqual([
+				"ensure:library",
+				`commit:${pluginInstallationBootstrapExecutionId(installationId, activationId, "first")}-first-id-hash`,
+				"health:ready",
+				"invalidate",
+				"replay:folds",
+			]);
+			expect(ensuredEntities).toEqual<unknown>([
+				{
+					userId,
+					installedAt,
+					installationId,
+					entrySlug: "library",
+					pluginId: "plugin-1",
+					accountUserId: userId,
+					entities: [libraryEntity],
+					executionId: pluginInstallationBootstrapExecutionId(
 						installationId,
-						entrySlug: "library",
-						pluginId: "plugin-1",
-						accountUserId: userId,
-						entities: [libraryEntity],
-						executionId: pluginInstallationBootstrapExecutionId(
-							installationId,
-							activationId,
-							"library",
-						),
-					},
-				]);
-				expect((yield* fake.executions).map(({ scriptId }) => scriptId)).toEqual<unknown>([
-					"first-id",
-				]);
-				expect((yield* fake.registrations).map(({ scriptId }) => scriptId)).toEqual<unknown>([
-					"first-id",
-				]);
-			}),
-		testTimeout,
+						activationId,
+						"library",
+					),
+				},
+			]);
+			expect((yield* fake.executions).map(({ scriptId }) => scriptId)).toEqual<unknown>([
+				"first-id",
+			]);
+			expect((yield* fake.registrations).map(({ scriptId }) => scriptId)).toEqual<unknown>([
+				"first-id",
+			]);
+		}),
 	);
 });
 
 layer(workflowLayer({ bootstrap: resolved({ activationId: "replacement" }) }))((test) => {
-	test.effect(
-		"does not register bootstrap pins for a stale activation",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationWorkflow;
-				yield* runWorkflow;
-				expect(yield* fake.scriptPinLookups).toEqual([]);
-				expect(yield* fake.registrations).toEqual([]);
-				expect(yield* fake.executions).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("does not register bootstrap pins for a stale activation", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationWorkflow;
+			yield* runWorkflow;
+			expect(yield* fake.scriptPinLookups).toEqual([]);
+			expect(yield* fake.registrations).toEqual([]);
+			expect(yield* fake.executions).toEqual([]);
+		}),
 	);
 });
 
@@ -501,7 +484,6 @@ layer(
 					{ userId, health: "ready", healthReason: null, id: installationId },
 				]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -523,7 +505,6 @@ layer(
 					"first-id",
 				]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -555,47 +536,40 @@ layer(workflowLayer({ bootstrap: resolved(), quarantineAfterFirstSeed: true }))(
 					pluginInstallationBootstrapExecutionId(installationId, recoveredActivation, "second"),
 				]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(workflowLayer({ bootstrap: resolved() }))((test) => {
-	test.effect(
-		"does not rerun initialization after guarded completion",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationWorkflow;
-				yield* runWorkflow;
-				yield* runWorkflow;
-				expect((yield* fake.executions).map(({ executionId }) => executionId)).toEqual([
-					pluginInstallationBootstrapExecutionId(installationId, activationId, "first"),
-					pluginInstallationBootstrapExecutionId(installationId, activationId, "second"),
-				]);
-				expect(yield* fake.isInitialized).toBe(true);
-			}),
-		testTimeout,
+	test.effect("does not rerun initialization after guarded completion", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationWorkflow;
+			yield* runWorkflow;
+			yield* runWorkflow;
+			expect((yield* fake.executions).map(({ executionId }) => executionId)).toEqual([
+				pluginInstallationBootstrapExecutionId(installationId, activationId, "first"),
+				pluginInstallationBootstrapExecutionId(installationId, activationId, "second"),
+			]);
+			expect(yield* fake.isInitialized).toBe(true);
+		}),
 	);
 });
 
 layer(workflowLayer({ bootstrap: resolved({ entries: [{ slug: "first", scriptId: null }] }) }))(
 	(test) => {
-		test.effect(
-			"fails the installation when a bootstrap entry has no compiled script",
-			() =>
-				Effect.gen(function* () {
-					const fake = yield* FakeInstallationWorkflow;
-					yield* runWorkflow;
-					expect(yield* fake.executions).toEqual([]);
-					expect(yield* fake.healthUpdates).toEqual([
-						{
-							userId,
-							health: "failed",
-							id: installationId,
-							healthReason: "Plugin installation could not be started",
-						},
-					]);
-				}),
-			testTimeout,
+		test.effect("fails the installation when a bootstrap entry has no compiled script", () =>
+			Effect.gen(function* () {
+				const fake = yield* FakeInstallationWorkflow;
+				yield* runWorkflow;
+				expect(yield* fake.executions).toEqual([]);
+				expect(yield* fake.healthUpdates).toEqual([
+					{
+						userId,
+						health: "failed",
+						id: installationId,
+						healthReason: "Plugin installation could not be started",
+					},
+				]);
+			}),
 		);
 	},
 );
@@ -606,27 +580,24 @@ layer(
 		scriptErrors: { "first-id": "TypeError at scripts/bootstrap.sandbox.ts:12" },
 	}),
 )((test) => {
-	test.effect(
-		"fails the installation with a safe reason and skips later entries",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationWorkflow;
-				yield* runWorkflow;
-				expect((yield* fake.executions).map(({ scriptId }) => scriptId)).toEqual<unknown>([
-					"first-id",
-				]);
-				const healthUpdates = yield* fake.healthUpdates;
-				expect(healthUpdates).toEqual([
-					{
-						userId,
-						health: "failed",
-						id: installationId,
-						healthReason: "Plugin installation bootstrap failed: first",
-					},
-				]);
-				expect(String(healthUpdates[0]?.healthReason)).not.toContain("TypeError");
-				expect(String(healthUpdates[0]?.healthReason)).not.toContain("bootstrap.sandbox.ts");
-			}),
-		testTimeout,
+	test.effect("fails the installation with a safe reason and skips later entries", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationWorkflow;
+			yield* runWorkflow;
+			expect((yield* fake.executions).map(({ scriptId }) => scriptId)).toEqual<unknown>([
+				"first-id",
+			]);
+			const healthUpdates = yield* fake.healthUpdates;
+			expect(healthUpdates).toEqual([
+				{
+					userId,
+					health: "failed",
+					id: installationId,
+					healthReason: "Plugin installation bootstrap failed: first",
+				},
+			]);
+			expect(String(healthUpdates[0]?.healthReason)).not.toContain("TypeError");
+			expect(String(healthUpdates[0]?.healthReason)).not.toContain("bootstrap.sandbox.ts");
+		}),
 	);
 });

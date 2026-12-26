@@ -21,8 +21,7 @@ import {
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Redacted, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -577,403 +576,380 @@ describe("Event lifecycle PostgreSQL", () => {
 						)).rows,
 					).toEqual([{ runs: 2, events: 1, changes: 2 }]);
 				}),
-			testTimeout,
 		);
 	});
 
 	layer(lifecycleDatabaseLayer())("event lifecycle harness", (test) => {
-		test.effect(
-			"conditional event edits and deletes reject stale input",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* EventsRepository;
-					const eventId = EventId.make("conditional-event");
+		test.effect("conditional event edits and deletes reject stale input", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const repository = yield* EventsRepository;
+				const eventId = EventId.make("conditional-event");
+				yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), {
+						userId,
+						entityId,
+						id: eventId,
+						eventSchemaSlug,
+						eventSchemaPluginId: null,
+						properties: { rating: 3 },
+						propertiesSchema: { fields: {} },
+						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+						eventSchemaName: { key: "test.rating", namespace: "kernel" },
+					}),
+				);
+				const before = yield* repository.getEventSnapshot({ userId, eventId });
+				assert(before);
+				const expected = {
+					absentProperties: [],
+					kind: "fields" as const,
+					entityId: before.snapshot.entityId,
+					occurredAt: before.snapshot.occurredAt,
+					properties: before.snapshot.properties,
+					sessionEntityId: before.snapshot.sessionEntityId,
+				};
+				const item = {
+					eventId,
+					expected,
+					patch: { properties: { remove: [], set: { rating: 5 } } },
+				};
+				expect(yield* runChanges([eventUpdate(item)], command("conditional-edit"))).toEqual([
+					eventId,
+				]);
+				assertExitFails(
+					yield* Effect.exit(runChanges([eventUpdate(item)], command("stale-edit"))),
+					new CommitConflict({ reason: { eventId, code: "event-stale" } }),
+				);
+				assertExitFails(
+					yield* Effect.exit(runChanges([eventDelete(eventId, expected)], command("stale-delete"))),
+					new CommitConflict({ reason: { eventId, code: "event-stale" } }),
+				);
+				const current = yield* repository.getEventSnapshot({ userId, eventId });
+				assert(current);
+				const deleteExpected = {
+					absentProperties: [],
+					kind: "fields" as const,
+					entityId: current.snapshot.entityId,
+					occurredAt: current.snapshot.occurredAt,
+					properties: current.snapshot.properties,
+					sessionEntityId: current.snapshot.sessionEntityId,
+				};
+				expect(
+					yield* runChanges([eventDelete(eventId, deleteExpected)], command("conditional-delete")),
+				).toEqual([eventId]);
+				expect(yield* repository.getEventSnapshot({ userId, eventId })).toBeNull();
+			}),
+		);
+	});
+
+	layer(lifecycleDatabaseLayer())("event lifecycle harness", (test) => {
+		test.effect("snapshots preserve ownership and missing-row semantics", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const repository = yield* EventsRepository;
+				const eventId = EventId.make("replay-snapshot");
+				const ownedEntityId = EntityId.make("replay-owned-subject");
+				const identity = { userId, eventId };
+				const otherIdentity = { eventId, userId: UserId.make("another-user") };
+				expect(yield* repository.getEventSnapshot(identity)).toBeNull();
+				yield* (yield* DatabaseSession).run((db) =>
+					db
+						.insert(tables.plugin)
+						.values({ id: "event-plugin", status: "inactive", packageId: testPluginPackageId() }),
+				);
+				yield* session.run((db) =>
+					db
+						.insert(tables.entity)
+						.values({
+							properties: {},
+							id: ownedEntityId,
+							name: "Owned subject",
+							entitySchemaSlug: "record",
+							entitySchemaPluginId: "event-plugin",
+						}),
+				);
+				yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), {
+						userId,
+						id: eventId,
+						eventSchemaSlug,
+						entityId: ownedEntityId,
+						sessionEntityId: movedId,
+						properties: { rating: 5 },
+						propertiesSchema: { fields: {} },
+						eventSchemaPluginId: "event-plugin",
+						occurredAt: DateTime.toDate(DateTime.makeUnsafe(now)),
+						eventSchemaName: { key: "test.rating", namespace: "kernel" },
+					}),
+				);
+				const current = yield* repository.getEventSnapshot(identity);
+				assert(current);
+				expect(current.snapshot).not.toHaveProperty("revision");
+				expect(
+					yield* repository.listEventIdentitiesForEntities([movedId, entityId, movedId]),
+				).toEqual([{ userId, eventId }]);
+				expect(yield* repository.getEventSnapshot(otherIdentity)).toBeNull();
+			}),
+		);
+
+		test.effect("reference moves and deletes retain exact snapshots and advance updatedAt", () =>
+			Effect.gen(function* () {
+				const { observer } = yield* LifecycleDatabase;
+				const repository = yield* EventsRepository;
+				const session = yield* DatabaseSession;
+				const currentPlanner = yield* LifecyclePlanner;
+				const failingPlanner = LifecyclePlanner.of({
+					...currentPlanner,
+					plan: (input) => failChanges(input.trigger, currentPlanner.plan(input)),
+					planChange: (input, transaction) =>
+						failChanges(input.trigger, currentPlanner.planChange(input, transaction)),
+					planChanges: (triggers, transaction) =>
+						Effect.andThen(
+							Effect.forEach(triggers, (trigger) => failChanges(trigger, Effect.void)),
+							currentPlanner.planChanges(triggers, transaction),
+						),
+				});
+				const eventId = EventId.make("event");
+				const beforeTime = DateTime.toDate(DateTime.makeUnsafe("2025-01-01T00:00:00.000Z"));
+				const input = {
+					userId,
+					entityId,
+					id: eventId,
+					eventSchemaSlug,
+					occurredAt: beforeTime,
+					eventSchemaPluginId: null,
+					properties: { rating: 3 },
+					sessionEntityId: entityId,
+					propertiesSchema: { fields: {} },
+					eventSchemaName: { key: "test.rating", namespace: "kernel" },
+				};
+				const created = yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), input),
+				);
+				const replay = yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), input),
+				);
+				expect(replay.id).toBe(eventId);
+				assertExitFails(
+					yield* Effect.exit(
+						session.transaction(
+							repository.createEvent(new WriteTransaction(), {
+								...input,
+								properties: { rating: 9 },
+							}),
+						),
+					),
+					new DbError({ message: "Conflicting event command identity" }),
+				);
+				const move = eventMove({ eventId, mergeInto: movedId, mergeFrom: entityId });
+				yield* session.run((db) =>
+					db
+						.insert(tables.user)
+						.values({ name: "Other", id: "not-owner", email: "not-owner-event@example.test" }),
+				);
+				const notFound = new CommitConflict({ reason: { eventId, code: "event-not-found" } });
+				assertExitFails(
+					yield* Effect.exit(
+						runChanges(
+							[eventDelete(eventId)],
+							{
+								...rootLifecycleCommand({
+									lane: "interactive",
+									...command("not-owner"),
+									source: "api",
+									accountUserId: UserId.make("not-owner"),
+									executionId: AutomationExecutionId.make("not-owner"),
+									initiator: { kind: "user", id: UserId.make("not-owner") },
+								}),
+								writeContext: null,
+							},
+							{ owner: UserId.make("not-owner") },
+						),
+					),
+					notFound,
+				);
+				expect(yield* runChanges([move], command("move"))).toEqual([eventId]);
+				const current = yield* repository.getEventSnapshot({ userId, eventId });
+				assert(current);
+				const { snapshot } = current;
+				expect(current).toMatchObject({
+					revision: 1,
+					snapshot: {
+						updatedAt: now,
+						entityId: movedId,
+						sessionEntityId: movedId,
+						properties: { rating: 3 },
+						createdAt: created.createdAt,
+						occurredAt: beforeTime.toISOString(),
+					},
+				});
+				assertExitFails(
+					yield* Effect.exit(
+						runChanges([eventDelete(eventId)], command("failed-delete"), {
+							planner: failingPlanner,
+						}),
+					),
+					new DbError({ message: "planning failed after run insertion" }),
+				);
+				expect(yield* repository.getEventSnapshot({ userId, eventId })).toEqual(current);
+				expect(yield* runChanges([eventDelete(eventId)], command("delete"))).toEqual([eventId]);
+				const result = yield* Effect.promise(
+					(): Promise<{ readonly rows: ReadonlyArray<unknown> }> =>
+						observer.query(
+							`SELECT payload FROM automation_trigger WHERE category = 'change' AND operation <> 'batch' ORDER BY operation DESC`,
+						),
+				);
+				expect(result.rows).toHaveLength(2);
+				const batches = yield* Effect.promise(() =>
+					observer.query(
+						`SELECT payload->'items'->0->>'operation' AS item, jsonb_array_length(payload->'items')::int AS items FROM automation_trigger WHERE category = 'change' AND operation = 'batch' ORDER BY item`,
+					),
+				);
+				expect(batches.rows).toEqual([
+					{ items: 1, item: "delete" },
+					{ items: 1, item: "update" },
+				]);
+				const [updated, deleted] = yield* Schema.decodeUnknownEffect(
+					Schema.Array(Schema.Struct({ payload: Schema.Record(Schema.String, Schema.Unknown) })),
+				)(result.rows);
+				expect(updated?.payload).toMatchObject({
+					operation: "update",
+					before: { entityId, sessionEntityId: entityId, updatedAt: created.createdAt },
+				});
+				expect(updated?.payload["after"]).toEqual(snapshot);
+				expect(deleted?.payload).toEqual({
+					before: snapshot,
+					resource: "event",
+					category: "change",
+					operation: "delete",
+				});
+			}),
+		);
+	});
+
+	layer(lifecycleDatabaseLayer())("event lifecycle harness", (test) => {
+		test.effect("aborts a stale move and a policy-rejected delete", () =>
+			Effect.gen(function* () {
+				const { observer } = yield* LifecycleDatabase;
+				const session = yield* DatabaseSession;
+				const repository = yield* EventsRepository;
+				const createdAt = DateTime.toDate(DateTime.makeUnsafe("2025-01-01T00:00:00.000Z"));
+				const seed = (id: string) =>
+					session.transaction(
+						repository.createEvent(new WriteTransaction(), {
+							userId,
+							entityId,
+							eventSchemaSlug,
+							id: EventId.make(id),
+							occurredAt: createdAt,
+							properties: { rating: 3 },
+							eventSchemaPluginId: null,
+							propertiesSchema: { fields: {} },
+							eventSchemaName: { key: "test.rating", namespace: "kernel" },
+						}),
+					);
+				const changedDuringPolicies = (eventId: EventId) =>
+					decidingPolicies(
+						() => Effect.succeed([policyFixture(1, deleteTargets)]),
+						() =>
+							updateEvent(repository, session, eventId, () => ({ entityId: movedId })).pipe(
+								Effect.orDie,
+								Effect.as({ action: "allow" as const }),
+							),
+					);
+				const staleId = EventId.make("prepared-stale");
+				yield* seed(staleId);
+				assertExitFails(
+					yield* Effect.exit(
+						runChanges(
+							[eventMove({ eventId: staleId, mergeInto: movedId, mergeFrom: entityId })],
+							command("prepared-stale"),
+							{ policies: changedDuringPolicies(staleId) },
+						),
+					),
+					new CommitConflict({ reason: { eventId: staleId, code: "event-stale" } }),
+				);
+				const unchanged = yield* Effect.promise(() =>
+					observer.query(
+						`select (select count(*)::int from automation_trigger where category = 'change') as changes, (select count(*)::int from script_run) as runs`,
+					),
+				);
+				expect(unchanged.rows).toEqual([{ runs: 0, changes: 0 }]);
+
+				const rejectedId = EventId.make("prepared-rejected");
+				yield* seed(rejectedId);
+				const rejected = yield* runChanges(
+					[eventDelete(rejectedId)],
+					command("prepared-rejected"),
+					{
+						policies: decidingPolicies(
+							() => Effect.succeed([policyFixture(1, deleteTargets)]),
+							() =>
+								Effect.gen(function* () {
+									expect(!(yield* session.isTransactionActive)).toBe(true);
+									return { action: "reject" as const, reason: { key: "rejection.rejected" } };
+								}),
+						),
+					},
+				).pipe(Effect.flip);
+				expect(rejected).toMatchObject({
+					_tag: "PolicyRejected",
+					reason: {
+						code: "policy-rejected",
+						message: { key: "rejection.rejected", namespace: "policy-plugin" },
+					},
+				});
+				expect(yield* repository.getEventSnapshot({ userId, eventId: rejectedId })).not.toBeNull();
+			}),
+		);
+
+		test.effect("reports the stale event of a delete batch", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const repository = yield* EventsRepository;
+				const policyCalls = yield* Ref.make(0);
+				const eventIds = [EventId.make("batch-fresh"), EventId.make("batch-stale")];
+				for (const eventId of eventIds) {
 					yield* session.transaction(
 						repository.createEvent(new WriteTransaction(), {
 							userId,
 							entityId,
 							id: eventId,
 							eventSchemaSlug,
-							eventSchemaPluginId: null,
 							properties: { rating: 3 },
+							eventSchemaPluginId: null,
 							propertiesSchema: { fields: {} },
-							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-							eventSchemaName: { key: "test.rating", namespace: "kernel" },
-						}),
-					);
-					const before = yield* repository.getEventSnapshot({ userId, eventId });
-					assert(before);
-					const expected = {
-						absentProperties: [],
-						kind: "fields" as const,
-						entityId: before.snapshot.entityId,
-						occurredAt: before.snapshot.occurredAt,
-						properties: before.snapshot.properties,
-						sessionEntityId: before.snapshot.sessionEntityId,
-					};
-					const item = {
-						eventId,
-						expected,
-						patch: { properties: { remove: [], set: { rating: 5 } } },
-					};
-					expect(yield* runChanges([eventUpdate(item)], command("conditional-edit"))).toEqual([
-						eventId,
-					]);
-					assertExitFails(
-						yield* Effect.exit(runChanges([eventUpdate(item)], command("stale-edit"))),
-						new CommitConflict({ reason: { eventId, code: "event-stale" } }),
-					);
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges([eventDelete(eventId, expected)], command("stale-delete")),
-						),
-						new CommitConflict({ reason: { eventId, code: "event-stale" } }),
-					);
-					const current = yield* repository.getEventSnapshot({ userId, eventId });
-					assert(current);
-					const deleteExpected = {
-						absentProperties: [],
-						kind: "fields" as const,
-						entityId: current.snapshot.entityId,
-						occurredAt: current.snapshot.occurredAt,
-						properties: current.snapshot.properties,
-						sessionEntityId: current.snapshot.sessionEntityId,
-					};
-					expect(
-						yield* runChanges(
-							[eventDelete(eventId, deleteExpected)],
-							command("conditional-delete"),
-						),
-					).toEqual([eventId]);
-					expect(yield* repository.getEventSnapshot({ userId, eventId })).toBeNull();
-				}),
-			testTimeout,
-		);
-	});
-
-	layer(lifecycleDatabaseLayer())("event lifecycle harness", (test) => {
-		test.effect(
-			"snapshots preserve ownership and missing-row semantics",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* EventsRepository;
-					const eventId = EventId.make("replay-snapshot");
-					const ownedEntityId = EntityId.make("replay-owned-subject");
-					const identity = { userId, eventId };
-					const otherIdentity = { eventId, userId: UserId.make("another-user") };
-					expect(yield* repository.getEventSnapshot(identity)).toBeNull();
-					yield* (yield* DatabaseSession).run((db) =>
-						db
-							.insert(tables.plugin)
-							.values({ id: "event-plugin", status: "inactive", packageId: testPluginPackageId() }),
-					);
-					yield* session.run((db) =>
-						db
-							.insert(tables.entity)
-							.values({
-								properties: {},
-								id: ownedEntityId,
-								name: "Owned subject",
-								entitySchemaSlug: "record",
-								entitySchemaPluginId: "event-plugin",
-							}),
-					);
-					yield* session.transaction(
-						repository.createEvent(new WriteTransaction(), {
-							userId,
-							id: eventId,
-							eventSchemaSlug,
-							entityId: ownedEntityId,
-							sessionEntityId: movedId,
-							properties: { rating: 5 },
-							propertiesSchema: { fields: {} },
-							eventSchemaPluginId: "event-plugin",
 							occurredAt: DateTime.toDate(DateTime.makeUnsafe(now)),
 							eventSchemaName: { key: "test.rating", namespace: "kernel" },
 						}),
 					);
-					const current = yield* repository.getEventSnapshot(identity);
-					assert(current);
-					expect(current.snapshot).not.toHaveProperty("revision");
-					expect(
-						yield* repository.listEventIdentitiesForEntities([movedId, entityId, movedId]),
-					).toEqual([{ userId, eventId }]);
-					expect(yield* repository.getEventSnapshot(otherIdentity)).toBeNull();
-				}),
-			testTimeout,
-		);
-
-		test.effect(
-			"reference moves and deletes retain exact snapshots and advance updatedAt",
-			() =>
-				Effect.gen(function* () {
-					const { observer } = yield* LifecycleDatabase;
-					const repository = yield* EventsRepository;
-					const session = yield* DatabaseSession;
-					const currentPlanner = yield* LifecyclePlanner;
-					const failingPlanner = LifecyclePlanner.of({
-						...currentPlanner,
-						plan: (input) => failChanges(input.trigger, currentPlanner.plan(input)),
-						planChange: (input, transaction) =>
-							failChanges(input.trigger, currentPlanner.planChange(input, transaction)),
-						planChanges: (triggers, transaction) =>
-							Effect.andThen(
-								Effect.forEach(triggers, (trigger) => failChanges(trigger, Effect.void)),
-								currentPlanner.planChanges(triggers, transaction),
-							),
-					});
-					const eventId = EventId.make("event");
-					const beforeTime = DateTime.toDate(DateTime.makeUnsafe("2025-01-01T00:00:00.000Z"));
-					const input = {
-						userId,
-						entityId,
-						id: eventId,
-						eventSchemaSlug,
-						occurredAt: beforeTime,
-						eventSchemaPluginId: null,
-						properties: { rating: 3 },
-						sessionEntityId: entityId,
-						propertiesSchema: { fields: {} },
-						eventSchemaName: { key: "test.rating", namespace: "kernel" },
-					};
-					const created = yield* session.transaction(
-						repository.createEvent(new WriteTransaction(), input),
-					);
-					const replay = yield* session.transaction(
-						repository.createEvent(new WriteTransaction(), input),
-					);
-					expect(replay.id).toBe(eventId);
-					assertExitFails(
-						yield* Effect.exit(
-							session.transaction(
-								repository.createEvent(new WriteTransaction(), {
-									...input,
-									properties: { rating: 9 },
-								}),
-							),
-						),
-						new DbError({ message: "Conflicting event command identity" }),
-					);
-					const move = eventMove({ eventId, mergeInto: movedId, mergeFrom: entityId });
-					yield* session.run((db) =>
-						db
-							.insert(tables.user)
-							.values({ name: "Other", id: "not-owner", email: "not-owner-event@example.test" }),
-					);
-					const notFound = new CommitConflict({ reason: { eventId, code: "event-not-found" } });
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges(
-								[eventDelete(eventId)],
-								{
-									...rootLifecycleCommand({
-										lane: "interactive",
-										...command("not-owner"),
-										source: "api",
-										accountUserId: UserId.make("not-owner"),
-										executionId: AutomationExecutionId.make("not-owner"),
-										initiator: { kind: "user", id: UserId.make("not-owner") },
-									}),
-									writeContext: null,
-								},
-								{ owner: UserId.make("not-owner") },
-							),
-						),
-						notFound,
-					);
-					expect(yield* runChanges([move], command("move"))).toEqual([eventId]);
-					const current = yield* repository.getEventSnapshot({ userId, eventId });
-					assert(current);
-					const { snapshot } = current;
-					expect(current).toMatchObject({
-						revision: 1,
-						snapshot: {
-							updatedAt: now,
-							entityId: movedId,
-							sessionEntityId: movedId,
-							properties: { rating: 3 },
-							createdAt: created.createdAt,
-							occurredAt: beforeTime.toISOString(),
-						},
-					});
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges([eventDelete(eventId)], command("failed-delete"), {
-								planner: failingPlanner,
-							}),
-						),
-						new DbError({ message: "planning failed after run insertion" }),
-					);
-					expect(yield* repository.getEventSnapshot({ userId, eventId })).toEqual(current);
-					expect(yield* runChanges([eventDelete(eventId)], command("delete"))).toEqual([eventId]);
-					const result = yield* Effect.promise(
-						(): Promise<{ readonly rows: ReadonlyArray<unknown> }> =>
-							observer.query(
-								`SELECT payload FROM automation_trigger WHERE category = 'change' AND operation <> 'batch' ORDER BY operation DESC`,
-							),
-					);
-					expect(result.rows).toHaveLength(2);
-					const batches = yield* Effect.promise(() =>
-						observer.query(
-							`SELECT payload->'items'->0->>'operation' AS item, jsonb_array_length(payload->'items')::int AS items FROM automation_trigger WHERE category = 'change' AND operation = 'batch' ORDER BY item`,
-						),
-					);
-					expect(batches.rows).toEqual([
-						{ items: 1, item: "delete" },
-						{ items: 1, item: "update" },
-					]);
-					const [updated, deleted] = yield* Schema.decodeUnknownEffect(
-						Schema.Array(Schema.Struct({ payload: Schema.Record(Schema.String, Schema.Unknown) })),
-					)(result.rows);
-					expect(updated?.payload).toMatchObject({
-						operation: "update",
-						before: { entityId, sessionEntityId: entityId, updatedAt: created.createdAt },
-					});
-					expect(updated?.payload["after"]).toEqual(snapshot);
-					expect(deleted?.payload).toEqual({
-						before: snapshot,
-						resource: "event",
-						category: "change",
-						operation: "delete",
-					});
-				}),
-			testTimeout,
-		);
-	});
-
-	layer(lifecycleDatabaseLayer())("event lifecycle harness", (test) => {
-		test.effect(
-			"aborts a stale move and a policy-rejected delete",
-			() =>
-				Effect.gen(function* () {
-					const { observer } = yield* LifecycleDatabase;
-					const session = yield* DatabaseSession;
-					const repository = yield* EventsRepository;
-					const createdAt = DateTime.toDate(DateTime.makeUnsafe("2025-01-01T00:00:00.000Z"));
-					const seed = (id: string) =>
-						session.transaction(
-							repository.createEvent(new WriteTransaction(), {
-								userId,
-								entityId,
-								eventSchemaSlug,
-								id: EventId.make(id),
-								occurredAt: createdAt,
-								properties: { rating: 3 },
-								eventSchemaPluginId: null,
-								propertiesSchema: { fields: {} },
-								eventSchemaName: { key: "test.rating", namespace: "kernel" },
-							}),
-						);
-					const changedDuringPolicies = (eventId: EventId) =>
-						decidingPolicies(
-							() => Effect.succeed([policyFixture(1, deleteTargets)]),
-							() =>
-								updateEvent(repository, session, eventId, () => ({ entityId: movedId })).pipe(
-									Effect.orDie,
-									Effect.as({ action: "allow" as const }),
-								),
-						);
-					const staleId = EventId.make("prepared-stale");
-					yield* seed(staleId);
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges(
-								[eventMove({ eventId: staleId, mergeInto: movedId, mergeFrom: entityId })],
-								command("prepared-stale"),
-								{ policies: changedDuringPolicies(staleId) },
-							),
-						),
-						new CommitConflict({ reason: { eventId: staleId, code: "event-stale" } }),
-					);
-					const unchanged = yield* Effect.promise(() =>
-						observer.query(
-							`select (select count(*)::int from automation_trigger where category = 'change') as changes, (select count(*)::int from script_run) as runs`,
-						),
-					);
-					expect(unchanged.rows).toEqual([{ runs: 0, changes: 0 }]);
-
-					const rejectedId = EventId.make("prepared-rejected");
-					yield* seed(rejectedId);
-					const rejected = yield* runChanges(
-						[eventDelete(rejectedId)],
-						command("prepared-rejected"),
-						{
-							policies: decidingPolicies(
-								() => Effect.succeed([policyFixture(1, deleteTargets)]),
-								() =>
-									Effect.gen(function* () {
-										expect(!(yield* session.isTransactionActive)).toBe(true);
-										return { action: "reject" as const, reason: { key: "rejection.rejected" } };
-									}),
-							),
-						},
-					).pipe(Effect.flip);
-					expect(rejected).toMatchObject({
-						_tag: "PolicyRejected",
-						reason: {
-							code: "policy-rejected",
-							message: { key: "rejection.rejected", namespace: "policy-plugin" },
-						},
-					});
-					expect(
-						yield* repository.getEventSnapshot({ userId, eventId: rejectedId }),
-					).not.toBeNull();
-				}),
-			testTimeout,
-		);
-
-		test.effect(
-			"reports the stale event of a delete batch",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const repository = yield* EventsRepository;
-					const policyCalls = yield* Ref.make(0);
-					const eventIds = [EventId.make("batch-fresh"), EventId.make("batch-stale")];
-					for (const eventId of eventIds) {
-						yield* session.transaction(
-							repository.createEvent(new WriteTransaction(), {
-								userId,
-								entityId,
-								id: eventId,
-								eventSchemaSlug,
-								properties: { rating: 3 },
-								eventSchemaPluginId: null,
-								propertiesSchema: { fields: {} },
-								occurredAt: DateTime.toDate(DateTime.makeUnsafe(now)),
-								eventSchemaName: { key: "test.rating", namespace: "kernel" },
-							}),
-						);
-					}
-					const racingPolicies = decidingPolicies(
-						() => Effect.succeed([policyFixture(1, deleteTargets)]),
-						() =>
-							Effect.gen(function* () {
-								if ((yield* Ref.updateAndGet(policyCalls, (calls) => calls + 1)) === 2) {
-									yield* updateEvent(repository, session, EventId.make("batch-stale"), () => ({
-										entityId: movedId,
-									})).pipe(Effect.orDie);
-								}
-								return { action: "allow" as const };
-							}),
-					);
-					expect(
-						yield* runChanges(
-							eventIds.map((eventId) => eventDelete(eventId)),
-							command("stale-delete-batch"),
-							{ policies: racingPolicies },
-						).pipe(Effect.flip),
-					).toMatchObject({
-						_tag: "CommitConflict",
-						reason: { code: "event-stale", eventId: "batch-stale" },
-					});
-					for (const eventId of eventIds) {
-						expect(yield* repository.getEventSnapshot({ userId, eventId })).not.toBeNull();
-					}
-				}),
-			testTimeout,
+				}
+				const racingPolicies = decidingPolicies(
+					() => Effect.succeed([policyFixture(1, deleteTargets)]),
+					() =>
+						Effect.gen(function* () {
+							if ((yield* Ref.updateAndGet(policyCalls, (calls) => calls + 1)) === 2) {
+								yield* updateEvent(repository, session, EventId.make("batch-stale"), () => ({
+									entityId: movedId,
+								})).pipe(Effect.orDie);
+							}
+							return { action: "allow" as const };
+						}),
+				);
+				expect(
+					yield* runChanges(
+						eventIds.map((eventId) => eventDelete(eventId)),
+						command("stale-delete-batch"),
+						{ policies: racingPolicies },
+					).pipe(Effect.flip),
+				).toMatchObject({
+					_tag: "CommitConflict",
+					reason: { code: "event-stale", eventId: "batch-stale" },
+				});
+				for (const eventId of eventIds) {
+					expect(yield* repository.getEventSnapshot({ userId, eventId })).not.toBeNull();
+				}
+			}),
 		);
 	});
 
@@ -1052,7 +1028,6 @@ describe("Event lifecycle PostgreSQL", () => {
 						(yield* repository.getEventSnapshot({ userId, eventId: protectedId }))?.snapshot,
 					).toMatchObject({ occurredAt: now, properties: { rating: 1 } });
 				}),
-			testTimeout,
 		);
 	});
 
@@ -1079,245 +1054,230 @@ describe("Event lifecycle PostgreSQL", () => {
 			},
 		}),
 	)("event lifecycle harness", (test) => {
-		test.effect(
-			"applies event move policy transforms in order",
-			() =>
-				Effect.gen(function* () {
-					policyInputs.length = 0;
-					const repository = yield* EventsRepository;
-					const session = yield* DatabaseSession;
-					const moveEventId = EventId.make("policy-move-event");
-					yield* session.transaction(
-						repository.createEvent(new WriteTransaction(), {
-							userId,
-							entityId,
-							id: moveEventId,
-							eventSchemaSlug,
-							properties: { rating: 1 },
-							eventSchemaPluginId: null,
-							propertiesSchema: { fields: {} },
-							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-							eventSchemaName: { key: "test.rating", namespace: "kernel" },
-						}),
-					);
-					const move = eventMove({ mergeInto: movedId, mergeFrom: entityId, eventId: moveEventId });
-					expect(yield* runChanges([move], command("policy-move"))).toEqual([moveEventId]);
-					expect(policyInputs).toHaveLength(2);
-					expect(policyInputs[1]?.request).toMatchObject({
-						draft: { properties: { rating: 10 }, occurredAt: "2026-09-16T00:00:00.000Z" },
-					});
-					const moved = yield* repository.getEventSnapshot({ userId, eventId: moveEventId });
-					expect(moved?.snapshot).toMatchObject({
-						entityId: movedId,
-						properties: { rating: 10 },
-						occurredAt: "2026-09-16T00:00:00.000Z",
-					});
-				}),
-			testTimeout,
-		);
-	});
-
-	layer(lifecycleDatabaseLayer(true))("event lifecycle harness", (test) => {
-		test.effect(
-			"rejects invalid event properties and unreadable references",
-			() =>
-				Effect.gen(function* () {
-					const repository = yield* EventsRepository;
-					const session = yield* DatabaseSession;
-					const eventId = EventId.make("invalid-edit-event");
-					yield* session.transaction(
-						repository.createEvent(new WriteTransaction(), {
-							userId,
-							entityId,
-							id: eventId,
-							eventSchemaSlug,
-							properties: { rating: 1 },
-							eventSchemaPluginId: null,
-							propertiesSchema: { fields: {} },
-							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-							eventSchemaName: { key: "test.rating", namespace: "kernel" },
-						}),
-					);
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges(
-								[
-									eventUpdate(
-										updateItem("invalid-edit-event", {
-											properties: { remove: [], set: { rating: "invalid" } },
-										}),
-									),
-								],
-								command("invalid-edit-properties"),
-							),
-						),
-						new EventBadRequest({ reason: { code: "invalid-properties" } }),
-					);
-					const unreadable = EntityId.make("unreadable");
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges(
-								[eventUpdate(updateItem("invalid-edit-event", { entityId: unreadable }))],
-								command("unreadable-edit-reference"),
-							),
-						),
-						new CommitConflict({ reason: { entityIds: [unreadable], code: "entity-not-found" } }),
-					);
-					expect(
-						(yield* repository.getEventSnapshot({ userId, eventId }))?.snapshot.properties,
-					).toEqual({ rating: 1 });
-				}),
-			testTimeout,
-		);
-	});
-
-	layer(lifecycleDatabaseLayer(true))("event lifecycle harness", (test) => {
-		test.effect(
-			"matches field-scoped preconditions for event updates",
-			() =>
-				Effect.gen(function* () {
-					const repository = yield* EventsRepository;
-					const session = yield* DatabaseSession;
-					const fixture = yield* LifecycleDatabase;
-					const eventId = EventId.make("field-precondition-edit");
-					yield* session.transaction(
-						repository.createEvent(new WriteTransaction(), {
-							userId,
-							entityId,
-							id: eventId,
-							eventSchemaSlug,
-							eventSchemaPluginId: null,
-							propertiesSchema: { fields: {} },
-							properties: { rating: 1, note: "before" },
-							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-							eventSchemaName: { key: "test.rating", namespace: "kernel" },
-						}),
-					);
-					const expected = {
+		test.effect("applies event move policy transforms in order", () =>
+			Effect.gen(function* () {
+				policyInputs.length = 0;
+				const repository = yield* EventsRepository;
+				const session = yield* DatabaseSession;
+				const moveEventId = EventId.make("policy-move-event");
+				yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), {
+						userId,
 						entityId,
-						occurredAt: now,
-						sessionEntityId: null,
-						kind: "fields" as const,
+						id: moveEventId,
+						eventSchemaSlug,
 						properties: { rating: 1 },
-						absentProperties: ["missing"],
-					};
-					yield* Effect.promise(() =>
-						fixture.observer.query(
-							'UPDATE event SET properties = \'{"note":"after","rating":1}\'::jsonb, updated_at = $2 WHERE id = $1',
-							[eventId, "2026-09-16T00:00:00.000Z"],
-						),
-					);
-					expect(
-						yield* runChanges(
-							[
-								eventUpdate({
-									...updateItem(eventId, { properties: { remove: [], set: { rating: 2 } } }),
-									expected,
-								}),
-							],
-							command("field-precondition-edit"),
-						),
-					).toEqual([eventId]);
+						eventSchemaPluginId: null,
+						propertiesSchema: { fields: {} },
+						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+						eventSchemaName: { key: "test.rating", namespace: "kernel" },
+					}),
+				);
+				const move = eventMove({ mergeInto: movedId, mergeFrom: entityId, eventId: moveEventId });
+				expect(yield* runChanges([move], command("policy-move"))).toEqual([moveEventId]);
+				expect(policyInputs).toHaveLength(2);
+				expect(policyInputs[1]?.request).toMatchObject({
+					draft: { properties: { rating: 10 }, occurredAt: "2026-09-16T00:00:00.000Z" },
+				});
+				const moved = yield* repository.getEventSnapshot({ userId, eventId: moveEventId });
+				expect(moved?.snapshot).toMatchObject({
+					entityId: movedId,
+					properties: { rating: 10 },
+					occurredAt: "2026-09-16T00:00:00.000Z",
+				});
+			}),
+		);
+	});
 
-					const staleId = EventId.make("field-precondition-stale");
-					yield* session.transaction(
-						repository.createEvent(new WriteTransaction(), {
-							userId,
-							entityId,
-							id: staleId,
-							eventSchemaSlug,
-							properties: { rating: 2 },
-							eventSchemaPluginId: null,
-							propertiesSchema: { fields: {} },
-							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-							eventSchemaName: { key: "test.rating", namespace: "kernel" },
-						}),
-					);
-					const rejectsEdit = (precondition: EventUpdate["item"]["expected"], commandId: string) =>
+	layer(lifecycleDatabaseLayer(true))("event lifecycle harness", (test) => {
+		test.effect("rejects invalid event properties and unreadable references", () =>
+			Effect.gen(function* () {
+				const repository = yield* EventsRepository;
+				const session = yield* DatabaseSession;
+				const eventId = EventId.make("invalid-edit-event");
+				yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), {
+						userId,
+						entityId,
+						id: eventId,
+						eventSchemaSlug,
+						properties: { rating: 1 },
+						eventSchemaPluginId: null,
+						propertiesSchema: { fields: {} },
+						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+						eventSchemaName: { key: "test.rating", namespace: "kernel" },
+					}),
+				);
+				assertExitFails(
+					yield* Effect.exit(
 						runChanges(
 							[
-								eventUpdate({
-									...updateItem(staleId, { properties: { remove: [], set: { rating: 3 } } }),
-									expected: precondition,
-								}),
+								eventUpdate(
+									updateItem("invalid-edit-event", {
+										properties: { remove: [], set: { rating: "invalid" } },
+									}),
+								),
 							],
-							command(commandId),
-						);
-					const matchingStaleExpected = { ...expected, properties: { rating: 2 } };
-					for (const [index, mismatch] of [
-						{ ...matchingStaleExpected, properties: { note: null } },
-						{ ...matchingStaleExpected, sessionEntityId: movedId },
-					].entries()) {
-						const stale = yield* Effect.flip(
-							rejectsEdit(mismatch, `field-precondition-stale-${index}`),
-						);
-						expect(stale).toMatchObject({
-							_tag: "CommitConflict",
-							reason: { code: "event-stale" },
-						});
-					}
-				}),
-			testTimeout,
+							command("invalid-edit-properties"),
+						),
+					),
+					new EventBadRequest({ reason: { code: "invalid-properties" } }),
+				);
+				const unreadable = EntityId.make("unreadable");
+				assertExitFails(
+					yield* Effect.exit(
+						runChanges(
+							[eventUpdate(updateItem("invalid-edit-event", { entityId: unreadable }))],
+							command("unreadable-edit-reference"),
+						),
+					),
+					new CommitConflict({ reason: { entityIds: [unreadable], code: "entity-not-found" } }),
+				);
+				expect(
+					(yield* repository.getEventSnapshot({ userId, eventId }))?.snapshot.properties,
+				).toEqual({ rating: 1 });
+			}),
 		);
 	});
 
 	layer(lifecycleDatabaseLayer(true))("event lifecycle harness", (test) => {
-		test.effect(
-			"rejects a stale event revision when updatedAt is unchanged",
-			() =>
-				Effect.gen(function* () {
-					const repository = yield* EventsRepository;
-					const session = yield* DatabaseSession;
-					const eventId = EventId.make("stale-edit-event");
-					yield* session.transaction(
-						repository.createEvent(new WriteTransaction(), {
-							userId,
-							entityId,
-							id: eventId,
-							eventSchemaSlug,
-							properties: { rating: 1 },
-							eventSchemaPluginId: null,
-							propertiesSchema: { fields: {} },
-							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-							eventSchemaName: { key: "test.rating", namespace: "kernel" },
-						}),
+		test.effect("matches field-scoped preconditions for event updates", () =>
+			Effect.gen(function* () {
+				const repository = yield* EventsRepository;
+				const session = yield* DatabaseSession;
+				const fixture = yield* LifecycleDatabase;
+				const eventId = EventId.make("field-precondition-edit");
+				yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), {
+						userId,
+						entityId,
+						id: eventId,
+						eventSchemaSlug,
+						eventSchemaPluginId: null,
+						propertiesSchema: { fields: {} },
+						properties: { rating: 1, note: "before" },
+						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+						eventSchemaName: { key: "test.rating", namespace: "kernel" },
+					}),
+				);
+				const expected = {
+					entityId,
+					occurredAt: now,
+					sessionEntityId: null,
+					kind: "fields" as const,
+					properties: { rating: 1 },
+					absentProperties: ["missing"],
+				};
+				yield* Effect.promise(() =>
+					fixture.observer.query(
+						'UPDATE event SET properties = \'{"note":"after","rating":1}\'::jsonb, updated_at = $2 WHERE id = $1',
+						[eventId, "2026-09-16T00:00:00.000Z"],
+					),
+				);
+				expect(
+					yield* runChanges(
+						[
+							eventUpdate({
+								...updateItem(eventId, { properties: { remove: [], set: { rating: 2 } } }),
+								expected,
+							}),
+						],
+						command("field-precondition-edit"),
+					),
+				).toEqual([eventId]);
+
+				const staleId = EventId.make("field-precondition-stale");
+				yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), {
+						userId,
+						entityId,
+						id: staleId,
+						eventSchemaSlug,
+						properties: { rating: 2 },
+						eventSchemaPluginId: null,
+						propertiesSchema: { fields: {} },
+						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+						eventSchemaName: { key: "test.rating", namespace: "kernel" },
+					}),
+				);
+				const rejectsEdit = (precondition: EventUpdate["item"]["expected"], commandId: string) =>
+					runChanges(
+						[
+							eventUpdate({
+								...updateItem(staleId, { properties: { remove: [], set: { rating: 3 } } }),
+								expected: precondition,
+							}),
+						],
+						command(commandId),
 					);
-					const before = yield* repository.getEventSnapshot({ userId, eventId });
-					assert(before);
-					const movingPolicies = decidingPolicies(
-						() => Effect.succeed([policyFixture(0, [])]),
-						() =>
-							updateEvent(
-								repository,
-								session,
-								eventId,
-								() => ({ entityId: movedId }),
-								DateTime.toDateUtc(DateTime.makeUnsafe(before.snapshot.updatedAt)),
-							).pipe(Effect.orDie, Effect.as({ action: "allow" as const })),
+				const matchingStaleExpected = { ...expected, properties: { rating: 2 } };
+				for (const [index, mismatch] of [
+					{ ...matchingStaleExpected, properties: { note: null } },
+					{ ...matchingStaleExpected, sessionEntityId: movedId },
+				].entries()) {
+					const stale = yield* Effect.flip(
+						rejectsEdit(mismatch, `field-precondition-stale-${index}`),
 					);
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges(
-								[
-									eventUpdate(
-										updateItem("stale-edit-event", {
-											properties: { remove: [], set: { rating: 2 } },
-										}),
-									),
-								],
-								command("stale-edit"),
-								{ policies: movingPolicies },
-							),
+					expect(stale).toMatchObject({ _tag: "CommitConflict", reason: { code: "event-stale" } });
+				}
+			}),
+		);
+	});
+
+	layer(lifecycleDatabaseLayer(true))("event lifecycle harness", (test) => {
+		test.effect("rejects a stale event revision when updatedAt is unchanged", () =>
+			Effect.gen(function* () {
+				const repository = yield* EventsRepository;
+				const session = yield* DatabaseSession;
+				const eventId = EventId.make("stale-edit-event");
+				yield* session.transaction(
+					repository.createEvent(new WriteTransaction(), {
+						userId,
+						entityId,
+						id: eventId,
+						eventSchemaSlug,
+						properties: { rating: 1 },
+						eventSchemaPluginId: null,
+						propertiesSchema: { fields: {} },
+						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+						eventSchemaName: { key: "test.rating", namespace: "kernel" },
+					}),
+				);
+				const before = yield* repository.getEventSnapshot({ userId, eventId });
+				assert(before);
+				const movingPolicies = decidingPolicies(
+					() => Effect.succeed([policyFixture(0, [])]),
+					() =>
+						updateEvent(
+							repository,
+							session,
+							eventId,
+							() => ({ entityId: movedId }),
+							DateTime.toDateUtc(DateTime.makeUnsafe(before.snapshot.updatedAt)),
+						).pipe(Effect.orDie, Effect.as({ action: "allow" as const })),
+				);
+				assertExitFails(
+					yield* Effect.exit(
+						runChanges(
+							[
+								eventUpdate(
+									updateItem("stale-edit-event", {
+										properties: { remove: [], set: { rating: 2 } },
+									}),
+								),
+							],
+							command("stale-edit"),
+							{ policies: movingPolicies },
 						),
-						new CommitConflict({ reason: { eventId, code: "event-stale" } }),
-					);
-					const after = yield* repository.getEventSnapshot({ userId, eventId });
-					assert(after);
-					expect(after.snapshot.updatedAt).toBe(before.snapshot.updatedAt);
-					expect(after.revision).toBe(before.revision + 1);
-					expect(after.snapshot).toMatchObject({ entityId: movedId, properties: { rating: 1 } });
-				}),
-			testTimeout,
+					),
+					new CommitConflict({ reason: { eventId, code: "event-stale" } }),
+				);
+				const after = yield* repository.getEventSnapshot({ userId, eventId });
+				assert(after);
+				expect(after.snapshot.updatedAt).toBe(before.snapshot.updatedAt);
+				expect(after.revision).toBe(before.revision + 1);
+				expect(after.snapshot).toMatchObject({ entityId: movedId, properties: { rating: 1 } });
+			}),
 		);
 	});
 
@@ -1343,182 +1303,173 @@ describe("Event lifecycle PostgreSQL", () => {
 				}).pipe(Effect.orDie),
 		}),
 	)("event lifecycle harness", (test) => {
-		test.effect(
-			"reprepares field-scoped event edits after ignored state changes",
-			() =>
-				Effect.gen(function* () {
-					retryPolicyInputs.length = 0;
-					const repository = yield* EventsRepository;
-					const session = yield* DatabaseSession;
-					for (const [eventId, note] of [
-						[retryEventId, "before"],
-						[protectedEventId, "protected"],
-					] as const) {
-						yield* session.transaction(
-							repository.createEvent(new WriteTransaction(), {
-								userId,
-								entityId,
-								id: eventId,
-								eventSchemaSlug,
-								eventSchemaPluginId: null,
-								properties: { note, rating: 1 },
-								propertiesSchema: { fields: {} },
-								occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-								eventSchemaName: { key: "test.rating", namespace: "kernel" },
+		test.effect("reprepares field-scoped event edits after ignored state changes", () =>
+			Effect.gen(function* () {
+				retryPolicyInputs.length = 0;
+				const repository = yield* EventsRepository;
+				const session = yield* DatabaseSession;
+				for (const [eventId, note] of [
+					[retryEventId, "before"],
+					[protectedEventId, "protected"],
+				] as const) {
+					yield* session.transaction(
+						repository.createEvent(new WriteTransaction(), {
+							userId,
+							entityId,
+							id: eventId,
+							eventSchemaSlug,
+							eventSchemaPluginId: null,
+							properties: { note, rating: 1 },
+							propertiesSchema: { fields: {} },
+							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+							eventSchemaName: { key: "test.rating", namespace: "kernel" },
+						}),
+					);
+				}
+				const expected = {
+					entityId,
+					occurredAt: now,
+					sessionEntityId: null,
+					kind: "fields" as const,
+					properties: { rating: 1 },
+					absentProperties: ["missing"],
+				};
+				expect(
+					yield* runChanges(
+						[
+							eventUpdate({
+								...updateItem(retryEventId, { properties: { remove: [], set: { rating: 2 } } }),
+								expected,
 							}),
-						);
-					}
-					const expected = {
-						entityId,
-						occurredAt: now,
-						sessionEntityId: null,
-						kind: "fields" as const,
-						properties: { rating: 1 },
-						absentProperties: ["missing"],
-					};
-					expect(
-						yield* runChanges(
+						],
+						command("field-precondition-retry"),
+					),
+				).toEqual([retryEventId]);
+				expect(retryPolicyInputs).toHaveLength(2);
+				const retryResult = yield* repository.getEventSnapshot({ userId, eventId: retryEventId });
+				assert(retryResult);
+				expect(retryResult.snapshot.properties).toEqual({ rating: 2, note: "policy-derived" });
+				expect(retryResult.revision).toBe(2);
+				expect(
+					retryPolicyInputs.map(({ request }) =>
+						request.operation === "update" ? request.before.properties["note"] : null,
+					),
+				).toEqual(["before", "policy-derived"]);
+
+				assertExitFails(
+					yield* Effect.exit(
+						runChanges(
 							[
 								eventUpdate({
-									...updateItem(retryEventId, { properties: { remove: [], set: { rating: 2 } } }),
+									...updateItem(protectedEventId, {
+										properties: { remove: [], set: { rating: 2 } },
+									}),
 									expected,
 								}),
 							],
-							command("field-precondition-retry"),
+							command("field-precondition-protected"),
 						),
-					).toEqual([retryEventId]);
-					expect(retryPolicyInputs).toHaveLength(2);
-					const retryResult = yield* repository.getEventSnapshot({ userId, eventId: retryEventId });
-					assert(retryResult);
-					expect(retryResult.snapshot.properties).toEqual({ rating: 2, note: "policy-derived" });
-					expect(retryResult.revision).toBe(2);
-					expect(
-						retryPolicyInputs.map(({ request }) =>
-							request.operation === "update" ? request.before.properties["note"] : null,
-						),
-					).toEqual(["before", "policy-derived"]);
-
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges(
-								[
-									eventUpdate({
-										...updateItem(protectedEventId, {
-											properties: { remove: [], set: { rating: 2 } },
-										}),
-										expected,
-									}),
-								],
-								command("field-precondition-protected"),
-							),
-						),
-						new CommitConflict({ reason: { code: "event-stale", eventId: protectedEventId } }),
-					);
-					expect(retryPolicyInputs).toHaveLength(3);
-					const protectedResult = yield* repository.getEventSnapshot({
-						userId,
-						eventId: protectedEventId,
-					});
-					assert(protectedResult);
-					expect(protectedResult.snapshot.properties).toEqual({ rating: 99, note: "protected" });
-					expect(protectedResult.revision).toBe(1);
-				}),
-			testTimeout,
+					),
+					new CommitConflict({ reason: { code: "event-stale", eventId: protectedEventId } }),
+				);
+				expect(retryPolicyInputs).toHaveLength(3);
+				const protectedResult = yield* repository.getEventSnapshot({
+					userId,
+					eventId: protectedEventId,
+				});
+				assert(protectedResult);
+				expect(protectedResult.snapshot.properties).toEqual({ rating: 99, note: "protected" });
+				expect(protectedResult.revision).toBe(1);
+			}),
 		);
 	});
 
 	layer(lifecycleDatabaseLayer())("event lifecycle harness", (test) => {
-		test.effect(
-			"rolls back every event in a failed atomic update batch",
-			() =>
-				Effect.gen(function* () {
-					const repository = yield* EventsRepository;
-					const session = yield* DatabaseSession;
-					const fixture = yield* LifecycleDatabase;
-					const eventIds = [EventId.make("atomic-edit-first"), EventId.make("atomic-edit-second")];
-					for (const eventId of eventIds) {
-						yield* session.transaction(
-							repository.createEvent(new WriteTransaction(), {
-								userId,
-								entityId,
-								id: eventId,
-								eventSchemaSlug,
-								properties: { rating: 1 },
-								eventSchemaPluginId: null,
-								propertiesSchema: { fields: {} },
-								occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-								eventSchemaName: { key: "test.rating", namespace: "kernel" },
-							}),
-						);
-					}
-					yield* fixture.failChangePlanning(true);
-					assertExitFails(
-						yield* Effect.exit(
-							runChanges(
-								eventIds.map((eventId, index) =>
-									eventUpdate(
-										updateItem(eventId, { properties: { remove: [], set: { rating: index + 2 } } }),
-									),
-								),
-								command("atomic-event-edit"),
-							),
-						),
-						new DbError({ message: "planning failed after run insertion" }),
+		test.effect("rolls back every event in a failed atomic update batch", () =>
+			Effect.gen(function* () {
+				const repository = yield* EventsRepository;
+				const session = yield* DatabaseSession;
+				const fixture = yield* LifecycleDatabase;
+				const eventIds = [EventId.make("atomic-edit-first"), EventId.make("atomic-edit-second")];
+				for (const eventId of eventIds) {
+					yield* session.transaction(
+						repository.createEvent(new WriteTransaction(), {
+							userId,
+							entityId,
+							id: eventId,
+							eventSchemaSlug,
+							properties: { rating: 1 },
+							eventSchemaPluginId: null,
+							propertiesSchema: { fields: {} },
+							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+							eventSchemaName: { key: "test.rating", namespace: "kernel" },
+						}),
 					);
-					for (const eventId of eventIds) {
-						expect(
-							(yield* repository.getEventSnapshot({ userId, eventId }))?.snapshot.properties,
-						).toEqual({ rating: 1 });
-					}
-				}),
-			testTimeout,
+				}
+				yield* fixture.failChangePlanning(true);
+				assertExitFails(
+					yield* Effect.exit(
+						runChanges(
+							eventIds.map((eventId, index) =>
+								eventUpdate(
+									updateItem(eventId, { properties: { remove: [], set: { rating: index + 2 } } }),
+								),
+							),
+							command("atomic-event-edit"),
+						),
+					),
+					new DbError({ message: "planning failed after run insertion" }),
+				);
+				for (const eventId of eventIds) {
+					expect(
+						(yield* repository.getEventSnapshot({ userId, eventId }))?.snapshot.properties,
+					).toEqual({ rating: 1 });
+				}
+			}),
 		);
 	});
 
 	layer(Layer.provideMerge(lifecycleDatabaseLayer(true), BunCrypto.layerSecureRandom))(
 		"event lifecycle harness",
 		(test) => {
-			test.effect(
-				"rejects an event edit that references another user's managed asset",
-				() =>
-					Effect.gen(function* () {
-						const repository = yield* EventsRepository;
-						const session = yield* DatabaseSession;
-						const foreign = yield* insertManagedAsset(UserId.make("event-asset-foreign"));
-						const eventId = EventId.make("foreign-asset-edit-event");
-						yield* session.transaction(
-							repository.createEvent(new WriteTransaction(), {
-								userId,
-								entityId,
-								id: eventId,
-								eventSchemaSlug,
-								properties: { rating: 1 },
-								eventSchemaPluginId: null,
-								propertiesSchema: { fields: {} },
-								occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-								eventSchemaName: { key: "test.rating", namespace: "kernel" },
-							}),
-						);
-						assertExitFails(
-							yield* Effect.exit(
-								runChanges(
-									[
-										eventUpdate(
-											updateItem("foreign-asset-edit-event", {
-												properties: { remove: [], set: { image: foreign } },
-											}),
-										),
-									],
-									command("foreign-asset-edit"),
-								),
+			test.effect("rejects an event edit that references another user's managed asset", () =>
+				Effect.gen(function* () {
+					const repository = yield* EventsRepository;
+					const session = yield* DatabaseSession;
+					const foreign = yield* insertManagedAsset(UserId.make("event-asset-foreign"));
+					const eventId = EventId.make("foreign-asset-edit-event");
+					yield* session.transaction(
+						repository.createEvent(new WriteTransaction(), {
+							userId,
+							entityId,
+							id: eventId,
+							eventSchemaSlug,
+							properties: { rating: 1 },
+							eventSchemaPluginId: null,
+							propertiesSchema: { fields: {} },
+							occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+							eventSchemaName: { key: "test.rating", namespace: "kernel" },
+						}),
+					);
+					assertExitFails(
+						yield* Effect.exit(
+							runChanges(
+								[
+									eventUpdate(
+										updateItem("foreign-asset-edit-event", {
+											properties: { remove: [], set: { image: foreign } },
+										}),
+									),
+								],
+								command("foreign-asset-edit"),
 							),
-							new EventBadRequest({ reason: { code: "asset-forbidden" } }),
-						);
-						expect(
-							(yield* repository.getEventSnapshot({ userId, eventId }))?.snapshot.properties,
-						).toEqual({ rating: 1 });
-					}),
-				testTimeout,
+						),
+						new EventBadRequest({ reason: { code: "asset-forbidden" } }),
+					);
+					expect(
+						(yield* repository.getEventSnapshot({ userId, eventId }))?.snapshot.properties,
+					).toEqual({ rating: 1 });
+				}),
 			);
 		},
 	);
@@ -1526,33 +1477,30 @@ describe("Event lifecycle PostgreSQL", () => {
 	layer(Layer.merge(lifecycleDatabaseLayer(true), workflowLayer))(
 		"event lifecycle harness",
 		(test) => {
-			test.effect(
-				"orders a command's events by submission across workflow chunks",
-				() =>
-					Effect.gen(function* () {
-						const { observer } = yield* LifecycleDatabase;
-						const created = yield* createRatings("ordered-events", 120);
-						expect(created.count).toBe(120);
-						const { rows } = yield* Effect.promise(() =>
-							observer.query<{ id: string; rating: number }>(
-								`SELECT id, (properties->>'rating')::int AS rating FROM event ORDER BY occurred_at DESC, created_at DESC, id DESC`,
-							),
-						);
-						expect(rows.map(({ rating }) => rating)).toEqual(
-							Array.from({ length: 120 }, (_, index) => 119 - index),
-						);
-						expect(rows[0]?.id).toMatch(/^event_003b_/);
-						expect(rows[119]?.id).toMatch(/^event_0000_/);
-						const replayed = yield* createRatings("ordered-events", 120);
-						expect(replayed.count).toBe(120);
-						const after = yield* Effect.promise(() =>
-							observer.query<{ id: string }>(
-								`SELECT id FROM event ORDER BY occurred_at DESC, created_at DESC, id DESC`,
-							),
-						);
-						expect(after.rows.map(({ id }) => id)).toEqual(rows.map(({ id }) => id));
-					}),
-				testTimeout,
+			test.effect("orders a command's events by submission across workflow chunks", () =>
+				Effect.gen(function* () {
+					const { observer } = yield* LifecycleDatabase;
+					const created = yield* createRatings("ordered-events", 120);
+					expect(created.count).toBe(120);
+					const { rows } = yield* Effect.promise(() =>
+						observer.query<{ id: string; rating: number }>(
+							`SELECT id, (properties->>'rating')::int AS rating FROM event ORDER BY occurred_at DESC, created_at DESC, id DESC`,
+						),
+					);
+					expect(rows.map(({ rating }) => rating)).toEqual(
+						Array.from({ length: 120 }, (_, index) => 119 - index),
+					);
+					expect(rows[0]?.id).toMatch(/^event_003b_/);
+					expect(rows[119]?.id).toMatch(/^event_0000_/);
+					const replayed = yield* createRatings("ordered-events", 120);
+					expect(replayed.count).toBe(120);
+					const after = yield* Effect.promise(() =>
+						observer.query<{ id: string }>(
+							`SELECT id FROM event ORDER BY occurred_at DESC, created_at DESC, id DESC`,
+						),
+					);
+					expect(after.rows.map(({ id }) => id)).toEqual(rows.map(({ id }) => id));
+				}),
 			);
 		},
 	);
@@ -1578,7 +1526,6 @@ describe("Event lifecycle PostgreSQL", () => {
 						expect(rows.map(({ rating }) => rating)).toEqual([0, 2, 1, 0, 2, 1, 0]);
 						expect(rows[0]?.id).toMatch(/^event_0000_/);
 					}),
-				testTimeout,
 			);
 		},
 	);

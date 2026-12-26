@@ -2,8 +2,7 @@ import { describe, expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 
@@ -66,39 +65,36 @@ const seedRun = Effect.fn(function* () {
 
 describe("automation database constraints", () => {
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"rejects unmarked pruning and incomplete automation causation",
-			() =>
-				Effect.gen(function* () {
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							const invalid: Array<typeof tables.automationTrigger.$inferInsert> = [
-								{ ...trigger, payloadPrunedAt: null },
-								{ ...trigger, depth: 1, source: "automation", parentTriggerId: "parent" },
-							];
-							for (const row of invalid) {
-								expect(
-									Result.isFailure(
-										yield* Effect.result(
-											db.transaction((tx) => tx.insert(tables.automationTrigger).values(row)),
-										),
+		test.effect("rejects unmarked pruning and incomplete automation causation", () =>
+			Effect.gen(function* () {
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						const invalid: Array<typeof tables.automationTrigger.$inferInsert> = [
+							{ ...trigger, payloadPrunedAt: null },
+							{ ...trigger, depth: 1, source: "automation", parentTriggerId: "parent" },
+						];
+						for (const row of invalid) {
+							expect(
+								Result.isFailure(
+									yield* Effect.result(
+										db.transaction((tx) => tx.insert(tables.automationTrigger).values(row)),
 									),
-								).toBe(true);
-							}
-							yield* db
-								.insert(tables.automationTrigger)
-								.values({
-									...trigger,
-									depth: 1,
-									source: "automation",
-									parentRunId: "pruned-parent-run",
-									parentTriggerId: "pruned-parent-trigger",
-								});
-							expect((yield* db.select().from(tables.automationTrigger)).length).toBe(1);
-						}),
-					);
-				}),
-			testTimeout,
+								),
+							).toBe(true);
+						}
+						yield* db
+							.insert(tables.automationTrigger)
+							.values({
+								...trigger,
+								depth: 1,
+								source: "automation",
+								parentRunId: "pruned-parent-run",
+								parentTriggerId: "pruned-parent-trigger",
+							});
+						expect((yield* db.select().from(tables.automationTrigger)).length).toBe(1);
+					}),
+				);
+			}),
 		);
 	});
 
@@ -145,35 +141,31 @@ describe("automation database constraints", () => {
 						}),
 					);
 				}),
-			testTimeout,
 		);
 	});
 
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"cascades recipient-owned history without deleting a shared trigger",
-			() =>
-				Effect.gen(function* () {
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							const run = yield* seedRun();
-							yield* db.insert(tables.scriptRun).values({ ...run, executionUserId: "owner" });
-							yield* db.insert(tables.automationTriggerRecipient).values([
-								{ userId: "owner", triggerId: trigger.id },
-								{ userId: "recipient", triggerId: trigger.id },
-							]);
-							yield* db.delete(tables.user).where(eq(tables.user.id, "owner"));
-							expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
-							expect(
-								(yield* db.select().from(tables.automationTrigger)).map(({ id }) => id),
-							).toEqual([trigger.id]);
-							expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([
-								{ userId: "recipient", triggerId: trigger.id },
-							]);
-						}),
-					);
-				}),
-			testTimeout,
+		test.effect("cascades recipient-owned history without deleting a shared trigger", () =>
+			Effect.gen(function* () {
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						const run = yield* seedRun();
+						yield* db.insert(tables.scriptRun).values({ ...run, executionUserId: "owner" });
+						yield* db.insert(tables.automationTriggerRecipient).values([
+							{ userId: "owner", triggerId: trigger.id },
+							{ userId: "recipient", triggerId: trigger.id },
+						]);
+						yield* db.delete(tables.user).where(eq(tables.user.id, "owner"));
+						expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
+						expect((yield* db.select().from(tables.automationTrigger)).map(({ id }) => id)).toEqual(
+							[trigger.id],
+						);
+						expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([
+							{ userId: "recipient", triggerId: trigger.id },
+						]);
+					}),
+				);
+			}),
 		);
 	});
 });

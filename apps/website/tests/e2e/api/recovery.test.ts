@@ -2,7 +2,6 @@ import { expect } from "bun:test";
 
 import { startFakeHttpServerScoped } from "@ryot-io/testing/fake-http-server";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { webRequest } from "@ryot-io/testing/web-request";
 import { DateTime, Effect } from "effect";
 
@@ -72,7 +71,6 @@ websiteTest((test) => {
 				expect(yield* site.completedEvent(eventId)).toMatchObject({ notice: null, pending: null });
 				expect(yield* site.purchasesFor(customerId)).toHaveLength(0);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -99,7 +97,6 @@ websiteTest((test) => {
 				]);
 				expect(yield* site.completedEvent(eventId)).toMatchObject({ pending: null });
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -125,7 +122,6 @@ websiteTest((test) => {
 				expect(yield* site.purchasesFor(customerId)).toHaveLength(0);
 				expect(site.inbox.messages).toHaveLength(count);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -172,7 +168,6 @@ websiteTest((test) => {
 					expect(unchanged).toEqual(grant);
 				}
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -207,6 +202,5 @@ websiteTest((test) => {
 					keyId: "key_retry",
 				});
 			}),
-		testTimeout,
 	);
 });

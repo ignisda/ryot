@@ -5,8 +5,7 @@ import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/bra
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -98,7 +97,6 @@ layer(
 					(yield* ingestion.recoverable({ after: null, before: "2030-01-01T00:00:00.000Z" })).runs,
 				).toEqual([]);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"keyset recovery crosses an unreleasable first page and excludes owners after the cutoff",
@@ -212,77 +210,73 @@ layer(
 				expect(second.next).toBeNull();
 				expect(second.runs.map((owner) => owner.runId)).not.toContain(owners[107]);
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"keyset recovery pages runs whose creation times were written by the database",
-		() =>
-			Effect.gen(function* () {
-				const database = yield* DatabaseSession;
-				const repository = yield* ImportsRepository;
-				const userId = UserId.make("database-time-user");
-				const integrationId = IntegrationId.make("database-time-integration");
-				const before = DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-03T11:30:00.000Z"));
-				yield* database.run((db) =>
-					db
-						.insert(tables.user)
-						.values({ id: userId, name: "Database time", email: "database-time@example.test" }),
+	test.effect("keyset recovery pages runs whose creation times were written by the database", () =>
+		Effect.gen(function* () {
+			const database = yield* DatabaseSession;
+			const repository = yield* ImportsRepository;
+			const userId = UserId.make("database-time-user");
+			const integrationId = IntegrationId.make("database-time-integration");
+			const before = DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-03T11:30:00.000Z"));
+			yield* database.run((db) =>
+				db
+					.insert(tables.user)
+					.values({ id: userId, name: "Database time", email: "database-time@example.test" }),
+			);
+			yield* database.run((db) =>
+				db
+					.insert(tables.integration)
+					.values({
+						userId,
+						lot: "sink",
+						id: integrationId,
+						provider: "data-json",
+						providerSpecifics: {},
+						clientProviderSpecifics: {},
+						webhookToken: "database-time-token",
+						extraSettings: { disableOnContinuousErrors: false },
+					}),
+			);
+			const runIds = [];
+			for (const fraction of ["000100", "000200", "000300", "001100", "002200"]) {
+				const id = yield* database.transaction(
+					repository.createBlockedRun({
+						userId,
+						integrationId,
+						inputSummary: {},
+						acceptedAt: before,
+						source: "data-json",
+						integrationLot: "sink",
+						pluginInstallationId: null,
+						blockReasons: [{ key: "endpoint", code: "configuration-required" }],
+					}),
 				);
 				yield* database.run((db) =>
-					db
-						.insert(tables.integration)
-						.values({
-							userId,
-							lot: "sink",
-							id: integrationId,
-							provider: "data-json",
-							providerSpecifics: {},
-							clientProviderSpecifics: {},
-							webhookToken: "database-time-token",
-							extraSettings: { disableOnContinuousErrors: false },
-						}),
+					db.execute(
+						sql`update import_run set created_at = ${`2026-10-03T11:00:00.${fraction}Z`}::timestamptz, block_deadline = ${`2026-10-03T11:00:00.${fraction}Z`}::timestamptz + interval '168 hours' where id = ${id}`,
+					),
 				);
-				const runIds = [];
-				for (const fraction of ["000100", "000200", "000300", "001100", "002200"]) {
-					const id = yield* database.transaction(
-						repository.createBlockedRun({
-							userId,
-							integrationId,
-							inputSummary: {},
-							acceptedAt: before,
-							source: "data-json",
-							integrationLot: "sink",
-							pluginInstallationId: null,
-							blockReasons: [{ key: "endpoint", code: "configuration-required" }],
-						}),
-					);
-					yield* database.run((db) =>
-						db.execute(
-							sql`update import_run set created_at = ${`2026-10-03T11:00:00.${fraction}Z`}::timestamptz, block_deadline = ${`2026-10-03T11:00:00.${fraction}Z`}::timestamptz + interval '168 hours' where id = ${id}`,
-						),
-					);
-					runIds.push(id);
+				runIds.push(id);
+			}
+			const page = (after: null | IngestionRecoveryCursor) =>
+				repository.listIntegrationRecoveryRuns({ after, before, limit: 1 });
+			const paged = [];
+			let after: null | IngestionRecoveryCursor = null;
+			for (let attempt = 0; attempt < 5; attempt++) {
+				const rows: ReadonlyArray<{ run: typeof tables.importRun.$inferSelect }> =
+					yield* page(after);
+				const last = rows.at(-1)?.run;
+				if (!last) {
+					break;
 				}
-				const page = (after: null | IngestionRecoveryCursor) =>
-					repository.listIntegrationRecoveryRuns({ after, before, limit: 1 });
-				const paged = [];
-				let after: null | IngestionRecoveryCursor = null;
-				for (let attempt = 0; attempt < 5; attempt++) {
-					const rows: ReadonlyArray<{ run: typeof tables.importRun.$inferSelect }> =
-						yield* page(after);
-					const last = rows.at(-1)?.run;
-					if (!last) {
-						break;
-					}
-					paged.push(last.id);
-					after = {
-						id: ImportRunId.make(last.id),
-						createdAt: IsoUtcString.make(last.createdAt.toISOString()),
-					};
-				}
-				expect(paged).toEqual([...runIds.slice(0, 3).sort(), ...runIds.slice(3)]);
-			}),
-		testTimeout,
+				paged.push(last.id);
+				after = {
+					id: ImportRunId.make(last.id),
+					createdAt: IsoUtcString.make(last.createdAt.toISOString()),
+				};
+			}
+			expect(paged).toEqual([...runIds.slice(0, 3).sort(), ...runIds.slice(3)]);
+		}),
 	);
 	test.effect(
 		"captures a database-clock cutoff after committed database-timestamped admission",
@@ -339,6 +333,5 @@ layer(
 				} while (after);
 				expect(recovered).toContain(ImportRunId.make(owner.id));
 			}),
-		testTimeout,
 	);
 });

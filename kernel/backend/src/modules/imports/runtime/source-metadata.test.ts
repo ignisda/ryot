@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { PluginId } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import type { UploadSource } from "#modules/plugins/catalog/sources";
@@ -88,66 +87,60 @@ const registeredSource = (overrides: Partial<UploadSource> = {}): UploadSource =
 	...overrides,
 });
 
-it.effect(
-	"returns only the visible required upload after schema parsing",
-	() =>
-		Effect.gen(function* () {
-			const source = registeredSource({
-				inputSchema: {
-					unknownKeys: "strict",
-					fields: {
-						historyUploadToken: uploadProperty(["csv"]),
-						ratingsUploadToken: uploadProperty(["json"]),
-						mode: {
-							type: "enum",
-							label: "Import mode",
-							description: "Import mode",
-							validation: { required: true },
-							choices: { kind: "static", values: [{ value: "history" }, { value: "ratings" }] },
-						},
+it.effect("returns only the visible required upload after schema parsing", () =>
+	Effect.gen(function* () {
+		const source = registeredSource({
+			inputSchema: {
+				unknownKeys: "strict",
+				fields: {
+					historyUploadToken: uploadProperty(["csv"]),
+					ratingsUploadToken: uploadProperty(["json"]),
+					mode: {
+						type: "enum",
+						label: "Import mode",
+						description: "Import mode",
+						validation: { required: true },
+						choices: { kind: "static", values: [{ value: "history" }, { value: "ratings" }] },
 					},
-					rules: [
-						{
-							kind: "visibility",
-							path: ["ratingsUploadToken"],
-							visibility: { hidden: true },
-							when: { operator: "eq", path: ["mode"], value: "history" },
-						},
-						{
-							kind: "visibility",
-							path: ["historyUploadToken"],
-							visibility: { hidden: true },
-							when: { operator: "eq", path: ["mode"], value: "ratings" },
-						},
-					],
 				},
-			});
-			const properties = yield* parseRegistryImportSourceInput(source, {
-				mode: "history",
-				source: source.reference,
-				historyUploadToken: "history",
-			});
+				rules: [
+					{
+						kind: "visibility",
+						path: ["ratingsUploadToken"],
+						visibility: { hidden: true },
+						when: { operator: "eq", path: ["mode"], value: "history" },
+					},
+					{
+						kind: "visibility",
+						path: ["historyUploadToken"],
+						visibility: { hidden: true },
+						when: { operator: "eq", path: ["mode"], value: "ratings" },
+					},
+				],
+			},
+		});
+		const properties = yield* parseRegistryImportSourceInput(source, {
+			mode: "history",
+			source: source.reference,
+			historyUploadToken: "history",
+		});
 
-			expect(registryImportSourceFileInputs(source, properties)).toEqual([
-				{ uploadToken: "history", key: "historyUploadToken", allowedExtensions: ["csv"] },
-			]);
-		}),
-	testTimeout,
+		expect(registryImportSourceFileInputs(source, properties)).toEqual([
+			{ uploadToken: "history", key: "historyUploadToken", allowedExtensions: ["csv"] },
+		]);
+	}),
 );
 
-it.effect(
-	"rejects reserved internal fields before schema parsing",
-	() =>
-		Effect.gen(function* () {
-			const error = yield* Effect.flip(
-				parseRegistryImportSourceInput(registeredSource(), {
-					integrationId: "spoofed",
-					source: registeredSource().reference,
-				}),
-			);
-			expect(error).toBe("Import source payload field is reserved: integrationId");
-		}),
-	testTimeout,
+it.effect("rejects reserved internal fields before schema parsing", () =>
+	Effect.gen(function* () {
+		const error = yield* Effect.flip(
+			parseRegistryImportSourceInput(registeredSource(), {
+				integrationId: "spoofed",
+				source: registeredSource().reference,
+			}),
+		);
+		expect(error).toBe("Import source payload field is reserved: integrationId");
+	}),
 );
 
 const epsilonSource = () =>
@@ -176,39 +169,33 @@ const epsilonSource = () =>
 		},
 	});
 
-it.effect(
-	"accepts a single conditional upload token and leaves the sibling null",
-	() =>
-		Effect.gen(function* () {
-			const source = epsilonSource();
-			const properties = yield* parseRegistryImportSourceInput(source, {
-				source: source.reference,
-				secondaryUploadToken: null,
-				primaryUploadToken: "primary",
-			});
+it.effect("accepts a single conditional upload token and leaves the sibling null", () =>
+	Effect.gen(function* () {
+		const source = epsilonSource();
+		const properties = yield* parseRegistryImportSourceInput(source, {
+			source: source.reference,
+			secondaryUploadToken: null,
+			primaryUploadToken: "primary",
+		});
 
-			expect(registryImportSourceFileInputs(source, properties)).toEqual([
-				{ uploadToken: "primary", key: "primaryUploadToken", allowedExtensions: ["xml"] },
-			]);
-		}),
-	testTimeout,
+		expect(registryImportSourceFileInputs(source, properties)).toEqual([
+			{ uploadToken: "primary", key: "primaryUploadToken", allowedExtensions: ["xml"] },
+		]);
+	}),
 );
 
-it.effect(
-	"builds payload from decoded properties and replaces upload tokens with markers",
-	() =>
-		Effect.gen(function* () {
-			const source = registeredSource();
-			const properties = yield* parseRegistryImportSourceInput(source, {
-				uploadToken: "nu",
-				profileName: "Kids",
-				source: source.reference,
-			});
+it.effect("builds payload from decoded properties and replaces upload tokens with markers", () =>
+	Effect.gen(function* () {
+		const source = registeredSource();
+		const properties = yield* parseRegistryImportSourceInput(source, {
+			uploadToken: "nu",
+			profileName: "Kids",
+			source: source.reference,
+		});
 
-			expect(buildImportSourcePayload(properties, source)).toEqual({
-				profileName: "Kids",
-				uploadToken: "uploadToken",
-			});
-		}),
-	testTimeout,
+		expect(buildImportSourcePayload(properties, source)).toEqual({
+			profileName: "Kids",
+			uploadToken: "uploadToken",
+		});
+	}),
 );

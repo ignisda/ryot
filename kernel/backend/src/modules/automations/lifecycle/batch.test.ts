@@ -6,8 +6,7 @@ import {
 } from "@ryot-io/contract/modules/automations/lifecycle";
 import { AutomationExecutionId, UserId } from "@ryot-io/contract/schema/brands";
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import { lifecycleBatchTriggers } from "./batch";
@@ -57,34 +56,31 @@ const relationshipChange = Effect.fnUntraced(function* (index: number, withPopul
 });
 
 describe("lifecycle batch triggers", () => {
-	it.effect(
-		"splits a write into replay-stable chunks that fit the sandbox input budget",
-		() =>
-			Effect.gen(function* () {
-				const changes = yield* Effect.forEach(
-					Array.from({ length: 200 }, (_, index) => index),
-					(index) => relationshipChange(index),
+	it.effect("splits a write into replay-stable chunks that fit the sandbox input budget", () =>
+		Effect.gen(function* () {
+			const changes = yield* Effect.forEach(
+				Array.from({ length: 200 }, (_, index) => index),
+				(index) => relationshipChange(index),
+			);
+			const input = { command, identity: ["links"], resource: "relationship" } as const;
+			const triggers = yield* lifecycleBatchTriggers(input, 200, changes);
+			const items = triggers.flatMap(({ payload }): ReadonlyArray<unknown> =>
+				payload?.operation === "batch" ? payload.items : [],
+			);
+			expect(triggers.length).toBeGreaterThan(1);
+			expect(items).toEqual(changes.map(({ payload }) => payload));
+			for (const { payload } of triggers) {
+				expect((yield* encodeJson(payload)).length).toBeLessThanOrEqual(
+					SANDBOX_LIMITS.execution.contextBytes / 2,
 				);
-				const input = { command, identity: ["links"], resource: "relationship" } as const;
-				const triggers = yield* lifecycleBatchTriggers(input, 200, changes);
-				const items = triggers.flatMap(({ payload }): ReadonlyArray<unknown> =>
-					payload?.operation === "batch" ? payload.items : [],
-				);
-				expect(triggers.length).toBeGreaterThan(1);
-				expect(items).toEqual(changes.map(({ payload }) => payload));
-				for (const { payload } of triggers) {
-					expect((yield* encodeJson(payload)).length).toBeLessThanOrEqual(
-						SANDBOX_LIMITS.execution.contextBytes / 2,
-					);
-				}
-				expect((yield* lifecycleBatchTriggers(input, 200, changes)).map(({ id }) => id)).toEqual(
-					triggers.map(({ id }) => id),
-				);
-				expect((yield* lifecycleBatchTriggers(input, 3, changes)).length).toBeGreaterThan(
-					triggers.length,
-				);
-			}),
-		testTimeout,
+			}
+			expect((yield* lifecycleBatchTriggers(input, 200, changes)).map(({ id }) => id)).toEqual(
+				triggers.map(({ id }) => id),
+			);
+			expect((yield* lifecycleBatchTriggers(input, 3, changes)).length).toBeGreaterThan(
+				triggers.length,
+			);
+		}),
 	);
 
 	it.effect(
@@ -105,6 +101,5 @@ describe("lifecycle batch triggers", () => {
 					(yield* encodeJson(trigger?.payload)).length - (yield* encodeJson(change.payload)).length,
 				).toBeLessThan(100);
 			}),
-		testTimeout,
 	);
 });

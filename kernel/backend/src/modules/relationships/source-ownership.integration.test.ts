@@ -5,8 +5,7 @@ import { EntityId, EntitySchemaSlug } from "@ryot-io/contract/schema/brands";
 import { definitionSourceFromSnapshot } from "@ryot-io/definitions/snapshot";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { DefinitionRepository } from "#modules/definitions/repository";
@@ -29,143 +28,122 @@ import {
 import { RelationshipsService } from "./service";
 
 layer(relationshipChangeSetsLayer({ userWritePolicy: "source-owner" }))((test) => {
-	test.effect(
-		"rejects personal creates from global sources",
-		() =>
-			Effect.gen(function* () {
-				assertExitFails(
-					yield* Effect.exit(
-						writeRelationship("upsert", baseInput, command("owned-source-create")),
-					),
-					new RelationshipBadRequest({ reason: { sourceEntityId, code: "source-not-owned" } }),
-				);
-				expect(
-					yield* (yield* DatabaseSession).run((db) => db.select().from(tables.relationship)),
-				).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects personal creates from global sources", () =>
+		Effect.gen(function* () {
+			assertExitFails(
+				yield* Effect.exit(writeRelationship("upsert", baseInput, command("owned-source-create"))),
+				new RelationshipBadRequest({ reason: { sourceEntityId, code: "source-not-owned" } }),
+			);
+			expect(
+				yield* (yield* DatabaseSession).run((db) => db.select().from(tables.relationship)),
+			).toEqual([]);
+		}),
 	);
 });
 
 layer(relationshipChangeSetsLayer({ userWritePolicy: "source-owner" }))((test) => {
-	test.effect(
-		"permits a user-owned source to reference a global target",
-		() =>
-			Effect.gen(function* () {
-				const entities = yield* EntitiesRepository;
-				const [source] = yield* entities.insertMany([
-					{
+	test.effect("permits a user-owned source to reference a global target", () =>
+		Effect.gen(function* () {
+			const entities = yield* EntitiesRepository;
+			const [source] = yield* entities.insertMany([
+				{
+					userId,
+					name: "Owned",
+					scope: "user",
+					properties: {},
+					populatedAt: null,
+					entitySchemaPluginId: null,
+					id: EntityId.make("owned-source"),
+					entitySchemaSlug: EntitySchemaSlug.make("fixture"),
+				},
+			]);
+			assert(source);
+			const input = { ...baseInput, sourceEntityId: source.id };
+			expect(
+				(yield* writeRelationship("upsert", input, command("owned-allowed"))).relationship
+					?.sourceEntityId,
+			).toBe(source.id);
+		}),
+	);
+});
+
+layer(relationshipChangeSetsLayer({ userWritePolicy: "source-owner" }))((test) => {
+	test.effect("rejects deletion of personal links on global sources", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db
+					.insert(tables.relationship)
+					.values({
 						userId,
-						name: "Owned",
-						scope: "user",
-						properties: {},
-						populatedAt: null,
-						entitySchemaPluginId: null,
-						id: EntityId.make("owned-source"),
-						entitySchemaSlug: EntitySchemaSlug.make("fixture"),
-					},
-				]);
-				assert(source);
-				const input = { ...baseInput, sourceEntityId: source.id };
-				expect(
-					(yield* writeRelationship("upsert", input, command("owned-allowed"))).relationship
-						?.sourceEntityId,
-				).toBe(source.id);
-			}),
-		testTimeout,
+						sourceEntityId,
+						targetEntityId,
+						id: "preexisting-link",
+						properties: { rank: 1 },
+						relationshipSchemaPluginId: null,
+						relationshipSchemaSlug: baseInput.relationshipSchemaSlug,
+					}),
+			);
+			assertExitFails(
+				yield* Effect.exit(writeRelationship("delete", baseInput, command("denied-delete"))),
+				new RelationshipBadRequest({ reason: { sourceEntityId, code: "source-not-owned" } }),
+			);
+			expect(
+				(yield* session.run((db) => db.select().from(tables.relationship))).map(
+					({ properties }) => properties,
+				),
+			).toEqual([{ rank: 1 }]);
+		}),
 	);
 });
 
 layer(relationshipChangeSetsLayer({ userWritePolicy: "source-owner" }))((test) => {
-	test.effect(
-		"rejects deletion of personal links on global sources",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db
-						.insert(tables.relationship)
-						.values({
-							userId,
-							sourceEntityId,
-							targetEntityId,
-							id: "preexisting-link",
-							properties: { rank: 1 },
-							relationshipSchemaPluginId: null,
-							relationshipSchemaSlug: baseInput.relationshipSchemaSlug,
-						}),
-				);
-				assertExitFails(
-					yield* Effect.exit(writeRelationship("delete", baseInput, command("denied-delete"))),
-					new RelationshipBadRequest({ reason: { sourceEntityId, code: "source-not-owned" } }),
-				);
-				expect(
-					(yield* session.run((db) => db.select().from(tables.relationship))).map(
-						({ properties }) => properties,
-					),
-				).toEqual([{ rank: 1 }]);
-			}),
-		testTimeout,
-	);
-});
-
-layer(relationshipChangeSetsLayer({ userWritePolicy: "source-owner" }))((test) => {
-	test.effect(
-		"allows authorized global reconciliation without a sandbox policy",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* RelationshipsService;
-				const session = yield* DatabaseSession;
-				const result = yield* session.transaction(
-					service.persistPlannedReconciliation(
-						new WriteTransaction(),
-						[
-							{
-								relationshipSchema: baseInput.relationshipSchema,
-								relationships: [{ sourceEntityId, targetEntityId, properties: { rank: 1 } }],
-								selector: {
-									type: "anchored",
-									direction: "outgoing",
-									anchorEntityId: sourceEntityId,
-								},
-							},
-						],
-						command("global-provider-population"),
-						{ scope: "global" },
-					),
-				);
-				expect(result).toMatchObject([{ created: 1 }]);
-			}),
-		testTimeout,
+	test.effect("allows authorized global reconciliation without a sandbox policy", () =>
+		Effect.gen(function* () {
+			const service = yield* RelationshipsService;
+			const session = yield* DatabaseSession;
+			const result = yield* session.transaction(
+				service.persistPlannedReconciliation(
+					new WriteTransaction(),
+					[
+						{
+							relationshipSchema: baseInput.relationshipSchema,
+							relationships: [{ sourceEntityId, targetEntityId, properties: { rank: 1 } }],
+							selector: { type: "anchored", direction: "outgoing", anchorEntityId: sourceEntityId },
+						},
+					],
+					command("global-provider-population"),
+					{ scope: "global" },
+				),
+			);
+			expect(result).toMatchObject([{ created: 1 }]);
+		}),
 	);
 });
 
 layer(relationshipChangeSetsLayer())((test) => {
-	test.effect(
-		"rechecks source ownership at the prepared commit after schema policy changes",
-		() =>
-			Effect.gen(function* () {
-				const prepared = yield* prepareUserChange({
-					mode: "upsert",
-					input: baseInput,
-					command: command("prepared-before-policy"),
-				});
-				const definitions = yield* DefinitionRepository;
-				const source = definitionSourceFromSnapshot(yield* definitions.getGlobalSnapshot);
-				yield* definitions.replaceKernelDefinitions({
-					...source,
-					relationshipSchemas: source.relationshipSchemas.map((schema) =>
-						Object.assign({}, schema, { userWritePolicy: "source-owner" as const }),
-					),
-				});
-				assertExitFails(
-					yield* Effect.exit(persistPrepared(prepared)),
-					new RelationshipBadRequest({ reason: { sourceEntityId, code: "source-not-owned" } }),
-				);
-				expect(
-					yield* (yield* DatabaseSession).run((db) => db.select().from(tables.relationship)),
-				).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rechecks source ownership at the prepared commit after schema policy changes", () =>
+		Effect.gen(function* () {
+			const prepared = yield* prepareUserChange({
+				mode: "upsert",
+				input: baseInput,
+				command: command("prepared-before-policy"),
+			});
+			const definitions = yield* DefinitionRepository;
+			const source = definitionSourceFromSnapshot(yield* definitions.getGlobalSnapshot);
+			yield* definitions.replaceKernelDefinitions({
+				...source,
+				relationshipSchemas: source.relationshipSchemas.map((schema) =>
+					Object.assign({}, schema, { userWritePolicy: "source-owner" as const }),
+				),
+			});
+			assertExitFails(
+				yield* Effect.exit(persistPrepared(prepared)),
+				new RelationshipBadRequest({ reason: { sourceEntityId, code: "source-not-owned" } }),
+			);
+			expect(
+				yield* (yield* DatabaseSession).run((db) => db.select().from(tables.relationship)),
+			).toEqual([]);
+		}),
 	);
 });

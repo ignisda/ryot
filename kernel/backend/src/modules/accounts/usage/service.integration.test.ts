@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { type AuthorizationContext, OAUTH_WEB_CLIENT_ID } from "@ryot-io/contract/oauth";
 import { ImportRunId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -138,7 +137,6 @@ layer(isolatedDatabaseLayer("usage"))((test) => {
 				const moved = yield* start("third");
 				expect((yield* moved.command("one", auth, { kind: "status" }))?.allowed).toBe(false);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -277,6 +275,5 @@ layer(isolatedDatabaseLayer("usage"))((test) => {
 					connected: 0,
 				});
 			}),
-		testTimeout,
 	);
 });

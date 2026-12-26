@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import * as BunHttpPlatform from "@effect/platform-bun/BunHttpPlatform";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 import {
 	HttpEffect,
@@ -60,7 +59,6 @@ it.effect(
 				}),
 			({ dispose }) => Effect.promise(dispose),
 		),
-	testTimeout,
 );
 
 const encodingOf = Effect.fnUntraced(function* (path: string, contentType: string) {
@@ -76,14 +74,11 @@ const encodingOf = Effect.fnUntraced(function* (path: string, contentType: strin
 });
 
 layer(BunHttpPlatform.layer)("compression", (test) => {
-	test.effect(
-		"compresses replies, except sign-in ones and live updates",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* encodingOf("/api/ryotql", "application/json")).toBe("br");
-				expect(yield* encodingOf("/api/auth/get-session", "application/json")).toBeNull();
-				expect(yield* encodingOf("/api/events", "text/event-stream")).toBeNull();
-			}),
-		testTimeout,
+	test.effect("compresses replies, except sign-in ones and live updates", () =>
+		Effect.gen(function* () {
+			expect(yield* encodingOf("/api/ryotql", "application/json")).toBe("br");
+			expect(yield* encodingOf("/api/auth/get-session", "application/json")).toBeNull();
+			expect(yield* encodingOf("/api/events", "text/event-stream")).toBeNull();
+		}),
 	);
 });

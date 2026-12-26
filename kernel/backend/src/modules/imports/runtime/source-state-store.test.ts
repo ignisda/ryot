@@ -5,8 +5,7 @@ import { BunServices } from "@effect/platform-bun";
 import type { IngestionCapture } from "@ryot-io/contract/modules/imports/ingestion";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Layer } from "effect";
 
 import {
@@ -145,13 +144,9 @@ it.effect(
 		Effect.gen(function* () {
 			return yield* runStateCase(false).pipe(Effect.provideContext(yield* Layer.build(platform)));
 		}),
-	testTimeout,
 );
-it.effect(
-	"rejects changed admitted credentials on replay",
-	() =>
-		Effect.gen(function* () {
-			return yield* runStateCase(true).pipe(Effect.provideContext(yield* Layer.build(platform)));
-		}),
-	testTimeout,
+it.effect("rejects changed admitted credentials on replay", () =>
+	Effect.gen(function* () {
+		return yield* runStateCase(true).pipe(Effect.provideContext(yield* Layer.build(platform)));
+	}),
 );

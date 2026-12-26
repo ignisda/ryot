@@ -6,8 +6,7 @@ import { UploadBadRequest } from "@ryot-io/contract/modules/assets/schemas";
 import type { BackupRunFailure } from "@ryot-io/contract/modules/backups/schemas";
 import { BackupRunId, UserId } from "@ryot-io/contract/schema/brands";
 import { defaultUserPreferences } from "@ryot-io/contract/schema/user-preferences";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Stream } from "effect";
 
 import { ObjectStorageService } from "#modules/assets/storage/object-storage";
@@ -87,7 +86,6 @@ layer(recordingOperationsLayer)((test) => {
 				);
 				expect(yield* calls.calls).toEqual([...before, "begin", "build", "fail"]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -169,19 +167,16 @@ const ambiguousCompletionLayer = ExportBackupOperationsLive.pipe(
 );
 
 layer(ambiguousCompletionLayer)((test) => {
-	test.effect(
-		"preserves an artifact after an ambiguous export completion",
-		() =>
-			Effect.gen(function* () {
-				const operations = yield* ExportBackupOperations;
-				const cleanup = yield* FakeExportCleanup;
-				const error = yield* operations.complete({ runId, userId }, artifact).pipe(Effect.flip);
-				expect(error._tag).toBe("InternalError");
-				yield* operations.fail({ runId, userId }, error, artifact);
-				expect(yield* cleanup.deletes).toBe(0);
-				expect(yield* cleanup.failures).toBe(0);
-			}),
-		testTimeout,
+	test.effect("preserves an artifact after an ambiguous export completion", () =>
+		Effect.gen(function* () {
+			const operations = yield* ExportBackupOperations;
+			const cleanup = yield* FakeExportCleanup;
+			const error = yield* operations.complete({ runId, userId }, artifact).pipe(Effect.flip);
+			expect(error._tag).toBe("InternalError");
+			yield* operations.fail({ runId, userId }, error, artifact);
+			expect(yield* cleanup.deletes).toBe(0);
+			expect(yield* cleanup.failures).toBe(0);
+		}),
 	);
 });
 
@@ -251,22 +246,19 @@ const archiveFailureLayer = ExportBackupOperationsLive.pipe(
 );
 
 layer(archiveFailureLayer)((test) => {
-	test.effect(
-		"preserves an archive limit failure when storage masks the stream error",
-		() =>
-			Effect.gen(function* () {
-				const operations = yield* ExportBackupOperations;
-				const error = yield* operations.build({ runId, userId }).pipe(Effect.flip);
-				expect(error).toBeInstanceOf(BackupArchiveError);
-				yield* operations.fail({ runId, userId }, error);
-				expect(yield* (yield* ExportFailureRecorder).failure).toEqual({
-					code: "archive-invalid",
-					path: "entities.ndjson",
-					issue: "entry-too-large",
-					maxBytes: ARCHIVE_LIMITS.maxEntryBytes,
-					actualBytes: ARCHIVE_LIMITS.maxEntryBytes + 1,
-				});
-			}),
-		testTimeout,
+	test.effect("preserves an archive limit failure when storage masks the stream error", () =>
+		Effect.gen(function* () {
+			const operations = yield* ExportBackupOperations;
+			const error = yield* operations.build({ runId, userId }).pipe(Effect.flip);
+			expect(error).toBeInstanceOf(BackupArchiveError);
+			yield* operations.fail({ runId, userId }, error);
+			expect(yield* (yield* ExportFailureRecorder).failure).toEqual({
+				code: "archive-invalid",
+				path: "entities.ndjson",
+				issue: "entry-too-large",
+				maxBytes: ARCHIVE_LIMITS.maxEntryBytes,
+				actualBytes: ARCHIVE_LIMITS.maxEntryBytes + 1,
+			});
+		}),
 	);
 });

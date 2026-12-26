@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { DbError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Cause, Effect, Exit, Schema } from "effect";
 import { Workflow } from "effect/workflow";
 
@@ -22,24 +21,21 @@ const workflow = Workflow.make("AdmittedWorkflow", {
 	payload: Schema.Struct({ key: Schema.String }),
 });
 
-it.effect(
-	"admits the execution derived from its payload under the given account",
-	() =>
-		Effect.gen(function* () {
-			const engine = makeWorkflowEngine({
-				execute: (definition, options) =>
-					Effect.gen(function* () {
-						expect(definition).toBe<unknown>(workflow);
-						expect(yield* WorkflowAdmissionAccount).toEqual(account);
-						return options.executionId;
-					}),
-			});
-			const executionId = yield* workflow.executionId({ key: "derived" });
-			expect(
-				yield* dispatchAdmittedWorkflow(engine, workflow, account, { payload: { key: "derived" } }),
-			).toBe(executionId);
-		}),
-	testTimeout,
+it.effect("admits the execution derived from its payload under the given account", () =>
+	Effect.gen(function* () {
+		const engine = makeWorkflowEngine({
+			execute: (definition, options) =>
+				Effect.gen(function* () {
+					expect(definition).toBe<unknown>(workflow);
+					expect(yield* WorkflowAdmissionAccount).toEqual(account);
+					return options.executionId;
+				}),
+		});
+		const executionId = yield* workflow.executionId({ key: "derived" });
+		expect(
+			yield* dispatchAdmittedWorkflow(engine, workflow, account, { payload: { key: "derived" } }),
+		).toBe(executionId);
+	}),
 );
 
 const dispatch = (defect: unknown) =>
@@ -52,17 +48,14 @@ const dispatch = (defect: unknown) =>
 		),
 	);
 
-it.effect(
-	"fails a fenced admission as a database error and keeps other defects",
-	() =>
-		Effect.gen(function* () {
-			const message = "Mutation command account is being retired";
-			assertExitFails(
-				yield* dispatch(new WorkflowAccountRejected({ message })),
-				new DbError({ message }),
-			);
-			const unrelated = yield* dispatch("engine failure");
-			expect(Exit.isFailure(unrelated) && Cause.squash(unrelated.cause)).toBe("engine failure");
-		}),
-	testTimeout,
+it.effect("fails a fenced admission as a database error and keeps other defects", () =>
+	Effect.gen(function* () {
+		const message = "Mutation command account is being retired";
+		assertExitFails(
+			yield* dispatch(new WorkflowAccountRejected({ message })),
+			new DbError({ message }),
+		);
+		const unrelated = yield* dispatch("engine failure");
+		expect(Exit.isFailure(unrelated) && Cause.squash(unrelated.cause)).toBe("engine failure");
+	}),
 );

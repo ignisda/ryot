@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { fixtureManifest } from "@ryot-io/contract/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Exit } from "effect";
 
 import { validatePluginExecutableScripts, validatePluginManifestReferences } from "./validation";
@@ -46,5 +45,4 @@ it.effect(
 			}
 		});
 	},
-	testTimeout,
 );

@@ -5,9 +5,8 @@ import { ReminderInvalid } from "@ryot-io/contract/modules/reminders/schemas";
 import { AutomationExecutionId, EntityId, ReminderId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, DateTime, Deferred, Effect, Fiber, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -147,34 +146,31 @@ const processingInput = Effect.fnUntraced(function* () {
 });
 
 layer(services)((test) => {
-	test.effect(
-		"rejects reminder mutations and delayed deliveries from a retiring account",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* processingInput();
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.update(tables.user)
-						.set({ retiringAt: new Date() })
-						.where(eq(tables.user.id, input.user.id)),
-				);
-				const before = yield* (yield* WorkerEvidence).sends;
-				assertExitFails(
-					yield* deliverEnabledChannels({
-						accountUserId: input.user.id,
-						notificationId: input.notificationId,
-					}).pipe(Effect.exit),
-					new DbError({ message: "Mutation command account is being retired" }),
-				);
-				assertExitFails(
-					yield* (yield* RemindersService)
-						.cancel(input.user, ReminderId.make(input.row.id), { revision: input.row.revision })
-						.pipe(Effect.exit),
-					new DbError({ message: "Mutation command account is being retired" }),
-				);
-				expect(yield* (yield* WorkerEvidence).sends).toBe(before);
-			}),
-		testTimeout,
+	test.effect("rejects reminder mutations and delayed deliveries from a retiring account", () =>
+		Effect.gen(function* () {
+			const input = yield* processingInput();
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.update(tables.user)
+					.set({ retiringAt: new Date() })
+					.where(eq(tables.user.id, input.user.id)),
+			);
+			const before = yield* (yield* WorkerEvidence).sends;
+			assertExitFails(
+				yield* deliverEnabledChannels({
+					accountUserId: input.user.id,
+					notificationId: input.notificationId,
+				}).pipe(Effect.exit),
+				new DbError({ message: "Mutation command account is being retired" }),
+			);
+			assertExitFails(
+				yield* (yield* RemindersService)
+					.cancel(input.user, ReminderId.make(input.row.id), { revision: input.row.revision })
+					.pipe(Effect.exit),
+				new DbError({ message: "Mutation command account is being retired" }),
+			);
+			expect(yield* (yield* WorkerEvidence).sends).toBe(before);
+		}),
 	);
 	test.effect(
 		"clearing during preparation revokes the queued send before it can claim transport",
@@ -207,7 +203,6 @@ layer(services)((test) => {
 					{ status: "skipped", reason: "source-cancelled" },
 				]);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"clearing after a send claim preserves its result without allowing a second request",
@@ -244,7 +239,6 @@ layer(services)((test) => {
 					{ status: "accepted" },
 				]);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"merges independent occurrences without changing admitted messages or occurrence identities",
@@ -296,7 +290,6 @@ layer(services)((test) => {
 					requestBefore,
 				);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"crosses due pages and keeps a reminder scheduled when notification admission fails",
@@ -342,24 +335,20 @@ layer(services)((test) => {
 				yield* (yield* ReminderWorker).run();
 				expect((yield* repository.findForUser(user.id, first.id))?.state).toBe("processing");
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"reports no enabled channels without claiming successful delivery",
-		() =>
-			Effect.gen(function* () {
-				const { user, body } = yield* reminderTestInput();
-				const created = yield* (yield* RemindersService).create(user, body);
-				yield* TestClock.adjust("2 hours");
-				yield* (yield* ReminderWorker).run();
-				const repository = yield* RemindersRepository;
-				expect(yield* repository.findForUser(user.id, created.id)).toMatchObject({
-					state: "settled",
-					outcome: "not-sent",
-					reason: "no-enabled-channels",
-				});
-			}),
-		testTimeout,
+	test.effect("reports no enabled channels without claiming successful delivery", () =>
+		Effect.gen(function* () {
+			const { user, body } = yield* reminderTestInput();
+			const created = yield* (yield* RemindersService).create(user, body);
+			yield* TestClock.adjust("2 hours");
+			yield* (yield* ReminderWorker).run();
+			const repository = yield* RemindersRepository;
+			expect(yield* repository.findForUser(user.id, created.id)).toMatchObject({
+				state: "settled",
+				outcome: "not-sent",
+				reason: "no-enabled-channels",
+			});
+		}),
 	);
 	test.effect(
 		"admits one immutable notification under concurrent overdue scans and rejects edits once processing",
@@ -394,7 +383,6 @@ layer(services)((test) => {
 					new ReminderInvalid({ reason: "invalid-state" }),
 				);
 			}),
-		testTimeout,
 	);
 	test.effect.each(["edit", "cancel"] as const)(
 		"due/%s race preserves the committed change",
@@ -448,79 +436,69 @@ layer(services)((test) => {
 					expect(stored.state).toBe("cancelled");
 				}
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"settles from the delivery ledger after enabled channels finish",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* processingInput();
-				const repository = yield* RemindersRepository;
-				expect((yield* repository.findForUser(input.user.id, input.row.id))?.state).toBe(
-					"processing",
-				);
-				yield* deliverEnabledChannels({
-					accountUserId: input.user.id,
-					notificationId: input.notificationId,
-				});
-				yield* TestClock.adjust("2 minutes");
-				yield* (yield* ReminderWorker).run();
-				expect(yield* repository.findForUser(input.user.id, input.row.id)).toMatchObject({
-					state: "settled",
-					outcome: "accepted",
-				});
-			}),
-		testTimeout,
+	test.effect("settles from the delivery ledger after enabled channels finish", () =>
+		Effect.gen(function* () {
+			const input = yield* processingInput();
+			const repository = yield* RemindersRepository;
+			expect((yield* repository.findForUser(input.user.id, input.row.id))?.state).toBe(
+				"processing",
+			);
+			yield* deliverEnabledChannels({
+				accountUserId: input.user.id,
+				notificationId: input.notificationId,
+			});
+			yield* TestClock.adjust("2 minutes");
+			yield* (yield* ReminderWorker).run();
+			expect(yield* repository.findForUser(input.user.id, input.row.id)).toMatchObject({
+				state: "settled",
+				outcome: "accepted",
+			});
+		}),
 	);
-	test.effect(
-		"cancellation revokes queued delivery without sending",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* processingInput();
-				const before = yield* (yield* WorkerEvidence).sends;
-				expect(
-					(yield* (yield* RemindersService).cancel(input.user, ReminderId.make(input.row.id), {
-						revision: input.row.revision,
-					})).sendStarted,
-				).toBe(false);
-				yield* deliverEnabledChannels({
-					accountUserId: input.user.id,
-					notificationId: input.notificationId,
-				});
-				expect(yield* (yield* WorkerEvidence).sends).toBe(before);
-				expect(yield* notificationDeliveries(input.notificationId)).toMatchObject([
-					{ status: "skipped", reason: "source-cancelled" },
-				]);
-			}),
-		testTimeout,
+	test.effect("cancellation revokes queued delivery without sending", () =>
+		Effect.gen(function* () {
+			const input = yield* processingInput();
+			const before = yield* (yield* WorkerEvidence).sends;
+			expect(
+				(yield* (yield* RemindersService).cancel(input.user, ReminderId.make(input.row.id), {
+					revision: input.row.revision,
+				})).sendStarted,
+			).toBe(false);
+			yield* deliverEnabledChannels({
+				accountUserId: input.user.id,
+				notificationId: input.notificationId,
+			});
+			expect(yield* (yield* WorkerEvidence).sends).toBe(before);
+			expect(yield* notificationDeliveries(input.notificationId)).toMatchObject([
+				{ status: "skipped", reason: "source-cancelled" },
+			]);
+		}),
 	);
-	test.effect(
-		"marks an abandoned send Unknown without acquiring another transport claim",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* processingInput();
-				const now = yield* DateTime.nowAsDate;
-				yield* (yield* DatabaseSession).transaction(
-					claimNotificationDelivery({
-						now,
-						disabled: false,
-						channelId: input.channel.id,
-						attemptId: "abandoned-attempt",
-						notificationId: input.notificationId,
-					}),
-				);
-				yield* TestClock.adjust("2 minutes");
-				const before = yield* (yield* WorkerEvidence).sends;
-				yield* (yield* ReminderWorker).run();
-				expect(
-					yield* (yield* RemindersRepository).findForUser(input.user.id, input.row.id),
-				).toMatchObject({ state: "settled", outcome: "unknown" });
-				yield* deliverEnabledChannels({
-					accountUserId: input.user.id,
+	test.effect("marks an abandoned send Unknown without acquiring another transport claim", () =>
+		Effect.gen(function* () {
+			const input = yield* processingInput();
+			const now = yield* DateTime.nowAsDate;
+			yield* (yield* DatabaseSession).transaction(
+				claimNotificationDelivery({
+					now,
+					disabled: false,
+					channelId: input.channel.id,
+					attemptId: "abandoned-attempt",
 					notificationId: input.notificationId,
-				});
-				expect(yield* (yield* WorkerEvidence).sends).toBe(before);
-			}),
-		testTimeout,
+				}),
+			);
+			yield* TestClock.adjust("2 minutes");
+			const before = yield* (yield* WorkerEvidence).sends;
+			yield* (yield* ReminderWorker).run();
+			expect(
+				yield* (yield* RemindersRepository).findForUser(input.user.id, input.row.id),
+			).toMatchObject({ state: "settled", outcome: "unknown" });
+			yield* deliverEnabledChannels({
+				accountUserId: input.user.id,
+				notificationId: input.notificationId,
+			});
+			expect(yield* (yield* WorkerEvidence).sends).toBe(before);
+		}),
 	);
 });

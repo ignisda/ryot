@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
@@ -114,48 +113,42 @@ it("collects nested entity references from objects and array items only", () => 
 	expect(ids).toEqual(["entity-array-item", "entity-nested"]);
 });
 
-it.effect(
-	"fails when a required reference inside a nested array has no mapping",
-	() =>
-		Effect.gen(function* () {
-			assertExitFails(
-				yield* Effect.exit(
-					rewritePropertyReferences(
-						{ details: { entityIds: ["known", "missing"] } },
-						nestedReferenceSchema,
-						new Map([["known", "restored-known"]]),
-						new Map(),
-					),
+it.effect("fails when a required reference inside a nested array has no mapping", () =>
+	Effect.gen(function* () {
+		assertExitFails(
+			yield* Effect.exit(
+				rewritePropertyReferences(
+					{ details: { entityIds: ["known", "missing"] } },
+					nestedReferenceSchema,
+					new Map([["known", "restored-known"]]),
+					new Map(),
 				),
-				new DataReferenceError({
-					code: "missing_reference_mapping",
-					message: "Missing entity reference mapping for 'missing'",
-				}),
-			);
-		}),
-	testTimeout,
+			),
+			new DataReferenceError({
+				code: "missing_reference_mapping",
+				message: "Missing entity reference mapping for 'missing'",
+			}),
+		);
+	}),
 );
 
-it.effect(
-	"rewrites streamed event references without an event-sized identity map",
-	() =>
-		Effect.gen(function* () {
-			const visited: string[] = [];
-			const rewritten = yield* rewritePropertyReferences(
-				{ label: "source-a", links: ["source-a", "deleted-source"] },
-				schema,
-				new Map(),
-				new Map(),
-				(id) => {
-					visited.push(id);
-					return `restored:${id}`;
-				},
-			);
-			expect(rewritten).toEqual({
-				label: "source-a",
-				links: ["restored:source-a", "restored:deleted-source"],
-			});
-			expect(visited).toEqual(["source-a", "deleted-source"]);
-		}),
-	testTimeout,
+it.effect("rewrites streamed event references without an event-sized identity map", () =>
+	Effect.gen(function* () {
+		const visited: string[] = [];
+		const rewritten = yield* rewritePropertyReferences(
+			{ label: "source-a", links: ["source-a", "deleted-source"] },
+			schema,
+			new Map(),
+			new Map(),
+			(id) => {
+				visited.push(id);
+				return `restored:${id}`;
+			},
+		);
+		expect(rewritten).toEqual({
+			label: "source-a",
+			links: ["restored:source-a", "restored:deleted-source"],
+		});
+		expect(visited).toEqual(["source-a", "deleted-source"]);
+	}),
 );

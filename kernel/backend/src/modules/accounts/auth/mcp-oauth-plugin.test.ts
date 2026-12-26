@@ -11,8 +11,7 @@ import {
 } from "@ryot-io/contract/oauth";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { applySetCookies } from "better-auth/cookies";
@@ -201,7 +200,6 @@ it.live(
 				new URL(invalidScope.headers.get("location") ?? "", origin).searchParams.get("error"),
 			).toBe("invalid_scope");
 		}).pipe(Effect.scoped),
-	testTimeout,
 );
 
 it.live.each([
@@ -325,172 +323,149 @@ it.live.each([
 				expect(escalated.status).toBe(400);
 			}
 		}).pipe(Effect.scoped),
-	testTimeout,
 );
 
-it.live(
-	"lets consent narrow the requested access scopes",
-	() =>
-		Effect.gen(function* () {
-			const { send, token, cookie, register, authorize } = yield* makeHarness();
-			const registered = yield* register();
-			const { client_id } = yield* Schema.decodeUnknownEffect(Registration)(
-				yield* Effect.promise(() => registered.json()),
-			);
-			const authorization = yield* authorize(
-				client_id,
-				"ryot:read ryot:write ryot:write:unattended",
-			);
-			const signed = new URL(authorization.headers.get("location") ?? "", origin).search.slice(1);
-			const accepted = yield* send(
-				"/oauth2/consent",
-				{ accept: true, oauth_query: signed, scope: "ryot:read ryot:write" },
-				cookie,
-			);
-			const approval = yield* Schema.decodeUnknownEffect(Continuation)(
-				yield* Effect.promise(() => accepted.json()),
-			);
-			const code = new URL(approval.url).searchParams.get("code");
-			assert(code !== null);
-			const exchanged = yield* token({
-				code,
-				client_id,
-				redirect_uri: callback,
-				code_verifier: verifier,
-				grant_type: "authorization_code",
-				resource: getMcpOAuthResource(origin),
-			});
-			const tokens = yield* Schema.decodeUnknownEffect(Tokens)(
-				yield* Effect.promise(() => exchanged.json()),
-			);
-			expect(new Set(tokens.scope.split(" "))).toEqual(new Set(["ryot:read", "ryot:write"]));
-		}).pipe(Effect.scoped),
-	testTimeout,
+it.live("lets consent narrow the requested access scopes", () =>
+	Effect.gen(function* () {
+		const { send, token, cookie, register, authorize } = yield* makeHarness();
+		const registered = yield* register();
+		const { client_id } = yield* Schema.decodeUnknownEffect(Registration)(
+			yield* Effect.promise(() => registered.json()),
+		);
+		const authorization = yield* authorize(client_id, "ryot:read ryot:write ryot:write:unattended");
+		const signed = new URL(authorization.headers.get("location") ?? "", origin).search.slice(1);
+		const accepted = yield* send(
+			"/oauth2/consent",
+			{ accept: true, oauth_query: signed, scope: "ryot:read ryot:write" },
+			cookie,
+		);
+		const approval = yield* Schema.decodeUnknownEffect(Continuation)(
+			yield* Effect.promise(() => accepted.json()),
+		);
+		const code = new URL(approval.url).searchParams.get("code");
+		assert(code !== null);
+		const exchanged = yield* token({
+			code,
+			client_id,
+			redirect_uri: callback,
+			code_verifier: verifier,
+			grant_type: "authorization_code",
+			resource: getMcpOAuthResource(origin),
+		});
+		const tokens = yield* Schema.decodeUnknownEffect(Tokens)(
+			yield* Effect.promise(() => exchanged.json()),
+		);
+		expect(new Set(tokens.scope.split(" "))).toEqual(new Set(["ryot:read", "ryot:write"]));
+	}).pipe(Effect.scoped),
 );
 
-it.live(
-	"keeps identity grants separate from data access and restricts registration to MCP",
-	() =>
-		Effect.gen(function* () {
-			const { send, token, cookie, verify, register, authorize } = yield* makeHarness();
-			const oidc = yield* register("openid email");
-			expect(oidc.status).toBe(201);
-			const { client_id } = yield* Schema.decodeUnknownEffect(Registration)(
-				yield* Effect.promise(() => oidc.json()),
-			);
-			const api = yield* authorize(client_id, "openid email", getOAuthResource(origin));
-			expect(api.status).toBe(302);
-			expect(new URL(api.headers.get("location") ?? "", origin).searchParams.get("error")).toBe(
-				"invalid_target",
-			);
-			const authorization = yield* authorize(client_id, "openid email");
-			expect(authorization.status).toBe(302);
-			const signed = new URL(authorization.headers.get("location") ?? "", origin).search.slice(1);
-			expect((yield* send("/oauth2/consent-details", { oauth_query: signed }, cookie)).status).toBe(
-				400,
-			);
-			const accepted = yield* send(
-				"/oauth2/consent",
-				{ accept: true, oauth_query: signed },
-				cookie,
-			);
-			const approval = yield* Schema.decodeUnknownEffect(Continuation)(
-				yield* Effect.promise(() => accepted.json()),
-			);
-			const code = new URL(approval.url).searchParams.get("code");
-			assert(code !== null);
-			const exchanged = yield* token({
-				code,
-				client_id,
-				redirect_uri: callback,
-				code_verifier: verifier,
-				grant_type: "authorization_code",
-				resource: getMcpOAuthResource(origin),
-			});
-			expect(exchanged.status).toBe(200);
-			const tokens = yield* Schema.decodeUnknownEffect(Tokens)(
-				yield* Effect.promise(() => exchanged.json()),
-			);
-			expect(tokens.scope).toBe("openid email");
-			yield* Effect.flip(verify(tokens.access_token));
-		}).pipe(Effect.scoped),
-	testTimeout,
+it.live("keeps identity grants separate from data access and restricts registration to MCP", () =>
+	Effect.gen(function* () {
+		const { send, token, cookie, verify, register, authorize } = yield* makeHarness();
+		const oidc = yield* register("openid email");
+		expect(oidc.status).toBe(201);
+		const { client_id } = yield* Schema.decodeUnknownEffect(Registration)(
+			yield* Effect.promise(() => oidc.json()),
+		);
+		const api = yield* authorize(client_id, "openid email", getOAuthResource(origin));
+		expect(api.status).toBe(302);
+		expect(new URL(api.headers.get("location") ?? "", origin).searchParams.get("error")).toBe(
+			"invalid_target",
+		);
+		const authorization = yield* authorize(client_id, "openid email");
+		expect(authorization.status).toBe(302);
+		const signed = new URL(authorization.headers.get("location") ?? "", origin).search.slice(1);
+		expect((yield* send("/oauth2/consent-details", { oauth_query: signed }, cookie)).status).toBe(
+			400,
+		);
+		const accepted = yield* send("/oauth2/consent", { accept: true, oauth_query: signed }, cookie);
+		const approval = yield* Schema.decodeUnknownEffect(Continuation)(
+			yield* Effect.promise(() => accepted.json()),
+		);
+		const code = new URL(approval.url).searchParams.get("code");
+		assert(code !== null);
+		const exchanged = yield* token({
+			code,
+			client_id,
+			redirect_uri: callback,
+			code_verifier: verifier,
+			grant_type: "authorization_code",
+			resource: getMcpOAuthResource(origin),
+		});
+		expect(exchanged.status).toBe(200);
+		const tokens = yield* Schema.decodeUnknownEffect(Tokens)(
+			yield* Effect.promise(() => exchanged.json()),
+		);
+		expect(tokens.scope).toBe("openid email");
+		yield* Effect.flip(verify(tokens.access_token));
+	}).pipe(Effect.scoped),
 );
 
-it.live(
-	"limits the browser extension to a token only the browser API accepts",
-	() =>
-		Effect.gen(function* () {
-			const { send, token, cookie, verify, register, authorize } = yield* makeHarness();
-			const [redirectUri] = OAUTH_BROWSER_EXTENSION_REDIRECT_URIS;
-			const resource = getBrowserOAuthResource(origin);
-			const scope = "offline_access ryot:browser";
-			const clientId = OAUTH_BROWSER_EXTENSION_CLIENT_ID;
-			expect((yield* register(scope)).status).toBe(400);
-			const registered = yield* register("ryot:read offline_access");
-			const registration = yield* Schema.decodeUnknownEffect(Registration)(
-				yield* Effect.promise(() => registered.json()),
-			);
-			const refusal = (response: Response) =>
-				new URL(response.headers.get("location") ?? "", origin).searchParams.get("error");
-			expect(
-				refusal(yield* authorize(registration.client_id, "ryot:read offline_access", resource)),
-			).toBe("invalid_target");
-			expect(
-				refusal(yield* authorize(clientId, "offline_access ryot:read", resource, redirectUri)),
-			).toBe("invalid_scope");
-			for (const other of [getOAuthResource(origin), getMcpOAuthResource(origin)]) {
-				expect(refusal(yield* authorize(clientId, scope, other, redirectUri))).toBe(
-					"invalid_target",
-				);
-			}
+it.live("limits the browser extension to a token only the browser API accepts", () =>
+	Effect.gen(function* () {
+		const { send, token, cookie, verify, register, authorize } = yield* makeHarness();
+		const [redirectUri] = OAUTH_BROWSER_EXTENSION_REDIRECT_URIS;
+		const resource = getBrowserOAuthResource(origin);
+		const scope = "offline_access ryot:browser";
+		const clientId = OAUTH_BROWSER_EXTENSION_CLIENT_ID;
+		expect((yield* register(scope)).status).toBe(400);
+		const registered = yield* register("ryot:read offline_access");
+		const registration = yield* Schema.decodeUnknownEffect(Registration)(
+			yield* Effect.promise(() => registered.json()),
+		);
+		const refusal = (response: Response) =>
+			new URL(response.headers.get("location") ?? "", origin).searchParams.get("error");
+		expect(
+			refusal(yield* authorize(registration.client_id, "ryot:read offline_access", resource)),
+		).toBe("invalid_target");
+		expect(
+			refusal(yield* authorize(clientId, "offline_access ryot:read", resource, redirectUri)),
+		).toBe("invalid_scope");
+		for (const other of [getOAuthResource(origin), getMcpOAuthResource(origin)]) {
+			expect(refusal(yield* authorize(clientId, scope, other, redirectUri))).toBe("invalid_target");
+		}
 
-			const authorization = yield* authorize(clientId, scope, resource, redirectUri);
-			const consent = new URL(authorization.headers.get("location") ?? "", origin);
-			expect(consent.pathname).toBe("/oauth/consent");
-			const signed = consent.search.slice(1);
-			const details = yield* send("/oauth2/consent-details", { oauth_query: signed }, cookie);
-			expect(
-				yield* Schema.decodeUnknownEffect(OAuthConsentDetails)(
-					yield* Effect.promise(() => details.json()),
-				),
-			).toEqual({
-				clientName: "Ryot browser extension",
-				scopes: ["offline_access", "ryot:browser"],
-				redirectOrigin: new URL(redirectUri).origin,
-			});
-			const accepted = yield* send(
-				"/oauth2/consent",
-				{ accept: true, oauth_query: signed },
-				cookie,
-			);
-			const approval = yield* Schema.decodeUnknownEffect(Continuation)(
-				yield* Effect.promise(() => accepted.json()),
-			);
-			const code = new URL(approval.url).searchParams.get("code");
-			assert(code !== null);
-			const exchanged = yield* token({
-				code,
-				resource,
-				client_id: clientId,
-				code_verifier: verifier,
-				redirect_uri: redirectUri,
-				grant_type: "authorization_code",
-			});
-			const tokens = yield* Schema.decodeUnknownEffect(Tokens)(
-				yield* Effect.promise(() => exchanged.json()),
-			);
-			expect((yield* verify(tokens.access_token, resource))["client_id"]).toBe(clientId);
-			yield* Effect.flip(verify(tokens.access_token, getOAuthResource(origin)));
-			yield* Effect.flip(verify(tokens.access_token, getMcpOAuthResource(origin)));
-			assert(tokens.refresh_token !== undefined);
-			const widened = yield* token({
-				client_id: clientId,
-				grant_type: "refresh_token",
-				resource: getOAuthResource(origin),
-				refresh_token: tokens.refresh_token,
-			});
-			expect(widened.status).toBe(400);
-		}).pipe(Effect.scoped),
-	testTimeout,
+		const authorization = yield* authorize(clientId, scope, resource, redirectUri);
+		const consent = new URL(authorization.headers.get("location") ?? "", origin);
+		expect(consent.pathname).toBe("/oauth/consent");
+		const signed = consent.search.slice(1);
+		const details = yield* send("/oauth2/consent-details", { oauth_query: signed }, cookie);
+		expect(
+			yield* Schema.decodeUnknownEffect(OAuthConsentDetails)(
+				yield* Effect.promise(() => details.json()),
+			),
+		).toEqual({
+			clientName: "Ryot browser extension",
+			scopes: ["offline_access", "ryot:browser"],
+			redirectOrigin: new URL(redirectUri).origin,
+		});
+		const accepted = yield* send("/oauth2/consent", { accept: true, oauth_query: signed }, cookie);
+		const approval = yield* Schema.decodeUnknownEffect(Continuation)(
+			yield* Effect.promise(() => accepted.json()),
+		);
+		const code = new URL(approval.url).searchParams.get("code");
+		assert(code !== null);
+		const exchanged = yield* token({
+			code,
+			resource,
+			client_id: clientId,
+			code_verifier: verifier,
+			redirect_uri: redirectUri,
+			grant_type: "authorization_code",
+		});
+		const tokens = yield* Schema.decodeUnknownEffect(Tokens)(
+			yield* Effect.promise(() => exchanged.json()),
+		);
+		expect((yield* verify(tokens.access_token, resource))["client_id"]).toBe(clientId);
+		yield* Effect.flip(verify(tokens.access_token, getOAuthResource(origin)));
+		yield* Effect.flip(verify(tokens.access_token, getMcpOAuthResource(origin)));
+		assert(tokens.refresh_token !== undefined);
+		const widened = yield* token({
+			client_id: clientId,
+			grant_type: "refresh_token",
+			resource: getOAuthResource(origin),
+			refresh_token: tokens.refresh_token,
+		});
+		expect(widened.status).toBe(400);
+	}).pipe(Effect.scoped),
 );

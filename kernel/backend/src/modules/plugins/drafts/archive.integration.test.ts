@@ -6,8 +6,7 @@ import { PluginId, type PluginPackageId, UserId } from "@ryot-io/contract/schema
 import { fixtureManifest, testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -108,7 +107,6 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 						builtRevisionId: pending.revisionId,
 					});
 				}),
-			testTimeout,
 		);
 
 		it.effect(
@@ -151,7 +149,6 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 						}),
 					);
 				}),
-			testTimeout,
 		);
 
 		it.effect(
@@ -194,7 +191,6 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 						null,
 					);
 				}),
-			testTimeout,
 		);
 	},
 );

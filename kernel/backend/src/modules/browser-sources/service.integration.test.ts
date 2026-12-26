@@ -6,9 +6,8 @@ import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/bra
 import { entitlementRequired, type Entitlements } from "@ryot-io/contract/schema/entitlement";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 
@@ -176,63 +175,57 @@ const page = {
 const declaredPage = { title: "An article", url: "https://reading.example/articles/1" };
 
 layer(testLayer([]).services)("browser integrations without Pro", (test) => {
-	test.effect(
-		"takes nothing for a provider that declares no entitlement",
-		() =>
-			Effect.gen(function* () {
-				const { browser } = yield* install("unpaid");
-				const service = yield* makeBrowserSourcesService;
-				expect((yield* service.configuration(owner)).integrations).toMatchObject([
-					{ id: browser, blocked: "entitlement-required" },
-				]);
-				expect(yield* Effect.flip(service.recognize(owner.id, browser, page))).toEqual(
-					entitlementRequired("pro"),
-				);
-			}),
-		testTimeout,
+	test.effect("takes nothing for a provider that declares no entitlement", () =>
+		Effect.gen(function* () {
+			const { browser } = yield* install("unpaid");
+			const service = yield* makeBrowserSourcesService;
+			expect((yield* service.configuration(owner)).integrations).toMatchObject([
+				{ id: browser, blocked: "entitlement-required" },
+			]);
+			expect(yield* Effect.flip(service.recognize(owner.id, browser, page))).toEqual(
+				entitlementRequired("pro"),
+			);
+		}),
 	);
 });
 
 const { services, recorded } = testLayer(["pro"]);
 layer(services)("browser integrations", (test) => {
-	test.effect(
-		"tells a browser what each integration observes and why one takes nothing",
-		() =>
-			Effect.gen(function* () {
-				const { browser, pluginId } = yield* install("notes");
-				const service = yield* makeBrowserSourcesService;
-				const integrations = yield* IntegrationsService;
-				const text = { namespace: pluginId, key: "test.integration" };
-				const configuration = yield* service.configuration(owner);
-				expect(configuration).toEqual({
-					account: { name: "Owner" },
-					integrations: [
-						{
-							name: null,
-							id: browser,
-							url: "path",
-							blocked: null,
-							provider: text,
-							page: ["title"],
-							recognizes: true,
-							excludedSites: [],
-							description: text,
-							observe: { kind: "activity", minimumSeconds: 30 },
-						},
-					],
-				});
-				yield* integrations.update(owner.id, browser, {
-					isDisabled: true,
-					excludedSites: ["bank.example"],
-				});
-				expect((yield* service.configuration(owner)).integrations).toMatchObject([
-					{ blocked: "integration-disabled", excludedSites: ["bank.example"] },
-				]);
-				expect(
-					(yield* service.configuration({ ...owner, id: UserId.make("recipient") })).integrations,
-				).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("tells a browser what each integration observes and why one takes nothing", () =>
+		Effect.gen(function* () {
+			const { browser, pluginId } = yield* install("notes");
+			const service = yield* makeBrowserSourcesService;
+			const integrations = yield* IntegrationsService;
+			const text = { namespace: pluginId, key: "test.integration" };
+			const configuration = yield* service.configuration(owner);
+			expect(configuration).toEqual({
+				account: { name: "Owner" },
+				integrations: [
+					{
+						name: null,
+						id: browser,
+						url: "path",
+						blocked: null,
+						provider: text,
+						page: ["title"],
+						recognizes: true,
+						excludedSites: [],
+						description: text,
+						observe: { kind: "activity", minimumSeconds: 30 },
+					},
+				],
+			});
+			yield* integrations.update(owner.id, browser, {
+				isDisabled: true,
+				excludedSites: ["bank.example"],
+			});
+			expect((yield* service.configuration(owner)).integrations).toMatchObject([
+				{ blocked: "integration-disabled", excludedSites: ["bank.example"] },
+			]);
+			expect(
+				(yield* service.configuration({ ...owner, id: UserId.make("recipient") })).integrations,
+			).toEqual([]);
+		}),
 	);
 
 	test.effect(
@@ -263,7 +256,6 @@ layer(services)("browser integrations", (test) => {
 					_tag: "PageRecognitionFailed",
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -293,77 +285,67 @@ layer(services)("browser integrations", (test) => {
 					observations: [{ ...observation, page: { url: declaredPage.url } }],
 				});
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps browsers to their owner's browser integrations",
-		() =>
-			Effect.gen(function* () {
-				const { browser, webhook } = yield* install("guarded");
-				const integrations = yield* IntegrationsService;
-				const body = { observations: [] };
-				for (const [userId, integrationId] of [
-					[owner.id, webhook],
-					[UserId.make("recipient"), browser],
-					[owner.id, IntegrationId.make("missing")],
-				] as const) {
-					const refusals = [
-						yield* Effect.flip(
-							integrations.deliverFromBrowser(userId, integrationId, {
-								body,
-								submissionKey: "key",
-							}),
-						),
-						yield* Effect.flip(
-							integrations.setBrowserSiteExcluded({
-								userId,
-								integrationId,
-								excluded: true,
-								site: "example.com",
-							}),
-						),
-					];
-					for (const refusal of refusals) {
-						expect(refusal).toMatchObject({ _tag: "IntegrationNotFoundError" });
-					}
+	test.effect("keeps browsers to their owner's browser integrations", () =>
+		Effect.gen(function* () {
+			const { browser, webhook } = yield* install("guarded");
+			const integrations = yield* IntegrationsService;
+			const body = { observations: [] };
+			for (const [userId, integrationId] of [
+				[owner.id, webhook],
+				[UserId.make("recipient"), browser],
+				[owner.id, IntegrationId.make("missing")],
+			] as const) {
+				const refusals = [
+					yield* Effect.flip(
+						integrations.deliverFromBrowser(userId, integrationId, { body, submissionKey: "key" }),
+					),
+					yield* Effect.flip(
+						integrations.setBrowserSiteExcluded({
+							userId,
+							integrationId,
+							excluded: true,
+							site: "example.com",
+						}),
+					),
+				];
+				for (const refusal of refusals) {
+					expect(refusal).toMatchObject({ _tag: "IntegrationNotFoundError" });
 				}
-			}),
-		testTimeout,
+			}
+		}),
 	);
 
-	test.effect(
-		"keeps every site that browsers exclude at the same time, up to the limit",
-		() =>
-			Effect.gen(function* () {
-				const { browser } = yield* install("excluding");
-				const integrations = yield* IntegrationsService;
-				const change = (site: string, excluded: boolean) =>
-					integrations.setBrowserSiteExcluded({
-						site,
-						excluded,
-						userId: owner.id,
-						integrationId: browser,
-					});
-				const sites = Array.from({ length: 5 }, (_, index) => `site-${index}.example`);
-				yield* Effect.forEach(sites, (site) => change(site, true), { concurrency: "unbounded" });
-				expect(sortBy(yield* change("site-0.example", true), (site) => site)).toEqual(sites);
-				expect(sortBy(yield* change("site-0.example", false), (site) => site)).toEqual(
-					sites.slice(1),
-				);
-
-				const full = Array.from({ length: 500 }, (_, index) => `full-${index}.example`);
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.update(tables.integration)
-						.set({ excludedSites: full })
-						.where(eq(tables.integration.id, browser)),
-				);
-				expect(yield* Effect.flip(change("one-more.example", true))).toMatchObject({
-					_tag: "ExcludedSitesFull",
+	test.effect("keeps every site that browsers exclude at the same time, up to the limit", () =>
+		Effect.gen(function* () {
+			const { browser } = yield* install("excluding");
+			const integrations = yield* IntegrationsService;
+			const change = (site: string, excluded: boolean) =>
+				integrations.setBrowserSiteExcluded({
+					site,
+					excluded,
+					userId: owner.id,
+					integrationId: browser,
 				});
-				expect(yield* change("full-0.example", true)).toHaveLength(500);
-			}),
-		testTimeout,
+			const sites = Array.from({ length: 5 }, (_, index) => `site-${index}.example`);
+			yield* Effect.forEach(sites, (site) => change(site, true), { concurrency: "unbounded" });
+			expect(sortBy(yield* change("site-0.example", true), (site) => site)).toEqual(sites);
+			expect(sortBy(yield* change("site-0.example", false), (site) => site)).toEqual(
+				sites.slice(1),
+			);
+
+			const full = Array.from({ length: 500 }, (_, index) => `full-${index}.example`);
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.update(tables.integration)
+					.set({ excludedSites: full })
+					.where(eq(tables.integration.id, browser)),
+			);
+			expect(yield* Effect.flip(change("one-more.example", true))).toMatchObject({
+				_tag: "ExcludedSitesFull",
+			});
+			expect(yield* change("full-0.example", true)).toHaveLength(500);
+		}),
 	);
 });

@@ -4,7 +4,7 @@ import { SandboxRunError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { SandboxExecutionAuthority } from "@ryot-io/sandbox/host/authority";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";

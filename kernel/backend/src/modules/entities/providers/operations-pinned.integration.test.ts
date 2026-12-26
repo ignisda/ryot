@@ -11,8 +11,7 @@ import {
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Result, Schema } from "effect";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
@@ -251,7 +250,6 @@ for (const scope of ["system", "user"] as const) {
 						Effect.provideService(WorkflowEngine, makeWorkflowActivityEngine(instance)),
 					);
 				}),
-			testTimeout,
 		);
 	});
 }

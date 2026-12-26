@@ -4,8 +4,7 @@ import type { PluginFoldRollup } from "@ryot-io/contract/modules/plugins/manifes
 import type { AppPropertyDefinition } from "@ryot-io/contract/schema/property-schema";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Array, Cause, Effect, Exit, Option } from "effect";
 
 import { PluginValidationError, validatePluginManifestReferences } from "./validation";
@@ -120,113 +119,100 @@ const issuesOf = (exit: Exit.Exit<unknown, unknown>) => {
 const manifestIssues = (manifest: Parameters<typeof validatePluginManifestReferences>[0]) =>
 	Effect.map(Effect.exit(validatePluginManifestReferences(manifest)), issuesOf);
 
-it.effect(
-	"validates folds and projection output schemas",
-	() =>
-		Effect.gen(function* () {
-			yield* validatePluginManifestReferences(manifestWithFold({}));
-			const issues = (input: Parameters<typeof manifestWithFold>[0]) =>
-				Effect.map(
-					Effect.exit(validatePluginManifestReferences(manifestWithFold(input))),
-					issuesOf,
-				);
-			expect(yield* issues({ scriptSlug: "fixture.automation" })).toEqual([
-				"Fold fixture.automation must be a fold definition",
+it.effect("validates folds and projection output schemas", () =>
+	Effect.gen(function* () {
+		yield* validatePluginManifestReferences(manifestWithFold({}));
+		const issues = (input: Parameters<typeof manifestWithFold>[0]) =>
+			Effect.map(Effect.exit(validatePluginManifestReferences(manifestWithFold(input))), issuesOf);
+		expect(yield* issues({ scriptSlug: "fixture.automation" })).toEqual([
+			"Fold fixture.automation must be a fold definition",
+		]);
+		expect(yield* issues({ subject: "missing" })).toEqual([
+			"Fold fixture.fold subject missing is not declared",
+		]);
+		expect(yield* issues({ capabilities: ["httpCall"] })).toEqual([
+			"Fold fixture.fold must use only read-only host capabilities and cannot call other scripts",
+		]);
+		expect(yield* issues({ eventSchemaSlugs: ["missing"] })).toEqual([
+			"Fold fixture.fold input schema missing is not declared",
+		]);
+		expect(
+			yield* issues({
+				entityProperties: [{ properties: ["kind", "size"], entitySchemaSlug: "fixture-entity" }],
+			}),
+		).toEqual(["Fold fixture.fold reads fixture-entity property size, which is not declared"]);
+		expect(
+			yield* issues({ entityProperties: [{ properties: ["kind"], entitySchemaSlug: "missing" }] }),
+		).toEqual(["Fold fixture.fold reads missing property kind, which is not declared"]);
+		expect(yield* issues({ fields: { note: score } })).toEqual([
+			"Relationship projection requires a strict, non-empty output schema disjoint from source properties with at most 20 fields",
+		]);
+		const fields = {
+			title,
+			score,
+			state,
+			phase,
+			lastAt,
+			long: { ...title, validation: { maxLength: 257 } },
+		};
+		for (const filter of ["state", "phase"]) {
+			yield* validatePluginManifestReferences(
+				manifestWithFold({ fields, keys: { filter, sort: "lastAt" } }),
+			);
+		}
+		for (const keys of [
+			{ sort: "lastAt", filter: "title" },
+			{ sort: "lastAt", filter: "long" },
+			{ sort: "lastAt", filter: "score" },
+			{ sort: "state", filter: "state" },
+			{ sort: "score", filter: "state" },
+			{ sort: "lastAt", filter: "missing" },
+		]) {
+			expect(yield* issues({ keys, fields })).toEqual([
+				"Relationship projection keys of link must name a filter field that is a static enum or a string with a maxLength of at most 256, and a different datetime sort field",
 			]);
-			expect(yield* issues({ subject: "missing" })).toEqual([
-				"Fold fixture.fold subject missing is not declared",
-			]);
-			expect(yield* issues({ capabilities: ["httpCall"] })).toEqual([
-				"Fold fixture.fold must use only read-only host capabilities and cannot call other scripts",
-			]);
-			expect(yield* issues({ eventSchemaSlugs: ["missing"] })).toEqual([
-				"Fold fixture.fold input schema missing is not declared",
-			]);
-			expect(
-				yield* issues({
-					entityProperties: [{ properties: ["kind", "size"], entitySchemaSlug: "fixture-entity" }],
-				}),
-			).toEqual(["Fold fixture.fold reads fixture-entity property size, which is not declared"]);
-			expect(
-				yield* issues({
-					entityProperties: [{ properties: ["kind"], entitySchemaSlug: "missing" }],
-				}),
-			).toEqual(["Fold fixture.fold reads missing property kind, which is not declared"]);
-			expect(yield* issues({ fields: { note: score } })).toEqual([
-				"Relationship projection requires a strict, non-empty output schema disjoint from source properties with at most 20 fields",
-			]);
-			const fields = {
-				title,
-				score,
-				state,
-				phase,
-				lastAt,
-				long: { ...title, validation: { maxLength: 257 } },
-			};
-			for (const filter of ["state", "phase"]) {
-				yield* validatePluginManifestReferences(
-					manifestWithFold({ fields, keys: { filter, sort: "lastAt" } }),
-				);
-			}
-			for (const keys of [
-				{ sort: "lastAt", filter: "title" },
-				{ sort: "lastAt", filter: "long" },
-				{ sort: "lastAt", filter: "score" },
-				{ sort: "state", filter: "state" },
-				{ sort: "score", filter: "state" },
-				{ sort: "lastAt", filter: "missing" },
-			]) {
-				expect(yield* issues({ keys, fields })).toEqual([
-					"Relationship projection keys of link must name a filter field that is a static enum or a string with a maxLength of at most 256, and a different datetime sort field",
-				]);
-			}
-		}),
-	testTimeout,
+		}
+	}),
 );
 
-it.effect(
-	"accepts fold rollups declared identically by every fold that declares them",
-	() =>
-		Effect.gen(function* () {
-			const rollup: PluginFoldRollup = {
-				slug: "activity",
-				dimensions: [{ name: "kind", type: "string" }],
-				measures: [{ name: "amount", type: "number" }],
+it.effect("accepts fold rollups declared identically by every fold that declares them", () =>
+	Effect.gen(function* () {
+		const rollup: PluginFoldRollup = {
+			slug: "activity",
+			dimensions: [{ name: "kind", type: "string" }],
+			measures: [{ name: "amount", type: "number" }],
+		};
+		const withTwoFolds = (second: PluginFoldRollup) => {
+			const manifest = manifestWithFold({ projected: true, rollups: [rollup] });
+			const [entity, ...entities] = manifest.entitySchemas;
+			const [fold] = manifest.folds;
+			assert(entity);
+			assert(fold);
+			return {
+				...manifest,
+				entitySchemas: [entity, { ...entity, slug: "fixture-other" }, ...entities],
+				folds: [
+					fold,
+					{
+						...fold,
+						rollups: [second],
+						entityProperties: [],
+						subject: { owner: self, entitySchemaSlug: "fixture-other" },
+					},
+				],
 			};
-			const withTwoFolds = (second: PluginFoldRollup) => {
-				const manifest = manifestWithFold({ projected: true, rollups: [rollup] });
-				const [entity, ...entities] = manifest.entitySchemas;
-				const [fold] = manifest.folds;
-				assert(entity);
-				assert(fold);
-				return {
-					...manifest,
-					entitySchemas: [entity, { ...entity, slug: "fixture-other" }, ...entities],
-					folds: [
-						fold,
-						{
-							...fold,
-							rollups: [second],
-							entityProperties: [],
-							subject: { owner: self, entitySchemaSlug: "fixture-other" },
-						},
-					],
-				};
-			};
-			yield* validatePluginManifestReferences(withTwoFolds(rollup));
-			const mismatch = [
-				"Rollup activity must be declared identically, with the same script, by every fold that declares it",
-			];
-			expect(
-				yield* manifestIssues(
-					withTwoFolds({ ...rollup, measures: [{ type: "count", name: "amount" }] }),
-				),
-			).toEqual(mismatch);
-			expect(
-				yield* manifestIssues(
-					withTwoFolds({ ...rollup, dimensions: [], measures: rollup.measures }),
-				),
-			).toEqual(mismatch);
-		}),
-	testTimeout,
+		};
+		yield* validatePluginManifestReferences(withTwoFolds(rollup));
+		const mismatch = [
+			"Rollup activity must be declared identically, with the same script, by every fold that declares it",
+		];
+		expect(
+			yield* manifestIssues(
+				withTwoFolds({ ...rollup, measures: [{ type: "count", name: "amount" }] }),
+			),
+		).toEqual(mismatch);
+		expect(
+			yield* manifestIssues(withTwoFolds({ ...rollup, dimensions: [], measures: rollup.measures })),
+		).toEqual(mismatch);
+	}),
 );

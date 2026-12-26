@@ -6,9 +6,8 @@ import { emptySandboxExecutionMetadata } from "@ryot-io/contract/testing";
 import { SANDBOX_COMPILED_FORMAT } from "@ryot-io/plugin-build/backend/protocol";
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 
 import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
@@ -75,29 +74,26 @@ const concurrentLayer = Layer.unwrap(
 );
 
 layer(concurrentLayer, { excludeTestServices: true })((test) => {
-	test.effect(
-		"shares matching compiled bytes across script ids and concurrent reads",
-		() =>
-			Effect.gen(function* () {
-				const artifacts = yield* ExecutableArtifacts;
-				const gate = yield* ArtifactLookupGate;
-				const fiber = yield* Effect.forkChild(
-					Effect.forEach(
-						concurrentScriptIds,
-						(scriptId) => artifacts.get({ scriptId, contentHash: concurrentHash }),
-						{ concurrency: "unbounded" },
-					),
-				);
-				yield* Deferred.await(gate.entered);
-				yield* Deferred.succeed(gate.release, undefined);
-				const results = yield* Fiber.join(fiber);
-				expect(results).toEqual([
-					{ compiledCode: concurrentCode, compiledFormat: SANDBOX_COMPILED_FORMAT },
-					{ compiledCode: concurrentCode, compiledFormat: SANDBOX_COMPILED_FORMAT },
-				]);
-				expect(concurrentReads).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("shares matching compiled bytes across script ids and concurrent reads", () =>
+		Effect.gen(function* () {
+			const artifacts = yield* ExecutableArtifacts;
+			const gate = yield* ArtifactLookupGate;
+			const fiber = yield* Effect.forkChild(
+				Effect.forEach(
+					concurrentScriptIds,
+					(scriptId) => artifacts.get({ scriptId, contentHash: concurrentHash }),
+					{ concurrency: "unbounded" },
+				),
+			);
+			yield* Deferred.await(gate.entered);
+			yield* Deferred.succeed(gate.release, undefined);
+			const results = yield* Fiber.join(fiber);
+			expect(results).toEqual([
+				{ compiledCode: concurrentCode, compiledFormat: SANDBOX_COMPILED_FORMAT },
+				{ compiledCode: concurrentCode, compiledFormat: SANDBOX_COMPILED_FORMAT },
+			]);
+			expect(concurrentReads).toHaveLength(1);
+		}),
 	);
 });
 
@@ -145,18 +141,15 @@ const invalidArtifactsLayer = compiledArtifactsLayer(
 );
 
 layer(invalidArtifactsLayer, { excludeTestServices: true })((test) => {
-	test.effect(
-		"does not cache mismatched, oversized, or unsupported compiled bytes",
-		() =>
-			Effect.gen(function* () {
-				const artifacts = yield* ExecutableArtifacts;
-				for (const { principal } of invalidArtifacts) {
-					assertExitFails(yield* Effect.exit(artifacts.get(principal)), missingArtifact());
-					assertExitFails(yield* Effect.exit(artifacts.get(principal)), missingArtifact());
-					expect(invalidReads.get(principal.scriptId)).toBe(2);
-				}
-			}),
-		testTimeout,
+	test.effect("does not cache mismatched, oversized, or unsupported compiled bytes", () =>
+		Effect.gen(function* () {
+			const artifacts = yield* ExecutableArtifacts;
+			for (const { principal } of invalidArtifacts) {
+				assertExitFails(yield* Effect.exit(artifacts.get(principal)), missingArtifact());
+				assertExitFails(yield* Effect.exit(artifacts.get(principal)), missingArtifact());
+				expect(invalidReads.get(principal.scriptId)).toBe(2);
+			}
+		}),
 	);
 });
 
@@ -175,22 +168,19 @@ const retryLayer = compiledArtifactsLayer(
 );
 
 layer(retryLayer, { excludeTestServices: true })((test) => {
-	test.effect(
-		"retries a failed lookup and returns newly available compiled bytes",
-		() =>
-			Effect.gen(function* () {
-				const artifacts = yield* ExecutableArtifacts;
-				assertExitFails(
-					yield* Effect.exit(artifacts.get({ contentHash: retryHash, scriptId: retryScriptId })),
-					missingArtifact(),
-				);
-				retryScript = compiledScript(retryScriptId, retryCode);
-				expect(yield* artifacts.get({ contentHash: retryHash, scriptId: retryScriptId })).toEqual({
-					compiledCode: retryCode,
-					compiledFormat: SANDBOX_COMPILED_FORMAT,
-				});
-				expect(retryReads).toBe(2);
-			}),
-		testTimeout,
+	test.effect("retries a failed lookup and returns newly available compiled bytes", () =>
+		Effect.gen(function* () {
+			const artifacts = yield* ExecutableArtifacts;
+			assertExitFails(
+				yield* Effect.exit(artifacts.get({ contentHash: retryHash, scriptId: retryScriptId })),
+				missingArtifact(),
+			);
+			retryScript = compiledScript(retryScriptId, retryCode);
+			expect(yield* artifacts.get({ contentHash: retryHash, scriptId: retryScriptId })).toEqual({
+				compiledCode: retryCode,
+				compiledFormat: SANDBOX_COMPILED_FORMAT,
+			});
+			expect(retryReads).toBe(2);
+		}),
 	);
 });

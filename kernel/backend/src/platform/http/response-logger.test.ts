@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Logger, type LogLevel, MutableRef, Ref, References } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -71,6 +70,5 @@ layer(recordedLogsLayer)((test) => {
 					},
 				]);
 			}),
-		testTimeout,
 	);
 });

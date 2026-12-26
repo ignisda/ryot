@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { BunServices } from "@effect/platform-bun";
 import { ImportRunId, SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
 import { ExecutionFileStaging } from "@ryot-io/sandbox/host/execution-file-staging";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, FileSystem, Layer, Option, Redacted, Schema } from "effect";
 import { Reactivity } from "effect/reactivity";
@@ -315,6 +314,5 @@ layer(
 					),
 				).toEqual([]);
 			}),
-		testTimeout,
 	);
 });

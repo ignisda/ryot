@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { passkey } from "@better-auth/passkey";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { createAuthEndpoint } from "better-auth/api";
@@ -90,97 +89,85 @@ const requestRegistrationOptions = (auth: ReturnType<typeof makeAuth>, headers: 
 		auth.handler(new Request(`${ORIGIN}/api/auth/passkey/generate-register-options`, { headers })),
 	);
 
-it.effect(
-	"lets a recent sign-in start passkey registration",
-	() =>
-		Effect.gen(function* () {
-			const auth = yield* Effect.sync(() => makeAuth([passkey()]));
-			const { headers } = yield* signUp(auth);
+it.effect("lets a recent sign-in start passkey registration", () =>
+	Effect.gen(function* () {
+		const auth = yield* Effect.sync(() => makeAuth([passkey()]));
+		const { headers } = yield* signUp(auth);
 
-			const response = yield* requestRegistrationOptions(auth, headers);
+		const response = yield* requestRegistrationOptions(auth, headers);
 
-			expect(response.status).toBe(200);
-			expect(yield* Effect.promise(() => response.json())).toMatchObject({
-				user: { name: "user@example.com" },
-			});
-		}),
-	testTimeout,
+		expect(response.status).toBe(200);
+		expect(yield* Effect.promise(() => response.json())).toMatchObject({
+			user: { name: "user@example.com" },
+		});
+	}),
 );
 
-it.effect(
-	"requires signing in again once the session is older than the window",
-	() =>
-		Effect.gen(function* () {
-			const auth = yield* Effect.sync(() => makeAuth([passkey()]));
-			const { headers, sessionToken } = yield* signUp(auth);
-			yield* updateSession(auth, sessionToken, {
-				createdAt: DateTime.toDate(
-					DateTime.subtract(DateTime.nowUnsafe(), {
-						milliseconds: PASSKEY_REAUTHENTICATION_WINDOW_MS + 1000,
-					}),
-				),
-			});
+it.effect("requires signing in again once the session is older than the window", () =>
+	Effect.gen(function* () {
+		const auth = yield* Effect.sync(() => makeAuth([passkey()]));
+		const { headers, sessionToken } = yield* signUp(auth);
+		yield* updateSession(auth, sessionToken, {
+			createdAt: DateTime.toDate(
+				DateTime.subtract(DateTime.nowUnsafe(), {
+					milliseconds: PASSKEY_REAUTHENTICATION_WINDOW_MS + 1000,
+				}),
+			),
+		});
 
-			const response = yield* requestRegistrationOptions(auth, headers);
+		const response = yield* requestRegistrationOptions(auth, headers);
 
-			expect(response.status).toBe(403);
-			expect(yield* Effect.promise(() => response.json())).toMatchObject({
-				code: "PASSKEY_REAUTHENTICATION_REQUIRED",
-			});
-		}),
-	testTimeout,
+		expect(response.status).toBe(403);
+		expect(yield* Effect.promise(() => response.json())).toMatchObject({
+			code: "PASSKEY_REAUTHENTICATION_REQUIRED",
+		});
+	}),
 );
 
-it.effect(
-	"refuses passkey management from an impersonation session",
-	() =>
-		Effect.gen(function* () {
-			const auth = yield* Effect.sync(() => makeAuth([passkey()]));
-			const { headers, sessionToken } = yield* signUp(auth);
-			yield* updateSession(auth, sessionToken, {
-				impersonationExpiresAt: DateTime.toDate(DateTime.add(DateTime.nowUnsafe(), { hours: 1 })),
-			});
+it.effect("refuses passkey management from an impersonation session", () =>
+	Effect.gen(function* () {
+		const auth = yield* Effect.sync(() => makeAuth([passkey()]));
+		const { headers, sessionToken } = yield* signUp(auth);
+		yield* updateSession(auth, sessionToken, {
+			impersonationExpiresAt: DateTime.toDate(DateTime.add(DateTime.nowUnsafe(), { hours: 1 })),
+		});
 
-			const response = yield* requestRegistrationOptions(auth, headers);
+		const response = yield* requestRegistrationOptions(auth, headers);
 
-			expect(response.status).toBe(403);
-			expect(yield* Effect.promise(() => response.json())).toMatchObject({
-				code: "PASSKEY_IMPERSONATION_FORBIDDEN",
-			});
-		}),
-	testTimeout,
+		expect(response.status).toBe(403);
+		expect(yield* Effect.promise(() => response.json())).toMatchObject({
+			code: "PASSKEY_IMPERSONATION_FORBIDDEN",
+		});
+	}),
 );
 
-it.effect(
-	"names an unnamed passkey after its authenticator and keeps a chosen name",
-	() =>
-		Effect.gen(function* () {
-			const auth = yield* Effect.sync(() => makeAuth([registrationStub(ONE_PASSWORD_AAGUID)]));
-			const { headers } = yield* signUp(auth);
-			const register = (body: object) =>
-				Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(body).pipe(
-					Effect.flatMap((encoded) =>
-						Effect.promise(() =>
-							auth.handler(
-								new Request(`${ORIGIN}/api/auth/passkey/verify-registration`, {
-									body: encoded,
-									method: "POST",
-									headers: new Headers([...headers, ["content-type", "application/json"]]),
-								}),
-							),
+it.effect("names an unnamed passkey after its authenticator and keeps a chosen name", () =>
+	Effect.gen(function* () {
+		const auth = yield* Effect.sync(() => makeAuth([registrationStub(ONE_PASSWORD_AAGUID)]));
+		const { headers } = yield* signUp(auth);
+		const register = (body: object) =>
+			Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(body).pipe(
+				Effect.flatMap((encoded) =>
+					Effect.promise(() =>
+						auth.handler(
+							new Request(`${ORIGIN}/api/auth/passkey/verify-registration`, {
+								body: encoded,
+								method: "POST",
+								headers: new Headers([...headers, ["content-type", "application/json"]]),
+							}),
 						),
 					),
-				);
-			const context = yield* Effect.promise(() => auth.$context);
-			const names = () =>
-				Effect.promise(() =>
-					context.adapter.findMany<{ readonly name?: string }>({ model: "passkey" }),
-				).pipe(Effect.map((rows) => rows.map((row) => row.name)));
+				),
+			);
+		const context = yield* Effect.promise(() => auth.$context);
+		const names = () =>
+			Effect.promise(() =>
+				context.adapter.findMany<{ readonly name?: string }>({ model: "passkey" }),
+			).pipe(Effect.map((rows) => rows.map((row) => row.name)));
 
-			expect((yield* register({})).status).toBe(200);
-			expect((yield* register({ name: "Work laptop" })).status).toBe(200);
+		expect((yield* register({})).status).toBe(200);
+		expect((yield* register({ name: "Work laptop" })).status).toBe(200);
 
-			expect(yield* names()).toEqual(["1Password", "Work laptop"]);
-		}),
-	testTimeout,
+		expect(yield* names()).toEqual(["1Password", "Work laptop"]);
+	}),
 );

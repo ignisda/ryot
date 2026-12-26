@@ -4,9 +4,8 @@ import { ReminderInvalid } from "@ryot-io/contract/modules/reminders/schemas";
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
@@ -134,43 +133,40 @@ const stored = Effect.fn(function* (ids: ReadonlyArray<string>) {
 const collect = Effect.flatMap(makeEntityGraphCollector(), (collector) => collector.runBatch(500));
 
 layer(testLayer)((test) => {
-	test.effect(
-		"a reminder creation that holds the target lock wins against graph collection",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* reminderTestInput();
-				const graph = yield* installGraphPlugin();
-				const target = EntityId.make(yield* graph.entity());
-				const entities = yield* EntitiesRepository;
-				const locked = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const service = yield* withReminderStore(RemindersService.make).pipe(
-					Effect.provideService(EntitiesRepository, {
-						...entities,
-						lockUserDataReferences: (ids) =>
-							Effect.gen(function* () {
-								yield* entities.lockUserDataReferences(ids);
-								yield* Deferred.succeed(locked, undefined);
-								yield* Deferred.await(release);
-							}),
-					}),
-				);
-				const creating = yield* service
-					.create(input.user, { ...input.body, entityId: target })
-					.pipe(Effect.forkChild);
-				yield* Deferred.await(locked);
-				yield* collect;
-				expect((yield* stored([target])).has(target)).toBe(true);
-				yield* Deferred.succeed(release, undefined);
-				const created = yield* Fiber.join(creating);
-				yield* collect;
-				expect((yield* stored([target])).has(target)).toBe(true);
-				expect(yield* findUserReminder(input.user.id, created.id)).toMatchObject({
-					entityId: target,
-					state: "scheduled",
-				});
-			}),
-		testTimeout,
+	test.effect("a reminder creation that holds the target lock wins against graph collection", () =>
+		Effect.gen(function* () {
+			const input = yield* reminderTestInput();
+			const graph = yield* installGraphPlugin();
+			const target = EntityId.make(yield* graph.entity());
+			const entities = yield* EntitiesRepository;
+			const locked = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const service = yield* withReminderStore(RemindersService.make).pipe(
+				Effect.provideService(EntitiesRepository, {
+					...entities,
+					lockUserDataReferences: (ids) =>
+						Effect.gen(function* () {
+							yield* entities.lockUserDataReferences(ids);
+							yield* Deferred.succeed(locked, undefined);
+							yield* Deferred.await(release);
+						}),
+				}),
+			);
+			const creating = yield* service
+				.create(input.user, { ...input.body, entityId: target })
+				.pipe(Effect.forkChild);
+			yield* Deferred.await(locked);
+			yield* collect;
+			expect((yield* stored([target])).has(target)).toBe(true);
+			yield* Deferred.succeed(release, undefined);
+			const created = yield* Fiber.join(creating);
+			yield* collect;
+			expect((yield* stored([target])).has(target)).toBe(true);
+			expect(yield* findUserReminder(input.user.id, created.id)).toMatchObject({
+				entityId: target,
+				state: "scheduled",
+			});
+		}),
 	);
 	test.effect(
 		"collection that locks first makes a racing reminder creation fail without a dangling schedule",
@@ -220,315 +216,285 @@ layer(testLayer)((test) => {
 					[],
 				);
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"retains reminder-only targets and parent scopes, but not terminal history",
-		() =>
-			Effect.gen(function* () {
-				const graph = yield* installGraphPlugin();
-				const scheduled = yield* graph.entity();
-				const needsScheduling = yield* graph.entity();
-				const parent = yield* graph.entity();
-				const settled = yield* graph.entity();
-				const cancelled = yield* graph.entity();
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db.insert(tables.reminder).values([
-						{
-							userId: owner,
-							dueAt: future,
-							timezone: "UTC",
-							state: "scheduled",
-							message: "Pending",
-							entityId: scheduled,
-							reconcileAt: future,
-							entityTitle: "Target",
-							parentEntityId: parent,
-							id: crypto.randomUUID(),
+	test.effect("retains reminder-only targets and parent scopes, but not terminal history", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const scheduled = yield* graph.entity();
+			const needsScheduling = yield* graph.entity();
+			const parent = yield* graph.entity();
+			const settled = yield* graph.entity();
+			const cancelled = yield* graph.entity();
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db.insert(tables.reminder).values([
+					{
+						userId: owner,
+						dueAt: future,
+						timezone: "UTC",
+						state: "scheduled",
+						message: "Pending",
+						entityId: scheduled,
+						reconcileAt: future,
+						entityTitle: "Target",
+						parentEntityId: parent,
+						id: crypto.randomUUID(),
+					},
+					{
+						userId: owner,
+						message: "Imported",
+						entityTitle: "Target",
+						id: crypto.randomUUID(),
+						entityId: needsScheduling,
+						state: "needs-scheduling",
+						originalSchedule: {
+							dueAt: null,
+							timezone: null,
+							mayHaveSent: false,
+							date: "2026-01-01",
 						},
-						{
-							userId: owner,
-							message: "Imported",
-							entityTitle: "Target",
-							id: crypto.randomUUID(),
-							entityId: needsScheduling,
-							state: "needs-scheduling",
-							originalSchedule: {
-								dueAt: null,
-								timezone: null,
-								mayHaveSent: false,
-								date: "2026-01-01",
-							},
-						},
-						{
-							userId: owner,
-							settledAt: due,
-							state: "settled",
-							entityId: settled,
-							outcome: "accepted",
-							message: "Completed",
-							entityTitle: "Target",
-							id: crypto.randomUUID(),
-						},
-						{
-							userId: owner,
-							settledAt: due,
-							state: "cancelled",
-							entityId: cancelled,
-							message: "Cancelled",
-							entityTitle: "Target",
-							id: crypto.randomUUID(),
-						},
-					]),
-				);
-				yield* collect;
-				expect(
-					new Set((yield* stored([scheduled, needsScheduling, parent, settled, cancelled])).keys()),
-				).toEqual(new Set([parent, scheduled, needsScheduling]));
-				const history = yield* session.run((db) =>
-					db
-						.select({ title: tables.reminder.entityTitle, entityId: tables.reminder.entityId })
-						.from(tables.reminder)
-						.where(inArray(tables.reminder.state, ["settled", "cancelled"])),
-				);
-				expect(history).toEqual([
-					{ entityId: null, title: "Target" },
-					{ entityId: null, title: "Target" },
-				]);
-			}),
-		testTimeout,
+					},
+					{
+						userId: owner,
+						settledAt: due,
+						state: "settled",
+						entityId: settled,
+						outcome: "accepted",
+						message: "Completed",
+						entityTitle: "Target",
+						id: crypto.randomUUID(),
+					},
+					{
+						userId: owner,
+						settledAt: due,
+						state: "cancelled",
+						entityId: cancelled,
+						message: "Cancelled",
+						entityTitle: "Target",
+						id: crypto.randomUUID(),
+					},
+				]),
+			);
+			yield* collect;
+			expect(
+				new Set((yield* stored([scheduled, needsScheduling, parent, settled, cancelled])).keys()),
+			).toEqual(new Set([parent, scheduled, needsScheduling]));
+			const history = yield* session.run((db) =>
+				db
+					.select({ title: tables.reminder.entityTitle, entityId: tables.reminder.entityId })
+					.from(tables.reminder)
+					.where(inArray(tables.reminder.state, ["settled", "cancelled"])),
+			);
+			expect(history).toEqual([
+				{ entityId: null, title: "Target" },
+				{ entityId: null, title: "Target" },
+			]);
+		}),
 	);
-	test.effect(
-		"collects due unreferenced entities with their dependent rows",
-		() =>
-			Effect.gen(function* () {
-				const graph = yield* installGraphPlugin();
-				const orphan = yield* graph.entity();
-				const recent = yield* graph.entity(future);
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.insert(tables.entityTranslation)
-						.values({ language: "es", entityId: orphan, sourceContentGeneration: 1 }),
-				);
+	test.effect("collects due unreferenced entities with their dependent rows", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const orphan = yield* graph.entity();
+			const recent = yield* graph.entity(future);
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.insert(tables.entityTranslation)
+					.values({ language: "es", entityId: orphan, sourceContentGeneration: 1 }),
+			);
 
-				yield* collect;
+			yield* collect;
 
-				const rows = yield* stored([orphan, recent]);
-				expect([...rows.keys()]).toEqual([recent]);
-				const translations = yield* (yield* DatabaseSession).run((db) =>
-					db
-						.select()
-						.from(tables.entityTranslation)
-						.where(eq(tables.entityTranslation.entityId, orphan)),
-				);
-				expect(translations).toEqual([]);
-			}),
-		testTimeout,
+			const rows = yield* stored([orphan, recent]);
+			expect([...rows.keys()]).toEqual([recent]);
+			const translations = yield* (yield* DatabaseSession).run((db) =>
+				db
+					.select()
+					.from(tables.entityTranslation)
+					.where(eq(tables.entityTranslation.entityId, orphan)),
+			);
+			expect(translations).toEqual([]);
+		}),
 	);
 
-	test.effect(
-		"defers entities kept by user relationships, events and root relationships",
-		() =>
-			Effect.gen(function* () {
-				const graph = yield* installGraphPlugin();
-				const linked = yield* graph.entity();
-				const logged = yield* graph.entity();
-				const anchored = yield* graph.entity();
-				const other = yield* graph.entity(future);
-				yield* graph.link("reference", linked, other, owner);
-				yield* graph.link("anchor", anchored, anchored);
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.insert(tables.event)
-						.values({
-							userId: owner,
-							occurredAt: due,
-							entityId: logged,
-							eventSchemaSlug: "logged",
-						}),
-				);
+	test.effect("defers entities kept by user relationships, events and root relationships", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const linked = yield* graph.entity();
+			const logged = yield* graph.entity();
+			const anchored = yield* graph.entity();
+			const other = yield* graph.entity(future);
+			yield* graph.link("reference", linked, other, owner);
+			yield* graph.link("anchor", anchored, anchored);
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.insert(tables.event)
+					.values({ userId: owner, occurredAt: due, entityId: logged, eventSchemaSlug: "logged" }),
+			);
 
-				yield* collect;
+			yield* collect;
 
-				const rows = yield* stored([linked, logged, anchored]);
-				expect(rows.size).toBe(3);
-				for (const row of rows.values()) {
-					expect(row.checkAfter.getTime()).toBeGreaterThan(populated.getTime());
-				}
-			}),
-		testTimeout,
+			const rows = yield* stored([linked, logged, anchored]);
+			expect(rows.size).toBe(3);
+			for (const row of rows.values()) {
+				expect(row.checkAfter.getTime()).toBeGreaterThan(populated.getTime());
+			}
+		}),
 	);
 
-	test.effect(
-		"keeps or collects a composition unit as a whole",
-		() =>
-			Effect.gen(function* () {
-				const graph = yield* installGraphPlugin();
-				const keptWhole = yield* graph.entity();
-				const keptPart = yield* graph.entity();
-				const keptSubpart = yield* graph.entity();
-				const lostWhole = yield* graph.entity();
-				const lostPart = yield* graph.entity();
-				yield* graph.link("part", keptWhole, keptPart);
-				yield* graph.link("part", keptPart, keptSubpart);
-				yield* graph.link("part", lostWhole, lostPart);
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.insert(tables.event)
-						.values({
-							userId: owner,
-							occurredAt: due,
-							entityId: keptSubpart,
-							eventSchemaSlug: "logged",
-						}),
-				);
+	test.effect("keeps or collects a composition unit as a whole", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const keptWhole = yield* graph.entity();
+			const keptPart = yield* graph.entity();
+			const keptSubpart = yield* graph.entity();
+			const lostWhole = yield* graph.entity();
+			const lostPart = yield* graph.entity();
+			yield* graph.link("part", keptWhole, keptPart);
+			yield* graph.link("part", keptPart, keptSubpart);
+			yield* graph.link("part", lostWhole, lostPart);
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.insert(tables.event)
+					.values({
+						userId: owner,
+						occurredAt: due,
+						entityId: keptSubpart,
+						eventSchemaSlug: "logged",
+					}),
+			);
 
-				yield* collect;
+			yield* collect;
 
-				const rows = yield* stored([keptWhole, keptPart, keptSubpart, lostWhole, lostPart]);
-				expect(new Set(rows.keys())).toEqual(new Set([keptPart, keptWhole, keptSubpart]));
-			}),
-		testTimeout,
+			const rows = yield* stored([keptWhole, keptPart, keptSubpart, lostWhole, lostPart]);
+			expect(new Set(rows.keys())).toEqual(new Set([keptPart, keptWhole, keptSubpart]));
+		}),
 	);
 
-	test.effect(
-		"retains one reference hop from a live entity and refreshes trimmed neighbors",
-		() =>
-			Effect.gen(function* () {
-				const graph = yield* installGraphPlugin();
-				const item = yield* graph.entity();
-				const neighbor = yield* graph.entity();
-				const otherItem = yield* graph.entity();
-				const otherPart = yield* graph.entity();
-				yield* graph.link("reference", item, item, owner);
-				yield* graph.link("reference", neighbor, item);
-				yield* graph.link("reference", neighbor, otherItem);
-				yield* graph.link("part", otherItem, otherPart);
+	test.effect("retains one reference hop from a live entity and refreshes trimmed neighbors", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const item = yield* graph.entity();
+			const neighbor = yield* graph.entity();
+			const otherItem = yield* graph.entity();
+			const otherPart = yield* graph.entity();
+			yield* graph.link("reference", item, item, owner);
+			yield* graph.link("reference", neighbor, item);
+			yield* graph.link("reference", neighbor, otherItem);
+			yield* graph.link("part", otherItem, otherPart);
 
-				yield* collect;
+			yield* collect;
 
-				const rows = yield* stored([item, neighbor, otherItem, otherPart]);
-				expect(new Set(rows.keys())).toEqual(new Set([item, neighbor]));
-				expect(rows.get(item)?.relatedPopulatedAt).toEqual(populated);
-				expect(rows.get(neighbor)?.relatedPopulatedAt).toBeNull();
-			}),
-		testTimeout,
+			const rows = yield* stored([item, neighbor, otherItem, otherPart]);
+			expect(new Set(rows.keys())).toEqual(new Set([item, neighbor]));
+			expect(rows.get(item)?.relatedPopulatedAt).toEqual(populated);
+			expect(rows.get(neighbor)?.relatedPopulatedAt).toBeNull();
+		}),
 	);
 
-	test.effect(
-		"typed entity references in user-owned data keep entities",
-		() =>
-			Effect.gen(function* () {
-				const graph = yield* installGraphPlugin();
-				const referenced = yield* graph.entity();
-				const slug = `reference-schema-${yield* randomUuid}`;
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db
-						.insert(tables.definitionEntitySchema)
-						.values({
-							slug,
-							icon: "box",
-							position: 0,
-							pluginRevisionId: null,
-							mergeIdentityProperties: [],
-							name: { namespace: "kernel", key: "test.reference" },
-							propertiesSchema: {
-								fields: {
-									subjects: {
-										type: "array",
-										label: "Subjects",
-										description: "Subjects",
-										items: {
-											type: "string",
-											label: "Subject",
-											description: "Subject",
-											reference: { kind: "entity-id" },
-										},
+	test.effect("typed entity references in user-owned data keep entities", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const referenced = yield* graph.entity();
+			const slug = `reference-schema-${yield* randomUuid}`;
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db
+					.insert(tables.definitionEntitySchema)
+					.values({
+						slug,
+						icon: "box",
+						position: 0,
+						pluginRevisionId: null,
+						mergeIdentityProperties: [],
+						name: { namespace: "kernel", key: "test.reference" },
+						propertiesSchema: {
+							fields: {
+								subjects: {
+									type: "array",
+									label: "Subjects",
+									description: "Subjects",
+									items: {
+										type: "string",
+										label: "Subject",
+										description: "Subject",
+										reference: { kind: "entity-id" },
 									},
 								},
 							},
-						}),
-				);
-				yield* session.run((db) =>
-					db
-						.insert(tables.entity)
-						.values({
-							name: "Note",
-							userId: owner,
-							entitySchemaSlug: slug,
-							properties: { subjects: [referenced] },
-						}),
-				);
+						},
+					}),
+			);
+			yield* session.run((db) =>
+				db
+					.insert(tables.entity)
+					.values({
+						name: "Note",
+						userId: owner,
+						entitySchemaSlug: slug,
+						properties: { subjects: [referenced] },
+					}),
+			);
 
-				yield* collect;
+			yield* collect;
 
-				expect((yield* stored([referenced])).has(referenced)).toBe(true);
-			}),
-		testTimeout,
+			expect((yield* stored([referenced])).has(referenced)).toBe(true);
+		}),
 	);
 
-	test.effect(
-		"waits while a backup is running",
-		() =>
-			Effect.gen(function* () {
-				const graph = yield* installGraphPlugin();
-				const orphan = yield* graph.entity();
-				const session = yield* DatabaseSession;
-				const [backup] = yield* session.run((db) =>
-					db
-						.insert(tables.backupRun)
-						.values({ userId: owner, kind: "export", status: "running" })
-						.returning({ id: tables.backupRun.id }),
-				);
-				assert(backup);
+	test.effect("waits while a backup is running", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const orphan = yield* graph.entity();
+			const session = yield* DatabaseSession;
+			const [backup] = yield* session.run((db) =>
+				db
+					.insert(tables.backupRun)
+					.values({ userId: owner, kind: "export", status: "running" })
+					.returning({ id: tables.backupRun.id }),
+			);
+			assert(backup);
 
-				yield* collect;
-				expect((yield* stored([orphan])).has(orphan)).toBe(true);
+			yield* collect;
+			expect((yield* stored([orphan])).has(orphan)).toBe(true);
 
-				yield* session.run((db) =>
-					db
-						.update(tables.backupRun)
-						.set({ status: "completed" })
-						.where(eq(tables.backupRun.id, backup.id)),
-				);
-				yield* collect;
-				expect((yield* stored([orphan])).has(orphan)).toBe(false);
-			}),
-		testTimeout,
+			yield* session.run((db) =>
+				db
+					.update(tables.backupRun)
+					.set({ status: "completed" })
+					.where(eq(tables.backupRun.id, backup.id)),
+			);
+			yield* collect;
+			expect((yield* stored([orphan])).has(orphan)).toBe(false);
+		}),
 	);
 
-	test.effect(
-		"skips an entity a writer holds, then collects it later",
-		() =>
-			Effect.gen(function* () {
-				const graph = yield* installGraphPlugin();
-				const orphan = yield* graph.entity();
-				const session = yield* DatabaseSession;
-				const locked = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const writer = yield* Effect.forkScoped(
-					session.transaction(
-						Effect.gen(function* () {
-							yield* session.run((db) =>
-								db.execute(sql`select id from ${tables.entity} where id = ${orphan} for key share`),
-							);
-							yield* Deferred.succeed(locked, undefined);
-							yield* Deferred.await(release);
-						}),
-					),
-				);
-				yield* Deferred.await(locked);
+	test.effect("skips an entity a writer holds, then collects it later", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const orphan = yield* graph.entity();
+			const session = yield* DatabaseSession;
+			const locked = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const writer = yield* Effect.forkScoped(
+				session.transaction(
+					Effect.gen(function* () {
+						yield* session.run((db) =>
+							db.execute(sql`select id from ${tables.entity} where id = ${orphan} for key share`),
+						);
+						yield* Deferred.succeed(locked, undefined);
+						yield* Deferred.await(release);
+					}),
+				),
+			);
+			yield* Deferred.await(locked);
 
-				yield* collect;
-				expect((yield* stored([orphan])).has(orphan)).toBe(true);
+			yield* collect;
+			expect((yield* stored([orphan])).has(orphan)).toBe(true);
 
-				yield* Deferred.succeed(release, undefined);
-				yield* Fiber.join(writer);
-				yield* collect;
-				expect((yield* stored([orphan])).has(orphan)).toBe(false);
-			}),
-		testTimeout,
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(writer);
+			yield* collect;
+			expect((yield* stored([orphan])).has(orphan)).toBe(false);
+		}),
 	);
 });

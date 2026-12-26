@@ -11,8 +11,7 @@ import {
 } from "@ryot-io/contract/modules/relationships/schemas";
 import { EntityId, RelationshipSchemaSlug, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -140,34 +139,31 @@ const concurrentChange = new RelationshipBadRequest({
 
 describe("Prepared relationship mutations", () => {
 	layer(relationshipChangeSetsLayer())("relationship mutation harness", (test) => {
-		test.effect(
-			"keeps a concurrent ensure from overwriting existing relationship metadata",
-			() =>
-				Effect.gen(function* () {
-					const repository = yield* RelationshipsRepository;
-					const policyInput = yield* installPolicyFixture();
-					const existingProperties = { rank: 9, labels: ["saved"] };
-					const committed = yield* writeRelationship(
-						"ensure",
-						{ ...policyInput, properties: { rank: 2 } },
-						command("ensure-race"),
-						yield* changeSetsWith(
-							yield* policyLifecycle(
-								repository
-									.createRelationship(new WriteTransaction(), {
-										...policyInput,
-										properties: existingProperties,
-									})
-									.pipe(Effect.as({ action: "allow" as const }), Effect.orDie),
-							),
+		test.effect("keeps a concurrent ensure from overwriting existing relationship metadata", () =>
+			Effect.gen(function* () {
+				const repository = yield* RelationshipsRepository;
+				const policyInput = yield* installPolicyFixture();
+				const existingProperties = { rank: 9, labels: ["saved"] };
+				const committed = yield* writeRelationship(
+					"ensure",
+					{ ...policyInput, properties: { rank: 2 } },
+					command("ensure-race"),
+					yield* changeSetsWith(
+						yield* policyLifecycle(
+							repository
+								.createRelationship(new WriteTransaction(), {
+									...policyInput,
+									properties: existingProperties,
+								})
+								.pipe(Effect.as({ action: "allow" as const }), Effect.orDie),
 						),
-					);
-					expect(committed).toMatchObject({
-						operation: "noop",
-						relationship: { properties: existingProperties },
-					});
-				}),
-			testTimeout,
+					),
+				);
+				expect(committed).toMatchObject({
+					operation: "noop",
+					relationship: { properties: existingProperties },
+				});
+			}),
 		);
 	});
 
@@ -197,7 +193,6 @@ describe("Prepared relationship mutations", () => {
 						expect(large).toBe(small);
 					}
 				}),
-			testTimeout,
 		);
 	});
 
@@ -245,113 +240,100 @@ describe("Prepared relationship mutations", () => {
 					);
 					expect(yield* session.run((db) => db.select().from(tables.relationship))).toEqual([]);
 				}),
-			testTimeout,
 		);
 	});
 
 	layer(relationshipChangeSetsLayer())("relationship mutation harness", (test) => {
-		test.effect(
-			"rejects another user's private entity in change sets and reconciliation",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const service = yield* RelationshipsService;
-					const foreign = yield* insertForeignEntity;
-					const foreignInput = { ...baseInput, targetEntityId: foreign };
+		test.effect("rejects another user's private entity in change sets and reconciliation", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const service = yield* RelationshipsService;
+				const foreign = yield* insertForeignEntity;
+				const foreignInput = { ...baseInput, targetEntityId: foreign };
 
-					expect(
-						yield* writeRelationship("upsert", foreignInput, command("foreign-ordinary")).pipe(
-							Effect.flip,
-						),
-					).toEqual(entityConflict(foreign));
-					expect(
-						yield* session
-							.transaction(
-								service.persistPlannedReconciliation(
-									new WriteTransaction(),
-									[reconciliationGroup(baseInput, [foreign], 1)],
-									command("foreign-reconciled"),
-									{ userId, scope: "user" },
-								),
-							)
-							.pipe(Effect.flip),
-					).toEqual(entityNotFound(foreign));
-					expect(yield* session.run((db) => db.select().from(tables.relationship))).toEqual([]);
-				}),
-			testTimeout,
+				expect(
+					yield* writeRelationship("upsert", foreignInput, command("foreign-ordinary")).pipe(
+						Effect.flip,
+					),
+				).toEqual(entityConflict(foreign));
+				expect(
+					yield* session
+						.transaction(
+							service.persistPlannedReconciliation(
+								new WriteTransaction(),
+								[reconciliationGroup(baseInput, [foreign], 1)],
+								command("foreign-reconciled"),
+								{ userId, scope: "user" },
+							),
+						)
+						.pipe(Effect.flip),
+				).toEqual(entityNotFound(foreign));
+				expect(yield* session.run((db) => db.select().from(tables.relationship))).toEqual([]);
+			}),
 		);
 	});
 
 	layer(relationshipChangeSetsLayer())("relationship mutation harness", (test) => {
-		test.effect(
-			"keeps a missing relationship schema typed in a prepared delete",
-			() =>
-				Effect.gen(function* () {
-					const missing = {
-						...baseInput,
-						relationshipSchema: {
-							...baseInput.relationshipSchema,
-							slug: RelationshipSchemaSlug.make("missing-link"),
-						},
-					};
-					const notFound = new RelationshipNotFound({
-						reason: { schema: missing.relationshipSchema, code: "relationship-schema-not-found" },
-					});
-					expect(
-						yield* prepareUserChange({
-							mode: "delete",
-							input: missing,
-							command: command("missing-delete"),
-						}).pipe(Effect.flip),
-					).toEqual(notFound);
-				}),
-			testTimeout,
+		test.effect("keeps a missing relationship schema typed in a prepared delete", () =>
+			Effect.gen(function* () {
+				const missing = {
+					...baseInput,
+					relationshipSchema: {
+						...baseInput.relationshipSchema,
+						slug: RelationshipSchemaSlug.make("missing-link"),
+					},
+				};
+				const notFound = new RelationshipNotFound({
+					reason: { schema: missing.relationshipSchema, code: "relationship-schema-not-found" },
+				});
+				expect(
+					yield* prepareUserChange({
+						mode: "delete",
+						input: missing,
+						command: command("missing-delete"),
+					}).pipe(Effect.flip),
+				).toEqual(notFound);
+			}),
 		);
 	});
 
 	layer(relationshipChangeSetsLayer())("relationship mutation harness", (test) => {
-		test.effect(
-			"rejects a plugin revision change between plan and commit",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const original = revisionPackage("revised-writer", "v1", "revised-entity");
-					const installed = yield* installRevisionPackage(original, userId);
-					const slug = RelationshipSchemaSlug.make("revised-writer-link");
-					const prepared = yield* prepareUserChange({
-						mode: "upsert",
-						command: command("revised-writer"),
-						input: {
-							userId,
-							scope: "user",
-							properties: {},
-							...(yield* ownedEndpoints(installed, "revised-entity", "user")),
-							relationshipSchema: { slug, owner: definitionOwner(installed.pluginId) },
-						},
-					});
-					const revised = revisionPackage(
-						"revised-writer",
-						"v2",
-						"revised-entity",
-						original.manifest.metadata.packageId,
-					);
-					const [link] = revised.manifest.relationshipSchemas;
-					assert(link);
-					const next = yield* installRevisionPackage(
-						{
-							...revised,
-							manifest: {
-								...revised.manifest,
-								relationshipSchemas: [{ ...link, propertiesSchema }],
-							},
-						},
+		test.effect("rejects a plugin revision change between plan and commit", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const original = revisionPackage("revised-writer", "v1", "revised-entity");
+				const installed = yield* installRevisionPackage(original, userId);
+				const slug = RelationshipSchemaSlug.make("revised-writer-link");
+				const prepared = yield* prepareUserChange({
+					mode: "upsert",
+					command: command("revised-writer"),
+					input: {
 						userId,
-					);
-					expect(next.revisionId).not.toBe(installed.revisionId);
-					expect(yield* persistPrepared(prepared).pipe(Effect.flip)).toEqual(concurrentChange);
-					expect(yield* session.run((db) => db.select().from(tables.relationship))).toEqual([]);
-				}),
-			testTimeout,
+						scope: "user",
+						properties: {},
+						...(yield* ownedEndpoints(installed, "revised-entity", "user")),
+						relationshipSchema: { slug, owner: definitionOwner(installed.pluginId) },
+					},
+				});
+				const revised = revisionPackage(
+					"revised-writer",
+					"v2",
+					"revised-entity",
+					original.manifest.metadata.packageId,
+				);
+				const [link] = revised.manifest.relationshipSchemas;
+				assert(link);
+				const next = yield* installRevisionPackage(
+					{
+						...revised,
+						manifest: { ...revised.manifest, relationshipSchemas: [{ ...link, propertiesSchema }] },
+					},
+					userId,
+				);
+				expect(next.revisionId).not.toBe(installed.revisionId);
+				expect(yield* persistPrepared(prepared).pipe(Effect.flip)).toEqual(concurrentChange);
+				expect(yield* session.run((db) => db.select().from(tables.relationship))).toEqual([]);
+			}),
 		);
 	});
 
@@ -385,7 +367,6 @@ describe("Prepared relationship mutations", () => {
 						relationship: { wasInserted: false, id: created.relationship.id },
 					});
 				}),
-			testTimeout,
 		);
 	});
 });

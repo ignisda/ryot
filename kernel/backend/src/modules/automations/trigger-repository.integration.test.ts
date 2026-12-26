@@ -1,7 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 
@@ -14,50 +13,44 @@ import { makeAutomationTriggerRepository } from "./trigger-repository";
 
 describe("AutomationTriggerRepository", () => {
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"round trips strict snapshots and rejects a changed replay timestamp",
-			() =>
-				Effect.gen(function* () {
-					const repo = yield* makeAutomationTriggerRepository;
-					const trigger = triggerFixture();
-					expect(yield* repo.insert(trigger)).toEqual(trigger);
-					expect(
-						yield* repo
-							.insert({ ...trigger, occurredAt: "2026-09-16T00:00:00.000Z" })
-							.pipe(Effect.flip),
-					).toMatchObject({ _tag: "DbError" });
-					expect(yield* repo.findById(trigger.id)).toEqual(trigger);
-					yield* (yield* DatabaseSession).run((db) =>
-						db
-							.update(automationTrigger)
-							.set({
-								payload: null,
-								payloadPrunedAt: DateTime.toDate(DateTime.makeUnsafe(trigger.createdAt)),
-							})
-							.where(eq(automationTrigger.id, trigger.id)),
-					);
-					expect(yield* repo.findById(trigger.id)).toEqual({
-						...trigger,
-						payload: null,
-						payloadPrunedAt: trigger.createdAt,
-					});
-				}),
-			testTimeout,
+		test.effect("round trips strict snapshots and rejects a changed replay timestamp", () =>
+			Effect.gen(function* () {
+				const repo = yield* makeAutomationTriggerRepository;
+				const trigger = triggerFixture();
+				expect(yield* repo.insert(trigger)).toEqual(trigger);
+				expect(
+					yield* repo
+						.insert({ ...trigger, occurredAt: "2026-09-16T00:00:00.000Z" })
+						.pipe(Effect.flip),
+				).toMatchObject({ _tag: "DbError" });
+				expect(yield* repo.findById(trigger.id)).toEqual(trigger);
+				yield* (yield* DatabaseSession).run((db) =>
+					db
+						.update(automationTrigger)
+						.set({
+							payload: null,
+							payloadPrunedAt: DateTime.toDate(DateTime.makeUnsafe(trigger.createdAt)),
+						})
+						.where(eq(automationTrigger.id, trigger.id)),
+				);
+				expect(yield* repo.findById(trigger.id)).toEqual({
+					...trigger,
+					payload: null,
+					payloadPrunedAt: trigger.createdAt,
+				});
+			}),
 		);
-		test.effect(
-			"scheduling_lane_survives_durable_boundaries: triggers persist their lane",
-			() =>
-				Effect.gen(function* () {
-					const repo = yield* makeAutomationTriggerRepository;
-					const fixture = triggerFixture("background-lane-trigger");
-					const trigger = {
-						...fixture,
-						causation: { ...fixture.causation, lane: "background" as const },
-					};
-					yield* repo.insert(trigger);
-					expect((yield* repo.findById(trigger.id))?.causation.lane).toBe("background");
-				}),
-			testTimeout,
+		test.effect("scheduling_lane_survives_durable_boundaries: triggers persist their lane", () =>
+			Effect.gen(function* () {
+				const repo = yield* makeAutomationTriggerRepository;
+				const fixture = triggerFixture("background-lane-trigger");
+				const trigger = {
+					...fixture,
+					causation: { ...fixture.causation, lane: "background" as const },
+				};
+				yield* repo.insert(trigger);
+				expect((yield* repo.findById(trigger.id))?.causation.lane).toBe("background");
+			}),
 		);
 	});
 });

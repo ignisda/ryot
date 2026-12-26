@@ -5,8 +5,7 @@ import type { PluginManifest } from "@ryot-io/contract/modules/plugins/manifest"
 import { EntityId, EntitySchemaSlug, PluginId, UserId } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import type { AvailablePlugin } from "#modules/plugins/catalog/runtime-resolver";
@@ -52,40 +51,36 @@ const page = {
 	automaticEntityPresentations: false,
 };
 
-it.effect(
-	"selects a declared dynamic route from a hidden but ready direct installation",
-	() => {
-		const owner = plugin({
-			id: "fixture",
-			isHidden: true,
-			client: {
-				homeView: null,
-				exports: { details: page },
-				routes: { "/details/$itemId": "details" },
+it.effect("selects a declared dynamic route from a hidden but ready direct installation", () => {
+	const owner = plugin({
+		id: "fixture",
+		isHidden: true,
+		client: {
+			homeView: null,
+			exports: { details: page },
+			routes: { "/details/$itemId": "details" },
+		},
+	});
+	return Effect.gen(function* () {
+		const resolved = yield* resolvePluginPageTarget({
+			plugins: [owner],
+			findEntity: () => Effect.succeed(null),
+			resolvePackage: effectivePackage(owner),
+			target: {
+				search: "tab=stats",
+				kind: "plugin-route",
+				path: "/details/item-1",
+				packageId: owner.packageId,
 			},
 		});
-		return Effect.gen(function* () {
-			const resolved = yield* resolvePluginPageTarget({
-				plugins: [owner],
-				findEntity: () => Effect.succeed(null),
-				resolvePackage: effectivePackage(owner),
-				target: {
-					search: "tab=stats",
-					kind: "plugin-route",
-					path: "/details/item-1",
-					packageId: owner.packageId,
-				},
-			});
-			expect(resolved.kind).toBe("plugin");
-			if (resolved.kind !== "plugin") {
-				throw new Error("Expected plugin target");
-			}
-			expect(resolved.exportName).toBe("details");
-			expect(resolved.params).toEqual({ itemId: "item-1" });
-		});
-	},
-	testTimeout,
-);
+		expect(resolved.kind).toBe("plugin");
+		if (resolved.kind !== "plugin") {
+			throw new Error("Expected plugin target");
+		}
+		expect(resolved.exportName).toBe("details");
+		expect(resolved.params).toEqual({ itemId: "item-1" });
+	});
+});
 
 it("records hidden ready installations as operation targets without making them contributors", () => {
 	const target = plugin({
@@ -115,106 +110,89 @@ it("invalidates operation targets whose recorded plugin changed, left, or stoppe
 	expect(operationTargetsCurrent([], targets)).toBe(false);
 });
 
-it.effect(
-	"decodes dynamic route parameters",
-	() => {
-		const owner = plugin({
-			id: "fixture",
-			client: {
-				homeView: null,
-				exports: { details: page },
-				routes: { "/details/$itemId": "details" },
+it.effect("decodes dynamic route parameters", () => {
+	const owner = plugin({
+		id: "fixture",
+		client: {
+			homeView: null,
+			exports: { details: page },
+			routes: { "/details/$itemId": "details" },
+		},
+	});
+	return Effect.gen(function* () {
+		const resolved = yield* resolvePluginPageTarget({
+			plugins: [owner],
+			findEntity: () => Effect.succeed(null),
+			resolvePackage: effectivePackage(owner),
+			target: {
+				search: "",
+				kind: "plugin-route",
+				path: "/details/item%201",
+				packageId: owner.packageId,
 			},
 		});
-		return Effect.gen(function* () {
-			const resolved = yield* resolvePluginPageTarget({
-				plugins: [owner],
-				findEntity: () => Effect.succeed(null),
-				resolvePackage: effectivePackage(owner),
-				target: {
-					search: "",
-					kind: "plugin-route",
-					path: "/details/item%201",
-					packageId: owner.packageId,
-				},
-			});
-			expect(resolved.kind).toBe("plugin");
-			if (resolved.kind !== "plugin") {
-				throw new Error("Expected plugin target");
-			}
-			expect(resolved.params).toEqual({ itemId: "item 1" });
-		});
-	},
-	testTimeout,
-);
+		expect(resolved.kind).toBe("plugin");
+		if (resolved.kind !== "plugin") {
+			throw new Error("Expected plugin target");
+		}
+		expect(resolved.params).toEqual({ itemId: "item 1" });
+	});
+});
 
-it.effect(
-	"selects a static route before an overlapping dynamic route",
-	() => {
-		const owner = plugin({
-			id: "fixture",
-			client: {
-				homeView: null,
-				exports: { item: page, "new-item": page },
-				routes: { "/items/$itemId": "item", "/items/new": "new-item" },
-			},
+it.effect("selects a static route before an overlapping dynamic route", () => {
+	const owner = plugin({
+		id: "fixture",
+		client: {
+			homeView: null,
+			exports: { item: page, "new-item": page },
+			routes: { "/items/$itemId": "item", "/items/new": "new-item" },
+		},
+	});
+	return Effect.gen(function* () {
+		const resolved = yield* resolvePluginPageTarget({
+			plugins: [owner],
+			findEntity: () => Effect.succeed(null),
+			resolvePackage: effectivePackage(owner),
+			target: { search: "", path: "/items/new", kind: "plugin-route", packageId: owner.packageId },
 		});
-		return Effect.gen(function* () {
-			const resolved = yield* resolvePluginPageTarget({
-				plugins: [owner],
-				findEntity: () => Effect.succeed(null),
-				resolvePackage: effectivePackage(owner),
-				target: {
-					search: "",
-					path: "/items/new",
-					kind: "plugin-route",
-					packageId: owner.packageId,
-				},
-			});
-			expect(resolved.kind).toBe("plugin");
-			if (resolved.kind !== "plugin") {
-				throw new Error("Expected plugin target");
-			}
-			expect(resolved.exportName).toBe("new-item");
-			expect(resolved.params).toEqual({});
-		});
-	},
-	testTimeout,
-);
+		expect(resolved.kind).toBe("plugin");
+		if (resolved.kind !== "plugin") {
+			throw new Error("Expected plugin target");
+		}
+		expect(resolved.exportName).toBe("new-item");
+		expect(resolved.params).toEqual({});
+	});
+});
 
-it.effect(
-	"selects the persisted provenance owner's registered entity page",
-	() => {
-		const owner = plugin({
-			id: "owner",
-			client: {
-				homeView: null,
-				exports: { "pokemon-page": page },
-				entities: { pokemon: { detailPage: "pokemon-page" } },
-			},
+it.effect("selects the persisted provenance owner's registered entity page", () => {
+	const owner = plugin({
+		id: "owner",
+		client: {
+			homeView: null,
+			exports: { "pokemon-page": page },
+			entities: { pokemon: { detailPage: "pokemon-page" } },
+		},
+	});
+	return Effect.gen(function* () {
+		const resolved = yield* resolvePluginPageTarget({
+			plugins: [owner],
+			resolvePackage: absentPackage,
+			target: { kind: "entity", entityId: EntityId.make("entity-1") },
+			findEntity: () =>
+				Effect.succeed({
+					entitySchemaPluginId: owner.id,
+					entityId: EntityId.make("entity-1"),
+					entitySchemaSlug: EntitySchemaSlug.make("pokemon"),
+				}),
 		});
-		return Effect.gen(function* () {
-			const resolved = yield* resolvePluginPageTarget({
-				plugins: [owner],
-				resolvePackage: absentPackage,
-				target: { kind: "entity", entityId: EntityId.make("entity-1") },
-				findEntity: () =>
-					Effect.succeed({
-						entitySchemaPluginId: owner.id,
-						entityId: EntityId.make("entity-1"),
-						entitySchemaSlug: EntitySchemaSlug.make("pokemon"),
-					}),
-			});
-			expect(resolved.kind).toBe("plugin");
-			if (resolved.kind !== "plugin") {
-				throw new Error("Expected plugin target");
-			}
-			expect(resolved.plugin.id).toBe(owner.id);
-			expect(resolved.exportName).toBe("pokemon-page");
-		});
-	},
-	testTimeout,
-);
+		expect(resolved.kind).toBe("plugin");
+		if (resolved.kind !== "plugin") {
+			throw new Error("Expected plugin target");
+		}
+		expect(resolved.plugin.id).toBe(owner.id);
+		expect(resolved.exportName).toBe("pokemon-page");
+	});
+});
 
 it.effect(
 	"keeps missing entity, unavailable owner, and unregistered page failures distinct",
@@ -260,5 +238,4 @@ it.effect(
 			expect(unregistered.reason.code).toBe("entity-detail-page-not-registered");
 		});
 	},
-	testTimeout,
 );

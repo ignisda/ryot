@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { pluginExportSpecifier } from "@ryot-io/plugin-client-contract";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { composeClientPage } from "./composition";
 import { descriptions, identity, pageReference } from "./fixtures.test-support";

@@ -4,8 +4,7 @@ import { SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { ExecutionFileStaging } from "@ryot-io/sandbox/host/execution-file-staging";
 import type { SandboxRunInput } from "@ryot-io/sandbox/host/invocation";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer } from "effect";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
@@ -108,67 +107,55 @@ it.effect(
 			}
 		}).pipe(Effect.scoped);
 	},
-	testTimeout,
 );
 
-it.effect(
-	"rejects buffers above the import limit before staging them",
-	() => {
-		const staged: StageInput[] = [];
-		return Effect.gen(function* () {
-			const port = yield* makeStagingPort(staged);
-			const stage = yield* port.prepare(input);
-			assert(stage !== null);
-			const error = yield* Effect.flip(stage([new Uint8Array(4 * 1024 * 1024 + 1)]));
-			expect(error.message).toBe("Staged artifact exceeds its byte limit");
-			expect(staged).toEqual([]);
-		}).pipe(Effect.scoped);
-	},
-	testTimeout,
-);
+it.effect("rejects buffers above the import limit before staging them", () => {
+	const staged: StageInput[] = [];
+	return Effect.gen(function* () {
+		const port = yield* makeStagingPort(staged);
+		const stage = yield* port.prepare(input);
+		assert(stage !== null);
+		const error = yield* Effect.flip(stage([new Uint8Array(4 * 1024 * 1024 + 1)]));
+		expect(error.message).toBe("Staged artifact exceeds its byte limit");
+		expect(staged).toEqual([]);
+	}).pipe(Effect.scoped);
+});
 
-it.effect(
-	"does not return partial handles or stage later outputs after a sink failure",
-	() => {
-		const staged: StageInput[] = [];
-		return Effect.gen(function* () {
-			const port = yield* makeStagingPort(staged, {
-				stage: (entry) =>
-					entry.outputIndex === 1
-						? Effect.fail(new ImportRunError({ message: "Second output failed" }))
-						: Effect.succeed("first-handle"),
-			});
-			const stage = yield* port.prepare(input);
-			assert(stage !== null);
-			const error = yield* Effect.flip(
-				stage([new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])]),
+it.effect("does not return partial handles or stage later outputs after a sink failure", () => {
+	const staged: StageInput[] = [];
+	return Effect.gen(function* () {
+		const port = yield* makeStagingPort(staged, {
+			stage: (entry) =>
+				entry.outputIndex === 1
+					? Effect.fail(new ImportRunError({ message: "Second output failed" }))
+					: Effect.succeed("first-handle"),
+		});
+		const stage = yield* port.prepare(input);
+		assert(stage !== null);
+		const error = yield* Effect.flip(
+			stage([new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])]),
+		);
+		expect(error.message).toBe("Second output failed");
+		expect(staged.map((entry) => entry.outputIndex)).toEqual([0, 1]);
+	}).pipe(Effect.scoped);
+});
+
+it.effect("keeps owner status and revision pins authoritative before accepting any bytes", () =>
+	Effect.gen(function* () {
+		for (const invalidOwner of [
+			{ ...owner, status: "completed" as const },
+			{ ...owner, pins: { ...pins, pluginRevisionId: "changed" } },
+			{ ...owner, pins: { ...pins, pluginConfigRevisionId: "changed" } },
+		]) {
+			const staged: StageInput[] = [];
+			const port = yield* makeStagingPort(staged, { owner: invalidOwner });
+			const error = yield* Effect.flip(port.prepare(input));
+			expect(error.message).toBe(
+				invalidOwner.status === "completed"
+					? "Staged artifact owner is not running"
+					: "Staged artifact execution pins changed",
 			);
-			expect(error.message).toBe("Second output failed");
-			expect(staged.map((entry) => entry.outputIndex)).toEqual([0, 1]);
-		}).pipe(Effect.scoped);
-	},
-	testTimeout,
-);
-
-it.effect(
-	"keeps owner status and revision pins authoritative before accepting any bytes",
-	() =>
-		Effect.gen(function* () {
-			for (const invalidOwner of [
-				{ ...owner, status: "completed" as const },
-				{ ...owner, pins: { ...pins, pluginRevisionId: "changed" } },
-				{ ...owner, pins: { ...pins, pluginConfigRevisionId: "changed" } },
-			]) {
-				const staged: StageInput[] = [];
-				const port = yield* makeStagingPort(staged, { owner: invalidOwner });
-				const error = yield* Effect.flip(port.prepare(input));
-				expect(error.message).toBe(
-					invalidOwner.status === "completed"
-						? "Staged artifact owner is not running"
-						: "Staged artifact execution pins changed",
-				);
-				expect(staged).toEqual([]);
-			}
-		}).pipe(Effect.scoped),
-	testTimeout,
+			expect(staged).toEqual([]);
+		}
+	}).pipe(Effect.scoped),
 );

@@ -5,8 +5,7 @@ import type {
 	ImportRunStatus,
 } from "@ryot-io/contract/modules/imports/schemas";
 import { ImportRunId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
@@ -94,7 +93,6 @@ for (const runStatus of [
 						(yield* (yield* FakeIntegrationUpdates).updates).some((update) => update["isDisabled"]),
 					).toBe(false);
 				}),
-			testTimeout,
 		);
 	});
 }
@@ -114,16 +112,13 @@ for (const failureReason of [
 			recentStatuses: Array.from({ length: 5 }, () => ({ status: "failed" as const })),
 		}),
 	)((test) => {
-		test.effect(
-			`does not count ${failureReason.code} as a source failure`,
-			() =>
-				Effect.gen(function* () {
-					expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBe(
-						false,
-					);
-					expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
-				}),
-			testTimeout,
+		test.effect(`does not count ${failureReason.code} as a source failure`, () =>
+			Effect.gen(function* () {
+				expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBe(
+					false,
+				);
+				expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
+			}),
 		);
 	});
 }
@@ -140,18 +135,15 @@ layer(
 		],
 	}),
 )((test) => {
-	test.effect(
-		"does not disable integrations when recent runs are not all failures",
-		() =>
-			Effect.gen(function* () {
-				const wasDisabled = yield* finalizeIntegrationRun(
-					makeIntegration(),
-					ImportRunId.make("run_1"),
-				);
+	test.effect("does not disable integrations when recent runs are not all failures", () =>
+		Effect.gen(function* () {
+			const wasDisabled = yield* finalizeIntegrationRun(
+				makeIntegration(),
+				ImportRunId.make("run_1"),
+			);
 
-				expect(wasDisabled).toBe(false);
-				expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
-			}),
-		testTimeout,
+			expect(wasDisabled).toBe(false);
+			expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
+		}),
 	);
 });

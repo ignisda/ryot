@@ -7,9 +7,8 @@ import { fixtureManifest } from "@ryot-io/contract/testing";
 import { writePluginArchive } from "@ryot-io/plugin-archive";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { objectContaining, stringContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, FileSystem, Layer, Schema } from "effect";
 
 import { loadPluginSource } from "../source.test-support";
@@ -62,53 +61,47 @@ const writeArchive = Effect.fn("writeArchive")(function* (
 });
 
 layer(Layer.merge(BunServices.layer, compilerPlatformLayer))((test) => {
-	test.effect(
-		"uses the shipped index only for the exact archive it validated",
-		() =>
-			withRoot((root) =>
-				Effect.gen(function* () {
-					const fs = yield* FileSystem.FileSystem;
-					yield* writeArchive(root, "first", "test");
-					const entry = yield* indexSystemPlugin(yield* fs.readFile(root + "/test/first.zip"));
-					const [first] = yield* discoverSystemPlugins(root, [entry]);
-					assert(first && "bytes" in first);
-					expect(first.contentHash).toBe(entry.contentHash);
-					yield* writeArchive(root, "second", "test");
-					yield* fs.rename(root + "/test/second.zip", root + "/test/first.zip");
-					const [replaced] = yield* discoverSystemPlugins(root, [entry]);
-					assert(replaced && "compiledScripts" in replaced);
-					expect(replaced.manifest.metadata.packageId).toBe(PluginPackageId.make("test/second"));
-				}),
-			),
-		testTimeout,
+	test.effect("uses the shipped index only for the exact archive it validated", () =>
+		withRoot((root) =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem;
+				yield* writeArchive(root, "first", "test");
+				const entry = yield* indexSystemPlugin(yield* fs.readFile(root + "/test/first.zip"));
+				const [first] = yield* discoverSystemPlugins(root, [entry]);
+				assert(first && "bytes" in first);
+				expect(first.contentHash).toBe(entry.contentHash);
+				yield* writeArchive(root, "second", "test");
+				yield* fs.rename(root + "/test/second.zip", root + "/test/first.zip");
+				const [replaced] = yield* discoverSystemPlugins(root, [entry]);
+				assert(replaced && "compiledScripts" in replaced);
+				expect(replaced.manifest.metadata.packageId).toBe(PluginPackageId.make("test/second"));
+			}),
+		),
 	);
-	test.effect(
-		"discovers valid archives in sorted publisher and filename order",
-		() =>
-			withRoot((root) =>
-				Effect.gen(function* () {
-					yield* writeArchive(root, "zeta", "beta");
-					yield* writeArchive(root, "omega", "alpha");
-					yield* writeArchive(root, "alpha", "beta");
-					const fs = yield* FileSystem.FileSystem;
-					yield* fs.writeFileString(`${root}/loose.zip`, "ignored");
-					yield* fs.makeDirectory(`${root}/beta/directory.zip`);
-					yield* fs.writeFileString(`${root}/beta/notes.txt`, "ignored");
-					const sources = yield* discoverSystemPlugins(root);
+	test.effect("discovers valid archives in sorted publisher and filename order", () =>
+		withRoot((root) =>
+			Effect.gen(function* () {
+				yield* writeArchive(root, "zeta", "beta");
+				yield* writeArchive(root, "omega", "alpha");
+				yield* writeArchive(root, "alpha", "beta");
+				const fs = yield* FileSystem.FileSystem;
+				yield* fs.writeFileString(`${root}/loose.zip`, "ignored");
+				yield* fs.makeDirectory(`${root}/beta/directory.zip`);
+				yield* fs.writeFileString(`${root}/beta/notes.txt`, "ignored");
+				const sources = yield* discoverSystemPlugins(root);
 
-					expect(sources.map(({ manifest }) => manifest.metadata.packageId)).toEqual<unknown>([
-						"alpha/omega",
-						"beta/alpha",
-						"beta/zeta",
-					]);
-					assert(sources[0] && "compiledScripts" in sources[0]);
-					expect(sources[0].compiledScripts.map(({ entry }) => entry)).toEqual([
-						"backend/automations/fixture.sandbox.ts",
-					]);
-					expect(sources[0].compiledClient?.hash).toMatch(/^[a-f0-9]{64}$/);
-				}),
-			),
-		testTimeout,
+				expect(sources.map(({ manifest }) => manifest.metadata.packageId)).toEqual<unknown>([
+					"alpha/omega",
+					"beta/alpha",
+					"beta/zeta",
+				]);
+				assert(sources[0] && "compiledScripts" in sources[0]);
+				expect(sources[0].compiledScripts.map(({ entry }) => entry)).toEqual([
+					"backend/automations/fixture.sandbox.ts",
+				]);
+				expect(sources[0].compiledClient?.hash).toMatch(/^[a-f0-9]{64}$/);
+			}),
+		),
 	);
 
 	test.effect(
@@ -132,6 +125,5 @@ layer(Layer.merge(BunServices.layer, compilerPlatformLayer))((test) => {
 					);
 				}),
 			),
-		testTimeout,
 	);
 });

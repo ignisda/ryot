@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { DbError } from "@ryot-io/contract/errors";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect } from "effect";
 import { DeadlockError, SqlError, UniqueViolation } from "effect/sql/SqlError";
@@ -44,24 +43,21 @@ it("matches only the requested unique constraint", () => {
 	expect(matchesEmailConstraint(new DbError({ code: "40001", message: "retry" }))).toBe(false);
 });
 
-it.effect(
-	"does not retry another database failure",
-	() =>
-		Effect.gen(function* () {
-			let attempts = 0;
-			const error = yield* Effect.flip(
-				retryOnDeadlock(
-					Effect.suspend(() => {
-						attempts += 1;
-						return Effect.fail(new DbError({ code: "40001", message: "serialization" }));
-					}),
-				),
-			);
+it.effect("does not retry another database failure", () =>
+	Effect.gen(function* () {
+		let attempts = 0;
+		const error = yield* Effect.flip(
+			retryOnDeadlock(
+				Effect.suspend(() => {
+					attempts += 1;
+					return Effect.fail(new DbError({ code: "40001", message: "serialization" }));
+				}),
+			),
+		);
 
-			expect(error.code).toBe("40001");
-			expect(attempts).toBe(1);
-		}),
-	testTimeout,
+		expect(error.code).toBe("40001");
+		expect(attempts).toBe(1);
+	}),
 );
 
 it("recovers the violated constraint from a Drizzle query failure", () => {
@@ -80,24 +76,21 @@ it("recovers the violated constraint from a Drizzle query failure", () => {
 	).toBe(true);
 });
 
-it.effect(
-	"retries a deadlock reported through Drizzle",
-	() =>
-		Effect.gen(function* () {
-			let attempts = 0;
-			const result = yield* retryOnDeadlock(
-				mapDatabaseErrors(
-					Effect.suspend(() => {
-						attempts += 1;
-						return attempts < 3
-							? Effect.fail(drizzleQueryFailure(deadlock()))
-							: Effect.succeed("committed");
-					}),
-				),
-			);
+it.effect("retries a deadlock reported through Drizzle", () =>
+	Effect.gen(function* () {
+		let attempts = 0;
+		const result = yield* retryOnDeadlock(
+			mapDatabaseErrors(
+				Effect.suspend(() => {
+					attempts += 1;
+					return attempts < 3
+						? Effect.fail(drizzleQueryFailure(deadlock()))
+						: Effect.succeed("committed");
+				}),
+			),
+		);
 
-			expect(result).toBe("committed");
-			expect(attempts).toBe(3);
-		}),
-	testTimeout,
+		expect(result).toBe("committed");
+		expect(attempts).toBe(3);
+	}),
 );

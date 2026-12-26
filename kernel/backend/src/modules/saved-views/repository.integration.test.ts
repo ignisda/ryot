@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { PluginId, PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { revisionDatabaseLayer } from "#modules/plugins/packages/revision.test-support";
@@ -13,47 +12,44 @@ import { seedPluginRevision } from "#testing/plugin-revision";
 import { SavedViewsRepository } from "./repository";
 
 layer(SavedViewsRepository.layer.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
-	test.effect(
-		"finds exact kernel and plugin definition owners",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* SavedViewsRepository;
-				const userId = UserId.make("owner");
-				const pluginId = PluginId.make("owner-1");
-				const pluginRevisionId = "views-revision";
-				yield* seedPluginRevision({
-					pluginId,
-					userIds: [userId],
-					revisionId: pluginRevisionId,
-					packageId: PluginPackageId.make("test/owner"),
-				});
-				const view = {
-					icon: "box",
-					position: 0,
-					slug: "same",
-					settings: {},
-					sortOrder: 0,
-					renderer: { kind: "kernel", name: "entity-browser" },
-				} as const;
-				yield* (yield* DatabaseSession).run((db) =>
-					db.insert(definitionSavedView).values([
-						{ ...view, name: { key: "test.view", namespace: "kernel" } },
-						{ ...view, pluginRevisionId, name: { key: "test.view", namespace: pluginId } },
-					]),
-				);
-				const kernel = yield* repository.findByReference(userId, { slug: "same", kind: "kernel" });
-				const plugin = yield* repository.findByReference(userId, {
-					pluginId,
-					slug: "same",
-					kind: "plugin",
-				});
-				expect([kernel?.isBuiltin, kernel?.pluginId, kernel?.name]).toEqual([
-					true,
-					null,
-					{ key: "test.view", namespace: "kernel" },
-				]);
-				expect([plugin?.isBuiltin, plugin?.pluginId]).toEqual([true, "owner-1"]);
-			}),
-		testTimeout,
+	test.effect("finds exact kernel and plugin definition owners", () =>
+		Effect.gen(function* () {
+			const repository = yield* SavedViewsRepository;
+			const userId = UserId.make("owner");
+			const pluginId = PluginId.make("owner-1");
+			const pluginRevisionId = "views-revision";
+			yield* seedPluginRevision({
+				pluginId,
+				userIds: [userId],
+				revisionId: pluginRevisionId,
+				packageId: PluginPackageId.make("test/owner"),
+			});
+			const view = {
+				icon: "box",
+				position: 0,
+				slug: "same",
+				settings: {},
+				sortOrder: 0,
+				renderer: { kind: "kernel", name: "entity-browser" },
+			} as const;
+			yield* (yield* DatabaseSession).run((db) =>
+				db.insert(definitionSavedView).values([
+					{ ...view, name: { key: "test.view", namespace: "kernel" } },
+					{ ...view, pluginRevisionId, name: { key: "test.view", namespace: pluginId } },
+				]),
+			);
+			const kernel = yield* repository.findByReference(userId, { slug: "same", kind: "kernel" });
+			const plugin = yield* repository.findByReference(userId, {
+				pluginId,
+				slug: "same",
+				kind: "plugin",
+			});
+			expect([kernel?.isBuiltin, kernel?.pluginId, kernel?.name]).toEqual([
+				true,
+				null,
+				{ key: "test.view", namespace: "kernel" },
+			]);
+			expect([plugin?.isBuiltin, plugin?.pluginId]).toEqual([true, "owner-1"]);
+		}),
 	);
 });

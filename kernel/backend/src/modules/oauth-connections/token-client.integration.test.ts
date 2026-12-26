@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Fiber, Option, Ref } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -49,38 +48,32 @@ const requestReason = (respond: () => Effect.Effect<Response>) =>
 		return { result, redirects: yield* Ref.get(redirects) };
 	});
 
-it.effect(
-	"rejects redirects and unsupported token types",
-	() =>
-		Effect.gen(function* () {
-			const redirected = yield* requestReason(() =>
-				Effect.succeed(
-					new Response(null, {
-						status: 302,
-						headers: { location: "https://attacker.example.test/collect" },
-					}),
-				),
-			);
-			expect(redirected).toEqual({ result: "failed", redirects: ["manual"] });
+it.effect("rejects redirects and unsupported token types", () =>
+	Effect.gen(function* () {
+		const redirected = yield* requestReason(() =>
+			Effect.succeed(
+				new Response(null, {
+					status: 302,
+					headers: { location: "https://attacker.example.test/collect" },
+				}),
+			),
+		);
+		expect(redirected).toEqual({ result: "failed", redirects: ["manual"] });
 
-			const notBearer = yield* requestReason(() =>
-				Effect.succeed(Response.json({ token_type: "mac", access_token: "access-1" })),
-			);
-			expect(notBearer.result).toBe("failed");
-		}),
-	testTimeout,
+		const notBearer = yield* requestReason(() =>
+			Effect.succeed(Response.json({ token_type: "mac", access_token: "access-1" })),
+		);
+		expect(notBearer.result).toBe("failed");
+	}),
 );
 
-it.effect(
-	"times out token requests",
-	() =>
-		Effect.gen(function* () {
-			const pending = yield* Effect.forkChild(requestReason(() => Effect.never));
-			while (pending.pollUnsafe() === undefined) {
-				yield* TestClock.adjust("11 seconds");
-				yield* TestClock.withLive(Effect.sleep("5 millis"));
-			}
-			expect((yield* Fiber.join(pending)).result).toBe("failed");
-		}),
-	testTimeout,
+it.effect("times out token requests", () =>
+	Effect.gen(function* () {
+		const pending = yield* Effect.forkChild(requestReason(() => Effect.never));
+		while (pending.pollUnsafe() === undefined) {
+			yield* TestClock.adjust("11 seconds");
+			yield* TestClock.withLive(Effect.sleep("5 millis"));
+		}
+		expect((yield* Fiber.join(pending)).result).toBe("failed");
+	}),
 );

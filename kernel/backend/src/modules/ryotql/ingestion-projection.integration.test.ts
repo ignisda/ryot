@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { importIssuesRecipe, manualImportRunsRecipe } from "@ryot-io/ryotql-recipes/import-runs";
 import { queryPaging } from "@ryot-io/ryotql/paging";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Result } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
@@ -183,6 +182,5 @@ layer(testLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					).items,
 				).toEqual([]);
 			}),
-		testTimeout,
 	);
 });

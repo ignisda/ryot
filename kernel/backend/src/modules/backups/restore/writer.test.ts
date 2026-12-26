@@ -15,8 +15,7 @@ import { buildDefinitionSnapshot, type DefinitionSnapshot } from "@ryot-io/defin
 import { mergeManifestDefinitions } from "@ryot-io/definitions/source";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Stream } from "effect";
 
 import { managedAssetProperty } from "#lib/domain/managed-asset-writes.test-support";
@@ -65,37 +64,31 @@ import {
 	resolveRestoredPluginUserSettings,
 } from "./writer";
 
-it.effect(
-	"accepts only empty plugin user settings when no schema is available",
-	() =>
-		Effect.gen(function* () {
-			expect(yield* resolveRestoredPluginUserSettings({}, undefined)).toEqual({});
-			const invalid = yield* resolveRestoredPluginUserSettings({ enabled: true }, undefined).pipe(
-				Effect.flip,
-			);
-			expect(invalid._tag).toBe("BackupArchiveError");
-		}),
-	testTimeout,
+it.effect("accepts only empty plugin user settings when no schema is available", () =>
+	Effect.gen(function* () {
+		expect(yield* resolveRestoredPluginUserSettings({}, undefined)).toEqual({});
+		const invalid = yield* resolveRestoredPluginUserSettings({ enabled: true }, undefined).pipe(
+			Effect.flip,
+		);
+		expect(invalid._tag).toBe("BackupArchiveError");
+	}),
 );
 
-it.effect(
-	"rejects restored plugin user settings above the user settings cap",
-	() =>
-		Effect.gen(function* () {
-			const settingsSchema: PropertySchema = {
-				unknownKeys: "strict",
-				fields: { note: { label: "Note", type: "string", description: "A note" } },
-			};
-			const oversized = yield* resolveRestoredPluginUserSettings(
-				{ note: "x".repeat(PLUGIN_USER_SETTINGS_MAX_BYTES) },
-				settingsSchema,
-			).pipe(Effect.flip);
-			expect(oversized).toMatchObject({
-				reason: "invalid_entry",
-				message: pluginUserSettingsTooLargeMessage,
-			});
-		}),
-	testTimeout,
+it.effect("rejects restored plugin user settings above the user settings cap", () =>
+	Effect.gen(function* () {
+		const settingsSchema: PropertySchema = {
+			unknownKeys: "strict",
+			fields: { note: { label: "Note", type: "string", description: "A note" } },
+		};
+		const oversized = yield* resolveRestoredPluginUserSettings(
+			{ note: "x".repeat(PLUGIN_USER_SETTINGS_MAX_BYTES) },
+			settingsSchema,
+		).pipe(Effect.flip);
+		expect(oversized).toMatchObject({
+			reason: "invalid_entry",
+			message: pluginUserSettingsTooLargeMessage,
+		});
+	}),
 );
 
 it("preserves needs-configuration health when the secret was already absent", () => {
@@ -150,7 +143,6 @@ it.effect(
 			const error = yield* resolveRequiredPluginIds(required, installed).pipe(Effect.flip);
 			expect(error).toMatchObject({ packageId, requiredVersion: "1.0.0" });
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -202,7 +194,6 @@ it.effect(
 				(yield* resolveRequiredPluginIds(required, [incompatible]).pipe(Effect.flip)).packageId,
 			).toBe(packageId);
 		}),
-	testTimeout,
 );
 
 it("preserves exported quarantine and hidden intent even when no system conflict remains", () => {
@@ -646,105 +637,99 @@ const restoreWriterLayer = (
 	);
 
 layer(restoreWriterLayer())((test) => {
-	test.effect(
-		"preflights all qualified schema provenance including streamed events",
-		() =>
-			Effect.gen(function* () {
-				const pluginIds = new Map([
-					["owner-key", "owner-id"],
-					["foreign-key", "foreign-id"],
-				]);
-				const cases = [
-					{
-						records: provenanceRecords(),
-						event: provenanceEvent(null),
-						name: "plugin-owned event with null key",
-					},
-					{
-						name: "entity",
-						event: provenanceEvent(),
-						records: provenanceRecords({ entityKey: "foreign-key" }),
-					},
-					{
-						event: provenanceEvent(),
-						name: "unmanaged dependency",
-						records: provenanceRecords({ dependencyKey: "foreign-key" }),
-					},
-					{
-						name: "relationship",
-						event: provenanceEvent(),
-						records: provenanceRecords({ relationshipKey: "foreign-key" }),
-					},
-					{
-						event: provenanceEvent(),
-						name: "calendar source with a foreign owner",
-						records: provenanceRecords({ calendarSourceKey: "foreign-key" }),
-					},
-				] as const;
-				for (const testCase of cases) {
-					const error = yield* preflightFixtureRecords(
-						UserId.make("recipient"),
-						testCase.records,
-						{ count: 1, sha256: "", read: () => Stream.make(testCase.event) },
-						pluginIds,
-						provenanceDefinitions,
-						[],
-					).pipe(Effect.flip);
-					expect(error.message, testCase.name).toMatch(
-						/wrong plugin owner|unmapped plugin key|unavailable/,
-					);
-				}
-				yield* preflightFixtureRecords(
+	test.effect("preflights all qualified schema provenance including streamed events", () =>
+		Effect.gen(function* () {
+			const pluginIds = new Map([
+				["owner-key", "owner-id"],
+				["foreign-key", "foreign-id"],
+			]);
+			const cases = [
+				{
+					records: provenanceRecords(),
+					event: provenanceEvent(null),
+					name: "plugin-owned event with null key",
+				},
+				{
+					name: "entity",
+					event: provenanceEvent(),
+					records: provenanceRecords({ entityKey: "foreign-key" }),
+				},
+				{
+					event: provenanceEvent(),
+					name: "unmanaged dependency",
+					records: provenanceRecords({ dependencyKey: "foreign-key" }),
+				},
+				{
+					name: "relationship",
+					event: provenanceEvent(),
+					records: provenanceRecords({ relationshipKey: "foreign-key" }),
+				},
+				{
+					event: provenanceEvent(),
+					name: "calendar source with a foreign owner",
+					records: provenanceRecords({ calendarSourceKey: "foreign-key" }),
+				},
+			] as const;
+			for (const testCase of cases) {
+				const error = yield* preflightFixtureRecords(
 					UserId.make("recipient"),
-					provenanceRecords({ calendarSourceKey: "owner-key" }),
-					{ count: 1, sha256: "", read: () => Stream.make(provenanceEvent()) },
+					testCase.records,
+					{ count: 1, sha256: "", read: () => Stream.make(testCase.event) },
 					pluginIds,
 					provenanceDefinitions,
 					[],
+				).pipe(Effect.flip);
+				expect(error.message, testCase.name).toMatch(
+					/wrong plugin owner|unmapped plugin key|unavailable/,
 				);
-			}),
-		testTimeout,
+			}
+			yield* preflightFixtureRecords(
+				UserId.make("recipient"),
+				provenanceRecords({ calendarSourceKey: "owner-key" }),
+				{ count: 1, sha256: "", read: () => Stream.make(provenanceEvent()) },
+				pluginIds,
+				provenanceDefinitions,
+				[],
+			);
+		}),
 	);
 
-	test.effect(
-		"rejects private-owned global snapshots during preflight",
-		() =>
-			Effect.gen(function* () {
-				const packageValue = revisionPackage("whiskey", "v1", "bottle");
-				const packageId = packageValue.manifest.metadata.packageId;
-				const key = pluginPackageKey({ packageId, scope: "user" });
-				const dependency = provenanceRecords().entityDependencies[0];
-				assert(dependency);
-				const records: ArchiveRecords = {
-					...emptyArchiveRecords(),
-					entityDependencies: [
-						{ ...dependency, entitySchemaSlug: "bottle", entitySchemaPluginKey: key },
-					],
-					privatePlugins: [
-						recordedAsBuilt(
-							withCatalogs({
-								key,
-								packageId,
-								version: "v1",
-								compiledScripts: [],
-								contentHash: "a".repeat(64),
-								manifest: packageValue.manifest,
-								source: fixturePluginSource.files,
-							}),
-						),
-					],
-				};
-				const error = yield* preflightFixtureRecords(
-					UserId.make("recipient"),
-					records,
-					{ count: 0, sha256: "", read: () => Stream.empty },
-					new Map([[key, "private-owner"]]),
-					provenanceDefinitions,
-					[],
-				).pipe(Effect.flip);
-				expect(error.message).toContain("private entity cannot request global scope");
-			}),
-		testTimeout,
+	test.effect("rejects private-owned global snapshots during preflight", () =>
+		Effect.gen(function* () {
+			const packageValue = revisionPackage("whiskey", "v1", "bottle");
+			const packageId = packageValue.manifest.metadata.packageId;
+			const key = pluginPackageKey({ packageId, scope: "user" });
+			const dependency = provenanceRecords().entityDependencies[0];
+			assert(dependency);
+			const records: ArchiveRecords = {
+				...emptyArchiveRecords(),
+				entityDependencies: [
+					{ ...dependency, entitySchemaSlug: "bottle", entitySchemaPluginKey: key },
+				],
+				privatePlugins: [
+					recordedAsBuilt(
+						withCatalogs({
+							key,
+							packageId,
+							version: "v1",
+							compiledScripts: [],
+							contentHash: "a".repeat(64),
+							manifest: packageValue.manifest,
+							source: fixturePluginSource.files,
+						}),
+					),
+				],
+			};
+			const error = yield* preflightFixtureRecords(
+				UserId.make("recipient"),
+				records,
+				{ count: 0, sha256: "", read: () => Stream.empty },
+				new Map([[key, "private-owner"]]),
+				provenanceDefinitions,
+				[],
+			).pipe(Effect.flip);
+			expect(error.message).toContain("private entity cannot request global scope");
+		}),
 	);
 });
 
@@ -764,63 +749,60 @@ layer(
 		],
 	}),
 )((test) => {
-	test.effect(
-		"rejects user entities with system-provider provenance during preflight",
-		() =>
-			Effect.gen(function* () {
-				const source = systemProviderPlugin;
-				const packageId = source.manifest.metadata.packageId;
-				const key = pluginPackageKey({ packageId, scope: "system" });
-				const entity = provenanceRecords().entities[0];
-				assert(entity);
-				const records: ArchiveRecords = {
-					...emptyArchiveRecords(),
-					entities: [
+	test.effect("rejects user entities with system-provider provenance during preflight", () =>
+		Effect.gen(function* () {
+			const source = systemProviderPlugin;
+			const packageId = source.manifest.metadata.packageId;
+			const key = pluginPackageKey({ packageId, scope: "system" });
+			const entity = provenanceRecords().entities[0];
+			assert(entity);
+			const records: ArchiveRecords = {
+				...emptyArchiveRecords(),
+				entities: [
+					{
+						...entity,
+						externalId: "external",
+						entitySchemaSlug: "bottle",
+						entitySchemaPluginKey: key,
+						properties: { kind: "one", name: "Private" },
+						provider: { pluginKey: key, providerSlug: "shared-provider" },
+					},
+				],
+			};
+			const definitions = buildDefinitionSnapshot(
+				mergeManifestDefinitions(
+					{
+						savedViews: [],
+						entitySchemas: [],
+						signalSchemas: [],
+						calendarSources: [],
+						relationshipSchemas: [],
+					},
+					[{ id: "system-owner", manifest: source.manifest }],
+				),
+			);
+			const exit = yield* Effect.exit(
+				preflightFixtureRecords(
+					UserId.make("recipient"),
+					records,
+					{ count: 0, sha256: "", read: () => Stream.empty },
+					new Map([[key, "system-owner"]]),
+					definitions,
+					[
 						{
-							...entity,
-							externalId: "external",
-							entitySchemaSlug: "bottle",
-							entitySchemaPluginKey: key,
-							properties: { kind: "one", name: "Private" },
-							provider: { pluginKey: key, providerSlug: "shared-provider" },
+							packageId,
+							version: "v1",
+							contentHash: source.contentHash,
+							definitionContract: archivePluginDefinitionContract(source.manifest),
 						},
 					],
-				};
-				const definitions = buildDefinitionSnapshot(
-					mergeManifestDefinitions(
-						{
-							savedViews: [],
-							entitySchemas: [],
-							signalSchemas: [],
-							calendarSources: [],
-							relationshipSchemas: [],
-						},
-						[{ id: "system-owner", manifest: source.manifest }],
-					),
-				);
-				const exit = yield* Effect.exit(
-					preflightFixtureRecords(
-						UserId.make("recipient"),
-						records,
-						{ count: 0, sha256: "", read: () => Stream.empty },
-						new Map([[key, "system-owner"]]),
-						definitions,
-						[
-							{
-								packageId,
-								version: "v1",
-								contentHash: source.contentHash,
-								definitionContract: archivePluginDefinitionContract(source.manifest),
-							},
-						],
-					),
-				);
-				assertExitFails(
-					exit,
-					archiveError("invalid_entry", "Backup user entity cannot use a system provider"),
-				);
-			}),
-		testTimeout,
+				),
+			);
+			assertExitFails(
+				exit,
+				archiveError("invalid_entry", "Backup user entity cannot use a system provider"),
+			);
+		}),
 	);
 });
 
@@ -849,204 +831,189 @@ const targetBootstrapEntity = (
 	overrides: Parameters<typeof bootstrapEntity>[1] = {},
 ) => ({ ...bootstrapEntity(id, overrides), provider: null, entitySchemaPluginId });
 
-it.effect(
-	"does not map provider-backed or externally identified rows",
-	() =>
-		Effect.gen(function* () {
-			expect(
-				yield* resolveBootstrapEntityMappings(
-					[
-						bootstrapEntity("archived-bootstrap"),
-						bootstrapEntity("archived-other-plugin", { entitySchemaPluginKey: "other-key" }),
-						bootstrapEntity("archived-provenanced", { externalId: "external" }),
-					],
-					[
-						targetBootstrapEntity("target-bootstrap", "target-plugin-id"),
-						targetBootstrapEntity("target-other-plugin", "other-plugin-id"),
-						targetBootstrapEntity("target-provenanced", "target-plugin-id", {
-							externalId: "external",
-						}),
-					],
-					new Map([
-						["plugin-key", "target-plugin-id"],
-						["other-key", "other-archive-plugin-id"],
-					]),
-				),
-			).toEqual<unknown>(new Map([["archived-bootstrap", "target-bootstrap"]]));
-		}),
-	testTimeout,
+it.effect("does not map provider-backed or externally identified rows", () =>
+	Effect.gen(function* () {
+		expect(
+			yield* resolveBootstrapEntityMappings(
+				[
+					bootstrapEntity("archived-bootstrap"),
+					bootstrapEntity("archived-other-plugin", { entitySchemaPluginKey: "other-key" }),
+					bootstrapEntity("archived-provenanced", { externalId: "external" }),
+				],
+				[
+					targetBootstrapEntity("target-bootstrap", "target-plugin-id"),
+					targetBootstrapEntity("target-other-plugin", "other-plugin-id"),
+					targetBootstrapEntity("target-provenanced", "target-plugin-id", {
+						externalId: "external",
+					}),
+				],
+				new Map([
+					["plugin-key", "target-plugin-id"],
+					["other-key", "other-archive-plugin-id"],
+				]),
+			),
+		).toEqual<unknown>(new Map([["archived-bootstrap", "target-bootstrap"]]));
+	}),
 );
 
 layer(restoreWriterLayer())((test) => {
-	test.effect(
-		"restores no publisher that is reserved or belongs to system plugins",
-		() =>
-			Effect.gen(function* () {
-				for (const publisher of ["ryot", "shipped", "restored"]) {
-					yield* restoreArchivedEvents([], undefined, publisher);
-				}
-				expect(yield* (yield* FakeRestorePersistence).restoredPublishers).toEqual([
-					null,
-					null,
-					"restored",
-				]);
-			}),
-		testTimeout,
+	test.effect("restores no publisher that is reserved or belongs to system plugins", () =>
+		Effect.gen(function* () {
+			for (const publisher of ["ryot", "shipped", "restored"]) {
+				yield* restoreArchivedEvents([], undefined, publisher);
+			}
+			expect(yield* (yield* FakeRestorePersistence).restoredPublishers).toEqual([
+				null,
+				null,
+				"restored",
+			]);
+		}),
 	);
 });
 
 layer(restoreWriterLayer())((test) => {
-	test.effect(
-		"restores nested source facts while remapping required occurrence references",
-		() =>
-			Effect.gen(function* () {
-				const propertiesSchema: PropertySchema = {
-					fields: {
-						sourceRun: { type: "string", label: "Source run", description: "Source identity" },
-						calendarDate: { type: "date", label: "Date", description: "Recorded calendar date" },
-						basis: {
-							type: "object",
-							label: "Basis",
-							description: "Frozen source quantity",
-							properties: {
-								unit: { label: "Unit", type: "string", description: "Recorded unit" },
-								total: { type: "number", label: "Total", description: "Recorded total" },
-							},
+	test.effect("restores nested source facts while remapping required occurrence references", () =>
+		Effect.gen(function* () {
+			const propertiesSchema: PropertySchema = {
+				fields: {
+					sourceRun: { type: "string", label: "Source run", description: "Source identity" },
+					calendarDate: { type: "date", label: "Date", description: "Recorded calendar date" },
+					basis: {
+						type: "object",
+						label: "Basis",
+						description: "Frozen source quantity",
+						properties: {
+							unit: { label: "Unit", type: "string", description: "Recorded unit" },
+							total: { type: "number", label: "Total", description: "Recorded total" },
 						},
-						groups: {
-							type: "array",
-							label: "Groups",
-							description: "Ordered occurrence evidence",
-							items: {
-								type: "object",
-								label: "Group",
-								description: "Retained group",
-								properties: {
-									note: { label: "Note", type: "string", description: "Opaque source text" },
-									entityIds: {
-										type: "array",
-										label: "References",
-										description: "Retained identities",
-										items: {
-											type: "string",
-											label: "Reference",
-											description: "Retained entity",
-											reference: { required: true, kind: "entity-id" },
-										},
+					},
+					groups: {
+						type: "array",
+						label: "Groups",
+						description: "Ordered occurrence evidence",
+						items: {
+							type: "object",
+							label: "Group",
+							description: "Retained group",
+							properties: {
+								note: { label: "Note", type: "string", description: "Opaque source text" },
+								entityIds: {
+									type: "array",
+									label: "References",
+									description: "Retained identities",
+									items: {
+										type: "string",
+										label: "Reference",
+										description: "Retained entity",
+										reference: { required: true, kind: "entity-id" },
 									},
 								},
 							},
 						},
 					},
-				};
-				const properties = {
-					calendarDate: "2026-02-03",
-					sourceRun: "source-run-untouched",
-					basis: { total: 12.5, unit: "units" },
-					groups: [
-						{ note: "archived-bootstrap", entityIds: ["archived-bootstrap", "archived-bootstrap"] },
-						{ note: "empty", entityIds: [] },
-					],
-				};
-				yield* restoreArchivedEvents(
-					[{ ...archivedEvent("source-event"), properties, sessionEntityId: "archived-bootstrap" }],
-					propertiesSchema,
-				);
-				const restored = yield* FakeRestorePersistence;
-				const [entity] = yield* restored.restoredEntities;
-				assert(entity?.id);
-				const [event] = yield* restored.restoredEvents;
-				expect(event).toMatchObject({ entityId: entity.id, sessionEntityId: entity.id });
-				expect(event?.properties).toEqual({
-					calendarDate: "2026-02-03",
-					sourceRun: "source-run-untouched",
-					basis: { total: 12.5, unit: "units" },
-					groups: [
-						{ note: "archived-bootstrap", entityIds: [entity.id, entity.id] },
-						{ note: "empty", entityIds: [] },
-					],
-				});
-				expect(entity.id).not.toBe("archived-bootstrap");
-			}),
-		testTimeout,
+				},
+			};
+			const properties = {
+				calendarDate: "2026-02-03",
+				sourceRun: "source-run-untouched",
+				basis: { total: 12.5, unit: "units" },
+				groups: [
+					{ note: "archived-bootstrap", entityIds: ["archived-bootstrap", "archived-bootstrap"] },
+					{ note: "empty", entityIds: [] },
+				],
+			};
+			yield* restoreArchivedEvents(
+				[{ ...archivedEvent("source-event"), properties, sessionEntityId: "archived-bootstrap" }],
+				propertiesSchema,
+			);
+			const restored = yield* FakeRestorePersistence;
+			const [entity] = yield* restored.restoredEntities;
+			assert(entity?.id);
+			const [event] = yield* restored.restoredEvents;
+			expect(event).toMatchObject({ entityId: entity.id, sessionEntityId: entity.id });
+			expect(event?.properties).toEqual({
+				calendarDate: "2026-02-03",
+				sourceRun: "source-run-untouched",
+				basis: { total: 12.5, unit: "units" },
+				groups: [
+					{ note: "archived-bootstrap", entityIds: [entity.id, entity.id] },
+					{ note: "empty", entityIds: [] },
+				],
+			});
+			expect(entity.id).not.toBe("archived-bootstrap");
+		}),
 	);
 });
 
 layer(restoreWriterLayer())((test) => {
-	test.effect(
-		"remaps optional event reference cycles across pages and drops missing targets",
-		() =>
-			Effect.gen(function* () {
-				yield* restoreArchivedEvents(
-					[
-						{ ...archivedEvent("note-kept"), properties: { about: "occurrence" } },
-						...Array.from({ length: BACKUP_STAGE_BATCH_SIZE }, (_, index) =>
-							archivedEvent(`nx-filler-${index}`),
-						),
-						{ ...archivedEvent("occurrence"), properties: { about: "note-kept" } },
-						{ ...archivedEvent("note-dropped"), properties: { text: "Kept", about: "absent" } },
-					],
-					{
-						fields: {
-							text: { label: "Text", type: "string", description: "Opaque text" },
-							about: {
+	test.effect("remaps optional event reference cycles across pages and drops missing targets", () =>
+		Effect.gen(function* () {
+			yield* restoreArchivedEvents(
+				[
+					{ ...archivedEvent("note-kept"), properties: { about: "occurrence" } },
+					...Array.from({ length: BACKUP_STAGE_BATCH_SIZE }, (_, index) =>
+						archivedEvent(`nx-filler-${index}`),
+					),
+					{ ...archivedEvent("occurrence"), properties: { about: "note-kept" } },
+					{ ...archivedEvent("note-dropped"), properties: { text: "Kept", about: "absent" } },
+				],
+				{
+					fields: {
+						text: { label: "Text", type: "string", description: "Opaque text" },
+						about: {
+							type: "string",
+							label: "About",
+							description: "Referenced event",
+							reference: { kind: "event-id" },
+						},
+					},
+				},
+			);
+			const restored = yield* (yield* FakeRestorePersistence).restoredEvents;
+			const byOrder = new Map(restored.map((event) => [event.orderKey, event]));
+			const occurrence = byOrder.get("occurrence");
+			assert(occurrence?.id);
+			expect(byOrder.get("note-kept")).toMatchObject({
+				properties: { about: occurrence.id },
+				references: [{ property: "about", referencedEventId: occurrence.id }],
+			});
+			expect(occurrence.properties).toEqual({ about: byOrder.get("note-kept")?.id });
+			expect(byOrder.get("note-dropped")).toMatchObject({
+				references: [],
+				properties: { text: "Kept" },
+			});
+			expect(byOrder.get("note-dropped")?.properties).not.toHaveProperty("about");
+		}),
+	);
+});
+
+layer(restoreWriterLayer())((test) => {
+	test.effect("rejects an unmapped required nested entity before inserting archived events", () =>
+		Effect.gen(function* () {
+			const error = yield* restoreArchivedEvents(
+				[{ ...archivedEvent("source-event"), properties: { references: ["missing-entity"] } }],
+				{
+					fields: {
+						references: {
+							type: "array",
+							label: "References",
+							description: "Retained entity identities",
+							items: {
 								type: "string",
-								label: "About",
-								description: "Referenced event",
-								reference: { kind: "event-id" },
+								label: "Reference",
+								description: "Retained entity",
+								reference: { required: true, kind: "entity-id" },
 							},
 						},
 					},
-				);
-				const restored = yield* (yield* FakeRestorePersistence).restoredEvents;
-				const byOrder = new Map(restored.map((event) => [event.orderKey, event]));
-				const occurrence = byOrder.get("occurrence");
-				assert(occurrence?.id);
-				expect(byOrder.get("note-kept")).toMatchObject({
-					properties: { about: occurrence.id },
-					references: [{ property: "about", referencedEventId: occurrence.id }],
-				});
-				expect(occurrence.properties).toEqual({ about: byOrder.get("note-kept")?.id });
-				expect(byOrder.get("note-dropped")).toMatchObject({
-					references: [],
-					properties: { text: "Kept" },
-				});
-				expect(byOrder.get("note-dropped")?.properties).not.toHaveProperty("about");
-			}),
-		testTimeout,
-	);
-});
-
-layer(restoreWriterLayer())((test) => {
-	test.effect(
-		"rejects an unmapped required nested entity before inserting archived events",
-		() =>
-			Effect.gen(function* () {
-				const error = yield* restoreArchivedEvents(
-					[{ ...archivedEvent("source-event"), properties: { references: ["missing-entity"] } }],
-					{
-						fields: {
-							references: {
-								type: "array",
-								label: "References",
-								description: "Retained entity identities",
-								items: {
-									type: "string",
-									label: "Reference",
-									description: "Retained entity",
-									reference: { required: true, kind: "entity-id" },
-								},
-							},
-						},
-					},
-				).pipe(Effect.flip);
-				expect(error).toMatchObject({
-					_tag: "BackupArchiveError",
-					reason: "missing_reference_mapping",
-				});
-				expect(yield* (yield* FakeRestorePersistence).restoredEvents).toEqual([]);
-			}),
-		testTimeout,
+				},
+			).pipe(Effect.flip);
+			expect(error).toMatchObject({
+				_tag: "BackupArchiveError",
+				reason: "missing_reference_mapping",
+			});
+			expect(yield* (yield* FakeRestorePersistence).restoredEvents).toEqual([]);
+		}),
 	);
 });
 
@@ -1142,44 +1109,38 @@ const assetForbidden = new BackupBadRequest({ reason: { code: "asset-forbidden" 
 layer(
 	restoreWriterLayer({ assetOwnerUserId: "user-id", activeSystemPlugins: [assetSystemPlugin] }),
 )((test) => {
-	test.effect(
-		"rejects a restored global dependency that carries a managed asset",
-		() =>
-			Effect.gen(function* () {
-				assertExitFails(
-					yield* restoreAssetRecords({
-						...emptyArchiveRecords(),
-						entityDependencies: [assetDependency({ title: "Shared", image: archivedAsset })],
-					}),
-					assetForbidden,
-				);
-			}),
-		testTimeout,
+	test.effect("rejects a restored global dependency that carries a managed asset", () =>
+		Effect.gen(function* () {
+			assertExitFails(
+				yield* restoreAssetRecords({
+					...emptyArchiveRecords(),
+					entityDependencies: [assetDependency({ title: "Shared", image: archivedAsset })],
+				}),
+				assetForbidden,
+			);
+		}),
 	);
 
-	test.effect(
-		"rejects a restored global-dependency translation that carries a managed asset",
-		() =>
-			Effect.gen(function* () {
-				assertExitFails(
-					yield* restoreAssetRecords({
-						...emptyArchiveRecords(),
-						entityDependencies: [
-							assetDependency({ title: "Shared" }, [
-								{
-									language: "es",
-									populatedAt: null,
-									name: "Compartido",
-									properties: { image: archivedAsset },
-									createdAt: "2026-08-23T12:00:00.000Z",
-									updatedAt: "2026-08-23T12:00:00.000Z",
-								},
-							]),
-						],
-					}),
-					assetForbidden,
-				);
-			}),
-		testTimeout,
+	test.effect("rejects a restored global-dependency translation that carries a managed asset", () =>
+		Effect.gen(function* () {
+			assertExitFails(
+				yield* restoreAssetRecords({
+					...emptyArchiveRecords(),
+					entityDependencies: [
+						assetDependency({ title: "Shared" }, [
+							{
+								language: "es",
+								populatedAt: null,
+								name: "Compartido",
+								properties: { image: archivedAsset },
+								createdAt: "2026-08-23T12:00:00.000Z",
+								updatedAt: "2026-08-23T12:00:00.000Z",
+							},
+						]),
+					],
+				}),
+				assetForbidden,
+			);
+		}),
 	);
 });

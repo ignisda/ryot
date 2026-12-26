@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
@@ -60,19 +59,16 @@ for (const [integration, workflowName] of [
 	[integrationId, "ProcessIntegrationRunWorkflow"],
 ] as const) {
 	layer(makeLayer({ id: runId, status: "pending", integrationId: integration }))((test) => {
-		test.effect(
-			`marks a pending run cancelling before interrupting ${workflowName}`,
-			() =>
-				Effect.gen(function* () {
-					expect(yield* (yield* makeImportRunCancellationService).cancelRun(scope)).toEqual({
-						id: runId,
-					});
-					expect(yield* (yield* FakeCancellation).events).toEqual([
-						"requested",
-						{ workflowName, executionId: runId },
-					]);
-				}),
-			testTimeout,
+		test.effect(`marks a pending run cancelling before interrupting ${workflowName}`, () =>
+			Effect.gen(function* () {
+				expect(yield* (yield* makeImportRunCancellationService).cancelRun(scope)).toEqual({
+					id: runId,
+				});
+				expect(yield* (yield* FakeCancellation).events).toEqual([
+					"requested",
+					{ workflowName, executionId: runId },
+				]);
+			}),
 		);
 	});
 }
@@ -88,56 +84,46 @@ layer(makeLayer({ id: runId, integrationId, status: "cancelling" }))((test) => {
 					{ executionId: runId, workflowName: "ProcessIntegrationRunWorkflow" },
 				]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(makeLayer({ id: runId, integrationId, status: "cancelled" }))((test) => {
-	test.effect(
-		"accepts a repeated cancellation for a cancelled run",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* (yield* makeImportRunCancellationService).cancelRun(scope)).toEqual({
-					id: runId,
-				});
-				expect(yield* (yield* FakeCancellation).events).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("accepts a repeated cancellation for a cancelled run", () =>
+		Effect.gen(function* () {
+			expect(yield* (yield* makeImportRunCancellationService).cancelRun(scope)).toEqual({
+				id: runId,
+			});
+			expect(yield* (yield* FakeCancellation).events).toEqual([]);
+		}),
 	);
 });
 
 for (const status of ["completed", "failed", "expired"] as const) {
 	layer(makeLayer({ status, id: runId, integrationId: null }))((test) => {
-		test.effect(
-			`rejects cancellation for a ${status} run`,
-			() =>
-				Effect.gen(function* () {
-					const error = yield* Effect.flip(
-						(yield* makeImportRunCancellationService).cancelRun(scope),
-					);
-					expect(error).toMatchObject({ reason: { runId, status, code: "run-not-cancellable" } });
-					expect(yield* (yield* FakeCancellation).events).toEqual([]);
-				}),
-			testTimeout,
+		test.effect(`rejects cancellation for a ${status} run`, () =>
+			Effect.gen(function* () {
+				const error = yield* Effect.flip(
+					(yield* makeImportRunCancellationService).cancelRun(scope),
+				);
+				expect(error).toMatchObject({ reason: { runId, status, code: "run-not-cancellable" } });
+				expect(yield* (yield* FakeCancellation).events).toEqual([]);
+			}),
 		);
 	});
 }
 
 layer(makeLayer({ id: runId, integrationId, status: "running" }))((test) => {
-	test.effect(
-		"returns not found for missing and foreign runs",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* makeImportRunCancellationService;
-				for (const input of [
-					{ ...scope, runId: ImportRunId.make("missing") },
-					{ ...scope, userId: UserId.make("foreign-user") },
-				]) {
-					const error = yield* Effect.flip(service.cancelRun(input));
-					expect(error).toMatchObject({ reason: { runId: input.runId, code: "run-not-found" } });
-				}
-				expect(yield* (yield* FakeCancellation).events).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("returns not found for missing and foreign runs", () =>
+		Effect.gen(function* () {
+			const service = yield* makeImportRunCancellationService;
+			for (const input of [
+				{ ...scope, runId: ImportRunId.make("missing") },
+				{ ...scope, userId: UserId.make("foreign-user") },
+			]) {
+				const error = yield* Effect.flip(service.cancelRun(input));
+				expect(error).toMatchObject({ reason: { runId: input.runId, code: "run-not-found" } });
+			}
+			expect(yield* (yield* FakeCancellation).events).toEqual([]);
+		}),
 	);
 });

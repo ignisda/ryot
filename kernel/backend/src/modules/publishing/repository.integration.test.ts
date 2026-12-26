@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import type { PageDraft, PageSection } from "@ryot-io/contract/modules/publishing/schemas";
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 
@@ -114,110 +113,98 @@ const namesOn = Effect.fnUntraced(function* (id: string) {
 });
 
 layer(revisionDatabaseLayer)((test) => {
-	test.effect(
-		"stops showing items that were hidden or taken out of their collection",
-		() =>
-			Effect.gen(function* () {
-				const db = yield* DatabaseSession;
-				for (const id of ["collection", "stays", "leaves", "hides"]) {
-					yield* addItem(id);
-				}
-				yield* db.run((q) =>
-					q
-						.insert(relationship)
-						.values({
-							userId: owner,
-							id: "membership",
-							properties: { rank: 1 },
-							sourceEntityId: "leaves",
-							targetEntityId: "collection",
-							relationshipSchemaSlug: "member-of",
-						}),
-				);
-				yield* publish("visible", [
-					{ subject: "stays" },
-					{ subject: "hides" },
-					{ subject: "leaves", membershipId: "membership" },
-				]);
-				yield* publish("whole", [{ subject: "hides" }, { part: "part", subject: "stays" }]);
-				expect(yield* namesOn("visible")).toEqual(["stays-main", "hides-main", "leaves-main"]);
-				yield* db.run((q) => q.delete(relationship).where(eq(relationship.id, "membership")));
-				expect(yield* namesOn("visible")).toEqual(["stays-main", "hides-main"]);
-				yield* db.run((q) =>
-					q.insert(hiddenEntity).values({ userId: owner, entityId: "hides", entityName: "hides" }),
-				);
-				expect(yield* namesOn("visible")).toEqual(["stays-main"]);
-				expect(yield* namesOn("whole")).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("stops showing items that were hidden or taken out of their collection", () =>
+		Effect.gen(function* () {
+			const db = yield* DatabaseSession;
+			for (const id of ["collection", "stays", "leaves", "hides"]) {
+				yield* addItem(id);
+			}
+			yield* db.run((q) =>
+				q
+					.insert(relationship)
+					.values({
+						userId: owner,
+						id: "membership",
+						properties: { rank: 1 },
+						sourceEntityId: "leaves",
+						targetEntityId: "collection",
+						relationshipSchemaSlug: "member-of",
+					}),
+			);
+			yield* publish("visible", [
+				{ subject: "stays" },
+				{ subject: "hides" },
+				{ subject: "leaves", membershipId: "membership" },
+			]);
+			yield* publish("whole", [{ subject: "hides" }, { part: "part", subject: "stays" }]);
+			expect(yield* namesOn("visible")).toEqual(["stays-main", "hides-main", "leaves-main"]);
+			yield* db.run((q) => q.delete(relationship).where(eq(relationship.id, "membership")));
+			expect(yield* namesOn("visible")).toEqual(["stays-main", "hides-main"]);
+			yield* db.run((q) =>
+				q.insert(hiddenEntity).values({ userId: owner, entityId: "hides", entityName: "hides" }),
+			);
+			expect(yield* namesOn("visible")).toEqual(["stays-main"]);
+			expect(yield* namesOn("whole")).toEqual([]);
+		}),
 	);
 
-	test.effect(
-		"checks every read against the page as it is now",
-		() =>
-			Effect.gen(function* () {
-				const db = yield* DatabaseSession;
-				const repo = yield* makePublishingRepository;
-				yield* publish("revoked", [{ subject: "a" }]);
-				expect(yield* repo.exchange("revoked", "revoked-link")).toBe(true);
-				expect(yield* repo.exchange("revoked", "guess")).toBe(false);
-				expect((yield* repo.readEdition("revoked", "revoked-link"))?.byline).toBe("Owner");
-				yield* db.run((q) =>
-					q
-						.update(sharedLink)
-						.set({ expiresAt: sql`now()-interval '1 second'` })
-						.where(eq(sharedLink.pageId, "revoked")),
-				);
-				expect(yield* repo.exchange("revoked", "revoked-link")).toBe(false);
-				expect(yield* repo.readEdition("revoked", "revoked-link")).toBeUndefined();
-				expect(yield* namesOn("revoked")).toEqual([]);
-				yield* publish("withdrawn", [{ subject: "a" }]);
-				yield* repo.withdraw("withdrawn");
-				expect(yield* repo.find(owner, "withdrawn")).toMatchObject({
-					published: false,
-					audience: "private",
-					draft: draftOf("withdrawn"),
-				});
-				expect(yield* namesOn("withdrawn")).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("checks every read against the page as it is now", () =>
+		Effect.gen(function* () {
+			const db = yield* DatabaseSession;
+			const repo = yield* makePublishingRepository;
+			yield* publish("revoked", [{ subject: "a" }]);
+			expect(yield* repo.exchange("revoked", "revoked-link")).toBe(true);
+			expect(yield* repo.exchange("revoked", "guess")).toBe(false);
+			expect((yield* repo.readEdition("revoked", "revoked-link"))?.byline).toBe("Owner");
+			yield* db.run((q) =>
+				q
+					.update(sharedLink)
+					.set({ expiresAt: sql`now()-interval '1 second'` })
+					.where(eq(sharedLink.pageId, "revoked")),
+			);
+			expect(yield* repo.exchange("revoked", "revoked-link")).toBe(false);
+			expect(yield* repo.readEdition("revoked", "revoked-link")).toBeUndefined();
+			expect(yield* namesOn("revoked")).toEqual([]);
+			yield* publish("withdrawn", [{ subject: "a" }]);
+			yield* repo.withdraw("withdrawn");
+			expect(yield* repo.find(owner, "withdrawn")).toMatchObject({
+				published: false,
+				audience: "private",
+				draft: draftOf("withdrawn"),
+			});
+			expect(yield* namesOn("withdrawn")).toEqual([]);
+		}),
 	);
 
-	test.effect(
-		"keeps the newer draft, and a page away from other accounts",
-		() =>
-			Effect.gen(function* () {
-				const repo = yield* makePublishingRepository;
-				yield* repo.create(owner, "draft", draftOf("First"));
-				expect(yield* repo.save(owner, "draft", 0, draftOf("Second"))).toBe(1);
-				expect(yield* repo.save(owner, "draft", 0, draftOf("Older"))).toBeNull();
-				expect(yield* repo.save(recipient, "draft", 1, draftOf("Theirs"))).toBeNull();
-				expect((yield* repo.find(owner, "draft"))?.draft.title).toBe("Second");
-				expect(yield* repo.find(recipient, "draft")).toBeUndefined();
-			}),
-		testTimeout,
+	test.effect("keeps the newer draft, and a page away from other accounts", () =>
+		Effect.gen(function* () {
+			const repo = yield* makePublishingRepository;
+			yield* repo.create(owner, "draft", draftOf("First"));
+			expect(yield* repo.save(owner, "draft", 0, draftOf("Second"))).toBe(1);
+			expect(yield* repo.save(owner, "draft", 0, draftOf("Older"))).toBeNull();
+			expect(yield* repo.save(recipient, "draft", 1, draftOf("Theirs"))).toBeNull();
+			expect((yield* repo.find(owner, "draft"))?.draft.title).toBe("Second");
+			expect(yield* repo.find(recipient, "draft")).toBeUndefined();
+		}),
 	);
 
-	test.effect(
-		"gives a profile name to one person, who keeps one",
-		() =>
-			Effect.gen(function* () {
-				const db = yield* DatabaseSession;
-				const repo = yield* makePublishingRepository;
-				yield* publish("mine", [{ subject: "a" }]);
-				yield* publish("second", [{ subject: "a" }]);
-				yield* publish("theirs", [{ subject: "a" }], recipient);
-				const claim = (user: UserId, page: string, to: ReturnType<typeof address>) =>
-					db.transaction(repo.makePublic(user, page, to, `${page}-key`));
-				expect(yield* claim(owner, "mine", address("maya"))).toBe(true);
-				expect(yield* claim(owner, "second", address("maya"))).toBe(false);
-				expect(yield* claim(owner, "second", address("other", "beds"))).toBe(false);
-				expect(yield* claim(owner, "second", address("maya", "beds"))).toBe(true);
-				expect(yield* claim(recipient, "theirs", address("maya", "plants"))).toBe(false);
-				expect((yield* repo.resolvePublic("/@maya/beds", false))?.title).toBe("second");
-				expect(yield* repo.resolvePublic("/@maya/beds", true)).toBeUndefined();
-			}),
-		testTimeout,
+	test.effect("gives a profile name to one person, who keeps one", () =>
+		Effect.gen(function* () {
+			const db = yield* DatabaseSession;
+			const repo = yield* makePublishingRepository;
+			yield* publish("mine", [{ subject: "a" }]);
+			yield* publish("second", [{ subject: "a" }]);
+			yield* publish("theirs", [{ subject: "a" }], recipient);
+			const claim = (user: UserId, page: string, to: ReturnType<typeof address>) =>
+				db.transaction(repo.makePublic(user, page, to, `${page}-key`));
+			expect(yield* claim(owner, "mine", address("maya"))).toBe(true);
+			expect(yield* claim(owner, "second", address("maya"))).toBe(false);
+			expect(yield* claim(owner, "second", address("other", "beds"))).toBe(false);
+			expect(yield* claim(owner, "second", address("maya", "beds"))).toBe(true);
+			expect(yield* claim(recipient, "theirs", address("maya", "plants"))).toBe(false);
+			expect((yield* repo.resolvePublic("/@maya/beds", false))?.title).toBe("second");
+			expect(yield* repo.resolvePublic("/@maya/beds", true)).toBeUndefined();
+		}),
 	);
 
 	test.effect(
@@ -263,33 +250,29 @@ layer(revisionDatabaseLayer)((test) => {
 				expect(yield* attention).toBe(true);
 				expect(yield* repo.replaceRows("due-section", "due", content, [])).toBe(false);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps images the page still shows and drops the rest",
-		() =>
-			Effect.gen(function* () {
-				const repo = yield* makePublishingRepository;
-				yield* repo.create(owner, "images", draftOf("images"));
-				yield* repo.addImages(
-					["shown", "unused", "unreadable"].map((id) => ({
-						id,
-						source: id,
-						pageId: "images",
-						jpeg: id === "unreadable" ? null : "data:image/jpeg;base64,AA==",
-					})),
-				);
-				yield* repo.replaceEdition("images", "images-edition", {
-					rows: [],
-					byline: null,
-					sections: [],
-					coverId: "shown",
-					community: false,
-					draft: draftOf("images"),
-				});
-				expect((yield* repo.images("images")).map(({ id }) => id)).toEqual(["shown"]);
-			}),
-		testTimeout,
+	test.effect("keeps images the page still shows and drops the rest", () =>
+		Effect.gen(function* () {
+			const repo = yield* makePublishingRepository;
+			yield* repo.create(owner, "images", draftOf("images"));
+			yield* repo.addImages(
+				["shown", "unused", "unreadable"].map((id) => ({
+					id,
+					source: id,
+					pageId: "images",
+					jpeg: id === "unreadable" ? null : "data:image/jpeg;base64,AA==",
+				})),
+			);
+			yield* repo.replaceEdition("images", "images-edition", {
+				rows: [],
+				byline: null,
+				sections: [],
+				coverId: "shown",
+				community: false,
+				draft: draftOf("images"),
+			});
+			expect((yield* repo.images("images")).map(({ id }) => id)).toEqual(["shown"]);
+		}),
 	);
 });

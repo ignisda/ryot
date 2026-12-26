@@ -13,9 +13,8 @@ import {
 import { SandboxStateStore } from "@ryot-io/sandbox/host/state-store";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
 
@@ -37,78 +36,72 @@ const hostFunctionsLayer = SandboxHostFunctionsLive.pipe(
 );
 
 layer(hostFunctionsLayer)("SandboxHostFunctionsLive", (it) => {
-	it.effect(
-		"binds only capabilities eligible for the execution principal",
-		() =>
-			Effect.gen(function* () {
-				const { bind } = yield* SandboxHostFunctions;
-				const policy = policyRunSubject(UserId.make("user_1"));
-				const before = yield* bind(
+	it.effect("binds only capabilities eligible for the execution principal", () =>
+		Effect.gen(function* () {
+			const { bind } = yield* SandboxHostFunctions;
+			const policy = policyRunSubject(UserId.make("user_1"));
+			const before = yield* bind(
+				makeSubjectRunInput(
+					policy,
+					null,
+					{},
+					{
+						pluginRevision: {
+							...makeUserPluginRevision({
+								compiledHashes: {},
+								slug: policy.pluginId,
+								ownerId: policy.executionUserId,
+							}),
+							revisionId: policy.pluginRevisionId,
+							configRevisionId: policy.pluginConfigRevisionId,
+						},
+					},
+				),
+			);
+			const after = yield* bind(makeSubjectRunInput(automationRunSubject(UserId.make("user_1"))));
+
+			expect(new Set(Object.keys(before))).toEqual(
+				new Set(
+					POLICY_SAFE_SANDBOX_CAPABILITIES.filter(
+						(capability) => capability !== "log" && capability !== "span",
+					),
+				),
+			);
+			expect(after).toHaveProperty("httpCall");
+			expect(after).toHaveProperty("getEntitlements");
+			expect(after).not.toHaveProperty("getOAuthAccessToken");
+			expect(after).not.toHaveProperty("invokeCapability");
+		}),
+	);
+
+	it.effect("rejects a principal that fails backend validation", () =>
+		Effect.gen(function* () {
+			const { bind } = yield* SandboxHostFunctions;
+			const exit = yield* Effect.exit(
+				bind(
 					makeSubjectRunInput(
-						policy,
+						automationRunSubject(UserId.make("user_1")),
 						null,
 						{},
 						{
-							pluginRevision: {
-								...makeUserPluginRevision({
-									compiledHashes: {},
-									slug: policy.pluginId,
-									ownerId: policy.executionUserId,
-								}),
-								revisionId: policy.pluginRevisionId,
-								configRevisionId: policy.pluginConfigRevisionId,
-							},
+							pluginRevision: makeUserPluginRevision({
+								compiledHashes: {},
+								slug: "other-owner",
+								ownerId: UserId.make("user_2"),
+							}),
 						},
 					),
-				);
-				const after = yield* bind(makeSubjectRunInput(automationRunSubject(UserId.make("user_1"))));
+				),
+			);
 
-				expect(new Set(Object.keys(before))).toEqual(
-					new Set(
-						POLICY_SAFE_SANDBOX_CAPABILITIES.filter(
-							(capability) => capability !== "log" && capability !== "span",
-						),
-					),
-				);
-				expect(after).toHaveProperty("httpCall");
-				expect(after).toHaveProperty("getEntitlements");
-				expect(after).not.toHaveProperty("getOAuthAccessToken");
-				expect(after).not.toHaveProperty("invokeCapability");
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"rejects a principal that fails backend validation",
-		() =>
-			Effect.gen(function* () {
-				const { bind } = yield* SandboxHostFunctions;
-				const exit = yield* Effect.exit(
-					bind(
-						makeSubjectRunInput(
-							automationRunSubject(UserId.make("user_1")),
-							null,
-							{},
-							{
-								pluginRevision: makeUserPluginRevision({
-									compiledHashes: {},
-									slug: "other-owner",
-									ownerId: UserId.make("user_2"),
-								}),
-							},
-						),
-					),
-				);
-
-				assertExitFails(
-					exit,
-					new SandboxRunError({
-						kind: "invalid-input",
-						message: "Sandbox execution principal is invalid",
-					}),
-				);
-			}),
-		testTimeout,
+			assertExitFails(
+				exit,
+				new SandboxRunError({
+					kind: "invalid-input",
+					message: "Sandbox execution principal is invalid",
+				}),
+			);
+		}),
 	);
 });
 
@@ -130,23 +123,20 @@ const recordingHostFunctionsLayer = SandboxHostFunctionsLive.pipe(
 );
 
 layer(recordingHostFunctionsLayer)("SandboxHostFunctionsLive job identity", (it) => {
-	it.effect(
-		"runs host calls for the job that bound them, whichever fiber settles them",
-		() =>
-			Effect.gen(function* () {
-				const { bind } = yield* SandboxHostFunctions;
-				const input = makeSubjectRunInput(automationRunSubject(UserId.make("user_1")));
-				const fromJob = yield* bind(input).pipe(Effect.provideService(CurrentJobId, "current"));
-				const fromRequest = yield* bind(input);
+	it.effect("runs host calls for the job that bound them, whichever fiber settles them", () =>
+		Effect.gen(function* () {
+			const { bind } = yield* SandboxHostFunctions;
+			const input = makeSubjectRunInput(automationRunSubject(UserId.make("user_1")));
+			const fromJob = yield* bind(input).pipe(Effect.provideService(CurrentJobId, "current"));
+			const fromRequest = yield* bind(input);
 
-				for (const { getCachedValue } of [fromJob, fromRequest]) {
-					assert(getCachedValue);
-					yield* getCachedValue(["key"]).pipe(Effect.provideService(CurrentJobId, "finished"));
-				}
+			for (const { getCachedValue } of [fromJob, fromRequest]) {
+				assert(getCachedValue);
+				yield* getCachedValue(["key"]).pipe(Effect.provideService(CurrentJobId, "finished"));
+			}
 
-				expect(recordedJobs).toEqual(["current", null]);
-			}),
-		testTimeout,
+			expect(recordedJobs).toEqual(["current", null]);
+		}),
 	);
 });
 
@@ -194,6 +184,5 @@ layer(exhaustedApplicationPoolLayer)("SandboxStateStoreLive", (it) => {
 				yield* Deferred.succeed(release, undefined);
 				yield* Fiber.join(holder);
 			}),
-		testTimeout,
 	);
 });

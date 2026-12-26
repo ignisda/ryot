@@ -7,8 +7,7 @@ import {
 	OAUTH_WEB_CLIENT_ID,
 } from "@ryot-io/contract/oauth";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { applySetCookies } from "better-auth/cookies";
@@ -58,108 +57,105 @@ const makeAuth = () => {
 	});
 };
 
-it.effect(
-	"completes signed HTTP login, code exchange, and confirmed logout",
-	() =>
-		Effect.gen(function* () {
-			const auth = makeAuth();
-			const handler = auth.handler;
-			const challenge = yield* Effect.promise(() =>
-				crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
-			);
-			const authorize = buildOAuthAuthorizationUrl(origin, {
-				state: "login-state",
-				nonce: "login-nonce",
-				redirectUri: callback,
-				clientId: OAUTH_WEB_CLIENT_ID,
-				codeChallenge: Buffer.from(challenge).toString("base64url"),
-			});
-			const first = yield* Effect.promise(() => handler(new Request(authorize)));
-			expect(first.status).toBe(302);
-			const location = first.headers.get("location");
-			assert(location !== null);
-			const login = new URL(location, origin);
-			expect(login.pathname).toBe("/oauth/login");
-			expect(login.searchParams.get("redirect_uri")).toBe(callback);
-			expect(login.searchParams.get("sig")).toBeTruthy();
+it.effect("completes signed HTTP login, code exchange, and confirmed logout", () =>
+	Effect.gen(function* () {
+		const auth = makeAuth();
+		const handler = auth.handler;
+		const challenge = yield* Effect.promise(() =>
+			crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
+		);
+		const authorize = buildOAuthAuthorizationUrl(origin, {
+			state: "login-state",
+			nonce: "login-nonce",
+			redirectUri: callback,
+			clientId: OAUTH_WEB_CLIENT_ID,
+			codeChallenge: Buffer.from(challenge).toString("base64url"),
+		});
+		const first = yield* Effect.promise(() => handler(new Request(authorize)));
+		expect(first.status).toBe(302);
+		const location = first.headers.get("location");
+		assert(location !== null);
+		const login = new URL(location, origin);
+		expect(login.pathname).toBe("/oauth/login");
+		expect(login.searchParams.get("redirect_uri")).toBe(callback);
+		expect(login.searchParams.get("sig")).toBeTruthy();
 
-			const signupBody = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
-				name: "User",
-				email: "user@example.com",
-				password: "test-password-123",
-				oauth_query: login.search.slice(1),
-			});
-			const signup = yield* Effect.promise(() =>
-				handler(
-					new Request(`${origin}/api/auth/sign-up/email`, {
-						method: "POST",
-						body: signupBody,
-						headers: { origin, accept: "application/json", "content-type": "application/json" },
-					}),
-				),
-			);
-			expect(signup.status).toBe(200);
-			const signedIn = yield* Schema.decodeUnknownEffect(Redirect)(
-				yield* Effect.promise(() => signup.json()),
-			);
-			const finalCallback = new URL(signedIn.url);
-			expect(finalCallback.origin + finalCallback.pathname).toBe(callback);
-			expect(finalCallback.searchParams.get("state")).toBe("login-state");
-			const code = finalCallback.searchParams.get("code");
-			assert(code !== null);
-			const cookies = new Headers({ origin });
-			applySetCookies(cookies, signup.headers.getSetCookie());
-			expect(cookies.get("cookie")).toContain("better-auth.session_token");
+		const signupBody = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+			name: "User",
+			email: "user@example.com",
+			password: "test-password-123",
+			oauth_query: login.search.slice(1),
+		});
+		const signup = yield* Effect.promise(() =>
+			handler(
+				new Request(`${origin}/api/auth/sign-up/email`, {
+					method: "POST",
+					body: signupBody,
+					headers: { origin, accept: "application/json", "content-type": "application/json" },
+				}),
+			),
+		);
+		expect(signup.status).toBe(200);
+		const signedIn = yield* Schema.decodeUnknownEffect(Redirect)(
+			yield* Effect.promise(() => signup.json()),
+		);
+		const finalCallback = new URL(signedIn.url);
+		expect(finalCallback.origin + finalCallback.pathname).toBe(callback);
+		expect(finalCallback.searchParams.get("state")).toBe("login-state");
+		const code = finalCallback.searchParams.get("code");
+		assert(code !== null);
+		const cookies = new Headers({ origin });
+		applySetCookies(cookies, signup.headers.getSetCookie());
+		expect(cookies.get("cookie")).toContain("better-auth.session_token");
 
-			const tokenResponse = yield* Effect.promise(() =>
-				handler(
-					new Request(`${origin}/api/auth/oauth2/token`, {
-						method: "POST",
-						headers: { "content-type": "application/x-www-form-urlencoded" },
-						body: new URLSearchParams({
-							code,
-							redirect_uri: callback,
-							code_verifier: verifier,
-							client_id: OAUTH_WEB_CLIENT_ID,
-							grant_type: "authorization_code",
-							resource: getOAuthResource(origin),
-						}),
+		const tokenResponse = yield* Effect.promise(() =>
+			handler(
+				new Request(`${origin}/api/auth/oauth2/token`, {
+					method: "POST",
+					headers: { "content-type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({
+						code,
+						redirect_uri: callback,
+						code_verifier: verifier,
+						client_id: OAUTH_WEB_CLIENT_ID,
+						grant_type: "authorization_code",
+						resource: getOAuthResource(origin),
 					}),
-				),
-			);
-			expect(tokenResponse.status).toBe(200);
-			const tokens = yield* Schema.decodeUnknownEffect(Tokens)(
-				yield* Effect.promise(() => tokenResponse.json()),
-			);
-			expect(tokens.access_token).toBeTruthy();
+				}),
+			),
+		);
+		expect(tokenResponse.status).toBe(200);
+		const tokens = yield* Schema.decodeUnknownEffect(Tokens)(
+			yield* Effect.promise(() => tokenResponse.json()),
+		);
+		expect(tokens.access_token).toBeTruthy();
 
-			const logout = new URL(`${origin}/api/auth/oauth2/end-session`);
-			logout.search = new URLSearchParams({
-				state: "logout-state",
-				client_id: OAUTH_WEB_CLIENT_ID,
-				post_logout_redirect_uri: `${origin}/auth/logout/callback`,
-			}).toString();
-			const navigation = new Headers(cookies);
-			navigation.set("accept", "text/html");
-			const confirmation = yield* Effect.promise(() =>
-				handler(new Request(logout.toString(), { headers: navigation })),
-			);
-			expect(confirmation.status).toBe(200);
-			applySetCookies(navigation, confirmation.headers.getSetCookie());
-			navigation.set("content-type", "application/x-www-form-urlencoded");
-			const loggedOut = yield* Effect.promise(() =>
-				handler(
-					new Request(`${origin}/api/auth/oauth2/end-session/confirm`, {
-						method: "POST",
-						headers: navigation,
-						body: "action=confirm",
-					}),
-				),
-			);
-			expect(loggedOut.status).toBe(302);
-			expect(loggedOut.headers.get("location")).toBe(
-				`${origin}/auth/logout/callback?state=logout-state`,
-			);
-		}),
-	testTimeout,
+		const logout = new URL(`${origin}/api/auth/oauth2/end-session`);
+		logout.search = new URLSearchParams({
+			state: "logout-state",
+			client_id: OAUTH_WEB_CLIENT_ID,
+			post_logout_redirect_uri: `${origin}/auth/logout/callback`,
+		}).toString();
+		const navigation = new Headers(cookies);
+		navigation.set("accept", "text/html");
+		const confirmation = yield* Effect.promise(() =>
+			handler(new Request(logout.toString(), { headers: navigation })),
+		);
+		expect(confirmation.status).toBe(200);
+		applySetCookies(navigation, confirmation.headers.getSetCookie());
+		navigation.set("content-type", "application/x-www-form-urlencoded");
+		const loggedOut = yield* Effect.promise(() =>
+			handler(
+				new Request(`${origin}/api/auth/oauth2/end-session/confirm`, {
+					method: "POST",
+					headers: navigation,
+					body: "action=confirm",
+				}),
+			),
+		);
+		expect(loggedOut.status).toBe(302);
+		expect(loggedOut.headers.get("location")).toBe(
+			`${origin}/auth/logout/callback?state=logout-state`,
+		);
+	}),
 );

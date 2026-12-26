@@ -7,8 +7,7 @@ import { TimeZone } from "@ryot-io/contract/schema/time-zone";
 import { manifestCatalogs } from "@ryot-io/contract/testing";
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { and, eq, sql } from "drizzle-orm";
 import { Context, Effect, FileSystem, Layer, Ref, Stream } from "effect";
 
@@ -338,23 +337,20 @@ const goldenLayer = Layer.mergeAll(
 );
 
 layer(goldenLayer)((test) => {
-	test.effect(
-		"exports an account with the release the server runs",
-		() =>
-			Effect.gen(function* () {
-				yield* seedGoldenAccount;
-				const archive = yield* exportedArchive().pipe(
-					Effect.provideService(ServerRelease, goldenRelease),
-				);
-				const { manifest } = yield* validateArchiveStream(Stream.make(archive), {
-					directory: localTempDir,
-				}).pipe(Effect.scoped);
-				expect(manifest.appVersion).toBe(goldenRelease);
-				if (writeGolden) {
-					yield* writeGoldenFixture(archive);
-				}
-			}),
-		testTimeout,
+	test.effect("exports an account with the release the server runs", () =>
+		Effect.gen(function* () {
+			yield* seedGoldenAccount;
+			const archive = yield* exportedArchive().pipe(
+				Effect.provideService(ServerRelease, goldenRelease),
+			);
+			const { manifest } = yield* validateArchiveStream(Stream.make(archive), {
+				directory: localTempDir,
+			}).pipe(Effect.scoped);
+			expect(manifest.appVersion).toBe(goldenRelease);
+			if (writeGolden) {
+				yield* writeGoldenFixture(archive);
+			}
+		}),
 	);
 
 	test.effect(
@@ -485,32 +481,28 @@ layer(goldenLayer)((test) => {
 					expect(reminder).toEqual({ state: "cancelled", message: "Check it again" });
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"asks an earlier release to update before it restores the golden backup",
-		() =>
-			Effect.gen(function* () {
-				const userId = UserId.make("earlier-release");
-				const session = yield* DatabaseSession;
-				const error = yield* restoreGolden(userId).pipe(
-					Effect.provideService(ServerRelease, "10.6.3"),
-					Effect.flip,
-				);
-				expect(error).toEqual(
-					new BackupRestoreError({
-						failure: { release: goldenRelease, code: "ryot-upgrade-required" },
-					}),
-				);
-				const [entities] = yield* session.run((db) =>
-					db
-						.select({ count: sql<number>`count(*)::integer` })
-						.from(tables.entity)
-						.where(eq(tables.entity.userId, userId)),
-				);
-				expect(entities?.count).toBe(0);
-			}),
-		testTimeout,
+	test.effect("asks an earlier release to update before it restores the golden backup", () =>
+		Effect.gen(function* () {
+			const userId = UserId.make("earlier-release");
+			const session = yield* DatabaseSession;
+			const error = yield* restoreGolden(userId).pipe(
+				Effect.provideService(ServerRelease, "10.6.3"),
+				Effect.flip,
+			);
+			expect(error).toEqual(
+				new BackupRestoreError({
+					failure: { release: goldenRelease, code: "ryot-upgrade-required" },
+				}),
+			);
+			const [entities] = yield* session.run((db) =>
+				db
+					.select({ count: sql<number>`count(*)::integer` })
+					.from(tables.entity)
+					.where(eq(tables.entity.userId, userId)),
+			);
+			expect(entities?.count).toBe(0);
+		}),
 	);
 });

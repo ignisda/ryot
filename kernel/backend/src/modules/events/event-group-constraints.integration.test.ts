@@ -12,9 +12,8 @@ import {
 import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { type SQL, sql } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
@@ -140,116 +139,105 @@ const count = Effect.fnUntraced(function* (input: Fixture) {
 });
 
 layer(Layer.provideMerge(relationshipDatabaseLayer(), BunCrypto.layerSecureRandom))((test) => {
-	test.effect(
-		"rolls back duplicate absent-key creation after serializing the session",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const locked = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const first = yield* Effect.forkScoped(
+	test.effect("rolls back duplicate absent-key creation after serializing the session", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const locked = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const first = yield* Effect.forkScoped(
+				transaction(input, [], () =>
+					Effect.gen(function* () {
+						yield* Deferred.succeed(locked, undefined);
+						yield* Deferred.await(release);
+						yield* seed(input);
+					}),
+				),
+			);
+			yield* Deferred.await(locked);
+			const second = yield* Effect.forkScoped(
+				Effect.exit(
 					transaction(input, [], () =>
 						Effect.gen(function* () {
-							yield* Deferred.succeed(locked, undefined);
-							yield* Deferred.await(release);
-							yield* seed(input);
+							yield* insert(input, EventId.make(`${input.anchorId}-duplicate`), "anchor");
+							yield* insert(input, EventId.make(`${input.memberId}-duplicate`), "member");
 						}),
 					),
-				);
-				yield* Deferred.await(locked);
-				const second = yield* Effect.forkScoped(
-					Effect.exit(
-						transaction(input, [], () =>
-							Effect.gen(function* () {
-								yield* insert(input, EventId.make(`${input.anchorId}-duplicate`), "anchor");
-								yield* insert(input, EventId.make(`${input.memberId}-duplicate`), "member");
-							}),
-						),
-					),
-				);
-				yield* Deferred.succeed(release, undefined);
-				yield* Fiber.join(first);
-				assertExitFails(
-					yield* Fiber.join(second),
-					new EventBadRequest({ reason: { code: "mutation-conflict" } }),
-				);
-				expect(yield* count(input)).toBe(2);
-			}).pipe(Effect.scoped),
-		testTimeout,
+				),
+			);
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(first);
+			assertExitFails(
+				yield* Fiber.join(second),
+				new EventBadRequest({ reason: { code: "mutation-conflict" } }),
+			);
+			expect(yield* count(input)).toBe(2);
+		}).pipe(Effect.scoped),
 	);
 
-	test.effect(
-		"serializes two last-dependent deletions and rolls back the losing delete",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const secondId = EventId.make(`${input.memberId}-second`);
-				yield* seed(input);
-				yield* insert(input, secondId, "member");
-				const locked = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const first = yield* Effect.forkScoped(
-					transaction(input, [input.memberId], () =>
-						Effect.gen(function* () {
-							yield* Deferred.succeed(locked, undefined);
-							yield* Deferred.await(release);
-							yield* run(sql`delete from event where id = ${input.memberId}`);
-						}),
-					),
-				);
-				yield* Deferred.await(locked);
-				const second = yield* Effect.forkScoped(
-					Effect.exit(
-						transaction(input, [secondId], () =>
-							run(sql`delete from event where id = ${secondId}`),
-						),
-					),
-				);
-				yield* Deferred.succeed(release, undefined);
-				yield* Fiber.join(first);
-				assertExitFails(
-					yield* Fiber.join(second),
-					new EventBadRequest({ reason: { code: "mutation-conflict" } }),
-				);
-				expect(yield* count(input)).toBe(2);
-			}).pipe(Effect.scoped),
-		testTimeout,
+	test.effect("serializes two last-dependent deletions and rolls back the losing delete", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const secondId = EventId.make(`${input.memberId}-second`);
+			yield* seed(input);
+			yield* insert(input, secondId, "member");
+			const locked = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const first = yield* Effect.forkScoped(
+				transaction(input, [input.memberId], () =>
+					Effect.gen(function* () {
+						yield* Deferred.succeed(locked, undefined);
+						yield* Deferred.await(release);
+						yield* run(sql`delete from event where id = ${input.memberId}`);
+					}),
+				),
+			);
+			yield* Deferred.await(locked);
+			const second = yield* Effect.forkScoped(
+				Effect.exit(
+					transaction(input, [secondId], () => run(sql`delete from event where id = ${secondId}`)),
+				),
+			);
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(first);
+			assertExitFails(
+				yield* Fiber.join(second),
+				new EventBadRequest({ reason: { code: "mutation-conflict" } }),
+			);
+			expect(yield* count(input)).toBe(2);
+		}).pipe(Effect.scoped),
 	);
 
-	test.effect(
-		"rejects a dependent create after a concurrent complete-group deletion",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				yield* seed(input);
-				const locked = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const removal = yield* Effect.forkScoped(
-					transaction(input, [input.anchorId, input.memberId], () =>
-						Effect.gen(function* () {
-							yield* Deferred.succeed(locked, undefined);
-							yield* Deferred.await(release);
-							yield* run(sql`delete from event where session_entity_id = ${input.sessionId}`);
-						}),
+	test.effect("rejects a dependent create after a concurrent complete-group deletion", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			yield* seed(input);
+			const locked = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const removal = yield* Effect.forkScoped(
+				transaction(input, [input.anchorId, input.memberId], () =>
+					Effect.gen(function* () {
+						yield* Deferred.succeed(locked, undefined);
+						yield* Deferred.await(release);
+						yield* run(sql`delete from event where session_entity_id = ${input.sessionId}`);
+					}),
+				),
+			);
+			yield* Deferred.await(locked);
+			const addition = yield* Effect.forkScoped(
+				Effect.exit(
+					transaction(input, [], () =>
+						insert(input, EventId.make(`${input.memberId}-new`), "member"),
 					),
-				);
-				yield* Deferred.await(locked);
-				const addition = yield* Effect.forkScoped(
-					Effect.exit(
-						transaction(input, [], () =>
-							insert(input, EventId.make(`${input.memberId}-new`), "member"),
-						),
-					),
-				);
-				yield* Deferred.succeed(release, undefined);
-				yield* Fiber.join(removal);
-				assertExitFails(
-					yield* Fiber.join(addition),
-					new EventBadRequest({ reason: { code: "mutation-conflict" } }),
-				);
-				expect(yield* count(input)).toBe(0);
-			}).pipe(Effect.scoped),
-		testTimeout,
+				),
+			);
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(removal);
+			assertExitFails(
+				yield* Fiber.join(addition),
+				new EventBadRequest({ reason: { code: "mutation-conflict" } }),
+			);
+			expect(yield* count(input)).toBe(0);
+		}).pipe(Effect.scoped),
 	);
 
 	test.effect(
@@ -298,7 +286,6 @@ layer(Layer.provideMerge(relationshipDatabaseLayer(), BunCrypto.layerSecureRando
 				);
 				expect(yield* count(input)).toBe(5);
 			}).pipe(Effect.scoped),
-		testTimeout,
 	);
 
 	test.effect(
@@ -334,7 +321,6 @@ layer(Layer.provideMerge(relationshipDatabaseLayer(), BunCrypto.layerSecureRando
 				);
 				expect(yield* count(input)).toBe(2);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -360,6 +346,5 @@ layer(Layer.provideMerge(relationshipDatabaseLayer(), BunCrypto.layerSecureRando
 				);
 				expect(yield* count(input)).toBe(4);
 			}),
-		testTimeout,
 	);
 });

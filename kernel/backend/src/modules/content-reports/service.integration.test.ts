@@ -7,9 +7,8 @@ import {
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { column, defineRecipe, selectedField, selectedRows, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 
@@ -159,49 +158,45 @@ layer(fixtureLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					yield* Effect.flip(service.review(report.id, { decision: "dismissed" })),
 				).toBeInstanceOf(ContentReportNotFound);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps a dismissed item visible and refuses items that are not shared",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* makeContentReportsService;
-				yield* service.flagEntity(reporter, {
-					hide: false,
-					entityId: EntityId.make("other"),
-					report: { reason: "misleading" },
-				});
-				const report = (yield* reports()).find((row) => row.entityId === "other");
-				assert(report);
-				yield* service.review(report.id, { decision: "dismissed" });
-				expect(yield* visibleTo(neighbour)).toEqual<string[]>(["other"]);
-				const [dismissed] = yield* (yield* DatabaseSession).run((db) =>
-					db.select().from(contentReport).where(eq(contentReport.id, report.id)),
-				);
-				expect(dismissed?.status).toBe("dismissed");
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db
-						.update(contentReport)
-						.set({ resolvedAt: new Date(0) })
-						.where(eq(contentReport.id, report.id)),
-				);
-				yield* service.expireReports;
-				yield* service.expireReports;
-				expect((yield* reports()).map((row) => row.status)).toEqual(["resolved"]);
-				expect(yield* session.run((db) => db.select().from(contentReportTotal))).toEqual([
-					{ total: 1, status: "dismissed", reason: "misleading", subjectKind: "entity" },
-				]);
+	test.effect("keeps a dismissed item visible and refuses items that are not shared", () =>
+		Effect.gen(function* () {
+			const service = yield* makeContentReportsService;
+			yield* service.flagEntity(reporter, {
+				hide: false,
+				entityId: EntityId.make("other"),
+				report: { reason: "misleading" },
+			});
+			const report = (yield* reports()).find((row) => row.entityId === "other");
+			assert(report);
+			yield* service.review(report.id, { decision: "dismissed" });
+			expect(yield* visibleTo(neighbour)).toEqual<string[]>(["other"]);
+			const [dismissed] = yield* (yield* DatabaseSession).run((db) =>
+				db.select().from(contentReport).where(eq(contentReport.id, report.id)),
+			);
+			expect(dismissed?.status).toBe("dismissed");
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db
+					.update(contentReport)
+					.set({ resolvedAt: new Date(0) })
+					.where(eq(contentReport.id, report.id)),
+			);
+			yield* service.expireReports;
+			yield* service.expireReports;
+			expect((yield* reports()).map((row) => row.status)).toEqual(["resolved"]);
+			expect(yield* session.run((db) => db.select().from(contentReportTotal))).toEqual([
+				{ total: 1, status: "dismissed", reason: "misleading", subjectKind: "entity" },
+			]);
 
-				for (const entityId of ["private", "missing"]) {
-					expect(
-						yield* Effect.flip(
-							service.flagEntity(reporter, { hide: true, entityId: EntityId.make(entityId) }),
-						),
-					).toBeInstanceOf(ContentReportSubjectNotFound);
-				}
-			}),
-		testTimeout,
+			for (const entityId of ["private", "missing"]) {
+				expect(
+					yield* Effect.flip(
+						service.flagEntity(reporter, { hide: true, entityId: EntityId.make(entityId) }),
+					),
+				).toBeInstanceOf(ContentReportSubjectNotFound);
+			}
+		}),
 	);
 });

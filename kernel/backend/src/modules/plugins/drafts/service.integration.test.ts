@@ -24,8 +24,7 @@ import {
 } from "@ryot-io/plugin-build/diagnostics";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -249,42 +248,35 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 						),
 					).toEqual([]);
 				}),
-			testTimeout,
 		);
 
-		it.effect(
-			"returns the original draft revision when a write is replayed with its key",
-			() =>
-				Effect.gen(function* () {
-					const slug = draftSlug();
-					const created = yield* create(slug, brokenSource, "create-key");
-					const files = { "shared/names.ts": text("export const name = 1;\n") };
-					expect(yield* writeFiles(created.pluginId, 1, files, "write-key")).toMatchObject({
-						draftRevision: 2,
-					});
-					yield* writeFiles(created.pluginId, 2, { "shared/names.ts": text("export {};\n") });
+		it.effect("returns the original draft revision when a write is replayed with its key", () =>
+			Effect.gen(function* () {
+				const slug = draftSlug();
+				const created = yield* create(slug, brokenSource, "create-key");
+				const files = { "shared/names.ts": text("export const name = 1;\n") };
+				expect(yield* writeFiles(created.pluginId, 1, files, "write-key")).toMatchObject({
+					draftRevision: 2,
+				});
+				yield* writeFiles(created.pluginId, 2, { "shared/names.ts": text("export {};\n") });
 
-					expect(yield* writeFiles(created.pluginId, 1, files, "write-key")).toMatchObject({
-						draftRevision: 2,
-					});
-					expect(yield* create(slug, brokenSource, "create-key")).toEqual(created);
-					expect(yield* workspace(created.pluginId)).toMatchObject({ draftRevision: 3 });
-				}),
-			testTimeout,
+				expect(yield* writeFiles(created.pluginId, 1, files, "write-key")).toMatchObject({
+					draftRevision: 2,
+				});
+				expect(yield* create(slug, brokenSource, "create-key")).toEqual(created);
+				expect(yield* workspace(created.pluginId)).toMatchObject({ draftRevision: 3 });
+			}),
 		);
 
-		it.effect(
-			"stores a failed build's diagnostics with the draft revision it built",
-			() =>
-				Effect.gen(function* () {
-					const created = yield* create(draftSlug(), brokenSource);
-					yield* build(created.pluginId, 1);
-					expect(yield* workspace(created.pluginId)).toMatchObject({
-						builtRevisionId: null,
-						lastBuild: { draftRevision: 1, status: "failed", diagnostics: [{ code: "syntax" }] },
-					});
-				}),
-			testTimeout,
+		it.effect("stores a failed build's diagnostics with the draft revision it built", () =>
+			Effect.gen(function* () {
+				const created = yield* create(draftSlug(), brokenSource);
+				yield* build(created.pluginId, 1);
+				expect(yield* workspace(created.pluginId)).toMatchObject({
+					builtRevisionId: null,
+					lastBuild: { draftRevision: 1, status: "failed", diagnostics: [{ code: "syntax" }] },
+				});
+			}),
 		);
 
 		it.effect(
@@ -315,47 +307,43 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 					);
 					expect(yield* workspace(unavailable.pluginId)).toMatchObject({ lastBuild: null });
 				}),
-			testTimeout,
 		);
 
-		it.effect(
-			"stages a built draft as a revision whose definitions no catalog uses",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const slug = draftSlug();
-					const created = yield* create(slug, sourceOf(draftManifest(slug)));
+		it.effect("stages a built draft as a revision whose definitions no catalog uses", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const slug = draftSlug();
+				const created = yield* create(slug, sourceOf(draftManifest(slug)));
 
-					const built = yield* build(created.pluginId, 1);
-					assert(built.build.status === "built");
-					const { revisionId } = built.build;
-					expect(yield* workspace(created.pluginId)).toMatchObject({
-						builtDraftRevision: 1,
-						builtRevisionId: revisionId,
-						lastBuild: { diagnostics: [], status: "built", draftRevision: 1 },
-					});
-					const [plugin] = yield* session.run((db) =>
-						db.select().from(tables.plugin).where(eq(tables.plugin.id, created.pluginId)),
-					);
-					expect(plugin).toMatchObject({ status: "pending", activeRevisionId: null });
-					expect(
-						yield* session.run((db) =>
-							db
-								.select({ slug: tables.definitionEntitySchema.slug })
-								.from(tables.definitionEntitySchema)
-								.where(eq(tables.definitionEntitySchema.pluginRevisionId, revisionId)),
+				const built = yield* build(created.pluginId, 1);
+				assert(built.build.status === "built");
+				const { revisionId } = built.build;
+				expect(yield* workspace(created.pluginId)).toMatchObject({
+					builtDraftRevision: 1,
+					builtRevisionId: revisionId,
+					lastBuild: { diagnostics: [], status: "built", draftRevision: 1 },
+				});
+				const [plugin] = yield* session.run((db) =>
+					db.select().from(tables.plugin).where(eq(tables.plugin.id, created.pluginId)),
+				);
+				expect(plugin).toMatchObject({ status: "pending", activeRevisionId: null });
+				expect(
+					yield* session.run((db) =>
+						db
+							.select({ slug: tables.definitionEntitySchema.slug })
+							.from(tables.definitionEntitySchema)
+							.where(eq(tables.definitionEntitySchema.pluginRevisionId, revisionId)),
+					),
+				).toEqual([{ slug: "fixture-entity" }]);
+				expect(
+					yield* session.run((db) =>
+						db.execute(
+							sql`select slug from user_entity_schema where plugin_id = ${created.pluginId}`,
+							"objects",
 						),
-					).toEqual([{ slug: "fixture-entity" }]);
-					expect(
-						yield* session.run((db) =>
-							db.execute(
-								sql`select slug from user_entity_schema where plugin_id = ${created.pluginId}`,
-								"objects",
-							),
-						),
-					).toEqual([]);
-				}),
-			testTimeout,
+					),
+				).toEqual([]);
+			}),
 		);
 
 		it.effect(
@@ -409,44 +397,36 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 						status: "active",
 					});
 				}),
-			testTimeout,
 		);
 
-		it.effect(
-			"answers another user's plugin as not found",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* PluginDraftService;
-					const slug = draftSlug();
-					const created = yield* create(slug, sourceOf(draftManifest(slug)));
-					yield* build(created.pluginId, 1);
-					const other = UserId.make("recipient");
-					const { pluginId } = created;
-					const notFound = new PluginNotFoundError({
-						reason: { pluginId, code: "plugin-not-found" },
-					});
-					const attempts: ReadonlyArray<Effect.Effect<unknown, { readonly message: string }>> = [
-						service.writeFiles(
-							{ userId: other, kind: "assistant" },
-							{
-								pluginId,
-								expectedDraftRevision: 1,
-								files: { "shared/a.ts": text("export {};\n") },
-							},
-						),
-						service.build(other, { pluginId, draftRevision: 1 }),
-						service.activate(other, { pluginId, approver: false, draftRevision: 1 }),
-						service.discard({ pluginId, userId: other, firstParty: true, draftRevision: 1 }),
-					];
-					for (const attempt of attempts) {
-						assertExitFails(yield* Effect.exit(attempt), notFound);
-					}
-					expect(yield* workspace(pluginId)).toMatchObject({
-						draftRevision: 1,
-						builtDraftRevision: 1,
-					});
-				}),
-			testTimeout,
+		it.effect("answers another user's plugin as not found", () =>
+			Effect.gen(function* () {
+				const service = yield* PluginDraftService;
+				const slug = draftSlug();
+				const created = yield* create(slug, sourceOf(draftManifest(slug)));
+				yield* build(created.pluginId, 1);
+				const other = UserId.make("recipient");
+				const { pluginId } = created;
+				const notFound = new PluginNotFoundError({
+					reason: { pluginId, code: "plugin-not-found" },
+				});
+				const attempts: ReadonlyArray<Effect.Effect<unknown, { readonly message: string }>> = [
+					service.writeFiles(
+						{ userId: other, kind: "assistant" },
+						{ pluginId, expectedDraftRevision: 1, files: { "shared/a.ts": text("export {};\n") } },
+					),
+					service.build(other, { pluginId, draftRevision: 1 }),
+					service.activate(other, { pluginId, approver: false, draftRevision: 1 }),
+					service.discard({ pluginId, userId: other, firstParty: true, draftRevision: 1 }),
+				];
+				for (const attempt of attempts) {
+					assertExitFails(yield* Effect.exit(attempt), notFound);
+				}
+				expect(yield* workspace(pluginId)).toMatchObject({
+					draftRevision: 1,
+					builtDraftRevision: 1,
+				});
+			}),
 		);
 
 		it.effect(
@@ -479,28 +459,25 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 					);
 					expect(plugin).toEqual({ status: "inactive" });
 				}),
-			testTimeout,
 		);
 
-		it.effect(
-			"replaces a layout's capture of the workspace build under a new ID",
-			() =>
-				Effect.gen(function* () {
-					const draft = yield* builtDraft;
-					const first = yield* capture(draft);
-					yield* capture(draft, { layout: "full", image: jpegOf(1600, 900) });
-					const replaced = yield* capture(draft, { image: jpegOf(400, 800) });
-					expect(replaced.captureId).not.toBe(first.captureId);
-					expect(yield* captureImage(replaced.captureId)).toEqual(jpegOf(400, 800));
-					assertExitFails(
-						yield* Effect.exit(captureImage(first.captureId)),
-						captureNotFound(first.captureId),
-					);
-					expect(
-						(yield* storedCaptures(draft.pluginId)).map(({ layout }) => layout).sort(),
-					).toEqual(["full", "phone"]);
-				}),
-			testTimeout,
+		it.effect("replaces a layout's capture of the workspace build under a new ID", () =>
+			Effect.gen(function* () {
+				const draft = yield* builtDraft;
+				const first = yield* capture(draft);
+				yield* capture(draft, { layout: "full", image: jpegOf(1600, 900) });
+				const replaced = yield* capture(draft, { image: jpegOf(400, 800) });
+				expect(replaced.captureId).not.toBe(first.captureId);
+				expect(yield* captureImage(replaced.captureId)).toEqual(jpegOf(400, 800));
+				assertExitFails(
+					yield* Effect.exit(captureImage(first.captureId)),
+					captureNotFound(first.captureId),
+				);
+				expect((yield* storedCaptures(draft.pluginId)).map(({ layout }) => layout).sort()).toEqual([
+					"full",
+					"phone",
+				]);
+			}),
 		);
 
 		it.effect(
@@ -528,86 +505,71 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 						{ layout: "phone", draftRevision: 1 },
 					]);
 				}),
-			testTimeout,
 		);
 
-		it.effect(
-			"keeps captures from other users, other apps and accounts without Pro",
-			() =>
-				Effect.gen(function* () {
-					const draft = yield* builtDraft;
-					const saved = yield* capture(draft);
-					const other = UserId.make("recipient");
-					assertExitFails(
-						yield* Effect.exit(capture(draft, { userId: other })),
-						new PluginNotFoundError({
-							reason: { code: "plugin-not-found", pluginId: PluginId.make(draft.pluginId) },
-						}),
-					);
-					assertExitFails(
-						yield* Effect.exit(captureImage(saved.captureId, other)),
-						captureNotFound(saved.captureId),
-					);
-					const service = yield* PluginDraftService;
-					const firstPartyRequired = new PluginFirstPartyAppRequired({
-						reason: { code: "first-party-app-required" },
-					});
-					assertExitFails(
-						yield* Effect.exit(capture(draft, { firstParty: false })),
-						firstPartyRequired,
-					);
-					assertExitFails(
-						yield* Effect.exit(
-							service.captureImage({
-								userId: owner,
-								firstParty: false,
-								captureId: saved.captureId,
-							}),
-						),
-						firstPartyRequired,
-					);
-					const withoutPro = yield* PluginDraftService.make.pipe(provideEntitlements([]));
-					const attempts: ReadonlyArray<Effect.Effect<unknown, { readonly message: string }>> = [
-						withoutPro.captureImage({
-							userId: owner,
-							firstParty: true,
-							captureId: saved.captureId,
-						}),
-						withoutPro.saveCapture({
-							...draft,
-							userId: owner,
-							layout: "full",
-							firstParty: true,
-							draftRevision: 1,
-							image: jpegOf(390, 844),
-						}),
-					];
-					for (const attempt of attempts) {
-						assertExitFails(yield* Effect.exit(attempt), entitlementRequired("pro"));
-					}
-					expect(yield* storedCaptures(draft.pluginId)).toEqual([
-						{ layout: "phone", draftRevision: 1 },
-					]);
-				}),
-			testTimeout,
-		);
-
-		it.effect(
-			"drops a workspace's captures with the workspace",
-			() =>
-				Effect.gen(function* () {
-					const draft = yield* builtDraft;
-					yield* capture(draft);
-					yield* capture(draft, { layout: "full" });
-					yield* (yield* PluginDraftService).discard({
+		it.effect("keeps captures from other users, other apps and accounts without Pro", () =>
+			Effect.gen(function* () {
+				const draft = yield* builtDraft;
+				const saved = yield* capture(draft);
+				const other = UserId.make("recipient");
+				assertExitFails(
+					yield* Effect.exit(capture(draft, { userId: other })),
+					new PluginNotFoundError({
+						reason: { code: "plugin-not-found", pluginId: PluginId.make(draft.pluginId) },
+					}),
+				);
+				assertExitFails(
+					yield* Effect.exit(captureImage(saved.captureId, other)),
+					captureNotFound(saved.captureId),
+				);
+				const service = yield* PluginDraftService;
+				const firstPartyRequired = new PluginFirstPartyAppRequired({
+					reason: { code: "first-party-app-required" },
+				});
+				assertExitFails(
+					yield* Effect.exit(capture(draft, { firstParty: false })),
+					firstPartyRequired,
+				);
+				assertExitFails(
+					yield* Effect.exit(
+						service.captureImage({ userId: owner, firstParty: false, captureId: saved.captureId }),
+					),
+					firstPartyRequired,
+				);
+				const withoutPro = yield* PluginDraftService.make.pipe(provideEntitlements([]));
+				const attempts: ReadonlyArray<Effect.Effect<unknown, { readonly message: string }>> = [
+					withoutPro.captureImage({ userId: owner, firstParty: true, captureId: saved.captureId }),
+					withoutPro.saveCapture({
+						...draft,
 						userId: owner,
+						layout: "full",
 						firstParty: true,
 						draftRevision: 1,
-						pluginId: draft.pluginId,
-					});
-					expect(yield* storedCaptures(draft.pluginId)).toEqual([]);
-				}),
-			testTimeout,
+						image: jpegOf(390, 844),
+					}),
+				];
+				for (const attempt of attempts) {
+					assertExitFails(yield* Effect.exit(attempt), entitlementRequired("pro"));
+				}
+				expect(yield* storedCaptures(draft.pluginId)).toEqual([
+					{ layout: "phone", draftRevision: 1 },
+				]);
+			}),
+		);
+
+		it.effect("drops a workspace's captures with the workspace", () =>
+			Effect.gen(function* () {
+				const draft = yield* builtDraft;
+				yield* capture(draft);
+				yield* capture(draft, { layout: "full" });
+				yield* (yield* PluginDraftService).discard({
+					userId: owner,
+					firstParty: true,
+					draftRevision: 1,
+					pluginId: draft.pluginId,
+				});
+				expect(yield* storedCaptures(draft.pluginId)).toEqual([]);
+			}),
 		);
 	},
 );

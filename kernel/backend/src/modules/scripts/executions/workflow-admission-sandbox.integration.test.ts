@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunCrypto } from "@effect/platform-bun";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
 import { testExecutionId } from "#testing/effect";
@@ -125,15 +124,12 @@ for (const [name, memoryBudgetMiB] of [
 	["two slots", 1024],
 ] as const) {
 	layer(admissionLayer(memoryBudgetMiB))((test) => {
-		test.effect(
-			`commits a workflow step whose changes run a fold under ${name}`,
-			() =>
-				Effect.gen(function* () {
-					const { folds, result, executionId } = yield* runStep;
-					expect(result).toMatchObject({ error: null, value: "cached" });
-					expect(folds).toEqual([{ output: `folded ${executionId}` }]);
-				}),
-			testTimeout,
+		test.effect(`commits a workflow step whose changes run a fold under ${name}`, () =>
+			Effect.gen(function* () {
+				const { folds, result, executionId } = yield* runStep;
+				expect(result).toMatchObject({ error: null, value: "cached" });
+				expect(folds).toEqual([{ output: `folded ${executionId}` }]);
+			}),
 		);
 	});
 }

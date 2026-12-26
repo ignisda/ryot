@@ -13,8 +13,7 @@ import {
 	IntegrationId,
 	UserId,
 } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
@@ -77,85 +76,80 @@ describe("lifecycle commands", () => {
 		expect(write("interactive")).toBe("background");
 		expect(write("background")).toBe("background");
 	});
-	it.effect(
-		"preserves causal metadata and changes trigger identity by resource or item",
-		() =>
-			Effect.gen(function* () {
-				const executionId = AutomationExecutionId.make("execution-1");
-				const integrationId = IntegrationId.make("integration-1");
-				const occurredAt = "2026-09-15T00:00:00.000Z";
-				const scopeUserId = UserId.make("user-1");
-				const entityPayload = {
-					resource: "entity",
-					category: "change",
-					operation: "create",
-					after: {
-						name: "Item",
-						properties: {},
-						providerId: null,
-						externalId: null,
-						populatedAt: null,
-						createdAt: occurredAt,
-						updatedAt: occurredAt,
-						entitySchemaPluginId: null,
-						id: EntityId.make("entity-1"),
-						entitySchemaSlug: EntitySchemaSlug.make("item"),
-					},
-				} satisfies AutomationTriggerPayload;
-				const eventPayload = {
-					resource: "event",
-					category: "change",
-					operation: "create",
-					after: {
-						occurredAt,
-						properties: {},
-						createdAt: occurredAt,
-						updatedAt: occurredAt,
-						sessionEntityId: null,
-						eventSchemaPluginId: null,
-						entitySchemaPluginId: null,
-						id: EventId.make("event-1"),
-						entityId: EntityId.make("entity-1"),
-						entitySchemaSlug: EntitySchemaSlug.make("item"),
-						eventSchemaSlug: EventSchemaSlug.make("progress"),
-					},
-				} satisfies AutomationTriggerPayload;
-				const command = rootLifecycleCommand({
-					occurredAt,
-					executionId,
-					integrationId,
-					lane: "background",
-					source: "integration",
-					itemIdentity: "item-1",
-					accountUserId: UserId.make("user-1"),
-					importRunId: ImportRunId.make("import-1"),
-					initiator: { id: integrationId, kind: "integration" },
-					providerExecutionId: AutomationExecutionId.make("provider-1"),
-				});
-
-				const trigger = yield* lifecycleTrigger(command, scopeUserId, entityPayload);
-				expect(yield* lifecycleTrigger(command, scopeUserId, entityPayload)).toEqual(trigger);
-				expect(
-					(yield* lifecycleTrigger(
-						{ ...command, itemIdentity: "item-2" },
-						scopeUserId,
-						entityPayload,
-					)).id,
-				).not.toBe(trigger.id);
-				expect((yield* lifecycleTrigger(command, scopeUserId, eventPayload)).id).not.toBe(
-					trigger.id,
-				);
-				expect(trigger).toMatchObject({
-					occurredAt,
-					scopeUserId,
-					blockedReason: null,
+	it.effect("preserves causal metadata and changes trigger identity by resource or item", () =>
+		Effect.gen(function* () {
+			const executionId = AutomationExecutionId.make("execution-1");
+			const integrationId = IntegrationId.make("integration-1");
+			const occurredAt = "2026-09-15T00:00:00.000Z";
+			const scopeUserId = UserId.make("user-1");
+			const entityPayload = {
+				resource: "entity",
+				category: "change",
+				operation: "create",
+				after: {
+					name: "Item",
+					properties: {},
+					providerId: null,
+					externalId: null,
+					populatedAt: null,
 					createdAt: occurredAt,
-					payloadPrunedAt: null,
-					payload: entityPayload,
-					causation: command.causation,
-					kind: { resource: "entity", category: "change", operation: "create" },
-				});
-			}),
-		testTimeout,
+					updatedAt: occurredAt,
+					entitySchemaPluginId: null,
+					id: EntityId.make("entity-1"),
+					entitySchemaSlug: EntitySchemaSlug.make("item"),
+				},
+			} satisfies AutomationTriggerPayload;
+			const eventPayload = {
+				resource: "event",
+				category: "change",
+				operation: "create",
+				after: {
+					occurredAt,
+					properties: {},
+					createdAt: occurredAt,
+					updatedAt: occurredAt,
+					sessionEntityId: null,
+					eventSchemaPluginId: null,
+					entitySchemaPluginId: null,
+					id: EventId.make("event-1"),
+					entityId: EntityId.make("entity-1"),
+					entitySchemaSlug: EntitySchemaSlug.make("item"),
+					eventSchemaSlug: EventSchemaSlug.make("progress"),
+				},
+			} satisfies AutomationTriggerPayload;
+			const command = rootLifecycleCommand({
+				occurredAt,
+				executionId,
+				integrationId,
+				lane: "background",
+				source: "integration",
+				itemIdentity: "item-1",
+				accountUserId: UserId.make("user-1"),
+				importRunId: ImportRunId.make("import-1"),
+				initiator: { id: integrationId, kind: "integration" },
+				providerExecutionId: AutomationExecutionId.make("provider-1"),
+			});
+
+			const trigger = yield* lifecycleTrigger(command, scopeUserId, entityPayload);
+			expect(yield* lifecycleTrigger(command, scopeUserId, entityPayload)).toEqual(trigger);
+			expect(
+				(yield* lifecycleTrigger(
+					{ ...command, itemIdentity: "item-2" },
+					scopeUserId,
+					entityPayload,
+				)).id,
+			).not.toBe(trigger.id);
+			expect((yield* lifecycleTrigger(command, scopeUserId, eventPayload)).id).not.toBe(trigger.id);
+			expect(trigger).toMatchObject({
+				occurredAt,
+				scopeUserId,
+				blockedReason: null,
+				createdAt: occurredAt,
+				payloadPrunedAt: null,
+				payload: entityPayload,
+				causation: command.causation,
+				kind: { resource: "entity", category: "change", operation: "create" },
+			});
+		}),
 	);
 });

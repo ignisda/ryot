@@ -21,9 +21,8 @@ import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { buildDefinitionSnapshot, type DefinitionSource } from "@ryot-io/definitions/snapshot";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { withLifecycleBatchPlanning } from "#modules/automations/lifecycle.test-support";
@@ -315,22 +314,17 @@ layer(
 		}),
 	}),
 )((test) => {
-	test.effect(
-		"rejects clearing user state when the entity schema denies it",
-		() =>
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(
-					clear(EntityId.make("library-entity"), kernelSchema("item-library")),
-				);
+	test.effect("rejects clearing user state when the entity schema denies it", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				clear(EntityId.make("library-entity"), kernelSchema("item-library")),
+			);
 
-				assertExitFails(
-					exit,
-					new EntityUserDataBadRequest({
-						reason: { operation: "clear", code: "operation-denied" },
-					}),
-				);
-			}),
-		testTimeout,
+			assertExitFails(
+				exit,
+				new EntityUserDataBadRequest({ reason: { operation: "clear", code: "operation-denied" } }),
+			);
+		}),
 	);
 });
 
@@ -357,14 +351,11 @@ const changingScope = Layer.unwrap(
 );
 
 layer(changingScope)((test) => {
-	test.effect(
-		"rejects a concurrent scope addition before persisting a removal",
-		() =>
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(clear(EntityId.make("entity-1")));
-				assertExitFails(exit, new EntityUserDataBadRequest({ reason: { code: "state-conflict" } }));
-			}),
-		testTimeout,
+	test.effect("rejects a concurrent scope addition before persisting a removal", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(clear(EntityId.make("entity-1")));
+			assertExitFails(exit, new EntityUserDataBadRequest({ reason: { code: "state-conflict" } }));
+		}),
 	);
 });
 
@@ -499,7 +490,6 @@ layer(retainedChildClear)((test) => {
 					"event:history:delete",
 				]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -541,40 +531,34 @@ const failedPreparation = recordingServiceLayer<string>(({ record }) => ({
 }));
 
 layer(failedPreparation.layer)((test) => {
-	test.effect(
-		"does not persist any clear change when preparation fails",
-		() =>
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(clear(EntityId.make("entity-1")));
+	test.effect("does not persist any clear change when preparation fails", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(clear(EntityId.make("entity-1")));
 
-				assertExitFails(
-					exit,
-					new EntityUserDataBadRequest({ reason: { code: "relationship-merge-failed" } }),
-				);
-				expect(yield* failedPreparation.recorded).toEqual([
-					"prepare:target-relationship-1",
-					"prepare:target-relationship-2",
-				]);
-			}),
-		testTimeout,
+			assertExitFails(
+				exit,
+				new EntityUserDataBadRequest({ reason: { code: "relationship-merge-failed" } }),
+			);
+			expect(yield* failedPreparation.recorded).toEqual([
+				"prepare:target-relationship-1",
+				"prepare:target-relationship-2",
+			]);
+		}),
 	);
 });
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"rejects merging an entity into itself",
-		() =>
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(
-					merge({ mergeFrom: EntityId.make("entity-id"), mergeInto: EntityId.make("entity-id") }),
-				);
+	test.effect("rejects merging an entity into itself", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				merge({ mergeFrom: EntityId.make("entity-id"), mergeInto: EntityId.make("entity-id") }),
+			);
 
-				assertExitFails(
-					exit,
-					new EntityUserDataBadRequest({ reason: { code: "same-entity-merge" } }),
-				);
-			}),
-		testTimeout,
+			assertExitFails(
+				exit,
+				new EntityUserDataBadRequest({ reason: { code: "same-entity-merge" } }),
+			);
+		}),
 	);
 });
 
@@ -587,25 +571,20 @@ layer(
 		}),
 	}),
 )((test) => {
-	test.effect(
-		"rejects merging when the schema denies it",
-		() =>
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(
-					merge(
-						{ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") },
-						kernelSchema("blocked"),
-					),
-				);
+	test.effect("rejects merging when the schema denies it", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				merge(
+					{ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") },
+					kernelSchema("blocked"),
+				),
+			);
 
-				assertExitFails(
-					exit,
-					new EntityUserDataBadRequest({
-						reason: { operation: "merge", code: "operation-denied" },
-					}),
-				);
-			}),
-		testTimeout,
+			assertExitFails(
+				exit,
+				new EntityUserDataBadRequest({ reason: { operation: "merge", code: "operation-denied" } }),
+			);
+		}),
 	);
 });
 
@@ -622,20 +601,17 @@ layer(
 		}),
 	}),
 )((test) => {
-	test.effect(
-		"rejects merging entities from different schemas",
-		() =>
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(
-					merge({ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") }),
-				);
+	test.effect("rejects merging entities from different schemas", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				merge({ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") }),
+			);
 
-				assertExitFails(
-					exit,
-					new EntityUserDataBadRequest({ reason: { code: "entity-schema-mismatch" } }),
-				);
-			}),
-		testTimeout,
+			assertExitFails(
+				exit,
+				new EntityUserDataBadRequest({ reason: { code: "entity-schema-mismatch" } }),
+			);
+		}),
 	);
 });
 
@@ -653,22 +629,19 @@ layer(
 		}),
 	}),
 )((test) => {
-	test.effect(
-		"rejects merging entities with mismatched declared identity properties",
-		() =>
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(
-					merge({ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") }),
-				);
+	test.effect("rejects merging entities with mismatched declared identity properties", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				merge({ mergeFrom: EntityId.make("from"), mergeInto: EntityId.make("into") }),
+			);
 
-				assertExitFails(
-					exit,
-					new EntityUserDataBadRequest({
-						reason: { property: "kind", code: "identity-property-mismatch" },
-					}),
-				);
-			}),
-		testTimeout,
+			assertExitFails(
+				exit,
+				new EntityUserDataBadRequest({
+					reason: { property: "kind", code: "identity-property-mismatch" },
+				}),
+			);
+		}),
 	);
 });
 
@@ -735,44 +708,41 @@ const mergeMoves = recordingServiceLayer<string>(({ record }) => ({
 }));
 
 layer(mergeMoves.layer)((test) => {
-	test.effect(
-		"moves events and relationships when the schema has no merge identity metadata",
-		() =>
-			Effect.gen(function* () {
-				const merged = yield* merge({
-					mergeFrom: EntityId.make("from"),
-					mergeInto: EntityId.make("into"),
-				});
+	test.effect("moves events and relationships when the schema has no merge identity metadata", () =>
+		Effect.gen(function* () {
+			const merged = yield* merge({
+				mergeFrom: EntityId.make("from"),
+				mergeInto: EntityId.make("into"),
+			});
 
-				expect(merged.result).toEqual<unknown>({
+			expect(merged.result).toEqual<unknown>({
+				mergeFrom: "from",
+				mergeInto: "into",
+				movedEventsCount: 2,
+				movedRelationshipsCount: 3,
+			});
+			expect(merged.events).toEqual<unknown>(
+				["event-1", "event-2"].map((eventId) => ({
+					eventId,
+					kind: "move",
 					mergeFrom: "from",
 					mergeInto: "into",
-					movedEventsCount: 2,
-					movedRelationshipsCount: 3,
-				});
-				expect(merged.events).toEqual<unknown>(
-					["event-1", "event-2"].map((eventId) => ({
-						eventId,
-						kind: "move",
-						mergeFrom: "from",
-						mergeInto: "into",
-						kernelCollection: true,
-						itemIdentity: `event:${eventId}:update`,
-					})),
-				);
-				expect(yield* mergeMoves.recorded).toEqual([
-					"prepare:into->target-1:create:entity-user-data:relationship:relationship-1:create",
-					"prepare:from->target-1:delete:entity-user-data:relationship:relationship-1:delete",
-					"prepare:target-2->into:create:entity-user-data:relationship:relationship-2:create",
-					"prepare:target-2->from:delete:entity-user-data:relationship:relationship-2:delete",
-					"prepare:from->from:delete:entity-user-data:relationship:relationship-3:delete",
-					"persist:relationship:create",
-					"persist:relationship:delete",
-					"persist:relationship:create",
-					"persist:relationship:delete",
-					"persist:relationship:delete",
-				]);
-			}),
-		testTimeout,
+					kernelCollection: true,
+					itemIdentity: `event:${eventId}:update`,
+				})),
+			);
+			expect(yield* mergeMoves.recorded).toEqual([
+				"prepare:into->target-1:create:entity-user-data:relationship:relationship-1:create",
+				"prepare:from->target-1:delete:entity-user-data:relationship:relationship-1:delete",
+				"prepare:target-2->into:create:entity-user-data:relationship:relationship-2:create",
+				"prepare:target-2->from:delete:entity-user-data:relationship:relationship-2:delete",
+				"prepare:from->from:delete:entity-user-data:relationship:relationship-3:delete",
+				"persist:relationship:create",
+				"persist:relationship:delete",
+				"persist:relationship:create",
+				"persist:relationship:delete",
+				"persist:relationship:delete",
+			]);
+		}),
 	);
 });

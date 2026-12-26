@@ -14,9 +14,8 @@ import {
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import type { EntityRelationshipDefinitions } from "@ryot-io/definitions/snapshot";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, DateTime, Effect, Layer, Ref, Schema } from "effect";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
@@ -251,21 +250,18 @@ const populationLayer = () =>
 	).pipe(Layer.provideMerge(revisionDatabaseLayer));
 
 layer(populationLayer())((test) => {
-	test.effect(
-		"refuses a non-root schema without a child its parent populated",
-		() =>
-			Effect.gen(function* () {
-				const payload = (yield* FakePopulationWrites).payload;
-				const executionId = "population-missing-child";
-				const error = yield* Effect.flip(
-					runPopulationAttempt(
-						{ ...payload, executionId, entitySchemaSlug: childSchemaSlug },
-						executionId,
-					),
-				);
-				expect(error.message).toBe("Provider child entity has not been populated by its parent");
-			}),
-		testTimeout,
+	test.effect("refuses a non-root schema without a child its parent populated", () =>
+		Effect.gen(function* () {
+			const payload = (yield* FakePopulationWrites).payload;
+			const executionId = "population-missing-child";
+			const error = yield* Effect.flip(
+				runPopulationAttempt(
+					{ ...payload, executionId, entitySchemaSlug: childSchemaSlug },
+					executionId,
+				),
+			);
+			expect(error.message).toBe("Provider child entity has not been populated by its parent");
+		}),
 	);
 });
 
@@ -376,26 +372,22 @@ layer(populationLayer())((test) => {
 					failureKind: "script-failure",
 				});
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"attaches an existing entity before returning its cached population",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* existingRequestFixture(now);
-				expect(
-					yield* runPopulationAttempt(fixture.payload, fixture.payload.executionId).pipe(
-						Effect.provideService(EnrichmentRequests, fixture.requests),
-						Effect.provideService(EntitiesRepository, fixture.repository),
-					),
-				).toEqual(fixture.stub);
-				expect(yield* fixture.requests.get(fixture.payload.requestId)).toMatchObject({
-					entityId: fixture.stub.id,
-				});
-				expect(yield* (yield* FakePopulationWrites).recorded).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("attaches an existing entity before returning its cached population", () =>
+		Effect.gen(function* () {
+			const fixture = yield* existingRequestFixture(now);
+			expect(
+				yield* runPopulationAttempt(fixture.payload, fixture.payload.executionId).pipe(
+					Effect.provideService(EnrichmentRequests, fixture.requests),
+					Effect.provideService(EntitiesRepository, fixture.repository),
+				),
+			).toEqual(fixture.stub);
+			expect(yield* fixture.requests.get(fixture.payload.requestId)).toMatchObject({
+				entityId: fixture.stub.id,
+			});
+			expect(yield* (yield* FakePopulationWrites).recorded).toEqual([]);
+		}),
 	);
 });
 
@@ -451,7 +443,6 @@ layer(populationLayer())((test) => {
 					attempt: EntityPopulationJob.maxAttempts,
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -493,6 +484,5 @@ layer(populationLayer())((test) => {
 					}),
 				{ discard: true },
 			),
-		testTimeout,
 	);
 });

@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { SignalSchemaSlug } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { asc } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -211,7 +210,6 @@ describe("AutomationRetention", () => {
 						}),
 					);
 				}),
-			testTimeout,
 		);
 	});
 	layer(retentionLayer)((test) => {
@@ -257,7 +255,6 @@ describe("AutomationRetention", () => {
 						}),
 					);
 				}),
-			testTimeout,
 		);
 	});
 });

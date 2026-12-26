@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -78,26 +77,23 @@ const batchItem = (runId: string, overrides: Record<string, unknown> = {}, id = 
 });
 
 layer(isolatedDatabaseLayer("ingestion_identity"))((test) => {
-	test.effect(
-		"projects item columns from their data and cascades with the run",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const runId = yield* seedRun();
-				const [stored] = yield* session.run((db) =>
-					db.insert(importItem).values(batchItem(runId)).returning(),
-				);
-				expect(stored).toMatchObject({ ordinal: 0, phase: null, captureId: "capture" });
-				yield* session.run((db) => db.insert(importActivity).values({ runId, data: activity }));
-				yield* session.run((db) => db.insert(importIssue).values({ runId, data: issue }));
-				yield* session.run((db) => db.delete(importRun).where(eq(importRun.id, runId)));
-				for (const table of [importActivity, importItem, importIssue]) {
-					expect(
-						yield* session.run((db) => db.select().from(table).where(eq(table.runId, runId))),
-					).toEqual([]);
-				}
-			}),
-		testTimeout,
+	test.effect("projects item columns from their data and cascades with the run", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const runId = yield* seedRun();
+			const [stored] = yield* session.run((db) =>
+				db.insert(importItem).values(batchItem(runId)).returning(),
+			);
+			expect(stored).toMatchObject({ ordinal: 0, phase: null, captureId: "capture" });
+			yield* session.run((db) => db.insert(importActivity).values({ runId, data: activity }));
+			yield* session.run((db) => db.insert(importIssue).values({ runId, data: issue }));
+			yield* session.run((db) => db.delete(importRun).where(eq(importRun.id, runId)));
+			for (const table of [importActivity, importItem, importIssue]) {
+				expect(
+					yield* session.run((db) => db.select().from(table).where(eq(table.runId, runId))),
+				).toEqual([]);
+			}
+		}),
 	);
 
 	test.effect(
@@ -139,6 +135,5 @@ layer(isolatedDatabaseLayer("ingestion_identity"))((test) => {
 					),
 				).toMatchObject({ code: "23514", constraint: "import_activity_parent_check" });
 			}),
-		testTimeout,
 	);
 });

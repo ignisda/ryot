@@ -4,9 +4,8 @@ import type { PluginManifest } from "@ryot-io/contract/modules/plugins/manifest"
 import { PluginPackageId, SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
 import { emptySandboxExecutionMetadata, fixtureManifest } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -193,110 +192,97 @@ const layerFor = (installed: Array<ReturnType<typeof systemInstallation>>) =>
 	);
 
 layer(layerFor([systemInstallation("example"), systemInstallation("sample")]))((test) => {
-	test.effect(
-		"marks only each plugin's successful captured bootstrap completion",
-		() =>
-			Effect.gen(function* () {
-				const marks: Array<
-					Parameters<PluginInstallationInitialization["Service"]["completeSystem"]>[0]
-				> = [];
-				const installationInitialization = yield* PluginInstallationInitialization;
-				const dispatcher = yield* makePluginUserBootstrapDispatcher((payload) =>
-					Effect.sync(() => {
-						if (payload.scriptId === "bootstrap.second-id") {
-							expect(marks).toEqual([]);
-						}
-						return { error: null };
-					}),
-				).pipe(
-					Effect.provideService(PluginInstallationInitialization, {
-						...installationInitialization,
-						completeSystem: (input) =>
-							Effect.sync(() => {
-								marks.push(input);
-								return true;
-							}),
-					}),
-				);
-				const userId = UserId.make("user-1");
-				yield* dispatcher.dispatchAll(userId, userId);
-				expect(marks).toEqual([
-					{ userId, activationId: "example-id-activation", installationId: "example-installation" },
-					{ userId, activationId: "sample-id-activation", installationId: "sample-installation" },
-				]);
-			}),
-		testTimeout,
+	test.effect("marks only each plugin's successful captured bootstrap completion", () =>
+		Effect.gen(function* () {
+			const marks: Array<
+				Parameters<PluginInstallationInitialization["Service"]["completeSystem"]>[0]
+			> = [];
+			const installationInitialization = yield* PluginInstallationInitialization;
+			const dispatcher = yield* makePluginUserBootstrapDispatcher((payload) =>
+				Effect.sync(() => {
+					if (payload.scriptId === "bootstrap.second-id") {
+						expect(marks).toEqual([]);
+					}
+					return { error: null };
+				}),
+			).pipe(
+				Effect.provideService(PluginInstallationInitialization, {
+					...installationInitialization,
+					completeSystem: (input) =>
+						Effect.sync(() => {
+							marks.push(input);
+							return true;
+						}),
+				}),
+			);
+			const userId = UserId.make("user-1");
+			yield* dispatcher.dispatchAll(userId, userId);
+			expect(marks).toEqual([
+				{ userId, activationId: "example-id-activation", installationId: "example-installation" },
+				{ userId, activationId: "sample-id-activation", installationId: "sample-installation" },
+			]);
+		}),
 	);
-	test.effect(
-		"dispatches installed entries with the bound user subject",
-		() =>
-			Effect.gen(function* () {
-				const subjects: UserId[] = [];
-				const dispatcher = yield* makePluginUserBootstrapDispatcher(({ userId }) =>
-					Effect.sync(() => {
-						subjects.push(userId);
-						return { error: null };
-					}),
-				);
-				const userId = UserId.make("user-1");
-				yield* dispatcher.dispatchAll(userId, userId);
-				expect(subjects).toEqual([userId, userId, userId]);
-			}),
-		testTimeout,
+	test.effect("dispatches installed entries with the bound user subject", () =>
+		Effect.gen(function* () {
+			const subjects: UserId[] = [];
+			const dispatcher = yield* makePluginUserBootstrapDispatcher(({ userId }) =>
+				Effect.sync(() => {
+					subjects.push(userId);
+					return { error: null };
+				}),
+			);
+			const userId = UserId.make("user-1");
+			yield* dispatcher.dispatchAll(userId, userId);
+			expect(subjects).toEqual([userId, userId, userId]);
+		}),
 	);
 });
 
 layer(layerFor([systemInstallation("idle"), systemInstallation("sample")]))((test) => {
-	test.effect(
-		"completes no-entry installations before running any bootstrap script",
-		() =>
-			Effect.gen(function* () {
-				const steps: Array<string> = [];
-				const installationInitialization = yield* PluginInstallationInitialization;
-				const dispatcher = yield* makePluginUserBootstrapDispatcher((payload) =>
-					Effect.sync(() => {
-						steps.push(`execute ${payload.scriptId}`);
-						return { error: null };
-					}),
-				).pipe(
-					Effect.provideService(PluginInstallationInitialization, {
-						...installationInitialization,
-						completeNoEntries: ({ installations }) =>
-							Effect.sync(() => {
-								steps.push(
-									`no-entry ${installations.map(({ installationId }) => installationId).join(",")}`,
-								);
-								return [];
-							}),
-					}),
-				);
-				const userId = UserId.make("user-1");
-				yield* dispatcher.dispatchAll(userId, userId);
-				expect(steps).toEqual(["no-entry idle-installation", "execute bootstrap.only-id"]);
-			}),
-		testTimeout,
+	test.effect("completes no-entry installations before running any bootstrap script", () =>
+		Effect.gen(function* () {
+			const steps: Array<string> = [];
+			const installationInitialization = yield* PluginInstallationInitialization;
+			const dispatcher = yield* makePluginUserBootstrapDispatcher((payload) =>
+				Effect.sync(() => {
+					steps.push(`execute ${payload.scriptId}`);
+					return { error: null };
+				}),
+			).pipe(
+				Effect.provideService(PluginInstallationInitialization, {
+					...installationInitialization,
+					completeNoEntries: ({ installations }) =>
+						Effect.sync(() => {
+							steps.push(
+								`no-entry ${installations.map(({ installationId }) => installationId).join(",")}`,
+							);
+							return [];
+						}),
+				}),
+			);
+			const userId = UserId.make("user-1");
+			yield* dispatcher.dispatchAll(userId, userId);
+			expect(steps).toEqual(["no-entry idle-installation", "execute bootstrap.only-id"]);
+		}),
 	);
 });
 
 layer(layerFor([systemInstallation("sample")]))((test) => {
-	test.effect(
-		"skips snapshot plugins the user has no installation for",
-		() => {
-			const executed: string[] = [];
-			return Effect.gen(function* () {
-				const dispatcher = yield* makePluginUserBootstrapDispatcher((payload) =>
-					Effect.sync(() => {
-						executed.push(payload.scriptId);
-						return { error: null };
-					}),
-				);
-				yield* dispatcher.dispatchAll(UserId.make("user-1"), UserId.make("user-1"));
+	test.effect("skips snapshot plugins the user has no installation for", () => {
+		const executed: string[] = [];
+		return Effect.gen(function* () {
+			const dispatcher = yield* makePluginUserBootstrapDispatcher((payload) =>
+				Effect.sync(() => {
+					executed.push(payload.scriptId);
+					return { error: null };
+				}),
+			);
+			yield* dispatcher.dispatchAll(UserId.make("user-1"), UserId.make("user-1"));
 
-				expect(executed).toEqual(["bootstrap.only-id"]);
-			});
-		},
-		testTimeout,
-	);
+			expect(executed).toEqual(["bootstrap.only-id"]);
+		});
+	});
 });
 
 layer(layerFor([systemInstallation("example")]))((test) => {
@@ -343,7 +329,6 @@ layer(layerFor([systemInstallation("example")]))((test) => {
 				yield* dispatcher.dispatchAll(userId, userId);
 				expect(marks).toEqual([]);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"propagates a sandbox result error and reruns the same deterministic identity",
@@ -378,7 +363,6 @@ layer(layerFor([systemInstallation("example")]))((test) => {
 				expect(completions).toBe(1);
 			});
 		},
-		testTimeout,
 	);
 });
 
@@ -398,30 +382,27 @@ const bootstrappedPackage = (slug: string, bootstrapSlugs: Array<string>) => {
 };
 
 layer(layerFor([systemInstallation("seeded")]))((test) => {
-	test.effect(
-		"ensures declared entities in the kernel's name without running a script",
-		() =>
-			Effect.gen(function* () {
-				const dispatcher = yield* makePluginUserBootstrapDispatcher(() =>
-					Effect.die("No bootstrap script should run"),
-				);
-				const userId = UserId.make("user-1");
-				const accountUserId = userId;
-				ensuredEntities.length = 0;
-				yield* dispatcher.dispatchAll(userId, accountUserId);
-				expect(ensuredEntities).toHaveLength(1);
-				expect(ensuredEntities[0]).toMatchObject({
-					userId,
-					accountUserId,
-					entrySlug: "library",
-					pluginId: "seeded-id",
-					installationId: "seeded-installation",
-				});
-				expect(ensuredEntities[0]?.entities).toEqual([
-					{ properties: {}, name: "Library", entitySchemaSlug: "library" },
-				]);
-			}),
-		testTimeout,
+	test.effect("ensures declared entities in the kernel's name without running a script", () =>
+		Effect.gen(function* () {
+			const dispatcher = yield* makePluginUserBootstrapDispatcher(() =>
+				Effect.die("No bootstrap script should run"),
+			);
+			const userId = UserId.make("user-1");
+			const accountUserId = userId;
+			ensuredEntities.length = 0;
+			yield* dispatcher.dispatchAll(userId, accountUserId);
+			expect(ensuredEntities).toHaveLength(1);
+			expect(ensuredEntities[0]).toMatchObject({
+				userId,
+				accountUserId,
+				entrySlug: "library",
+				pluginId: "seeded-id",
+				installationId: "seeded-installation",
+			});
+			expect(ensuredEntities[0]?.entities).toEqual([
+				{ properties: {}, name: "Library", entitySchemaSlug: "library" },
+			]);
+		}),
 	);
 });
 
@@ -430,59 +411,56 @@ layer(
 		Layer.provideMerge(Layer.mergeAll(revisionDatabaseLayer, recordedBootstrapEntities)),
 	),
 )((test) => {
-	test.effect(
-		"initializes a user's installations with and without bootstrap entries",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const userId = UserId.make("owner");
-				const accountUserId = userId;
-				const [alpha, beta, idle] = yield* Effect.forEach(
-					[
-						bootstrappedPackage("alpha", ["seed"]),
-						bootstrappedPackage("beta", ["first", "second"]),
-						bootstrappedPackage("idle", []),
-					],
-					(plugin) => persistPluginPackage(plugin, { ownerId: null, scope: "system" }),
-				);
-				yield* provisionSystemInstallations(userId);
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ health: "installing", isInitialized: false })
-						.where(eq(tables.pluginInstallation.userId, userId)),
-				);
-				assert(alpha && beta && idle);
-				const executionIds: Array<string> = [];
-				const dispatcher = yield* makePluginUserBootstrapDispatcher((payload) =>
-					Effect.sync(() => {
-						executionIds.push(payload.executionId);
-						return { error: null };
-					}),
-				);
-				yield* dispatcher.dispatchAll(userId, accountUserId);
-				expect(executionIds).toEqual([
-					userBootstrapExecutionId(userId, alpha, "seed"),
-					userBootstrapExecutionId(userId, beta, "first"),
-					userBootstrapExecutionId(userId, beta, "second"),
-				]);
-				const rows = yield* session.run((db) =>
-					db
-						.select({
-							health: tables.pluginInstallation.health,
-							pluginId: tables.pluginInstallation.pluginId,
-							healthReason: tables.pluginInstallation.healthReason,
-							isInitialized: tables.pluginInstallation.isInitialized,
-						})
-						.from(tables.pluginInstallation)
-						.where(eq(tables.pluginInstallation.userId, userId)),
-				);
-				const initialized = { health: "ready", healthReason: null, isInitialized: true };
-				expect(
-					Object.fromEntries(rows.map(({ pluginId, ...state }) => [pluginId, state])),
-				).toEqual<unknown>({ [beta]: initialized, [idle]: initialized, [alpha]: initialized });
-			}),
-		testTimeout,
+	test.effect("initializes a user's installations with and without bootstrap entries", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const userId = UserId.make("owner");
+			const accountUserId = userId;
+			const [alpha, beta, idle] = yield* Effect.forEach(
+				[
+					bootstrappedPackage("alpha", ["seed"]),
+					bootstrappedPackage("beta", ["first", "second"]),
+					bootstrappedPackage("idle", []),
+				],
+				(plugin) => persistPluginPackage(plugin, { ownerId: null, scope: "system" }),
+			);
+			yield* provisionSystemInstallations(userId);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ health: "installing", isInitialized: false })
+					.where(eq(tables.pluginInstallation.userId, userId)),
+			);
+			assert(alpha && beta && idle);
+			const executionIds: Array<string> = [];
+			const dispatcher = yield* makePluginUserBootstrapDispatcher((payload) =>
+				Effect.sync(() => {
+					executionIds.push(payload.executionId);
+					return { error: null };
+				}),
+			);
+			yield* dispatcher.dispatchAll(userId, accountUserId);
+			expect(executionIds).toEqual([
+				userBootstrapExecutionId(userId, alpha, "seed"),
+				userBootstrapExecutionId(userId, beta, "first"),
+				userBootstrapExecutionId(userId, beta, "second"),
+			]);
+			const rows = yield* session.run((db) =>
+				db
+					.select({
+						health: tables.pluginInstallation.health,
+						pluginId: tables.pluginInstallation.pluginId,
+						healthReason: tables.pluginInstallation.healthReason,
+						isInitialized: tables.pluginInstallation.isInitialized,
+					})
+					.from(tables.pluginInstallation)
+					.where(eq(tables.pluginInstallation.userId, userId)),
+			);
+			const initialized = { health: "ready", healthReason: null, isInitialized: true };
+			expect(
+				Object.fromEntries(rows.map(({ pluginId, ...state }) => [pluginId, state])),
+			).toEqual<unknown>({ [beta]: initialized, [idle]: initialized, [alpha]: initialized });
+		}),
 	);
 });
 
@@ -569,7 +547,6 @@ layer(
 				});
 				expect(isUserBootstrapPrincipal(input.principal)).toBe(true);
 			}),
-		testTimeout,
 	);
 });
 
@@ -578,16 +555,13 @@ layer(
 		Layer.provideMerge(revisionDatabaseLayer),
 	),
 )((test) => {
-	test.effect(
-		"fails a bootstrap operation whose output is not an operation result",
-		() =>
-			Effect.gen(function* () {
-				const { run } = yield* installedBootstrap;
-				expect(yield* runUserBootstrapScript(run)).toMatchObject({
-					error: { phase: "output", kind: "invalid-output" },
-				});
-				expect(yield* (yield* BootstrapCommits).committed).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("fails a bootstrap operation whose output is not an operation result", () =>
+		Effect.gen(function* () {
+			const { run } = yield* installedBootstrap;
+			expect(yield* runUserBootstrapScript(run)).toMatchObject({
+				error: { phase: "output", kind: "invalid-output" },
+			});
+			expect(yield* (yield* BootstrapCommits).committed).toEqual([]);
+		}),
 	);
 });

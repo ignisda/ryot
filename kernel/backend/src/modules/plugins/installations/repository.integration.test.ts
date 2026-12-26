@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { type PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, isNull } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -90,123 +89,118 @@ const recordedActivationsLayer = Layer.effectContext(
 
 describe("installation revision persistence", () => {
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"quarantines exact private claims without replacing records or configuration",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const plugins = yield* PluginRepository;
-					const installations = yield* PluginInstallationRepository;
-					const plugin = revisionPackage("same-name");
-					const privateInstallation = yield* session.transaction(
-						Effect.gen(function* () {
-							yield* plugins.lockIngestion();
-							const pluginId = yield* plugins.persist(plugin, { scope: "user", ownerId: owner });
-							return yield* installations.create({
-								pluginId,
-								config: {},
-								sortOrder: 0,
-								userId: owner,
-								health: "ready",
-								isHidden: false,
-							});
+		test.effect("quarantines exact private claims without replacing records or configuration", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const plugins = yield* PluginRepository;
+				const installations = yield* PluginInstallationRepository;
+				const plugin = revisionPackage("same-name");
+				const privateInstallation = yield* session.transaction(
+					Effect.gen(function* () {
+						yield* plugins.lockIngestion();
+						const pluginId = yield* plugins.persist(plugin, { scope: "user", ownerId: owner });
+						return yield* installations.create({
+							pluginId,
+							config: {},
+							sortOrder: 0,
+							userId: owner,
+							health: "ready",
+							isHidden: false,
+						});
+					}),
+				);
+				assert(privateInstallation);
+				const quarantined = yield* session.transaction(
+					Effect.gen(function* () {
+						yield* plugins.lockIngestion();
+						yield* plugins.persist(recordedAsBuilt(plugin), { ownerId: null, scope: "system" });
+						return yield* installations.quarantinePackageIdentityConflicts(
+							plugin.manifest.metadata.packageId,
+						);
+					}),
+				);
+				expect(quarantined).toEqual([
+					{ userId: owner, id: privateInstallation.id, pluginId: privateInstallation.pluginId },
+				]);
+				const retained = yield* installations.findByUserAndPlugin(
+					owner,
+					privateInstallation.pluginId,
+				);
+				expect(retained).toMatchObject({
+					uninstalledAt: null,
+					health: "incompatible",
+					id: privateInstallation.id,
+					config: privateInstallation.config,
+					incompatibilityReason: "package-identity-conflict",
+					activeConfigRevisionId: privateInstallation.activeConfigRevisionId,
+				});
+				const privatePlugin = yield* plugins.findPrivateTargetForUser(
+					privateInstallation.pluginId,
+					owner,
+				);
+				assert(privatePlugin);
+				expect(
+					yield* session.transaction(
+						installations.updateHealthForActivation({
+							userId: owner,
+							health: "ready",
+							healthReason: null,
+							id: privateInstallation.id,
+							activationId: privatePlugin.activationId,
 						}),
-					);
-					assert(privateInstallation);
-					const quarantined = yield* session.transaction(
-						Effect.gen(function* () {
-							yield* plugins.lockIngestion();
-							yield* plugins.persist(recordedAsBuilt(plugin), { ownerId: null, scope: "system" });
-							return yield* installations.quarantinePackageIdentityConflicts(
-								plugin.manifest.metadata.packageId,
-							);
+					),
+				).toBe(false);
+				const recoveredActivation = yield* session.transaction(
+					Effect.gen(function* () {
+						yield* plugins.lockIngestion();
+						const system = yield* plugins.findActiveSystemPluginByPackageId(
+							plugin.manifest.metadata.packageId,
+						);
+						assert(system);
+						yield* plugins.deactivate(system.id);
+						const activationId = yield* plugins.rotatePrivateActivation({
+							ownerId: owner,
+							pluginId: privatePlugin.id,
+							expectedActivationId: privatePlugin.activationId,
+						});
+						yield* installations.updateHealth({
+							healthReason: null,
+							health: "installing",
+							id: privateInstallation.id,
+						});
+						return activationId;
+					}),
+				);
+				expect(recoveredActivation).not.toBe(privatePlugin.activationId);
+				expect(
+					yield* session.transaction(
+						installations.updateHealthForActivation({
+							userId: owner,
+							health: "ready",
+							healthReason: null,
+							id: privateInstallation.id,
+							activationId: privatePlugin.activationId,
 						}),
-					);
-					expect(quarantined).toEqual([
-						{ userId: owner, id: privateInstallation.id, pluginId: privateInstallation.pluginId },
-					]);
-					const retained = yield* installations.findByUserAndPlugin(
-						owner,
-						privateInstallation.pluginId,
-					);
-					expect(retained).toMatchObject({
-						uninstalledAt: null,
-						health: "incompatible",
-						id: privateInstallation.id,
-						config: privateInstallation.config,
-						incompatibilityReason: "package-identity-conflict",
-						activeConfigRevisionId: privateInstallation.activeConfigRevisionId,
-					});
-					const privatePlugin = yield* plugins.findPrivateTargetForUser(
-						privateInstallation.pluginId,
-						owner,
-					);
-					assert(privatePlugin);
-					expect(
-						yield* session.transaction(
-							installations.updateHealthForActivation({
-								userId: owner,
-								health: "ready",
-								healthReason: null,
-								id: privateInstallation.id,
-								activationId: privatePlugin.activationId,
-							}),
-						),
-					).toBe(false);
-					const recoveredActivation = yield* session.transaction(
-						Effect.gen(function* () {
-							yield* plugins.lockIngestion();
-							const system = yield* plugins.findActiveSystemPluginByPackageId(
-								plugin.manifest.metadata.packageId,
-							);
-							assert(system);
-							yield* plugins.deactivate(system.id);
-							const activationId = yield* plugins.rotatePrivateActivation({
-								ownerId: owner,
-								pluginId: privatePlugin.id,
-								expectedActivationId: privatePlugin.activationId,
-							});
-							yield* installations.updateHealth({
-								healthReason: null,
-								health: "installing",
-								id: privateInstallation.id,
-							});
-							return activationId;
+					),
+				).toBe(false);
+				expect((yield* installations.findById(privateInstallation.id))?.isInitialized).toBe(false);
+				expect(
+					yield* session.transaction(
+						installations.updateHealthForActivation({
+							userId: owner,
+							health: "ready",
+							healthReason: null,
+							id: privateInstallation.id,
+							activationId: recoveredActivation,
 						}),
-					);
-					expect(recoveredActivation).not.toBe(privatePlugin.activationId);
-					expect(
-						yield* session.transaction(
-							installations.updateHealthForActivation({
-								userId: owner,
-								health: "ready",
-								healthReason: null,
-								id: privateInstallation.id,
-								activationId: privatePlugin.activationId,
-							}),
-						),
-					).toBe(false);
-					expect((yield* installations.findById(privateInstallation.id))?.isInitialized).toBe(
-						false,
-					);
-					expect(
-						yield* session.transaction(
-							installations.updateHealthForActivation({
-								userId: owner,
-								health: "ready",
-								healthReason: null,
-								id: privateInstallation.id,
-								activationId: recoveredActivation,
-							}),
-						),
-					).toBe(true);
-					expect(yield* installations.findByUserAndPlugin(owner, privatePlugin.id)).toMatchObject({
-						health: "ready",
-						isInitialized: true,
-						activeConfigRevisionId: privateInstallation.activeConfigRevisionId,
-					});
-				}),
-			testTimeout,
+					),
+				).toBe(true);
+				expect(yield* installations.findByUserAndPlugin(owner, privatePlugin.id)).toMatchObject({
+					health: "ready",
+					isInitialized: true,
+					activeConfigRevisionId: privateInstallation.activeConfigRevisionId,
+				});
+			}),
 		);
 		test.effect(
 			"initializes system installations without bootstrap entries and refuses stale completion",
@@ -254,70 +248,64 @@ describe("installation revision persistence", () => {
 						),
 					).toBe(false);
 				}),
-			testTimeout,
 		);
-		test.effect(
-			"completes no-entry initializations only for matching activation pairs",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const plugins = yield* PluginRepository;
-					const installations = yield* PluginInstallationRepository;
-					const [firstId, secondId] = yield* session.transaction(
-						Effect.gen(function* () {
-							yield* plugins.lockIngestion();
-							const pluginIds = yield* Effect.forEach(
-								[revisionPackage("first-empty"), revisionPackage("second-empty")],
-								(plugin) =>
-									plugins.persist(recordedAsBuilt(plugin), { ownerId: null, scope: "system" }),
-							);
-							yield* installations.provisionSystemInstallationsForUser(owner);
-							yield* session.run((db) =>
-								db
-									.update(tables.pluginInstallation)
-									.set({ health: "installing", isInitialized: false })
-									.where(eq(tables.pluginInstallation.userId, owner)),
-							);
-							return pluginIds;
+		test.effect("completes no-entry initializations only for matching activation pairs", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const plugins = yield* PluginRepository;
+				const installations = yield* PluginInstallationRepository;
+				const [firstId, secondId] = yield* session.transaction(
+					Effect.gen(function* () {
+						yield* plugins.lockIngestion();
+						const pluginIds = yield* Effect.forEach(
+							[revisionPackage("first-empty"), revisionPackage("second-empty")],
+							(plugin) =>
+								plugins.persist(recordedAsBuilt(plugin), { ownerId: null, scope: "system" }),
+						);
+						yield* installations.provisionSystemInstallationsForUser(owner);
+						yield* session.run((db) =>
+							db
+								.update(tables.pluginInstallation)
+								.set({ health: "installing", isInitialized: false })
+								.where(eq(tables.pluginInstallation.userId, owner)),
+						);
+						return pluginIds;
+					}),
+				);
+				assert(firstId && secondId);
+				const first = yield* installations.findByUserAndPlugin(owner, firstId);
+				const second = yield* installations.findByUserAndPlugin(owner, secondId);
+				const firstPlugin = yield* plugins.findActiveSystemPluginById(firstId);
+				const secondPlugin = yield* plugins.findActiveSystemPluginById(secondId);
+				assert(first && second && firstPlugin && secondPlugin);
+				expect(
+					yield* session.transaction(
+						installations.completeNoEntryInitializations({
+							userId: owner,
+							installations: [
+								{ installationId: first.id, activationId: secondPlugin.activationId },
+								{ installationId: second.id, activationId: firstPlugin.activationId },
+							],
 						}),
-					);
-					assert(firstId && secondId);
-					const first = yield* installations.findByUserAndPlugin(owner, firstId);
-					const second = yield* installations.findByUserAndPlugin(owner, secondId);
-					const firstPlugin = yield* plugins.findActiveSystemPluginById(firstId);
-					const secondPlugin = yield* plugins.findActiveSystemPluginById(secondId);
-					assert(first && second && firstPlugin && secondPlugin);
-					expect(
-						yield* session.transaction(
-							installations.completeNoEntryInitializations({
-								userId: owner,
-								installations: [
-									{ installationId: first.id, activationId: secondPlugin.activationId },
-									{ installationId: second.id, activationId: firstPlugin.activationId },
-								],
-							}),
-						),
-					).toEqual([]);
-					expect(
-						yield* session.transaction(
-							installations.completeNoEntryInitializations({
-								userId: owner,
-								installations: [
-									{ installationId: first.id, activationId: firstPlugin.activationId },
-								],
-							}),
-						),
-					).toEqual([first.id]);
-					expect(yield* installations.findById(first.id)).toMatchObject({
-						health: "ready",
-						isInitialized: true,
-					});
-					expect(yield* installations.findById(second.id)).toMatchObject({
-						health: "installing",
-						isInitialized: false,
-					});
-				}),
-			testTimeout,
+					),
+				).toEqual([]);
+				expect(
+					yield* session.transaction(
+						installations.completeNoEntryInitializations({
+							userId: owner,
+							installations: [{ installationId: first.id, activationId: firstPlugin.activationId }],
+						}),
+					),
+				).toEqual([first.id]);
+				expect(yield* installations.findById(first.id)).toMatchObject({
+					health: "ready",
+					isInitialized: true,
+				});
+				expect(yield* installations.findById(second.id)).toMatchObject({
+					health: "installing",
+					isInitialized: false,
+				});
+			}),
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
@@ -394,119 +382,112 @@ describe("installation revision persistence", () => {
 					expect(yield* allow(owner)).toBe(false);
 					expect(yield* allow(owner, yield* activation)).toBe(true);
 				}),
-			testTimeout,
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"turns off the installations of a private plugin built by a newer release",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const plugins = yield* PluginRepository;
-					const installations = yield* PluginInstallationRepository;
-					const plugin = revisionPackage("newer-release");
-					const installation = yield* session.transaction(
-						Effect.gen(function* () {
-							yield* plugins.lockIngestion();
-							const pluginId = yield* plugins.persist(
-								recordedAsBuilt({
-									...plugin,
-									manifest: { ...plugin.manifest, ryotRelease: "11.3.0" },
-								}),
-								{ scope: "user", ownerId: owner },
-							);
-							return yield* installations.create({
-								pluginId,
-								config: {},
-								sortOrder: 0,
-								userId: owner,
-								health: "ready",
-								isHidden: false,
-							});
-						}),
-					);
-					assert(installation);
-					expect(yield* plugins.listPrivatePluginIds()).toContain(installation.pluginId);
-					expect(yield* plugins.findActiveRetainedManifest(installation.pluginId)).toMatchObject({
-						ryotRelease: "11.3.0",
-					});
-					const quarantine = installations.quarantineIncompatibleRevision(
-						installation.pluginId,
-						"ryot-upgrade-required",
-					);
-					expect(yield* session.transaction(quarantine)).toEqual([
-						{ userId: owner, id: installation.id },
-					]);
-					expect(yield* session.transaction(quarantine)).toEqual([]);
-					expect(
-						yield* installations.findByUserAndPlugin(owner, installation.pluginId),
-					).toMatchObject({
-						healthReason: null,
-						uninstalledAt: null,
-						id: installation.id,
-						health: "incompatible",
-						incompatibilityReason: "ryot-upgrade-required",
-					});
-				}),
-			testTimeout,
+		test.effect("turns off the installations of a private plugin built by a newer release", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const plugins = yield* PluginRepository;
+				const installations = yield* PluginInstallationRepository;
+				const plugin = revisionPackage("newer-release");
+				const installation = yield* session.transaction(
+					Effect.gen(function* () {
+						yield* plugins.lockIngestion();
+						const pluginId = yield* plugins.persist(
+							recordedAsBuilt({
+								...plugin,
+								manifest: { ...plugin.manifest, ryotRelease: "11.3.0" },
+							}),
+							{ scope: "user", ownerId: owner },
+						);
+						return yield* installations.create({
+							pluginId,
+							config: {},
+							sortOrder: 0,
+							userId: owner,
+							health: "ready",
+							isHidden: false,
+						});
+					}),
+				);
+				assert(installation);
+				expect(yield* plugins.listPrivatePluginIds()).toContain(installation.pluginId);
+				expect(yield* plugins.findActiveRetainedManifest(installation.pluginId)).toMatchObject({
+					ryotRelease: "11.3.0",
+				});
+				const quarantine = installations.quarantineIncompatibleRevision(
+					installation.pluginId,
+					"ryot-upgrade-required",
+				);
+				expect(yield* session.transaction(quarantine)).toEqual([
+					{ userId: owner, id: installation.id },
+				]);
+				expect(yield* session.transaction(quarantine)).toEqual([]);
+				expect(
+					yield* installations.findByUserAndPlugin(owner, installation.pluginId),
+				).toMatchObject({
+					healthReason: null,
+					uninstalledAt: null,
+					id: installation.id,
+					health: "incompatible",
+					incompatibilityReason: "ryot-upgrade-required",
+				});
+			}),
 		);
 	});
 
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"restores portable private config as encrypted revisions",
-			() =>
-				Effect.gen(function* () {
-					const repository = yield* PluginInstallationRepository;
-					const session = yield* DatabaseSession;
-					const installed = yield* installRevisionPackage(revisionPackage("notes"), owner);
-					const destination = yield* repository.updateState({
-						sortOrder: 0,
-						isHidden: false,
-						id: installed.installation.id,
-						config: { token: "destination" },
-					});
-					assert(destination?.activeConfigRevisionId);
-					const destinationConfigRevisionId = destination.activeConfigRevisionId;
-					const input = {
-						sortOrder: 4,
-						userId: owner,
-						isHidden: true,
-						userSettings: {},
-						isInitialized: true,
-						createdAt: timestamp,
-						updatedAt: timestamp,
-						configuredSecretPaths: [],
-						id: "archive-installation",
-						pluginId: installed.pluginId,
-						health: "installing" as const,
-						config: { token: "archived" },
-						allowMissingRequiredSecrets: false,
-					};
-					yield* repository.remove(installed.installation.id);
-					yield* repository.restoreState({ ...input, preserveExistingConfig: false });
-					const restored = yield* repository.findByUserAndPlugin(owner, installed.pluginId);
-					assert(restored?.activeConfigRevisionId);
-					expect(restored.id).toBe(installed.installation.id);
-					expect(restored.uninstalledAt).toBeNull();
-					expect(restored.isInitialized).toBe(true);
-					expect(restored.config).toEqual({ token: "archived" });
-					expect(restored.activeConfigRevisionId).not.toBe(destination.activeConfigRevisionId);
-					const [retained] = yield* session.run((db) =>
-						db
-							.select()
-							.from(tables.pluginConfigRevision)
-							.where(eq(tables.pluginConfigRevision.id, destinationConfigRevisionId)),
-					);
-					assert(retained?.encryptedPayload);
-					expect(retained.encryptedPayload.toString()).not.toContain("destination");
-					expect(yield* clientProjection(installed.installation.id)).toEqual({
-						clientConfig: {},
-						configuredSecretPaths: ["token"],
-					});
-				}),
-			testTimeout,
+		test.effect("restores portable private config as encrypted revisions", () =>
+			Effect.gen(function* () {
+				const repository = yield* PluginInstallationRepository;
+				const session = yield* DatabaseSession;
+				const installed = yield* installRevisionPackage(revisionPackage("notes"), owner);
+				const destination = yield* repository.updateState({
+					sortOrder: 0,
+					isHidden: false,
+					id: installed.installation.id,
+					config: { token: "destination" },
+				});
+				assert(destination?.activeConfigRevisionId);
+				const destinationConfigRevisionId = destination.activeConfigRevisionId;
+				const input = {
+					sortOrder: 4,
+					userId: owner,
+					isHidden: true,
+					userSettings: {},
+					isInitialized: true,
+					createdAt: timestamp,
+					updatedAt: timestamp,
+					configuredSecretPaths: [],
+					id: "archive-installation",
+					pluginId: installed.pluginId,
+					health: "installing" as const,
+					config: { token: "archived" },
+					allowMissingRequiredSecrets: false,
+				};
+				yield* repository.remove(installed.installation.id);
+				yield* repository.restoreState({ ...input, preserveExistingConfig: false });
+				const restored = yield* repository.findByUserAndPlugin(owner, installed.pluginId);
+				assert(restored?.activeConfigRevisionId);
+				expect(restored.id).toBe(installed.installation.id);
+				expect(restored.uninstalledAt).toBeNull();
+				expect(restored.isInitialized).toBe(true);
+				expect(restored.config).toEqual({ token: "archived" });
+				expect(restored.activeConfigRevisionId).not.toBe(destination.activeConfigRevisionId);
+				const [retained] = yield* session.run((db) =>
+					db
+						.select()
+						.from(tables.pluginConfigRevision)
+						.where(eq(tables.pluginConfigRevision.id, destinationConfigRevisionId)),
+				);
+				assert(retained?.encryptedPayload);
+				expect(retained.encryptedPayload.toString()).not.toContain("destination");
+				expect(yield* clientProjection(installed.installation.id)).toEqual({
+					clientConfig: {},
+					configuredSecretPaths: ["token"],
+				});
+			}),
 		);
 	});
 
@@ -546,7 +527,6 @@ describe("installation revision persistence", () => {
 					expect(state?.activeConfigRevisionId).toBeNull();
 					expect(yield* environmentRevisions()).toEqual(before);
 				}),
-			testTimeout,
 		);
 	});
 
@@ -600,7 +580,6 @@ describe("installation revision persistence", () => {
 						configuredSecretPaths: [],
 					});
 				}),
-			testTimeout,
 		);
 	});
 });

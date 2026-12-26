@@ -8,8 +8,7 @@ import { writePluginArchive } from "@ryot-io/plugin-archive";
 import { pluginSourceHash } from "@ryot-io/plugin-archive/source";
 import { pluginBuildFailure, PluginBuildUnavailable } from "@ryot-io/plugin-build/diagnostics";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer, Ref, Stream } from "effect";
 
@@ -199,57 +198,54 @@ const activeRevisions = Effect.gen(function* () {
 });
 
 layer(serviceLayer)("plugin revision rebuild", (it) => {
-	it.effect(
-		"rebuilds stale private plugins under the server's release and keeps failed ones",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginInstallationService;
-				for (const packageId of [broken, concurrent, rebuilt]) {
-					yield* installBuilt(builtPackage(packageId, builtRelease));
-				}
-				const before = yield* activeRevisions;
-				const rebuild = service
-					.rebuildStalePrivatePlugins()
-					.pipe(Effect.provideService(ServerRelease, serverRelease));
-				yield* rebuild;
-				const after = yield* activeRevisions;
-				const changed = yield* Effect.map(
-					normalizePluginSource(
-						builtPackage(concurrent, serverRelease, " changed").manifest,
-						archiveSource(builtPackage(concurrent, serverRelease, " changed")),
-					),
-					({ contentHash }) => contentHash,
-				);
-				const build = { owner, lane: "background", ryotRelease: serverRelease };
-				expect(yield* Ref.get(builds)).toEqual({
-					[broken]: build,
-					[rebuilt]: build,
-					[concurrent]: build,
-				});
-				const [failed, skipped, updated] = after;
-				const [original, , replaced] = before;
-				assert(original);
-				assert(replaced);
-				expect(failed).toEqual({ ...original, needsUpdate: true });
-				expect(skipped).toEqual({
-					needsUpdate: false,
-					contentHash: changed,
-					packageId: concurrent,
-					builtRelease: serverRelease,
-				});
-				expect(updated).toMatchObject({ needsUpdate: false, builtRelease: serverRelease });
-				expect(updated?.contentHash).not.toBe(replaced.contentHash);
-				const session = yield* DatabaseSession;
-				expect(yield* session.run((db) => db.select().from(tables.pluginDraft))).toEqual([]);
+	it.effect("rebuilds stale private plugins under the server's release and keeps failed ones", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginInstallationService;
+			for (const packageId of [broken, concurrent, rebuilt]) {
+				yield* installBuilt(builtPackage(packageId, builtRelease));
+			}
+			const before = yield* activeRevisions;
+			const rebuild = service
+				.rebuildStalePrivatePlugins()
+				.pipe(Effect.provideService(ServerRelease, serverRelease));
+			yield* rebuild;
+			const after = yield* activeRevisions;
+			const changed = yield* Effect.map(
+				normalizePluginSource(
+					builtPackage(concurrent, serverRelease, " changed").manifest,
+					archiveSource(builtPackage(concurrent, serverRelease, " changed")),
+				),
+				({ contentHash }) => contentHash,
+			);
+			const build = { owner, lane: "background", ryotRelease: serverRelease };
+			expect(yield* Ref.get(builds)).toEqual({
+				[broken]: build,
+				[rebuilt]: build,
+				[concurrent]: build,
+			});
+			const [failed, skipped, updated] = after;
+			const [original, , replaced] = before;
+			assert(original);
+			assert(replaced);
+			expect(failed).toEqual({ ...original, needsUpdate: true });
+			expect(skipped).toEqual({
+				needsUpdate: false,
+				contentHash: changed,
+				packageId: concurrent,
+				builtRelease: serverRelease,
+			});
+			expect(updated).toMatchObject({ needsUpdate: false, builtRelease: serverRelease });
+			expect(updated?.contentHash).not.toBe(replaced.contentHash);
+			const session = yield* DatabaseSession;
+			expect(yield* session.run((db) => db.select().from(tables.pluginDraft))).toEqual([]);
 
-				yield* Ref.set(builds, {});
-				yield* rebuild;
-				expect(yield* Ref.get(builds)).toEqual({});
+			yield* Ref.set(builds, {});
+			yield* rebuild;
+			expect(yield* Ref.get(builds)).toEqual({});
 
-				yield* queuePluginRevisionRebuild(yield* JobQueue.make);
-				expect((yield* activeRevisions)[0]?.needsUpdate).toBe(false);
-			}),
-		testTimeout,
+			yield* queuePluginRevisionRebuild(yield* JobQueue.make);
+			expect((yield* activeRevisions)[0]?.needsUpdate).toBe(false);
+		}),
 	);
 });
 
@@ -259,69 +255,63 @@ const rebuildUnder = (release: string) =>
 	);
 
 layer(serviceLayer)("plugin revision rebuild of a drafted plugin", (it) => {
-	it.effect(
-		"makes the rebuilt revision the build of a workspace whose draft is its source",
-		() =>
-			Effect.gen(function* () {
-				const installed = yield* installBuilt(builtPackage(drafted, builtRelease));
-				const session = yield* DatabaseSession;
-				const workspaces = yield* PluginDraftRepository;
-				yield* session.transaction(
-					workspaces.replaceBuilt({
-						origin: "user",
-						ownerUserId: owner,
-						tree: sourceFiles(drafted),
-						pluginId: installed.pluginId,
-						revisionId: installed.revisionId,
-					}),
-				);
-				yield* rebuildUnder(serverRelease);
-				const [plugin] = yield* session.run((db) =>
-					db.select().from(tables.plugin).where(eq(tables.plugin.id, installed.pluginId)),
-				);
-				assert(plugin?.activeRevisionId);
-				expect(plugin.activeRevisionId).not.toBe(installed.revisionId);
-				expect(
-					yield* workspaces.find({ ownerUserId: owner, pluginId: installed.pluginId }),
-				).toMatchObject({
-					draftRevision: 1,
-					builtDraftRevision: 1,
-					builtRevisionId: plugin.activeRevisionId,
-				});
-
-				const service = yield* PluginInstallationService;
-				yield* service.activateDraft({
-					userId: owner,
-					approver: false,
-					draftRevision: 1,
+	it.effect("makes the rebuilt revision the build of a workspace whose draft is its source", () =>
+		Effect.gen(function* () {
+			const installed = yield* installBuilt(builtPackage(drafted, builtRelease));
+			const session = yield* DatabaseSession;
+			const workspaces = yield* PluginDraftRepository;
+			yield* session.transaction(
+				workspaces.replaceBuilt({
+					origin: "user",
+					ownerUserId: owner,
+					tree: sourceFiles(drafted),
 					pluginId: installed.pluginId,
-				});
-				const [after] = yield* session.run((db) =>
-					db
-						.select({ activeRevisionId: tables.plugin.activeRevisionId })
-						.from(tables.plugin)
-						.where(eq(tables.plugin.id, installed.pluginId)),
-				);
-				expect(after).toEqual({ activeRevisionId: plugin.activeRevisionId });
-			}),
-		testTimeout,
+					revisionId: installed.revisionId,
+				}),
+			);
+			yield* rebuildUnder(serverRelease);
+			const [plugin] = yield* session.run((db) =>
+				db.select().from(tables.plugin).where(eq(tables.plugin.id, installed.pluginId)),
+			);
+			assert(plugin?.activeRevisionId);
+			expect(plugin.activeRevisionId).not.toBe(installed.revisionId);
+			expect(
+				yield* workspaces.find({ ownerUserId: owner, pluginId: installed.pluginId }),
+			).toMatchObject({
+				draftRevision: 1,
+				builtDraftRevision: 1,
+				builtRevisionId: plugin.activeRevisionId,
+			});
+
+			const service = yield* PluginInstallationService;
+			yield* service.activateDraft({
+				userId: owner,
+				approver: false,
+				draftRevision: 1,
+				pluginId: installed.pluginId,
+			});
+			const [after] = yield* session.run((db) =>
+				db
+					.select({ activeRevisionId: tables.plugin.activeRevisionId })
+					.from(tables.plugin)
+					.where(eq(tables.plugin.id, installed.pluginId)),
+			);
+			expect(after).toEqual({ activeRevisionId: plugin.activeRevisionId });
+		}),
 	);
 });
 
 layer(serviceLayer)("plugin revision rebuild refusals", (it) => {
-	it.effect(
-		"records a rebuilt package that the update path refuses",
-		() =>
-			Effect.gen(function* () {
-				yield* installBuilt(
-					builtPackage(evolving, builtRelease, "", { userSettingsSchema: { fields: {} } }),
-				);
-				const [before] = yield* activeRevisions;
-				assert(before);
-				yield* rebuildUnder(serverRelease);
-				expect(yield* activeRevisions).toEqual([{ ...before, needsUpdate: true }]);
-			}),
-		testTimeout,
+	it.effect("records a rebuilt package that the update path refuses", () =>
+		Effect.gen(function* () {
+			yield* installBuilt(
+				builtPackage(evolving, builtRelease, "", { userSettingsSchema: { fields: {} } }),
+			);
+			const [before] = yield* activeRevisions;
+			assert(before);
+			yield* rebuildUnder(serverRelease);
+			expect(yield* activeRevisions).toEqual([{ ...before, needsUpdate: true }]);
+		}),
 	);
 });
 
@@ -386,110 +376,94 @@ layer(serviceLayer)("plugin revision rebuild that needs approval", (it) => {
 				expect(yield* pendingActivations).toEqual([pending]);
 				expect(yield* activeRevisions).toEqual([before]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(serviceLayer)("plugin revision rebuild declined", (it) => {
-	it.effect(
-		"records a declined rebuild as this release's failed rebuild",
-		() =>
-			Effect.gen(function* () {
-				const { before, pending } = yield* stageGrowingRebuild;
-				yield* decide("declinePendingActivation", pending, serverRelease);
-				expect(yield* pendingActivations).toEqual([]);
-				expect(yield* activeRevisions).toEqual([{ ...before, needsUpdate: true }]);
-				expect(yield* queuedRebuilds).toEqual([]);
+	it.effect("records a declined rebuild as this release's failed rebuild", () =>
+		Effect.gen(function* () {
+			const { before, pending } = yield* stageGrowingRebuild;
+			yield* decide("declinePendingActivation", pending, serverRelease);
+			expect(yield* pendingActivations).toEqual([]);
+			expect(yield* activeRevisions).toEqual([{ ...before, needsUpdate: true }]);
+			expect(yield* queuedRebuilds).toEqual([]);
 
-				yield* Ref.set(builds, {});
-				yield* rebuildUnder(serverRelease);
-				expect(yield* Ref.get(builds)).toEqual({});
-				expect(yield* pendingActivations).toEqual([]);
-			}),
-		testTimeout,
+			yield* Ref.set(builds, {});
+			yield* rebuildUnder(serverRelease);
+			expect(yield* Ref.get(builds)).toEqual({});
+			expect(yield* pendingActivations).toEqual([]);
+		}),
 	);
 });
 
 layer(serviceLayer)("plugin revision rebuild approved after another upgrade", (it) => {
-	it.effect(
-		"queues the rebuild when the approved revision was built for an earlier release",
-		() =>
-			Effect.gen(function* () {
-				const { pending } = yield* stageGrowingRebuild;
-				yield* decide("approvePendingActivation", pending, "2.3.0");
-				expect(yield* pendingActivations).toEqual([]);
-				expect(yield* activeRevisions).toMatchObject([
-					{ packageId: growing, needsUpdate: false, builtRelease: serverRelease },
-				]);
-				expect(yield* queuedRebuilds).toEqual([{ status: "queued" }]);
-			}),
-		testTimeout,
+	it.effect("queues the rebuild when the approved revision was built for an earlier release", () =>
+		Effect.gen(function* () {
+			const { pending } = yield* stageGrowingRebuild;
+			yield* decide("approvePendingActivation", pending, "2.3.0");
+			expect(yield* pendingActivations).toEqual([]);
+			expect(yield* activeRevisions).toMatchObject([
+				{ packageId: growing, needsUpdate: false, builtRelease: serverRelease },
+			]);
+			expect(yield* queuedRebuilds).toEqual([{ status: "queued" }]);
+		}),
 	);
 });
 
 layer(serviceLayer)("plugin revision rebuild without a builder", (it) => {
-	it.effect(
-		"rebuilds the other plugins, then fails the pass once",
-		() =>
-			Effect.gen(function* () {
-				for (const packageId of [rebuilt, unavailable]) {
-					yield* installBuilt(builtPackage(packageId, builtRelease));
-				}
-				expect(yield* Effect.flip(rebuildUnder(serverRelease))).toBeInstanceOf(
-					PluginBuildUnavailable,
-				);
-				expect(yield* activeRevisions).toMatchObject([
-					{ packageId: rebuilt, needsUpdate: false, builtRelease: serverRelease },
-					{ builtRelease, needsUpdate: false, packageId: unavailable },
-				]);
-			}),
-		testTimeout,
+	it.effect("rebuilds the other plugins, then fails the pass once", () =>
+		Effect.gen(function* () {
+			for (const packageId of [rebuilt, unavailable]) {
+				yield* installBuilt(builtPackage(packageId, builtRelease));
+			}
+			expect(yield* Effect.flip(rebuildUnder(serverRelease))).toBeInstanceOf(
+				PluginBuildUnavailable,
+			);
+			expect(yield* activeRevisions).toMatchObject([
+				{ packageId: rebuilt, needsUpdate: false, builtRelease: serverRelease },
+				{ builtRelease, needsUpdate: false, packageId: unavailable },
+			]);
+		}),
 	);
 });
 
 layer(serviceLayer)("plugin revision rebuild of releases this server can't run", (it) => {
-	it.effect(
-		"leaves plugins this release can't run without building them",
-		() =>
-			Effect.gen(function* () {
-				yield* installBuilt(builtPackage(evolving, "1.0.0"));
-				yield* installBuilt(builtPackage(rebuilt, "2.3.0"));
-				const before = yield* activeRevisions;
-				yield* Ref.set(builds, {});
-				yield* rebuildUnder(serverRelease);
-				expect(yield* Ref.get(builds)).toEqual({});
-				expect(yield* activeRevisions).toEqual(before);
-			}),
-		testTimeout,
+	it.effect("leaves plugins this release can't run without building them", () =>
+		Effect.gen(function* () {
+			yield* installBuilt(builtPackage(evolving, "1.0.0"));
+			yield* installBuilt(builtPackage(rebuilt, "2.3.0"));
+			const before = yield* activeRevisions;
+			yield* Ref.set(builds, {});
+			yield* rebuildUnder(serverRelease);
+			expect(yield* Ref.get(builds)).toEqual({});
+			expect(yield* activeRevisions).toEqual(before);
+		}),
 	);
 });
 
 layer(serviceLayer)("plugin push", (it) => {
-	it.effect(
-		"refuses a push whose plugin changes while the push builds",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginInstallationService;
-				const { pluginId } = yield* installBuilt(builtPackage(concurrent, serverRelease));
-				const failure = yield* Effect.flip(
-					service
-						.pushPrivatePlugin({ userId: owner, uploadToken: "push" })
-						.pipe(Effect.provideService(ServerRelease, serverRelease)),
-				);
-				expect(failure).toEqual(
-					new PluginConflictError({
-						reason: { code: "source-revision-stale", pluginId: PluginId.make(pluginId) },
-					}),
-				);
-				const changed = builtPackage(concurrent, serverRelease, " changed");
-				const { contentHash } = yield* normalizePluginSource(
-					changed.manifest,
-					archiveSource(changed),
-				);
-				expect((yield* activeRevisions).map((revision) => revision.contentHash)).toEqual([
-					contentHash,
-				]);
-			}),
-		testTimeout,
+	it.effect("refuses a push whose plugin changes while the push builds", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginInstallationService;
+			const { pluginId } = yield* installBuilt(builtPackage(concurrent, serverRelease));
+			const failure = yield* Effect.flip(
+				service
+					.pushPrivatePlugin({ userId: owner, uploadToken: "push" })
+					.pipe(Effect.provideService(ServerRelease, serverRelease)),
+			);
+			expect(failure).toEqual(
+				new PluginConflictError({
+					reason: { code: "source-revision-stale", pluginId: PluginId.make(pluginId) },
+				}),
+			);
+			const changed = builtPackage(concurrent, serverRelease, " changed");
+			const { contentHash } = yield* normalizePluginSource(
+				changed.manifest,
+				archiveSource(changed),
+			);
+			expect((yield* activeRevisions).map((revision) => revision.contentHash)).toEqual([
+				contentHash,
+			]);
+		}),
 	);
 });

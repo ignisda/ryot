@@ -5,8 +5,7 @@ import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, inArray } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -112,63 +111,57 @@ const requestLayer = Layer.unwrap(
 );
 
 layer(requestLayer)((test) => {
-	test.effect(
-		"bounds requester admission without blocking replay",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const input = fixture.input("capacity-0", {
-					populationMode: "refresh",
-					populationPin: "capacity-pin",
-					externalId: "capacity-record",
-				});
-				const admitted = yield* Effect.forEach(
-					Array.from({ length: 50 }, (_, index) => index),
-					(index) => requests.ensure({ ...input, id: `capacity-${index}` }),
-					{ concurrency: 10 },
-				);
-				expect(admitted.filter((row) => row.joinedTo === null)).toHaveLength(1);
-				expect((yield* requests.ensure(input)).id).toBe(input.id);
-				assertExitFails(
-					yield* Effect.exit(requests.ensure({ ...input, id: "capacity-overflow" })),
-					new SandboxRunError({
-						kind: "resource-unavailable",
-						data: { code: "execution-limit" },
-						message: "Provider population backlog is full",
-					}),
-				);
-				expect(yield* requests.get("capacity-overflow")).toBeNull();
-				for (const row of admitted) {
-					yield* requests.update(row.id, { state: "cancelled" });
-				}
-			}),
-		testTimeout,
+	test.effect("bounds requester admission without blocking replay", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const input = fixture.input("capacity-0", {
+				populationMode: "refresh",
+				populationPin: "capacity-pin",
+				externalId: "capacity-record",
+			});
+			const admitted = yield* Effect.forEach(
+				Array.from({ length: 50 }, (_, index) => index),
+				(index) => requests.ensure({ ...input, id: `capacity-${index}` }),
+				{ concurrency: 10 },
+			);
+			expect(admitted.filter((row) => row.joinedTo === null)).toHaveLength(1);
+			expect((yield* requests.ensure(input)).id).toBe(input.id);
+			assertExitFails(
+				yield* Effect.exit(requests.ensure({ ...input, id: "capacity-overflow" })),
+				new SandboxRunError({
+					kind: "resource-unavailable",
+					data: { code: "execution-limit" },
+					message: "Provider population backlog is full",
+				}),
+			);
+			expect(yield* requests.get("capacity-overflow")).toBeNull();
+			for (const row of admitted) {
+				yield* requests.update(row.id, { state: "cancelled" });
+			}
+		}),
 	);
-	test.effect(
-		"fences timed-out attempts during backoff and after the next attempt starts",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const session = yield* DatabaseSession;
-				const fixture = yield* RequestFixture;
-				const row = yield* requests.ensure(
-					fixture.input("attempt-fence", {
-						populationMode: "refresh",
-						populationPin: "attempt-pin",
-						externalId: "attempt-record",
-					}),
-				);
-				yield* requests.update(row.id, { attempt: 1, state: "running" });
-				expect(yield* session.transaction(requests.ownsWrites(row.id, 1))).toBe(true);
-				yield* requests.update(row.id, { state: "retrying" });
-				expect(yield* session.transaction(requests.ownsWrites(row.id, 1))).toBe(false);
-				yield* requests.update(row.id, { attempt: 2, state: "running" });
-				expect(yield* session.transaction(requests.ownsWrites(row.id, 1))).toBe(false);
-				expect(yield* session.transaction(requests.ownsWrites(row.id, 2))).toBe(true);
-				yield* requests.update(row.id, { state: "succeeded" });
-			}),
-		testTimeout,
+	test.effect("fences timed-out attempts during backoff and after the next attempt starts", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const session = yield* DatabaseSession;
+			const fixture = yield* RequestFixture;
+			const row = yield* requests.ensure(
+				fixture.input("attempt-fence", {
+					populationMode: "refresh",
+					populationPin: "attempt-pin",
+					externalId: "attempt-record",
+				}),
+			);
+			yield* requests.update(row.id, { attempt: 1, state: "running" });
+			expect(yield* session.transaction(requests.ownsWrites(row.id, 1))).toBe(true);
+			yield* requests.update(row.id, { state: "retrying" });
+			expect(yield* session.transaction(requests.ownsWrites(row.id, 1))).toBe(false);
+			yield* requests.update(row.id, { attempt: 2, state: "running" });
+			expect(yield* session.transaction(requests.ownsWrites(row.id, 1))).toBe(false);
+			expect(yield* session.transaction(requests.ownsWrites(row.id, 2))).toBe(true);
+			yield* requests.update(row.id, { state: "succeeded" });
+		}),
 	);
 	test.effect(
 		"only the latest translation request can commit within one canonical generation and language",
@@ -189,7 +182,6 @@ layer(requestLayer)((test) => {
 				yield* requests.ensure({ ...input, language: "fr", id: "translation-other-language" });
 				expect(yield* requests.isLatest("translation-new")).toBe(true);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"shares compatible full refreshes across requesters but keeps their request identities",
@@ -223,31 +215,27 @@ layer(requestLayer)((test) => {
 					}),
 				).toMatchObject({ id: second.id, state: "succeeded" });
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps a full refresh apart from base work",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const input = fixture.input("serial-base", {
-					level: "base",
-					populationMode: "ensure",
-					populationPin: "serial-pin",
-					externalId: "serial-record",
-				});
-				yield* requests.ensure(input);
-				const full = yield* requests.ensure({
-					...input,
-					level: "full",
-					id: "serial-refresh",
-					populationMode: "refresh",
-				});
-				expect(full).toMatchObject({ joinedTo: null, id: "serial-refresh" });
-			}),
-		testTimeout,
+	test.effect("keeps a full refresh apart from base work", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const input = fixture.input("serial-base", {
+				level: "base",
+				populationMode: "ensure",
+				populationPin: "serial-pin",
+				externalId: "serial-record",
+			});
+			yield* requests.ensure(input);
+			const full = yield* requests.ensure({
+				...input,
+				level: "full",
+				id: "serial-refresh",
+				populationMode: "refresh",
+			});
+			expect(full).toMatchObject({ joinedTo: null, id: "serial-refresh" });
+		}),
 	);
 
 	test.effect(
@@ -326,295 +314,257 @@ layer(requestLayer)((test) => {
 					new Set([shared.id, claimed.id, foreign.id]),
 				);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"completes each waiter when its request or the request it joined settles",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const input = fixture.input("waited-owner", {
-					cooldown: true,
-					populationMode: "refresh",
-					completes: waiter("owner"),
-					populationPin: "waited-pin",
-					externalId: "waited-record",
-				});
-				yield* requests.ensure(input);
-				yield* requests.ensure({
-					...input,
+	test.effect("completes each waiter when its request or the request it joined settles", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const input = fixture.input("waited-owner", {
+				cooldown: true,
+				populationMode: "refresh",
+				completes: waiter("owner"),
+				populationPin: "waited-pin",
+				externalId: "waited-record",
+			});
+			yield* requests.ensure(input);
+			yield* requests.ensure({
+				...input,
+				requester: recipient,
+				id: "waited-follower",
+				completes: waiter("follower"),
+			});
+			expect(completed).toEqual([]);
+			yield* requests.update(input.id, { state: "running" });
+			expect(completed).toEqual([]);
+			yield* requests.update(input.id, { state: "succeeded" });
+			expect(completed).toEqual(["owner", "follower"]);
+			const late = yield* requests.ensure({
+				...input,
+				id: "waited-late",
+				completes: waiter("late"),
+			});
+			expect(late.joinedTo).toBe(input.id);
+			expect(completed).toEqual(["owner", "follower", "late"]);
+		}),
+	);
+
+	test.effect("reuses a recent completed refresh only during the manual cooldown", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const input = fixture.input("cooldown-first", {
+				populationMode: "refresh",
+				populationPin: "cooldown-pin",
+				externalId: "cooldown-record",
+			});
+			const first = yield* requests.ensure(input);
+			yield* requests.update(first.id, { state: "succeeded" });
+			const recent = yield* requests.ensure({ ...input, cooldown: true, id: "cooldown-second" });
+			expect(recent.joinedTo).toBe(first.id);
+			yield* TestClock.adjust("61 seconds");
+			const fresh = yield* requests.ensure({ ...input, cooldown: true, id: "cooldown-third" });
+			expect(fresh.joinedTo).toBeNull();
+			yield* requests.update(fresh.id, { state: "cancelled" });
+		}),
+	);
+
+	test.effect("replays an admitted ID without replacing its captured payload or state", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const input = fixture.input("idempotent");
+			const first = yield* requests.ensure(input);
+			yield* requests.update(first.id, { attempt: 1, state: "running" });
+			const replay = yield* requests.ensure({ ...input, payload: { pin: "changed-authority" } });
+			expect(replay).toMatchObject({
+				attempt: 1,
+				id: first.id,
+				state: "running",
+				payload: input.payload,
+				sequence: first.sequence,
+			});
+			assertExitFails(
+				yield* Effect.exit(requests.ensure({ ...input, externalId: "other-record" })),
+				new SandboxRunError({
+					kind: "invalid-input",
+					message: "Enrichment request identity was reused for another target",
+				}),
+			);
+			expect(yield* requests.get(first.id)).toEqual(replay);
+		}),
+	);
+
+	test.effect("keeps failures and progress independent for users of one shared entity", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const first = yield* requests.ensure(fixture.input("owner-failure"));
+			const second = yield* requests.ensure(
+				fixture.input("recipient-progress", { requester: recipient }),
+			);
+			yield* requests.update(first.id, {
+				attempt: 1,
+				state: "failed",
+				failureKind: "missing-artifact",
+			});
+			yield* requests.update(second.id, { attempt: 1, state: "running" });
+			expect(
+				yield* requests.latest({
+					requester: owner,
+					operation: "population",
+					entityId: fixture.entityId,
+				}),
+			).toMatchObject({ id: first.id, state: "failed" });
+			expect(
+				yield* requests.latest({
 					requester: recipient,
-					id: "waited-follower",
-					completes: waiter("follower"),
-				});
-				expect(completed).toEqual([]);
-				yield* requests.update(input.id, { state: "running" });
-				expect(completed).toEqual([]);
-				yield* requests.update(input.id, { state: "succeeded" });
-				expect(completed).toEqual(["owner", "follower"]);
-				const late = yield* requests.ensure({
-					...input,
-					id: "waited-late",
-					completes: waiter("late"),
-				});
-				expect(late.joinedTo).toBe(input.id);
-				expect(completed).toEqual(["owner", "follower", "late"]);
-			}),
-		testTimeout,
+					operation: "population",
+					entityId: fixture.entityId,
+				}),
+			).toMatchObject({ id: second.id, state: "running", failureKind: null });
+		}),
 	);
 
-	test.effect(
-		"reuses a recent completed refresh only during the manual cooldown",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const input = fixture.input("cooldown-first", {
-					populationMode: "refresh",
-					populationPin: "cooldown-pin",
-					externalId: "cooldown-record",
-				});
-				const first = yield* requests.ensure(input);
-				yield* requests.update(first.id, { state: "succeeded" });
-				const recent = yield* requests.ensure({ ...input, cooldown: true, id: "cooldown-second" });
-				expect(recent.joinedTo).toBe(first.id);
-				yield* TestClock.adjust("61 seconds");
-				const fresh = yield* requests.ensure({ ...input, cooldown: true, id: "cooldown-third" });
-				expect(fresh.joinedTo).toBeNull();
-				yield* requests.update(fresh.id, { state: "cancelled" });
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"replays an admitted ID without replacing its captured payload or state",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const input = fixture.input("idempotent");
-				const first = yield* requests.ensure(input);
-				yield* requests.update(first.id, { attempt: 1, state: "running" });
-				const replay = yield* requests.ensure({ ...input, payload: { pin: "changed-authority" } });
-				expect(replay).toMatchObject({
-					attempt: 1,
-					id: first.id,
-					state: "running",
-					payload: input.payload,
-					sequence: first.sequence,
-				});
-				assertExitFails(
-					yield* Effect.exit(requests.ensure({ ...input, externalId: "other-record" })),
-					new SandboxRunError({
-						kind: "invalid-input",
-						message: "Enrichment request identity was reused for another target",
-					}),
-				);
-				expect(yield* requests.get(first.id)).toEqual(replay);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"keeps failures and progress independent for users of one shared entity",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const first = yield* requests.ensure(fixture.input("owner-failure"));
-				const second = yield* requests.ensure(
-					fixture.input("recipient-progress", { requester: recipient }),
-				);
-				yield* requests.update(first.id, {
-					attempt: 1,
-					state: "failed",
-					failureKind: "missing-artifact",
-				});
-				yield* requests.update(second.id, { attempt: 1, state: "running" });
-				expect(
-					yield* requests.latest({
-						requester: owner,
-						operation: "population",
-						entityId: fixture.entityId,
-					}),
-				).toMatchObject({ id: first.id, state: "failed" });
-				expect(
-					yield* requests.latest({
-						requester: recipient,
-						operation: "population",
-						entityId: fixture.entityId,
-					}),
-				).toMatchObject({ id: second.id, state: "running", failureKind: null });
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"separates operation and language when finding the latest request",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const population = yield* requests.ensure(fixture.input("latest-population"));
-				for (const language of ["es", "fr"]) {
-					yield* requests.ensure(
-						fixture.input(`latest-${language}`, {
-							language,
-							level: null,
-							operation: "translation",
-						}),
-					);
-				}
-				expect(
-					yield* requests.latest({
-						requester: owner,
-						operation: "population",
-						entityId: fixture.entityId,
-					}),
-				).toMatchObject({ id: population.id });
-				expect(
-					yield* requests.latest({
-						language: "es",
-						requester: owner,
-						operation: "translation",
-						entityId: fixture.entityId,
-					}),
-				).toMatchObject({ id: "latest-es" });
-				yield* (yield* DatabaseSession).run((db) =>
-					db.update(entity).set({ contentGeneration: 2 }).where(eq(entity.id, fixture.entityId)),
-				);
-				expect(
-					yield* requests.latest({
-						language: "es",
-						requester: owner,
-						operation: "translation",
-						entityId: fixture.entityId,
-					}),
-				).toBeNull();
+	test.effect("separates operation and language when finding the latest request", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const population = yield* requests.ensure(fixture.input("latest-population"));
+			for (const language of ["es", "fr"]) {
 				yield* requests.ensure(
-					fixture.input("latest-current-content", {
-						level: null,
-						language: "es",
-						sourceGeneration: 2,
-						operation: "translation",
-					}),
+					fixture.input(`latest-${language}`, { language, level: null, operation: "translation" }),
 				);
-				expect(
-					yield* requests.latest({
-						language: "es",
-						requester: owner,
-						operation: "translation",
-						entityId: fixture.entityId,
-					}),
-				).toMatchObject({ id: "latest-current-content" });
-			}),
-		testTimeout,
+			}
+			expect(
+				yield* requests.latest({
+					requester: owner,
+					operation: "population",
+					entityId: fixture.entityId,
+				}),
+			).toMatchObject({ id: population.id });
+			expect(
+				yield* requests.latest({
+					language: "es",
+					requester: owner,
+					operation: "translation",
+					entityId: fixture.entityId,
+				}),
+			).toMatchObject({ id: "latest-es" });
+			yield* (yield* DatabaseSession).run((db) =>
+				db.update(entity).set({ contentGeneration: 2 }).where(eq(entity.id, fixture.entityId)),
+			);
+			expect(
+				yield* requests.latest({
+					language: "es",
+					requester: owner,
+					operation: "translation",
+					entityId: fixture.entityId,
+				}),
+			).toBeNull();
+			yield* requests.ensure(
+				fixture.input("latest-current-content", {
+					level: null,
+					language: "es",
+					sourceGeneration: 2,
+					operation: "translation",
+				}),
+			);
+			expect(
+				yield* requests.latest({
+					language: "es",
+					requester: owner,
+					operation: "translation",
+					entityId: fixture.entityId,
+				}),
+			).toMatchObject({ id: "latest-current-content" });
+		}),
 	);
 
-	test.effect(
-		"admits exactly one replacement for concurrent manual retries",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const original = yield* requests.ensure(
-					fixture.input("retry-original", { requester: null }),
-				);
-				yield* requests.update(original.id, { state: "failed", failureKind: "script-failure" });
-				const retries = yield* Effect.all(
-					Array.from({ length: 8 }, (_, index) =>
-						requests.ensure(
-							fixture.input(`concurrent-retry-${index}`, { requester: null, retryOf: original.id }),
-						),
+	test.effect("admits exactly one replacement for concurrent manual retries", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const original = yield* requests.ensure(fixture.input("retry-original", { requester: null }));
+			yield* requests.update(original.id, { state: "failed", failureKind: "script-failure" });
+			const retries = yield* Effect.all(
+				Array.from({ length: 8 }, (_, index) =>
+					requests.ensure(
+						fixture.input(`concurrent-retry-${index}`, { requester: null, retryOf: original.id }),
 					),
-					{ concurrency: 8 },
+				),
+				{ concurrency: 8 },
+			);
+			expect(new Set(retries.map(({ id }) => id)).size).toBe(1);
+			const [admitted] = retries;
+			assert(admitted);
+			expect(admitted).toMatchObject({ state: "queued", retryOf: original.id });
+			for (let index = 0; index < 8; index++) {
+				expect((yield* requests.get(`concurrent-retry-${index}`))?.id ?? null).toBe(
+					admitted.id === `concurrent-retry-${index}` ? admitted.id : null,
 				);
-				expect(new Set(retries.map(({ id }) => id)).size).toBe(1);
-				const [admitted] = retries;
-				assert(admitted);
-				expect(admitted).toMatchObject({ state: "queued", retryOf: original.id });
-				for (let index = 0; index < 8; index++) {
-					expect((yield* requests.get(`concurrent-retry-${index}`))?.id ?? null).toBe(
-						admitted.id === `concurrent-retry-${index}` ? admitted.id : null,
-					);
-				}
-				expect(yield* requests.get(original.id)).toMatchObject({ state: "failed" });
-			}),
-		testTimeout,
+			}
+			expect(yield* requests.get(original.id)).toMatchObject({ state: "failed" });
+		}),
 	);
 
-	test.effect(
-		"attaches a rootless request once without changing its target on replay",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const request = yield* requests.ensure(fixture.input("rootless", { entityId: null }));
-				expect(request.entityId).toBeNull();
-				yield* requests.attachEntity(request.id, fixture.entityId);
-				yield* requests.attachEntity(request.id, EntityId.make("unrelated-entity"));
-				expect(yield* requests.get(request.id)).toMatchObject({ entityId: fixture.entityId });
-			}),
-		testTimeout,
+	test.effect("attaches a rootless request once without changing its target on replay", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const request = yield* requests.ensure(fixture.input("rootless", { entityId: null }));
+			expect(request.entityId).toBeNull();
+			yield* requests.attachEntity(request.id, fixture.entityId);
+			yield* requests.attachEntity(request.id, EntityId.make("unrelated-entity"));
+			expect(yield* requests.get(request.id)).toMatchObject({ entityId: fixture.entityId });
+		}),
 	);
 
-	test.effect(
-		"clears failed requests' replay payloads and rejects a stale restart",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const request = yield* requests.ensure(fixture.input("terminal-failed"));
-				yield* requests.update(request.id, {
-					attempt: 2,
-					state: "retrying",
-					failureKind: "timeout",
-				});
-				yield* requests.update(request.id, { state: "failed", failureKind: "timeout" });
-				const terminal = yield* requests.get(request.id);
-				expect(terminal).toMatchObject({ attempt: 2, payload: {}, state: "failed" });
-				assert(terminal?.completedAt);
-				yield* requests.update(request.id, { attempt: 3, state: "running" });
-				expect(yield* requests.get(request.id)).toEqual(terminal);
-			}),
-		testTimeout,
+	test.effect("clears failed requests' replay payloads and rejects a stale restart", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const request = yield* requests.ensure(fixture.input("terminal-failed"));
+			yield* requests.update(request.id, { attempt: 2, state: "retrying", failureKind: "timeout" });
+			yield* requests.update(request.id, { state: "failed", failureKind: "timeout" });
+			const terminal = yield* requests.get(request.id);
+			expect(terminal).toMatchObject({ attempt: 2, payload: {}, state: "failed" });
+			assert(terminal?.completedAt);
+			yield* requests.update(request.id, { attempt: 3, state: "running" });
+			expect(yield* requests.get(request.id)).toEqual(terminal);
+		}),
 	);
 });
 
 layer(requestLayer)((test) => {
-	test.effect(
-		"prunes only old terminal requests superseded for the same actor and target",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const now = yield* DateTime.now;
-				yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.subtract(now, { days: 8 })));
-				for (const id of ["superseded", "latest", "other-actor"]) {
-					yield* requests.ensure(fixture.input(id, { externalId: id }));
-					yield* requests.update(id, { state: "failed", failureKind: "timeout" });
-				}
-				yield* requests.ensure(fixture.input("active", { externalId: "active" }));
-				yield* TestClock.setTime(DateTime.toEpochMillis(now));
-				yield* requests.ensure(fixture.input("recent", { externalId: "recent" }));
-				yield* requests.update("recent", { state: "succeeded" });
-				for (const externalId of ["superseded", "active", "recent", "other-actor"]) {
-					yield* requests.ensure(
-						fixture.input(`${externalId}-replacement`, {
-							externalId,
-							requester: externalId === "other-actor" ? recipient : owner,
-						}),
-					);
-				}
-				yield* requests.prune();
-				expect(yield* requests.get("superseded")).toBeNull();
-				for (const id of ["latest", "active", "recent", "other-actor"]) {
-					expect(yield* requests.get(id)).not.toBeNull();
-				}
-			}),
-		testTimeout,
+	test.effect("prunes only old terminal requests superseded for the same actor and target", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const now = yield* DateTime.now;
+			yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.subtract(now, { days: 8 })));
+			for (const id of ["superseded", "latest", "other-actor"]) {
+				yield* requests.ensure(fixture.input(id, { externalId: id }));
+				yield* requests.update(id, { state: "failed", failureKind: "timeout" });
+			}
+			yield* requests.ensure(fixture.input("active", { externalId: "active" }));
+			yield* TestClock.setTime(DateTime.toEpochMillis(now));
+			yield* requests.ensure(fixture.input("recent", { externalId: "recent" }));
+			yield* requests.update("recent", { state: "succeeded" });
+			for (const externalId of ["superseded", "active", "recent", "other-actor"]) {
+				yield* requests.ensure(
+					fixture.input(`${externalId}-replacement`, {
+						externalId,
+						requester: externalId === "other-actor" ? recipient : owner,
+					}),
+				);
+			}
+			yield* requests.prune();
+			expect(yield* requests.get("superseded")).toBeNull();
+			for (const id of ["latest", "active", "recent", "other-actor"]) {
+				expect(yield* requests.get(id)).not.toBeNull();
+			}
+		}),
 	);
 });
 
@@ -650,7 +600,6 @@ layer(requestLayer)((test) => {
 				expect(yield* requests.get(joined.id)).toMatchObject({ state: "cancelled" });
 				expect(yield* requests.get(kept.id)).toMatchObject({ state: "queued" });
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -700,33 +649,29 @@ layer(requestLayer)((test) => {
 				expect(yield* requests.get(follower.id)).toMatchObject({ state: "failed" });
 				expect(yield* requests.get(queued.id)).toMatchObject({ state: "queued" });
 			}),
-		testTimeout,
 	);
 });
 
 layer(requestLayer)((test) => {
-	test.effect(
-		"cancels the active requests of deleted entities and settles their waiters",
-		() =>
-			Effect.gen(function* () {
-				const requests = yield* EnrichmentRequests;
-				const fixture = yield* RequestFixture;
-				const session = yield* DatabaseSession;
-				const refreshing = yield* requests.ensure(
-					fixture.input("deleted-refresh", {
-						populationMode: "refresh",
-						populationPin: "deleted-pin",
-						completes: waiter("deleted-refresh"),
-					}),
-				);
-				const kept = yield* requests.ensure(
-					fixture.input("unrelated", { entityId: null, externalId: "unrelated" }),
-				);
-				yield* session.transaction(requests.cancelForEntities([fixture.entityId]));
-				expect(completed).toContain("deleted-refresh");
-				expect(yield* requests.get(refreshing.id)).toMatchObject({ state: "cancelled" });
-				expect(yield* requests.get(kept.id)).toMatchObject({ state: "queued" });
-			}),
-		testTimeout,
+	test.effect("cancels the active requests of deleted entities and settles their waiters", () =>
+		Effect.gen(function* () {
+			const requests = yield* EnrichmentRequests;
+			const fixture = yield* RequestFixture;
+			const session = yield* DatabaseSession;
+			const refreshing = yield* requests.ensure(
+				fixture.input("deleted-refresh", {
+					populationMode: "refresh",
+					populationPin: "deleted-pin",
+					completes: waiter("deleted-refresh"),
+				}),
+			);
+			const kept = yield* requests.ensure(
+				fixture.input("unrelated", { entityId: null, externalId: "unrelated" }),
+			);
+			yield* session.transaction(requests.cancelForEntities([fixture.entityId]));
+			expect(completed).toContain("deleted-refresh");
+			expect(yield* requests.get(refreshing.id)).toMatchObject({ state: "cancelled" });
+			expect(yield* requests.get(kept.id)).toMatchObject({ state: "queued" });
+		}),
 	);
 });

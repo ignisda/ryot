@@ -1,5 +1,5 @@
 import { BunCrypto } from "@effect/platform-bun";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 

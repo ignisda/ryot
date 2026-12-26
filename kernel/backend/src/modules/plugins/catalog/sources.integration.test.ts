@@ -5,9 +5,8 @@ import { PluginId, UserId } from "@ryot-io/contract/schema/brands";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { arrayContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect } from "effect";
 
 import { PluginConfigRevisions } from "../configuration/revisions";
@@ -53,143 +52,128 @@ const clashingSources = (slug: string) => {
 
 describe("revision-backed import sources", () => {
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"carries immutable config references without exposing private configuration",
-			() =>
-				Effect.gen(function* () {
-					const installed = yield* installRevisionPackage(packageWithSources("notes"), owner);
-					const installations = yield* PluginInstallationRepository;
-					const state = yield* installations.updateState({
-						sortOrder: 0,
-						isHidden: false,
-						id: installed.installation.id,
-						config: { token: "private-catalog-token" },
-					});
-					const catalog = yield* SourceCatalog.make;
-					const reference = {
-						slug: "notes-alpha",
-						owner: { kind: "plugin" as const, pluginId: PluginId.make(installed.pluginId) },
-					};
-					const resolved = yield* catalog.resolveUpload(owner, reference);
-					assert(resolved?.script);
-					expect(resolved.source.installationId).toBe(installed.installation.id);
-					expect(resolved.source.configContext).toMatchObject({
-						kind: "revision",
-						ownerUserId: owner,
-						pluginRevisionId: installed.revisionId,
-						pluginConfigRevisionId: state?.activeConfigRevisionId,
-					});
-					expect(resolved.script.pluginRevisionId).toBe(
-						resolved.source.configContext.pluginRevisionId,
-					);
-					expect(resolved.source).not.toHaveProperty("config");
-					expect(resolved.source.configContext).not.toHaveProperty("config");
-					expect(yield* catalog.resolveUpload(UserId.make("recipient"), reference)).toBeNull();
-				}),
-			testTimeout,
+		test.effect("carries immutable config references without exposing private configuration", () =>
+			Effect.gen(function* () {
+				const installed = yield* installRevisionPackage(packageWithSources("notes"), owner);
+				const installations = yield* PluginInstallationRepository;
+				const state = yield* installations.updateState({
+					sortOrder: 0,
+					isHidden: false,
+					id: installed.installation.id,
+					config: { token: "private-catalog-token" },
+				});
+				const catalog = yield* SourceCatalog.make;
+				const reference = {
+					slug: "notes-alpha",
+					owner: { kind: "plugin" as const, pluginId: PluginId.make(installed.pluginId) },
+				};
+				const resolved = yield* catalog.resolveUpload(owner, reference);
+				assert(resolved?.script);
+				expect(resolved.source.installationId).toBe(installed.installation.id);
+				expect(resolved.source.configContext).toMatchObject({
+					kind: "revision",
+					ownerUserId: owner,
+					pluginRevisionId: installed.revisionId,
+					pluginConfigRevisionId: state?.activeConfigRevisionId,
+				});
+				expect(resolved.script.pluginRevisionId).toBe(
+					resolved.source.configContext.pluginRevisionId,
+				);
+				expect(resolved.source).not.toHaveProperty("config");
+				expect(resolved.source.configContext).not.toHaveProperty("config");
+				expect(yield* catalog.resolveUpload(UserId.make("recipient"), reference)).toBeNull();
+			}),
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"resolves matching source and workflow pins after a package upgrade",
-			() =>
-				Effect.gen(function* () {
-					const original = packageWithSources("notes", "v1");
-					const installed = yield* installRevisionPackage(original, owner);
-					const catalog = yield* SourceCatalog.make;
-					const reference = {
-						slug: "notes-alpha",
-						owner: { kind: "plugin" as const, pluginId: PluginId.make(installed.pluginId) },
-					};
-					const before = yield* catalog.resolveUpload(owner, reference);
-					const next = packageWithSources("notes", "v2");
-					const upgraded = yield* installRevisionPackage(
-						{
-							...next,
-							manifest: {
-								...next.manifest,
-								metadata: {
-									...next.manifest.metadata,
-									packageId: original.manifest.metadata.packageId,
-								},
+		test.effect("resolves matching source and workflow pins after a package upgrade", () =>
+			Effect.gen(function* () {
+				const original = packageWithSources("notes", "v1");
+				const installed = yield* installRevisionPackage(original, owner);
+				const catalog = yield* SourceCatalog.make;
+				const reference = {
+					slug: "notes-alpha",
+					owner: { kind: "plugin" as const, pluginId: PluginId.make(installed.pluginId) },
+				};
+				const before = yield* catalog.resolveUpload(owner, reference);
+				const next = packageWithSources("notes", "v2");
+				const upgraded = yield* installRevisionPackage(
+					{
+						...next,
+						manifest: {
+							...next.manifest,
+							metadata: {
+								...next.manifest.metadata,
+								packageId: original.manifest.metadata.packageId,
 							},
 						},
-						owner,
-					);
-					const after = yield* catalog.resolveUpload(owner, reference);
-					assert(before?.script && after?.script);
-					expect(after.script.pluginRevisionId).toBe(upgraded.revisionId);
-					expect(after.source.configContext.pluginRevisionId).toBe<unknown>(
-						after.script.pluginRevisionId,
-					);
-					expect(after.script.id).not.toBe(before.script.id);
-				}),
-			testTimeout,
+					},
+					owner,
+				);
+				const after = yield* catalog.resolveUpload(owner, reference);
+				assert(before?.script && after?.script);
+				expect(after.script.pluginRevisionId).toBe(upgraded.revisionId);
+				expect(after.source.configContext.pluginRevisionId).toBe<unknown>(
+					after.script.pluginRevisionId,
+				);
+				expect(after.script.id).not.toBe(before.script.id);
+			}),
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"selects independent same-name sources by exact owner",
-			() =>
-				Effect.gen(function* () {
-					const privatePackage = clashingSources("whiskey");
-					const privatePlugin = yield* installRevisionPackage(privatePackage, owner);
-					const systemPackage = clashingSources("whiskey");
-					const system = yield* installRevisionPackage({
-						...systemPackage,
-						manifest: {
-							...systemPackage.manifest,
-							metadata: { ...systemPackage.manifest.metadata, packageId: testPluginPackageId() },
-						},
-					});
-					const catalog = yield* SourceCatalog.make;
-					expect(
-						(yield* catalog.resolveUpload(owner, {
-							slug: "shared-alpha",
-							owner: { kind: "plugin", pluginId: PluginId.make(system.pluginId) },
-						}))?.source.pluginId,
-					).toBe(system.pluginId);
-					expect(
-						(yield* catalog.resolveUpload(owner, {
-							slug: "shared-alpha",
-							owner: { kind: "plugin", pluginId: PluginId.make(privatePlugin.pluginId) },
-						}))?.source.installationId,
-					).toBe(privatePlugin.installation.id);
-					expect(
-						yield* catalog.resolveUpload(owner, {
-							slug: "shared-alpha",
-							owner: { kind: "kernel" },
-						}),
-					).toBeNull();
-				}),
-			testTimeout,
+		test.effect("selects independent same-name sources by exact owner", () =>
+			Effect.gen(function* () {
+				const privatePackage = clashingSources("whiskey");
+				const privatePlugin = yield* installRevisionPackage(privatePackage, owner);
+				const systemPackage = clashingSources("whiskey");
+				const system = yield* installRevisionPackage({
+					...systemPackage,
+					manifest: {
+						...systemPackage.manifest,
+						metadata: { ...systemPackage.manifest.metadata, packageId: testPluginPackageId() },
+					},
+				});
+				const catalog = yield* SourceCatalog.make;
+				expect(
+					(yield* catalog.resolveUpload(owner, {
+						slug: "shared-alpha",
+						owner: { kind: "plugin", pluginId: PluginId.make(system.pluginId) },
+					}))?.source.pluginId,
+				).toBe(system.pluginId);
+				expect(
+					(yield* catalog.resolveUpload(owner, {
+						slug: "shared-alpha",
+						owner: { kind: "plugin", pluginId: PluginId.make(privatePlugin.pluginId) },
+					}))?.source.installationId,
+				).toBe(privatePlugin.installation.id);
+				expect(
+					yield* catalog.resolveUpload(owner, { slug: "shared-alpha", owner: { kind: "kernel" } }),
+				).toBeNull();
+			}),
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"carries only the configured key names of the system environment revision",
-			() =>
-				Effect.gen(function* () {
-					const installed = yield* installRevisionPackage(packageWithSources("notes"));
-					const catalog = yield* SourceCatalog.make;
-					const configuredKeys = catalog
-						.resolveUpload(owner, {
-							slug: "notes-alpha",
-							owner: { kind: "plugin", pluginId: PluginId.make(installed.pluginId) },
-						})
-						.pipe(Effect.map((resolved) => resolved?.source.configuredPluginConfigKeys));
-					expect(yield* configuredKeys).toEqual([]);
-					const configRevisionId = yield* (yield* PluginConfigRevisions).create({
-						ownerUserId: null,
-						scope: "environment",
-						pluginInstallationId: null,
-						pluginRevisionId: installed.revisionId,
-						properties: { token: "environment-secret" },
-					});
-					yield* setEnvironmentConfigRevision(installed.pluginId, configRevisionId);
-					expect(yield* configuredKeys).toEqual(["token"]);
-				}),
-			testTimeout,
+		test.effect("carries only the configured key names of the system environment revision", () =>
+			Effect.gen(function* () {
+				const installed = yield* installRevisionPackage(packageWithSources("notes"));
+				const catalog = yield* SourceCatalog.make;
+				const configuredKeys = catalog
+					.resolveUpload(owner, {
+						slug: "notes-alpha",
+						owner: { kind: "plugin", pluginId: PluginId.make(installed.pluginId) },
+					})
+					.pipe(Effect.map((resolved) => resolved?.source.configuredPluginConfigKeys));
+				expect(yield* configuredKeys).toEqual([]);
+				const configRevisionId = yield* (yield* PluginConfigRevisions).create({
+					ownerUserId: null,
+					scope: "environment",
+					pluginInstallationId: null,
+					pluginRevisionId: installed.revisionId,
+					properties: { token: "environment-secret" },
+				});
+				yield* setEnvironmentConfigRevision(installed.pluginId, configRevisionId);
+				expect(yield* configuredKeys).toEqual(["token"]);
+			}),
 		);
 	});
 });
@@ -262,33 +246,29 @@ describe("revision-backed integration providers", () => {
 						rows.find(({ source }) => source.slug === "example-sink")?.script?.pluginRevisionId,
 					).toBe(installed.revisionId);
 				}),
-			testTimeout,
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"returns what only a browser provider observes",
-			() =>
-				Effect.gen(function* () {
-					yield* installRevisionPackage(packageWithProviders("example"));
-					const catalog = yield* SourceCatalog.make;
-					const rows = yield* catalog.listIntegrations(owner);
-					expect(
-						rows.flatMap(({ source }) =>
-							source.browser === undefined ? [] : [{ slug: source.slug, browser: source.browser }],
-						),
-					).toEqual([
-						{
-							slug: "example-browser",
-							browser: {
-								url: "path",
-								page: ["title"],
-								observe: { kind: "activity", minimumSeconds: 5 },
-							},
+		test.effect("returns what only a browser provider observes", () =>
+			Effect.gen(function* () {
+				yield* installRevisionPackage(packageWithProviders("example"));
+				const catalog = yield* SourceCatalog.make;
+				const rows = yield* catalog.listIntegrations(owner);
+				expect(
+					rows.flatMap(({ source }) =>
+						source.browser === undefined ? [] : [{ slug: source.slug, browser: source.browser }],
+					),
+				).toEqual([
+					{
+						slug: "example-browser",
+						browser: {
+							url: "path",
+							page: ["title"],
+							observe: { kind: "activity", minimumSeconds: 5 },
 						},
-					]);
-				}),
-			testTimeout,
+					},
+				]);
+			}),
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
@@ -314,103 +294,93 @@ describe("revision-backed integration providers", () => {
 					expect(resolved.script.pluginRevisionId).toBe(first.revisionId);
 					expect(resolved.source.configContext.ownerUserId).toBe(owner);
 				}),
-			testTimeout,
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"names the kernel data-json provider and the caller's own plugin providers",
-			() =>
-				Effect.gen(function* () {
-					const installed = yield* installRevisionPackage(packageWithProviders("notes"), owner);
-					const other = yield* installRevisionPackage(
-						packageWithProviders("notes"),
-						UserId.make("recipient"),
-					);
-					const catalog = yield* SourceCatalog.make;
-					expect(yield* catalog.findIntegrationName(owner, "data-json", null)).toEqual(
-						kernelMessage("definition.integration-provider.data-json.name"),
-					);
-					expect(
-						yield* catalog.findIntegrationName(owner, "notes-sink", installed.installation.id),
-					).toMatchObject({ key: "test.sink" });
-					expect(yield* catalog.findIntegrationName(owner, "notes-sink", null)).toBeNull();
-					expect(
-						yield* catalog.findIntegrationName(owner, "notes-sink", other.installation.id),
-					).toBeNull();
-				}),
-			testTimeout,
+		test.effect("names the kernel data-json provider and the caller's own plugin providers", () =>
+			Effect.gen(function* () {
+				const installed = yield* installRevisionPackage(packageWithProviders("notes"), owner);
+				const other = yield* installRevisionPackage(
+					packageWithProviders("notes"),
+					UserId.make("recipient"),
+				);
+				const catalog = yield* SourceCatalog.make;
+				expect(yield* catalog.findIntegrationName(owner, "data-json", null)).toEqual(
+					kernelMessage("definition.integration-provider.data-json.name"),
+				);
+				expect(
+					yield* catalog.findIntegrationName(owner, "notes-sink", installed.installation.id),
+				).toMatchObject({ key: "test.sink" });
+				expect(yield* catalog.findIntegrationName(owner, "notes-sink", null)).toBeNull();
+				expect(
+					yield* catalog.findIntegrationName(owner, "notes-sink", other.installation.id),
+				).toBeNull();
+			}),
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"switches both script and config references on upgrade",
-			() =>
-				Effect.gen(function* () {
-					const original = packageWithProviders("notes", "v1");
-					const installed = yield* installRevisionPackage(original, owner);
-					const catalog = yield* SourceCatalog.make;
-					const before = yield* catalog.resolveOwnedIntegration(
-						owner,
-						"notes-sink",
-						installed.installation.id,
-					);
-					const next = packageWithProviders("notes", "v2");
-					const updated = yield* installRevisionPackage(
-						{
-							...next,
-							manifest: {
-								...next.manifest,
-								metadata: {
-									...next.manifest.metadata,
-									packageId: original.manifest.metadata.packageId,
-								},
+		test.effect("switches both script and config references on upgrade", () =>
+			Effect.gen(function* () {
+				const original = packageWithProviders("notes", "v1");
+				const installed = yield* installRevisionPackage(original, owner);
+				const catalog = yield* SourceCatalog.make;
+				const before = yield* catalog.resolveOwnedIntegration(
+					owner,
+					"notes-sink",
+					installed.installation.id,
+				);
+				const next = packageWithProviders("notes", "v2");
+				const updated = yield* installRevisionPackage(
+					{
+						...next,
+						manifest: {
+							...next.manifest,
+							metadata: {
+								...next.manifest.metadata,
+								packageId: original.manifest.metadata.packageId,
 							},
 						},
-						owner,
-					);
-					const after = yield* catalog.resolveOwnedIntegration(
-						owner,
-						"notes-sink",
-						installed.installation.id,
-					);
-					assert(before?.script && after?.script);
-					expect(after.script.id).not.toBe(before.script.id);
-					expect(after.source.configContext.pluginConfigRevisionId).not.toBe(
-						before.source.configContext.pluginConfigRevisionId,
-					);
-					expect(after.script.pluginRevisionId).toBe(updated.revisionId);
-				}),
-			testTimeout,
+					},
+					owner,
+				);
+				const after = yield* catalog.resolveOwnedIntegration(
+					owner,
+					"notes-sink",
+					installed.installation.id,
+				);
+				assert(before?.script && after?.script);
+				expect(after.script.id).not.toBe(before.script.id);
+				expect(after.source.configContext.pluginConfigRevisionId).not.toBe(
+					before.source.configContext.pluginConfigRevisionId,
+				);
+				expect(after.script.pluginRevisionId).toBe(updated.revisionId);
+			}),
 		);
 	});
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"keeps same-name integration providers and selects their exact installations",
-			() =>
-				Effect.gen(function* () {
-					const privatePlugin = yield* installRevisionPackage(clashingProviders("whiskey"), owner);
-					const system = yield* installRevisionPackage(clashingProviders("whiskey"));
-					const catalog = yield* SourceCatalog.make;
-					expect(
-						(yield* catalog.listIntegrations(owner))
-							.filter(({ source }) => source.slug === "shared-sink")
-							.map(({ source }) => source.pluginId),
-					).toEqual<unknown>(arrayContaining([system.pluginId, privatePlugin.pluginId]));
-					expect(
-						(yield* catalog.resolveIntegration(owner, {
-							slug: "shared-sink",
-							owner: { kind: "plugin", pluginId: PluginId.make(system.pluginId) },
-						}))?.source.installationId,
-					).toBe(system.installation.id);
-					expect(
-						(yield* catalog.resolveIntegration(owner, {
-							slug: "shared-sink",
-							owner: { kind: "plugin", pluginId: PluginId.make(privatePlugin.pluginId) },
-						}))?.source.installationId,
-					).toBe(privatePlugin.installation.id);
-				}),
-			testTimeout,
+		test.effect("keeps same-name integration providers and selects their exact installations", () =>
+			Effect.gen(function* () {
+				const privatePlugin = yield* installRevisionPackage(clashingProviders("whiskey"), owner);
+				const system = yield* installRevisionPackage(clashingProviders("whiskey"));
+				const catalog = yield* SourceCatalog.make;
+				expect(
+					(yield* catalog.listIntegrations(owner))
+						.filter(({ source }) => source.slug === "shared-sink")
+						.map(({ source }) => source.pluginId),
+				).toEqual<unknown>(arrayContaining([system.pluginId, privatePlugin.pluginId]));
+				expect(
+					(yield* catalog.resolveIntegration(owner, {
+						slug: "shared-sink",
+						owner: { kind: "plugin", pluginId: PluginId.make(system.pluginId) },
+					}))?.source.installationId,
+				).toBe(system.installation.id);
+				expect(
+					(yield* catalog.resolveIntegration(owner, {
+						slug: "shared-sink",
+						owner: { kind: "plugin", pluginId: PluginId.make(privatePlugin.pluginId) },
+					}))?.source.installationId,
+				).toBe(privatePlugin.installation.id);
+			}),
 		);
 	});
 });

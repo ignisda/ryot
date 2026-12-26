@@ -25,10 +25,9 @@ import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { scriptsDigestOf } from "@ryot-io/sandbox/host/executor.test-support";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { jsonValueEquals } from "@ryot-io/ts-utils/json";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
 import {
@@ -725,25 +724,22 @@ const recordingFolds = (calls: Array<string>) =>
 layer(harnessLayer({ afterHookRatings: [1], policies: [{ position: 1, slug: "policy" }] }))(
 	"independent events",
 	(test) => {
-		test.effect(
-			"plans an event batch before source writes",
-			() =>
-				Effect.gen(function* () {
-					const h = yield* IndependentEventsHarness;
-					const result = yield* run();
-					expect(result).toMatchObject({ count: 1, failure: null });
-					const calls = yield* h.calls;
-					const policyIndex = calls.indexOf("batch-policy");
-					const firstWriteIndex = calls.indexOf("write");
-					expect(policyIndex).toBeGreaterThanOrEqual(0);
-					expect(policyIndex).toBeLessThan(firstWriteIndex);
-					expect(calls.slice(calls.lastIndexOf("write") + 1)).toContain("commit");
-					const changeTrigger = (yield* h.triggers).find(({ kind }) => kind.category === "change");
-					assert(changeTrigger);
-					expect(changeTrigger.causation.parentTriggerId).toBeNull();
-					expect(changeTrigger.payload).toMatchObject({ after: { properties: { rating: 1 } } });
-				}),
-			testTimeout,
+		test.effect("plans an event batch before source writes", () =>
+			Effect.gen(function* () {
+				const h = yield* IndependentEventsHarness;
+				const result = yield* run();
+				expect(result).toMatchObject({ count: 1, failure: null });
+				const calls = yield* h.calls;
+				const policyIndex = calls.indexOf("batch-policy");
+				const firstWriteIndex = calls.indexOf("write");
+				expect(policyIndex).toBeGreaterThanOrEqual(0);
+				expect(policyIndex).toBeLessThan(firstWriteIndex);
+				expect(calls.slice(calls.lastIndexOf("write") + 1)).toContain("commit");
+				const changeTrigger = (yield* h.triggers).find(({ kind }) => kind.category === "change");
+				assert(changeTrigger);
+				expect(changeTrigger.causation.parentTriggerId).toBeNull();
+				expect(changeTrigger.payload).toMatchObject({ after: { properties: { rating: 1 } } });
+			}),
 		);
 	},
 );
@@ -772,23 +768,20 @@ layer(
 		},
 	}),
 )("independent events", (test) => {
-	test.effect(
-		"chains transforms in matched order and preserves trusted draft fields",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				yield* run();
-				expect(yield* h.executed).toEqual(["b/z", "a/z", "a/a", "plugin/last"]);
-				const created = yield* h.created;
-				expect(created[0]).toMatchObject({
-					entityId,
-					eventSchemaSlug,
-					properties: { rating: 5 },
-					sessionEntityId: "session",
-				});
-				expect(created[0]?.occurredAt.toISOString()).toBe(now);
-			}),
-		testTimeout,
+	test.effect("chains transforms in matched order and preserves trusted draft fields", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			yield* run();
+			expect(yield* h.executed).toEqual(["b/z", "a/z", "a/a", "plugin/last"]);
+			const created = yield* h.created;
+			expect(created[0]).toMatchObject({
+				entityId,
+				eventSchemaSlug,
+				properties: { rating: 5 },
+				sessionEntityId: "session",
+			});
+			expect(created[0]?.occurredAt.toISOString()).toBe(now);
+		}),
 	);
 });
 
@@ -822,7 +815,6 @@ layer(
 				expect(yield* h.triggers).toEqual([]);
 				expect(yield* h.requests).toHaveLength(1);
 			}),
-		testTimeout,
 	);
 });
 
@@ -843,27 +835,24 @@ layer(
 		},
 	}),
 )("independent events", (test) => {
-	test.effect(
-		"keeps valid events when one transformed draft fails validation",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				const result = yield* run({ ...payload, payload: ratedItems([1, 2, 3]) });
-				expect(result).toMatchObject({
-					count: 2,
-					failure: { index: 1, reason: { code: "invalid-properties" } },
-				});
-				expect(result.outcomes.map(({ index, status }) => [index, status])).toEqual([
-					[0, "written"],
-					[1, "failed"],
-					[2, "written"],
-				]);
-				expect((yield* h.created).map(({ properties }) => properties["rating"])).toEqual([1, 3]);
-				expect(yield* h.inputs).toHaveLength(3);
-				expect(yield* h.executed).toHaveLength(3);
-				expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("keeps valid events when one transformed draft fails validation", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			const result = yield* run({ ...payload, payload: ratedItems([1, 2, 3]) });
+			expect(result).toMatchObject({
+				count: 2,
+				failure: { index: 1, reason: { code: "invalid-properties" } },
+			});
+			expect(result.outcomes.map(({ index, status }) => [index, status])).toEqual([
+				[0, "written"],
+				[1, "failed"],
+				[2, "written"],
+			]);
+			expect((yield* h.created).map(({ properties }) => properties["rating"])).toEqual([1, 3]);
+			expect(yield* h.inputs).toHaveLength(3);
+			expect(yield* h.executed).toHaveLength(3);
+			expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(1);
+		}),
 	);
 });
 
@@ -883,31 +872,28 @@ const hiddenSession = EntityId.make("hidden-session");
 layer(harnessLayer({ noHooks: true, unreadableEntity: hiddenSession }))(
 	"independent events",
 	(test) => {
-		test.effect(
-			"reports an initially unreadable session reference at its item index",
-			() =>
-				Effect.gen(function* () {
-					const h = yield* IndependentEventsHarness;
-					const item = payload.payload[0];
-					assert(item);
-					const result = yield* run({
-						...payload,
-						payload: [{ ...item, sessionEntityId: hiddenSession }],
-					});
-					expect(result.failure).toEqual({
+		test.effect("reports an initially unreadable session reference at its item index", () =>
+			Effect.gen(function* () {
+				const h = yield* IndependentEventsHarness;
+				const item = payload.payload[0];
+				assert(item);
+				const result = yield* run({
+					...payload,
+					payload: [{ ...item, sessionEntityId: hiddenSession }],
+				});
+				expect(result.failure).toEqual({
+					index: 0,
+					reason: { entityId: hiddenSession, code: "session-entity-not-found" },
+				});
+				expect(result.outcomes).toEqual([
+					{
 						index: 0,
+						status: "failed",
 						reason: { entityId: hiddenSession, code: "session-entity-not-found" },
-					});
-					expect(result.outcomes).toEqual([
-						{
-							index: 0,
-							status: "failed",
-							reason: { entityId: hiddenSession, code: "session-entity-not-found" },
-						},
-					]);
-					expect(yield* h.created).toEqual([]);
-				}),
-			testTimeout,
+					},
+				]);
+				expect(yield* h.created).toEqual([]);
+			}),
 		);
 	},
 );
@@ -915,34 +901,28 @@ layer(harnessLayer({ noHooks: true, unreadableEntity: hiddenSession }))(
 layer(harnessLayer({ unreadableEntity: hiddenSession, ...transformSession(hiddenSession) }))(
 	"independent events",
 	(test) => {
-		test.effect(
-			"revalidates a transformed session reference before writing",
-			() =>
-				Effect.gen(function* () {
-					const h = yield* IndependentEventsHarness;
-					expect((yield* run()).failure).toEqual({
-						index: 0,
-						reason: { entityId: hiddenSession, code: "session-entity-not-found" },
-					});
-					expect(yield* h.created).toEqual([]);
-					expect(yield* h.triggers).toEqual([]);
-					expect(yield* h.requests).toHaveLength(1);
-				}),
-			testTimeout,
+		test.effect("revalidates a transformed session reference before writing", () =>
+			Effect.gen(function* () {
+				const h = yield* IndependentEventsHarness;
+				expect((yield* run()).failure).toEqual({
+					index: 0,
+					reason: { entityId: hiddenSession, code: "session-entity-not-found" },
+				});
+				expect(yield* h.created).toEqual([]);
+				expect(yield* h.triggers).toEqual([]);
+				expect(yield* h.requests).toHaveLength(1);
+			}),
 		);
 	},
 );
 
 layer(harnessLayer(transformSession(EntityId.make("   "))))("independent events", (test) => {
-	test.effect(
-		"normalizes an empty transformed session reference before writing",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				expect(yield* run()).toMatchObject({ count: 1, failure: null });
-				expect((yield* h.created)[0]?.sessionEntityId).toBeUndefined();
-			}),
-		testTimeout,
+	test.effect("normalizes an empty transformed session reference before writing", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			expect(yield* run()).toMatchObject({ count: 1, failure: null });
+			expect((yield* h.created)[0]?.sessionEntityId).toBeUndefined();
+		}),
 	);
 });
 
@@ -963,7 +943,6 @@ layer(harnessLayer({ revokeEntityBeforeWrite: racingSession, ...transformSession
 					expect((yield* h.lockedEntityIds).some((ids) => ids.includes(racingSession))).toBe(true);
 					expect(yield* h.created).toEqual([]);
 				}),
-			testTimeout,
 		);
 	},
 );
@@ -974,16 +953,13 @@ layer(
 		policies: [{ position: 1, slug: "metadata" }],
 	}),
 )("independent events", (test) => {
-	test.effect(
-		"reports a mutation conflict when an original reference changes during policy",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				expect((yield* run()).failure).toEqual({ index: 0, reason: { code: "mutation-conflict" } });
-				expect(yield* h.executed).toEqual(["plugin/metadata"]);
-				expect(yield* h.created).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("reports a mutation conflict when an original reference changes during policy", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			expect((yield* run()).failure).toEqual({ index: 0, reason: { code: "mutation-conflict" } });
+			expect(yield* h.executed).toEqual(["plugin/metadata"]);
+			expect(yield* h.created).toEqual([]);
+		}),
 	);
 });
 
@@ -996,24 +972,21 @@ layer(
 				: Effect.succeed({ action: "allow" as const }),
 	}),
 )("independent events", (test) => {
-	test.effect(
-		"fails the entire selected batch when a policy run fails",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				const result = yield* run({ ...payload, payload: ratedItems([1, 2, 3]) });
-				expect(result).toMatchObject({ count: 0 });
-				expect(result.failure).toEqual({ index: 0, reason: { code: "policy-execution-failed" } });
-				expect(result.outcomes.map(({ index, status }) => [index, status])).toEqual([
-					[0, "failed"],
-					[1, "failed"],
-					[2, "failed"],
-				]);
-				expect(yield* h.created).toEqual([]);
-				expect(yield* h.inputs).toHaveLength(2);
-				expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("fails the entire selected batch when a policy run fails", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			const result = yield* run({ ...payload, payload: ratedItems([1, 2, 3]) });
+			expect(result).toMatchObject({ count: 0 });
+			expect(result.failure).toEqual({ index: 0, reason: { code: "policy-execution-failed" } });
+			expect(result.outcomes.map(({ index, status }) => [index, status])).toEqual([
+				[0, "failed"],
+				[1, "failed"],
+				[2, "failed"],
+			]);
+			expect(yield* h.created).toEqual([]);
+			expect(yield* h.inputs).toHaveLength(2);
+			expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(1);
+		}),
 	);
 });
 
@@ -1037,19 +1010,13 @@ layer(
 		},
 	}),
 )("independent events", (test) => {
-	test.effect(
-		"rejects an invalid intermediate patch before running the next policy",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				expect((yield* run()).failure).toEqual({
-					index: 0,
-					reason: { code: "invalid-properties" },
-				});
-				expect(yield* h.executed).toHaveLength(1);
-				expect(yield* h.created).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects an invalid intermediate patch before running the next policy", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			expect((yield* run()).failure).toEqual({ index: 0, reason: { code: "invalid-properties" } });
+			expect(yield* h.executed).toHaveLength(1);
+			expect(yield* h.created).toEqual([]);
+		}),
 	);
 });
 
@@ -1086,21 +1053,17 @@ layer(
 					[2, "written"],
 				]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(harnessLayer({ activateSchemaBeforeWrite: true }))("independent events", (test) => {
-	test.effect(
-		"reports a mutation conflict when the event schema changes after preparation",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				const result = yield* run();
-				expect(result.failure).toEqual({ index: 0, reason: { code: "mutation-conflict" } });
-				expect(yield* h.created).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("reports a mutation conflict when the event schema changes after preparation", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			const result = yield* run();
+			expect(result.failure).toEqual({ index: 0, reason: { code: "mutation-conflict" } });
+			expect(yield* h.created).toEqual([]);
+		}),
 	);
 });
 
@@ -1115,32 +1078,29 @@ const hiddenSubject = EntityId.make("hidden-subject");
 layer(harnessLayer({ noHooks: true, unreadableEntity: hiddenSubject }))(
 	"independent events",
 	(test) => {
-		test.effect(
-			"writes valid items and records an invalid item at its index",
-			() =>
-				Effect.gen(function* () {
-					const h = yield* IndependentEventsHarness;
-					const result = yield* run({
-						...payload,
-						payload: ratedItems(
-							Array.from({ length: 52 }, (_, index) => index),
-							{ 51: hiddenSubject },
-						),
-					});
-					expect(result).toMatchObject({
-						count: 51,
-						failure: { index: 51, reason: { entityId: hiddenSubject, code: "entity-not-found" } },
-					});
-					expect(result.outcomes.map(({ index }) => index)).toEqual(
+		test.effect("writes valid items and records an invalid item at its index", () =>
+			Effect.gen(function* () {
+				const h = yield* IndependentEventsHarness;
+				const result = yield* run({
+					...payload,
+					payload: ratedItems(
 						Array.from({ length: 52 }, (_, index) => index),
-					);
-					expect(
-						result.outcomes.filter(({ status }) => status === "failed").map(({ index }) => index),
-					).toEqual([51]);
-					expect(yield* h.created).toHaveLength(51);
-					expect(yield* h.calls).not.toContain("rollback");
-				}),
-			testTimeout,
+						{ 51: hiddenSubject },
+					),
+				});
+				expect(result).toMatchObject({
+					count: 51,
+					failure: { index: 51, reason: { entityId: hiddenSubject, code: "entity-not-found" } },
+				});
+				expect(result.outcomes.map(({ index }) => index)).toEqual(
+					Array.from({ length: 52 }, (_, index) => index),
+				);
+				expect(
+					result.outcomes.filter(({ status }) => status === "failed").map(({ index }) => index),
+				).toEqual([51]);
+				expect(yield* h.created).toHaveLength(51);
+				expect(yield* h.calls).not.toContain("rollback");
+			}),
 		);
 	},
 );
@@ -1153,29 +1113,26 @@ layer(
 		policies: [{ position: 1, slug: "policy" }],
 	}),
 )("independent events", (test) => {
-	test.effect(
-		"writes valid items around an unreadable item in the same chunk",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				const result = yield* run({
-					...payload,
-					payload: ratedItems([1, 2, 3], { 2: hiddenSubject }),
-				});
-				expect(result).toMatchObject({
-					count: 2,
-					failure: { index: 2, reason: { entityId: hiddenSubject, code: "entity-not-found" } },
-				});
-				expect(result.outcomes.map(({ index, status }) => [index, status])).toEqual([
-					[0, "written"],
-					[1, "written"],
-					[2, "failed"],
-				]);
-				expect(yield* h.executed).toEqual(["plugin/policy"]);
-				expect(yield* h.created).toHaveLength(2);
-				expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("writes valid items around an unreadable item in the same chunk", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			const result = yield* run({
+				...payload,
+				payload: ratedItems([1, 2, 3], { 2: hiddenSubject }),
+			});
+			expect(result).toMatchObject({
+				count: 2,
+				failure: { index: 2, reason: { entityId: hiddenSubject, code: "entity-not-found" } },
+			});
+			expect(result.outcomes.map(({ index, status }) => [index, status])).toEqual([
+				[0, "written"],
+				[1, "written"],
+				[2, "failed"],
+			]);
+			expect(yield* h.executed).toEqual(["plugin/policy"]);
+			expect(yield* h.created).toHaveLength(2);
+			expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(1);
+		}),
 	);
 });
 
@@ -1185,32 +1142,29 @@ layer(
 		policies: [{ position: 1, slug: "subject", frequency: "once-per-subject" }],
 	}),
 )("independent events", (test) => {
-	test.effect(
-		"runs a once-per-subject policy once per subject across policy chunks",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				const subjects = Array.from({ length: 50 }, (_, index) =>
-					EntityId.make(`chunk-subject-${index}`),
-				);
-				const [firstSubject] = subjects;
-				const [template] = payload.payload;
-				assert(firstSubject);
-				assert(template);
-				const result = yield* run({
-					...payload,
-					payload: [
-						...subjects.map((subject) => Object.assign({}, template, { entityId: subject })),
-						{ ...template, entityId: firstSubject },
-					],
-				});
-				expect(result.count).toBe(51);
-				expect(result.outcomes).toHaveLength(51);
-				expect(yield* h.executed).toHaveLength(50);
-				expect(yield* h.inputs).toHaveLength(50);
-				expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(2);
-			}),
-		testTimeout,
+	test.effect("runs a once-per-subject policy once per subject across policy chunks", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			const subjects = Array.from({ length: 50 }, (_, index) =>
+				EntityId.make(`chunk-subject-${index}`),
+			);
+			const [firstSubject] = subjects;
+			const [template] = payload.payload;
+			assert(firstSubject);
+			assert(template);
+			const result = yield* run({
+				...payload,
+				payload: [
+					...subjects.map((subject) => Object.assign({}, template, { entityId: subject })),
+					{ ...template, entityId: firstSubject },
+				],
+			});
+			expect(result.count).toBe(51);
+			expect(result.outcomes).toHaveLength(51);
+			expect(yield* h.executed).toHaveLength(50);
+			expect(yield* h.inputs).toHaveLength(50);
+			expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(2);
+		}),
 	);
 });
 
@@ -1222,25 +1176,22 @@ layer(
 		],
 	}),
 )("independent events", (test) => {
-	test.effect(
-		"calls each policy once per commit with every item of the batch",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				const result = yield* run({ ...payload, payload: ratedItems([1, 2, 3]) });
-				expect(result).toMatchObject({ count: 3, failure: null });
-				expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(2);
-				expect(yield* h.executed).toEqual([
-					"plugin/first",
-					"plugin/first",
-					"plugin/first",
-					"plugin/second",
-					"plugin/second",
-					"plugin/second",
-				]);
-				expect(yield* h.created).toHaveLength(3);
-			}),
-		testTimeout,
+	test.effect("calls each policy once per commit with every item of the batch", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			const result = yield* run({ ...payload, payload: ratedItems([1, 2, 3]) });
+			expect(result).toMatchObject({ count: 3, failure: null });
+			expect((yield* h.calls).filter((call) => call === "batch-policy")).toHaveLength(2);
+			expect(yield* h.executed).toEqual([
+				"plugin/first",
+				"plugin/first",
+				"plugin/first",
+				"plugin/second",
+				"plugin/second",
+				"plugin/second",
+			]);
+			expect(yield* h.created).toHaveLength(3);
+		}),
 	);
 });
 
@@ -1249,28 +1200,25 @@ const foreignSubject = EntityId.make("foreign-subject");
 layer(harnessLayer({ noHooks: true, foreignEntity: foreignSubject }))(
 	"independent events",
 	(test) => {
-		test.effect(
-			"writes valid items and reports each foreign entity at its index",
-			() =>
-				Effect.gen(function* () {
-					const h = yield* IndependentEventsHarness;
-					const result = yield* run({
-						...payload,
-						payload: ratedItems([1, 2, 3], { 1: foreignSubject, 2: foreignSubject }),
-					});
-					expect(result).toMatchObject({
-						count: 1,
-						failure: { index: 1, reason: { entityId: foreignSubject, code: "entity-not-found" } },
-					});
-					expect(result.outcomes.map(({ index, status }) => [index, status])).toEqual([
-						[0, "written"],
-						[1, "failed"],
-						[2, "failed"],
-					]);
-					expect(yield* h.checkedOwners).toContain(foreignPluginId);
-					expect(yield* h.created).toHaveLength(1);
-				}),
-			testTimeout,
+		test.effect("writes valid items and reports each foreign entity at its index", () =>
+			Effect.gen(function* () {
+				const h = yield* IndependentEventsHarness;
+				const result = yield* run({
+					...payload,
+					payload: ratedItems([1, 2, 3], { 1: foreignSubject, 2: foreignSubject }),
+				});
+				expect(result).toMatchObject({
+					count: 1,
+					failure: { index: 1, reason: { entityId: foreignSubject, code: "entity-not-found" } },
+				});
+				expect(result.outcomes.map(({ index, status }) => [index, status])).toEqual([
+					[0, "written"],
+					[1, "failed"],
+					[2, "failed"],
+				]);
+				expect(yield* h.checkedOwners).toContain(foreignPluginId);
+				expect(yield* h.created).toHaveLength(1);
+			}),
 		);
 	},
 );
@@ -1317,24 +1265,21 @@ const revokedPrincipal = Schema.decodeEffect(ScriptExecutionPrincipal)({
 }).pipe(Effect.orDie);
 
 layer(harnessLayer({ noHooks: true }))("independent events", (test) => {
-	test.effect(
-		"fails the batch with the principal-owner check error of a revoked plugin",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* IndependentEventsHarness;
-				assertExitFails(
-					yield* Effect.exit(
-						run({
-							...payload,
-							payload: ratedItems([1, 2]),
-							command: { ...command, writeContext: yield* revokedPrincipal },
-						}),
-					),
-					new DbError({ message: "Pinned domain write authority is unavailable" }),
-				);
-				expect(yield* h.created).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("fails the batch with the principal-owner check error of a revoked plugin", () =>
+		Effect.gen(function* () {
+			const h = yield* IndependentEventsHarness;
+			assertExitFails(
+				yield* Effect.exit(
+					run({
+						...payload,
+						payload: ratedItems([1, 2]),
+						command: { ...command, writeContext: yield* revokedPrincipal },
+					}),
+				),
+				new DbError({ message: "Pinned domain write authority is unavailable" }),
+			);
+			expect(yield* h.created).toEqual([]);
+		}),
 	);
 });
 
@@ -1364,7 +1309,6 @@ layer(Layer.provideMerge(harnessLayer({ noHooks: true }), BunCrypto.layerSecureR
 						{ rating: 3 },
 					]);
 				}),
-			testTimeout,
 		);
 	},
 );
@@ -1379,32 +1323,29 @@ const keyed = (key: string, input = payload, usage?: Layer.Layer<UsageObserver>)
 	).pipe(Effect.provideServiceEffect(ChangeSets, eventChangeSets(unfoldedFolds, usage)));
 
 layer(harnessLayer({ noHooks: true }))("independent event identities", (test) => {
-	test.effect(
-		"stores a receipt under the supplied identity for each imported event",
-		() =>
-			Effect.gen(function* () {
-				const importRunId = ImportRunId.make("identity-run");
-				yield* (yield* DatabaseSession).run((db) =>
-					db.insert(importRun).values({ userId, id: importRunId, source: "fixture" }),
-				);
-				const identities = ["import:first", "import:second"];
-				yield* run({
-					...payload,
-					itemIdentities: identities,
-					payload: ratedItems([1, 2]),
-					command: { ...command, causation: { ...command.causation, importRunId } },
-				});
-				const items = yield* (yield* makeIdempotencyKeys).importItems({
-					userId,
-					runId: importRunId,
-					itemIdentities: identities,
-				});
-				expect(sortBy(items, ({ itemIdentity }) => itemIdentity)).toEqual([
-					{ result: "created", itemIdentity: "import:first" },
-					{ result: "created", itemIdentity: "import:second" },
-				]);
-			}),
-		testTimeout,
+	test.effect("stores a receipt under the supplied identity for each imported event", () =>
+		Effect.gen(function* () {
+			const importRunId = ImportRunId.make("identity-run");
+			yield* (yield* DatabaseSession).run((db) =>
+				db.insert(importRun).values({ userId, id: importRunId, source: "fixture" }),
+			);
+			const identities = ["import:first", "import:second"];
+			yield* run({
+				...payload,
+				itemIdentities: identities,
+				payload: ratedItems([1, 2]),
+				command: { ...command, causation: { ...command.causation, importRunId } },
+			});
+			const items = yield* (yield* makeIdempotencyKeys).importItems({
+				userId,
+				runId: importRunId,
+				itemIdentities: identities,
+			});
+			expect(sortBy(items, ({ itemIdentity }) => itemIdentity)).toEqual([
+				{ result: "created", itemIdentity: "import:first" },
+				{ result: "created", itemIdentity: "import:second" },
+			]);
+		}),
 	);
 });
 
@@ -1430,7 +1371,6 @@ layer(harnessLayer({ noHooks: true }))("independent event receipts", (test) => {
 				]);
 			});
 		},
-		testTimeout,
 	);
 });
 
@@ -1459,7 +1399,6 @@ layer(
 				expect(counted).toEqual([]);
 			});
 		},
-		testTimeout,
 	);
 });
 

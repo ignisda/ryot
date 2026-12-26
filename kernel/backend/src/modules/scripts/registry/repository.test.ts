@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import type { WorkflowDurableCallRequest } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { isWorkflowCallTarget } from "./repository";
 

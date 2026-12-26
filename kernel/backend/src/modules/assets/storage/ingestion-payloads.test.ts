@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Layer } from "effect";
 
 import { ingestionTestScope } from "#modules/imports/ingestion.test-support";
@@ -82,6 +81,5 @@ layer(Layer.provideMerge(BunServices.layer, BunCrypto.layerSecureRandom))((test)
 					);
 				}).pipe(Effect.provideContext(restarted));
 			}),
-		testTimeout,
 	);
 });

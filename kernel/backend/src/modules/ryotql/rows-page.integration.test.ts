@@ -20,7 +20,7 @@ import {
 } from "@ryot-io/ryotql";
 import { MAX_PAGE_ROWS } from "@ryot-io/ryotql/paging";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";

@@ -21,7 +21,7 @@ import {
 	rows,
 	table,
 } from "@ryot-io/ryotql";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 

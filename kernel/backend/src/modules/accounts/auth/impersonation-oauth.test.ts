@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { OAUTH_IMPERSONATION_WEB_CLIENT_ID, OAUTH_WEB_CLIENT_ID } from "@ryot-io/contract/oauth";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { APIError } from "better-auth/api";
@@ -83,61 +82,57 @@ it.effect(
 			).toEqual({});
 			expect(reads).toEqual([]);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"rejects inactive impersonation grants and user-info tokens",
-	() =>
-		Effect.gen(function* () {
-			const active = yield* Ref.make<null | { readonly expiresAt: number }>(null);
-			const extension = impersonationOAuthExtension({ getActive: () => Ref.get(active) });
-			const authContext = yield* Effect.promise(makeAuthContext);
-			const context = makeEndpointContext(authContext);
-			const accessToken = extension.claims?.accessToken;
-			const userInfo = extension.claims?.userInfo;
-			assert(accessToken !== undefined);
-			assert(userInfo !== undefined);
+it.effect("rejects inactive impersonation grants and user-info tokens", () =>
+	Effect.gen(function* () {
+		const active = yield* Ref.make<null | { readonly expiresAt: number }>(null);
+		const extension = impersonationOAuthExtension({ getActive: () => Ref.get(active) });
+		const authContext = yield* Effect.promise(makeAuthContext);
+		const context = makeEndpointContext(authContext);
+		const accessToken = extension.claims?.accessToken;
+		const userInfo = extension.claims?.userInfo;
+		assert(accessToken !== undefined);
+		assert(userInfo !== undefined);
 
-			const accessFailure = yield* Effect.exit(
-				Effect.promise(() =>
-					Promise.resolve(
-						accessToken({
-							user,
-							scopes: [],
-							ctx: context,
-							sessionId: "session-1",
-							opts: { loginPage: "/login", consentPage: "/consent" },
-							client: { clientId: OAUTH_IMPERSONATION_WEB_CLIENT_ID },
-						}),
-					),
+		const accessFailure = yield* Effect.exit(
+			Effect.promise(() =>
+				Promise.resolve(
+					accessToken({
+						user,
+						scopes: [],
+						ctx: context,
+						sessionId: "session-1",
+						opts: { loginPage: "/login", consentPage: "/consent" },
+						client: { clientId: OAUTH_IMPERSONATION_WEB_CLIENT_ID },
+					}),
 				),
-			);
-			assert(Exit.isFailure(accessFailure));
-			const accessDefect = Cause.findDefect(accessFailure.cause);
-			assert(Result.isSuccess(accessDefect));
-			expect(accessDefect.success).toBeInstanceOf(APIError);
-			expect(accessDefect.success).toHaveProperty("status", "BAD_REQUEST");
+			),
+		);
+		assert(Exit.isFailure(accessFailure));
+		const accessDefect = Cause.findDefect(accessFailure.cause);
+		assert(Result.isSuccess(accessDefect));
+		expect(accessDefect.success).toBeInstanceOf(APIError);
+		expect(accessDefect.success).toHaveProperty("status", "BAD_REQUEST");
 
-			const userInfoFailure = yield* Effect.exit(
-				Effect.promise(() =>
-					Promise.resolve(
-						userInfo({
-							user,
-							scopes: [],
-							ctx: context,
-							requestedClaims: [],
-							opts: { loginPage: "/login", consentPage: "/consent" },
-							jwt: { sub: "user-1", sid: "session-1", azp: OAUTH_IMPERSONATION_WEB_CLIENT_ID },
-						}),
-					),
+		const userInfoFailure = yield* Effect.exit(
+			Effect.promise(() =>
+				Promise.resolve(
+					userInfo({
+						user,
+						scopes: [],
+						ctx: context,
+						requestedClaims: [],
+						opts: { loginPage: "/login", consentPage: "/consent" },
+						jwt: { sub: "user-1", sid: "session-1", azp: OAUTH_IMPERSONATION_WEB_CLIENT_ID },
+					}),
 				),
-			);
-			assert(Exit.isFailure(userInfoFailure));
-			const userInfoDefect = Cause.findDefect(userInfoFailure.cause);
-			assert(Result.isSuccess(userInfoDefect));
-			expect(userInfoDefect.success).toBeInstanceOf(APIError);
-			expect(userInfoDefect.success).toHaveProperty("status", "UNAUTHORIZED");
-		}),
-	testTimeout,
+			),
+		);
+		assert(Exit.isFailure(userInfoFailure));
+		const userInfoDefect = Cause.findDefect(userInfoFailure.cause);
+		assert(Result.isSuccess(userInfoDefect));
+		expect(userInfoDefect.success).toBeInstanceOf(APIError);
+		expect(userInfoDefect.success).toHaveProperty("status", "UNAUTHORIZED");
+	}),
 );

@@ -31,10 +31,9 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { anyOf, arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq as dbEq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -316,7 +315,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				);
 				expect(new Set(views.map(({ id }) => id)).size).toBe(views.length);
 			}),
-		testTimeout,
 	);
 });
 
@@ -394,7 +392,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					).toEqual([a.pluginId, b.pluginId, wrongOwner.pluginId].sort(compareCodeUnits));
 				}
 			}),
-		testTimeout,
 	);
 });
 
@@ -469,7 +466,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					),
 				).toMatchObject({ reason: { code: "invalid-cursor" } });
 			}),
-		testTimeout,
 	);
 });
 
@@ -610,7 +606,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					items: [{ entity: "bottle", owner: a.pluginId }],
 				});
 			}),
-		testTimeout,
 	);
 });
 
@@ -752,7 +747,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					}),
 				);
 			}),
-		testTimeout,
 	);
 });
 
@@ -938,6 +932,5 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					),
 				).toMatchObject({ reason: { issue: "unavailable", code: "unresolved-query-owner" } });
 			}),
-		testTimeout,
 	);
 });

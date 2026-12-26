@@ -11,8 +11,7 @@ import { stubRuntimeSandboxExecutor } from "@ryot-io/sandbox/host/executor.test-
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import {
 	Cause,
 	Deferred,
@@ -472,7 +471,6 @@ it.effect.each(invalidInlineProgressCases)(
 			expect(h.slots.size).toBe(0);
 			expect(h.scriptRuns.map(({ type }) => type)).toEqual(["start", "finish"]);
 		}),
-	testTimeout,
 );
 
 const retainedHttpPhases = httpProgressPhases(httpDeclaration);
@@ -513,7 +511,6 @@ it.effect.each(retainedHttpPhases)(
 			expect(yield* resumed.exit).toBe("done");
 			expect(dispatchProgress).toEqual([progress]);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -533,7 +530,6 @@ it.effect(
 			expect(h.mutations).toEqual([0, 1]);
 			expect(h.journals.at(-1)?.map(({ request }) => request.index)).toEqual([0, 1]);
 		}),
-	testTimeout,
 );
 
 type Harness = ReturnType<typeof makeHarness>;
@@ -617,24 +613,20 @@ it.effect.each(divergedTraceCases)(
 			);
 			expect(h.dispatches).toEqual<unknown>(dispatches);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"keeps child cancellation attached to the original parent instance",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			h.state.waitInChild = true;
-			const attempt = h.fresh();
-			const running = yield* Effect.forkChild(attempt.body);
-			yield* Deferred.await(h.childStarted);
-			attempt.instance.interrupted = true;
-			yield* Fiber.interrupt(running);
-			expect(h.interrupted).toEqual([`${executionId}-checkpoint-0-child-child-1-1`]);
-			expect([...h.slots.keys()]).toEqual(["checkpoint-0/sandbox-request-0"]);
-		}),
-	testTimeout,
+it.effect("keeps child cancellation attached to the original parent instance", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		h.state.waitInChild = true;
+		const attempt = h.fresh();
+		const running = yield* Effect.forkChild(attempt.body);
+		yield* Deferred.await(h.childStarted);
+		attempt.instance.interrupted = true;
+		yield* Fiber.interrupt(running);
+		expect(h.interrupted).toEqual([`${executionId}-checkpoint-0-child-child-1-1`]);
+		expect([...h.slots.keys()]).toEqual(["checkpoint-0/sandbox-request-0"]);
+	}),
 );
 
 it.effect.each(["beforeStoreCrash", "afterStoreCrash"] as const)(
@@ -658,7 +650,6 @@ it.effect.each(["beforeStoreCrash", "afterStoreCrash"] as const)(
 				window === "afterStoreCrash" ? 1 : 2,
 			);
 		}),
-	testTimeout,
 );
 
 it.effect("logs a step's output once across the activations that observe it", () =>
@@ -687,166 +678,141 @@ it.effect("logs a step's output once across the activations that observe it", ()
 	}),
 );
 
-it.effect(
-	"allows concurrent misses while deterministic child owners retain the same result",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			h.state.blocked = false;
-			h.state.forceCacheMiss = true;
-			const results = yield* Effect.all([h.fresh().body, h.fresh().body], {
-				concurrency: "unbounded",
-			});
-			for (const result of results) {
-				assert(result._tag === "Complete");
-				expect(yield* result.exit).toBe("done");
-			}
-			expect(h.dispatches.filter((index) => index === 0)).toHaveLength(2);
-			expect(h.mutations).toEqual([0, 1]);
-			expect([...h.slots.keys()].sort()).toEqual([
-				"checkpoint-0/sandbox-request-0",
-				"checkpoint-0/sandbox-request-1",
-			]);
-		}),
-	testTimeout,
+it.effect("allows concurrent misses while deterministic child owners retain the same result", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		h.state.blocked = false;
+		h.state.forceCacheMiss = true;
+		const results = yield* Effect.all([h.fresh().body, h.fresh().body], {
+			concurrency: "unbounded",
+		});
+		for (const result of results) {
+			assert(result._tag === "Complete");
+			expect(yield* result.exit).toBe("done");
+		}
+		expect(h.dispatches.filter((index) => index === 0)).toHaveLength(2);
+		expect(h.mutations).toEqual([0, 1]);
+		expect([...h.slots.keys()].sort()).toEqual([
+			"checkpoint-0/sandbox-request-0",
+			"checkpoint-0/sandbox-request-1",
+		]);
+	}),
 );
 
-it.effect(
-	"does not complete a request whose child effect fails",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			h.state.childFailure = true;
-			const result = yield* h.fresh().body;
-			assert(result._tag === "Complete");
-			assertExitFails(
-				yield* Effect.exit(result.exit),
-				new SandboxRunError({ kind: "script-failure", message: "child-failed" }),
-			);
-			expect(h.slots.size).toBe(0);
-		}),
-	testTimeout,
+it.effect("does not complete a request whose child effect fails", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		h.state.childFailure = true;
+		const result = yield* h.fresh().body;
+		assert(result._tag === "Complete");
+		assertExitFails(
+			yield* Effect.exit(result.exit),
+			new SandboxRunError({ kind: "script-failure", message: "child-failed" }),
+		);
+		expect(h.slots.size).toBe(0);
+	}),
 );
 
-it.effect(
-	"keeps the durable step limit before dispatch or completion",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			const oversized = Array.from({ length: 1_001 }, (_, index) => requestAt(index));
-			const result = yield* h.fresh({ journalLength: 0, state: "pending", requests: oversized })
-				.body;
-			assert(result._tag === "Complete");
-			assertExitFails(
-				yield* Effect.exit(result.exit),
-				new SandboxRunError({
-					kind: "script-failure",
-					message: "Sandbox workflow exceeded the maximum of 1000 durable steps",
-				}),
-			);
-			expect(h.dispatches).toEqual([]);
-			expect(h.slots.size).toBe(0);
-		}),
-	testTimeout,
+it.effect("keeps the durable step limit before dispatch or completion", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		const oversized = Array.from({ length: 1_001 }, (_, index) => requestAt(index));
+		const result = yield* h.fresh({ journalLength: 0, state: "pending", requests: oversized }).body;
+		assert(result._tag === "Complete");
+		assertExitFails(
+			yield* Effect.exit(result.exit),
+			new SandboxRunError({
+				kind: "script-failure",
+				message: "Sandbox workflow exceeded the maximum of 1000 durable steps",
+			}),
+		);
+		expect(h.dispatches).toEqual([]);
+		expect(h.slots.size).toBe(0);
+	}),
 );
 
-it.effect(
-	"applies the journal entry byte limit to checkpoint hits",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			h.slots.set(
-				"checkpoint-0/sandbox-request-0",
-				Exit.succeed({
-					targetScriptId: null,
-					entry: {
-						request: firstRequest,
-						value: "x".repeat(SANDBOX_LIMITS.bridge.durableResponseBytes),
-					},
-				}),
-			);
-			h.state.blocked = false;
-			const result = yield* h.fresh().body;
-			assert(result._tag === "Complete");
-			assertExitFails(
-				yield* Effect.exit(result.exit),
-				new SandboxRunError({
-					kind: "script-failure",
-					message: `Sandbox workflow durable journal entry exceeds ${SANDBOX_LIMITS.bridge.durableResponseBytes} UTF-8 bytes`,
-				}),
-			);
-			expect(h.dispatches).toEqual([1]);
-		}),
-	testTimeout,
+it.effect("applies the journal entry byte limit to checkpoint hits", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		h.slots.set(
+			"checkpoint-0/sandbox-request-0",
+			Exit.succeed({
+				targetScriptId: null,
+				entry: {
+					request: firstRequest,
+					value: "x".repeat(SANDBOX_LIMITS.bridge.durableResponseBytes),
+				},
+			}),
+		);
+		h.state.blocked = false;
+		const result = yield* h.fresh().body;
+		assert(result._tag === "Complete");
+		assertExitFails(
+			yield* Effect.exit(result.exit),
+			new SandboxRunError({
+				kind: "script-failure",
+				message: `Sandbox workflow durable journal entry exceeds ${SANDBOX_LIMITS.bridge.durableResponseBytes} UTF-8 bytes`,
+			}),
+		);
+		expect(h.dispatches).toEqual([1]);
+	}),
 );
 
 it.effect.each([
 	{ value: null },
 	{ value: { state: "failure", error: { message: "recorded", data: { reason: "denied" } } } },
-])(
-	"retains returned JSON value %j",
-	({ value }) =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			h.state.value = value;
-			yield* h.fresh().body;
-			const stored = h.slots.get("checkpoint-0/sandbox-request-0");
-			assert(stored !== undefined);
-			assert(Exit.isSuccess(stored));
-			expect(stored.value).toEqual({
-				targetScriptId: null,
-				entry: { value, request: firstRequest },
-			});
-		}),
-	testTimeout,
+])("retains returned JSON value %j", ({ value }) =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		h.state.value = value;
+		yield* h.fresh().body;
+		const stored = h.slots.get("checkpoint-0/sandbox-request-0");
+		assert(stored !== undefined);
+		assert(Exit.isSuccess(stored));
+		expect(stored.value).toEqual({ targetScriptId: null, entry: { value, request: firstRequest } });
+	}),
 );
 
-it.effect(
-	"rejects invalid returned JSON before completing the slot",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			h.state.value = undefined;
-			const result = yield* h.fresh().body;
-			assert(result._tag === "Complete");
-			const exit = yield* Effect.exit(result.exit);
-			assert(exit._tag === "Failure");
-			const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-			assert(error instanceof SandboxRunError);
-			expect(error.kind).toBe("invalid-output");
-			expect(error.message).toContain("Sandbox workflow durable result is invalid");
-			expect(h.slots.size).toBe(0);
-		}),
-	testTimeout,
+it.effect("rejects invalid returned JSON before completing the slot", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		h.state.value = undefined;
+		const result = yield* h.fresh().body;
+		assert(result._tag === "Complete");
+		const exit = yield* Effect.exit(result.exit);
+		assert(exit._tag === "Failure");
+		const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+		assert(error instanceof SandboxRunError);
+		expect(error.kind).toBe("invalid-output");
+		expect(error.message).toContain("Sandbox workflow durable result is invalid");
+		expect(h.slots.size).toBe(0);
+	}),
 );
 
-it.effect(
-	"checks the account before a persisted completion can be read",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			yield* h.fresh().body;
-			h.state.retired = true;
-			const readCount = h.reads.length;
-			const userId = UserId.make("retired-checkpoint-user");
-			const retired: ScriptExecutionWorkflowPayload = {
-				...payload,
-				subject: { userId, type: "user" },
-			};
-			const attempt = h.fresh(undefined, retired);
-			const exit = yield* attempt.provide(
-				Effect.exit(runScriptExecutionWorkflow(retired, executionId)),
-			);
-			assertExitFails(
-				exit,
-				new SandboxRunError({
-					kind: "infrastructure",
-					message: "Mutation command belongs to a retired account",
-				}),
-			);
-			expect(h.reads).toHaveLength(readCount);
-		}),
-	testTimeout,
+it.effect("checks the account before a persisted completion can be read", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		yield* h.fresh().body;
+		h.state.retired = true;
+		const readCount = h.reads.length;
+		const userId = UserId.make("retired-checkpoint-user");
+		const retired: ScriptExecutionWorkflowPayload = {
+			...payload,
+			subject: { userId, type: "user" },
+		};
+		const attempt = h.fresh(undefined, retired);
+		const exit = yield* attempt.provide(
+			Effect.exit(runScriptExecutionWorkflow(retired, executionId)),
+		);
+		assertExitFails(
+			exit,
+			new SandboxRunError({
+				kind: "infrastructure",
+				message: "Mutation command belongs to a retired account",
+			}),
+		);
+		expect(h.reads).toHaveLength(readCount);
+	}),
 );
 
 it.layer(
@@ -1105,71 +1071,62 @@ const stepChanges = {
 	signals: [{ properties: {}, discriminator: "done", schemaSlug: "checkpoint.done" }],
 };
 
-it.effect(
-	"commits a completed step's changes once across replays",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			const envelope: WorkflowReplayEnvelope = {
-				requests: [],
-				journalLength: 0,
-				output: "finished",
-				state: "completed",
-				changes: stepChanges,
-			};
-			for (let replay = 0; replay < 2; replay += 1) {
-				const result = yield* h.fresh(envelope).body;
-				assert(result._tag === "Complete");
-				expect(yield* result.exit).toBe("finished");
-			}
-			expect(h.committed).toHaveLength(1);
-			expect(h.committed[0]).toMatchObject({
-				lane: "interactive",
-				changes: stepChanges,
-				executionId: `${executionId}-checkpoint-0`,
-				principal: { scriptId, subject: { type: "system" } },
-			});
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"commits an activity's changes once and hands its workflow only the output",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			const envelope: WorkflowReplayEnvelope = {
-				requests: [],
-				journalLength: 0,
-				state: "completed",
-				output: { changes: stepChanges, output: "child-output" },
-			};
-			for (let replay = 0; replay < 2; replay += 1) {
-				const result = yield* h.fresh(envelope, { ...payload, activity: true }).body;
-				assert(result._tag === "Complete");
-				expect(yield* result.exit).toBe("child-output");
-			}
-			expect(h.committed.map(({ changes }) => changes)).toEqual([stepChanges]);
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"fails an activity whose result is not an output with changes",
-	() =>
-		Effect.gen(function* () {
-			const h = makeHarness();
-			const result = yield* h.fresh(
-				{ requests: [], output: "bare", journalLength: 0, state: "completed" },
-				{ ...payload, activity: true },
-			).body;
+it.effect("commits a completed step's changes once across replays", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		const envelope: WorkflowReplayEnvelope = {
+			requests: [],
+			journalLength: 0,
+			output: "finished",
+			state: "completed",
+			changes: stepChanges,
+		};
+		for (let replay = 0; replay < 2; replay += 1) {
+			const result = yield* h.fresh(envelope).body;
 			assert(result._tag === "Complete");
-			const exit = yield* Effect.exit(result.exit);
-			assert(exit._tag === "Failure");
-			const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-			assert(error instanceof SandboxRunError);
-			expect(error.kind).toBe("invalid-output");
-			expect(h.committed).toEqual([]);
-		}),
-	testTimeout,
+			expect(yield* result.exit).toBe("finished");
+		}
+		expect(h.committed).toHaveLength(1);
+		expect(h.committed[0]).toMatchObject({
+			lane: "interactive",
+			changes: stepChanges,
+			executionId: `${executionId}-checkpoint-0`,
+			principal: { scriptId, subject: { type: "system" } },
+		});
+	}),
+);
+
+it.effect("commits an activity's changes once and hands its workflow only the output", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		const envelope: WorkflowReplayEnvelope = {
+			requests: [],
+			journalLength: 0,
+			state: "completed",
+			output: { changes: stepChanges, output: "child-output" },
+		};
+		for (let replay = 0; replay < 2; replay += 1) {
+			const result = yield* h.fresh(envelope, { ...payload, activity: true }).body;
+			assert(result._tag === "Complete");
+			expect(yield* result.exit).toBe("child-output");
+		}
+		expect(h.committed.map(({ changes }) => changes)).toEqual([stepChanges]);
+	}),
+);
+
+it.effect("fails an activity whose result is not an output with changes", () =>
+	Effect.gen(function* () {
+		const h = makeHarness();
+		const result = yield* h.fresh(
+			{ requests: [], output: "bare", journalLength: 0, state: "completed" },
+			{ ...payload, activity: true },
+		).body;
+		assert(result._tag === "Complete");
+		const exit = yield* Effect.exit(result.exit);
+		assert(exit._tag === "Failure");
+		const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+		assert(error instanceof SandboxRunError);
+		expect(error.kind).toBe("invalid-output");
+		expect(h.committed).toEqual([]);
+	}),
 );

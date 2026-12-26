@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { EntityId, type SandboxProviderId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, DateTime, Effect, Layer } from "effect";
 
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
@@ -167,44 +166,40 @@ layer(populateLayer)((test) => {
 					{ level: "full", lane: "interactive", entityId: queuedFull },
 				]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"asks for the full image set only from a gallery whose details are settled",
-		() =>
-			Effect.gen(function* () {
-				const population = yield* makeEntityPopulation;
-				const { requested, assetsRequested } = yield* PopulateFixture;
-				requested.length = 0;
-				const populatedAt = DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"));
-				const settled = { populatedAt, relatedPopulatedAt: populatedAt };
-				const assets = { level: null, sourceGeneration: 1, operation: "assets" as const };
-				const cover = yield* seedPendingEntity("cover", [], settled);
-				const entityIds = [
-					cover,
-					yield* seedPendingEntity("held", [], { ...settled, completeAssetGeneration: 1 }),
-					yield* seedPendingEntity(
-						"refused",
-						[{ ...assets, state: "failed", id: "refused-assets" }],
-						settled,
-					),
-					yield* seedPendingEntity(
-						"refreshing",
-						[{ level: "full", state: "running", id: "refreshing-full" }],
-						settled,
-					),
-				];
-				const missing = yield* seedPendingEntity("missing", []);
-				yield* population.request(principal, { entityIds, interest: "foreground" });
-				expect(assetsRequested).toEqual([]);
-				yield* population.request(principal, {
-					interest: "assets",
-					entityIds: [...entityIds, missing],
-				});
-				expect(assetsRequested).toEqual([cover]);
-				expect(requested.map(({ entityId }) => entityId)).toEqual([missing]);
-			}),
-		testTimeout,
+	test.effect("asks for the full image set only from a gallery whose details are settled", () =>
+		Effect.gen(function* () {
+			const population = yield* makeEntityPopulation;
+			const { requested, assetsRequested } = yield* PopulateFixture;
+			requested.length = 0;
+			const populatedAt = DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"));
+			const settled = { populatedAt, relatedPopulatedAt: populatedAt };
+			const assets = { level: null, sourceGeneration: 1, operation: "assets" as const };
+			const cover = yield* seedPendingEntity("cover", [], settled);
+			const entityIds = [
+				cover,
+				yield* seedPendingEntity("held", [], { ...settled, completeAssetGeneration: 1 }),
+				yield* seedPendingEntity(
+					"refused",
+					[{ ...assets, state: "failed", id: "refused-assets" }],
+					settled,
+				),
+				yield* seedPendingEntity(
+					"refreshing",
+					[{ level: "full", state: "running", id: "refreshing-full" }],
+					settled,
+				),
+			];
+			const missing = yield* seedPendingEntity("missing", []);
+			yield* population.request(principal, { entityIds, interest: "foreground" });
+			expect(assetsRequested).toEqual([]);
+			yield* population.request(principal, {
+				interest: "assets",
+				entityIds: [...entityIds, missing],
+			});
+			expect(assetsRequested).toEqual([cover]);
+			expect(requested.map(({ entityId }) => entityId)).toEqual([missing]);
+		}),
 	);
 });

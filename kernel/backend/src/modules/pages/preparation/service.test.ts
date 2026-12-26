@@ -16,9 +16,8 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
 import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
@@ -334,147 +333,129 @@ const pagesLayer = PagesService.layer.pipe(
 );
 
 layer(pagesLayer)((test) => {
-	test.effect(
-		"prepares a composition without generating its document",
-		() =>
-			Effect.gen(function* () {
-				const expected = yield* resolveClientPageGraph({
-					plugin,
-					plugins: [plugin],
-					exportName: "main",
-					application: "plugin-route",
-					runtimeArtifactHash: runtimeHash,
-				});
-				const service = yield* PagesService;
-				const page = yield* service.prepare({ id: UserId.make("user-1") }, routeTarget);
-				expect(page.identity.compositionKey).toBe(expected.compositionKey);
-				expect(page.composition.hash).toBe("composition-hash");
-				expect(yield* (yield* RecordedPrepareCalls).calls).toEqual([
-					`find:${expected.compositionKey}`,
-				]);
-			}),
-		testTimeout,
+	test.effect("prepares a composition without generating its document", () =>
+		Effect.gen(function* () {
+			const expected = yield* resolveClientPageGraph({
+				plugin,
+				plugins: [plugin],
+				exportName: "main",
+				application: "plugin-route",
+				runtimeArtifactHash: runtimeHash,
+			});
+			const service = yield* PagesService;
+			const page = yield* service.prepare({ id: UserId.make("user-1") }, routeTarget);
+			expect(page.identity.compositionKey).toBe(expected.compositionKey);
+			expect(page.composition.hash).toBe("composition-hash");
+			expect(yield* (yield* RecordedPrepareCalls).calls).toEqual([
+				`find:${expected.compositionKey}`,
+			]);
+		}),
 	);
 
-	test.effect(
-		"generates the document only for an identity that is still current",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PagesService;
-				const user = { id: UserId.make("user-1") };
-				const page = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
-					yield* service.prepare(user, routeTarget),
-				);
-				const document = yield* service.document(user, page.identity);
-				expect(document.metadata.hash).toBe("composition-hash");
-				expect(document.bootstrap).toBe(`/api/page-bundles/${runtimeHash}/public/bootstrap.js`);
-				const stale = new ClientPageDocumentStale({
-					reason: { code: "client-page-document-stale" },
-				});
-				assertExitFails(
-					yield* Effect.exit(
-						service.document(user, { ...page.identity, compositionHash: "other-composition" }),
-					),
-					stale,
-				);
-				const foreignEntity: PreparedClientPage["identity"] = {
-					...page.identity,
-					exportName: "main",
-					kind: "plugin-page",
-					pluginId: plugin.id,
-					contentHash: plugin.contentHash,
-					installationId: plugin.installationId,
-					target: { kind: "entity", entityId: EntityId.make("foreign-entity") },
-				};
-				assertExitFails(
-					yield* Effect.exit(service.document({ id: UserId.make("user-2") }, foreignEntity)),
-					stale,
-				);
-			}),
-		testTimeout,
+	test.effect("generates the document only for an identity that is still current", () =>
+		Effect.gen(function* () {
+			const service = yield* PagesService;
+			const user = { id: UserId.make("user-1") };
+			const page = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
+				yield* service.prepare(user, routeTarget),
+			);
+			const document = yield* service.document(user, page.identity);
+			expect(document.metadata.hash).toBe("composition-hash");
+			expect(document.bootstrap).toBe(`/api/page-bundles/${runtimeHash}/public/bootstrap.js`);
+			const stale = new ClientPageDocumentStale({ reason: { code: "client-page-document-stale" } });
+			assertExitFails(
+				yield* Effect.exit(
+					service.document(user, { ...page.identity, compositionHash: "other-composition" }),
+				),
+				stale,
+			);
+			const foreignEntity: PreparedClientPage["identity"] = {
+				...page.identity,
+				exportName: "main",
+				kind: "plugin-page",
+				pluginId: plugin.id,
+				contentHash: plugin.contentHash,
+				installationId: plugin.installationId,
+				target: { kind: "entity", entityId: EntityId.make("foreign-entity") },
+			};
+			assertExitFails(
+				yield* Effect.exit(service.document({ id: UserId.make("user-2") }, foreignEntity)),
+				stale,
+			);
+		}),
 	);
 
-	test.effect(
-		"tracks built-in saved view revision and renderer changes for freshness",
-		() =>
-			Effect.gen(function* () {
-				const user = { id: UserId.make("user-1") };
-				const reference = {
-					slug: "view-a",
-					kind: "plugin" as const,
-					pluginId: PluginId.make(plugin.id),
-				};
-				const target = { reference, kind: "saved-view" as const };
-				const service = yield* PagesService;
-				const selections = yield* PageSelections;
-				const recorded = yield* RecordedPrepareCalls;
-				const stale = new ClientPageDocumentStale({
-					reason: { code: "client-page-document-stale" },
-				});
-				const assertStaleWithoutMaterialization = Effect.fn(function* (
-					identity: PreparedClientPage["identity"],
-				) {
-					const before = yield* recorded.calls;
-					expect(yield* service.isIdentityCurrent(user.id, identity)).toBe(false);
-					assertExitFails(yield* Effect.exit(service.document(user, identity)), stale);
-					expect(yield* recorded.calls).toEqual(before);
-				});
-
-				yield* selections.setView(reference, savedView(SavedViewId.make("view-a"), 1));
-				const initial = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
-					yield* service.prepare(user, target),
-				);
-				expect(initial.identity).toMatchObject({
-					target,
-					viewRevision: 1,
-					exportName: "main",
-					kind: "plugin-saved-view",
-					savedViewId: SavedViewId.make("view-a"),
-				});
-				expect(yield* service.isIdentityCurrent(user.id, initial.identity)).toBe(true);
-
-				yield* selections.setView(reference, savedView(SavedViewId.make("view-a"), 2));
-				yield* assertStaleWithoutMaterialization(initial.identity);
-				const revised = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
-					yield* service.prepare(user, target),
-				);
-				expect(revised.identity).toMatchObject({ viewRevision: 2, exportName: "main" });
-
-				yield* selections.setView(reference, savedView(SavedViewId.make("view-a"), 2, "alternate"));
-				yield* assertStaleWithoutMaterialization(revised.identity);
-				const alternate = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
-					yield* service.prepare(user, target),
-				);
-				expect(alternate.identity).toMatchObject({
-					viewRevision: 2,
-					exportName: "alternate",
-					kind: "plugin-saved-view",
-				});
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"rejects a formerly prepared plugin after catalog revocation",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PagesService;
-				yield* service.prepare({ id: UserId.make("user-1") }, routeTarget);
-				const recorded = yield* RecordedPrepareCalls;
+	test.effect("tracks built-in saved view revision and renderer changes for freshness", () =>
+		Effect.gen(function* () {
+			const user = { id: UserId.make("user-1") };
+			const reference = {
+				slug: "view-a",
+				kind: "plugin" as const,
+				pluginId: PluginId.make(plugin.id),
+			};
+			const target = { reference, kind: "saved-view" as const };
+			const service = yield* PagesService;
+			const selections = yield* PageSelections;
+			const recorded = yield* RecordedPrepareCalls;
+			const stale = new ClientPageDocumentStale({ reason: { code: "client-page-document-stale" } });
+			const assertStaleWithoutMaterialization = Effect.fn(function* (
+				identity: PreparedClientPage["identity"],
+			) {
 				const before = yield* recorded.calls;
-				yield* (yield* AvailablePlugins).revoke;
-				const exit = yield* Effect.exit(
-					service.prepare({ id: UserId.make("user-1") }, routeTarget),
-				);
-				assertExitFails(
-					exit,
-					new ClientPagePreparationError({
-						reason: { packageId: plugin.packageId, code: "plugin-package-unavailable" },
-					}),
-				);
+				expect(yield* service.isIdentityCurrent(user.id, identity)).toBe(false);
+				assertExitFails(yield* Effect.exit(service.document(user, identity)), stale);
 				expect(yield* recorded.calls).toEqual(before);
-			}),
-		testTimeout,
+			});
+
+			yield* selections.setView(reference, savedView(SavedViewId.make("view-a"), 1));
+			const initial = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
+				yield* service.prepare(user, target),
+			);
+			expect(initial.identity).toMatchObject({
+				target,
+				viewRevision: 1,
+				exportName: "main",
+				kind: "plugin-saved-view",
+				savedViewId: SavedViewId.make("view-a"),
+			});
+			expect(yield* service.isIdentityCurrent(user.id, initial.identity)).toBe(true);
+
+			yield* selections.setView(reference, savedView(SavedViewId.make("view-a"), 2));
+			yield* assertStaleWithoutMaterialization(initial.identity);
+			const revised = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
+				yield* service.prepare(user, target),
+			);
+			expect(revised.identity).toMatchObject({ viewRevision: 2, exportName: "main" });
+
+			yield* selections.setView(reference, savedView(SavedViewId.make("view-a"), 2, "alternate"));
+			yield* assertStaleWithoutMaterialization(revised.identity);
+			const alternate = yield* Schema.decodeUnknownEffect(PreparedClientPage)(
+				yield* service.prepare(user, target),
+			);
+			expect(alternate.identity).toMatchObject({
+				viewRevision: 2,
+				exportName: "alternate",
+				kind: "plugin-saved-view",
+			});
+		}),
+	);
+
+	test.effect("rejects a formerly prepared plugin after catalog revocation", () =>
+		Effect.gen(function* () {
+			const service = yield* PagesService;
+			yield* service.prepare({ id: UserId.make("user-1") }, routeTarget);
+			const recorded = yield* RecordedPrepareCalls;
+			const before = yield* recorded.calls;
+			yield* (yield* AvailablePlugins).revoke;
+			const exit = yield* Effect.exit(service.prepare({ id: UserId.make("user-1") }, routeTarget));
+			assertExitFails(
+				exit,
+				new ClientPagePreparationError({
+					reason: { packageId: plugin.packageId, code: "plugin-package-unavailable" },
+				}),
+			);
+			expect(yield* recorded.calls).toEqual(before);
+		}),
 	);
 });
 
@@ -532,6 +513,5 @@ layer(pagesLayer)("plugin draft previews", (test) => {
 					new ClientPageDocumentStale({ reason: { code: "client-page-document-stale" } }),
 				);
 			}),
-		testTimeout,
 	);
 });

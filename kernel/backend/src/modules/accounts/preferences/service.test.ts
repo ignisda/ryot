@@ -12,9 +12,8 @@ import {
 } from "@ryot-io/contract/schema/user-preferences";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { AuthService } from "#modules/accounts/auth/service";
@@ -97,61 +96,51 @@ layer(serviceLayer())((test) => {
 				]);
 				expect(yield* settings.resolvedZones).toEqual([{ timeZone, userId: user.id }]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(serviceLayer())((test) => {
-	test.effect(
-		"sends only changed fields even when CurrentUser is stale",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* makeUserSettingsService;
-				const user = makeUser({
-					weekStart: null,
-					interfaceLocale: null,
-					contentLanguage: "es",
-					ratingScale: "hundred",
-					disableIntegrations: false,
-					reportingTimeZone: TimeZone.make("America/New_York"),
-				});
-				yield* service.updatePreferences(user, { disableIntegrations: true });
-				yield* service.updatePreferences(user, {
-					contentLanguage: null,
-					disableIntegrations: false,
-				});
-				yield* service.updatePreferences(user, { contentLanguage: "fra" });
-				yield* service.updatePreferences(user, { contentLanguage: "pt-BR" });
-				yield* service.updatePreferences(user, { contentLanguage: "zh-Hans" });
-				yield* service.updatePreferences(user, { weekStart: 0, interfaceLocale: "en" });
-				yield* service.updatePreferences(user, {});
+	test.effect("sends only changed fields even when CurrentUser is stale", () =>
+		Effect.gen(function* () {
+			const service = yield* makeUserSettingsService;
+			const user = makeUser({
+				weekStart: null,
+				interfaceLocale: null,
+				contentLanguage: "es",
+				ratingScale: "hundred",
+				disableIntegrations: false,
+				reportingTimeZone: TimeZone.make("America/New_York"),
+			});
+			yield* service.updatePreferences(user, { disableIntegrations: true });
+			yield* service.updatePreferences(user, { contentLanguage: null, disableIntegrations: false });
+			yield* service.updatePreferences(user, { contentLanguage: "fra" });
+			yield* service.updatePreferences(user, { contentLanguage: "pt-BR" });
+			yield* service.updatePreferences(user, { contentLanguage: "zh-Hans" });
+			yield* service.updatePreferences(user, { weekStart: 0, interfaceLocale: "en" });
+			yield* service.updatePreferences(user, {});
 
-				expect(yield* (yield* FakeAuthSettings).preferenceUpdates).toEqual([
-					{ userId: user.id, preferences: { disableIntegrations: true } },
-					{ userId: user.id, preferences: { contentLanguage: null, disableIntegrations: false } },
-					{ userId: user.id, preferences: { contentLanguage: "fr" } },
-					{ userId: user.id, preferences: { contentLanguage: "pt-BR" } },
-					{ userId: user.id, preferences: { contentLanguage: "zh-Hans" } },
-					{ userId: user.id, preferences: { weekStart: 0, interfaceLocale: "en" } },
-				]);
-			}),
-		testTimeout,
+			expect(yield* (yield* FakeAuthSettings).preferenceUpdates).toEqual([
+				{ userId: user.id, preferences: { disableIntegrations: true } },
+				{ userId: user.id, preferences: { contentLanguage: null, disableIntegrations: false } },
+				{ userId: user.id, preferences: { contentLanguage: "fr" } },
+				{ userId: user.id, preferences: { contentLanguage: "pt-BR" } },
+				{ userId: user.id, preferences: { contentLanguage: "zh-Hans" } },
+				{ userId: user.id, preferences: { weekStart: 0, interfaceLocale: "en" } },
+			]);
+		}),
 	);
 });
 
 layer(serviceLayer())((test) => {
-	test.effect(
-		"rejects content languages without a canonical ISO 639 identity",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* makeUserSettingsService;
-				const exit = yield* Effect.exit(
-					service.updatePreferences(makeUser(defaultUserPreferences), { contentLanguage: "qqq" }),
-				);
+	test.effect("rejects content languages without a canonical ISO 639 identity", () =>
+		Effect.gen(function* () {
+			const service = yield* makeUserSettingsService;
+			const exit = yield* Effect.exit(
+				service.updatePreferences(makeUser(defaultUserPreferences), { contentLanguage: "qqq" }),
+			);
 
-				assertExitFails(exit, badRequest(kernelMessage("error.accounts.unknown-content-language")));
-				expect(yield* (yield* FakeAuthSettings).preferenceUpdates).toEqual([]);
-			}),
-		testTimeout,
+			assertExitFails(exit, badRequest(kernelMessage("error.accounts.unknown-content-language")));
+			expect(yield* (yield* FakeAuthSettings).preferenceUpdates).toEqual([]);
+		}),
 	);
 });

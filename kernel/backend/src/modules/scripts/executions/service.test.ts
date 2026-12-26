@@ -10,9 +10,8 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { jsonByteLength } from "@ryot-io/ts-utils/json";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 import type { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
@@ -79,63 +78,57 @@ layer(
 			Effect.fail(new SandboxRunError({ kind: "script-failure", message: "script failed" })),
 	}),
 )((test) => {
-	test.effect(
-		"returns a failure-bearing result when universal script execution fails",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* ScriptExecutionService;
-				const result = yield* service.executeScript({
-					scriptId,
-					input: {},
-					lane: "interactive",
-					executionId: "script-execution",
-					subject: { type: "user", userId: executingUserId },
-				});
-				expect(result).toEqual({
-					logs: [],
-					value: null,
-					status: "completed",
-					error: { phase: "execute", kind: "script-failure", message: "script failed" },
-				});
-				expect((yield* (yield* SandboxExecutorCalls).executions).at(-1)?.payload).toMatchObject({
-					resultMode: "execution",
-				});
-			}),
-		testTimeout,
+	test.effect("returns a failure-bearing result when universal script execution fails", () =>
+		Effect.gen(function* () {
+			const service = yield* ScriptExecutionService;
+			const result = yield* service.executeScript({
+				scriptId,
+				input: {},
+				lane: "interactive",
+				executionId: "script-execution",
+				subject: { type: "user", userId: executingUserId },
+			});
+			expect(result).toEqual({
+				logs: [],
+				value: null,
+				status: "completed",
+				error: { phase: "execute", kind: "script-failure", message: "script failed" },
+			});
+			expect((yield* (yield* SandboxExecutorCalls).executions).at(-1)?.payload).toMatchObject({
+				resultMode: "execution",
+			});
+		}),
 	);
 });
 
 layer(makeServiceLayer({ repository: makeSandboxRepositoryTestLayer() }))((test) => {
-	test.effect(
-		"rejects workflow input above the workflow limit before dispatch",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* ScriptExecutionService;
-				const oversizedInput = "a".repeat(80 * 1024);
-				const oversizedInputBytes = jsonByteLength(oversizedInput);
-				if (oversizedInputBytes === null) {
-					throw new Error("Expected oversized input to be JSON");
-				}
-				const exit = yield* Effect.exit(
-					service.executeWorkflow({
-						scriptId,
-						lane: "interactive",
-						input: oversizedInput,
-						executionId: "oversized-workflow",
-						subject: { type: "user", userId: executingUserId },
-					}),
-				);
+	test.effect("rejects workflow input above the workflow limit before dispatch", () =>
+		Effect.gen(function* () {
+			const service = yield* ScriptExecutionService;
+			const oversizedInput = "a".repeat(80 * 1024);
+			const oversizedInputBytes = jsonByteLength(oversizedInput);
+			if (oversizedInputBytes === null) {
+				throw new Error("Expected oversized input to be JSON");
+			}
+			const exit = yield* Effect.exit(
+				service.executeWorkflow({
+					scriptId,
+					lane: "interactive",
+					input: oversizedInput,
+					executionId: "oversized-workflow",
+					subject: { type: "user", userId: executingUserId },
+				}),
+			);
 
-				assertExitFails(
-					exit,
-					new SandboxRunError({
-						kind: "invalid-input",
-						message: `Sandbox definition context is ${oversizedInputBytes} UTF-8 bytes and exceeds 65536 UTF-8 bytes`,
-					}),
-				);
-				expect(yield* (yield* SandboxExecutorCalls).executions).toHaveLength(0);
-			}),
-		testTimeout,
+			assertExitFails(
+				exit,
+				new SandboxRunError({
+					kind: "invalid-input",
+					message: `Sandbox definition context is ${oversizedInputBytes} UTF-8 bytes and exceeds 65536 UTF-8 bytes`,
+				}),
+			);
+			expect(yield* (yield* SandboxExecutorCalls).executions).toHaveLength(0);
+		}),
 	);
 });
 
@@ -237,6 +230,5 @@ layer(makeServiceLayer({ repository: revisionPinRepository }))((test) => {
 					configRevisionId: "fixture-config-1",
 				});
 			}),
-		testTimeout,
 	);
 });

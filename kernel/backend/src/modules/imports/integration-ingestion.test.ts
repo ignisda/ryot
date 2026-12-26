@@ -4,9 +4,8 @@ import type { IngestionCapture, IngestionRun } from "@ryot-io/contract/modules/i
 import { ImportConflictError } from "@ryot-io/contract/modules/imports/schemas";
 import { type ImportRunId, IntegrationId, SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { it } from "@ryot-io/testing/effect-test";
 import { anyOf, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
@@ -288,7 +287,6 @@ it.effect.each(["blocked", "pending"] as const)(
 			);
 			expect(test.calls).toEqual([]);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -318,7 +316,6 @@ it.effect(
 				}),
 			);
 		}),
-	testTimeout,
 );
 
 it.effect.each(["sink", "browser"] as const)(
@@ -353,31 +350,27 @@ it.effect.each(["sink", "browser"] as const)(
 			const recovered = yield* service.recoverInput(ingestionTestScope);
 			expect(recovered.sourcePayload["integrationContext"]).toEqual(envelope);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"durably stores the unchanged transport while setup is blocked",
-	() =>
-		Effect.gen(function* () {
-			const test = yield* runCase({ ready: false });
-			const envelope = {
-				rawBody: "--boundary\r\nraw transport",
-				contentType: "multipart/form-data; boundary=boundary",
-			};
-			yield* Effect.flatMap(IntegrationIngestion, (service) =>
-				service.admitDelivery(integration, envelope),
-			).pipe(Effect.provideContext(test.context));
-			expect(test.calls.map((call) => call.method)).toEqual(["evaluate", "admit", "envelope"]);
-			expect(test.calls[1]?.input).toEqual<unknown>(
-				objectContaining({
-					acceptedAt: anyOf(Date),
-					blockReasons: [objectContaining({ key: "token", code: "configuration-required" })],
-				}),
-			);
-			expect(test.calls[2]?.input).toEqual({ envelope, scope: ingestionTestScope });
-		}),
-	testTimeout,
+it.effect("durably stores the unchanged transport while setup is blocked", () =>
+	Effect.gen(function* () {
+		const test = yield* runCase({ ready: false });
+		const envelope = {
+			rawBody: "--boundary\r\nraw transport",
+			contentType: "multipart/form-data; boundary=boundary",
+		};
+		yield* Effect.flatMap(IntegrationIngestion, (service) =>
+			service.admitDelivery(integration, envelope),
+		).pipe(Effect.provideContext(test.context));
+		expect(test.calls.map((call) => call.method)).toEqual(["evaluate", "admit", "envelope"]);
+		expect(test.calls[1]?.input).toEqual<unknown>(
+			objectContaining({
+				acceptedAt: anyOf(Date),
+				blockReasons: [objectContaining({ key: "token", code: "configuration-required" })],
+			}),
+		);
+		expect(test.calls[2]?.input).toEqual({ envelope, scope: ingestionTestScope });
+	}),
 );
 
 it.effect(
@@ -402,40 +395,33 @@ it.effect(
 				selection: { "integration-adapter": "integration.fixture" },
 			});
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"does not retain executable authority before prerequisites are ready",
-	() =>
-		Effect.gen(function* () {
-			const test = yield* runCase({ ready: false });
-			expect(
-				yield* Effect.flatMap(IntegrationIngestion, (service) =>
-					service.release(ingestionTestScope, integration),
-				).pipe(Effect.provideContext(test.context)),
-			).toBe(false);
-			expect(test.calls.map((call) => call.method)).toEqual(["evaluate"]);
-		}),
-	testTimeout,
+it.effect("does not retain executable authority before prerequisites are ready", () =>
+	Effect.gen(function* () {
+		const test = yield* runCase({ ready: false });
+		expect(
+			yield* Effect.flatMap(IntegrationIngestion, (service) =>
+				service.release(ingestionTestScope, integration),
+			).pipe(Effect.provideContext(test.context)),
+		).toBe(false);
+		expect(test.calls.map((call) => call.method)).toEqual(["evaluate"]);
+	}),
 );
 
-it.effect(
-	"releases a workflow whose plan selects nothing",
-	() =>
-		Effect.gen(function* () {
-			const test = yield* runCase({ selection: {} });
-			expect(
-				yield* Effect.flatMap(IntegrationIngestion, (service) =>
-					service.release(ingestionTestScope, integration),
-				).pipe(Effect.provideContext(test.context)),
-			).toBe(true);
-			expect(test.getRun().plan).toEqual({
-				selection: {},
-				operation: "workflow.example-integration",
-			});
-		}),
-	testTimeout,
+it.effect("releases a workflow whose plan selects nothing", () =>
+	Effect.gen(function* () {
+		const test = yield* runCase({ selection: {} });
+		expect(
+			yield* Effect.flatMap(IntegrationIngestion, (service) =>
+				service.release(ingestionTestScope, integration),
+			).pipe(Effect.provideContext(test.context)),
+		).toBe(true);
+		expect(test.getRun().plan).toEqual({
+			selection: {},
+			operation: "workflow.example-integration",
+		});
+	}),
 );
 
 it.effect(
@@ -470,44 +456,40 @@ it.effect(
 				selection: { "integration-adapter": "integration.fixture" },
 			});
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"captures integration settings selected when a blocked run is released",
-	() =>
-		Effect.gen(function* () {
-			const selected = {
-				...integration,
-				name: "Study",
-				minimumProgress: 15,
-				maximumProgress: 85,
-				providerSpecifics: { filters: ["item"], provider: "provider" },
-			};
-			const test = yield* runCase();
-			const service = yield* Effect.provideContext(IntegrationIngestion, test.context);
+it.effect("captures integration settings selected when a blocked run is released", () =>
+	Effect.gen(function* () {
+		const selected = {
+			...integration,
+			name: "Study",
+			minimumProgress: 15,
+			maximumProgress: 85,
+			providerSpecifics: { filters: ["item"], provider: "provider" },
+		};
+		const test = yield* runCase();
+		const service = yield* Effect.provideContext(IntegrationIngestion, test.context);
 
-			expect(yield* service.release(ingestionTestScope, selected)).toBe(true);
-			expect(test.calls.find((call) => call.method === "evaluate")?.input).toMatchObject({
-				settings: selected.providerSpecifics,
-			});
-			expect(test.calls.find((call) => call.method === "pin")?.input).toMatchObject({
-				preparedRelease: {
-					state: {
-						executionSettings: {
-							userSettings: { timezone: "Pacific/Auckland" },
-							integration: {
-								name: "Study",
-								minimumProgress: 15,
-								maximumProgress: 85,
-								providerSpecifics: selected.providerSpecifics,
-							},
+		expect(yield* service.release(ingestionTestScope, selected)).toBe(true);
+		expect(test.calls.find((call) => call.method === "evaluate")?.input).toMatchObject({
+			settings: selected.providerSpecifics,
+		});
+		expect(test.calls.find((call) => call.method === "pin")?.input).toMatchObject({
+			preparedRelease: {
+				state: {
+					executionSettings: {
+						userSettings: { timezone: "Pacific/Auckland" },
+						integration: {
+							name: "Study",
+							minimumProgress: 15,
+							maximumProgress: 85,
+							providerSpecifics: selected.providerSpecifics,
 						},
 					},
 				},
-			});
-		}),
-	testTimeout,
+			},
+		});
+	}),
 );
 
 it.effect(
@@ -537,5 +519,4 @@ it.effect(
 				);
 			}
 		}),
-	testTimeout,
 );

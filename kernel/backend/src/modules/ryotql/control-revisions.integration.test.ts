@@ -8,8 +8,7 @@ import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { and, entitySchemaPredicate, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -206,7 +205,6 @@ layer(
 						?.items,
 				).toEqual([{ id: "b" }]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -284,6 +282,5 @@ layer(
 					}),
 				);
 			}),
-		testTimeout,
 	);
 });

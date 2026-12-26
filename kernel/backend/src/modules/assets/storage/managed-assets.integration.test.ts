@@ -5,8 +5,7 @@ import { UploadBadRequest } from "@ryot-io/contract/modules/assets/schemas";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { CryptoHasher } from "bun";
 import type { FileSystem } from "effect";
 import { ByteSize, Clock, Context, DateTime, Effect, Layer, Option, Ref, Stream } from "effect";
@@ -210,20 +209,17 @@ const makeLayer = (locators: ReadonlyArray<{ key: string; type: "s3" | "local" }
 const ownedLocators = [{ type: "s3" as const, key: "permanent/owned.png" }];
 
 layer(makeLayer(ownedLocators))((test) => {
-	test.effect(
-		"rejects a partially owned locator set",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* ManagedAssetsService;
-				const exit = yield* Effect.exit(
-					service.verifyManagedAssetOwnership(userId, [
-						...ownedLocators,
-						{ type: "local", key: "permanent/unowned.png" },
-					]),
-				);
-				assertExitFails(exit, new UploadBadRequest({ reason: { code: "asset-forbidden" } }));
-			}),
-		testTimeout,
+	test.effect("rejects a partially owned locator set", () =>
+		Effect.gen(function* () {
+			const service = yield* ManagedAssetsService;
+			const exit = yield* Effect.exit(
+				service.verifyManagedAssetOwnership(userId, [
+					...ownedLocators,
+					{ type: "local", key: "permanent/unowned.png" },
+				]),
+			);
+			assertExitFails(exit, new UploadBadRequest({ reason: { code: "asset-forbidden" } }));
+		}),
 	);
 });
 
@@ -263,35 +259,32 @@ const downloadLayer = ManagedAssetsService.layer.pipe(
 );
 
 layer(downloadLayer)((test) => {
-	test.effect(
-		"returns one deterministic expiry for local and S3 download resolutions",
-		() =>
-			Effect.gen(function* () {
-				const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-				const service = yield* ManagedAssetsService;
-				const result = yield* service.resolveDownloads(user, downloadLocators);
-				const expiresAt = DateTime.formatIso(DateTime.makeUnsafe((now + 15 * 60) * 1000));
-				expect(result).toEqual<unknown>([
-					{
-						expiresAt,
-						asset: downloadLocators[0],
-						downloadUrl: "uploads/local/download?key=permanent/local.png",
-					},
-					{
-						expiresAt,
-						asset: downloadLocators[1],
-						downloadUrl: "https://s3.test/permanent/remote.svg",
-					},
-				]);
-				expect(yield* (yield* FakeS3Presigner).presigned).toEqual([
-					{
-						expiresInSeconds: 15 * 60,
-						key: "permanent/remote.svg",
-						contentDisposition: "attachment",
-					},
-				]);
-			}),
-		testTimeout,
+	test.effect("returns one deterministic expiry for local and S3 download resolutions", () =>
+		Effect.gen(function* () {
+			const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+			const service = yield* ManagedAssetsService;
+			const result = yield* service.resolveDownloads(user, downloadLocators);
+			const expiresAt = DateTime.formatIso(DateTime.makeUnsafe((now + 15 * 60) * 1000));
+			expect(result).toEqual<unknown>([
+				{
+					expiresAt,
+					asset: downloadLocators[0],
+					downloadUrl: "uploads/local/download?key=permanent/local.png",
+				},
+				{
+					expiresAt,
+					asset: downloadLocators[1],
+					downloadUrl: "https://s3.test/permanent/remote.svg",
+				},
+			]);
+			expect(yield* (yield* FakeS3Presigner).presigned).toEqual([
+				{
+					expiresInSeconds: 15 * 60,
+					key: "permanent/remote.svg",
+					contentDisposition: "attachment",
+				},
+			]);
+		}),
 	);
 });
 
@@ -309,42 +302,39 @@ const concurrentStagingLayer = ManagedAssetsService.layer.pipe(
 );
 
 layer(concurrentStagingLayer)((test) => {
-	test.effect(
-		"assigns concurrent staging ownership only to the conditional-create winner",
-		() =>
-			Effect.gen(function* () {
-				const bytes = new TextEncoder().encode("concurrent asset");
-				const sha256 = new CryptoHasher("sha256").update(bytes).digest("hex");
-				const input = () => ({
-					sha256,
-					ownerUserId: userId,
-					size: bytes.byteLength,
-					stream: Stream.make(bytes),
-					provider: "local" as const,
-					contentType: "application/octet-stream",
-				});
-				const managedAssets = yield* ManagedAssetsService;
-				const objectStorage = yield* FakeObjectStorage;
-				const staged = yield* Effect.all(
-					[
-						managedAssets.stageContentAddressedPermanentAsset(input()),
-						managedAssets.stageContentAddressedPermanentAsset(input()),
-					],
-					{ concurrency: "unbounded" },
-				);
-				expect(staged.map(({ created }) => created).sort((a, b) => Number(a) - Number(b))).toEqual([
-					false,
-					true,
-				]);
-				const loser = staged.find(({ created }) => !created);
-				expect(loser).toBeDefined();
-				if (loser) {
-					yield* managedAssets.cleanupStagedPermanentAsset(loser);
-				}
-				expect(yield* objectStorage.stored).not.toBeNull();
-				expect(yield* objectStorage.deletes).toBe(0);
-			}),
-		testTimeout,
+	test.effect("assigns concurrent staging ownership only to the conditional-create winner", () =>
+		Effect.gen(function* () {
+			const bytes = new TextEncoder().encode("concurrent asset");
+			const sha256 = new CryptoHasher("sha256").update(bytes).digest("hex");
+			const input = () => ({
+				sha256,
+				ownerUserId: userId,
+				size: bytes.byteLength,
+				stream: Stream.make(bytes),
+				provider: "local" as const,
+				contentType: "application/octet-stream",
+			});
+			const managedAssets = yield* ManagedAssetsService;
+			const objectStorage = yield* FakeObjectStorage;
+			const staged = yield* Effect.all(
+				[
+					managedAssets.stageContentAddressedPermanentAsset(input()),
+					managedAssets.stageContentAddressedPermanentAsset(input()),
+				],
+				{ concurrency: "unbounded" },
+			);
+			expect(staged.map(({ created }) => created).sort((a, b) => Number(a) - Number(b))).toEqual([
+				false,
+				true,
+			]);
+			const loser = staged.find(({ created }) => !created);
+			expect(loser).toBeDefined();
+			if (loser) {
+				yield* managedAssets.cleanupStagedPermanentAsset(loser);
+			}
+			expect(yield* objectStorage.stored).not.toBeNull();
+			expect(yield* objectStorage.deletes).toBe(0);
+		}),
 	);
 });
 
@@ -389,6 +379,5 @@ layer(racedRegistrationLayer)((test) => {
 				expect(yield* objectStorage.stored).toBeNull();
 				expect(yield* objectStorage.deletes).toBe(1);
 			}),
-		testTimeout,
 	);
 });

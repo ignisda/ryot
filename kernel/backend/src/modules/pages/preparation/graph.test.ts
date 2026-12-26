@@ -10,8 +10,7 @@ import type { PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest, testPluginPackageId } from "@ryot-io/contract/testing";
 import { pluginExportSpecifier } from "@ryot-io/plugin-client-contract";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { type ArtifactDescription, composeClientPage } from "./composition";
@@ -187,7 +186,6 @@ it.effect(
 				{ file: "module.css", artifactHash: "analytics-owner-hash" },
 			]);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -216,112 +214,23 @@ it.effect(
 			expect(pageSections(missingArtifact.identity)[0]?.module).toBeNull();
 			expect(pageSections((yield* analyticsGraph([])).identity)).toEqual([]);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"keeps unavailable lazy analytics sections out of automatic presentation inference",
-	() =>
-		Effect.gen(function* () {
-			const healthySection = analyticsPlugin("healthy-section", {
-				exports: {
-					unrelatedPage: {
-						kind: "page",
-						entry: "client/page.tsx",
-						settingsSchema: { fields: {} },
-						automaticEntityPresentations: true,
-					},
+it.effect("keeps unavailable lazy analytics sections out of automatic presentation inference", () =>
+	Effect.gen(function* () {
+		const healthySection = analyticsPlugin("healthy-section", {
+			exports: {
+				unrelatedPage: {
+					kind: "page",
+					entry: "client/page.tsx",
+					settingsSchema: { fields: {} },
+					automaticEntityPresentations: true,
 				},
-			});
-			const unavailableSection = analyticsPlugin("unavailable-section", {
-				entities: { entity: { gridPresentation: "card" } },
-				dependencies: { missing: dependencyReference("unavailable-dependency") },
-				exports: {
-					card: {
-						kind: "presentation",
-						entry: "client/card.tsx",
-						automaticEntityPresentations: false,
-					},
-				},
-			});
-			const graph = yield* analyticsGraph([healthySection, unavailableSection]);
-
-			expect(
-				pageSections(graph.identity).find(
-					({ ownerPluginId }) => ownerPluginId === healthySection.id,
-				),
-			).toMatchObject({ module: { binding: "activity" } });
-			expect(graph.identity.automaticRegistry).toEqual([]);
-			expect(graph.identity.kernelAutomaticFallback).toBeNull();
-			expect(graph.identity.eagerArtifactHashes).toEqual(["renderer", "runtime"]);
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"composes explicit plugin routes without inventing a home route",
-	() =>
-		Effect.gen(function* () {
-			const page = plugin("rootless", {
-				homeView: null,
-				routes: { "/items/new": "create", "/items/$id/edit": "edit" },
-				exports: Object.fromEntries(
-					["create", "edit"].map((name) => [
-						name,
-						{
-							kind: "page" as const,
-							entry: `client/${name}.tsx`,
-							settingsSchema: { fields: {} },
-							automaticEntityPresentations: false,
-						},
-					]),
-				),
-			});
-			const input = {
-				plugin: page,
-				plugins: [page],
-				exportName: "create",
-				runtimeArtifactHash: "runtime",
-				application: "plugin-route" as const,
-			};
-			const graph = yield* resolveClientPageGraph(input);
-			expect(yield* resolveClientPageGraph({ ...input, exportName: "edit" })).toEqual(graph);
-			const manifest = composeClientPage({
-				identity: graph.identity,
-				runtimeEntries: { bootstrap: "bootstrap.js" },
-				artifacts: new Map([
-					["runtime", runtimeArtifact],
-					["rootless-hash", moduleArtifact],
-				]),
-			});
-			expect(manifest.descriptor).toEqual({
-				automaticRegistry: [],
-				application: "plugin-route",
-				routes: {
-					routes: [
-						{
-							path: "/items/new",
-							module: { binding: "create", specifier: pluginExportSpecifier(page, "create") },
-						},
-						{
-							path: "/items/$id/edit",
-							module: { binding: "edit", specifier: pluginExportSpecifier(page, "edit") },
-						},
-					],
-				},
-			});
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"keeps eager dependencies separate from presentation-only transitive artifacts",
-	() => {
-		const dependency = plugin("dependency", { exports: {}, homeView: null });
-		const presentation = plugin("presentation", {
-			homeView: null,
+			},
+		});
+		const unavailableSection = analyticsPlugin("unavailable-section", {
 			entities: { entity: { gridPresentation: "card" } },
-			dependencies: { dependency: dependencyReference("dependency") },
+			dependencies: { missing: dependencyReference("unavailable-dependency") },
 			exports: {
 				card: {
 					kind: "presentation",
@@ -330,409 +239,452 @@ it.effect(
 				},
 			},
 		});
-		const page = plugin("page", {
-			homeView: null,
-			exports: {
-				main: {
-					kind: "page",
-					entry: "client/page.tsx",
-					settingsSchema: { fields: {} },
-					automaticEntityPresentations: true,
-				},
-			},
-		});
-		return Effect.gen(function* () {
-			const input = {
-				plugin: page,
-				exportName: "main",
-				application: "page" as const,
-				runtimeArtifactHash: "runtime-hash",
-				plugins: [page, dependency, presentation],
-			};
-			const first = yield* resolveClientPageGraph(input);
-			const reordered = yield* resolveClientPageGraph({
-				...input,
-				plugins: [presentation, page, dependency],
-			});
-			expect(first).toEqual(reordered);
-			expect(first.identity.eagerArtifactHashes).toEqual(["page-hash", "runtime-hash"]);
-			expect(first.identity.automaticRegistry[0]?.artifactClosure).toEqual([
-				"dependency-hash",
-				"presentation-hash",
-			]);
-			const changed = yield* resolveClientPageGraph({
-				...input,
-				runtimeArtifactHash: "new-runtime",
-			});
-			expect(changed.compositionKey).not.toBe(first.compositionKey);
-		});
-	},
-	testTimeout,
+		const graph = yield* analyticsGraph([healthySection, unavailableSection]);
+
+		expect(
+			pageSections(graph.identity).find(({ ownerPluginId }) => ownerPluginId === healthySection.id),
+		).toMatchObject({ module: { binding: "activity" } });
+		expect(graph.identity.automaticRegistry).toEqual([]);
+		expect(graph.identity.kernelAutomaticFallback).toBeNull();
+		expect(graph.identity.eagerArtifactHashes).toEqual(["renderer", "runtime"]);
+	}),
 );
 
-it.effect(
-	"stores route modules with home, ordered routes, and not-found bindings",
-	() =>
-		Effect.gen(function* () {
-			const page = plugin("routes", {
-				homeView: null,
-				notFoundPage: "not-found",
-				routes: { "/": "home", "/items/$id": "detail", "/items/new": "create" },
-				exports: Object.fromEntries(
-					["home", "detail", "create", "not-found"].map((name) => [
-						name,
-						{
-							kind: "page" as const,
-							entry: "client/page.tsx",
-							settingsSchema: { fields: {} },
-							automaticEntityPresentations: false,
-						},
-					]),
-				),
-			});
-			const graph = yield* resolveClientPageGraph({
-				plugin: page,
-				plugins: [page],
-				exportName: "detail",
-				application: "plugin-route",
-				runtimeArtifactHash: "runtime",
-			});
-			const manifest = composeClientPage({
-				identity: graph.identity,
-				runtimeEntries: { bootstrap: "bootstrap.js" },
-				artifacts: new Map([
-					["runtime", runtimeArtifact],
-					["routes-hash", moduleArtifact],
+it.effect("composes explicit plugin routes without inventing a home route", () =>
+	Effect.gen(function* () {
+		const page = plugin("rootless", {
+			homeView: null,
+			routes: { "/items/new": "create", "/items/$id/edit": "edit" },
+			exports: Object.fromEntries(
+				["create", "edit"].map((name) => [
+					name,
+					{
+						kind: "page" as const,
+						entry: `client/${name}.tsx`,
+						settingsSchema: { fields: {} },
+						automaticEntityPresentations: false,
+					},
 				]),
-			});
-			const expectedRoutes = {
-				home: { binding: "home", specifier: pluginExportSpecifier(page, "home") },
-				notFound: { binding: "not-found", specifier: pluginExportSpecifier(page, "not-found") },
+			),
+		});
+		const input = {
+			plugin: page,
+			plugins: [page],
+			exportName: "create",
+			runtimeArtifactHash: "runtime",
+			application: "plugin-route" as const,
+		};
+		const graph = yield* resolveClientPageGraph(input);
+		expect(yield* resolveClientPageGraph({ ...input, exportName: "edit" })).toEqual(graph);
+		const manifest = composeClientPage({
+			identity: graph.identity,
+			runtimeEntries: { bootstrap: "bootstrap.js" },
+			artifacts: new Map([
+				["runtime", runtimeArtifact],
+				["rootless-hash", moduleArtifact],
+			]),
+		});
+		expect(manifest.descriptor).toEqual({
+			automaticRegistry: [],
+			application: "plugin-route",
+			routes: {
 				routes: [
 					{
 						path: "/items/new",
 						module: { binding: "create", specifier: pluginExportSpecifier(page, "create") },
 					},
 					{
-						path: "/items/$id",
-						module: { binding: "detail", specifier: pluginExportSpecifier(page, "detail") },
+						path: "/items/$id/edit",
+						module: { binding: "edit", specifier: pluginExportSpecifier(page, "edit") },
 					},
 				],
-			};
-			expect(graph.identity.application).toBe("plugin-route");
-			if (graph.identity.application === "plugin-route") {
-				expect(graph.identity.routes).toEqual(expectedRoutes);
-			}
-			expect(manifest.descriptor).toEqual({
-				automaticRegistry: [],
-				routes: expectedRoutes,
-				application: "plugin-route",
-			});
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"eager wins over presentation-only dependencies",
-	() => {
-		const page = plugin("page", {
-			homeView: null,
-			dependencies: { dependency: dependencyReference("dependency") },
-			exports: {
-				main: {
-					kind: "page",
-					entry: "client/page.tsx",
-					settingsSchema: { fields: {} },
-					automaticEntityPresentations: true,
-				},
 			},
 		});
-		const dependency = plugin("dependency", {
+	}),
+);
+
+it.effect("keeps eager dependencies separate from presentation-only transitive artifacts", () => {
+	const dependency = plugin("dependency", { exports: {}, homeView: null });
+	const presentation = plugin("presentation", {
+		homeView: null,
+		entities: { entity: { gridPresentation: "card" } },
+		dependencies: { dependency: dependencyReference("dependency") },
+		exports: {
+			card: { kind: "presentation", entry: "client/card.tsx", automaticEntityPresentations: false },
+		},
+	});
+	const page = plugin("page", {
+		homeView: null,
+		exports: {
+			main: {
+				kind: "page",
+				entry: "client/page.tsx",
+				settingsSchema: { fields: {} },
+				automaticEntityPresentations: true,
+			},
+		},
+	});
+	return Effect.gen(function* () {
+		const input = {
+			plugin: page,
+			exportName: "main",
+			application: "page" as const,
+			runtimeArtifactHash: "runtime-hash",
+			plugins: [page, dependency, presentation],
+		};
+		const first = yield* resolveClientPageGraph(input);
+		const reordered = yield* resolveClientPageGraph({
+			...input,
+			plugins: [presentation, page, dependency],
+		});
+		expect(first).toEqual(reordered);
+		expect(first.identity.eagerArtifactHashes).toEqual(["page-hash", "runtime-hash"]);
+		expect(first.identity.automaticRegistry[0]?.artifactClosure).toEqual([
+			"dependency-hash",
+			"presentation-hash",
+		]);
+		const changed = yield* resolveClientPageGraph({ ...input, runtimeArtifactHash: "new-runtime" });
+		expect(changed.compositionKey).not.toBe(first.compositionKey);
+	});
+});
+
+it.effect("stores route modules with home, ordered routes, and not-found bindings", () =>
+	Effect.gen(function* () {
+		const page = plugin("routes", {
 			homeView: null,
-			entities: { entity: { listPresentation: "card" } },
+			notFoundPage: "not-found",
+			routes: { "/": "home", "/items/$id": "detail", "/items/new": "create" },
+			exports: Object.fromEntries(
+				["home", "detail", "create", "not-found"].map((name) => [
+					name,
+					{
+						kind: "page" as const,
+						entry: "client/page.tsx",
+						settingsSchema: { fields: {} },
+						automaticEntityPresentations: false,
+					},
+				]),
+			),
+		});
+		const graph = yield* resolveClientPageGraph({
+			plugin: page,
+			plugins: [page],
+			exportName: "detail",
+			application: "plugin-route",
+			runtimeArtifactHash: "runtime",
+		});
+		const manifest = composeClientPage({
+			identity: graph.identity,
+			runtimeEntries: { bootstrap: "bootstrap.js" },
+			artifacts: new Map([
+				["runtime", runtimeArtifact],
+				["routes-hash", moduleArtifact],
+			]),
+		});
+		const expectedRoutes = {
+			home: { binding: "home", specifier: pluginExportSpecifier(page, "home") },
+			notFound: { binding: "not-found", specifier: pluginExportSpecifier(page, "not-found") },
+			routes: [
+				{
+					path: "/items/new",
+					module: { binding: "create", specifier: pluginExportSpecifier(page, "create") },
+				},
+				{
+					path: "/items/$id",
+					module: { binding: "detail", specifier: pluginExportSpecifier(page, "detail") },
+				},
+			],
+		};
+		expect(graph.identity.application).toBe("plugin-route");
+		if (graph.identity.application === "plugin-route") {
+			expect(graph.identity.routes).toEqual(expectedRoutes);
+		}
+		expect(manifest.descriptor).toEqual({
+			automaticRegistry: [],
+			routes: expectedRoutes,
+			application: "plugin-route",
+		});
+	}),
+);
+
+it.effect("eager wins over presentation-only dependencies", () => {
+	const page = plugin("page", {
+		homeView: null,
+		dependencies: { dependency: dependencyReference("dependency") },
+		exports: {
+			main: {
+				kind: "page",
+				entry: "client/page.tsx",
+				settingsSchema: { fields: {} },
+				automaticEntityPresentations: true,
+			},
+		},
+	});
+	const dependency = plugin("dependency", {
+		homeView: null,
+		entities: { entity: { listPresentation: "card" } },
+		exports: {
+			card: { kind: "presentation", entry: "client/card.tsx", automaticEntityPresentations: false },
+		},
+	});
+	return Effect.gen(function* () {
+		const graph = yield* resolveClientPageGraph({
+			plugin: page,
+			exportName: "main",
+			application: "page",
+			plugins: [page, dependency],
+			runtimeArtifactHash: "runtime",
+		});
+		expect(graph.identity.eagerArtifactHashes).toContain("dependency-hash");
+		expect(graph.identity.automaticRegistry[0]?.artifactClosure).toEqual(["dependency-hash"]);
+	});
+});
+
+it.effect("binds equal metadata names and importer-local aliases to independent packages", () =>
+	Effect.gen(function* () {
+		const pageExport = {
+			kind: "page" as const,
+			entry: "client/page.tsx",
+			settingsSchema: { fields: {} },
+			automaticEntityPresentations: false,
+		};
+		const leftDependency = plugin("left-dependency", {
+			homeView: null,
 			exports: {
-				card: {
-					kind: "presentation",
-					entry: "client/card.tsx",
+				common: {
+					kind: "component",
+					entry: "client/common.tsx",
 					automaticEntityPresentations: false,
 				},
 			},
 		});
-		return Effect.gen(function* () {
-			const graph = yield* resolveClientPageGraph({
-				plugin: page,
-				exportName: "main",
-				application: "page",
-				plugins: [page, dependency],
-				runtimeArtifactHash: "runtime",
-			});
-			expect(graph.identity.eagerArtifactHashes).toContain("dependency-hash");
-			expect(graph.identity.automaticRegistry[0]?.artifactClosure).toEqual(["dependency-hash"]);
+		const rightDependency = plugin("right-dependency", {
+			homeView: null,
+			exports: {
+				common: {
+					kind: "component",
+					entry: "client/common.tsx",
+					automaticEntityPresentations: false,
+				},
+			},
 		});
-	},
-	testTimeout,
+		const left = plugin("left", {
+			homeView: null,
+			exports: { main: pageExport },
+			dependencies: { whiskey: dependencyReference("left-dependency") },
+		});
+		const right = plugin("right", {
+			homeView: null,
+			exports: { main: pageExport },
+			dependencies: { whiskey: dependencyReference("right-dependency") },
+		});
+		const root = plugin("root", {
+			homeView: null,
+			exports: { main: pageExport },
+			dependencies: { left: dependencyReference("left"), right: dependencyReference("right") },
+		});
+		const plugins = Array.from([root, left, right, leftDependency, rightDependency], (entry) => ({
+			...entry,
+			manifest: {
+				...entry.manifest,
+				metadata: { ...entry.manifest.metadata, name: { key: "test.whiskey" } },
+			},
+		}));
+		const graph = yield* resolveClientPageGraph({
+			plugins,
+			plugin: root,
+			exportName: "main",
+			application: "page",
+			runtimeArtifactHash: "runtime",
+		});
+		expect(graph.identity.contributors.filter(({ kind }) => kind === "plugin")).toHaveLength(5);
+		const manifest = composeClientPage({
+			identity: graph.identity,
+			runtimeEntries: { bootstrap: "bootstrap.js" },
+			artifacts: new Map<string, ArtifactDescription>([
+				["runtime", runtimeArtifact],
+				...[
+					"root-hash",
+					"left-hash",
+					"right-hash",
+					"left-dependency-hash",
+					"right-dependency-hash",
+				].map((hash) => [hash, moduleArtifact] as const),
+			]),
+		});
+		for (const [contributor, name] of [
+			[leftDependency, "common"],
+			[rightDependency, "common"],
+			[left, "main"],
+			[right, "main"],
+		] as const) {
+			expect(manifest.imports[pluginExportSpecifier(contributor, name)]).toEqual<unknown>({
+				file: "module.js",
+				artifactHash: contributor.clientArtifactHash,
+			});
+		}
+	}),
 );
 
-it.effect(
-	"binds equal metadata names and importer-local aliases to independent packages",
-	() =>
-		Effect.gen(function* () {
-			const pageExport = {
-				kind: "page" as const,
-				entry: "client/page.tsx",
-				settingsSchema: { fields: {} },
-				automaticEntityPresentations: false,
-			};
-			const leftDependency = plugin("left-dependency", {
-				homeView: null,
-				exports: {
-					common: {
-						kind: "component",
-						entry: "client/common.tsx",
-						automaticEntityPresentations: false,
-					},
-				},
-			});
-			const rightDependency = plugin("right-dependency", {
-				homeView: null,
-				exports: {
-					common: {
-						kind: "component",
-						entry: "client/common.tsx",
-						automaticEntityPresentations: false,
-					},
-				},
-			});
-			const left = plugin("left", {
-				homeView: null,
-				exports: { main: pageExport },
-				dependencies: { whiskey: dependencyReference("left-dependency") },
-			});
-			const right = plugin("right", {
-				homeView: null,
-				exports: { main: pageExport },
-				dependencies: { whiskey: dependencyReference("right-dependency") },
-			});
-			const root = plugin("root", {
-				homeView: null,
-				exports: { main: pageExport },
-				dependencies: { left: dependencyReference("left"), right: dependencyReference("right") },
-			});
-			const plugins = Array.from([root, left, right, leftDependency, rightDependency], (entry) => ({
-				...entry,
-				manifest: {
-					...entry.manifest,
-					metadata: { ...entry.manifest.metadata, name: { key: "test.whiskey" } },
-				},
-			}));
-			const graph = yield* resolveClientPageGraph({
-				plugins,
-				plugin: root,
-				exportName: "main",
-				application: "page",
-				runtimeArtifactHash: "runtime",
-			});
-			expect(graph.identity.contributors.filter(({ kind }) => kind === "plugin")).toHaveLength(5);
-			const manifest = composeClientPage({
-				identity: graph.identity,
-				runtimeEntries: { bootstrap: "bootstrap.js" },
-				artifacts: new Map<string, ArtifactDescription>([
-					["runtime", runtimeArtifact],
-					...[
-						"root-hash",
-						"left-hash",
-						"right-hash",
-						"left-dependency-hash",
-						"right-dependency-hash",
-					].map((hash) => [hash, moduleArtifact] as const),
-				]),
-			});
-			for (const [contributor, name] of [
-				[leftDependency, "common"],
-				[rightDependency, "common"],
-				[left, "main"],
-				[right, "main"],
-			] as const) {
-				expect(manifest.imports[pluginExportSpecifier(contributor, name)]).toEqual<unknown>({
-					file: "module.js",
-					artifactHash: contributor.clientArtifactHash,
-				});
-			}
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"composes without ready dependencies that ship no client",
-	() =>
-		Effect.gen(function* () {
-			const pageExport = {
-				kind: "page" as const,
-				entry: "client/page.tsx",
-				settingsSchema: { fields: {} },
-				automaticEntityPresentations: false,
-			};
-			const { client: _, ...backendOnly } = plugin("backend-only", {
-				exports: {},
-				homeView: null,
-			}).manifest;
-			const dependency = { ...plugin("backend-only", { homeView: null }), manifest: backendOnly };
-			const root = plugin("query-consumer", {
-				homeView: null,
-				exports: { main: pageExport },
-				dependencies: { library: dependencyReference("backend-only") },
-			});
-			const graph = yield* resolveClientPageGraph({
-				plugin: root,
-				exportName: "main",
-				application: "page",
-				plugins: [root, dependency],
-				runtimeArtifactHash: "runtime",
-			});
-			expect(
-				graph.identity.contributors.flatMap((contributor) =>
-					contributor.kind === "plugin" ? [contributor.pluginId] : [],
-				),
-			).toEqual<unknown>([root.id]);
-			expect(
-				(yield* Effect.flip(
-					resolveClientPageGraph({
-						plugin: root,
-						exportName: "main",
-						application: "page",
-						runtimeArtifactHash: "runtime",
-						plugins: [root, { ...dependency, health: "failed" }],
-					}),
-				)).reason,
-			).toEqual<unknown>({
-				code: "dependency-unavailable",
-				reference: dependencyReference("backend-only"),
-			});
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"keeps the exact selected export when pages share a source entry",
-	() =>
-		Effect.gen(function* () {
-			const declaration = {
-				kind: "page" as const,
-				entry: "client/page.tsx",
-				settingsSchema: { fields: {} },
-				automaticEntityPresentations: false,
-			};
-			const page = plugin("shared-source", {
-				homeView: null,
-				exports: { first: declaration, second: declaration },
-			});
-			const input = {
-				plugin: page,
-				plugins: [page],
-				exportName: "second",
-				application: "page" as const,
-				runtimeArtifactHash: "runtime",
-			};
-			const graph = yield* resolveClientPageGraph(input);
-			const manifest = composeClientPage({
-				identity: graph.identity,
-				runtimeEntries: { bootstrap: "bootstrap.js" },
-				artifacts: new Map([
-					["runtime", runtimeArtifact],
-					["shared-source-hash", moduleArtifact],
-				]),
-			});
-			expect(manifest.descriptor).toEqual({
-				sections: null,
-				application: "page",
-				automaticRegistry: [],
-				entry: { binding: "second", specifier: pluginExportSpecifier(page, "second") },
-			});
-			expect(
-				(yield* resolveClientPageGraph({ ...input, exportName: "first" })).compositionKey,
-			).not.toBe(graph.compositionKey);
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"reports dependency cycles and never substitutes a same-name package",
-	() =>
-		Effect.gen(function* () {
-			const pageExport = {
-				kind: "page" as const,
-				entry: "client/page.tsx",
-				settingsSchema: { fields: {} },
-				automaticEntityPresentations: false,
-			};
-			const left = plugin("cycle-left", {
-				homeView: null,
-				exports: { main: pageExport },
-				dependencies: { next: dependencyReference("cycle-right") },
-			});
-			const right = plugin("cycle-right", {
-				homeView: null,
-				exports: { main: pageExport },
-				dependencies: { next: dependencyReference("cycle-left") },
-			});
-			const input = {
-				plugin: left,
-				exportName: "main",
-				plugins: [left, right],
-				application: "page" as const,
-				runtimeArtifactHash: "runtime",
-			};
-			expect((yield* Effect.flip(resolveClientPageGraph(input))).reason).toEqual<unknown>({
-				code: "dependency-cycle",
-				pluginIds: [left.id, right.id, left.id],
-			});
-			expect(
-				(yield* Effect.flip(resolveClientPageGraph({ ...input, plugins: [left] }))).reason,
-			).toEqual({ code: "dependency-unavailable", reference: dependencyReference("cycle-right") });
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"rejects missing imported exports and targets absent from the importing alias map",
-	() =>
-		Effect.gen(function* () {
-			const pageExport = {
-				kind: "page" as const,
-				entry: "client/page.tsx",
-				settingsSchema: { fields: {} },
-				automaticEntityPresentations: false,
-			};
-			const target = plugin("import-target", { exports: {}, homeView: null });
-			const importer = {
-				...plugin("importer", {
-					homeView: null,
-					exports: { main: pageExport },
-					dependencies: { whiskey: dependencyReference("import-target") },
+it.effect("composes without ready dependencies that ship no client", () =>
+	Effect.gen(function* () {
+		const pageExport = {
+			kind: "page" as const,
+			entry: "client/page.tsx",
+			settingsSchema: { fields: {} },
+			automaticEntityPresentations: false,
+		};
+		const { client: _, ...backendOnly } = plugin("backend-only", {
+			exports: {},
+			homeView: null,
+		}).manifest;
+		const dependency = { ...plugin("backend-only", { homeView: null }), manifest: backendOnly };
+		const root = plugin("query-consumer", {
+			homeView: null,
+			exports: { main: pageExport },
+			dependencies: { library: dependencyReference("backend-only") },
+		});
+		const graph = yield* resolveClientPageGraph({
+			plugin: root,
+			exportName: "main",
+			application: "page",
+			plugins: [root, dependency],
+			runtimeArtifactHash: "runtime",
+		});
+		expect(
+			graph.identity.contributors.flatMap((contributor) =>
+				contributor.kind === "plugin" ? [contributor.pluginId] : [],
+			),
+		).toEqual<unknown>([root.id]);
+		expect(
+			(yield* Effect.flip(
+				resolveClientPageGraph({
+					plugin: root,
+					exportName: "main",
+					application: "page",
+					runtimeArtifactHash: "runtime",
+					plugins: [root, { ...dependency, health: "failed" }],
 				}),
-				clientImports: [{ exportName: "missing", reference: dependencyReference("import-target") }],
-			};
-			const input = {
-				plugin: importer,
-				exportName: "main",
-				plugins: [importer, target],
-				application: "page" as const,
-				runtimeArtifactHash: "runtime",
-			};
-			expect((yield* Effect.flip(resolveClientPageGraph(input))).reason).toEqual({
-				code: "export-not-found",
-				exportName: pluginExportSpecifier(target, "missing"),
-			});
-			const undeclared = { ...importer, manifest: { ...importer.manifest, dependencies: {} } };
-			expect(
-				(yield* Effect.flip(
-					resolveClientPageGraph({ ...input, plugin: undeclared, plugins: [undeclared, target] }),
-				)).reason,
-			).toEqual({
-				importer: importer.id,
-				code: "dependency-undeclared",
-				reference: dependencyReference("import-target"),
-			});
-		}),
-	testTimeout,
+			)).reason,
+		).toEqual<unknown>({
+			code: "dependency-unavailable",
+			reference: dependencyReference("backend-only"),
+		});
+	}),
+);
+
+it.effect("keeps the exact selected export when pages share a source entry", () =>
+	Effect.gen(function* () {
+		const declaration = {
+			kind: "page" as const,
+			entry: "client/page.tsx",
+			settingsSchema: { fields: {} },
+			automaticEntityPresentations: false,
+		};
+		const page = plugin("shared-source", {
+			homeView: null,
+			exports: { first: declaration, second: declaration },
+		});
+		const input = {
+			plugin: page,
+			plugins: [page],
+			exportName: "second",
+			application: "page" as const,
+			runtimeArtifactHash: "runtime",
+		};
+		const graph = yield* resolveClientPageGraph(input);
+		const manifest = composeClientPage({
+			identity: graph.identity,
+			runtimeEntries: { bootstrap: "bootstrap.js" },
+			artifacts: new Map([
+				["runtime", runtimeArtifact],
+				["shared-source-hash", moduleArtifact],
+			]),
+		});
+		expect(manifest.descriptor).toEqual({
+			sections: null,
+			application: "page",
+			automaticRegistry: [],
+			entry: { binding: "second", specifier: pluginExportSpecifier(page, "second") },
+		});
+		expect(
+			(yield* resolveClientPageGraph({ ...input, exportName: "first" })).compositionKey,
+		).not.toBe(graph.compositionKey);
+	}),
+);
+
+it.effect("reports dependency cycles and never substitutes a same-name package", () =>
+	Effect.gen(function* () {
+		const pageExport = {
+			kind: "page" as const,
+			entry: "client/page.tsx",
+			settingsSchema: { fields: {} },
+			automaticEntityPresentations: false,
+		};
+		const left = plugin("cycle-left", {
+			homeView: null,
+			exports: { main: pageExport },
+			dependencies: { next: dependencyReference("cycle-right") },
+		});
+		const right = plugin("cycle-right", {
+			homeView: null,
+			exports: { main: pageExport },
+			dependencies: { next: dependencyReference("cycle-left") },
+		});
+		const input = {
+			plugin: left,
+			exportName: "main",
+			plugins: [left, right],
+			application: "page" as const,
+			runtimeArtifactHash: "runtime",
+		};
+		expect((yield* Effect.flip(resolveClientPageGraph(input))).reason).toEqual<unknown>({
+			code: "dependency-cycle",
+			pluginIds: [left.id, right.id, left.id],
+		});
+		expect(
+			(yield* Effect.flip(resolveClientPageGraph({ ...input, plugins: [left] }))).reason,
+		).toEqual({ code: "dependency-unavailable", reference: dependencyReference("cycle-right") });
+	}),
+);
+
+it.effect("rejects missing imported exports and targets absent from the importing alias map", () =>
+	Effect.gen(function* () {
+		const pageExport = {
+			kind: "page" as const,
+			entry: "client/page.tsx",
+			settingsSchema: { fields: {} },
+			automaticEntityPresentations: false,
+		};
+		const target = plugin("import-target", { exports: {}, homeView: null });
+		const importer = {
+			...plugin("importer", {
+				homeView: null,
+				exports: { main: pageExport },
+				dependencies: { whiskey: dependencyReference("import-target") },
+			}),
+			clientImports: [{ exportName: "missing", reference: dependencyReference("import-target") }],
+		};
+		const input = {
+			plugin: importer,
+			exportName: "main",
+			plugins: [importer, target],
+			application: "page" as const,
+			runtimeArtifactHash: "runtime",
+		};
+		expect((yield* Effect.flip(resolveClientPageGraph(input))).reason).toEqual({
+			code: "export-not-found",
+			exportName: pluginExportSpecifier(target, "missing"),
+		});
+		const undeclared = { ...importer, manifest: { ...importer.manifest, dependencies: {} } };
+		expect(
+			(yield* Effect.flip(
+				resolveClientPageGraph({ ...input, plugin: undeclared, plugins: [undeclared, target] }),
+			)).reason,
+		).toEqual({
+			importer: importer.id,
+			code: "dependency-undeclared",
+			reference: dependencyReference("import-target"),
+		});
+	}),
 );

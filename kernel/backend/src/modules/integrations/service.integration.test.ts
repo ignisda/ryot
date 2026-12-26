@@ -21,8 +21,7 @@ import {
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Logger, Ref } from "effect";
 
 import {
@@ -264,21 +263,18 @@ describe("update", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"preserves a stored secret omitted from a provider settings update",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					const updated = yield* service.update(muIntegration.userId, muIntegration.id, {
-						providerSpecifics: { kind: "mu", baseUrl: "https://new.example.com" },
-					});
+		test.effect("preserves a stored secret omitted from a provider settings update", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				const updated = yield* service.update(muIntegration.userId, muIntegration.id, {
+					providerSpecifics: { kind: "mu", baseUrl: "https://new.example.com" },
+				});
 
-					expect(updated).toEqual({ id: muIntegration.id });
-					expect(
-						(yield* (yield* FakeIntegrationDependencies).storedIntegration)?.providerSpecifics,
-					).toEqual({ kind: "mu", token: "stored-token", baseUrl: "https://new.example.com" });
-				}),
-			testTimeout,
+				expect(updated).toEqual({ id: muIntegration.id });
+				expect(
+					(yield* (yield* FakeIntegrationDependencies).storedIntegration)?.providerSpecifics,
+				).toEqual({ kind: "mu", token: "stored-token", baseUrl: "https://new.example.com" });
+			}),
 		);
 	});
 
@@ -313,23 +309,20 @@ describe("update", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"does not expose stored settings to a replacement provider owner",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					const error = yield* Effect.flip(
-						service.update(sharedProviderIntegration.userId, sharedProviderIntegration.id, {
-							providerSpecifics: { token: "replacement-token" },
-						}),
-					);
+		test.effect("does not expose stored settings to a replacement provider owner", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				const error = yield* Effect.flip(
+					service.update(sharedProviderIntegration.userId, sharedProviderIntegration.id, {
+						providerSpecifics: { token: "replacement-token" },
+					}),
+				);
 
-					expect(error).toMatchObject({
-						reason: { code: "provider-not-found", provider: "shared-provider" },
-					});
-					expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual([]);
-				}),
-			testTimeout,
+				expect(error).toMatchObject({
+					reason: { code: "provider-not-found", provider: "shared-provider" },
+				});
+				expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual([]);
+			}),
 		);
 	});
 
@@ -364,18 +357,15 @@ describe("update", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"requires the provider entitlement before updating an existing integration",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					const exit = yield* Effect.exit(
-						service.update(proSinkIntegration.userId, proSinkIntegration.id, { isDisabled: true }),
-					);
+		test.effect("requires the provider entitlement before updating an existing integration", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				const exit = yield* Effect.exit(
+					service.update(proSinkIntegration.userId, proSinkIntegration.id, { isDisabled: true }),
+				);
 
-					assertExitFails(exit, entitlementRequired("pro"));
-				}),
-			testTimeout,
+				assertExitFails(exit, entitlementRequired("pro"));
+			}),
 		);
 	});
 });
@@ -409,28 +399,25 @@ describe("create", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"returns only the id without fetching client detail after persisting secrets",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					for (const [minimumProgress, maximumProgress] of [
-						[0, 100],
-						[50, 50],
-					] as const) {
-						const result = yield* service.create(user, {
-							minimumProgress,
-							maximumProgress,
-							providerSpecifics: { token: "create-secret" },
-							provider: { ...pushProvider.reference, slug: pushProvider.slug },
-						});
-						expect(result).toEqual({ id: makeIntegration().id });
-					}
-					expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)?.input).toEqual({
-						token: "create-secret",
+		test.effect("returns only the id without fetching client detail after persisting secrets", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				for (const [minimumProgress, maximumProgress] of [
+					[0, 100],
+					[50, 50],
+				] as const) {
+					const result = yield* service.create(user, {
+						minimumProgress,
+						maximumProgress,
+						providerSpecifics: { token: "create-secret" },
+						provider: { ...pushProvider.reference, slug: pushProvider.slug },
 					});
-				}),
-			testTimeout,
+					expect(result).toEqual({ id: makeIntegration().id });
+				}
+				expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)?.input).toEqual({
+					token: "create-secret",
+				});
+			}),
 		);
 	});
 
@@ -444,52 +431,46 @@ describe("create", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"rejects out-of-range and reversed progress thresholds before persisting",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					for (const [minimumProgress, maximumProgress, reason] of [
-						[-1, 95, { value: -1, field: "minimumProgress", code: "progress-out-of-range" }],
-						[101, 101, { value: 101, field: "minimumProgress", code: "progress-out-of-range" }],
-						[2, 101, { value: 101, field: "maximumProgress", code: "progress-out-of-range" }],
-						[96, 95, { minimumProgress: 96, maximumProgress: 95, code: "invalid-progress-range" }],
-					] as const) {
-						assertExitFails(
-							yield* Effect.exit(
-								service.create(user, {
-									minimumProgress,
-									maximumProgress,
-									providerSpecifics: { token: "create-secret" },
-									provider: { ...pushProvider.reference, slug: pushProvider.slug },
-								}),
-							),
-							new IntegrationRequestError({ reason }),
-						);
-					}
-				}),
-			testTimeout,
+		test.effect("rejects out-of-range and reversed progress thresholds before persisting", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				for (const [minimumProgress, maximumProgress, reason] of [
+					[-1, 95, { value: -1, field: "minimumProgress", code: "progress-out-of-range" }],
+					[101, 101, { value: 101, field: "minimumProgress", code: "progress-out-of-range" }],
+					[2, 101, { value: 101, field: "maximumProgress", code: "progress-out-of-range" }],
+					[96, 95, { minimumProgress: 96, maximumProgress: 95, code: "invalid-progress-range" }],
+				] as const) {
+					assertExitFails(
+						yield* Effect.exit(
+							service.create(user, {
+								minimumProgress,
+								maximumProgress,
+								providerSpecifics: { token: "create-secret" },
+								provider: { ...pushProvider.reference, slug: pushProvider.slug },
+							}),
+						),
+						new IntegrationRequestError({ reason }),
+					);
+				}
+			}),
 		);
 
-		test.effect(
-			"rejects settings over the integration settings cap",
-			() =>
-				Effect.gen(function* () {
-					const error = yield* Effect.flip(
-						(yield* IntegrationsService).create(user, {
-							provider: { ...pushProvider.reference, slug: pushProvider.slug },
-							providerSpecifics: { token: "x".repeat(INTEGRATION_LIMITS.settingsBytes) },
-						}),
-					);
-					expect(error).toBeInstanceOf(IntegrationRequestError);
-					expect(error).toMatchObject({
-						reason: {
-							code: "integration-settings-too-large",
-							maxBytes: INTEGRATION_LIMITS.settingsBytes,
-						},
-					});
-				}),
-			testTimeout,
+		test.effect("rejects settings over the integration settings cap", () =>
+			Effect.gen(function* () {
+				const error = yield* Effect.flip(
+					(yield* IntegrationsService).create(user, {
+						provider: { ...pushProvider.reference, slug: pushProvider.slug },
+						providerSpecifics: { token: "x".repeat(INTEGRATION_LIMITS.settingsBytes) },
+					}),
+				);
+				expect(error).toBeInstanceOf(IntegrationRequestError);
+				expect(error).toMatchObject({
+					reason: {
+						code: "integration-settings-too-large",
+						maxBytes: INTEGRATION_LIMITS.settingsBytes,
+					},
+				});
+			}),
 		);
 	});
 
@@ -516,21 +497,18 @@ describe("create", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"requires the provider entitlement before creating an integration",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					const exit = yield* Effect.exit(
-						service.create(user, {
-							providerSpecifics: {},
-							provider: { ...proSinkProvider.reference, slug: "pro-sink" },
-						}),
-					);
+		test.effect("requires the provider entitlement before creating an integration", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				const exit = yield* Effect.exit(
+					service.create(user, {
+						providerSpecifics: {},
+						provider: { ...proSinkProvider.reference, slug: "pro-sink" },
+					}),
+				);
 
-					assertExitFails(exit, entitlementRequired("pro"));
-				}),
-			testTimeout,
+				assertExitFails(exit, entitlementRequired("pro"));
+			}),
 		);
 	});
 });
@@ -559,14 +537,11 @@ describe("installation availability", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"skips scheduled yank runs for an unavailable system installation",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					expect(yield* service.prepareYankRuns(null)).toBeUndefined();
-				}),
-			testTimeout,
+		test.effect("skips scheduled yank runs for an unavailable system installation", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				expect(yield* service.prepareYankRuns(null)).toBeUndefined();
+			}),
 		);
 	});
 });
@@ -634,39 +609,33 @@ describe("prepareYankRuns", () => {
 		});
 
 	layer(layerFor(true, false))((test) => {
-		test.effect(
-			"rechecks missing setup on each tick without creating reports",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					expect(yield* service.prepareYankRuns(null)).toBeUndefined();
-					expect(yield* service.prepareYankRuns(null)).toBeUndefined();
-					expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual(
-						Array.from({ length: 2 }, () => ({
-							method: "evaluateIntegration",
-							input: {
-								settings: {},
-								providerSlug: "theta",
-								userId: yankIntegration.userId,
-								integrationId: yankIntegration.id,
-								installationId: "example-installation-id",
-								resolved: { script: null, source: registeredYank },
-							},
-						})),
-					);
-				}),
-			testTimeout,
+		test.effect("rechecks missing setup on each tick without creating reports", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				expect(yield* service.prepareYankRuns(null)).toBeUndefined();
+				expect(yield* service.prepareYankRuns(null)).toBeUndefined();
+				expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual(
+					Array.from({ length: 2 }, () => ({
+						method: "evaluateIntegration",
+						input: {
+							settings: {},
+							providerSlug: "theta",
+							userId: yankIntegration.userId,
+							integrationId: yankIntegration.id,
+							installationId: "example-installation-id",
+							resolved: { script: null, source: registeredYank },
+						},
+					})),
+				);
+			}),
 		);
 	});
 
 	layer(layerFor(true, true, true))((test) => {
-		test.effect(
-			"waits without admitting when the executable is unavailable",
-			() =>
-				Effect.gen(function* () {
-					expect(yield* (yield* IntegrationsService).prepareYankRuns(null)).toBeUndefined();
-				}),
-			testTimeout,
+		test.effect("waits without admitting when the executable is unavailable", () =>
+			Effect.gen(function* () {
+				expect(yield* (yield* IntegrationsService).prepareYankRuns(null)).toBeUndefined();
+			}),
 		);
 	});
 });
@@ -702,18 +671,15 @@ describe("releaseRecoveryRun", () => {
 				}),
 			}),
 		)((test) => {
-			test.effect(
-				`cancels a disabled account's ${status} run with pins=${pinned}`,
-				() =>
-					Effect.gen(function* () {
-						const service = yield* IntegrationsService;
-						expect(yield* service.releaseRecoveryRun({ ...run, integrationId })).toBe(false);
-						expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual([
-							{ method: "cancel", input: ingestionTestScope },
-							{ method: "settle", input: { status: "cancelled", scope: ingestionTestScope } },
-						]);
-					}),
-				testTimeout,
+			test.effect(`cancels a disabled account's ${status} run with pins=${pinned}`, () =>
+				Effect.gen(function* () {
+					const service = yield* IntegrationsService;
+					expect(yield* service.releaseRecoveryRun({ ...run, integrationId })).toBe(false);
+					expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual([
+						{ method: "cancel", input: ingestionTestScope },
+						{ method: "settle", input: { status: "cancelled", scope: ingestionTestScope } },
+					]);
+				}),
 			);
 		});
 	}
@@ -729,15 +695,12 @@ describe("releaseRecoveryRun", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"releases an active account's pinned pending run",
-			() =>
-				Effect.gen(function* () {
-					expect(
-						yield* (yield* IntegrationsService).releaseRecoveryRun({ ...run, integrationId }),
-					).toBe(true);
-				}),
-			testTimeout,
+		test.effect("releases an active account's pinned pending run", () =>
+			Effect.gen(function* () {
+				expect(
+					yield* (yield* IntegrationsService).releaseRecoveryRun({ ...run, integrationId }),
+				).toBe(true);
+			}),
 		);
 	});
 });
@@ -784,39 +747,36 @@ describe("handleWebhook", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"logs admission constraint failures without request or database contents",
-			() =>
-				Effect.gen(function* () {
-					const messages: unknown[] = [];
-					const logger = Logger.make<unknown, void>((entry) => {
-						messages.push(entry.message);
-					});
-					const service = yield* IntegrationsService;
-					const error = yield* Effect.flip(
-						service.handleWebhook({
-							rawBody: "private-webhook-body",
-							contentType: "application/json",
-							webhookToken: IntegrationWebhookToken.make("private-webhook-token"),
-						}),
-					).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([logger])));
+		test.effect("logs admission constraint failures without request or database contents", () =>
+			Effect.gen(function* () {
+				const messages: unknown[] = [];
+				const logger = Logger.make<unknown, void>((entry) => {
+					messages.push(entry.message);
+				});
+				const service = yield* IntegrationsService;
+				const error = yield* Effect.flip(
+					service.handleWebhook({
+						rawBody: "private-webhook-body",
+						contentType: "application/json",
+						webhookToken: IntegrationWebhookToken.make("private-webhook-token"),
+					}),
+				).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([logger])));
 
-					expect(error).toMatchObject({
-						_tag: "IntegrationRequestError",
-						reason: { code: "queue-unavailable", operation: "integration-delivery-admission" },
-					});
-					expect(messages).toEqual([
-						[
-							"Integration delivery admission failed",
-							{
-								code: "23514",
-								constraint: "import_run_block_check",
-								integrationId: admissionIntegration.id,
-							},
-						],
-					]);
-				}),
-			testTimeout,
+				expect(error).toMatchObject({
+					_tag: "IntegrationRequestError",
+					reason: { code: "queue-unavailable", operation: "integration-delivery-admission" },
+				});
+				expect(messages).toEqual([
+					[
+						"Integration delivery admission failed",
+						{
+							code: "23514",
+							constraint: "import_run_block_check",
+							integrationId: admissionIntegration.id,
+						},
+					],
+				]);
+			}),
 		);
 	});
 
@@ -825,24 +785,21 @@ describe("handleWebhook", () => {
 			dependencies: () => ({ repository: { getByWebhookToken: () => Effect.succeed(null) } }),
 		}),
 	)((test) => {
-		test.effect(
-			"rejects an unknown webhook token",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					const error = yield* Effect.flip(
-						service.handleWebhook({
-							rawBody: "{}",
-							contentType: "application/json",
-							webhookToken: IntegrationWebhookToken.make("unknown-webhook-token"),
-						}),
-					);
-					expect(error).toMatchObject({
-						_tag: "IntegrationNotFoundError",
-						reason: { code: "integration-webhook-not-found" },
-					});
-				}),
-			testTimeout,
+		test.effect("rejects an unknown webhook token", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				const error = yield* Effect.flip(
+					service.handleWebhook({
+						rawBody: "{}",
+						contentType: "application/json",
+						webhookToken: IntegrationWebhookToken.make("unknown-webhook-token"),
+					}),
+				);
+				expect(error).toMatchObject({
+					_tag: "IntegrationNotFoundError",
+					reason: { code: "integration-webhook-not-found" },
+				});
+			}),
 		);
 	});
 
@@ -891,21 +848,18 @@ describe("handleWebhook", () => {
 				}),
 			}),
 		)((test) => {
-			test.effect(
-				`classifies ${code} before making the delivery recoverable`,
-				() =>
-					Effect.gen(function* () {
-						yield* (yield* IntegrationsService).handleWebhook({
-							rawBody: "{}",
-							webhookToken: testWebhookToken,
-							contentType: "application/json",
-						});
-						expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)).toMatchObject({
-							method: "admitDelivery",
-							input: { failureReason },
-						});
-					}),
-				testTimeout,
+			test.effect(`classifies ${code} before making the delivery recoverable`, () =>
+				Effect.gen(function* () {
+					yield* (yield* IntegrationsService).handleWebhook({
+						rawBody: "{}",
+						webhookToken: testWebhookToken,
+						contentType: "application/json",
+					});
+					expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)).toMatchObject({
+						method: "admitDelivery",
+						input: { failureReason },
+					});
+				}),
 			);
 		});
 	}
@@ -961,7 +915,6 @@ describe("handleWebhook", () => {
 					});
 					expect(calls.at(-1)?.input).not.toHaveProperty("payload.webhook");
 				}),
-			testTimeout,
 		);
 	});
 });
@@ -978,24 +931,21 @@ describe("syncAll", () => {
 			}),
 		}),
 	)((test) => {
-		test.effect(
-			"queues a user-scoped integration sync",
-			() =>
-				Effect.gen(function* () {
-					const userId = UserId.make("sync-user");
-					const result = yield* (yield* IntegrationsService).syncAll(userId);
+		test.effect("queues a user-scoped integration sync", () =>
+			Effect.gen(function* () {
+				const userId = UserId.make("sync-user");
+				const result = yield* (yield* IntegrationsService).syncAll(userId);
 
-					expect(result.executionId).toMatch(/^integration-sync-/);
-					expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)).toEqual({
-						method: "enqueue",
-						input: {
-							payload: { userId },
-							kind: "integration-sync",
-							options: { userId, id: result.executionId },
-						},
-					});
-				}),
-			testTimeout,
+				expect(result.executionId).toMatch(/^integration-sync-/);
+				expect((yield* (yield* FakeIntegrationDependencies).calls).at(-1)).toEqual({
+					method: "enqueue",
+					input: {
+						payload: { userId },
+						kind: "integration-sync",
+						options: { userId, id: result.executionId },
+					},
+				});
+			}),
 		);
 	});
 });
@@ -1038,32 +988,27 @@ describe("managed asset settings", () => {
 			BunCrypto.layerSecureRandom,
 		),
 	)((test) => {
-		test.effect(
-			"rejects another user's managed asset on integration create and update",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* IntegrationsService;
-					const foreign = yield* insertManagedAsset(UserId.make("integration-asset-foreign"));
-					const forbidden = new IntegrationRequestError({ reason: { code: "asset-forbidden" } });
-					assertExitFails(
-						yield* Effect.exit(
-							service.create(user, {
-								providerSpecifics: { image: foreign },
-								provider: { ...assetProvider.reference, slug: assetProvider.slug },
-							}),
-						),
-						forbidden,
-					);
-					assertExitFails(
-						yield* Effect.exit(
-							service.update(user.id, assetIntegration.id, {
-								providerSpecifics: { image: foreign },
-							}),
-						),
-						forbidden,
-					);
-				}),
-			testTimeout,
+		test.effect("rejects another user's managed asset on integration create and update", () =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				const foreign = yield* insertManagedAsset(UserId.make("integration-asset-foreign"));
+				const forbidden = new IntegrationRequestError({ reason: { code: "asset-forbidden" } });
+				assertExitFails(
+					yield* Effect.exit(
+						service.create(user, {
+							providerSpecifics: { image: foreign },
+							provider: { ...assetProvider.reference, slug: assetProvider.slug },
+						}),
+					),
+					forbidden,
+				);
+				assertExitFails(
+					yield* Effect.exit(
+						service.update(user.id, assetIntegration.id, { providerSpecifics: { image: foreign } }),
+					),
+					forbidden,
+				);
+			}),
 		);
 	});
 });

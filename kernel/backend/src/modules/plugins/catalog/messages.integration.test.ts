@@ -4,7 +4,7 @@ import { PluginOperationRejected } from "@ryot-io/contract/modules/plugins/schem
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { manifestCatalogs } from "@ryot-io/contract/testing";
 import { unavailableMessage } from "@ryot-io/i18n/message";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { MessageRegistry } from "#platform/messages";

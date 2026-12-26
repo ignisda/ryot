@@ -4,7 +4,7 @@ import type { PluginManifest } from "@ryot-io/contract/modules/plugins/manifest"
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Cause, Effect, Exit, Option } from "effect";
 
 import { SchemaEvolutionError, validateAdditiveSchemaEvolution } from "./schema-evolution";

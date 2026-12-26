@@ -5,8 +5,7 @@ import { PluginId, PluginRevisionId, UserId } from "@ryot-io/contract/schema/bra
 import { ascending, column, field, literal, rows, table } from "@ryot-io/ryotql";
 import { foldSubjectEventPredicate } from "@ryot-io/ryotql-recipes/fold-events";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { DateTime, Effect, Layer } from "effect";
 
 import { seedKernelDefinitions } from "#modules/definitions/test-support";
@@ -125,6 +124,5 @@ layer(testLayer)((test) => {
 				assert(result?.type === "rows");
 				expect(result.items.map((row) => row["id"])).toEqual(["library-event"]);
 			}),
-		testTimeout,
 	);
 });

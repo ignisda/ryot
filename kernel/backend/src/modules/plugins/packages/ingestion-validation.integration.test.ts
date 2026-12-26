@@ -4,8 +4,7 @@ import { BunServices } from "@effect/platform-bun";
 import { fixtureManifest, testPluginPackageId } from "@ryot-io/contract/testing";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Cause, Context, Effect, Exit, Layer } from "effect";
 
 import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
@@ -78,19 +77,16 @@ const expectWorkerUnavailable = (exit: Exit.Exit<unknown, unknown>) => {
 };
 
 layer(ingestionLayer(1), { excludeTestServices: true })((test) => {
-	test.effect(
-		"fails a system install whose source check outlasts the worker time limit",
-		() =>
-			Effect.gen(function* () {
-				const ingestion = yield* PluginIngestionService;
-				const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
+	test.effect("fails a system install whose source check outlasts the worker time limit", () =>
+		Effect.gen(function* () {
+			const ingestion = yield* PluginIngestionService;
+			const source = yield* loadPluginSource(fixturePackageRoot(), fixtureManifest());
 
-				expectWorkerUnavailable(
-					yield* Effect.exit(ingestion.synchronizeSystemPlugins([source], Effect.void)),
-				);
-				yield* expectNoPlugins;
-			}),
-		testTimeout,
+			expectWorkerUnavailable(
+				yield* Effect.exit(ingestion.synchronizeSystemPlugins([source], Effect.void)),
+			);
+			yield* expectNoPlugins;
+		}),
 	);
 });
 
@@ -114,7 +110,6 @@ layer(ingestionLayer(500), { excludeTestServices: true })((test) => {
 				expectWorkerUnavailable(exit);
 				yield* expectNoPlugins;
 			}),
-		testTimeout,
 	);
 });
 
@@ -138,7 +133,6 @@ layer(database, { excludeTestServices: true })((test) => {
 				expectWorkerUnavailable(yield* Effect.exit(synchronize(1, "changed")));
 				yield* synchronize(1);
 			}),
-		testTimeout,
 	);
 });
 layer(ingestionLayer(60_000), { excludeTestServices: true })((test) => {
@@ -166,6 +160,5 @@ layer(ingestionLayer(60_000), { excludeTestServices: true })((test) => {
 					yield* session.run((db) => db.select().from(tables.systemDefinitionValidation)),
 				).toEqual([]);
 			}),
-		testTimeout,
 	);
 });

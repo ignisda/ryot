@@ -8,8 +8,7 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { buildDefinitionSnapshot } from "@ryot-io/definitions/snapshot";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
@@ -67,36 +66,33 @@ const repositoryLayer = EventSchemaReader.layer.pipe(
 );
 
 layer(repositoryLayer)((test) => {
-	test.effect(
-		"resolves same-slug event schemas by their entity schema owner",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* EventSchemaReader;
-				expect(
-					yield* repository.getScopeForUser({
-						eventSchemaSlug,
-						entitySchemaSlug,
-						userId: UserId.make("owner"),
-						entitySchemaPluginId: shippedOwner,
-					}),
-				).toMatchObject({ id: eventSchemaSlug, pluginId: shippedOwner });
-				expect(
-					yield* repository.getScopeForUser({
-						eventSchemaSlug,
-						entitySchemaSlug,
-						userId: UserId.make("owner"),
-						entitySchemaPluginId: privateOwner,
-					}),
-				).toMatchObject({ id: eventSchemaSlug, pluginId: privateOwner });
-				expect(
-					yield* repository.getScopeForUser({
-						eventSchemaSlug,
-						entitySchemaSlug,
-						entitySchemaPluginId: null,
-						userId: UserId.make("owner"),
-					}),
-				).toBeNull();
-			}),
-		testTimeout,
+	test.effect("resolves same-slug event schemas by their entity schema owner", () =>
+		Effect.gen(function* () {
+			const repository = yield* EventSchemaReader;
+			expect(
+				yield* repository.getScopeForUser({
+					eventSchemaSlug,
+					entitySchemaSlug,
+					userId: UserId.make("owner"),
+					entitySchemaPluginId: shippedOwner,
+				}),
+			).toMatchObject({ id: eventSchemaSlug, pluginId: shippedOwner });
+			expect(
+				yield* repository.getScopeForUser({
+					eventSchemaSlug,
+					entitySchemaSlug,
+					userId: UserId.make("owner"),
+					entitySchemaPluginId: privateOwner,
+				}),
+			).toMatchObject({ id: eventSchemaSlug, pluginId: privateOwner });
+			expect(
+				yield* repository.getScopeForUser({
+					eventSchemaSlug,
+					entitySchemaSlug,
+					entitySchemaPluginId: null,
+					userId: UserId.make("owner"),
+				}),
+			).toBeNull();
+		}),
 	);
 });

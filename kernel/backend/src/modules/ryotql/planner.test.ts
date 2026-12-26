@@ -23,7 +23,7 @@ import {
 } from "@ryot-io/ryotql";
 import { validateAuthoredFixture } from "@ryot-io/ryotql/fixture.test-support";
 import { assert } from "@ryot-io/testing/assert";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { planQuery } from "./planner";
 

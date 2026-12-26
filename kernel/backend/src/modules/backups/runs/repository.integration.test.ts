@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { BackupConflict } from "@ryot-io/contract/modules/backups/schemas";
 import { BackupRunId, UserId } from "@ryot-io/contract/schema/brands";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { revisionDatabaseLayer } from "#modules/plugins/packages/revision.test-support";
@@ -46,30 +45,26 @@ layer(BackupsRepository.layer.pipe(Layer.provide(revisionDatabaseLayer)))((test)
 					startedAt: started?.startedAt,
 				});
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"translates the concurrent active-run insert loser to Conflict",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* BackupsRepository;
-				const userId = UserId.make("recipient");
-				const exits = yield* Effect.forEach(
-					[
-						repository.createRun({ userId, kind: "export" }),
-						repository.createRun({ userId, kind: "restore" }),
-					],
-					Effect.exit,
-					{ concurrency: "unbounded" },
-				);
-				expect(exits.filter((exit) => exit._tag === "Success")).toHaveLength(1);
-				const failure = exits.find((exit) => exit._tag === "Failure");
-				expect(failure?._tag).toBe("Failure");
-				if (failure?._tag === "Failure") {
-					assertExitFails(failure, new BackupConflict({ reason: { code: "active-run-exists" } }));
-				}
-			}),
-		testTimeout,
+	test.effect("translates the concurrent active-run insert loser to Conflict", () =>
+		Effect.gen(function* () {
+			const repository = yield* BackupsRepository;
+			const userId = UserId.make("recipient");
+			const exits = yield* Effect.forEach(
+				[
+					repository.createRun({ userId, kind: "export" }),
+					repository.createRun({ userId, kind: "restore" }),
+				],
+				Effect.exit,
+				{ concurrency: "unbounded" },
+			);
+			expect(exits.filter((exit) => exit._tag === "Success")).toHaveLength(1);
+			const failure = exits.find((exit) => exit._tag === "Failure");
+			expect(failure?._tag).toBe("Failure");
+			if (failure?._tag === "Failure") {
+				assertExitFails(failure, new BackupConflict({ reason: { code: "active-run-exists" } }));
+			}
+		}),
 	);
 });

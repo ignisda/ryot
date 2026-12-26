@@ -21,9 +21,8 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { isObjectRecord, isUnknownArray } from "@ryot-io/ts-utils/predicates";
-import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -180,7 +179,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				);
 				expect(plan).toContain("derived_rollup_day_idx");
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -209,7 +207,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				assert(isUnknownArray(plan) && isObjectRecord(plan[0]));
 				expect(scannedRows(plan[0]["Plan"], "entity")).toBeLessThanOrEqual(4);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -254,6 +251,5 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				);
 				expect(named.items).toEqual([{ total: 12, name: "Item 1" }]);
 			}),
-		testTimeout,
 	);
 });

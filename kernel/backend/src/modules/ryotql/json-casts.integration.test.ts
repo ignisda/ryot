@@ -22,8 +22,7 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq as databaseEq, sql } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 
@@ -233,30 +232,26 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					Number.MIN_VALUE,
 				]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps nulls, scalar kinds and strict object traversal unchanged",
-		() =>
-			Effect.gen(function* () {
-				const actual = yield* execute(shapeQuery(false));
-				expect(yield* encodeRows(actual.result)).toBe(
-					yield* encodeRows((yield* execute(shapeQuery(true))).result),
-				);
-				const empty = { text: null, number: null, boolean: null };
-				expect(actual.result.items).toEqual([
-					empty,
-					empty,
-					empty,
-					empty,
-					{ ...empty, text: "3" },
-					{ ...empty, text: "true" },
-					{ ...empty, boolean: false },
-					{ ...empty, number: 3 },
-				]);
-			}),
-		testTimeout,
+	test.effect("keeps nulls, scalar kinds and strict object traversal unchanged", () =>
+		Effect.gen(function* () {
+			const actual = yield* execute(shapeQuery(false));
+			expect(yield* encodeRows(actual.result)).toBe(
+				yield* encodeRows((yield* execute(shapeQuery(true))).result),
+			);
+			const empty = { text: null, number: null, boolean: null };
+			expect(actual.result.items).toEqual([
+				empty,
+				empty,
+				empty,
+				empty,
+				{ ...empty, text: "3" },
+				{ ...empty, text: "true" },
+				{ ...empty, boolean: false },
+				{ ...empty, number: 3 },
+			]);
+		}),
 	);
 
 	test.effect(
@@ -277,7 +272,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					),
 				]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -307,108 +301,101 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				);
 				expect(objects.result.items).toEqual([{ zero: 4, space: 5, unicode: "replacement" }]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"retains localized, subquery, JSON-element and non-JSON input cast behavior",
-		() =>
-			Effect.gen(function* () {
-				const localized = rows(subject, {
+	test.effect("retains localized, subquery, JSON-element and non-JSON input cast behavior", () =>
+		Effect.gen(function* () {
+			const localized = rows(subject, {
+				where: eq(column(subject, "id"), literal("subject")),
+				fields: [field("label", castText(jsonPath(column(subject, "properties"), "label")))],
+			});
+			const canonical = yield* execute(localized);
+			const translated = yield* execute(localized, "es");
+			expect(canonical.result.items).toEqual([{ label: "canonical" }]);
+			expect(translated.result.items).toEqual([{ label: "translated" }]);
+			const nested = yield* execute(
+				rows(subject, {
 					where: eq(column(subject, "id"), literal("subject")),
-					fields: [field("label", castText(jsonPath(column(subject, "properties"), "label")))],
-				});
-				const canonical = yield* execute(localized);
-				const translated = yield* execute(localized, "es");
-				expect(canonical.result.items).toEqual([{ label: "canonical" }]);
-				expect(translated.result.items).toEqual([{ label: "translated" }]);
-				const nested = yield* execute(
-					rows(subject, {
-						where: eq(column(subject, "id"), literal("subject")),
-						fields: [
-							field(
-								"first",
-								castNumber(
-									jsonPath(
-										first(source, {
-											select: column(source, "properties"),
-											orderBy: [ascending(column(source, "id"))],
-											where: eq(column(source, "id"), literal("number-00")),
-										}),
-										"nested",
-										"value",
-									),
+					fields: [
+						field(
+							"first",
+							castNumber(
+								jsonPath(
+									first(source, {
+										select: column(source, "properties"),
+										orderBy: [ascending(column(source, "id"))],
+										where: eq(column(source, "id"), literal("number-00")),
+									}),
+									"nested",
+									"value",
 								),
 							),
-							field("number", castNumber(literal("3"))),
-							field("boolean", castBoolean(literal("true"))),
-							field("date", castDate(literal("2026-01-01"))),
-							field("instant", castDate(literal("2026-01-01T05:30:00.000Z"))),
-							field("invalidDate", castDate(literal("2026-02-30"))),
-							field("infinite", castDate(literal("infinity"))),
-						],
-					}),
-				);
-				expect(nested.result.items).toEqual([
-					{
-						number: 3,
-						boolean: true,
-						infinite: null,
-						invalidDate: null,
-						first: 1.2345678901234567,
-						date: "2026-01-01T00:00:00.000Z",
-						instant: "2026-01-01T05:30:00.000Z",
-					},
-				]);
-				const items = jsonPath(column(source, "properties"), "items");
-				const element = jsonElementsJoin("inner", "element", items);
-				const elements = yield* execute(
-					rows(source, {
-						joins: [element],
-						where: eq(column(source, "id"), literal("fallback")),
-						fields: [field("value", castText(jsonPath(column(element, "value"), "value")))],
-					}),
-				);
-				expect(elements.result.items).toEqual([{ value: "x" }]);
-			}),
-		testTimeout,
+						),
+						field("number", castNumber(literal("3"))),
+						field("boolean", castBoolean(literal("true"))),
+						field("date", castDate(literal("2026-01-01"))),
+						field("instant", castDate(literal("2026-01-01T05:30:00.000Z"))),
+						field("invalidDate", castDate(literal("2026-02-30"))),
+						field("infinite", castDate(literal("infinity"))),
+					],
+				}),
+			);
+			expect(nested.result.items).toEqual([
+				{
+					number: 3,
+					boolean: true,
+					infinite: null,
+					invalidDate: null,
+					first: 1.2345678901234567,
+					date: "2026-01-01T00:00:00.000Z",
+					instant: "2026-01-01T05:30:00.000Z",
+				},
+			]);
+			const items = jsonPath(column(source, "properties"), "items");
+			const element = jsonElementsJoin("inner", "element", items);
+			const elements = yield* execute(
+				rows(source, {
+					joins: [element],
+					where: eq(column(source, "id"), literal("fallback")),
+					fields: [field("value", castText(jsonPath(column(element, "value"), "value")))],
+				}),
+			);
+			expect(elements.result.items).toEqual([{ value: "x" }]);
+		}),
 	);
 
-	test.effect(
-		"keeps nullable private joins and conditional values fresh across executions",
-		() =>
-			Effect.gen(function* () {
-				const value = castNumber(jsonPath(column(source, "properties"), "nested", "value"));
-				const enabled = castBoolean(jsonPath(column(source, "properties"), "enabled"));
-				const query = (id: string) =>
-					rows(subject, {
-						where: eq(column(subject, "id"), literal("subject")),
-						joins: [join("left", source, eq(column(source, "id"), literal(id)))],
-						fields: [
-							field("value", value),
-							field("enabled", enabled),
-							field("conditional", conditional(eq(enabled, literal(true)), value, literal(0))),
-							field("projection", castText(jsonPath(column(source, "projection"), "label"))),
-						],
-					});
-				expect((yield* execute(query("hidden"))).result.items).toEqual([
-					{ value: null, enabled: null, conditional: 0, projection: null },
-				]);
-				const reused = query("mutable");
-				expect((yield* execute(reused)).result.items).toEqual([
-					{ value: 3, enabled: true, conditional: 3, projection: null },
-				]);
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db
-						.update(tables.event)
-						.set({ properties: { enabled: false, nested: { value: 4 } } })
-						.where(databaseEq(tables.event.id, "mutable")),
-				);
-				expect((yield* execute(reused)).result.items).toEqual([
-					{ value: 4, enabled: false, conditional: 0, projection: null },
-				]);
-			}),
-		testTimeout,
+	test.effect("keeps nullable private joins and conditional values fresh across executions", () =>
+		Effect.gen(function* () {
+			const value = castNumber(jsonPath(column(source, "properties"), "nested", "value"));
+			const enabled = castBoolean(jsonPath(column(source, "properties"), "enabled"));
+			const query = (id: string) =>
+				rows(subject, {
+					where: eq(column(subject, "id"), literal("subject")),
+					joins: [join("left", source, eq(column(source, "id"), literal(id)))],
+					fields: [
+						field("value", value),
+						field("enabled", enabled),
+						field("conditional", conditional(eq(enabled, literal(true)), value, literal(0))),
+						field("projection", castText(jsonPath(column(source, "projection"), "label"))),
+					],
+				});
+			expect((yield* execute(query("hidden"))).result.items).toEqual([
+				{ value: null, enabled: null, conditional: 0, projection: null },
+			]);
+			const reused = query("mutable");
+			expect((yield* execute(reused)).result.items).toEqual([
+				{ value: 3, enabled: true, conditional: 3, projection: null },
+			]);
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db
+					.update(tables.event)
+					.set({ properties: { enabled: false, nested: { value: 4 } } })
+					.where(databaseEq(tables.event.id, "mutable")),
+			);
+			expect((yield* execute(reused)).result.items).toEqual([
+				{ value: 4, enabled: false, conditional: 0, projection: null },
+			]);
+		}),
 	);
 });

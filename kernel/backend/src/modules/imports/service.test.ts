@@ -5,8 +5,7 @@ import { SandboxRunError } from "@ryot-io/contract/errors";
 import { ImportRunId, PluginId, SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { fixtureManifest } from "@ryot-io/contract/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Exit, Layer } from "effect";
 
 import { AuthRepository } from "#modules/accounts/auth/repository";
@@ -268,54 +267,41 @@ it.effect(
 			expect(result.dispatched[0]).not.toHaveProperty("payload.sourcePayload");
 			expect(result.dispatched[0]).not.toHaveProperty("payload.apiKey");
 		}),
-	testTimeout,
 );
-it.effect(
-	"snapshots the current user timezone for each accepted import",
-	() =>
-		Effect.gen(function* () {
-			const initial = yield* serviceCase("success", { timezone: "America/Los_Angeles" });
-			const later = yield* serviceCase("success", { timezone: "Asia/Tokyo" });
+it.effect("snapshots the current user timezone for each accepted import", () =>
+	Effect.gen(function* () {
+		const initial = yield* serviceCase("success", { timezone: "America/Los_Angeles" });
+		const later = yield* serviceCase("success", { timezone: "Asia/Tokyo" });
 
-			expect(initial.states[0]?.executionSettings.userSettings).toEqual({
-				timezone: "America/Los_Angeles",
-			});
-			expect(later.states[0]?.executionSettings.userSettings).toEqual({ timezone: "Asia/Tokyo" });
-		}),
-	testTimeout,
+		expect(initial.states[0]?.executionSettings.userSettings).toEqual({
+			timezone: "America/Los_Angeles",
+		});
+		expect(later.states[0]?.executionSettings.userSettings).toEqual({ timezone: "Asia/Tokyo" });
+	}),
 );
-it.effect(
-	"keeps durable admitted input and pins when dispatch must be retried",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* serviceCase("dispatch-failed");
-			expect(result.exit._tag).toBe("Success");
-			expect(result.events).toEqual(["create", "register", "store", "pin-plan", "dispatch"]);
-		}),
-	testTimeout,
+it.effect("keeps durable admitted input and pins when dispatch must be retried", () =>
+	Effect.gen(function* () {
+		const result = yield* serviceCase("dispatch-failed");
+		expect(result.exit._tag).toBe("Success");
+		expect(result.events).toEqual(["create", "register", "store", "pin-plan", "dispatch"]);
+	}),
 );
-it.effect(
-	"rolls back incomplete admission when pinning or durable storage fails",
-	() =>
-		Effect.gen(function* () {
-			for (const mode of ["pin-failed", "store-failed"] as const) {
-				const result = yield* serviceCase(mode);
-				expect(result.exit._tag).toBe("Failure");
-				expect(result.events.at(-1)).toBe("abort");
-				expect(result.dispatched).toEqual([]);
-			}
-		}),
-	testTimeout,
-);
-it.effect(
-	"rejects missing readiness before creating an import",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* serviceCase("not-ready");
+it.effect("rolls back incomplete admission when pinning or durable storage fails", () =>
+	Effect.gen(function* () {
+		for (const mode of ["pin-failed", "store-failed"] as const) {
+			const result = yield* serviceCase(mode);
 			expect(result.exit._tag).toBe("Failure");
-			expect(result.events).toEqual([]);
-		}),
-	testTimeout,
+			expect(result.events.at(-1)).toBe("abort");
+			expect(result.dispatched).toEqual([]);
+		}
+	}),
+);
+it.effect("rejects missing readiness before creating an import", () =>
+	Effect.gen(function* () {
+		const result = yield* serviceCase("not-ready");
+		expect(result.exit._tag).toBe("Failure");
+		expect(result.events).toEqual([]);
+	}),
 );
 it.effect(
 	"returns the run its admission key admitted, whether or not the source is still ready",
@@ -330,7 +316,6 @@ it.effect(
 			expect(result.exit).toEqual(Exit.succeed({ id }));
 			expect(result.events).toEqual(["find"]);
 		}),
-	testTimeout,
 );
 const admittedRunLookup = (
 	existing: null | { readonly id: ImportRunId; readonly admitted: boolean },
@@ -347,7 +332,6 @@ it.effect(
 			expect((yield* admittedRunLookup({ id, admitted: false })).exit).toEqual(Exit.succeed(null));
 			expect((yield* admittedRunLookup(null)).exit).toEqual(Exit.succeed(null));
 		}),
-	testTimeout,
 );
 it.effect(
 	"aborts the run its admission key started that never finished admission and admits the source again under that key",
@@ -370,5 +354,4 @@ it.effect(
 			]);
 			expect(result.admissionKeys).toEqual(["part"]);
 		}),
-	testTimeout,
 );

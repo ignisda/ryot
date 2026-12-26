@@ -10,9 +10,8 @@ import { nativeRecoveryLayer } from "@ryot-io/sandbox/host/recovery-native.test-
 import { SandboxSidecarSupervisor } from "@ryot-io/sandbox/host/supervisor";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, sql } from "drizzle-orm";
 import { Array as Arr, DateTime, Effect, Layer, Schema } from "effect";
 
@@ -85,72 +84,69 @@ const assertRejected = Effect.fnUntraced(function* (
 
 describe("sandbox execution authority", () => {
 	layer(SandboxExecutionAuthorityLive.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
-		test.effect(
-			"accepts model-written code only while its exact assistant run is running",
-			() =>
-				Effect.gen(function* () {
-					const runs = yield* ScriptRunRepository.make;
-					const authority = yield* SandboxExecutionAuthority;
-					const session = yield* DatabaseSession;
-					yield* session.run((db) =>
-						db
-							.insert(tables.user)
-							.values({ id: owner, name: "Owner", email: "agent-owner@example.test" })
-							.onConflictDoNothing(),
-					);
-					const principal = makeUserPrincipal({
-						scriptId: SandboxScriptId.make("agent-authority"),
-						subject: { type: "agent", userId: owner, accessClass: "standard" },
-						metadata: {
-							runtimeImports: [],
-							kind: "assistant-program",
-							capabilities: ["invokeCapability"],
-						},
-					});
-					assertExitFails(yield* Effect.exit(authority.resolve(principal)), missingArtifact());
-					const now = yield* DateTime.nowAsDate;
-					yield* runs.startWorkflow(
-						{
-							pluginId: null,
-							kind: "assistant",
-							sandboxScriptId: null,
-							executionUserId: owner,
-							pluginRevisionId: null,
-							id: principal.scriptId,
-							pluginConfigRevisionId: null,
-							scriptSlug: principal.scriptSlug,
-							scriptContentHash: principal.contentHash,
-						},
-						now,
-					);
-					expect(yield* authority.resolve(principal)).toBe("user");
-					assertExitFails(
-						yield* Effect.exit(
-							authority.resolve({
-								...principal,
-								subject: {
-									...principal.subject,
-									type: "agent",
-									accessClass: "standard",
-									userId: UserId.make("other"),
-								},
-							}),
-						),
-						missingArtifact(),
-					);
-					assertExitFails(
-						yield* Effect.exit(authority.resolve({ ...principal, contentHash: "changed" })),
-						missingArtifact(),
-					);
-					yield* runs.finishWorkflow(
-						principal.scriptId,
-						"succeeded",
-						{ logs: [], error: null, timing: null, output: null, failureKind: null },
-						now,
-					);
-					assertExitFails(yield* Effect.exit(authority.resolve(principal)), missingArtifact());
-				}),
-			testTimeout,
+		test.effect("accepts model-written code only while its exact assistant run is running", () =>
+			Effect.gen(function* () {
+				const runs = yield* ScriptRunRepository.make;
+				const authority = yield* SandboxExecutionAuthority;
+				const session = yield* DatabaseSession;
+				yield* session.run((db) =>
+					db
+						.insert(tables.user)
+						.values({ id: owner, name: "Owner", email: "agent-owner@example.test" })
+						.onConflictDoNothing(),
+				);
+				const principal = makeUserPrincipal({
+					scriptId: SandboxScriptId.make("agent-authority"),
+					subject: { type: "agent", userId: owner, accessClass: "standard" },
+					metadata: {
+						runtimeImports: [],
+						kind: "assistant-program",
+						capabilities: ["invokeCapability"],
+					},
+				});
+				assertExitFails(yield* Effect.exit(authority.resolve(principal)), missingArtifact());
+				const now = yield* DateTime.nowAsDate;
+				yield* runs.startWorkflow(
+					{
+						pluginId: null,
+						kind: "assistant",
+						sandboxScriptId: null,
+						executionUserId: owner,
+						pluginRevisionId: null,
+						id: principal.scriptId,
+						pluginConfigRevisionId: null,
+						scriptSlug: principal.scriptSlug,
+						scriptContentHash: principal.contentHash,
+					},
+					now,
+				);
+				expect(yield* authority.resolve(principal)).toBe("user");
+				assertExitFails(
+					yield* Effect.exit(
+						authority.resolve({
+							...principal,
+							subject: {
+								...principal.subject,
+								type: "agent",
+								accessClass: "standard",
+								userId: UserId.make("other"),
+							},
+						}),
+					),
+					missingArtifact(),
+				);
+				assertExitFails(
+					yield* Effect.exit(authority.resolve({ ...principal, contentHash: "changed" })),
+					missingArtifact(),
+				);
+				yield* runs.finishWorkflow(
+					principal.scriptId,
+					"succeeded",
+					{ logs: [], error: null, timing: null, output: null, failureKind: null },
+					now,
+				);
+				assertExitFails(yield* Effect.exit(authority.resolve(principal)), missingArtifact());
+			}),
 		);
 
 		test.effect(
@@ -340,7 +336,6 @@ describe("sandbox execution authority", () => {
 					);
 					expect(yield* sandbox.getScriptPin(SandboxScriptId.make(row.id))).toBeNull();
 				}),
-			testTimeout,
 		);
 		test.effect(
 			"rejects tampered, swapped and ownership-violating principals as an invalid pin",
@@ -372,38 +367,34 @@ describe("sandbox execution authority", () => {
 						{ ...principal, kernelScript: true as const },
 					]);
 				}),
-			testTimeout,
 		);
 
-		test.effect(
-			"authority_rejects_scripts_that_are_neither_plugin_nor_kernel",
-			() =>
-				Effect.scoped(
-					Effect.gen(function* () {
-						const authority = yield* SandboxExecutionAuthority;
-						const sandbox = yield* SandboxRepository;
-						const session = yield* DatabaseSession;
-						const script = persistedScript(`runtime-authority-unpinned-${yield* randomUuid}`);
-						yield* addScriptCleanup(session, script.slug);
+		test.effect("authority_rejects_scripts_that_are_neither_plugin_nor_kernel", () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const authority = yield* SandboxExecutionAuthority;
+					const sandbox = yield* SandboxRepository;
+					const session = yield* DatabaseSession;
+					const script = persistedScript(`runtime-authority-unpinned-${yield* randomUuid}`);
+					yield* addScriptCleanup(session, script.slug);
 
-						const [stored] = yield* session.run((db) =>
-							db
-								.insert(tables.sandboxScript)
-								.values({ ...script, pluginRevisionId: null })
-								.returning({ id: tables.sandboxScript.id }),
-						);
-						assert(stored);
-						const pin = yield* sandbox.getScriptPin(SandboxScriptId.make(stored.id));
-						assert(pin);
-						expect(pin).not.toHaveProperty("kernelScript");
+					const [stored] = yield* session.run((db) =>
+						db
+							.insert(tables.sandboxScript)
+							.values({ ...script, pluginRevisionId: null })
+							.returning({ id: tables.sandboxScript.id }),
+					);
+					assert(stored);
+					const pin = yield* sandbox.getScriptPin(SandboxScriptId.make(stored.id));
+					assert(pin);
+					expect(pin).not.toHaveProperty("kernelScript");
 
-						yield* assertRejected(authority, [
-							{ ...pin, subject: { type: "system" } },
-							{ ...pin, subject: ownerSubject },
-						]);
-					}),
-				),
-			testTimeout,
+					yield* assertRejected(authority, [
+						{ ...pin, subject: { type: "system" } },
+						{ ...pin, subject: ownerSubject },
+					]);
+				}),
+			),
 		);
 	});
 
@@ -413,91 +404,88 @@ describe("sandbox execution authority", () => {
 		),
 		{ excludeTestServices: true },
 	)((test) => {
-		test.effect(
-			"user_revisions_and_unverified_null_principals_cannot_reach_system_sidecars",
-			() =>
-				Effect.scoped(
-					Effect.gen(function* () {
-						const runtime = yield* PluginRuntimeResolver;
-						const sandbox = yield* SandboxRepository;
-						const session = yield* DatabaseSession;
-						const supervisor = yield* SandboxSidecarSupervisor.make;
-						const scriptPin = Effect.fnUntraced(function* (scriptSlug: string) {
-							const [row] = yield* session.run((db) =>
-								db
-									.select({ id: tables.sandboxScript.id })
-									.from(tables.sandboxScript)
-									.where(eq(tables.sandboxScript.slug, scriptSlug)),
-							);
-							assert(row);
-							const pin = yield* sandbox.getScriptPin(SandboxScriptId.make(row.id));
-							assert(pin);
-							return pin;
-						});
-						const locatesTo = Effect.fnUntraced(function* (
-							principal: ScriptExecutionPrincipal,
-							instance: string,
-						) {
-							expect(yield* supervisor.locate(principal)).toMatchObject({ instance });
-						});
-						const rejected = Effect.fnUntraced(function* (principal: ScriptExecutionPrincipal) {
-							assertExitFails(yield* Effect.exit(supervisor.locate(principal)), missingArtifact());
-						});
-
-						const userSlug = `runtime-authority-user-${yield* randomUuid}`;
-						yield* installRevisionPackage(revisionPackage(userSlug), owner);
-						const userPin = yield* scriptPin(`${userSlug}-provider.details`);
-						assert(userPin.pluginRevision);
-						const userRevision = { ...userPin, subject: ownerSubject };
-						yield* locatesTo(userRevision, `user/${owner}/core`);
-						yield* rejected({ ...userPin, subject: { type: "system" } });
-						yield* rejected({ ...userRevision, kernelScript: true });
-
-						const unpinned = persistedScript(`runtime-authority-null-${yield* randomUuid}`);
-						yield* addScriptCleanup(session, unpinned.slug);
-						const [stored] = yield* session.run((db) =>
+		test.effect("user_revisions_and_unverified_null_principals_cannot_reach_system_sidecars", () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const runtime = yield* PluginRuntimeResolver;
+					const sandbox = yield* SandboxRepository;
+					const session = yield* DatabaseSession;
+					const supervisor = yield* SandboxSidecarSupervisor.make;
+					const scriptPin = Effect.fnUntraced(function* (scriptSlug: string) {
+						const [row] = yield* session.run((db) =>
 							db
-								.insert(tables.sandboxScript)
-								.values({ ...unpinned, pluginRevisionId: null })
-								.returning({ id: tables.sandboxScript.id }),
+								.select({ id: tables.sandboxScript.id })
+								.from(tables.sandboxScript)
+								.where(eq(tables.sandboxScript.slug, scriptSlug)),
 						);
-						assert(stored);
-						const nullPin = yield* sandbox.getScriptPin(SandboxScriptId.make(stored.id));
-						assert(nullPin);
-						expect(nullPin.pluginRevision).toBeNull();
-						yield* rejected({ ...nullPin, subject: { type: "system" } });
-						yield* rejected({ ...nullPin, kernelScript: true, subject: { type: "system" } });
+						assert(row);
+						const pin = yield* sandbox.getScriptPin(SandboxScriptId.make(row.id));
+						assert(pin);
+						return pin;
+					});
+					const locatesTo = Effect.fnUntraced(function* (
+						principal: ScriptExecutionPrincipal,
+						instance: string,
+					) {
+						expect(yield* supervisor.locate(principal)).toMatchObject({ instance });
+					});
+					const rejected = Effect.fnUntraced(function* (principal: ScriptExecutionPrincipal) {
+						assertExitFails(yield* Effect.exit(supervisor.locate(principal)), missingArtifact());
+					});
 
-						const kernel = persistedScript(`runtime-authority-source-zero-${yield* randomUuid}`);
-						yield* addScriptCleanup(session, kernel.slug);
-						yield* persistKernelScript(kernel);
-						const kernelScript = yield* runtime.findKernelScript(kernel.slug);
-						assert(kernelScript);
-						const kernelPin = yield* sandbox.getScriptPin(kernelScript.id);
-						assert(kernelPin);
-						yield* locatesTo({ ...kernelPin, subject: { type: "system" } }, "system/core");
+					const userSlug = `runtime-authority-user-${yield* randomUuid}`;
+					yield* installRevisionPackage(revisionPackage(userSlug), owner);
+					const userPin = yield* scriptPin(`${userSlug}-provider.details`);
+					assert(userPin.pluginRevision);
+					const userRevision = { ...userPin, subject: ownerSubject };
+					yield* locatesTo(userRevision, `user/${owner}/core`);
+					yield* rejected({ ...userPin, subject: { type: "system" } });
+					yield* rejected({ ...userRevision, kernelScript: true });
 
-						const firstPartySlug = `runtime-authority-first-party-${yield* randomUuid}`;
-						const firstPartyPackage = revisionPackage(firstPartySlug);
-						const bootstrapScriptSlug = `${firstPartySlug}.task`;
-						yield* installRevisionPackage({
-							...firstPartyPackage,
-							manifest: {
-								...firstPartyPackage.manifest,
-								userBootstrap: [
-									{
-										scriptSlug: bootstrapScriptSlug,
-										slug: `${firstPartySlug}-bootstrap`,
-										description: "First-party bootstrap",
-									},
-								],
-							},
-						});
-						const firstPartyPin = yield* scriptPin(`${firstPartySlug}-provider.details`);
-						yield* locatesTo({ ...firstPartyPin, subject: ownerSubject }, "system/core");
-					}),
-				),
-			testTimeout,
+					const unpinned = persistedScript(`runtime-authority-null-${yield* randomUuid}`);
+					yield* addScriptCleanup(session, unpinned.slug);
+					const [stored] = yield* session.run((db) =>
+						db
+							.insert(tables.sandboxScript)
+							.values({ ...unpinned, pluginRevisionId: null })
+							.returning({ id: tables.sandboxScript.id }),
+					);
+					assert(stored);
+					const nullPin = yield* sandbox.getScriptPin(SandboxScriptId.make(stored.id));
+					assert(nullPin);
+					expect(nullPin.pluginRevision).toBeNull();
+					yield* rejected({ ...nullPin, subject: { type: "system" } });
+					yield* rejected({ ...nullPin, kernelScript: true, subject: { type: "system" } });
+
+					const kernel = persistedScript(`runtime-authority-source-zero-${yield* randomUuid}`);
+					yield* addScriptCleanup(session, kernel.slug);
+					yield* persistKernelScript(kernel);
+					const kernelScript = yield* runtime.findKernelScript(kernel.slug);
+					assert(kernelScript);
+					const kernelPin = yield* sandbox.getScriptPin(kernelScript.id);
+					assert(kernelPin);
+					yield* locatesTo({ ...kernelPin, subject: { type: "system" } }, "system/core");
+
+					const firstPartySlug = `runtime-authority-first-party-${yield* randomUuid}`;
+					const firstPartyPackage = revisionPackage(firstPartySlug);
+					const bootstrapScriptSlug = `${firstPartySlug}.task`;
+					yield* installRevisionPackage({
+						...firstPartyPackage,
+						manifest: {
+							...firstPartyPackage.manifest,
+							userBootstrap: [
+								{
+									scriptSlug: bootstrapScriptSlug,
+									slug: `${firstPartySlug}-bootstrap`,
+									description: "First-party bootstrap",
+								},
+							],
+						},
+					});
+					const firstPartyPin = yield* scriptPin(`${firstPartySlug}-provider.details`);
+					yield* locatesTo({ ...firstPartyPin, subject: ownerSubject }, "system/core");
+				}),
+			),
 		);
 	});
 
@@ -515,41 +503,38 @@ describe("sandbox execution authority", () => {
 		).pipe(Layer.provideMerge(revisionDatabaseLayer)),
 		{ excludeTestServices: true },
 	)((test) => {
-		test.effect(
-			"locates the principal that the workflow pinning step produces",
-			() =>
-				Effect.scoped(
-					Effect.gen(function* () {
-						const pinning = yield* SandboxWorkflowPinning;
-						const session = yield* DatabaseSession;
-						const supervisor = yield* SandboxSidecarSupervisor.make;
-						const slug = `authority-workflow-${yield* randomUuid}`;
-						yield* installRevisionPackage(revisionPackage(slug), owner);
-						const [row] = yield* session.run((db) =>
-							db
-								.select({ id: tables.sandboxScript.id })
-								.from(tables.sandboxScript)
-								.where(eq(tables.sandboxScript.slug, `${slug}-provider.details`))
-								.limit(1),
-						);
-						assert(row);
-						const executionId = `authority-workflow-${yield* randomUuid}`;
-						const payload = yield* Schema.decodeEffect(ScriptExecutionWorkflowPayload)({
-							input: {},
-							executionId,
-							lane: "interactive",
-							subject: ownerSubject,
-							resolutionMode: "exact",
-							scriptId: SandboxScriptId.make(row.id),
-						});
-						const { principal } = yield* pinning.establish(payload, executionId);
-						expect(principal.metadata).toHaveProperty("providerOperations", ["details"]);
-						expect(yield* supervisor.locate(principal)).toMatchObject({
-							instance: `user/${owner}/core`,
-						});
-					}),
-				),
-			testTimeout,
+		test.effect("locates the principal that the workflow pinning step produces", () =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const pinning = yield* SandboxWorkflowPinning;
+					const session = yield* DatabaseSession;
+					const supervisor = yield* SandboxSidecarSupervisor.make;
+					const slug = `authority-workflow-${yield* randomUuid}`;
+					yield* installRevisionPackage(revisionPackage(slug), owner);
+					const [row] = yield* session.run((db) =>
+						db
+							.select({ id: tables.sandboxScript.id })
+							.from(tables.sandboxScript)
+							.where(eq(tables.sandboxScript.slug, `${slug}-provider.details`))
+							.limit(1),
+					);
+					assert(row);
+					const executionId = `authority-workflow-${yield* randomUuid}`;
+					const payload = yield* Schema.decodeEffect(ScriptExecutionWorkflowPayload)({
+						input: {},
+						executionId,
+						lane: "interactive",
+						subject: ownerSubject,
+						resolutionMode: "exact",
+						scriptId: SandboxScriptId.make(row.id),
+					});
+					const { principal } = yield* pinning.establish(payload, executionId);
+					expect(principal.metadata).toHaveProperty("providerOperations", ["details"]);
+					expect(yield* supervisor.locate(principal)).toMatchObject({
+						instance: `user/${owner}/core`,
+					});
+				}),
+			),
 		);
 	});
 });

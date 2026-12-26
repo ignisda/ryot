@@ -4,10 +4,9 @@ import { DbError } from "@ryot-io/contract/errors";
 import { OAUTH_WEB_CLIENT_ID } from "@ryot-io/contract/oauth";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { anyOf } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, isNotNull } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -179,7 +178,6 @@ layer(lifecycleLayer(JobQueue.layer, "cloud"))((test) => {
 				expect(yield* service.resolveDeletionTicket("unknown")).toEqual({ userId: null });
 				expect((yield* accessState).operations).toEqual([]);
 			}),
-		testTimeout,
 	);
 });
 layer(lifecycleLayer(JobQueue.layer))((test) => {
@@ -253,7 +251,6 @@ layer(lifecycleLayer(JobQueue.layer))((test) => {
 					{ metadata: {}, resetResult: null },
 				]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -264,27 +261,24 @@ layer(
 		}),
 	),
 )((test) => {
-	test.effect(
-		"keeps every access when the operation's transaction rolls back",
-		() =>
-			Effect.gen(function* () {
-				yield* seedAccess(null);
-				const service = yield* UserLifecycleService;
-				assertExitFails(
-					yield* Effect.exit(service.deleteUser(owner)),
-					new DbError({ message: "queue unavailable" }),
-				);
-				expect(yield* accessState).toEqual({
-					jobs: [],
-					operations: [],
-					retiring: false,
-					disabledAt: null,
-					revokedTokens: [],
-					resetLinks: ["other-reset", "owner-reset"],
-					sessions: ["other-session", "owner-session"],
-				});
-			}),
-		testTimeout,
+	test.effect("keeps every access when the operation's transaction rolls back", () =>
+		Effect.gen(function* () {
+			yield* seedAccess(null);
+			const service = yield* UserLifecycleService;
+			assertExitFails(
+				yield* Effect.exit(service.deleteUser(owner)),
+				new DbError({ message: "queue unavailable" }),
+			);
+			expect(yield* accessState).toEqual({
+				jobs: [],
+				operations: [],
+				retiring: false,
+				disabledAt: null,
+				revokedTokens: [],
+				resetLinks: ["other-reset", "owner-reset"],
+				sessions: ["other-session", "owner-session"],
+			});
+		}),
 	);
 });
 
@@ -331,6 +325,5 @@ layer(lifecycleLayer(JobQueue.layer))((test) => {
 					operations: [{ status: "pending", id: "failed-operation" }],
 				});
 			}),
-		testTimeout,
 	);
 });

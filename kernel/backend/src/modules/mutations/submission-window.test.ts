@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { SubmissionExpired } from "@ryot-io/contract/errors";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -16,17 +15,14 @@ const expired = new SubmissionExpired({
 	reason: kernelMessage("error.mutations.submission-expired"),
 });
 
-it.effect(
-	"accepts submissions within seven days of the server clock in either direction",
-	() =>
-		Effect.gen(function* () {
-			yield* TestClock.setTime(now);
-			for (const submittedAt of [days(-7), days(0), days(7)]) {
-				expect(yield* requireOpenSubmission(submittedAt)).toBeUndefined();
-			}
-			for (const submittedAt of [days(-7.01), days(7.01)]) {
-				assertExitFails(yield* Effect.exit(requireOpenSubmission(submittedAt)), expired);
-			}
-		}),
-	testTimeout,
+it.effect("accepts submissions within seven days of the server clock in either direction", () =>
+	Effect.gen(function* () {
+		yield* TestClock.setTime(now);
+		for (const submittedAt of [days(-7), days(0), days(7)]) {
+			expect(yield* requireOpenSubmission(submittedAt)).toBeUndefined();
+		}
+		for (const submittedAt of [days(-7.01), days(7.01)]) {
+			assertExitFails(yield* Effect.exit(requireOpenSubmission(submittedAt)), expired);
+		}
+	}),
 );

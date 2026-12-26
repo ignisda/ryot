@@ -3,10 +3,9 @@ import { expect } from "bun:test";
 import { DbError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer } from "effect";
 
@@ -127,48 +126,42 @@ layer(testLayer)((test) => {
 						.sort(),
 				).toEqual(queued.map(({ id }) => id).sort());
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"a failed rebuild admission rolls back enablement and earlier jobs",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const userId = UserId.make("rollback-account");
-				yield* insertFoldPlugins;
-				const disabledAt = DateTime.toDate(DateTime.makeUnsafe("2026-01-01T00:00:00Z"));
-				yield* session.run((db) =>
-					db
-						.insert(user)
-						.values({ id: userId, disabledAt, name: "Account", email: "rollback@example.test" }),
-				);
-				yield* session.run((db) =>
-					db.execute(
-						sql`alter table job add constraint reject_rebuild check (user_id <> 'rollback-account' or payload ->> 'pluginId' <> 'plugin-b')`,
-					),
-				);
-				const exit = yield* Effect.exit(
-					(yield* InstanceAdminService).setUserDisabled(userId, false),
-				);
-				assertExitFails(
-					exit,
-					new DbError({
-						table: "job",
-						code: "23514",
-						constraint: "reject_rebuild",
-						message: 'new row for relation "job" violates check constraint "reject_rebuild"',
-					}),
-				);
-				expect(
-					(yield* session.run((db) => db.select().from(user).where(eq(user.id, userId))))[0]
-						?.disabledAt,
-				).toEqual(disabledAt);
-				expect(
-					yield* session.run((db) => db.select().from(job).where(eq(job.userId, userId))),
-				).toEqual([]);
-				expect(yield* rebuilds(userId)).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("a failed rebuild admission rolls back enablement and earlier jobs", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const userId = UserId.make("rollback-account");
+			yield* insertFoldPlugins;
+			const disabledAt = DateTime.toDate(DateTime.makeUnsafe("2026-01-01T00:00:00Z"));
+			yield* session.run((db) =>
+				db
+					.insert(user)
+					.values({ id: userId, disabledAt, name: "Account", email: "rollback@example.test" }),
+			);
+			yield* session.run((db) =>
+				db.execute(
+					sql`alter table job add constraint reject_rebuild check (user_id <> 'rollback-account' or payload ->> 'pluginId' <> 'plugin-b')`,
+				),
+			);
+			const exit = yield* Effect.exit((yield* InstanceAdminService).setUserDisabled(userId, false));
+			assertExitFails(
+				exit,
+				new DbError({
+					table: "job",
+					code: "23514",
+					constraint: "reject_rebuild",
+					message: 'new row for relation "job" violates check constraint "reject_rebuild"',
+				}),
+			);
+			expect(
+				(yield* session.run((db) => db.select().from(user).where(eq(user.id, userId))))[0]
+					?.disabledAt,
+			).toEqual(disabledAt);
+			expect(
+				yield* session.run((db) => db.select().from(job).where(eq(job.userId, userId))),
+			).toEqual([]);
+			expect(yield* rebuilds(userId)).toEqual([]);
+		}),
 	);
 });

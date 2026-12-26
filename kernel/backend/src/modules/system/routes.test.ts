@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { ObjectStorageService } from "#modules/assets/storage/object-storage";
@@ -14,14 +13,11 @@ import { publicSystemConfig } from "./routes";
 
 layer(makeRequiredConfigLayer({ SERVER_PRO_KEY: "test-key", FRONTEND_URL: "https://app.ryot.io" }))(
 	(test) => {
-		test.effect(
-			"defaults to self-hosted even with the Cloud URL and a Pro entitlement",
-			() =>
-				Effect.gen(function* () {
-					const config = publicSystemConfig("v11.4.0", yield* AppConfig.make, ["pro"], "local");
-					expect(config.deployment).toBe("self-hosted");
-				}),
-			testTimeout,
+		test.effect("defaults to self-hosted even with the Cloud URL and a Pro entitlement", () =>
+			Effect.gen(function* () {
+				const config = publicSystemConfig("v11.4.0", yield* AppConfig.make, ["pro"], "local");
+				expect(config.deployment).toBe("self-hosted");
+			}),
 		);
 	},
 );
@@ -74,7 +70,6 @@ for (const smtp of [false, true]) {
 							s3 === "complete" ? "s3" : "local",
 						);
 					}),
-				testTimeout,
 			);
 		});
 	}

@@ -26,10 +26,9 @@ import { mergeManifestDefinitions } from "@ryot-io/definitions/source";
 import { column, document, field, pluginId, rows, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { layer } from "@voila.dev/effect-bun-test";
 import { count, eq, sql } from "drizzle-orm";
 import { Effect, FileSystem, Layer, Schema, Stream } from "effect";
 
@@ -104,44 +103,38 @@ describe("account backup restore in PostgreSQL", () => {
 	const archivedTimestamp = new Date("2026-09-16T00:00:00.000Z");
 
 	layer(AuthRepository.layer.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
-		test.effect(
-			"rolls back a historical profile write",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const auth = yield* AuthRepository;
-					const userId = UserId.make("recipient");
-					yield* session
-						.transaction(
-							Effect.gen(function* () {
-								expect(
-									yield* auth.setPortableProfile(userId, {
-										image: null,
-										name: "Archived",
-										pluginPublisher: null,
-										preferences: {
-											weekStart: null,
-											interfaceLocale: null,
-											contentLanguage: null,
-											reportingTimeZone: UTC,
-											ratingScale: "hundred",
-											disableIntegrations: false,
-										},
-									}),
-								).toBe(true);
-								return yield* new DbError({ message: "Abort restore" });
-							}),
-						)
-						.pipe(Effect.flip);
-					const [profile] = yield* session.run((db) =>
-						db
-							.select({ name: tables.user.name })
-							.from(tables.user)
-							.where(eq(tables.user.id, userId)),
-					);
-					expect(profile?.name).toBe("Recipient");
-				}),
-			testTimeout,
+		test.effect("rolls back a historical profile write", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const auth = yield* AuthRepository;
+				const userId = UserId.make("recipient");
+				yield* session
+					.transaction(
+						Effect.gen(function* () {
+							expect(
+								yield* auth.setPortableProfile(userId, {
+									image: null,
+									name: "Archived",
+									pluginPublisher: null,
+									preferences: {
+										weekStart: null,
+										interfaceLocale: null,
+										contentLanguage: null,
+										reportingTimeZone: UTC,
+										ratingScale: "hundred",
+										disableIntegrations: false,
+									},
+								}),
+							).toBe(true);
+							return yield* new DbError({ message: "Abort restore" });
+						}),
+					)
+					.pipe(Effect.flip);
+				const [profile] = yield* session.run((db) =>
+					db.select({ name: tables.user.name }).from(tables.user).where(eq(tables.user.id, userId)),
+				);
+				expect(profile?.name).toBe("Recipient");
+			}),
 		);
 	});
 
@@ -397,139 +390,135 @@ describe("account backup restore in PostgreSQL", () => {
 						expect(row?.count).toBe(0);
 					}
 				}),
-			testTimeout,
 		);
-		test.effect(
-			"does not overwrite a shared system entity from a user backup snapshot",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const plugins = yield* PluginRepository;
-					const writer = yield* BackupRestoreWriter;
-					const entities = yield* EntitiesRepository;
-					const base = revisionPackage("shared", "v1", "bottle");
-					const normalized = normalizePluginPackage(
-						yield* normalizeInMemorySource(
-							withCatalogs({
-								manifest: base.manifest,
-								compiledScripts: revisionCompiledScripts(base.manifest, "v1"),
-							}),
-						),
-					);
-					const packageId = normalized.manifest.metadata.packageId;
-					const id = yield* session.transaction(
-						plugins.persist(normalized, { ownerId: null, scope: "system" }),
-					);
-					const provider = yield* plugins.resolveProviderBySlugs({
-						pluginId: id,
-						providerSlug: "shared-provider",
-					});
-					assert(provider);
-					const [global] = yield* session.transaction(
-						entities.insertMany([
-							{
-								name: "Shared",
-								scope: "global",
-								populatedAt: null,
-								providerId: provider.id,
-								entitySchemaPluginId: id,
-								createdAt: archivedTimestamp,
-								updatedAt: archivedTimestamp,
-								externalId: "shared-external",
-								id: EntityId.make(yield* randomUuid),
-								properties: { kind: "one", name: "Shared" },
-								entitySchemaSlug: EntitySchemaSlug.make("bottle"),
-							},
-						]),
-					);
-					assert(global);
-					const globalId = global.id;
-					const before = yield* entities.listGlobalEntitiesByIdsForBackup([globalId]);
-					const key = pluginPackageKey({ packageId, scope: "system" });
-					const records: ArchiveRecords = {
-						...emptyArchiveRecords(),
-						entityDependencies: [
-							{
-								translations: [],
-								kind: "snapshot",
-								populatedAt: null,
-								id: "archived-shared",
-								entitySchemaSlug: "bottle",
-								entitySchemaPluginKey: key,
-								name: "Untrusted overwrite",
-								externalId: "shared-external",
-								createdAt: archivedTimestamp.toISOString(),
-								updatedAt: archivedTimestamp.toISOString(),
-								properties: { kind: "one", name: "Untrusted overwrite" },
-								provider: { pluginKey: key, providerSlug: "shared-provider" },
-								identity: { pluginKey: key, kind: "provider", providerSlug: "shared-provider" },
-							},
-						],
-					};
-					const definitions = buildDefinitionSnapshot(
-						mergeManifestDefinitions(
-							{
-								savedViews: [],
-								entitySchemas: [],
-								signalSchemas: [],
-								calendarSources: [],
-								relationshipSchemas: [],
-							},
-							[{ id, manifest: normalized.manifest }],
-						),
-					);
-					const required = [
+		test.effect("does not overwrite a shared system entity from a user backup snapshot", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const plugins = yield* PluginRepository;
+				const writer = yield* BackupRestoreWriter;
+				const entities = yield* EntitiesRepository;
+				const base = revisionPackage("shared", "v1", "bottle");
+				const normalized = normalizePluginPackage(
+					yield* normalizeInMemorySource(
+						withCatalogs({
+							manifest: base.manifest,
+							compiledScripts: revisionCompiledScripts(base.manifest, "v1"),
+						}),
+					),
+				);
+				const packageId = normalized.manifest.metadata.packageId;
+				const id = yield* session.transaction(
+					plugins.persist(normalized, { ownerId: null, scope: "system" }),
+				);
+				const provider = yield* plugins.resolveProviderBySlugs({
+					pluginId: id,
+					providerSlug: "shared-provider",
+				});
+				assert(provider);
+				const [global] = yield* session.transaction(
+					entities.insertMany([
 						{
-							packageId,
-							version: "v1",
-							slug: "shared",
-							contentHash: normalized.contentHash,
-							definitionContract: archivePluginDefinitionContract(normalized.manifest),
+							name: "Shared",
+							scope: "global",
+							populatedAt: null,
+							providerId: provider.id,
+							entitySchemaPluginId: id,
+							createdAt: archivedTimestamp,
+							updatedAt: archivedTimestamp,
+							externalId: "shared-external",
+							id: EntityId.make(yield* randomUuid),
+							properties: { kind: "one", name: "Shared" },
+							entitySchemaSlug: EntitySchemaSlug.make("bottle"),
 						},
-					];
-					const mapped = yield* writer.assertRequiredPlugins(required);
-					const events = { count: 0, sha256: "", read: () => Stream.empty };
-					yield* preflightFixtureRecords(
-						UserId.make("recipient"),
-						records,
-						events,
-						mapped,
-						definitions,
-						required,
-					);
-					const [plugin] = required;
-					assert(plugin);
-					const archived = {
-						...plugin,
-						definitionContract: { ...plugin.definitionContract, providers: [] },
-					};
-					assertExitFails(
-						yield* Effect.exit(
-							preflightFixtureRecords(
-								UserId.make("recipient"),
-								records,
-								events,
-								mapped,
-								definitions,
-								[archived],
-							),
+					]),
+				);
+				assert(global);
+				const globalId = global.id;
+				const before = yield* entities.listGlobalEntitiesByIdsForBackup([globalId]);
+				const key = pluginPackageKey({ packageId, scope: "system" });
+				const records: ArchiveRecords = {
+					...emptyArchiveRecords(),
+					entityDependencies: [
+						{
+							translations: [],
+							kind: "snapshot",
+							populatedAt: null,
+							id: "archived-shared",
+							entitySchemaSlug: "bottle",
+							entitySchemaPluginKey: key,
+							name: "Untrusted overwrite",
+							externalId: "shared-external",
+							createdAt: archivedTimestamp.toISOString(),
+							updatedAt: archivedTimestamp.toISOString(),
+							properties: { kind: "one", name: "Untrusted overwrite" },
+							provider: { pluginKey: key, providerSlug: "shared-provider" },
+							identity: { pluginKey: key, kind: "provider", providerSlug: "shared-provider" },
+						},
+					],
+				};
+				const definitions = buildDefinitionSnapshot(
+					mergeManifestDefinitions(
+						{
+							savedViews: [],
+							entitySchemas: [],
+							signalSchemas: [],
+							calendarSources: [],
+							relationshipSchemas: [],
+						},
+						[{ id, manifest: normalized.manifest }],
+					),
+				);
+				const required = [
+					{
+						packageId,
+						version: "v1",
+						slug: "shared",
+						contentHash: normalized.contentHash,
+						definitionContract: archivePluginDefinitionContract(normalized.manifest),
+					},
+				];
+				const mapped = yield* writer.assertRequiredPlugins(required);
+				const events = { count: 0, sha256: "", read: () => Stream.empty };
+				yield* preflightFixtureRecords(
+					UserId.make("recipient"),
+					records,
+					events,
+					mapped,
+					definitions,
+					required,
+				);
+				const [plugin] = required;
+				assert(plugin);
+				const archived = {
+					...plugin,
+					definitionContract: { ...plugin.definitionContract, providers: [] },
+				};
+				assertExitFails(
+					yield* Effect.exit(
+						preflightFixtureRecords(
+							UserId.make("recipient"),
+							records,
+							events,
+							mapped,
+							definitions,
+							[archived],
 						),
-						archiveError(
-							"invalid_entry",
-							"Backup provider provenance is not declared by the owner of 'bottle'",
-						),
-					);
-					yield* restoreFixtureRecords(
-						UserId.make("recipient"),
-						records,
-						new Map(),
-						events,
-						mapped,
-						definitions,
-					);
-					expect(yield* entities.listGlobalEntitiesByIdsForBackup([globalId])).toEqual(before);
-				}),
-			testTimeout,
+					),
+					archiveError(
+						"invalid_entry",
+						"Backup provider provenance is not declared by the owner of 'bottle'",
+					),
+				);
+				yield* restoreFixtureRecords(
+					UserId.make("recipient"),
+					records,
+					new Map(),
+					events,
+					mapped,
+					definitions,
+				);
+				expect(yield* entities.listGlobalEntitiesByIdsForBackup([globalId])).toEqual(before);
+			}),
 		);
 	});
 	for (const mode of ["partial-quarantine", "destination-conflict"] as const) {
@@ -1200,7 +1189,6 @@ describe("account backup restore in PostgreSQL", () => {
 							expect(yield* plugins.findActiveSystemPluginById(systemId)).toEqual(systemBefore);
 						}
 					}).pipe(Effect.scoped),
-				testTimeout,
 			);
 		});
 	}

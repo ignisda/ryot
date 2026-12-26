@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { DateTime, Effect, Layer } from "effect";
 
 import { PluginConfigEncryptionKey } from "#modules/plugins/configuration/encryption-key";
@@ -102,54 +101,50 @@ layer(services)((test) => {
 					}),
 				).toEqual([]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"restarts the failure count when the integration is saved",
-		() =>
-			Effect.gen(function* () {
-				const owner = yield* seedIntegration("health-saved");
-				const database = yield* DatabaseSession;
-				const repository = yield* IntegrationsRepository;
-				const failedRun = Effect.fn(function* (id: string, createdAt?: string) {
-					yield* database.run((db) =>
-						db
-							.insert(tables.importRun)
-							.values({
-								...owner,
-								id,
-								status: "failed",
-								source: "data-json",
-								integrationLot: "sink",
-								failureReason: { code: "source-fetch-failed" },
-								createdAt:
-									createdAt === undefined
-										? undefined
-										: DateTime.toDateUtc(DateTime.makeUnsafe(createdAt)),
-							}),
-					);
-					return ImportRunId.make(id);
-				});
-				const earlier = yield* failedRun("before-save", "2026-09-23T00:00:00.000Z");
-				expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([{ status: "failed" }]);
-				expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: earlier })).toBe(
-					true,
+	test.effect("restarts the failure count when the integration is saved", () =>
+		Effect.gen(function* () {
+			const owner = yield* seedIntegration("health-saved");
+			const database = yield* DatabaseSession;
+			const repository = yield* IntegrationsRepository;
+			const failedRun = Effect.fn(function* (id: string, createdAt?: string) {
+				yield* database.run((db) =>
+					db
+						.insert(tables.importRun)
+						.values({
+							...owner,
+							id,
+							status: "failed",
+							source: "data-json",
+							integrationLot: "sink",
+							failureReason: { code: "source-fetch-failed" },
+							createdAt:
+								createdAt === undefined
+									? undefined
+									: DateTime.toDateUtc(DateTime.makeUnsafe(createdAt)),
+						}),
 				);
+				return ImportRunId.make(id);
+			});
+			const earlier = yield* failedRun("before-save", "2026-09-23T00:00:00.000Z");
+			expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([{ status: "failed" }]);
+			expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: earlier })).toBe(
+				true,
+			);
 
-				yield* repository.updateForUser({ ...owner, isDisabled: false });
-				expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([]);
-				expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: earlier })).toBe(
-					false,
-				);
+			yield* repository.updateForUser({ ...owner, isDisabled: false });
+			expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([]);
+			expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: earlier })).toBe(
+				false,
+			);
 
-				const later = yield* failedRun("after-save");
-				expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([{ status: "failed" }]);
-				expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: later })).toBe(
-					true,
-				);
-			}),
-		testTimeout,
+			const later = yield* failedRun("after-save");
+			expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([{ status: "failed" }]);
+			expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: later })).toBe(
+				true,
+			);
+		}),
 	);
 
 	test.effect(
@@ -170,6 +165,5 @@ layer(services)((test) => {
 				});
 				expect((yield* repository.getForUser(owner))?.lastFinishedAt).toBe(newer.toISOString());
 			}),
-		testTimeout,
 	);
 });

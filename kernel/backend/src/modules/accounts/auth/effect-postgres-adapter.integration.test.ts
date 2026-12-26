@@ -4,8 +4,7 @@ import type { BetterAuthOptions } from "@better-auth/core";
 import { getCurrentAdapter, runWithTransaction } from "@better-auth/core/context";
 import type { DBAdapter } from "@better-auth/core/db/adapter";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { inArray } from "drizzle-orm";
 import { Cause, Deferred, Effect, Exit, Layer } from "effect";
 
@@ -135,6 +134,5 @@ layer(testLayer)((test) => {
 						.sort(),
 				).toEqual([...emails].sort());
 			}),
-		testTimeout,
 	);
 });

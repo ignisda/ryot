@@ -5,8 +5,8 @@ import { DataRecordEntry } from "@ryot-io/contract/modules/data-records/records"
 import type { DataJsonDocument } from "@ryot-io/contract/modules/imports/data-json";
 import { EntitySchemaSlug, PluginId } from "@ryot-io/contract/schema/brands";
 import { buildDefinitionSnapshot } from "@ryot-io/definitions/snapshot";
+import { it } from "@ryot-io/testing/effect-test";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { it } from "@voila.dev/effect-bun-test";
 import { Effect, Schema } from "effect";
 
 import { decodeDataJsonDocument, maximumDocumentBytes } from "./decoder";

@@ -11,7 +11,7 @@ import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { KERNEL_NAMESPACE } from "@ryot-io/i18n/message";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { count } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { Headers } from "effect/http";

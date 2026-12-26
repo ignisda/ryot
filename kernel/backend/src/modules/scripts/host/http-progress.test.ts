@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import { ScriptInlineProgress } from "./http-progress";
@@ -38,5 +37,4 @@ it.effect.each(phases)(
 			const encoded = yield* Schema.encodeEffect(boundary)(entry);
 			expect(yield* Schema.decodeEffect(boundary)(encoded)).toEqual(entry);
 		}),
-	testTimeout,
 );

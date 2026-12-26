@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import type { IngestionBatch, IngestionOutcome } from "@ryot-io/contract/modules/imports/ingestion";
 import type { GenericImportChunk } from "@ryot-io/plugin-backend-sdk/imports";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
@@ -161,5 +160,4 @@ it.effect(
 				]);
 			}).pipe(Effect.provideContext(yield* Layer.build(dependencies)));
 		}),
-	testTimeout,
 );

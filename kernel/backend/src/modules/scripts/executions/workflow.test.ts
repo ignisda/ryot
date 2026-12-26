@@ -25,9 +25,8 @@ import { readPinnedJournal } from "@ryot-io/sandbox/host/pinned-journal.test-sup
 import { makeUserSubject } from "@ryot-io/sandbox/host/run-input.test-support";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { it, layer } from "@voila.dev/effect-bun-test";
 import { Context, Deferred, Effect, type Exit, Layer, Ref, Schema } from "effect";
 import { Workflow } from "effect/workflow";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
@@ -285,28 +284,24 @@ layer(
 					}),
 				);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"joins the caller's transaction",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const pinning = yield* SandboxWorkflowPinning;
-				const payload = {
-					input: {},
-					pluginRevision,
-					executionId: "execution-2",
-					subject: automationSubject,
-					lane: "background" as const,
-					resolutionMode: "active" as const,
-					scriptId: SandboxScriptId.make("historical-script"),
-				};
-				const result = yield* session.transaction(pinning.establish(payload, "execution-2"));
-				expect(result.registrationStatus).toBe("registered");
-			}),
-		testTimeout,
+	test.effect("joins the caller's transaction", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const pinning = yield* SandboxWorkflowPinning;
+			const payload = {
+				input: {},
+				pluginRevision,
+				executionId: "execution-2",
+				subject: automationSubject,
+				lane: "background" as const,
+				resolutionMode: "active" as const,
+				scriptId: SandboxScriptId.make("historical-script"),
+			};
+			const result = yield* session.transaction(pinning.establish(payload, "execution-2"));
+			expect(result.registrationStatus).toBe("registered");
+		}),
 	);
 });
 
@@ -345,40 +340,36 @@ layer(
 		),
 	),
 )((test) => {
-	test.effect(
-		"pins source-zero automation by exact script ID without a synthetic plugin",
-		() => {
-			const payload = {
-				input: {},
-				executionId: "kernel-run",
-				lane: "background" as const,
-				resolutionMode: "active" as const,
-				scriptId: SandboxScriptId.make("kernel-notification-v1"),
-				subject: {
-					...automationSubject,
-					pluginId: null,
-					pluginRevisionId: null,
-					pluginConfigRevisionId: null,
+	test.effect("pins source-zero automation by exact script ID without a synthetic plugin", () => {
+		const payload = {
+			input: {},
+			executionId: "kernel-run",
+			lane: "background" as const,
+			resolutionMode: "active" as const,
+			scriptId: SandboxScriptId.make("kernel-notification-v1"),
+			subject: {
+				...automationSubject,
+				pluginId: null,
+				pluginRevisionId: null,
+				pluginConfigRevisionId: null,
+			},
+		};
+		return Effect.gen(function* () {
+			const result = yield* (yield* SandboxWorkflowPinning).establish(payload, "kernel-run");
+			expect(yield* (yield* WorkflowTestCalls).entries("pin-requests")).toEqual([
+				{ expected: undefined, scriptId: "kernel-notification-v1" },
+			]);
+			expect(result).toMatchObject({
+				registrationStatus: "not-required",
+				principal: {
+					kernelScript: true,
+					pluginRevision: null,
+					subject: payload.subject,
+					scriptId: "kernel-notification-v1",
 				},
-			};
-			return Effect.gen(function* () {
-				const result = yield* (yield* SandboxWorkflowPinning).establish(payload, "kernel-run");
-				expect(yield* (yield* WorkflowTestCalls).entries("pin-requests")).toEqual([
-					{ expected: undefined, scriptId: "kernel-notification-v1" },
-				]);
-				expect(result).toMatchObject({
-					registrationStatus: "not-required",
-					principal: {
-						kernelScript: true,
-						pluginRevision: null,
-						subject: payload.subject,
-						scriptId: "kernel-notification-v1",
-					},
-				});
 			});
-		},
-		testTimeout,
-	);
+		});
+	});
 });
 
 const controlledWorkflowDependencies = Layer.mergeAll(
@@ -544,70 +535,66 @@ const hotSwapLayer = recordingLayer(
 );
 
 layer(withWorkflowPinning(hotSwapLayer))("hot-swapped workflow script", (test) => {
-	test.effect(
-		"keeps every shell replay on the initial script pin after an active hot swap",
-		() => {
-			const executionId = hotSwapExecutionId;
-			const payload = {
-				input: {},
-				executionId,
-				subject: trustedUserSubject,
-				lane: "interactive" as const,
-				scriptId: historicalScriptId,
-				resultMode: "execution" as const,
-				resolutionMode: "active" as const,
-			};
+	test.effect("keeps every shell replay on the initial script pin after an active hot swap", () => {
+		const executionId = hotSwapExecutionId;
+		const payload = {
+			input: {},
+			executionId,
+			subject: trustedUserSubject,
+			lane: "interactive" as const,
+			scriptId: historicalScriptId,
+			resultMode: "execution" as const,
+			resolutionMode: "active" as const,
+		};
 
-			return Effect.gen(function* () {
-				const calls = yield* WorkflowTestCalls;
-				const result = yield* runScriptExecutionWorkflowBody(
-					payload,
-					executionId,
-					(executionPayload) =>
-						executeSandboxReplay(executionPayload).pipe(
-							Effect.mapError(
-								(error) =>
-									new SandboxRunError({ kind: "script-failure", message: unknownToMessage(error) }),
-							),
+		return Effect.gen(function* () {
+			const calls = yield* WorkflowTestCalls;
+			const result = yield* runScriptExecutionWorkflowBody(
+				payload,
+				executionId,
+				(executionPayload) =>
+					executeSandboxReplay(executionPayload).pipe(
+						Effect.mapError(
+							(error) =>
+								new SandboxRunError({ kind: "script-failure", message: unknownToMessage(error) }),
 						),
-				);
-				const executedContent = yield* calls.entries("executed-content");
-				expect(result).toEqual({
-					logs: [],
-					error: null,
-					status: "completed",
-					timing: { totalMs: 1, executionMs: 1 },
-					value: { content: "pinned-v1", journal: [{ kernel: "recorded" }] },
-				});
-				expect(yield* (yield* ActiveWorkflowScript).current).toBe(replacementScriptId);
-				expect(yield* calls.entries("active-script-users")).toEqual([trustedUserId]);
-				expect((yield* calls.entries("kernel-callers")).at(-1)).toMatchObject({
-					pluginRevision,
-					scriptId: historicalScriptId,
-				});
-				expect(executedContent).toEqual([historicalContent, historicalContent]);
-				expect(executedContent).not.toContain(replacementContent);
-				expect((yield* calls.entries("pin-events")).slice(0, 5)).toEqual([
-					"lock",
-					"resolve-owned",
-					"resolve-active",
-					"pin",
-					"register",
-				]);
-				expect(yield* calls.entries("registrations")).toEqual([
-					{
-						executionId,
-						pluginId: "plugin",
-						userId: trustedUserId,
-						scriptId: historicalScriptId,
-						contentHash: historicalScript.contentHash,
-					},
-				]);
-				expect(yield* calls.entries("releases")).toEqual([executionId]);
+					),
+			);
+			const executedContent = yield* calls.entries("executed-content");
+			expect(result).toEqual({
+				logs: [],
+				error: null,
+				status: "completed",
+				timing: { totalMs: 1, executionMs: 1 },
+				value: { content: "pinned-v1", journal: [{ kernel: "recorded" }] },
 			});
-		},
-		testTimeout,
-	);
+			expect(yield* (yield* ActiveWorkflowScript).current).toBe(replacementScriptId);
+			expect(yield* calls.entries("active-script-users")).toEqual([trustedUserId]);
+			expect((yield* calls.entries("kernel-callers")).at(-1)).toMatchObject({
+				pluginRevision,
+				scriptId: historicalScriptId,
+			});
+			expect(executedContent).toEqual([historicalContent, historicalContent]);
+			expect(executedContent).not.toContain(replacementContent);
+			expect((yield* calls.entries("pin-events")).slice(0, 5)).toEqual([
+				"lock",
+				"resolve-owned",
+				"resolve-active",
+				"pin",
+				"register",
+			]);
+			expect(yield* calls.entries("registrations")).toEqual([
+				{
+					executionId,
+					pluginId: "plugin",
+					userId: trustedUserId,
+					scriptId: historicalScriptId,
+					contentHash: historicalScript.contentHash,
+				},
+			]);
+			expect(yield* calls.entries("releases")).toEqual([executionId]);
+		});
+	});
 });
 
 const pluginWorkflowPin = (scriptId: SandboxScriptId) => ({
@@ -654,55 +641,51 @@ layer(
 		),
 	),
 )((test) => {
-	test.effect(
-		"retains a plugin workflow reference while durably suspended",
-		() => {
-			const executionId = "suspended-workflow";
-			const scriptId = suspendedScriptId;
+	test.effect("retains a plugin workflow reference while durably suspended", () => {
+		const executionId = "suspended-workflow";
+		const scriptId = suspendedScriptId;
 
-			return Effect.gen(function* () {
-				const calls = yield* WorkflowTestCalls;
-				const result = yield* Workflow.intoResult(
-					runScriptExecutionWorkflowBody(
-						{
-							scriptId,
-							input: {},
-							executionId,
-							lane: "interactive",
-							resolutionMode: "exact",
-							subject: { type: "system" },
-						},
+		return Effect.gen(function* () {
+			const calls = yield* WorkflowTestCalls;
+			const result = yield* Workflow.intoResult(
+				runScriptExecutionWorkflowBody(
+					{
+						scriptId,
+						input: {},
 						executionId,
-						() =>
-							Effect.succeed({
-								logs: [],
-								inline: [],
-								error: null,
-								harvest: null,
-								pendingInline: [],
-								status: "completed" as const,
-								value: {
-									journalLength: 0,
-									state: "pending" as const,
-									requests: [
-										{
-											index: 0,
-											kind: "host" as const,
-											name: "getCachedValue",
-											args: { args: ["key"], capability: "getCachedValue" as const },
-										},
-									],
-								},
-							}),
-					),
-				);
-				expect(result._tag).toBe("Suspended");
-				expect(yield* calls.entries("registrations")).toHaveLength(1);
-				expect(yield* calls.entries("releases")).toHaveLength(0);
-			});
-		},
-		testTimeout,
-	);
+						lane: "interactive",
+						resolutionMode: "exact",
+						subject: { type: "system" },
+					},
+					executionId,
+					() =>
+						Effect.succeed({
+							logs: [],
+							inline: [],
+							error: null,
+							harvest: null,
+							pendingInline: [],
+							status: "completed" as const,
+							value: {
+								journalLength: 0,
+								state: "pending" as const,
+								requests: [
+									{
+										index: 0,
+										kind: "host" as const,
+										name: "getCachedValue",
+										args: { args: ["key"], capability: "getCachedValue" as const },
+									},
+								],
+							},
+						}),
+				),
+			);
+			expect(result._tag).toBe("Suspended");
+			expect(yield* calls.entries("registrations")).toHaveLength(1);
+			expect(yield* calls.entries("releases")).toHaveLength(0);
+		});
+	});
 });
 
 class RestartingEngine extends Context.Service<
@@ -789,76 +772,70 @@ layer(
 		),
 	),
 )((test) => {
-	test.effect(
-		"reconstructs a completed host write after interruption without repeating it",
-		() => {
-			const executionId = "interrupted-host-write";
-			const request = {
-				index: 0,
-				kind: "host" as const,
-				name: "setCachedValue",
-				args: {
-					capability: "setCachedValue" as const,
-					args: ["write-key", { value: 1 }, 60] as const,
-				},
-			};
-			const payload = {
-				input: {},
-				executionId,
-				lane: "interactive" as const,
-				scriptId: interruptedScriptId,
-				resolutionMode: "exact" as const,
-				subject: { type: "user" as const, userId: UserId.make("interrupted-user") },
-			};
-			const processReplay = (sandboxPayload: SandboxReplayInput) =>
-				Effect.succeed({
-					logs: [],
-					inline: [],
-					error: null,
-					harvest: null,
-					pendingInline: [],
-					status: "completed" as const,
-					value:
-						sandboxPayload.executionId === `${executionId}-checkpoint-0-replay-0`
-							? { journalLength: 0, requests: [request], state: "pending" as const }
-							: {
-									journalLength: 1,
-									requests: [request],
-									state: "completed" as const,
-									output: { completed: true },
-								},
-				});
-
-			return Effect.gen(function* () {
-				const calls = yield* WorkflowTestCalls;
-				const engines = yield* RestartingEngine;
-				const onFreshInstance = <A, E, R>(workflow: Effect.Effect<A, E, R>) => {
-					const instance = WorkflowInstance.initial(ScriptExecutionWorkflow, executionId);
-					return workflow.pipe(
-						Effect.provideService(WorkflowInstance, instance),
-						Effect.provideService(WorkflowEngine, engines.engineFor(instance)),
-					);
-				};
-				const first = yield* onFreshInstance(
-					Workflow.intoResult(runScriptExecutionWorkflowBody(payload, executionId, processReplay)),
-				);
-				expect(first._tag).toBe("Suspended");
-				expect(yield* calls.entries("writes")).toHaveLength(1);
-				expect(yield* calls.entries("artifact-retains")).toHaveLength(1);
-				expect(yield* calls.entries("artifact-releases")).toHaveLength(0);
-
-				expect(
-					yield* onFreshInstance(
-						runScriptExecutionWorkflowBody(payload, executionId, processReplay),
-					),
-				).toEqual({ completed: true });
-				expect(yield* calls.entries("writes")).toHaveLength(1);
-				expect(yield* calls.entries("artifact-retains")).toHaveLength(1);
-				expect(yield* calls.entries("artifact-releases")).toHaveLength(1);
+	test.effect("reconstructs a completed host write after interruption without repeating it", () => {
+		const executionId = "interrupted-host-write";
+		const request = {
+			index: 0,
+			kind: "host" as const,
+			name: "setCachedValue",
+			args: {
+				capability: "setCachedValue" as const,
+				args: ["write-key", { value: 1 }, 60] as const,
+			},
+		};
+		const payload = {
+			input: {},
+			executionId,
+			lane: "interactive" as const,
+			scriptId: interruptedScriptId,
+			resolutionMode: "exact" as const,
+			subject: { type: "user" as const, userId: UserId.make("interrupted-user") },
+		};
+		const processReplay = (sandboxPayload: SandboxReplayInput) =>
+			Effect.succeed({
+				logs: [],
+				inline: [],
+				error: null,
+				harvest: null,
+				pendingInline: [],
+				status: "completed" as const,
+				value:
+					sandboxPayload.executionId === `${executionId}-checkpoint-0-replay-0`
+						? { journalLength: 0, requests: [request], state: "pending" as const }
+						: {
+								journalLength: 1,
+								requests: [request],
+								state: "completed" as const,
+								output: { completed: true },
+							},
 			});
-		},
-		testTimeout,
-	);
+
+		return Effect.gen(function* () {
+			const calls = yield* WorkflowTestCalls;
+			const engines = yield* RestartingEngine;
+			const onFreshInstance = <A, E, R>(workflow: Effect.Effect<A, E, R>) => {
+				const instance = WorkflowInstance.initial(ScriptExecutionWorkflow, executionId);
+				return workflow.pipe(
+					Effect.provideService(WorkflowInstance, instance),
+					Effect.provideService(WorkflowEngine, engines.engineFor(instance)),
+				);
+			};
+			const first = yield* onFreshInstance(
+				Workflow.intoResult(runScriptExecutionWorkflowBody(payload, executionId, processReplay)),
+			);
+			expect(first._tag).toBe("Suspended");
+			expect(yield* calls.entries("writes")).toHaveLength(1);
+			expect(yield* calls.entries("artifact-retains")).toHaveLength(1);
+			expect(yield* calls.entries("artifact-releases")).toHaveLength(0);
+
+			expect(
+				yield* onFreshInstance(runScriptExecutionWorkflowBody(payload, executionId, processReplay)),
+			).toEqual({ completed: true });
+			expect(yield* calls.entries("writes")).toHaveLength(1);
+			expect(yield* calls.entries("artifact-retains")).toHaveLength(1);
+			expect(yield* calls.entries("artifact-releases")).toHaveLength(1);
+		});
+	});
 });
 
 layer(
@@ -887,55 +864,51 @@ layer(
 		),
 	),
 )((test) => {
-	test.effect(
-		"releases a plugin workflow reference before returning terminal failure",
-		() => {
-			const executionId = "failed-workflow";
-			const scriptId = SandboxScriptId.make("workflow-script");
+	test.effect("releases a plugin workflow reference before returning terminal failure", () => {
+		const executionId = "failed-workflow";
+		const scriptId = SandboxScriptId.make("workflow-script");
 
-			return Effect.gen(function* () {
-				const exit = yield* Effect.exit(
-					runScriptExecutionWorkflowBody(
-						{
-							scriptId,
-							input: {},
-							executionId,
-							lane: "interactive",
-							resolutionMode: "exact",
-							subject: { type: "system" },
-						},
+		return Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				runScriptExecutionWorkflowBody(
+					{
+						scriptId,
+						input: {},
 						executionId,
-						() =>
-							Effect.succeed({
-								logs: [],
-								inline: [],
-								value: null,
-								harvest: null,
-								pendingInline: [],
-								status: "completed" as const,
-								error: {
-									message: "boom",
-									phase: "execute" as const,
-									kind: "script-failure" as const,
-								},
-							}),
-					),
-				);
-				assertExitFails(
-					exit,
-					new SandboxRunError({
-						kind: "script-failure",
-						message: "Workflow replay 0 failed: execute: boom",
-					}),
-				);
-				expect(yield* (yield* WorkflowTestCalls).entries("reference-events")).toEqual([
-					"registered",
-					"released",
-				]);
-			});
-		},
-		testTimeout,
-	);
+						lane: "interactive",
+						resolutionMode: "exact",
+						subject: { type: "system" },
+					},
+					executionId,
+					() =>
+						Effect.succeed({
+							logs: [],
+							inline: [],
+							value: null,
+							harvest: null,
+							pendingInline: [],
+							status: "completed" as const,
+							error: {
+								message: "boom",
+								phase: "execute" as const,
+								kind: "script-failure" as const,
+							},
+						}),
+				),
+			);
+			assertExitFails(
+				exit,
+				new SandboxRunError({
+					kind: "script-failure",
+					message: "Workflow replay 0 failed: execute: boom",
+				}),
+			);
+			expect(yield* (yield* WorkflowTestCalls).entries("reference-events")).toEqual([
+				"registered",
+				"released",
+			]);
+		});
+	});
 });
 
 layer(
@@ -962,123 +935,108 @@ layer(
 		),
 	),
 )((test) => {
-	test.effect(
-		"maps inactive plugin pin registration to SandboxRunError",
-		() => {
-			const executionId = "inactive-plugin-workflow";
-			const scriptId = SandboxScriptId.make("workflow-script");
-
-			return Effect.gen(function* () {
-				const exit = yield* Effect.exit(
-					runScriptExecutionWorkflowBody(
-						{
-							scriptId,
-							input: {},
-							executionId,
-							lane: "interactive",
-							resolutionMode: "exact",
-							subject: { type: "system" },
-						},
-						executionId,
-						() => Effect.die("unused"),
-					),
-				);
-				assertExitFails(
-					exit,
-					new SandboxRunError({
-						kind: "missing-artifact",
-						message: "Plugin 'plugin' is not active",
-					}),
-				);
-			});
-		},
-		testTimeout,
-	);
-});
-
-it.effect(
-	"rejects divergence beyond index zero before a replay's generic script failure",
-	() => {
-		const first = {
-			index: 0,
-			name: "first",
-			kind: "activity" as const,
-			args: { input: { value: 1 }, scriptSlug: "activity" },
-		};
-		const recordedSecond = {
-			index: 1,
-			name: "original",
-			kind: "activity" as const,
-			args: { input: 10, scriptSlug: "activity" },
-		};
-		const changedSecond = { ...recordedSecond, name: "changed" };
+	test.effect("maps inactive plugin pin registration to SandboxRunError", () => {
+		const executionId = "inactive-plugin-workflow";
+		const scriptId = SandboxScriptId.make("workflow-script");
 
 		return Effect.gen(function* () {
 			const exit = yield* Effect.exit(
-				validateWorkflowReplayEnvelope(
+				runScriptExecutionWorkflowBody(
 					{
-						state: "failed",
-						journalLength: 2,
-						kind: "script-failure",
-						error: "generic script error",
-						requests: [first, changedSecond],
+						scriptId,
+						input: {},
+						executionId,
+						lane: "interactive",
+						resolutionMode: "exact",
+						subject: { type: "system" },
 					},
-					[
-						{ value: "one", request: first },
-						{ value: null, request: recordedSecond },
-					],
-					[],
+					executionId,
+					() => Effect.die("unused"),
 				),
 			);
-			expect(exit.toString()).toContain("journal[1]");
-			expect(exit.toString()).not.toContain("generic script error");
+			assertExitFails(
+				exit,
+				new SandboxRunError({ kind: "missing-artifact", message: "Plugin 'plugin' is not active" }),
+			);
 		});
-	},
-	testTimeout,
-);
+	});
+});
 
-it.effect(
-	"fails as infrastructure when the replay loaded a different journal length",
-	() => {
-		const first = {
-			index: 0,
-			name: "first",
-			kind: "activity" as const,
-			args: { input: 10, scriptSlug: "activity" },
-		};
-		const second = {
-			index: 1,
-			name: "second",
-			kind: "activity" as const,
-			args: { input: 20, scriptSlug: "activity" },
-		};
-		const journal = [
-			{ value: null, request: first },
-			{ value: null, request: second },
-		];
-		return Effect.gen(function* () {
-			const pending = yield* Effect.flip(
-				validateWorkflowReplayEnvelope(
-					{ journalLength: 1, state: "pending", requests: [first] },
-					journal,
-					[],
-				),
-			);
-			const completed = yield* Effect.flip(
-				validateWorkflowReplayEnvelope(
-					{ output: null, journalLength: 3, requests: [first], state: "completed" },
-					journal,
-					[],
-				),
-			);
+it.effect("rejects divergence beyond index zero before a replay's generic script failure", () => {
+	const first = {
+		index: 0,
+		name: "first",
+		kind: "activity" as const,
+		args: { input: { value: 1 }, scriptSlug: "activity" },
+	};
+	const recordedSecond = {
+		index: 1,
+		name: "original",
+		kind: "activity" as const,
+		args: { input: 10, scriptSlug: "activity" },
+	};
+	const changedSecond = { ...recordedSecond, name: "changed" };
 
-			expect(pending).toMatchObject({ kind: "infrastructure" });
-			expect(pending.message).toContain("loaded 1 journal entries; expected 2");
-			expect(completed).toMatchObject({ kind: "infrastructure" });
-		});
-	},
-	testTimeout,
-);
+	return Effect.gen(function* () {
+		const exit = yield* Effect.exit(
+			validateWorkflowReplayEnvelope(
+				{
+					state: "failed",
+					journalLength: 2,
+					kind: "script-failure",
+					error: "generic script error",
+					requests: [first, changedSecond],
+				},
+				[
+					{ value: "one", request: first },
+					{ value: null, request: recordedSecond },
+				],
+				[],
+			),
+		);
+		expect(exit.toString()).toContain("journal[1]");
+		expect(exit.toString()).not.toContain("generic script error");
+	});
+});
+
+it.effect("fails as infrastructure when the replay loaded a different journal length", () => {
+	const first = {
+		index: 0,
+		name: "first",
+		kind: "activity" as const,
+		args: { input: 10, scriptSlug: "activity" },
+	};
+	const second = {
+		index: 1,
+		name: "second",
+		kind: "activity" as const,
+		args: { input: 20, scriptSlug: "activity" },
+	};
+	const journal = [
+		{ value: null, request: first },
+		{ value: null, request: second },
+	];
+	return Effect.gen(function* () {
+		const pending = yield* Effect.flip(
+			validateWorkflowReplayEnvelope(
+				{ journalLength: 1, state: "pending", requests: [first] },
+				journal,
+				[],
+			),
+		);
+		const completed = yield* Effect.flip(
+			validateWorkflowReplayEnvelope(
+				{ output: null, journalLength: 3, requests: [first], state: "completed" },
+				journal,
+				[],
+			),
+		);
+
+		expect(pending).toMatchObject({ kind: "infrastructure" });
+		expect(pending.message).toContain("loaded 1 journal entries; expected 2");
+		expect(completed).toMatchObject({ kind: "infrastructure" });
+	});
+});
 
 const inlineCachedRequest = (index: number, capability: "getCachedValue" | "setCachedValue") => ({
 	index,
@@ -1087,57 +1045,53 @@ const inlineCachedRequest = (index: number, capability: "getCachedValue" | "setC
 	args: { capability, args: [`key-${index}`] },
 });
 
-it.effect(
-	"accepts inline entries only as the replay's continuation of its loaded journal",
-	() => {
-		const recorded = inlineCachedRequest(0, "getCachedValue");
-		const inline = inlineCachedRequest(1, "getCachedValue");
-		const pending = inlineCachedRequest(2, "setCachedValue");
-		const journal = [{ request: recorded, value: { value: 0, state: "success" } }];
-		const inlineEntries = [{ request: inline, value: { value: 1, state: "success" } }];
-		return Effect.gen(function* () {
-			expect(
-				yield* validateWorkflowReplayEnvelope(
-					{ journalLength: 1, state: "pending", requests: [recorded, inline, pending] },
-					journal,
-					inlineEntries,
-				),
-			).toEqual({ state: "pending", requests: [{ request: pending }] });
-			expect(
-				yield* validateWorkflowReplayEnvelope(
-					{ output: null, journalLength: 1, state: "completed", requests: [recorded, inline] },
-					journal,
-					inlineEntries,
-				),
-			).toEqual({ output: null, state: "completed" });
+it.effect("accepts inline entries only as the replay's continuation of its loaded journal", () => {
+	const recorded = inlineCachedRequest(0, "getCachedValue");
+	const inline = inlineCachedRequest(1, "getCachedValue");
+	const pending = inlineCachedRequest(2, "setCachedValue");
+	const journal = [{ request: recorded, value: { value: 0, state: "success" } }];
+	const inlineEntries = [{ request: inline, value: { value: 1, state: "success" } }];
+	return Effect.gen(function* () {
+		expect(
+			yield* validateWorkflowReplayEnvelope(
+				{ journalLength: 1, state: "pending", requests: [recorded, inline, pending] },
+				journal,
+				inlineEntries,
+			),
+		).toEqual({ state: "pending", requests: [{ request: pending }] });
+		expect(
+			yield* validateWorkflowReplayEnvelope(
+				{ output: null, journalLength: 1, state: "completed", requests: [recorded, inline] },
+				journal,
+				inlineEntries,
+			),
+		).toEqual({ output: null, state: "completed" });
 
-			const detached = yield* Effect.exit(
-				validateWorkflowReplayEnvelope(
-					{ journalLength: 0, state: "pending", requests: [inline, pending] },
-					journal,
-					inlineEntries,
-				),
-			);
-			expect(detached.toString()).toContain("loaded 0 journal entries; expected 1");
-			const diverged = yield* Effect.exit(
-				validateWorkflowReplayEnvelope(
-					{
-						journalLength: 1,
-						state: "pending",
-						requests: [
-							recorded,
-							{ ...inline, args: { args: ["other"], capability: "getCachedValue" } },
-						],
-					},
-					journal,
-					inlineEntries,
-				),
-			);
-			expect(diverged.toString()).toContain("SandboxWorkflowNondeterminism: journal[1]");
-		});
-	},
-	testTimeout,
-);
+		const detached = yield* Effect.exit(
+			validateWorkflowReplayEnvelope(
+				{ journalLength: 0, state: "pending", requests: [inline, pending] },
+				journal,
+				inlineEntries,
+			),
+		);
+		expect(detached.toString()).toContain("loaded 0 journal entries; expected 1");
+		const diverged = yield* Effect.exit(
+			validateWorkflowReplayEnvelope(
+				{
+					journalLength: 1,
+					state: "pending",
+					requests: [
+						recorded,
+						{ ...inline, args: { args: ["other"], capability: "getCachedValue" } },
+					],
+				},
+				journal,
+				inlineEntries,
+			),
+		);
+		expect(diverged.toString()).toContain("SandboxWorkflowNondeterminism: journal[1]");
+	});
+});
 
 const inlineScriptId = SandboxScriptId.make("inline-script");
 
@@ -1324,7 +1278,6 @@ for (const code of ["package-identity-conflict", "installation-unavailable"] as 
 								},
 							});
 						}),
-					testTimeout,
 				);
 			},
 		);
@@ -1366,7 +1319,6 @@ for (const kind of ["infrastructure", "resource-unavailable"] as const) {
 							failure,
 						);
 					}),
-				testTimeout,
 			);
 		},
 	);
@@ -1376,54 +1328,51 @@ const returnedRevocationId = testExecutionId("returned-replay-revocation");
 layer(inlineWorkflowLayer(returnedRevocationId, retainedUserPrincipal))(
 	"inline workflow journal",
 	(test) => {
-		test.effect(
-			"preserves boundary data on an execution error returned by the replay",
-			() =>
-				Effect.gen(function* () {
-					const data = {
-						pluginId: pluginRevision.id,
-						code: "package-identity-conflict",
-						installationId: "private-installation",
-					} as const;
-					expect(
-						yield* runScriptExecutionWorkflowBody(
-							{
-								input: {},
-								lane: "interactive",
-								resolutionMode: "exact",
-								resultMode: "execution",
-								scriptId: inlineScriptId,
-								subject: retainedUserSubject,
-								executionId: returnedRevocationId,
-							},
-							returnedRevocationId,
-							() =>
-								Effect.succeed({
-									...replayBase,
-									inline: [],
-									value: null,
-									pendingInline: [],
-									error: {
-										data,
-										phase: "execute",
-										kind: "script-failure",
-										message: "Sandbox installation is unavailable",
-									},
-								}),
-						),
-					).toEqual({
-						logs: [],
-						value: null,
-						status: "completed",
-						error: {
-							data,
-							phase: "execute",
-							kind: "resource-unavailable",
-							message: "Sandbox installation is unavailable",
+		test.effect("preserves boundary data on an execution error returned by the replay", () =>
+			Effect.gen(function* () {
+				const data = {
+					pluginId: pluginRevision.id,
+					code: "package-identity-conflict",
+					installationId: "private-installation",
+				} as const;
+				expect(
+					yield* runScriptExecutionWorkflowBody(
+						{
+							input: {},
+							lane: "interactive",
+							resolutionMode: "exact",
+							resultMode: "execution",
+							scriptId: inlineScriptId,
+							subject: retainedUserSubject,
+							executionId: returnedRevocationId,
 						},
-					});
-				}),
-			testTimeout,
+						returnedRevocationId,
+						() =>
+							Effect.succeed({
+								...replayBase,
+								inline: [],
+								value: null,
+								pendingInline: [],
+								error: {
+									data,
+									phase: "execute",
+									kind: "script-failure",
+									message: "Sandbox installation is unavailable",
+								},
+							}),
+					),
+				).toEqual({
+					logs: [],
+					value: null,
+					status: "completed",
+					error: {
+						data,
+						phase: "execute",
+						kind: "resource-unavailable",
+						message: "Sandbox installation is unavailable",
+					},
+				});
+			}),
 		);
 	},
 );
@@ -1453,64 +1402,61 @@ for (const envelopeCase of failedEnvelopeCases) {
 		const executionId = testExecutionId(`failed-envelope-${envelopeCase.name}-${mode}`);
 		const { data } = envelopeCase;
 		layer(inlineWorkflowLayer(executionId))("inline workflow journal", (test) => {
-			test.effect(
-				`${mode} mode carries a failed envelope's data: ${envelopeCase.name}`,
-				() =>
-					Effect.gen(function* () {
-						const run = runScriptExecutionWorkflowBody(
-							{
-								input: {},
-								executionId,
-								lane: "interactive",
-								resolutionMode: "exact",
-								scriptId: inlineScriptId,
-								subject: { type: "system" },
-								...(mode === "execution" ? { resultMode: "execution" as const } : {}),
-							},
+			test.effect(`${mode} mode carries a failed envelope's data: ${envelopeCase.name}`, () =>
+				Effect.gen(function* () {
+					const run = runScriptExecutionWorkflowBody(
+						{
+							input: {},
 							executionId,
-							() =>
-								Effect.succeed({
-									...replayBase,
-									inline: [],
-									pendingInline: [],
-									value: {
-										requests: [],
-										journalLength: 0,
-										error: "limit reached",
-										state: "failed" as const,
-										kind: "script-failure" as const,
-										...(data === undefined ? {} : { data }),
-									},
-								}),
-						);
-						const dataField = data === undefined ? {} : { data };
-						if (mode === "execution") {
-							expect(yield* run).toEqual({
-								logs: [],
-								value: null,
-								status: "completed",
-								error: {
-									...dataField,
-									phase: "execute",
-									message: "limit reached",
-									kind: envelopeCase.executionKind,
+							lane: "interactive",
+							resolutionMode: "exact",
+							scriptId: inlineScriptId,
+							subject: { type: "system" },
+							...(mode === "execution" ? { resultMode: "execution" as const } : {}),
+						},
+						executionId,
+						() =>
+							Effect.succeed({
+								...replayBase,
+								inline: [],
+								pendingInline: [],
+								value: {
+									requests: [],
+									journalLength: 0,
+									error: "limit reached",
+									state: "failed" as const,
+									kind: "script-failure" as const,
+									...(data === undefined ? {} : { data }),
 								},
-							});
-						} else {
-							assertExitFails(
-								yield* Effect.exit(run),
-								new SandboxRunError({
-									...dataField,
-									kind: "script-failure",
-									message:
-										envelopeCase.name === "installation-unavailable"
-											? "limit reached"
-											: "Workflow replay 0 failed: limit reached",
-								}),
-							);
-						}
-					}),
-				testTimeout,
+							}),
+					);
+					const dataField = data === undefined ? {} : { data };
+					if (mode === "execution") {
+						expect(yield* run).toEqual({
+							logs: [],
+							value: null,
+							status: "completed",
+							error: {
+								...dataField,
+								phase: "execute",
+								message: "limit reached",
+								kind: envelopeCase.executionKind,
+							},
+						});
+					} else {
+						assertExitFails(
+							yield* Effect.exit(run),
+							new SandboxRunError({
+								...dataField,
+								kind: "script-failure",
+								message:
+									envelopeCase.name === "installation-unavailable"
+										? "limit reached"
+										: "Workflow replay 0 failed: limit reached",
+							}),
+						);
+					}
+				}),
 			);
 		});
 	}
@@ -1550,7 +1496,6 @@ layer(inlineWorkflowLayer(inlineIds.ordering))("inline workflow journal", (test)
 				expect(replayJournalLengths).toEqual([0, 2]);
 			});
 		},
-		testTimeout,
 	);
 });
 
@@ -1616,48 +1561,36 @@ layer(
 		),
 	),
 )((test) => {
-	test.effect(
-		"executes a pending batch with request-indexed script child identities",
-		() => {
-			const executionId = "batched-workflow";
-			const scriptId = batchedScriptId;
-			const first = {
-				index: 0,
-				name: "first",
-				kind: "activity" as const,
-				args: { input: { value: 1 }, scriptSlug: "activity.first" },
-			};
-			const second = {
-				index: 1,
-				name: "second",
-				kind: "activity" as const,
-				args: { input: { value: 2 }, scriptSlug: "activity.second" },
-			};
+	test.effect("executes a pending batch with request-indexed script child identities", () => {
+		const executionId = "batched-workflow";
+		const scriptId = batchedScriptId;
+		const first = {
+			index: 0,
+			name: "first",
+			kind: "activity" as const,
+			args: { input: { value: 1 }, scriptSlug: "activity.first" },
+		};
+		const second = {
+			index: 1,
+			name: "second",
+			kind: "activity" as const,
+			args: { input: { value: 2 }, scriptSlug: "activity.second" },
+		};
 
-			return Effect.gen(function* () {
-				const calls = yield* WorkflowTestCalls;
-				const result = yield* runScriptExecutionWorkflowBody(
-					{
-						scriptId,
-						input: {},
-						executionId,
-						lane: "interactive",
-						resolutionMode: "exact",
-						subject: { type: "system" },
-					},
+		return Effect.gen(function* () {
+			const calls = yield* WorkflowTestCalls;
+			const result = yield* runScriptExecutionWorkflowBody(
+				{
+					scriptId,
+					input: {},
 					executionId,
-					(sandboxPayload) => {
-						if (sandboxPayload.executionId === `${executionId}-checkpoint-0-replay-0`) {
-							return Effect.succeed({
-								logs: [],
-								inline: [],
-								error: null,
-								harvest: null,
-								pendingInline: [],
-								status: "completed" as const,
-								value: { journalLength: 0, state: "pending" as const, requests: [first, second] },
-							});
-						}
+					lane: "interactive",
+					resolutionMode: "exact",
+					subject: { type: "system" },
+				},
+				executionId,
+				(sandboxPayload) => {
+					if (sandboxPayload.executionId === `${executionId}-checkpoint-0-replay-0`) {
 						return Effect.succeed({
 							logs: [],
 							inline: [],
@@ -1665,26 +1598,34 @@ layer(
 							harvest: null,
 							pendingInline: [],
 							status: "completed" as const,
-							value: {
-								journalLength: 2,
-								output: { done: true },
-								requests: [first, second],
-								state: "completed" as const,
-							},
+							value: { journalLength: 0, state: "pending" as const, requests: [first, second] },
 						});
-					},
-				);
+					}
+					return Effect.succeed({
+						logs: [],
+						inline: [],
+						error: null,
+						harvest: null,
+						pendingInline: [],
+						status: "completed" as const,
+						value: {
+							journalLength: 2,
+							output: { done: true },
+							requests: [first, second],
+							state: "completed" as const,
+						},
+					});
+				},
+			);
 
-				expect(result).toEqual({ done: true });
-				expect(Math.max(...(yield* calls.entries("active-activities")).map(Number))).toBe(2);
-				expect((yield* calls.entries("child-execution-ids")).map(String).sort()).toEqual([
-					sandboxWorkflowChildExecutionId(`${executionId}-checkpoint-0`, first.name, first.index),
-					sandboxWorkflowChildExecutionId(`${executionId}-checkpoint-0`, second.name, second.index),
-				]);
-			});
-		},
-		testTimeout,
-	);
+			expect(result).toEqual({ done: true });
+			expect(Math.max(...(yield* calls.entries("active-activities")).map(Number))).toBe(2);
+			expect((yield* calls.entries("child-execution-ids")).map(String).sort()).toEqual([
+				sandboxWorkflowChildExecutionId(`${executionId}-checkpoint-0`, first.name, first.index),
+				sandboxWorkflowChildExecutionId(`${executionId}-checkpoint-0`, second.name, second.index),
+			]);
+		});
+	});
 
 	test.effect(
 		"scheduling_lane_survives_durable_boundaries: every replay is queued in the workflow lane",
@@ -1732,7 +1673,6 @@ layer(
 				expect(lanes).toEqual(["background", "background"]);
 			});
 		},
-		testTimeout,
 	);
 });
 
@@ -1761,54 +1701,47 @@ layer(
 		unusedKernelWorkflowReferencesLayer,
 	),
 )((test) => {
-	test.effect(
-		"dispatches plugin children as child workflows with an exact script pin",
-		() =>
-			Effect.gen(function* () {
-				const calls = yield* WorkflowTestCalls;
-				const result = yield* performSandboxWorkflowChild(
-					{
-						index: 2,
-						kind: "child",
-						name: "events/import v1",
-						args: { input: { value: 1 }, workflowSlug: "plugin-child" },
-					},
-					SandboxScriptId.make("child-script"),
-					{
-						input: {},
-						pluginRevision,
-						lane: "background",
-						executionId: "parent",
-						resolutionMode: "active",
-						subject: automationSubject,
-						scriptId: SandboxScriptId.make("parent-script"),
-					},
-					"parent",
-					makeUserPrincipal({
-						pluginRevision,
-						subject: automationSubject,
-						scriptId: SandboxScriptId.make("parent-script"),
-					}),
-				);
-				expect(result).toEqual({ child: true });
-				expect((yield* calls.entries("executed-workflows")).at(-1)).toBe(ScriptExecutionWorkflow);
-				expect((yield* calls.entries("execute-options")).at(-1)).toMatchObject({
-					executionId: "parent-child-events-import-v1-2",
-					payload: {
-						lane: "background",
-						resolutionMode: "exact",
-						scriptId: "child-script",
-						subject: automationSubject,
-						grants: { artifactOwnerExecutionId: "parent" },
-						pluginRevision: {
-							id: "plugin",
-							revisionId: "revision-1",
-							configRevisionId: "config-1",
-						},
-					},
-				});
-			}),
-		testTimeout,
+	test.effect("dispatches plugin children as child workflows with an exact script pin", () =>
+		Effect.gen(function* () {
+			const calls = yield* WorkflowTestCalls;
+			const result = yield* performSandboxWorkflowChild(
+				{
+					index: 2,
+					kind: "child",
+					name: "events/import v1",
+					args: { input: { value: 1 }, workflowSlug: "plugin-child" },
+				},
+				SandboxScriptId.make("child-script"),
+				{
+					input: {},
+					pluginRevision,
+					lane: "background",
+					executionId: "parent",
+					resolutionMode: "active",
+					subject: automationSubject,
+					scriptId: SandboxScriptId.make("parent-script"),
+				},
+				"parent",
+				makeUserPrincipal({
+					pluginRevision,
+					subject: automationSubject,
+					scriptId: SandboxScriptId.make("parent-script"),
+				}),
+			);
+			expect(result).toEqual({ child: true });
+			expect((yield* calls.entries("executed-workflows")).at(-1)).toBe(ScriptExecutionWorkflow);
+			expect((yield* calls.entries("execute-options")).at(-1)).toMatchObject({
+				executionId: "parent-child-events-import-v1-2",
+				payload: {
+					lane: "background",
+					resolutionMode: "exact",
+					scriptId: "child-script",
+					subject: automationSubject,
+					grants: { artifactOwnerExecutionId: "parent" },
+					pluginRevision: { id: "plugin", revisionId: "revision-1", configRevisionId: "config-1" },
+				},
+			});
+		}),
 	);
 });
 
@@ -1843,50 +1776,44 @@ layer(
 		mutationAdmissionTestLayer,
 	),
 )((test) => {
-	test.effect(
-		"dispatches library imports with the parent workflow subject",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* performSandboxWorkflowChild(
-					{
-						index: 4,
-						kind: "child",
-						name: "import-3",
-						args: {
-							input: { externalId: "record-1" },
-							workflowSlug: KERNEL_ENTITY_IMPORT_WORKFLOW,
-						},
-					},
-					undefined,
-					{
-						input: {},
-						lane: "interactive",
-						executionId: "parent",
-						resolutionMode: "active",
-						scriptId: SandboxScriptId.make("parent-script"),
-						subject: { type: "user", userId: UserId.make("trusted-user") },
-					},
-					"parent",
-					makeUserPrincipal({
-						pluginRevision,
-						scriptId: SandboxScriptId.make("parent-script"),
-						subject: { type: "user", userId: UserId.make("trusted-user") },
-					}),
-				);
+	test.effect("dispatches library imports with the parent workflow subject", () =>
+		Effect.gen(function* () {
+			const result = yield* performSandboxWorkflowChild(
+				{
+					index: 4,
+					kind: "child",
+					name: "import-3",
+					args: { input: { externalId: "record-1" }, workflowSlug: KERNEL_ENTITY_IMPORT_WORKFLOW },
+				},
+				undefined,
+				{
+					input: {},
+					lane: "interactive",
+					executionId: "parent",
+					resolutionMode: "active",
+					scriptId: SandboxScriptId.make("parent-script"),
+					subject: { type: "user", userId: UserId.make("trusted-user") },
+				},
+				"parent",
+				makeUserPrincipal({
+					pluginRevision,
+					scriptId: SandboxScriptId.make("parent-script"),
+					subject: { type: "user", userId: UserId.make("trusted-user") },
+				}),
+			);
 
-				expect(result).toEqual({ status: "completed", entity: { id: "entity-1" } });
-				expect(yield* (yield* WorkflowTestCalls).entries("kernel-calls")).toMatchObject([
-					{
-						lane: "interactive",
-						parentExecutionId: "parent",
-						input: { externalId: "record-1" },
-						executionId: "parent-child-import-3-4",
-						workflowSlug: KERNEL_ENTITY_IMPORT_WORKFLOW,
-						subject: { type: "user", userId: "trusted-user" },
-						callerAuthority: { pluginRevision, scriptId: "parent-script" },
-					},
-				]);
-			}),
-		testTimeout,
+			expect(result).toEqual({ status: "completed", entity: { id: "entity-1" } });
+			expect(yield* (yield* WorkflowTestCalls).entries("kernel-calls")).toMatchObject([
+				{
+					lane: "interactive",
+					parentExecutionId: "parent",
+					input: { externalId: "record-1" },
+					executionId: "parent-child-import-3-4",
+					workflowSlug: KERNEL_ENTITY_IMPORT_WORKFLOW,
+					subject: { type: "user", userId: "trusted-user" },
+					callerAuthority: { pluginRevision, scriptId: "parent-script" },
+				},
+			]);
+		}),
 	);
 });

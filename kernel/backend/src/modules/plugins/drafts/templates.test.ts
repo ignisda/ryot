@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { compilePluginCatalogs } from "@ryot-io/plugin-build/catalogs";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { renderPluginTemplate } from "./templates";

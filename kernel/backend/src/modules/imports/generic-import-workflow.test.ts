@@ -8,8 +8,7 @@ import { fixtureManifest } from "@ryot-io/contract/testing";
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { buildDefinitionSnapshot } from "@ryot-io/definitions/snapshot";
 import type { GenericImportChunk } from "@ryot-io/plugin-backend-sdk/imports";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 import { WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
@@ -182,114 +181,105 @@ const applyCase = (
 		return { first, replay, issues, starts, batches, outcomes, registrations, definitionReads };
 	});
 
-it.effect(
-	"projects source failures once and reuses the applied projection on replay",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* applyCase({
-				items: [],
-				failures: [
-					{
-						itemIndex: 4,
-						recordKind: "entry",
-						sourceLabel: "Export",
-						operationId: "entry-4",
-						sourceIdentifier: "record-4",
-						unit: { key: "test.entries" },
-					},
-					{
-						itemIndex: 4,
-						recordKind: "entry",
-						sourceLabel: "Export",
-						operationId: "entry-4-again",
-						sourceIdentifier: "record-4",
-						unit: { key: "test.entries" },
-					},
-				],
-			});
-			expect(result.first.summary).toEqual([
+it.effect("projects source failures once and reuses the applied projection on replay", () =>
+	Effect.gen(function* () {
+		const result = yield* applyCase({
+			items: [],
+			failures: [
 				{
+					itemIndex: 4,
 					recordKind: "entry",
-					unit: { key: "test.entries", namespace: "plugin-1" },
-					counts: { created: 0, updated: 0, skipped: 0, unchanged: 0, unsuccessful: 2 },
+					sourceLabel: "Export",
+					operationId: "entry-4",
+					sourceIdentifier: "record-4",
+					unit: { key: "test.entries" },
 				},
-			]);
-			expect(result.replay).toEqual(result.first);
-			expect(result.registrations).toEqual([["entry-4", "entry-4-again"]]);
-			expect(result.starts).toEqual([[ingestionTestScope, "batch"]]);
-			expect([...result.outcomes.keys()]).toEqual(["entry-4", "entry-4-again"]);
-			expect([...result.issues.keys()]).toEqual(["entry-4", "entry-4-again"]);
-			expect(result.definitionReads).toBe(1);
-			expect(result.first.issues[0]?.attribution).toEqual({
-				recordId: "4",
-				sourceLabel: "Export",
-				sourceIdentifier: "record-4",
-			});
-		}),
-	testTimeout,
+				{
+					itemIndex: 4,
+					recordKind: "entry",
+					sourceLabel: "Export",
+					operationId: "entry-4-again",
+					sourceIdentifier: "record-4",
+					unit: { key: "test.entries" },
+				},
+			],
+		});
+		expect(result.first.summary).toEqual([
+			{
+				recordKind: "entry",
+				unit: { key: "test.entries", namespace: "plugin-1" },
+				counts: { created: 0, updated: 0, skipped: 0, unchanged: 0, unsuccessful: 2 },
+			},
+		]);
+		expect(result.replay).toEqual(result.first);
+		expect(result.registrations).toEqual([["entry-4", "entry-4-again"]]);
+		expect(result.starts).toEqual([[ingestionTestScope, "batch"]]);
+		expect([...result.outcomes.keys()]).toEqual(["entry-4", "entry-4-again"]);
+		expect([...result.issues.keys()]).toEqual(["entry-4", "entry-4-again"]);
+		expect(result.definitionReads).toBe(1);
+		expect(result.first.issues[0]?.attribution).toEqual({
+			recordId: "4",
+			sourceLabel: "Export",
+			sourceIdentifier: "record-4",
+		});
+	}),
 );
-it.effect(
-	"returns an empty applied batch without settling or sealing its root",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* applyCase({ items: [], failures: [] });
-			expect(result.first).toEqual({ issues: [], summary: [], confirmed: [] });
-			expect(result.batches.get("batch")?.state).toBe("applied");
-		}),
-	testTimeout,
+it.effect("returns an empty applied batch without settling or sealing its root", () =>
+	Effect.gen(function* () {
+		const result = yield* applyCase({ items: [], failures: [] });
+		expect(result.first).toEqual({ issues: [], summary: [], confirmed: [] });
+		expect(result.batches.get("batch")?.state).toBe("applied");
+	}),
 );
 
-it.effect(
-	"keeps original event attribution when its commit fails an item",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* applyCase({
-				failures: [],
-				items: [
-					{
-						itemIndex: 0,
-						recordId: "group",
-						relationships: [],
-						sourceLabel: "Group",
-						sourceIdentifier: "group",
-						subjectEntityAlias: "subject",
-						entities: [
-							{
-								properties: {},
-								name: "Subject",
-								alias: "subject",
-								operationId: "support",
-								entitySchemaSlug: "missing-schema",
-							},
-						],
-						events: [
-							{
-								properties: {},
-								operationId: "entry-1",
-								entityAlias: "subject",
-								eventSchemaSlug: "review",
-								occurredAt: ingestionTestNow,
-								outcome: { recordKind: "entry", unit: { key: "test.entries" } },
-								attribution: {
-									sourceLabel: "History",
-									recordId: "original-entry",
-									sourceIdentifier: "item/time",
-								},
-							},
-						],
-					},
-				],
-			});
-			expect(result.first.summary).toEqual([
+it.effect("keeps original event attribution when its commit fails an item", () =>
+	Effect.gen(function* () {
+		const result = yield* applyCase({
+			failures: [],
+			items: [
 				{
-					recordKind: "entry",
-					unit: { key: "test.entries", namespace: "plugin-1" },
-					counts: { created: 0, updated: 0, skipped: 0, unchanged: 0, unsuccessful: 1 },
+					itemIndex: 0,
+					recordId: "group",
+					relationships: [],
+					sourceLabel: "Group",
+					sourceIdentifier: "group",
+					subjectEntityAlias: "subject",
+					entities: [
+						{
+							properties: {},
+							name: "Subject",
+							alias: "subject",
+							operationId: "support",
+							entitySchemaSlug: "missing-schema",
+						},
+					],
+					events: [
+						{
+							properties: {},
+							operationId: "entry-1",
+							entityAlias: "subject",
+							eventSchemaSlug: "review",
+							occurredAt: ingestionTestNow,
+							outcome: { recordKind: "entry", unit: { key: "test.entries" } },
+							attribution: {
+								sourceLabel: "History",
+								recordId: "original-entry",
+								sourceIdentifier: "item/time",
+							},
+						},
+					],
 				},
-			]);
-			expect(result.registrations).toEqual([["support", "entry-1"]]);
-			expect(result.first.issues[0]?.attribution?.recordId).toBe("original-entry");
-			expect(result.first.confirmed).toEqual([]);
-		}),
-	testTimeout,
+			],
+		});
+		expect(result.first.summary).toEqual([
+			{
+				recordKind: "entry",
+				unit: { key: "test.entries", namespace: "plugin-1" },
+				counts: { created: 0, updated: 0, skipped: 0, unchanged: 0, unsuccessful: 1 },
+			},
+		]);
+		expect(result.registrations).toEqual([["support", "entry-1"]]);
+		expect(result.first.issues[0]?.attribution?.recordId).toBe("original-entry");
+		expect(result.first.confirmed).toEqual([]);
+	}),
 );

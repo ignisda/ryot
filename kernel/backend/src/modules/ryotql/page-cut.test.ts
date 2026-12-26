@@ -8,7 +8,7 @@ import { RyotQLBadRequest } from "@ryot-io/contract/modules/ryotql/contract";
 import type { RowsResult } from "@ryot-io/contract/modules/ryotql/language";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { cutPage, entryBytes, fixedEntriesBytes, presentLeadingRows } from "./page-cut";

@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -50,85 +49,77 @@ const storedFiles = (pluginId: string) =>
 layer(PluginDraftRepository.layer.pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 	"plugin workspace repository",
 	(it) => {
-		it.effect(
-			"rewrites only the files a write changes and marks files that are not UTF-8",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const workspaces = yield* PluginDraftRepository;
-					const created = yield* createWorkspace({
-						"client/icon.png": new Uint8Array([0xff, 0xfe]),
-						"manifest/plugin.ts": text("export default {};\n"),
-						"shared/names.ts": text("export const name = 1;\n"),
-					});
-					expect(created.draftRevision).toBe(1);
-					const before = yield* storedFiles(created.pluginId);
-					expect(before.find(({ path }) => path === "client/icon.png")?.isText).toBe(false);
+		it.effect("rewrites only the files a write changes and marks files that are not UTF-8", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const workspaces = yield* PluginDraftRepository;
+				const created = yield* createWorkspace({
+					"client/icon.png": new Uint8Array([0xff, 0xfe]),
+					"manifest/plugin.ts": text("export default {};\n"),
+					"shared/names.ts": text("export const name = 1;\n"),
+				});
+				expect(created.draftRevision).toBe(1);
+				const before = yield* storedFiles(created.pluginId);
+				expect(before.find(({ path }) => path === "client/icon.png")?.isText).toBe(false);
 
-					const next = {
-						"backend/run.ts": text("export const run = 1;\n"),
-						"manifest/plugin.ts": text("export default {};\n"),
-						"shared/names.ts": text("export const name = 2;\n"),
-					};
-					const written = yield* session.transaction(
-						workspaces.writeTree({
-							tree: next,
-							origin: "assistant",
-							expectedDraftRevision: 1,
-							pluginId: created.pluginId,
-						}),
-					);
-					expect(written).toMatchObject({ draftRevision: 2, origin: "assistant" });
-					const after = yield* storedFiles(created.pluginId);
-					const unchanged = before.find(({ path }) => path === "manifest/plugin.ts");
-					assert(unchanged);
-					expect(unchanged.isText).toBe(true);
-					expect(after.find(({ path }) => path === unchanged.path)?.version).toBe(
-						unchanged.version,
-					);
-					expect(yield* workspaces.readTree(created.pluginId)).toEqual(next);
-				}),
-			testTimeout,
-		);
-
-		it.effect(
-			"refuses to record a build for a draft revision that has moved on",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const workspaces = yield* PluginDraftRepository;
-					const tree = { "manifest/plugin.ts": text("export default {};\n") };
-					const created = yield* createWorkspace(tree);
-					const write = workspaces.writeTree({
-						tree,
+				const next = {
+					"backend/run.ts": text("export const run = 1;\n"),
+					"manifest/plugin.ts": text("export default {};\n"),
+					"shared/names.ts": text("export const name = 2;\n"),
+				};
+				const written = yield* session.transaction(
+					workspaces.writeTree({
+						tree: next,
 						origin: "assistant",
 						expectedDraftRevision: 1,
 						pluginId: created.pluginId,
-					});
-					expect(yield* session.transaction(write)).not.toBeNull();
+					}),
+				);
+				expect(written).toMatchObject({ draftRevision: 2, origin: "assistant" });
+				const after = yield* storedFiles(created.pluginId);
+				const unchanged = before.find(({ path }) => path === "manifest/plugin.ts");
+				assert(unchanged);
+				expect(unchanged.isText).toBe(true);
+				expect(after.find(({ path }) => path === unchanged.path)?.version).toBe(unchanged.version);
+				expect(yield* workspaces.readTree(created.pluginId)).toEqual(next);
+			}),
+		);
 
-					const diagnostics = [
-						{ code: "syntax", phase: "compile", severity: "error", message: "Unexpected" },
-					] as const;
-					const record = (draftRevision: number) =>
-						session.transaction(
-							workspaces.recordBuild({
-								draftRevision,
-								pluginId: created.pluginId,
-								build: { diagnostics, status: "failed" },
-							}),
-						);
-					expect(yield* record(1)).toBe(false);
-					expect(yield* record(2)).toBe(true);
-					expect(
-						yield* workspaces.find({ ownerUserId: "owner", pluginId: created.pluginId }),
-					).toMatchObject({
-						builtRevisionId: null,
-						builtDraftRevision: null,
-						lastBuild: { diagnostics, draftRevision: 2, status: "failed" },
-					});
-				}),
-			testTimeout,
+		it.effect("refuses to record a build for a draft revision that has moved on", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const workspaces = yield* PluginDraftRepository;
+				const tree = { "manifest/plugin.ts": text("export default {};\n") };
+				const created = yield* createWorkspace(tree);
+				const write = workspaces.writeTree({
+					tree,
+					origin: "assistant",
+					expectedDraftRevision: 1,
+					pluginId: created.pluginId,
+				});
+				expect(yield* session.transaction(write)).not.toBeNull();
+
+				const diagnostics = [
+					{ code: "syntax", phase: "compile", severity: "error", message: "Unexpected" },
+				] as const;
+				const record = (draftRevision: number) =>
+					session.transaction(
+						workspaces.recordBuild({
+							draftRevision,
+							pluginId: created.pluginId,
+							build: { diagnostics, status: "failed" },
+						}),
+					);
+				expect(yield* record(1)).toBe(false);
+				expect(yield* record(2)).toBe(true);
+				expect(
+					yield* workspaces.find({ ownerUserId: "owner", pluginId: created.pluginId }),
+				).toMatchObject({
+					builtRevisionId: null,
+					builtDraftRevision: null,
+					lastBuild: { diagnostics, draftRevision: 2, status: "failed" },
+				});
+			}),
 		);
 	},
 );

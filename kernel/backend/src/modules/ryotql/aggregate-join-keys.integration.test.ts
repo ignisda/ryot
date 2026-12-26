@@ -34,8 +34,7 @@ import {
 } from "@ryot-io/ryotql";
 import { cursorPageContents } from "@ryot-io/ryotql/fixture.test-support";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -304,50 +303,43 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					{ id: "d", keys: 0, count: 0, sources: 0, batches: 0, total: null },
 				]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps missing, malformed and null keys under their original default coalesces",
-		() =>
-			Effect.gen(function* () {
-				const query = ranking({ defaults: true });
-				const actual = yield* execute({
-					...query,
-					output: { ...query.output, pagination: { limit: 100 } },
-				});
-				const baseline = ranking({ defaults: true, baseline: true });
-				expect(cursorPageContents(actual.result)).toEqual(
-					cursorPageContents(
-						(yield* execute({
-							...baseline,
-							output: { ...baseline.output, pagination: { limit: 100 } },
-						})).result,
-					),
-				);
-				expect(actual.result.items[2]).toEqual({
-					id: "c",
-					keys: 4,
-					count: 4,
-					sources: 1,
-					batches: 1,
-					total: null,
-				});
-			}),
-		testTimeout,
+	test.effect("keeps missing, malformed and null keys under their original default coalesces", () =>
+		Effect.gen(function* () {
+			const query = ranking({ defaults: true });
+			const actual = yield* execute({
+				...query,
+				output: { ...query.output, pagination: { limit: 100 } },
+			});
+			const baseline = ranking({ defaults: true, baseline: true });
+			expect(cursorPageContents(actual.result)).toEqual(
+				cursorPageContents(
+					(yield* execute({
+						...baseline,
+						output: { ...baseline.output, pagination: { limit: 100 } },
+					})).result,
+				),
+			);
+			expect(actual.result.items[2]).toEqual({
+				id: "c",
+				keys: 4,
+				count: 4,
+				sources: 1,
+				batches: 1,
+				total: null,
+			});
+		}),
 	);
 
-	test.effect(
-		"keeps joins correlated with physical ancestors",
-		() =>
-			Effect.gen(function* () {
-				const extra = eq(column(batch, "id"), column(root, "id"));
-				const actual = yield* execute(ranking({ extra }));
-				expect(cursorPageContents(actual.result)).toEqual(
-					cursorPageContents((yield* execute(ranking({ extra, baseline: true }))).result),
-				);
-			}),
-		testTimeout,
+	test.effect("keeps joins correlated with physical ancestors", () =>
+		Effect.gen(function* () {
+			const extra = eq(column(batch, "id"), column(root, "id"));
+			const actual = yield* execute(ranking({ extra }));
+			expect(cursorPageContents(actual.result)).toEqual(
+				cursorPageContents((yield* execute(ranking({ extra, baseline: true }))).result),
+			);
+		}),
 	);
 
 	test.effect(
@@ -366,47 +358,40 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					expect(actual.result.items[0]?.["count"]).toBe(4);
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"isolates identical key ASTs in sibling and nested lexical aggregate scopes",
-		() =>
-			Effect.gen(function* () {
-				const actual = yield* execute(nestedRanking(false));
-				expect(cursorPageContents(actual.result)).toEqual(
-					cursorPageContents((yield* execute(nestedRanking(true))).result),
-				);
-				expect(actual.result.items).toEqual([{ one: 5, two: 0, nested: 5 }]);
-			}),
-		testTimeout,
+	test.effect("isolates identical key ASTs in sibling and nested lexical aggregate scopes", () =>
+		Effect.gen(function* () {
+			const actual = yield* execute(nestedRanking(false));
+			expect(cursorPageContents(actual.result)).toEqual(
+				cursorPageContents((yield* execute(nestedRanking(true))).result),
+			);
+			expect(actual.result.items).toEqual([{ one: 5, two: 0, nested: 5 }]);
+		}),
 	);
 
-	test.effect(
-		"does not replace localized entity properties with canonical raw payloads",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db
-						.insert(tables.entityTranslation)
-						.values({
-							language: "es",
-							entityId: "batch",
-							populatedAt: occurredAt,
-							sourceContentGeneration: 1,
-							properties: { slot: 2, kind: "y" },
-						}),
-				);
-				const actual = yield* execute(localizedRanking(false), "es");
-				expect(cursorPageContents(actual.result)).toEqual(
-					cursorPageContents((yield* execute(localizedRanking(true), "es")).result),
-				);
-				expect(actual.result.items).toEqual([{ count: 1, total: 2 }]);
-				expect((yield* execute(localizedRanking(false))).result.items).toEqual([
-					{ count: 1, total: 1 },
-				]);
-			}),
-		testTimeout,
+	test.effect("does not replace localized entity properties with canonical raw payloads", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db
+					.insert(tables.entityTranslation)
+					.values({
+						language: "es",
+						entityId: "batch",
+						populatedAt: occurredAt,
+						sourceContentGeneration: 1,
+						properties: { slot: 2, kind: "y" },
+					}),
+			);
+			const actual = yield* execute(localizedRanking(false), "es");
+			expect(cursorPageContents(actual.result)).toEqual(
+				cursorPageContents((yield* execute(localizedRanking(true), "es")).result),
+			);
+			expect(actual.result.items).toEqual([{ count: 1, total: 2 }]);
+			expect((yield* execute(localizedRanking(false))).result.items).toEqual([
+				{ count: 1, total: 1 },
+			]);
+		}),
 	);
 });

@@ -7,8 +7,7 @@ import {
 } from "@ryot-io/contract/testing";
 import type { PluginClientArtifact } from "@ryot-io/plugin-client-contract";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
@@ -23,23 +22,20 @@ import { decodePluginManifest } from "./validation";
 
 const encoder = new TextEncoder();
 
-it.effect(
-	"rejects lossy compiled JavaScript before package identity is accepted",
-	() =>
-		Effect.gen(function* () {
-			const manifest = fixtureManifest();
-			const entry = manifest.scripts[0]?.entry;
-			assert(entry);
-			for (const javascript of ['export default "\ud800";', 'export default "\udfff";']) {
-				const error = yield* normalizeInMemorySource(
-					withCatalogs({ manifest, compiledScripts: [{ entry, javascript }] }),
-				).pipe(Effect.flip);
-				expect(error.issues).toEqual([
-					`Plugin compiled script JavaScript is not valid UTF-8: ${entry}`,
-				]);
-			}
-		}),
-	testTimeout,
+it.effect("rejects lossy compiled JavaScript before package identity is accepted", () =>
+	Effect.gen(function* () {
+		const manifest = fixtureManifest();
+		const entry = manifest.scripts[0]?.entry;
+		assert(entry);
+		for (const javascript of ['export default "\ud800";', 'export default "\udfff";']) {
+			const error = yield* normalizeInMemorySource(
+				withCatalogs({ manifest, compiledScripts: [{ entry, javascript }] }),
+			).pipe(Effect.flip);
+			expect(error.issues).toEqual([
+				`Plugin compiled script JavaScript is not valid UTF-8: ${entry}`,
+			]);
+		}
+	}),
 );
 
 it("stores asset inputs only on a provider's assets operation script", () => {
@@ -188,160 +184,142 @@ it("hashes client artifact identity and file contents into package identity", ()
 	).not.toBe(packageHash);
 });
 
-it.effect(
-	"requires compiled scripts to exactly match manifest entries",
-	() =>
-		Effect.gen(function* () {
-			const manifest = fixtureManifest();
-			const entry = manifest.scripts[0]?.entry;
-			expect(entry).toBeDefined();
-			if (!entry) {
-				return;
-			}
-			const compiled = { entry, javascript: "export {};" };
-			for (const compiledScripts of [
-				[],
-				[compiled, compiled],
-				[compiled, { ...compiled, entry: "backend/extra.sandbox.ts" }],
-			]) {
-				const error = yield* Effect.flip(
-					normalizeInMemorySource(withCatalogs({ manifest, compiledScripts })),
-				);
-				expect(error.issues).toEqual([
-					"Plugin compiled scripts must exactly match manifest script entries",
-				]);
-			}
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"accepts archive output when audited imports match canonical facts",
-	() =>
-		Effect.gen(function* () {
-			const fixture = fixtureManifest();
-			const script = fixture.scripts[0];
-			assert(script);
-			const entry = script.entry;
-			const manifest = { ...fixture, scripts: [{ ...script, runtimeImports: ["effect"] }] };
-			const normalized = yield* normalizeInMemorySource(
-				withCatalogs({
-					manifest,
-					compiledScripts: [{ entry, javascript: 'import "effect"; export {};' }],
-				}),
+it.effect("requires compiled scripts to exactly match manifest entries", () =>
+	Effect.gen(function* () {
+		const manifest = fixtureManifest();
+		const entry = manifest.scripts[0]?.entry;
+		expect(entry).toBeDefined();
+		if (!entry) {
+			return;
+		}
+		const compiled = { entry, javascript: "export {};" };
+		for (const compiledScripts of [
+			[],
+			[compiled, compiled],
+			[compiled, { ...compiled, entry: "backend/extra.sandbox.ts" }],
+		]) {
+			const error = yield* Effect.flip(
+				normalizeInMemorySource(withCatalogs({ manifest, compiledScripts })),
 			);
-			expect(normalized.manifest.scripts[0]?.runtimeImports).toEqual(["effect"]);
-		}),
-	testTimeout,
+			expect(error.issues).toEqual([
+				"Plugin compiled scripts must exactly match manifest script entries",
+			]);
+		}
+	}),
 );
 
-it.effect(
-	"rejects unknown and nonliteral archive imports",
-	() =>
-		Effect.gen(function* () {
-			const manifest = fixtureManifest();
-			const script = manifest.scripts[0];
-			assert(script);
-			for (const [javascript, expectedIssue] of [
-				['import "unknown"; export {};', "unapproved external import"],
-				["await import(specifier); export {};", "non-literal dynamic import"],
-			] as const) {
-				const error = yield* normalizeInMemorySource(
-					withCatalogs({ manifest, compiledScripts: [{ javascript, entry: script.entry }] }),
-				).pipe(Effect.flip);
-				expect(error.issues[0]).toContain(expectedIssue);
-			}
-		}),
-	testTimeout,
+it.effect("accepts archive output when audited imports match canonical facts", () =>
+	Effect.gen(function* () {
+		const fixture = fixtureManifest();
+		const script = fixture.scripts[0];
+		assert(script);
+		const entry = script.entry;
+		const manifest = { ...fixture, scripts: [{ ...script, runtimeImports: ["effect"] }] };
+		const normalized = yield* normalizeInMemorySource(
+			withCatalogs({
+				manifest,
+				compiledScripts: [{ entry, javascript: 'import "effect"; export {};' }],
+			}),
+		);
+		expect(normalized.manifest.scripts[0]?.runtimeImports).toEqual(["effect"]);
+	}),
 );
 
-it.effect(
-	"rejects forged and missing archive runtime import facts",
-	() =>
-		Effect.gen(function* () {
-			const manifest = fixtureManifest();
-			const script = manifest.scripts[0];
-			assert(script);
-			const forged = yield* normalizeInMemorySource(
-				withCatalogs({
-					manifest,
-					compiledScripts: [{ entry: script.entry, javascript: 'import "effect"; export {};' }],
-				}),
+it.effect("rejects unknown and nonliteral archive imports", () =>
+	Effect.gen(function* () {
+		const manifest = fixtureManifest();
+		const script = manifest.scripts[0];
+		assert(script);
+		for (const [javascript, expectedIssue] of [
+			['import "unknown"; export {};', "unapproved external import"],
+			["await import(specifier); export {};", "non-literal dynamic import"],
+		] as const) {
+			const error = yield* normalizeInMemorySource(
+				withCatalogs({ manifest, compiledScripts: [{ javascript, entry: script.entry }] }),
 			).pipe(Effect.flip);
-			expect(forged.issues).toEqual([
-				`Plugin compiled script runtime imports do not match its manifest: ${script.entry}`,
-			]);
-
-			const { runtimeImports, ...scriptWithoutRuntimeImports } = script;
-			expect(runtimeImports).toEqual([]);
-			const missing = yield* decodePluginManifest({
-				...manifest,
-				scripts: [scriptWithoutRuntimeImports],
-			}).pipe(Effect.flip);
-			expect(missing.issues.join("\n")).toContain("runtimeImports");
-		}),
-	testTimeout,
+			expect(error.issues[0]).toContain(expectedIssue);
+		}
+	}),
 );
 
-it.effect(
-	"rejects a package with no compiled script collection",
-	() =>
-		Effect.gen(function* () {
-			const manifest = {
-				...fixtureManifest(),
-				hooks: [],
-				scripts: [],
-				entitySchemas: [],
-				signalSchemas: [],
-				relationshipSchemas: [],
-			};
-			const error = yield* Effect.flip(normalizeInMemorySource(withCatalogs({ manifest })));
+it.effect("rejects forged and missing archive runtime import facts", () =>
+	Effect.gen(function* () {
+		const manifest = fixtureManifest();
+		const script = manifest.scripts[0];
+		assert(script);
+		const forged = yield* normalizeInMemorySource(
+			withCatalogs({
+				manifest,
+				compiledScripts: [{ entry: script.entry, javascript: 'import "effect"; export {};' }],
+			}),
+		).pipe(Effect.flip);
+		expect(forged.issues).toEqual([
+			`Plugin compiled script runtime imports do not match its manifest: ${script.entry}`,
+		]);
 
-			expect(error.issues).toEqual(["Plugin compiled scripts are missing"]);
-		}),
-	testTimeout,
+		const { runtimeImports, ...scriptWithoutRuntimeImports } = script;
+		expect(runtimeImports).toEqual([]);
+		const missing = yield* decodePluginManifest({
+			...manifest,
+			scripts: [scriptWithoutRuntimeImports],
+		}).pipe(Effect.flip);
+		expect(missing.issues.join("\n")).toContain("runtimeImports");
+	}),
 );
 
-it.effect(
-	"requires English catalogs that name every manifest text as a plain message",
-	() =>
-		Effect.gen(function* () {
-			const manifest = fixtureManifest();
-			const en = manifestCatalogs(manifest)["en"];
-			assert(en);
-			const compiledScripts = manifest.scripts.map(({ entry }) => ({
-				entry,
-				javascript: "export {};",
-			}));
-			const issues = (catalogs: PluginSource["catalogs"]) =>
-				Effect.map(
-					Effect.flip(normalizeInMemorySource({ manifest, catalogs, compiledScripts })),
-					(error) => error.issues,
-				);
-			expect(yield* issues({ fr: en })).toEqual(["Plugin message catalog is missing: en"]);
-			expect(yield* issues({ en, "not a locale": en })).toEqual([
-				"Plugin message catalog is invalid: not a locale",
-			]);
-			expect(
-				yield* issues({
-					en: {
-						...en,
-						"test.fixture-plugin": [
-							{ type: 0, value: "Hello " },
-							{ type: 1, value: "name" },
-						],
-					},
-				}),
-			).toEqual([
-				"manifest: test.fixture-plugin: error argument-mismatch: metadata.description names a message with arguments",
-			]);
-			const { "test.changed": _changed, ...withoutEvent } = en;
-			expect(yield* issues({ en: withoutEvent })).toEqual([
-				"manifest: test.changed: error unknown-key: entitySchemas.fixture-entity.eventSchemas.changed.name names a key that has no source-locale message",
-			]);
-			expect(
-				(yield* normalizeInMemorySource(withCatalogs({ manifest, compiledScripts }))).catalogs,
-			).toEqual({ en });
-		}),
-	testTimeout,
+it.effect("rejects a package with no compiled script collection", () =>
+	Effect.gen(function* () {
+		const manifest = {
+			...fixtureManifest(),
+			hooks: [],
+			scripts: [],
+			entitySchemas: [],
+			signalSchemas: [],
+			relationshipSchemas: [],
+		};
+		const error = yield* Effect.flip(normalizeInMemorySource(withCatalogs({ manifest })));
+
+		expect(error.issues).toEqual(["Plugin compiled scripts are missing"]);
+	}),
+);
+
+it.effect("requires English catalogs that name every manifest text as a plain message", () =>
+	Effect.gen(function* () {
+		const manifest = fixtureManifest();
+		const en = manifestCatalogs(manifest)["en"];
+		assert(en);
+		const compiledScripts = manifest.scripts.map(({ entry }) => ({
+			entry,
+			javascript: "export {};",
+		}));
+		const issues = (catalogs: PluginSource["catalogs"]) =>
+			Effect.map(
+				Effect.flip(normalizeInMemorySource({ manifest, catalogs, compiledScripts })),
+				(error) => error.issues,
+			);
+		expect(yield* issues({ fr: en })).toEqual(["Plugin message catalog is missing: en"]);
+		expect(yield* issues({ en, "not a locale": en })).toEqual([
+			"Plugin message catalog is invalid: not a locale",
+		]);
+		expect(
+			yield* issues({
+				en: {
+					...en,
+					"test.fixture-plugin": [
+						{ type: 0, value: "Hello " },
+						{ type: 1, value: "name" },
+					],
+				},
+			}),
+		).toEqual([
+			"manifest: test.fixture-plugin: error argument-mismatch: metadata.description names a message with arguments",
+		]);
+		const { "test.changed": _changed, ...withoutEvent } = en;
+		expect(yield* issues({ en: withoutEvent })).toEqual([
+			"manifest: test.changed: error unknown-key: entitySchemas.fixture-entity.eventSchemas.changed.name names a key that has no source-locale message",
+		]);
+		expect(
+			(yield* normalizeInMemorySource(withCatalogs({ manifest, compiledScripts }))).catalogs,
+		).toEqual({ en });
+	}),
 );

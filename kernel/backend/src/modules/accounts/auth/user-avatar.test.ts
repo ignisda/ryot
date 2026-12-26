@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import { AvatarsGroup } from "@ryot-io/contract/modules/account/contract";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { HttpApi, HttpApiBuilder } from "effect/http-api";

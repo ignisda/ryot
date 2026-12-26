@@ -14,11 +14,10 @@ import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions"
 import type { GenericImportWriteItem } from "@ryot-io/plugin-backend-sdk/imports";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { Workflow } from "effect/workflow";
@@ -536,7 +535,6 @@ layer(
 				expect(yield* texts(entityId)).toEqual(["One", "Two"]);
 				expect(yield* texts(fixture.subjectId)).toEqual(["Earlier"]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -624,7 +622,6 @@ layer(
 						.sort(),
 				);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -692,7 +689,6 @@ layer(
 				);
 				expect(yield* fixture.committed).toEqual([]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -719,7 +715,6 @@ layer(
 					),
 				).toHaveLength(1);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -756,74 +751,64 @@ layer(
 					)).filter((row) => row.entitySchemaSlug === "session"),
 				).toHaveLength(0);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"records a refused record's operations with its policy's reason",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* recordFixture(1);
-				const plugin = fixture.command.writeContext.pluginRevision;
-				assert(plugin);
-				const hook = yield* Schema.decodeEffect(PluginBeforeHook)({
-					slug: "guard",
-					name: "Guard",
-					stage: "before",
-					scriptSlug: "guard",
-					targets: [
-						{
-							resource: "entity",
-							operation: "create",
-							owner: { kind: "self" },
-							entitySchemaSlug: "session",
-						},
-					],
-				});
-				const changeSets = yield* ChangeSets.make.pipe(
-					Effect.provideService(
-						LifecyclePolicies,
-						LifecyclePolicies.of({
-							run: ({ request: { items } }) =>
-								Effect.succeed({
-									items: items.map(({ itemIdentity }) => ({
-										itemIdentity,
-										decision: { action: "reject", reason: { key: "test.declined" } },
-									})),
-								}),
-							match: () =>
-								Effect.succeed([
-									{
-										hook,
-										position: 0,
-										pluginId: plugin.id,
-										executionUserId: fixture.userId,
-										plugin: {
-											revisionId: plugin.revisionId,
-											configRevisionId: plugin.configRevisionId,
-										},
-										script: {
-											slug: "guard",
-											contentHash: "hash",
-											id: SandboxScriptId.make("guard"),
-										},
+	test.effect("records a refused record's operations with its policy's reason", () =>
+		Effect.gen(function* () {
+			const fixture = yield* recordFixture(1);
+			const plugin = fixture.command.writeContext.pluginRevision;
+			assert(plugin);
+			const hook = yield* Schema.decodeEffect(PluginBeforeHook)({
+				slug: "guard",
+				name: "Guard",
+				stage: "before",
+				scriptSlug: "guard",
+				targets: [
+					{
+						resource: "entity",
+						operation: "create",
+						owner: { kind: "self" },
+						entitySchemaSlug: "session",
+					},
+				],
+			});
+			const changeSets = yield* ChangeSets.make.pipe(
+				Effect.provideService(
+					LifecyclePolicies,
+					LifecyclePolicies.of({
+						run: ({ request: { items } }) =>
+							Effect.succeed({
+								items: items.map(({ itemIdentity }) => ({
+									itemIdentity,
+									decision: { action: "reject", reason: { key: "test.declined" } },
+								})),
+							}),
+						match: () =>
+							Effect.succeed([
+								{
+									hook,
+									position: 0,
+									pluginId: plugin.id,
+									executionUserId: fixture.userId,
+									plugin: {
+										revisionId: plugin.revisionId,
+										configRevisionId: plugin.configRevisionId,
 									},
-								]),
-						}),
-					),
-				);
-				yield* fixture.apply.pipe(Effect.provideService(ChangeSets, changeSets));
-				expect(
-					[...fixture.outcomes.values()].map(({ reason, result }) => [reason, result]),
-				).toEqual(
-					Array.from({ length: 3 }, () => [
-						{ code: "policy-rejected", message: { key: "test.declined", namespace: plugin.id } },
-						"unsuccessful",
-					]),
-				);
-				expect(yield* fixture.committed).toEqual([]);
-			}),
-		testTimeout,
+									script: { slug: "guard", contentHash: "hash", id: SandboxScriptId.make("guard") },
+								},
+							]),
+					}),
+				),
+			);
+			yield* fixture.apply.pipe(Effect.provideService(ChangeSets, changeSets));
+			expect([...fixture.outcomes.values()].map(({ reason, result }) => [reason, result])).toEqual(
+				Array.from({ length: 3 }, () => [
+					{ code: "policy-rejected", message: { key: "test.declined", namespace: plugin.id } },
+					"unsuccessful",
+				]),
+			);
+			expect(yield* fixture.committed).toEqual([]);
+		}),
 	);
 
 	test.effect(
@@ -878,7 +863,6 @@ layer(
 					.map(({ exit }) => exit);
 				expect(replayed).toEqual(first);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -929,7 +913,6 @@ layer(
 				).toEqual([["note", "unsuccessful", { key: null, code: "database-commit-failed" }]]);
 				expect((yield* fixture.committed).map(({ result }) => result)).toEqual(["created"]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -983,80 +966,76 @@ layer(
 				);
 				expect(yield* fixture.committed).toEqual([]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"commits an item with its accepted collection memberships",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* membershipFixture;
-				const log = yield* StatementLog;
-				const earlier = (yield* log.transactions).length;
-				yield* fixture.apply;
-				const commits = (yield* log.transactions)
-					.slice(earlier)
-					.filter((statements) =>
-						statements.some(({ statement }) => statement.startsWith('insert into "relationship"')),
-					);
-				expect(commits).toHaveLength(1);
-				yield* fixture.apply;
-				expect(
-					[...fixture.outcomes.values()].map(({ result, reason, operationId }) => [
-						operationId,
-						result,
-						reason,
-					]),
-				).toEqual([["strict", "unsuccessful", { key: null, code: "membership-event-failed" }]]);
-				expect((yield* fixture.committed).map(({ result }) => result)).toEqual([
-					"created",
-					"created",
-					"created",
-				]);
-				const collections = yield* fixture.collections;
-				expect(collections.map(({ name }) => name).sort()).toEqual(["Existing", "Shelf", "Strict"]);
-				const database = yield* DatabaseSession;
-				const [imported] = yield* database.run((db) =>
-					db
-						.select({ id: tables.entity.id })
-						.from(tables.entity)
-						.where(
-							and(
-								eq(tables.entity.name, "Imported"),
-								eq(tables.entity.entitySchemaPluginId, fixture.installed.pluginId),
-							),
+	test.effect("commits an item with its accepted collection memberships", () =>
+		Effect.gen(function* () {
+			const fixture = yield* membershipFixture;
+			const log = yield* StatementLog;
+			const earlier = (yield* log.transactions).length;
+			yield* fixture.apply;
+			const commits = (yield* log.transactions)
+				.slice(earlier)
+				.filter((statements) =>
+					statements.some(({ statement }) => statement.startsWith('insert into "relationship"')),
+				);
+			expect(commits).toHaveLength(1);
+			yield* fixture.apply;
+			expect(
+				[...fixture.outcomes.values()].map(({ result, reason, operationId }) => [
+					operationId,
+					result,
+					reason,
+				]),
+			).toEqual([["strict", "unsuccessful", { key: null, code: "membership-event-failed" }]]);
+			expect((yield* fixture.committed).map(({ result }) => result)).toEqual([
+				"created",
+				"created",
+				"created",
+			]);
+			const collections = yield* fixture.collections;
+			expect(collections.map(({ name }) => name).sort()).toEqual(["Existing", "Shelf", "Strict"]);
+			const database = yield* DatabaseSession;
+			const [imported] = yield* database.run((db) =>
+				db
+					.select({ id: tables.entity.id })
+					.from(tables.entity)
+					.where(
+						and(
+							eq(tables.entity.name, "Imported"),
+							eq(tables.entity.entitySchemaPluginId, fixture.installed.pluginId),
 						),
-				);
-				assert(imported);
-				const memberOf = yield* database.run((db) =>
-					db
-						.select({ target: tables.relationship.targetEntityId })
-						.from(tables.relationship)
-						.where(
-							and(
-								eq(tables.relationship.sourceEntityId, imported.id),
-								eq(tables.relationship.relationshipSchemaSlug, "member-of"),
-							),
+					),
+			);
+			assert(imported);
+			const memberOf = yield* database.run((db) =>
+				db
+					.select({ target: tables.relationship.targetEntityId })
+					.from(tables.relationship)
+					.where(
+						and(
+							eq(tables.relationship.sourceEntityId, imported.id),
+							eq(tables.relationship.relationshipSchemaSlug, "member-of"),
 						),
-				);
-				const joined = collections
-					.filter(({ name }) => name !== "Strict")
-					.map(({ id }) => id)
-					.sort();
-				expect(memberOf.map(({ target }) => target).sort()).toEqual(joined);
-				const added = yield* database.run((db) =>
-					db
-						.select({ entityId: tables.event.entityId, properties: tables.event.properties })
-						.from(tables.event)
-						.where(eq(tables.event.eventSchemaSlug, "add-entity-to-collection")),
-				);
-				expect(added.map(({ entityId }) => entityId).sort()).toEqual(joined);
-				expect(added[0]?.properties).toMatchObject({
-					entityId: imported.id,
-					entitySchemaSlug: "subject",
-				});
-			}),
-		testTimeout,
+					),
+			);
+			const joined = collections
+				.filter(({ name }) => name !== "Strict")
+				.map(({ id }) => id)
+				.sort();
+			expect(memberOf.map(({ target }) => target).sort()).toEqual(joined);
+			const added = yield* database.run((db) =>
+				db
+					.select({ entityId: tables.event.entityId, properties: tables.event.properties })
+					.from(tables.event)
+					.where(eq(tables.event.eventSchemaSlug, "add-entity-to-collection")),
+			);
+			expect(added.map(({ entityId }) => entityId).sort()).toEqual(joined);
+			expect(added[0]?.properties).toMatchObject({
+				entityId: imported.id,
+				entitySchemaSlug: "subject",
+			});
+		}),
 	);
 
 	test.effect(
@@ -1135,6 +1114,5 @@ layer(
 				);
 				expect(yield* written("Disabled")).toEqual([]);
 			}),
-		testTimeout,
 	);
 });

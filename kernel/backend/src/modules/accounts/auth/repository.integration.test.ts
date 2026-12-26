@@ -4,9 +4,8 @@ import { DbError } from "@ryot-io/contract/errors";
 import { ConnectedAppId, UserId } from "@ryot-io/contract/schema/brands";
 import { defaultUserPreferences } from "@ryot-io/contract/schema/user-preferences";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { DateTime, Deferred, Effect, Layer } from "effect";
 
@@ -34,23 +33,20 @@ const testLayer = Layer.mergeAll(AuthRepository.layer, PluginConfigEncryptionKey
 );
 
 layer(testLayer)((test) => {
-	test.effect(
-		"admits one sign-up per invitation and none after it expires",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* AuthRepository;
-				yield* repository.createInvitation(
-					"live-hash",
-					DateTime.toDateUtc(DateTime.makeUnsafe("2999-01-01T00:00:00.000Z")),
-				);
-				yield* repository.createInvitation("expired-hash", grantTime);
-				expect(yield* repository.invitationExists("live-hash")).toBe(true);
-				expect(yield* repository.consumeInvitation("live-hash")).toBe(true);
-				expect(yield* repository.consumeInvitation("live-hash")).toBe(false);
-				expect(yield* repository.invitationExists("expired-hash")).toBe(false);
-				expect(yield* repository.consumeInvitation("expired-hash")).toBe(false);
-			}),
-		testTimeout,
+	test.effect("admits one sign-up per invitation and none after it expires", () =>
+		Effect.gen(function* () {
+			const repository = yield* AuthRepository;
+			yield* repository.createInvitation(
+				"live-hash",
+				DateTime.toDateUtc(DateTime.makeUnsafe("2999-01-01T00:00:00.000Z")),
+			);
+			yield* repository.createInvitation("expired-hash", grantTime);
+			expect(yield* repository.invitationExists("live-hash")).toBe(true);
+			expect(yield* repository.consumeInvitation("live-hash")).toBe(true);
+			expect(yield* repository.consumeInvitation("live-hash")).toBe(false);
+			expect(yield* repository.invitationExists("expired-hash")).toBe(false);
+			expect(yield* repository.consumeInvitation("expired-hash")).toBe(false);
+		}),
 	);
 
 	test.effect(
@@ -142,214 +138,196 @@ layer(testLayer)((test) => {
 					]);
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps provider content language independent of the interface locale",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const repository = yield* AuthRepository;
-				const contentLanguage = (userId: UserId) =>
-					Effect.map(repository.getUserPreferences(userId), (preferences) =>
-						preferences === null ? null : preferences.contentLanguage,
-					);
-				const id = UserId.make("independent-languages");
-				yield* session.run((db) =>
-					db
-						.insert(user)
-						.values({ id, name: "Reader", email: "independent-languages@example.test" }),
+	test.effect("keeps provider content language independent of the interface locale", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* AuthRepository;
+			const contentLanguage = (userId: UserId) =>
+				Effect.map(repository.getUserPreferences(userId), (preferences) =>
+					preferences === null ? null : preferences.contentLanguage,
 				);
-				yield* repository.patchUserPreferences(id, { interfaceLocale: "fr" });
-				expect(yield* contentLanguage(id)).toBeNull();
-				yield* repository.patchUserPreferences(id, { interfaceLocale: "zh-Hans" });
-				expect(yield* contentLanguage(id)).toBeNull();
-				yield* repository.patchUserPreferences(id, { contentLanguage: "pt-PT" });
-				expect(yield* contentLanguage(id)).toBe("pt-PT");
-				yield* repository.patchUserPreferences(id, { interfaceLocale: "de" });
-				expect(yield* contentLanguage(id)).toBe("pt-PT");
-				yield* repository.patchUserPreferences(id, { contentLanguage: null });
-				expect(yield* contentLanguage(id)).toBeNull();
-			}),
-		testTimeout,
+			const id = UserId.make("independent-languages");
+			yield* session.run((db) =>
+				db.insert(user).values({ id, name: "Reader", email: "independent-languages@example.test" }),
+			);
+			yield* repository.patchUserPreferences(id, { interfaceLocale: "fr" });
+			expect(yield* contentLanguage(id)).toBeNull();
+			yield* repository.patchUserPreferences(id, { interfaceLocale: "zh-Hans" });
+			expect(yield* contentLanguage(id)).toBeNull();
+			yield* repository.patchUserPreferences(id, { contentLanguage: "pt-PT" });
+			expect(yield* contentLanguage(id)).toBe("pt-PT");
+			yield* repository.patchUserPreferences(id, { interfaceLocale: "de" });
+			expect(yield* contentLanguage(id)).toBe("pt-PT");
+			yield* repository.patchUserPreferences(id, { contentLanguage: null });
+			expect(yield* contentLanguage(id)).toBeNull();
+		}),
 	);
 
-	test.effect(
-		"preference consumers preserve missing users and reject malformed storage",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const repository = yield* AuthRepository;
-				const integrations = yield* IntegrationsRepository.make;
-				const id = UserId.make("read-user");
-				const missing = UserId.make("missing-read-user");
-				expect(yield* repository.getUserPreferences(missing)).toBeNull();
-				expect(yield* integrations.getUserDisableIntegrations({ userId: missing })).toBe(false);
-				yield* session.run((db) =>
-					db.insert(user).values({ id, name: "Reader", email: "read@example.test" }),
-				);
-				yield* repository.patchUserPreferences(id, { disableIntegrations: true });
-				expect((yield* repository.getUserPreferences(id))?.disableIntegrations).toBe(true);
-				expect(yield* integrations.getUserDisableIntegrations({ userId: id })).toBe(true);
-				const exit = yield* Effect.exit(
-					session.transaction(
-						Effect.gen(function* () {
-							yield* session.run((db) =>
-								db.execute(sql`alter table "user" drop constraint user_preferences_check`),
-							);
-							yield* session.run((db) =>
-								db.execute(
-									sql`update "user" set preferences = '{"disableIntegrations":"yes"}'::jsonb where id = ${id}`,
-								),
-							);
-							expect(
-								(yield* Effect.flip(repository.getUserPreferences(id)).pipe(Effect.orDie)).message,
-							).toContain("Invalid stored user preferences");
-							expect(
-								(yield* Effect.flip(integrations.getUserDisableIntegrations({ userId: id })).pipe(
-									Effect.orDie,
-								)).message,
-							).toContain("Invalid stored user preferences");
-							return yield* new DbError({ message: "roll back malformed preferences" });
-						}),
-					),
-				);
-				assertExitFails(exit, new DbError({ message: "roll back malformed preferences" }));
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"merges concurrent independent patches without lost updates",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const repository = yield* AuthRepository;
-				const id = UserId.make("concurrent-user");
-				yield* session.run((db) =>
-					db.insert(user).values({ id, name: "User", email: "concurrent@example.test" }),
-				);
-				const ready = yield* Deferred.make<void>();
-				const secondStarted = yield* Deferred.make<void>();
-				const first = session.transaction(
+	test.effect("preference consumers preserve missing users and reject malformed storage", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* AuthRepository;
+			const integrations = yield* IntegrationsRepository.make;
+			const id = UserId.make("read-user");
+			const missing = UserId.make("missing-read-user");
+			expect(yield* repository.getUserPreferences(missing)).toBeNull();
+			expect(yield* integrations.getUserDisableIntegrations({ userId: missing })).toBe(false);
+			yield* session.run((db) =>
+				db.insert(user).values({ id, name: "Reader", email: "read@example.test" }),
+			);
+			yield* repository.patchUserPreferences(id, { disableIntegrations: true });
+			expect((yield* repository.getUserPreferences(id))?.disableIntegrations).toBe(true);
+			expect(yield* integrations.getUserDisableIntegrations({ userId: id })).toBe(true);
+			const exit = yield* Effect.exit(
+				session.transaction(
 					Effect.gen(function* () {
-						yield* repository.patchUserPreferences(id, { contentLanguage: "fr" });
-						yield* Deferred.succeed(ready, undefined);
-						yield* Deferred.await(secondStarted);
+						yield* session.run((db) =>
+							db.execute(sql`alter table "user" drop constraint user_preferences_check`),
+						);
+						yield* session.run((db) =>
+							db.execute(
+								sql`update "user" set preferences = '{"disableIntegrations":"yes"}'::jsonb where id = ${id}`,
+							),
+						);
+						expect(
+							(yield* Effect.flip(repository.getUserPreferences(id)).pipe(Effect.orDie)).message,
+						).toContain("Invalid stored user preferences");
+						expect(
+							(yield* Effect.flip(integrations.getUserDisableIntegrations({ userId: id })).pipe(
+								Effect.orDie,
+							)).message,
+						).toContain("Invalid stored user preferences");
+						return yield* new DbError({ message: "roll back malformed preferences" });
 					}),
-				);
-				const second = Effect.gen(function* () {
-					yield* Deferred.await(ready);
-					yield* Deferred.succeed(secondStarted, undefined);
-					yield* repository.patchUserPreferences(id, { disableIntegrations: true });
-				});
-				yield* Effect.all([first, second], { concurrency: 2 });
-				const [stored] = yield* session.run((db) =>
-					db.select({ preferences: user.preferences }).from(user).where(eq(user.id, id)),
-				);
-				expect(stored?.preferences).toEqual({
-					...defaultUserPreferences,
-					contentLanguage: "fr",
-					disableIntegrations: true,
-				});
-			}),
-		testTimeout,
+				),
+			);
+			assertExitFails(exit, new DbError({ message: "roll back malformed preferences" }));
+		}),
 	);
 
-	test.effect(
-		"no-op does not touch the row; invalid persisted JSON fails decode",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const repository = yield* AuthRepository;
-				const id = UserId.make("no-op-user");
-				yield* session.run((db) =>
-					db.insert(user).values({ id, name: "User", email: "noop@example.test" }),
-				);
-				const [before] = yield* session.run((db) =>
-					db
-						.select({ updatedAt: user.updatedAt, preferences: user.preferences })
-						.from(user)
-						.where(eq(user.id, id)),
-				);
-				expect(yield* repository.patchUserPreferences(id, {})).toEqual(defaultUserPreferences);
-				const [after] = yield* session.run((db) =>
-					db.select({ updatedAt: user.updatedAt }).from(user).where(eq(user.id, id)),
-				);
-				expect(after?.updatedAt).toEqual(before?.updatedAt);
-				expect(
-					(yield* Effect.flip(
-						repository.patchUserPreferences(UserId.make("missing"), { disableIntegrations: true }),
-					)).message,
-				).toContain("User not found");
-				const invalid = yield* Effect.flip(
-					session.run((db) =>
-						db.execute(
-							sql`update "user" set preferences = '{"disableIntegrations":"yes"}'::jsonb where id = ${id}`,
-						),
+	test.effect("merges concurrent independent patches without lost updates", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* AuthRepository;
+			const id = UserId.make("concurrent-user");
+			yield* session.run((db) =>
+				db.insert(user).values({ id, name: "User", email: "concurrent@example.test" }),
+			);
+			const ready = yield* Deferred.make<void>();
+			const secondStarted = yield* Deferred.make<void>();
+			const first = session.transaction(
+				Effect.gen(function* () {
+					yield* repository.patchUserPreferences(id, { contentLanguage: "fr" });
+					yield* Deferred.succeed(ready, undefined);
+					yield* Deferred.await(secondStarted);
+				}),
+			);
+			const second = Effect.gen(function* () {
+				yield* Deferred.await(ready);
+				yield* Deferred.succeed(secondStarted, undefined);
+				yield* repository.patchUserPreferences(id, { disableIntegrations: true });
+			});
+			yield* Effect.all([first, second], { concurrency: 2 });
+			const [stored] = yield* session.run((db) =>
+				db.select({ preferences: user.preferences }).from(user).where(eq(user.id, id)),
+			);
+			expect(stored?.preferences).toEqual({
+				...defaultUserPreferences,
+				contentLanguage: "fr",
+				disableIntegrations: true,
+			});
+		}),
+	);
+
+	test.effect("no-op does not touch the row; invalid persisted JSON fails decode", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* AuthRepository;
+			const id = UserId.make("no-op-user");
+			yield* session.run((db) =>
+				db.insert(user).values({ id, name: "User", email: "noop@example.test" }),
+			);
+			const [before] = yield* session.run((db) =>
+				db
+					.select({ updatedAt: user.updatedAt, preferences: user.preferences })
+					.from(user)
+					.where(eq(user.id, id)),
+			);
+			expect(yield* repository.patchUserPreferences(id, {})).toEqual(defaultUserPreferences);
+			const [after] = yield* session.run((db) =>
+				db.select({ updatedAt: user.updatedAt }).from(user).where(eq(user.id, id)),
+			);
+			expect(after?.updatedAt).toEqual(before?.updatedAt);
+			expect(
+				(yield* Effect.flip(
+					repository.patchUserPreferences(UserId.make("missing"), { disableIntegrations: true }),
+				)).message,
+			).toContain("User not found");
+			const invalid = yield* Effect.flip(
+				session.run((db) =>
+					db.execute(
+						sql`update "user" set preferences = '{"disableIntegrations":"yes"}'::jsonb where id = ${id}`,
 					),
-				);
-				expect(invalid.code).toBe("23514");
-				const malformed = yield* Effect.exit(
+				),
+			);
+			expect(invalid.code).toBe("23514");
+			const malformed = yield* Effect.exit(
+				session.transaction(
+					Effect.gen(function* () {
+						yield* session.run((db) =>
+							db.execute(sql`alter table "user" drop constraint user_preferences_check`),
+						);
+						yield* session.run((db) =>
+							db.execute(
+								sql`update "user" set preferences = '{"disableIntegrations":"yes"}'::jsonb where id = ${id}`,
+							),
+						);
+						expect((yield* Effect.flip(repository.patchUserPreferences(id, {}))).message).toContain(
+							"Invalid stored user preferences",
+						);
+						return yield* new DbError({ message: "roll back malformed test row" });
+					}),
+				),
+			);
+			expect(malformed._tag).toBe("Failure");
+		}),
+	);
+
+	test.effect("same-field patches have a valid last writer without changing unrelated fields", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* AuthRepository;
+			const id = UserId.make("same-field-user");
+			yield* session.run((db) =>
+				db.insert(user).values({ id, name: "User", email: "same@example.test" }),
+			);
+			yield* repository.patchUserPreferences(id, { contentLanguage: "en" });
+			const locked = yield* Deferred.make<void>();
+			const secondStarted = yield* Deferred.make<void>();
+			yield* Effect.all(
+				[
 					session.transaction(
 						Effect.gen(function* () {
-							yield* session.run((db) =>
-								db.execute(sql`alter table "user" drop constraint user_preferences_check`),
-							);
-							yield* session.run((db) =>
-								db.execute(
-									sql`update "user" set preferences = '{"disableIntegrations":"yes"}'::jsonb where id = ${id}`,
-								),
-							);
-							expect(
-								(yield* Effect.flip(repository.patchUserPreferences(id, {}))).message,
-							).toContain("Invalid stored user preferences");
-							return yield* new DbError({ message: "roll back malformed test row" });
+							yield* repository.patchUserPreferences(id, { disableIntegrations: true });
+							yield* Deferred.succeed(locked, undefined);
+							yield* Deferred.await(secondStarted);
 						}),
 					),
-				);
-				expect(malformed._tag).toBe("Failure");
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"same-field patches have a valid last writer without changing unrelated fields",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const repository = yield* AuthRepository;
-				const id = UserId.make("same-field-user");
-				yield* session.run((db) =>
-					db.insert(user).values({ id, name: "User", email: "same@example.test" }),
-				);
-				yield* repository.patchUserPreferences(id, { contentLanguage: "en" });
-				const locked = yield* Deferred.make<void>();
-				const secondStarted = yield* Deferred.make<void>();
-				yield* Effect.all(
-					[
-						session.transaction(
-							Effect.gen(function* () {
-								yield* repository.patchUserPreferences(id, { disableIntegrations: true });
-								yield* Deferred.succeed(locked, undefined);
-								yield* Deferred.await(secondStarted);
-							}),
-						),
-						Effect.gen(function* () {
-							yield* Deferred.await(locked);
-							yield* Deferred.succeed(secondStarted, undefined);
-							yield* repository.patchUserPreferences(id, { disableIntegrations: false });
-						}),
-					],
-					{ concurrency: 2 },
-				);
-				const [stored] = yield* session.run((db) =>
-					db.select({ preferences: user.preferences }).from(user).where(eq(user.id, id)),
-				);
-				expect(stored?.preferences).toEqual({ ...defaultUserPreferences, contentLanguage: "en" });
-			}),
-		testTimeout,
+					Effect.gen(function* () {
+						yield* Deferred.await(locked);
+						yield* Deferred.succeed(secondStarted, undefined);
+						yield* repository.patchUserPreferences(id, { disableIntegrations: false });
+					}),
+				],
+				{ concurrency: 2 },
+			);
+			const [stored] = yield* session.run((db) =>
+				db.select({ preferences: user.preferences }).from(user).where(eq(user.id, id)),
+			);
+			expect(stored?.preferences).toEqual({ ...defaultUserPreferences, contentLanguage: "en" });
+		}),
 	);
 
 	test.effect(
@@ -436,47 +414,43 @@ layer(testLayer)((test) => {
 					]);
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"revokes only the user's password reset links",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const repository = yield* AuthRepository;
-				const owner = UserId.make("reset-links-owner");
-				yield* session.run((db) =>
-					db.insert(verification).values([
-						{
-							value: owner,
-							id: "owner-reset",
-							expiresAt: grantExpiry,
-							identifier: "reset-password:owner",
-						},
-						{
-							id: "other-reset",
-							expiresAt: grantExpiry,
-							value: "reset-links-other",
-							identifier: "reset-password:other",
-						},
-						{
-							value: owner,
-							expiresAt: grantExpiry,
-							id: "owner-other-kind",
-							identifier: "change-email:owner",
-						},
-					]),
-				);
-				yield* repository.revokeUserPasswordResetLinks(owner);
-				const remaining = yield* session.run((db) =>
-					db
-						.select({ id: verification.id })
-						.from(verification)
-						.where(inArray(verification.value, [owner, "reset-links-other"])),
-				);
-				expect(sortBy(remaining.map(({ id }) => id))).toEqual(["other-reset", "owner-other-kind"]);
-			}),
-		testTimeout,
+	test.effect("revokes only the user's password reset links", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const repository = yield* AuthRepository;
+			const owner = UserId.make("reset-links-owner");
+			yield* session.run((db) =>
+				db.insert(verification).values([
+					{
+						value: owner,
+						id: "owner-reset",
+						expiresAt: grantExpiry,
+						identifier: "reset-password:owner",
+					},
+					{
+						id: "other-reset",
+						expiresAt: grantExpiry,
+						value: "reset-links-other",
+						identifier: "reset-password:other",
+					},
+					{
+						value: owner,
+						expiresAt: grantExpiry,
+						id: "owner-other-kind",
+						identifier: "change-email:owner",
+					},
+				]),
+			);
+			yield* repository.revokeUserPasswordResetLinks(owner);
+			const remaining = yield* session.run((db) =>
+				db
+					.select({ id: verification.id })
+					.from(verification)
+					.where(inArray(verification.value, [owner, "reset-links-other"])),
+			);
+			expect(sortBy(remaining.map(({ id }) => id))).toEqual(["other-reset", "owner-other-kind"]);
+		}),
 	);
 });

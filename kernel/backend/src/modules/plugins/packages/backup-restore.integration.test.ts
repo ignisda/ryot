@@ -6,9 +6,8 @@ import { fixtureManifest, manifestCatalogs, testPluginPackageId } from "@ryot-io
 import type { DefinitionSnapshot } from "@ryot-io/definitions/snapshot";
 import { clientArtifactMetadata, clientDeclarationHash } from "@ryot-io/plugin-client-contract";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
@@ -94,194 +93,182 @@ const makeLayer = (input?: { readonly definitions?: DefinitionSnapshot }) => {
 };
 
 layer(makeLayer())((test) => {
-	test.effect(
-		"prepares a source-free private package with binary compiled client assets",
-		() => {
-			const base = privateManifest();
-			const manifest = {
-				...base,
-				client: {
-					homeView: null,
-					exports: {
-						card: {
-							entry: "client/card.tsx",
-							kind: "component" as const,
-							automaticEntityPresentations: false,
-						},
+	test.effect("prepares a source-free private package with binary compiled client assets", () => {
+		const base = privateManifest();
+		const manifest = {
+			...base,
+			client: {
+				homeView: null,
+				exports: {
+					card: {
+						entry: "client/card.tsx",
+						kind: "component" as const,
+						automaticEntityPresentations: false,
 					},
 				},
-			};
-			const files = [
-				...fixtureClientArtifact(manifest.metadata.packageId, manifest.client).files,
-				{
-					name: "asset.png",
-					staticImports: [],
-					contentType: "image/png",
-					contents: new Uint8Array([0x00, 0xff, 0x80, 0x41]),
-				},
-			];
-			const compiledClient = {
-				...clientArtifactMetadata(manifest.metadata.packageId, files, {
-					imports: [],
-					clientDeclarationHash: clientDeclarationHash(manifest.client),
+			},
+		};
+		const files = [
+			...fixtureClientArtifact(manifest.metadata.packageId, manifest.client).files,
+			{
+				name: "asset.png",
+				staticImports: [],
+				contentType: "image/png",
+				contents: new Uint8Array([0x00, 0xff, 0x80, 0x41]),
+			},
+		];
+		const compiledClient = {
+			...clientArtifactMetadata(manifest.metadata.packageId, files, {
+				imports: [],
+				clientDeclarationHash: clientDeclarationHash(manifest.client),
+			}),
+			files,
+		};
+		const contentHash = pluginContentHash(
+			fixturePluginSource.hash,
+			manifest,
+			manifestCatalogs(manifest),
+			[],
+			compiledClient,
+		);
+		return Effect.gen(function* () {
+			const service = yield* PluginBackupRestore;
+			const archived = yield* Schema.encodeEffect(ArchivePrivatePluginRecord)(
+				withCatalogs({
+					manifest,
+					contentHash,
+					compiledClient,
+					compiledScripts: [],
+					source: fixturePluginSource.files,
+					version: manifest.metadata.version,
+					packageId: manifest.metadata.packageId,
+					key: pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId }),
 				}),
-				files,
-			};
-			const contentHash = pluginContentHash(
-				fixturePluginSource.hash,
-				manifest,
-				manifestCatalogs(manifest),
-				[],
-				compiledClient,
 			);
-			return Effect.gen(function* () {
-				const service = yield* PluginBackupRestore;
-				const archived = yield* Schema.encodeEffect(ArchivePrivatePluginRecord)(
+			expect(archived).not.toHaveProperty("files");
+			expect(archived.compiledClient?.files.at(-1)?.contents).toBe("AP+AQQ==");
+			const decoded = yield* Schema.decodeEffect(ArchivePrivatePluginRecord)(archived);
+			const prepared = yield* service.prepare([
+				{ ...decoded, manifest, recordedManifest: decoded.manifest },
+			]);
+
+			expect(prepared[0]?.normalized.compiledClient).toEqual(compiledClient);
+			expect(prepared[0]?.normalized.contentHash).toBe(contentHash);
+			expect(prepared[0]?.normalized).not.toHaveProperty("files");
+			const error = yield* service
+				.prepare([
+					{
+						...decoded,
+						manifest,
+						recordedManifest: decoded.manifest,
+						compiledClient: {
+							...compiledClient,
+							files: files.map((file) =>
+								file.name === "asset.png"
+									? {
+											name: file.name,
+											staticImports: [],
+											contentType: file.contentType,
+											contents: new Uint8Array([0x01, 0xff, 0x80, 0x41]),
+										}
+									: file,
+							),
+						},
+					},
+				])
+				.pipe(Effect.flip);
+			expect(error).toMatchObject({ reason: "invalid_entry", _tag: "BackupArchiveError" });
+		});
+	});
+});
+
+layer(makeLayer())((test) => {
+	test.effect("restores precompiled scripts without compiling before persistence", () => {
+		const entry = "backend/automations/broken.sandbox.ts";
+		const manifest = {
+			...privateManifest(),
+			scripts: [
+				{
+					entry,
+					runtimeImports: [],
+					name: "Broken script",
+					slug: "fixture.broken",
+					capabilities: [] as const,
+					oauthConnectionFields: [],
+					kind: "operation" as const,
+					executableDependencies: [],
+					optionalPluginConfigKeys: [],
+					requiredPluginConfigKeys: [] as const,
+				},
+			],
+		};
+		const compiledScripts = [{ entry, javascript: "export {};" }];
+		return Effect.gen(function* () {
+			const contentHash = yield* checkPluginSource(manifest, {
+				manifest,
+				compiledScripts,
+				sourceHash: fixturePluginSource.hash,
+				catalogs: manifestCatalogs(manifest),
+			});
+			const service = yield* PluginBackupRestore;
+			const prepared = yield* service.prepare([
+				recordedAsBuilt(
 					withCatalogs({
 						manifest,
 						contentHash,
-						compiledClient,
+						compiledScripts,
+						source: fixturePluginSource.files,
+						version: manifest.metadata.version,
+						packageId: manifest.metadata.packageId,
+						key: pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId }),
+					}),
+				),
+			]);
+			expect(prepared[0]?.normalized.scripts[0]?.compiledCode).toBe("export {};");
+			expect(prepared[0]?.normalized.scripts[0]).not.toHaveProperty("source");
+			const archived = prepared[0];
+			assert(archived);
+			const tampered = yield* service
+				.prepare([{ ...archived, compiledScripts: [{ entry, javascript: "export default 1;" }] }])
+				.pipe(Effect.flip);
+			expect(tampered.message).toContain("source hash");
+			const missing = yield* service
+				.prepare([{ ...archived, compiledScripts: [] }])
+				.pipe(Effect.flip);
+			expect(missing).toMatchObject({ reason: "invalid_entry", _tag: "BackupArchiveError" });
+			expect(yield* (yield* FakeBackupRepository).persists).toBe(0);
+		});
+	});
+});
+
+layer(makeLayer())((test) => {
+	test.effect("rejects duplicate scoped package identities before persistence", () => {
+		const manifest = privateManifest();
+		const contentHash = pluginContentHash(
+			fixturePluginSource.hash,
+			manifest,
+			manifestCatalogs(manifest),
+		);
+		return Effect.gen(function* () {
+			const service = yield* PluginBackupRestore;
+			const prepared = yield* service.prepare([
+				recordedAsBuilt(
+					withCatalogs({
+						manifest,
+						contentHash,
 						compiledScripts: [],
 						source: fixturePluginSource.files,
 						version: manifest.metadata.version,
 						packageId: manifest.metadata.packageId,
 						key: pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId }),
 					}),
-				);
-				expect(archived).not.toHaveProperty("files");
-				expect(archived.compiledClient?.files.at(-1)?.contents).toBe("AP+AQQ==");
-				const decoded = yield* Schema.decodeEffect(ArchivePrivatePluginRecord)(archived);
-				const prepared = yield* service.prepare([
-					{ ...decoded, manifest, recordedManifest: decoded.manifest },
-				]);
-
-				expect(prepared[0]?.normalized.compiledClient).toEqual(compiledClient);
-				expect(prepared[0]?.normalized.contentHash).toBe(contentHash);
-				expect(prepared[0]?.normalized).not.toHaveProperty("files");
-				const error = yield* service
-					.prepare([
-						{
-							...decoded,
-							manifest,
-							recordedManifest: decoded.manifest,
-							compiledClient: {
-								...compiledClient,
-								files: files.map((file) =>
-									file.name === "asset.png"
-										? {
-												name: file.name,
-												staticImports: [],
-												contentType: file.contentType,
-												contents: new Uint8Array([0x01, 0xff, 0x80, 0x41]),
-											}
-										: file,
-								),
-							},
-						},
-					])
-					.pipe(Effect.flip);
-				expect(error).toMatchObject({ reason: "invalid_entry", _tag: "BackupArchiveError" });
-			});
-		},
-		testTimeout,
-	);
-});
-
-layer(makeLayer())((test) => {
-	test.effect(
-		"restores precompiled scripts without compiling before persistence",
-		() => {
-			const entry = "backend/automations/broken.sandbox.ts";
-			const manifest = {
-				...privateManifest(),
-				scripts: [
-					{
-						entry,
-						runtimeImports: [],
-						name: "Broken script",
-						slug: "fixture.broken",
-						capabilities: [] as const,
-						oauthConnectionFields: [],
-						kind: "operation" as const,
-						executableDependencies: [],
-						optionalPluginConfigKeys: [],
-						requiredPluginConfigKeys: [] as const,
-					},
-				],
-			};
-			const compiledScripts = [{ entry, javascript: "export {};" }];
-			return Effect.gen(function* () {
-				const contentHash = yield* checkPluginSource(manifest, {
-					manifest,
-					compiledScripts,
-					sourceHash: fixturePluginSource.hash,
-					catalogs: manifestCatalogs(manifest),
-				});
-				const service = yield* PluginBackupRestore;
-				const prepared = yield* service.prepare([
-					recordedAsBuilt(
-						withCatalogs({
-							manifest,
-							contentHash,
-							compiledScripts,
-							source: fixturePluginSource.files,
-							version: manifest.metadata.version,
-							packageId: manifest.metadata.packageId,
-							key: pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId }),
-						}),
-					),
-				]);
-				expect(prepared[0]?.normalized.scripts[0]?.compiledCode).toBe("export {};");
-				expect(prepared[0]?.normalized.scripts[0]).not.toHaveProperty("source");
-				const archived = prepared[0];
-				assert(archived);
-				const tampered = yield* service
-					.prepare([{ ...archived, compiledScripts: [{ entry, javascript: "export default 1;" }] }])
-					.pipe(Effect.flip);
-				expect(tampered.message).toContain("source hash");
-				const missing = yield* service
-					.prepare([{ ...archived, compiledScripts: [] }])
-					.pipe(Effect.flip);
-				expect(missing).toMatchObject({ reason: "invalid_entry", _tag: "BackupArchiveError" });
-				expect(yield* (yield* FakeBackupRepository).persists).toBe(0);
-			});
-		},
-		testTimeout,
-	);
-});
-
-layer(makeLayer())((test) => {
-	test.effect(
-		"rejects duplicate scoped package identities before persistence",
-		() => {
-			const manifest = privateManifest();
-			const contentHash = pluginContentHash(
-				fixturePluginSource.hash,
-				manifest,
-				manifestCatalogs(manifest),
-			);
-			return Effect.gen(function* () {
-				const service = yield* PluginBackupRestore;
-				const prepared = yield* service.prepare([
-					recordedAsBuilt(
-						withCatalogs({
-							manifest,
-							contentHash,
-							compiledScripts: [],
-							source: fixturePluginSource.files,
-							version: manifest.metadata.version,
-							packageId: manifest.metadata.packageId,
-							key: pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId }),
-						}),
-					),
-				]);
-				const error = yield* service.prepare([...prepared, ...prepared]).pipe(Effect.flip);
-				expect(error.message).toContain("duplicate private plugin identity");
-				expect(yield* (yield* FakeBackupRepository).persists).toBe(0);
-			});
-		},
-		testTimeout,
-	);
+				),
+			]);
+			const error = yield* service.prepare([...prepared, ...prepared]).pipe(Effect.flip);
+			expect(error.message).toContain("duplicate private plugin identity");
+			expect(yield* (yield* FakeBackupRepository).persists).toBe(0);
+		});
+	});
 });
 
 const dependentArchive = (
@@ -312,23 +299,19 @@ const dependentArchive = (
 };
 
 layer(makeLayer())((test) => {
-	test.effect(
-		"rejects private packages whose dependencies form a cycle before persistence",
-		() => {
-			const first = testPluginPackageId();
-			const second = testPluginPackageId();
-			return Effect.gen(function* () {
-				const service = yield* PluginBackupRestore;
-				const error = yield* service
-					.prepare([dependentArchive(first, second), dependentArchive(second, first)])
-					.pipe(Effect.flip);
-				expect(error).toMatchObject({ reason: "invalid_entry", _tag: "BackupArchiveError" });
-				expect(error.message).toContain("cycle");
-				expect(yield* (yield* FakeBackupRepository).persists).toBe(0);
-			});
-		},
-		testTimeout,
-	);
+	test.effect("rejects private packages whose dependencies form a cycle before persistence", () => {
+		const first = testPluginPackageId();
+		const second = testPluginPackageId();
+		return Effect.gen(function* () {
+			const service = yield* PluginBackupRestore;
+			const error = yield* service
+				.prepare([dependentArchive(first, second), dependentArchive(second, first)])
+				.pipe(Effect.flip);
+			expect(error).toMatchObject({ reason: "invalid_entry", _tag: "BackupArchiveError" });
+			expect(error.message).toContain("cycle");
+			expect(yield* (yield* FakeBackupRepository).persists).toBe(0);
+		});
+	});
 });
 
 const packageAt = (version: string, packageId = privateManifest().metadata.packageId) => {
@@ -427,67 +410,63 @@ describe("private package backup restore in PostgreSQL", () => {
 						sourceRevisions.find(({ contentHash }) => contentHash === sourceV2.contentHash)?.id,
 					);
 				}),
-			testTimeout,
 		);
 
-		test.effect(
-			"discards an activation pending over a restored package",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const plugins = yield* PluginRepository;
-					const pendingActivations = yield* PluginPendingActivationRepository;
-					const packageId = testPluginPackageId();
-					const restored = packageAt("2.0.0", packageId);
-					const { manifest } = restored;
-					const staged = yield* session.transaction(
-						plugins.persistRevision(recordedAsBuilt(withCatalogs(packageAt("1.0.0", packageId))), {
-							scope: "user",
-							ownerId: "recipient",
+		test.effect("discards an activation pending over a restored package", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const plugins = yield* PluginRepository;
+				const pendingActivations = yield* PluginPendingActivationRepository;
+				const packageId = testPluginPackageId();
+				const restored = packageAt("2.0.0", packageId);
+				const { manifest } = restored;
+				const staged = yield* session.transaction(
+					plugins.persistRevision(recordedAsBuilt(withCatalogs(packageAt("1.0.0", packageId))), {
+						scope: "user",
+						ownerId: "recipient",
+					}),
+				);
+				yield* pendingActivations.upsert({
+					source: "push",
+					baseRevisionId: null,
+					ownerUserId: "recipient",
+					pluginId: staged.pluginId,
+					revisionId: staged.pluginRevisionId,
+					review: {
+						catalogs: {},
+						metadata: manifest.metadata,
+						changes: [{ kind: "site", origin: "https://api.example.test" }],
+					},
+				});
+				const service = yield* PluginBackupRestore;
+				const key = pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId });
+				const prepared = yield* service.prepare([
+					recordedAsBuilt(
+						withCatalogs({
+							key,
+							manifest,
+							compiledScripts: [],
+							source: fixturePluginSource.files,
+							contentHash: restored.contentHash,
+							version: manifest.metadata.version,
+							packageId: manifest.metadata.packageId,
 						}),
-					);
-					yield* pendingActivations.upsert({
-						source: "push",
-						baseRevisionId: null,
-						ownerUserId: "recipient",
-						pluginId: staged.pluginId,
-						revisionId: staged.pluginRevisionId,
-						review: {
-							catalogs: {},
-							metadata: manifest.metadata,
-							changes: [{ kind: "site", origin: "https://api.example.test" }],
-						},
-					});
-					const service = yield* PluginBackupRestore;
-					const key = pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId });
-					const prepared = yield* service.prepare([
-						recordedAsBuilt(
-							withCatalogs({
-								key,
-								manifest,
-								compiledScripts: [],
-								source: fixturePluginSource.files,
-								contentHash: restored.contentHash,
-								version: manifest.metadata.version,
-								packageId: manifest.metadata.packageId,
-							}),
-						),
-					]);
-					const pluginIds = yield* session
-						.transaction(service.persist(UserId.make("recipient"), prepared))
-						.pipe(Effect.provideService(ServerRelease, "11.3.0"));
+					),
+				]);
+				const pluginIds = yield* session
+					.transaction(service.persist(UserId.make("recipient"), prepared))
+					.pipe(Effect.provideService(ServerRelease, "11.3.0"));
 
-					expect(pluginIds.get(key)).toBe(staged.pluginId);
-					expect(
-						yield* session.run((db) =>
-							db
-								.select()
-								.from(tables.pluginPendingActivation)
-								.where(eq(tables.pluginPendingActivation.pluginId, staged.pluginId)),
-						),
-					).toEqual([]);
-				}),
-			testTimeout,
+				expect(pluginIds.get(key)).toBe(staged.pluginId);
+				expect(
+					yield* session.run((db) =>
+						db
+							.select()
+							.from(tables.pluginPendingActivation)
+							.where(eq(tables.pluginPendingActivation.pluginId, staged.pluginId)),
+					),
+				).toEqual([]);
+			}),
 		);
 	});
 });

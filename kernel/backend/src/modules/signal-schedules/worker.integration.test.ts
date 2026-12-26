@@ -8,7 +8,7 @@ import { TimeZone } from "@ryot-io/contract/schema/time-zone";
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { castDate, column, field, jsonPath, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Context, Deferred, Effect, Fiber, Layer, Ref, References } from "effect";
 import { TestClock } from "effect/testing";

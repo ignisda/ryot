@@ -6,10 +6,9 @@ import { PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { anyOf } from "@ryot-io/testing/matchers";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -143,32 +142,28 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 						draftRevision: 2,
 					});
 				}),
-			testTimeout,
 		);
 
-		it.effect(
-			"lets its author edit its draft once they set their publisher to the plugin's",
-			() =>
-				Effect.gen(function* () {
-					const service = yield* PluginDraftService;
-					const bob = yield* userNamed("Bob");
-					const actor = { userId: bob, kind: "assistant" } as const;
-					const packageId = yield* foreignPackage;
-					const installed = yield* install(bob, upload(archive(packageId, "1.0.0")));
-					assert(installed.status === "active");
-					const { pluginId } = installed;
+		it.effect("lets its author edit its draft once they set their publisher to the plugin's", () =>
+			Effect.gen(function* () {
+				const service = yield* PluginDraftService;
+				const bob = yield* userNamed("Bob");
+				const actor = { userId: bob, kind: "assistant" } as const;
+				const packageId = yield* foreignPackage;
+				const installed = yield* install(bob, upload(archive(packageId, "1.0.0")));
+				assert(installed.status === "active");
+				const { pluginId } = installed;
 
-					yield* setPublisher(bob, "alice");
-					expect(
-						yield* service.writeFiles(actor, {
-							pluginId,
-							expectedDraftRevision: 1,
-							files: { "shared/notes.ts": text("export {};\n") },
-						}),
-					).toMatchObject({ packageId, draftRevision: 2 });
-					expect(yield* publisherOf(bob)).toBe("alice");
-				}),
-			testTimeout,
+				yield* setPublisher(bob, "alice");
+				expect(
+					yield* service.writeFiles(actor, {
+						pluginId,
+						expectedDraftRevision: 1,
+						files: { "shared/notes.ts": text("export {};\n") },
+					}),
+				).toMatchObject({ packageId, draftRevision: 2 });
+				expect(yield* publisherOf(bob)).toBe("alice");
+			}),
 		);
 
 		it.effect(
@@ -209,7 +204,6 @@ layer(PluginDraftService.layer.pipe(Layer.provideMerge(privatePluginServiceLayer
 						new PluginRequestError({ reason: { packageId, code: "reserved-system-identity" } }),
 					);
 				}),
-			testTimeout,
 		);
 	},
 );

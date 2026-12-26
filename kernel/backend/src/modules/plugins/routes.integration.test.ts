@@ -7,8 +7,7 @@ import {
 import { PluginId, UserId } from "@ryot-io/contract/schema/brands";
 import { manifestCatalogs } from "@ryot-io/contract/testing";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Schema } from "effect";
 import type { HttpServerResponse } from "effect/http";
 
@@ -73,61 +72,54 @@ layer(PluginMessageRegistryLive.pipe(Layer.provideMerge(revisionDatabaseLayer)))
 				yield* installRevisionPackage(revisionPackage("more-messages"), owner);
 				expect((yield* serve(before)).headers["cache-control"]).toBe("no-store");
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"serves a visible revision's client catalog data as immutable per content hash",
-		() =>
-			Effect.gen(function* () {
-				const system = yield* installRevisionPackage(clientPackage("system"));
-				const response = yield* servePluginRevisionClient({
-					userId: recipient,
-					contentHash: "system-v1",
-					pluginId: PluginId.make(system.pluginId),
-				});
+	test.effect("serves a visible revision's client catalog data as immutable per content hash", () =>
+		Effect.gen(function* () {
+			const system = yield* installRevisionPackage(clientPackage("system"));
+			const response = yield* servePluginRevisionClient({
+				userId: recipient,
+				contentHash: "system-v1",
+				pluginId: PluginId.make(system.pluginId),
+			});
 
-				expect(response.status).toBe(200);
-				expect(response.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
-				expect(yield* body(response)).toEqual({
-					hasRootRoute: true,
-					gettingStarted: null,
-					capabilities: ["keep-awake"],
-					createRoutes: { "system-entity": "/new" },
-					assistantStarters: [{ key: "test.fixture" }],
-				});
-			}),
-		testTimeout,
+			expect(response.status).toBe(200);
+			expect(response.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+			expect(yield* body(response)).toEqual({
+				hasRootRoute: true,
+				gettingStarted: null,
+				capabilities: ["keep-awake"],
+				createRoutes: { "system-entity": "/new" },
+				assistantStarters: [{ key: "test.fixture" }],
+			});
+		}),
 	);
 
-	test.effect(
-		"serves a private revision only to its owner and only for its own content hash",
-		() =>
-			Effect.gen(function* () {
-				const plain = yield* installRevisionPackage(revisionPackage("plain"), owner);
-				const pluginId = PluginId.make(plain.pluginId);
-				const served = yield* servePluginRevisionClient({
-					pluginId,
-					userId: owner,
-					contentHash: "plain-v1",
-				});
-				expect(yield* body(served)).toEqual({
-					createRoutes: null,
-					hasRootRoute: false,
-					gettingStarted: null,
-					assistantStarters: null,
-				});
+	test.effect("serves a private revision only to its owner and only for its own content hash", () =>
+		Effect.gen(function* () {
+			const plain = yield* installRevisionPackage(revisionPackage("plain"), owner);
+			const pluginId = PluginId.make(plain.pluginId);
+			const served = yield* servePluginRevisionClient({
+				pluginId,
+				userId: owner,
+				contentHash: "plain-v1",
+			});
+			expect(yield* body(served)).toEqual({
+				createRoutes: null,
+				hasRootRoute: false,
+				gettingStarted: null,
+				assistantStarters: null,
+			});
 
-				for (const input of [
-					{ pluginId, userId: recipient, contentHash: "plain-v1" },
-					{ pluginId, userId: owner, contentHash: "plain-v2" },
-				]) {
-					assertExitFails(
-						yield* Effect.exit(servePluginRevisionClient(input)),
-						new PluginNotFoundError({ reason: { pluginId, code: "plugin-not-found" } }),
-					);
-				}
-			}),
-		testTimeout,
+			for (const input of [
+				{ pluginId, userId: recipient, contentHash: "plain-v1" },
+				{ pluginId, userId: owner, contentHash: "plain-v2" },
+			]) {
+				assertExitFails(
+					yield* Effect.exit(servePluginRevisionClient(input)),
+					new PluginNotFoundError({ reason: { pluginId, code: "plugin-not-found" } }),
+				);
+			}
+		}),
 	);
 });

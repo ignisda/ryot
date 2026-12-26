@@ -5,8 +5,7 @@ import { JsonValue } from "@ryot-io/contract/schema/json";
 import { Message } from "@ryot-io/i18n/message";
 import { column, defineRecipe, isNull, selectedField, selectedRows, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Result, Schema } from "effect";
 
 import {
@@ -160,6 +159,5 @@ layer(fixtureLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					properties: { year: 1999, adult: true, summary: "Plot" },
 				});
 			}),
-		testTimeout,
 	);
 });

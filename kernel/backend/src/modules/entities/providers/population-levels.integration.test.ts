@@ -6,9 +6,8 @@ import { AutomationExecutionId, EntitySchemaSlug, PluginId } from "@ryot-io/cont
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Exit, Layer, Schema } from "effect";
 
@@ -317,7 +316,6 @@ layer(populationDatabaseLayer())((test) => {
 					expect(refreshed?.id).toBe(child.id);
 				}
 			}),
-		testTimeout,
 	);
 });
 
@@ -391,7 +389,6 @@ layer(populationDatabaseLayer())((test) => {
 				);
 				expect((yield* entity("part"))?.properties).toEqual({ title: "Refreshed part" });
 			}),
-		testTimeout,
 	);
 });
 
@@ -427,45 +424,41 @@ layer(populationDatabaseLayer())((test) => {
 				expect(stored?.relatedPopulatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(fullAt)));
 				expect((yield* entity("part"))?.properties).toEqual({ title: "Base part" });
 			}),
-		testTimeout,
 	);
 });
 
 layer(populationDatabaseLayer(false))((test) => {
-	test.effect(
-		"writes nothing for a request that no longer owns its population",
-		() =>
-			Effect.gen(function* () {
-				const { entity, populate, relationships, seedUnpopulated } = yield* setup;
-				yield* seedUnpopulated;
-				const exit = yield* Effect.exit(
-					populate({
-						level: "full",
-						mode: "refresh",
-						executionId: "released-full",
-						details: given(details({ title: "Full", partTitle: "Part" })),
-					}),
-				);
-				assertExitFails(
-					exit,
-					new SandboxRunError({
-						kind: "invalid-input",
-						message: "Provider population no longer owns its writes",
-					}),
-				);
-				expect(yield* entity("root")).toMatchObject({
-					name: "Bottle",
-					populatedAt: null,
-					relatedPopulatedAt: null,
-				});
-				expect({
-					part: yield* entity("part"),
-					related: yield* entity("related"),
-					credits: yield* relationships("credits"),
-					parts: yield* relationships("bottle-part"),
-				}).toEqual({ parts: [], part: null, credits: [], related: null });
-			}),
-		testTimeout,
+	test.effect("writes nothing for a request that no longer owns its population", () =>
+		Effect.gen(function* () {
+			const { entity, populate, relationships, seedUnpopulated } = yield* setup;
+			yield* seedUnpopulated;
+			const exit = yield* Effect.exit(
+				populate({
+					level: "full",
+					mode: "refresh",
+					executionId: "released-full",
+					details: given(details({ title: "Full", partTitle: "Part" })),
+				}),
+			);
+			assertExitFails(
+				exit,
+				new SandboxRunError({
+					kind: "invalid-input",
+					message: "Provider population no longer owns its writes",
+				}),
+			);
+			expect(yield* entity("root")).toMatchObject({
+				name: "Bottle",
+				populatedAt: null,
+				relatedPopulatedAt: null,
+			});
+			expect({
+				part: yield* entity("part"),
+				related: yield* entity("related"),
+				credits: yield* relationships("credits"),
+				parts: yield* relationships("bottle-part"),
+			}).toEqual({ parts: [], part: null, credits: [], related: null });
+		}),
 	);
 });
 
@@ -504,6 +497,5 @@ layer(populationDatabaseLayer())((test) => {
 				expect(stored?.relatedPopulatedAt).toBeNull();
 				expect(stored?.populatedAt).toEqual(DateTime.toDateUtc(DateTime.makeUnsafe(baseAt)));
 			}),
-		testTimeout,
 	);
 });

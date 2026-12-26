@@ -2,11 +2,10 @@ import { expect } from "bun:test";
 
 import { fixtureManifest, testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -304,235 +303,203 @@ layer(
 		Layer.provideMerge(isolatedDatabaseLayer("definition_catalog_test")),
 	),
 )((test) => {
-	test.effect(
-		"lists an installed system plugin and follows uninstall and reinstall",
-		() =>
-			Effect.gen(function* () {
-				const world = yield* createWorld("system");
-				const { installationId } = yield* installConfigured(world);
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([
-					{ installationId, isExecutable: true },
-				]);
-				expect(yield* sandboxProviderCount(world)).toBe(1);
+	test.effect("lists an installed system plugin and follows uninstall and reinstall", () =>
+		Effect.gen(function* () {
+			const world = yield* createWorld("system");
+			const { installationId } = yield* installConfigured(world);
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([
+				{ installationId, isExecutable: true },
+			]);
+			expect(yield* sandboxProviderCount(world)).toBe(1);
 
-				yield* setInstallation(installationId, { uninstalledAt: epoch });
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toEqual([]);
-				expect(yield* pluginEntitySchemaCount(world)).toBe(0);
+			yield* setInstallation(installationId, { uninstalledAt: epoch });
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toEqual([]);
+			expect(yield* pluginEntitySchemaCount(world)).toBe(0);
 
-				yield* setInstallation(installationId, { uninstalledAt: null });
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([
-					{ installationId, isExecutable: true },
-				]);
-				expect(yield* pluginEntitySchemaCount(world)).toBe(1);
-			}),
-		testTimeout,
+			yield* setInstallation(installationId, { uninstalledAt: null });
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([
+				{ installationId, isExecutable: true },
+			]);
+			expect(yield* pluginEntitySchemaCount(world)).toBe(1);
+		}),
 	);
 
-	test.effect(
-		"follows visibility and health",
-		() =>
-			Effect.gen(function* () {
-				const world = yield* createWorld("system");
-				const { installationId } = yield* installConfigured(world);
+	test.effect("follows visibility and health", () =>
+		Effect.gen(function* () {
+			const world = yield* createWorld("system");
+			const { installationId } = yield* installConfigured(world);
 
-				yield* setInstallation(installationId, { isHidden: true });
-				expect(yield* storedDifferences()).toEqual([]);
+			yield* setInstallation(installationId, { isHidden: true });
+			expect(yield* storedDifferences()).toEqual([]);
 
-				yield* setInstallation(installationId, { isHidden: false, health: "installing" });
-				expect(yield* storedDifferences()).toEqual([]);
+			yield* setInstallation(installationId, { isHidden: false, health: "installing" });
+			expect(yield* storedDifferences()).toEqual([]);
 
-				yield* setInstallation(installationId, {
-					health: "incompatible",
-					incompatibilityReason: "package-identity-conflict",
-				});
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* sandboxProviderCount(world)).toBe(0);
-			}),
-		testTimeout,
+			yield* setInstallation(installationId, {
+				health: "incompatible",
+				incompatibilityReason: "package-identity-conflict",
+			});
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* sandboxProviderCount(world)).toBe(0);
+		}),
 	);
 
-	test.effect(
-		"follows revision and installation configuration activation for a user plugin",
-		() =>
-			Effect.gen(function* () {
-				const world = yield* createWorld("user");
-				const { configId, installationId } = yield* installConfigured(world);
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([
-					{ scope: "user", isExecutable: true, configRevisionId: configId },
-				]);
+	test.effect("follows revision and installation configuration activation for a user plugin", () =>
+		Effect.gen(function* () {
+			const world = yield* createWorld("user");
+			const { configId, installationId } = yield* installConfigured(world);
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([
+				{ scope: "user", isExecutable: true, configRevisionId: configId },
+			]);
 
-				yield* setPlugin(world, { activeRevisionId: world.revisionIds[1] });
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([
-					{
-						isExecutable: false,
-						configRevisionId: configId,
-						activeRevisionId: world.revisionIds[1],
-					},
-				]);
-				expect(yield* sandboxProviderCount(world)).toBe(0);
+			yield* setPlugin(world, { activeRevisionId: world.revisionIds[1] });
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([
+				{ isExecutable: false, configRevisionId: configId, activeRevisionId: world.revisionIds[1] },
+			]);
+			expect(yield* sandboxProviderCount(world)).toBe(0);
 
-				const nextConfigId = `config-next-${world.key}`;
-				yield* insertConfig({
-					id: nextConfigId,
-					ownerUserId: world.userId,
-					pluginInstallationId: installationId,
-					pluginRevisionId: world.revisionIds[1],
-				});
-				yield* setInstallation(installationId, { activeConfigRevisionId: nextConfigId });
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([
-					{ isExecutable: true, configRevisionId: nextConfigId },
-				]);
-				expect(yield* sandboxProviderCount(world)).toBe(1);
-			}),
-		testTimeout,
+			const nextConfigId = `config-next-${world.key}`;
+			yield* insertConfig({
+				id: nextConfigId,
+				ownerUserId: world.userId,
+				pluginInstallationId: installationId,
+				pluginRevisionId: world.revisionIds[1],
+			});
+			yield* setInstallation(installationId, { activeConfigRevisionId: nextConfigId });
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([
+				{ isExecutable: true, configRevisionId: nextConfigId },
+			]);
+			expect(yield* sandboxProviderCount(world)).toBe(1);
+		}),
 	);
 
-	test.effect(
-		"follows environment configuration activation for a system plugin",
-		() =>
-			Effect.gen(function* () {
-				const world = yield* createWorld("system");
-				yield* install(world);
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([
-					{ isExecutable: false, configRevisionId: null },
-				]);
+	test.effect("follows environment configuration activation for a system plugin", () =>
+		Effect.gen(function* () {
+			const world = yield* createWorld("system");
+			yield* install(world);
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([
+				{ isExecutable: false, configRevisionId: null },
+			]);
 
-				const configId = `config-${world.key}`;
-				yield* insertConfig({
-					id: configId,
-					ownerUserId: null,
-					pluginInstallationId: null,
-					pluginRevisionId: world.revisionIds[1],
-				});
-				yield* setPlugin(world, {
-					environmentConfigRevisionId: configId,
-					activeRevisionId: world.revisionIds[1],
-				});
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([
-					{
-						isExecutable: true,
-						configRevisionId: configId,
-						activeRevisionId: world.revisionIds[1],
-					},
-				]);
+			const configId = `config-${world.key}`;
+			yield* insertConfig({
+				id: configId,
+				ownerUserId: null,
+				pluginInstallationId: null,
+				pluginRevisionId: world.revisionIds[1],
+			});
+			yield* setPlugin(world, {
+				environmentConfigRevisionId: configId,
+				activeRevisionId: world.revisionIds[1],
+			});
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([
+				{ isExecutable: true, configRevisionId: configId, activeRevisionId: world.revisionIds[1] },
+			]);
 
-				yield* setPlugin(world, { environmentConfigRevisionId: null });
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([
-					{ isExecutable: false, configRevisionId: null },
-				]);
-			}),
-		testTimeout,
+			yield* setPlugin(world, { environmentConfigRevisionId: null });
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([
+				{ isExecutable: false, configRevisionId: null },
+			]);
+		}),
 	);
 
-	test.effect(
-		"drops the row while the plugin is not active",
-		() =>
-			Effect.gen(function* () {
-				const world = yield* createWorld("system");
-				yield* installConfigured(world);
-				yield* setPlugin(world, { status: "inactive" });
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toEqual([]);
-				expect(yield* sandboxProviderCount(world)).toBe(0);
-				yield* setPlugin(world, { status: "active" });
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toMatchObject([{ isExecutable: true }]);
-			}),
-		testTimeout,
+	test.effect("drops the row while the plugin is not active", () =>
+		Effect.gen(function* () {
+			const world = yield* createWorld("system");
+			yield* installConfigured(world);
+			yield* setPlugin(world, { status: "inactive" });
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toEqual([]);
+			expect(yield* sandboxProviderCount(world)).toBe(0);
+			yield* setPlugin(world, { status: "active" });
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toMatchObject([{ isExecutable: true }]);
+		}),
 	);
 
 	for (const scope of ["user", "system"] as const) {
-		test.effect(
-			`stops executing a ${scope} plugin whose configuration payload is pruned`,
-			() =>
-				Effect.gen(function* () {
-					const world = yield* createWorld(scope);
-					const { configId } = yield* installConfigured(world);
-					expect(yield* sandboxProviderCount(world)).toBe(1);
-					yield* pruneConfig(configId);
-					expect(yield* storedDifferences()).toEqual([]);
-					expect(yield* userPlugins(world.userId)).toMatchObject([
-						{ isExecutable: false, configRevisionId: configId },
-					]);
-					expect(yield* sandboxProviderCount(world)).toBe(0);
-				}),
-			testTimeout,
+		test.effect(`stops executing a ${scope} plugin whose configuration payload is pruned`, () =>
+			Effect.gen(function* () {
+				const world = yield* createWorld(scope);
+				const { configId } = yield* installConfigured(world);
+				expect(yield* sandboxProviderCount(world)).toBe(1);
+				yield* pruneConfig(configId);
+				expect(yield* storedDifferences()).toEqual([]);
+				expect(yield* userPlugins(world.userId)).toMatchObject([
+					{ isExecutable: false, configRevisionId: configId },
+				]);
+				expect(yield* sandboxProviderCount(world)).toBe(0);
+			}),
 		);
 	}
 
-	test.effect(
-		"drops the rows of a deleted plugin and a deleted user",
-		() =>
-			Effect.gen(function* () {
-				const world = yield* createWorld("system");
-				const other = `other-${world.key}`;
-				yield* insertUser(other);
-				yield* installConfigured(world);
-				yield* install(world, other);
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(other)).toMatchObject([{ pluginId: world.pluginId }]);
+	test.effect("drops the rows of a deleted plugin and a deleted user", () =>
+		Effect.gen(function* () {
+			const world = yield* createWorld("system");
+			const other = `other-${world.key}`;
+			yield* insertUser(other);
+			yield* installConfigured(world);
+			yield* install(world, other);
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(other)).toMatchObject([{ pluginId: world.pluginId }]);
 
-				yield* (yield* DatabaseSession).run((db) =>
-					db.delete(tables.user).where(eq(tables.user.id, other)),
-				);
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(other)).toEqual([]);
+			yield* (yield* DatabaseSession).run((db) =>
+				db.delete(tables.user).where(eq(tables.user.id, other)),
+			);
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(other)).toEqual([]);
 
-				yield* (yield* DatabaseSession).run((db) =>
-					db.delete(tables.plugin).where(eq(tables.plugin.id, world.pluginId)),
-				);
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(world.userId)).toEqual([]);
-			}),
-		testTimeout,
+			yield* (yield* DatabaseSession).run((db) =>
+				db.delete(tables.plugin).where(eq(tables.plugin.id, world.pluginId)),
+			);
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(world.userId)).toEqual([]);
+		}),
 	);
 
-	test.effect(
-		"stores installations provisioned for several users in one statement",
-		() =>
-			Effect.gen(function* () {
-				const world = yield* createWorld("system");
-				const users = [`first-${world.key}`, `second-${world.key}`];
-				for (const userId of users) {
-					yield* insertUser(userId);
-				}
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.insert(tables.pluginInstallation)
-						.values(
-							users.map((userId, sortOrder) => ({
-								userId,
-								sortOrder,
-								pluginId: world.pluginId,
-								health: "installing" as const,
-							})),
-						),
-				);
-				expect(yield* storedDifferences()).toEqual([]);
-				for (const userId of users) {
-					expect(yield* userPlugins(userId)).toMatchObject([{ health: "installing" }]);
-				}
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ health: "ready" })
-						.where(inArray(tables.pluginInstallation.userId, users)),
-				);
-				expect(yield* storedDifferences()).toEqual([]);
-				for (const userId of users) {
-					expect(yield* userPlugins(userId)).toMatchObject([{ health: "ready" }]);
-				}
-			}),
-		testTimeout,
+	test.effect("stores installations provisioned for several users in one statement", () =>
+		Effect.gen(function* () {
+			const world = yield* createWorld("system");
+			const users = [`first-${world.key}`, `second-${world.key}`];
+			for (const userId of users) {
+				yield* insertUser(userId);
+			}
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.insert(tables.pluginInstallation)
+					.values(
+						users.map((userId, sortOrder) => ({
+							userId,
+							sortOrder,
+							pluginId: world.pluginId,
+							health: "installing" as const,
+						})),
+					),
+			);
+			expect(yield* storedDifferences()).toEqual([]);
+			for (const userId of users) {
+				expect(yield* userPlugins(userId)).toMatchObject([{ health: "installing" }]);
+			}
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ health: "ready" })
+					.where(inArray(tables.pluginInstallation.userId, users)),
+			);
+			expect(yield* storedDifferences()).toEqual([]);
+			for (const userId of users) {
+				expect(yield* userPlugins(userId)).toMatchObject([{ health: "ready" }]);
+			}
+		}),
 	);
 
 	test.effect(
@@ -572,21 +539,17 @@ layer(
 				expect(yield* storedDifferences()).toEqual([]);
 				expect(yield* sandboxProviderCount(world)).toBe(1);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"never lists another user's private plugin",
-		() =>
-			Effect.gen(function* () {
-				const world = yield* createWorld("user");
-				const intruder = `intruder-${world.key}`;
-				yield* insertUser(intruder);
-				yield* install(world, intruder);
-				expect(yield* storedDifferences()).toEqual([]);
-				expect(yield* userPlugins(intruder)).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("never lists another user's private plugin", () =>
+		Effect.gen(function* () {
+			const world = yield* createWorld("user");
+			const intruder = `intruder-${world.key}`;
+			yield* insertUser(intruder);
+			yield* install(world, intruder);
+			expect(yield* storedDifferences()).toEqual([]);
+			expect(yield* userPlugins(intruder)).toEqual([]);
+		}),
 	);
 	test.effect(
 		"catalog views hold the definitions the in-memory catalog resolves and every executable declaration",
@@ -709,6 +672,5 @@ layer(
 					),
 				);
 			}),
-		testTimeout,
 	);
 });

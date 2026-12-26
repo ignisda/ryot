@@ -17,8 +17,7 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -164,7 +163,6 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				expect(plan).toContain("derived_value_key_idx");
 				expect(plan).not.toMatch(plainSort);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -230,6 +228,5 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				);
 				expect(plan).toContain("derived_value_unsettled_idx");
 			}),
-		testTimeout,
 	);
 });

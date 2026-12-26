@@ -6,7 +6,7 @@ import {
 	definitionOwner,
 	identityTupleKey,
 } from "@ryot-io/contract/modules/plugins/references";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { buildHttpRateLimitLookups } from "./http-rate-limits";
 

@@ -4,8 +4,7 @@ import { PluginConflictError, PluginRequestError } from "@ryot-io/contract/modul
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import {
@@ -51,49 +50,43 @@ layer(
 		installations: [assetConfiguredInstallation],
 	}).pipe(Layer.provideMerge(isolatedDatabaseLayer("plugin_installation_service"))),
 )("plugin installation harness", (test) => {
-	test.effect(
-		"rejects installation settings that reference another user's managed asset",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationDependencies;
-				const service = yield* PluginInstallationService;
-				const foreign = yield* insertManagedAsset(UserId.make("installation-asset-foreign"));
-				assertExitFails(
-					yield* Effect.exit(
-						service.updateInstallation(userId, assetConfiguredInstallation.id, {
-							config: { image: foreign },
-						}),
-					),
-					new PluginRequestError({ reason: { code: "asset-forbidden" } }),
-				);
-				expect(yield* fake.updated).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects installation settings that reference another user's managed asset", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationDependencies;
+			const service = yield* PluginInstallationService;
+			const foreign = yield* insertManagedAsset(UserId.make("installation-asset-foreign"));
+			assertExitFails(
+				yield* Effect.exit(
+					service.updateInstallation(userId, assetConfiguredInstallation.id, {
+						config: { image: foreign },
+					}),
+				),
+				new PluginRequestError({ reason: { code: "asset-forbidden" } }),
+			);
+			expect(yield* fake.updated).toEqual([]);
+		}),
 	);
 });
 
 layer(makeLayer({ installations: [exampleSystemInstallation] }))(
 	"plugin installation harness",
 	(test) => {
-		test.effect(
-			"refuses to uninstall a system plugin through the private path",
-			() =>
-				Effect.gen(function* () {
-					const fake = yield* FakeInstallationDependencies;
-					const service = yield* PluginInstallationService;
-					yield* fake.loadSystemPlugin(exampleSystemPlugin);
-					const failure = failureOf(
-						yield* Effect.exit(
-							service.uninstallPlugin(userId, exampleSystemInstallation.id, "example-activation"),
-						),
-					);
-					assert(failure instanceof PluginConflictError);
-					expect(failure.reason).toEqual<unknown>({
-						code: "system-plugin",
-						pluginId: exampleSystemPlugin.id,
-					});
-				}),
-			testTimeout,
+		test.effect("refuses to uninstall a system plugin through the private path", () =>
+			Effect.gen(function* () {
+				const fake = yield* FakeInstallationDependencies;
+				const service = yield* PluginInstallationService;
+				yield* fake.loadSystemPlugin(exampleSystemPlugin);
+				const failure = failureOf(
+					yield* Effect.exit(
+						service.uninstallPlugin(userId, exampleSystemInstallation.id, "example-activation"),
+					),
+				);
+				assert(failure instanceof PluginConflictError);
+				expect(failure.reason).toEqual<unknown>({
+					code: "system-plugin",
+					pluginId: exampleSystemPlugin.id,
+				});
+			}),
 		);
 	},
 );
@@ -101,33 +94,30 @@ layer(makeLayer({ installations: [exampleSystemInstallation] }))(
 layer(makeLayer({ privatePlugins: [privatePlugin], installations: [privateInstallation] }))(
 	"plugin installation harness",
 	(test) => {
-		test.effect(
-			"replays a committed private uninstall without repeating the write",
-			() =>
-				Effect.gen(function* () {
-					const fake = yield* FakeInstallationDependencies;
-					const service = yield* PluginInstallationService;
-					const first = yield* service.uninstallPlugin(
+		test.effect("replays a committed private uninstall without repeating the write", () =>
+			Effect.gen(function* () {
+				const fake = yield* FakeInstallationDependencies;
+				const service = yield* PluginInstallationService;
+				const first = yield* service.uninstallPlugin(
+					userId,
+					privateInstallation.id,
+					privatePlugin.activationId,
+				);
+				expect(
+					yield* service.uninstallPlugin(
 						userId,
 						privateInstallation.id,
 						privatePlugin.activationId,
-					);
-					expect(
-						yield* service.uninstallPlugin(
-							userId,
-							privateInstallation.id,
-							privatePlugin.activationId,
-						),
-					).toEqual(first);
-					expect(yield* fake.removed).toEqual([privateInstallation.id]);
-					expect(yield* fake.deactivated).toEqual([privatePlugin.id]);
-					expect(yield* fake.retirementEvents).toEqual([
-						`fence:${privateInstallation.id}:transaction`,
-						`cleanup:${privateInstallation.id}:root`,
-						`remove:${privateInstallation.id}:transaction`,
-					]);
-				}),
-			testTimeout,
+					),
+				).toEqual(first);
+				expect(yield* fake.removed).toEqual([privateInstallation.id]);
+				expect(yield* fake.deactivated).toEqual([privatePlugin.id]);
+				expect(yield* fake.retirementEvents).toEqual([
+					`fence:${privateInstallation.id}:transaction`,
+					`cleanup:${privateInstallation.id}:root`,
+					`remove:${privateInstallation.id}:transaction`,
+				]);
+			}),
 		);
 	},
 );
@@ -139,25 +129,22 @@ layer(
 		installations: [privateInstallation],
 	}),
 )("plugin installation harness", (test) => {
-	test.effect(
-		"fences a private uninstall on the exact installation being removed",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationDependencies;
-				const service = yield* PluginInstallationService;
-				const failure = failureOf(
-					yield* Effect.exit(
-						service.uninstallPlugin(userId, privateInstallation.id, privatePlugin.activationId),
-					),
-				);
-				assert(failure instanceof PluginConflictError);
-				expect(failure.reason.code).toBe("integration-referenced");
-				expect(yield* fake.integrationFences).toEqual([
-					{ pluginId: privatePlugin.id, pluginInstallationId: privateInstallation.id },
-				]);
-				expect(yield* fake.deactivated).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("fences a private uninstall on the exact installation being removed", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationDependencies;
+			const service = yield* PluginInstallationService;
+			const failure = failureOf(
+				yield* Effect.exit(
+					service.uninstallPlugin(userId, privateInstallation.id, privatePlugin.activationId),
+				),
+			);
+			assert(failure instanceof PluginConflictError);
+			expect(failure.reason.code).toBe("integration-referenced");
+			expect(yield* fake.integrationFences).toEqual([
+				{ pluginId: privatePlugin.id, pluginInstallationId: privateInstallation.id },
+			]);
+			expect(yield* fake.deactivated).toEqual([]);
+		}),
 	);
 });
 
@@ -168,22 +155,19 @@ layer(
 		installations: [privateInstallation],
 	}),
 )("plugin installation harness", (test) => {
-	test.effect(
-		"keeps a private plugin referenced by persisted definitions",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationDependencies;
-				const service = yield* PluginInstallationService;
-				const failure = failureOf(
-					yield* Effect.exit(
-						service.uninstallPlugin(userId, privateInstallation.id, privatePlugin.activationId),
-					),
-				);
-				assert(failure instanceof PluginConflictError);
-				expect(failure.reason.code).toBe("entity-referenced");
-				expect(yield* fake.deactivated).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("keeps a private plugin referenced by persisted definitions", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationDependencies;
+			const service = yield* PluginInstallationService;
+			const failure = failureOf(
+				yield* Effect.exit(
+					service.uninstallPlugin(userId, privateInstallation.id, privatePlugin.activationId),
+				),
+			);
+			assert(failure instanceof PluginConflictError);
+			expect(failure.reason.code).toBe("entity-referenced");
+			expect(yield* fake.deactivated).toEqual([]);
+		}),
 	);
 });
 
@@ -216,56 +200,49 @@ layer(
 					`remove:${privateInstallation.id}:transaction`,
 				]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(makeLayer(unreadableOptions))("plugin installation harness", (test) => {
-	test.effect(
-		"uninstalls a plugin whose retained revision this release can't read",
-		() =>
-			Effect.gen(function* () {
-				const fake = yield* FakeInstallationDependencies;
-				const service = yield* PluginInstallationService;
-				expect(
-					yield* service.uninstallPlugin(
-						userId,
-						unreadableInstallation.id,
-						unreadablePlugin.activationId,
-					),
-				).toEqual<unknown>({ id: unreadableInstallation.id, pluginId: unreadablePlugin.id });
-				expect(yield* fake.deactivated).toEqual([unreadablePlugin.id]);
-				expect(yield* fake.removed).toEqual([unreadableInstallation.id]);
-			}),
-		testTimeout,
+	test.effect("uninstalls a plugin whose retained revision this release can't read", () =>
+		Effect.gen(function* () {
+			const fake = yield* FakeInstallationDependencies;
+			const service = yield* PluginInstallationService;
+			expect(
+				yield* service.uninstallPlugin(
+					userId,
+					unreadableInstallation.id,
+					unreadablePlugin.activationId,
+				),
+			).toEqual<unknown>({ id: unreadableInstallation.id, pluginId: unreadablePlugin.id });
+			expect(yield* fake.deactivated).toEqual([unreadablePlugin.id]);
+			expect(yield* fake.removed).toEqual([unreadableInstallation.id]);
+		}),
 	);
 });
 
 layer(makeLayer({ privatePlugins: [privatePlugin], installations: [privateInstallation] }))(
 	"plugin installation harness",
 	(test) => {
-		test.effect(
-			"uninstalls a private plugin shadowed by a newly shipped slug",
-			() =>
-				Effect.gen(function* () {
-					const fake = yield* FakeInstallationDependencies;
-					const service = yield* PluginInstallationService;
-					yield* fake.loadSystemPlugin(
-						systemEntry(privateManifest({ metadata: { ...privateManifest().metadata } })),
-					);
-					const removed = yield* service.uninstallPlugin(
-						userId,
-						privateInstallation.id,
-						privatePlugin.activationId,
-					);
-					expect(removed).toEqual<unknown>({
-						id: privateInstallation.id,
-						pluginId: privatePlugin.id,
-					});
-					expect(yield* fake.deactivated).toEqual([privatePlugin.id]);
-					expect(yield* fake.removed).toEqual([privateInstallation.id]);
-				}),
-			testTimeout,
+		test.effect("uninstalls a private plugin shadowed by a newly shipped slug", () =>
+			Effect.gen(function* () {
+				const fake = yield* FakeInstallationDependencies;
+				const service = yield* PluginInstallationService;
+				yield* fake.loadSystemPlugin(
+					systemEntry(privateManifest({ metadata: { ...privateManifest().metadata } })),
+				);
+				const removed = yield* service.uninstallPlugin(
+					userId,
+					privateInstallation.id,
+					privatePlugin.activationId,
+				);
+				expect(removed).toEqual<unknown>({
+					id: privateInstallation.id,
+					pluginId: privatePlugin.id,
+				});
+				expect(yield* fake.deactivated).toEqual([privatePlugin.id]);
+				expect(yield* fake.removed).toEqual([privateInstallation.id]);
+			}),
 		);
 	},
 );

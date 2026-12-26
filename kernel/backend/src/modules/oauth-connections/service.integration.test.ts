@@ -14,9 +14,8 @@ import {
 import { entitlementRequired, type Entitlements } from "@ryot-io/contract/schema/entitlement";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { CryptoHasher } from "bun";
 import { eq } from "drizzle-orm";
 import {
@@ -401,7 +400,7 @@ const isolated = <A, E>(
 	name: string,
 	body: () => Effect.Effect<A, E, Layer.Success<ReturnType<typeof serviceLayer>>>,
 	entitlements: Entitlements = ["pro"],
-) => layer(serviceLayer(entitlements))(name, (test) => test.effect(name, body, testTimeout));
+) => layer(serviceLayer(entitlements))(name, (test) => test.effect(name, body));
 
 describe("OAuth connections", () => {
 	isolated("connects private OAuth providers through their own installation configuration", () =>

@@ -12,10 +12,9 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { emptySandboxExecutionMetadata, fixtureManifest } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { arrayContaining } from "@ryot-io/testing/matchers";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq, sql } from "drizzle-orm";
 import { ConfigProvider, Context, Effect, Layer, Redacted, Ref, Result } from "effect";
 
@@ -504,7 +503,6 @@ describe("immutable revisions in PostgreSQL (isolated schema)", () => {
 						}),
 					);
 				}),
-			testTimeout,
 		);
 	});
 });

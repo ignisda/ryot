@@ -8,8 +8,7 @@ import { emptySandboxExecutionMetadata, fixtureManifest } from "@ryot-io/contrac
 import { column, field, rows, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Exit, Layer, Ref } from "effect";
 
@@ -312,26 +311,22 @@ layer(testLayer)("plugin draft dry runs", (test) => {
 				expect(yield* storedItems(draft.pluginId)).toEqual([]);
 				expect((yield* installationOf(draft.pluginId)).settings).toEqual({});
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"fails a dry run whose change the active plugin's policy rejects",
-		() =>
-			Effect.gen(function* () {
-				const draft = yield* builtDraft("dry-run-policy");
-				const runs = yield* TryDraftRuns;
-				yield* Ref.set(runs.decision, { action: "reject", reason: { key: "test.declined" } });
-				const result = yield* tryTask(draft, { output: null, changes: trackedItem }).pipe(
-					Effect.ensuring(Ref.set(runs.decision, { action: "allow" })),
-				);
-				expect(result).toMatchObject({
-					status: "failed",
-					error: { _tag: "PluginOperationRejected" },
-				});
-				expect(yield* storedItems(draft.pluginId)).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("fails a dry run whose change the active plugin's policy rejects", () =>
+		Effect.gen(function* () {
+			const draft = yield* builtDraft("dry-run-policy");
+			const runs = yield* TryDraftRuns;
+			yield* Ref.set(runs.decision, { action: "reject", reason: { key: "test.declined" } });
+			const result = yield* tryTask(draft, { output: null, changes: trackedItem }).pipe(
+				Effect.ensuring(Ref.set(runs.decision, { action: "allow" })),
+			);
+			expect(result).toMatchObject({
+				status: "failed",
+				error: { _tag: "PluginOperationRejected" },
+			});
+			expect(yield* storedItems(draft.pluginId)).toEqual([]);
+		}),
 	);
 
 	test.effect(
@@ -364,48 +359,42 @@ layer(testLayer)("plugin draft dry runs", (test) => {
 					}),
 				).toEqual({ region: "eu" });
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"refuses another user a dry run of the draft and reads through it",
-		() =>
-			Effect.gen(function* () {
-				const draft = yield* builtDraft("dry-run-owner");
-				yield* Effect.flatMap(DatabaseSession, (session) =>
-					session.run((db) =>
-						db
-							.insert(tables.user)
-							.values({ id: other, name: "Other", email: "other@example.test" })
-							.onConflictDoNothing(),
-					),
-				);
-				assertExitFails(
-					yield* Effect.exit(tryTask(draft, { output: null }, other)),
-					new PluginNotFoundError({
-						reason: { code: "plugin-not-found", pluginId: draft.pluginId },
-					}),
-				);
+	test.effect("refuses another user a dry run of the draft and reads through it", () =>
+		Effect.gen(function* () {
+			const draft = yield* builtDraft("dry-run-owner");
+			yield* Effect.flatMap(DatabaseSession, (session) =>
+				session.run((db) =>
+					db
+						.insert(tables.user)
+						.values({ id: other, name: "Other", email: "other@example.test" })
+						.onConflictDoNothing(),
+				),
+			);
+			assertExitFails(
+				yield* Effect.exit(tryTask(draft, { output: null }, other)),
+				new PluginNotFoundError({ reason: { code: "plugin-not-found", pluginId: draft.pluginId } }),
+			);
 
-				const item = table("entity", "item");
-				const source = {
-					kind: "plugin-draft",
-					pluginId: draft.pluginId,
-					revisionId: draft.revisionId,
-					draftRevision: draft.draftRevision,
-					source: {
-						kind: "inline",
-						document: {
-							queries: { items: rows(item, { fields: [field("id", column(item, "id"))] }) },
-						},
+			const item = table("entity", "item");
+			const source = {
+				kind: "plugin-draft",
+				pluginId: draft.pluginId,
+				revisionId: draft.revisionId,
+				draftRevision: draft.draftRevision,
+				source: {
+					kind: "inline",
+					document: {
+						queries: { items: rows(item, { fields: [field("id", column(item, "id"))] }) },
 					},
-				} as const;
-				const ryotql = yield* RyotQLService;
-				const read = (userId: UserId) =>
-					Effect.exit(ryotql.executeForUser(userId, null, "kernel", { source }, "internal"));
-				expect(Exit.isSuccess(yield* read(owner))).toBe(true);
-				expect(Exit.isFailure(yield* read(other))).toBe(true);
-			}),
-		testTimeout,
+				},
+			} as const;
+			const ryotql = yield* RyotQLService;
+			const read = (userId: UserId) =>
+				Effect.exit(ryotql.executeForUser(userId, null, "kernel", { source }, "internal"));
+			expect(Exit.isSuccess(yield* read(owner))).toBe(true);
+			expect(Exit.isFailure(yield* read(other))).toBe(true);
+		}),
 	);
 });

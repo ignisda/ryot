@@ -6,8 +6,7 @@ import type { automationInputSchema } from "@ryot-io/plugin-backend-sdk/automati
 import { signalAutomationInput } from "@ryot-io/plugin-backend-sdk/testing";
 import type { Schema } from "@ryot-io/plugin-kit/effect";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Cause, Exit } from "effect";
 
 import definition from "./notification.sandbox";
@@ -37,30 +36,22 @@ const inputFor = (executionUserId: null | string) =>
 		properties: { providerName, integrationId: "integration-1" },
 	});
 
-it.effect(
-	"builds a kernel message for the trusted execution recipient",
-	() =>
-		Effect.gen(function* () {
-			const messages = yield* notifications(yield* inputFor("recipient"));
-			expect(messages).toEqual([
-				{ params: { provider: providerName }, key: "notification.integration-disabled" },
-			]);
-			expect(renderInEnglish(messages)).toEqual(["Data webhook was paused after too many errors."]);
-		}),
-	testTimeout,
+it.effect("builds a kernel message for the trusted execution recipient", () =>
+	Effect.gen(function* () {
+		const messages = yield* notifications(yield* inputFor("recipient"));
+		expect(messages).toEqual([
+			{ params: { provider: providerName }, key: "notification.integration-disabled" },
+		]);
+		expect(renderInEnglish(messages)).toEqual(["Data webhook was paused after too many errors."]);
+	}),
 );
 
-it.effect(
-	"does not use the actor as a fallback for a missing execution recipient",
-	() =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(notifications(yield* inputFor(null)));
-			expect(Exit.isFailure(exit)).toBe(true);
-			if (Exit.isFailure(exit)) {
-				expect(Cause.pretty(exit.cause)).toContain(
-					"Signal notification requires an execution user",
-				);
-			}
-		}),
-	testTimeout,
+it.effect("does not use the actor as a fallback for a missing execution recipient", () =>
+	Effect.gen(function* () {
+		const exit = yield* Effect.exit(notifications(yield* inputFor(null)));
+		expect(Exit.isFailure(exit)).toBe(true);
+		if (Exit.isFailure(exit)) {
+			expect(Cause.pretty(exit.cause)).toContain("Signal notification requires an execution user");
+		}
+	}),
 );

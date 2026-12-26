@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunServices } from "@effect/platform-bun";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -26,59 +25,53 @@ const runObservabilityLifecycle = <E, R>(
 	);
 
 layer(BunServices.layer)((test) => {
-	test.effect(
-		"writes only configured levels and flushes on shutdown",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const path = yield* Path.Path;
-				const root = yield* fs.makeTempDirectoryScoped({ prefix: "ryot-observability-" });
-				const logFile = path.join(root, "nested", "ryot.log");
+	test.effect("writes only configured levels and flushes on shutdown", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const root = yield* fs.makeTempDirectoryScoped({ prefix: "ryot-observability-" });
+			const logFile = path.join(root, "nested", "ryot.log");
 
-				yield* runObservabilityLifecycle(
-					{ observability: { logging: { level: "Error", file: { path: logFile } } } },
-					Effect.all([
-						Effect.logDebug("excluded-debug-entry"),
-						Effect.logInfo("excluded-info-entry"),
-						Effect.logError("included-error-entry"),
-					]),
-				);
+			yield* runObservabilityLifecycle(
+				{ observability: { logging: { level: "Error", file: { path: logFile } } } },
+				Effect.all([
+					Effect.logDebug("excluded-debug-entry"),
+					Effect.logInfo("excluded-info-entry"),
+					Effect.logError("included-error-entry"),
+				]),
+			);
 
-				const contents = yield* fs.readFileString(logFile);
-				expect(contents).not.toContain("excluded-debug-entry");
-				expect(contents).not.toContain("excluded-info-entry");
-				expect(contents).toContain("included-error-entry");
-			}),
-		testTimeout,
+			const contents = yield* fs.readFileString(logFile);
+			expect(contents).not.toContain("excluded-debug-entry");
+			expect(contents).not.toContain("excluded-info-entry");
+			expect(contents).toContain("included-error-entry");
+		}),
 	);
 
-	test.effect(
-		"rotates and compresses the structured log file",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const path = yield* Path.Path;
-				const root = yield* fs.makeTempDirectoryScoped({ prefix: "ryot-log-rotation-" });
-				const logFile = path.join(root, "ryot.log");
+	test.effect("rotates and compresses the structured log file", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const root = yield* fs.makeTempDirectoryScoped({ prefix: "ryot-log-rotation-" });
+			const logFile = path.join(root, "ryot.log");
 
-				yield* runObservabilityLifecycle(
-					{
-						observability: {
-							logging: { level: "Debug", file: { path: logFile, rotationSize: "300B" } },
-						},
+			yield* runObservabilityLifecycle(
+				{
+					observability: {
+						logging: { level: "Debug", file: { path: logFile, rotationSize: "300B" } },
 					},
-					Effect.gen(function* () {
-						yield* Effect.logDebug("x".repeat(600));
-						yield* TestClock.adjust("1 second");
-						yield* Effect.logDebug("rotation-trigger");
-						yield* TestClock.adjust("1 second");
-					}),
-				);
+				},
+				Effect.gen(function* () {
+					yield* Effect.logDebug("x".repeat(600));
+					yield* TestClock.adjust("1 second");
+					yield* Effect.logDebug("rotation-trigger");
+					yield* TestClock.adjust("1 second");
+				}),
+			);
 
-				const entries = yield* fs.readDirectory(root);
-				expect(entries).toContain("ryot.log");
-				expect(entries.some((entry) => entry.endsWith(".gz"))).toBe(true);
-			}),
-		testTimeout,
+			const entries = yield* fs.readDirectory(root);
+			expect(entries).toContain("ryot.log");
+			expect(entries.some((entry) => entry.endsWith(".gz"))).toBe(true);
+		}),
 	);
 });

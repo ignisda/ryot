@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Cause, Effect, Exit, Option, Redacted } from "effect";
 import { IpNetwork } from "effect/net";
 
@@ -35,15 +34,12 @@ const otlpEndpointLayer = (endpoint: string) =>
 
 describe("system log config", () => {
 	layer(makeRequiredConfigLayer({ SANDBOX_MEMORY_BUDGET_MIB: 1024 }))((test) => {
-		test.effect(
-			"plans sandbox slots from the memory budget",
-			() =>
-				Effect.gen(function* () {
-					const result = yield* loaded;
-					assert(Exit.isSuccess(result));
-					expect(result.value.sandbox.plan).toMatchObject({ slots: 2, backgroundLimit: 1 });
-				}),
-			testTimeout,
+		test.effect("plans sandbox slots from the memory budget", () =>
+			Effect.gen(function* () {
+				const result = yield* loaded;
+				assert(Exit.isSuccess(result));
+				expect(result.value.sandbox.plan).toMatchObject({ slots: 2, backgroundLimit: 1 });
+			}),
 		);
 	});
 
@@ -53,15 +49,12 @@ describe("system log config", () => {
 		[{ logRotationInterval: "7m" }, "SERVER_LOG_ROTATION_INTERVAL"],
 	] as const) {
 		layer(systemEnvironmentLayer(options))((test) => {
-			test.effect(
-				"rejects invalid file logging configuration",
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						assert(Exit.isFailure(result));
-						expect(Cause.pretty(result.cause)).toContain(message);
-					}),
-				testTimeout,
+			test.effect("rejects invalid file logging configuration", () =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					assert(Exit.isFailure(result));
+					expect(Cause.pretty(result.cause)).toContain(message);
+				}),
 			);
 		});
 	}
@@ -70,18 +63,15 @@ describe("system log config", () => {
 describe("validateSystemConfig sandbox capacity", () => {
 	for (const value of [0, -1, 1.5, Number.NaN, 651]) {
 		layer(makeRequiredConfigLayer({ SANDBOX_MEMORY_BUDGET_MIB: value }))((test) => {
-			test.effect(
-				`rejects SANDBOX_MEMORY_BUDGET_MIB ${value}`,
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						assert(Exit.isFailure(result));
-						const failure = Cause.findErrorOption(result.cause);
-						assert(Option.isSome(failure));
-						expect(failure.value).toMatchObject({ _tag: "ConfigError" });
-						expect(Cause.pretty(result.cause)).toContain("SANDBOX_MEMORY_BUDGET_MIB");
-					}),
-				testTimeout,
+			test.effect(`rejects SANDBOX_MEMORY_BUDGET_MIB ${value}`, () =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					assert(Exit.isFailure(result));
+					const failure = Cause.findErrorOption(result.cause);
+					assert(Option.isSome(failure));
+					expect(failure.value).toMatchObject({ _tag: "ConfigError" });
+					expect(Cause.pretty(result.cause)).toContain("SANDBOX_MEMORY_BUDGET_MIB");
+				}),
 			);
 		});
 	}
@@ -89,15 +79,12 @@ describe("validateSystemConfig sandbox capacity", () => {
 
 describe("FRONTEND_URL validation", () => {
 	layer(makeRequiredConfigLayer({ FRONTEND_URL: "https://ryot.example/" }))((test) => {
-		test.effect(
-			"normalizes an absolute HTTP origin",
-			() =>
-				Effect.gen(function* () {
-					const result = yield* loaded;
-					assert(Exit.isSuccess(result));
-					expect(result.value.frontendUrl).toBe("https://ryot.example");
-				}),
-			testTimeout,
+		test.effect("normalizes an absolute HTTP origin", () =>
+			Effect.gen(function* () {
+				const result = yield* loaded;
+				assert(Exit.isSuccess(result));
+				expect(result.value.frontendUrl).toBe("https://ryot.example");
+			}),
 		);
 	});
 
@@ -107,15 +94,12 @@ describe("FRONTEND_URL validation", () => {
 		"http://localhost:3005",
 	]) {
 		layer(makeRequiredConfigLayer({ FRONTEND_URL: frontendUrl }))((test) => {
-			test.effect(
-				`accepts plain-HTTP origin ${frontendUrl} for self-hosters without TLS`,
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						assert(Exit.isSuccess(result));
-						expect(result.value.frontendUrl).toBe(frontendUrl);
-					}),
-				testTimeout,
+			test.effect(`accepts plain-HTTP origin ${frontendUrl} for self-hosters without TLS`, () =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					assert(Exit.isSuccess(result));
+					expect(result.value.frontendUrl).toBe(frontendUrl);
+				}),
 			);
 		});
 	}
@@ -130,19 +114,16 @@ describe("FRONTEND_URL validation", () => {
 		"https://ryot.example#fragment",
 	]) {
 		layer(makeRequiredConfigLayer({ FRONTEND_URL: frontendUrl }))((test) => {
-			test.effect(
-				`rejects non-origin value ${frontendUrl}`,
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						expect(Exit.isFailure(result)).toBe(true);
-						if (Exit.isFailure(result)) {
-							expect(Cause.pretty(result.cause)).toContain(
-								"FRONTEND_URL must be an absolute HTTP or HTTPS origin",
-							);
-						}
-					}),
-				testTimeout,
+			test.effect(`rejects non-origin value ${frontendUrl}`, () =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					expect(Exit.isFailure(result)).toBe(true);
+					if (Exit.isFailure(result)) {
+						expect(Cause.pretty(result.cause)).toContain(
+							"FRONTEND_URL must be an absolute HTTP or HTTPS origin",
+						);
+					}
+				}),
 			);
 		});
 	}
@@ -155,17 +136,14 @@ describe("OTEL_EXPORTER_OTLP_ENDPOINT validation", () => {
 		"https://user:secret@collector.example",
 	]) {
 		layer(otlpEndpointLayer(endpoint))((test) => {
-			test.effect(
-				`rejects endpoint ${endpoint} carrying a query, fragment, or credentials`,
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						assert(Exit.isFailure(result));
-						expect(Cause.pretty(result.cause)).toContain(
-							"OTEL_EXPORTER_OTLP_ENDPOINT must not contain a query, fragment, or credentials",
-						);
-					}),
-				testTimeout,
+			test.effect(`rejects endpoint ${endpoint} carrying a query, fragment, or credentials`, () =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					assert(Exit.isFailure(result));
+					expect(Cause.pretty(result.cause)).toContain(
+						"OTEL_EXPORTER_OTLP_ENDPOINT must not contain a query, fragment, or credentials",
+					);
+				}),
 			);
 		});
 	}
@@ -185,7 +163,6 @@ describe("OTEL_EXPORTER_OTLP_ENDPOINT validation", () => {
 						assert(Exit.isFailure(result));
 						expect(Cause.pretty(result.cause)).toContain("without an OTLP signal path");
 					}),
-				testTimeout,
 			);
 		});
 	}
@@ -200,19 +177,16 @@ describe("SERVER_EGRESS_ALLOWED_NETWORKS validation", () => {
 			SERVER_EGRESS_ALLOWED_NETWORKS: " 127.0.0.1/32, ::1/128 ,10.0.0.0/8,fd00::/8,0.0.0.0/0",
 		}),
 	)((test) => {
-		test.effect(
-			"loads a comma-separated list of CIDR networks",
-			() =>
-				Effect.gen(function* () {
-					const result = yield* loaded;
-					assert(Exit.isSuccess(result));
-					expect(result.value.server.egressAllowedNetworks).toEqual(
-						["127.0.0.1/32", "::1/128", "10.0.0.0/8", "fd00::/8", "0.0.0.0/0"].map(
-							IpNetwork.fromStringUnsafe,
-						),
-					);
-				}),
-			testTimeout,
+		test.effect("loads a comma-separated list of CIDR networks", () =>
+			Effect.gen(function* () {
+				const result = yield* loaded;
+				assert(Exit.isSuccess(result));
+				expect(result.value.server.egressAllowedNetworks).toEqual(
+					["127.0.0.1/32", "::1/128", "10.0.0.0/8", "fd00::/8", "0.0.0.0/0"].map(
+						IpNetwork.fromStringUnsafe,
+					),
+				);
+			}),
 		);
 	});
 
@@ -228,17 +202,14 @@ describe("SERVER_EGRESS_ALLOWED_NETWORKS validation", () => {
 		["::/128", "'::/128' is inside a range that cannot be allowed"],
 	] as const) {
 		layer(egressAllowedNetworksLayer(value))((test) => {
-			test.effect(
-				`rejects ${value}`,
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						assert(Exit.isFailure(result));
-						expect(Cause.pretty(result.cause)).toContain(
-							`SERVER_EGRESS_ALLOWED_NETWORKS is invalid: ${message}.`,
-						);
-					}),
-				testTimeout,
+			test.effect(`rejects ${value}`, () =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					assert(Exit.isFailure(result));
+					expect(Cause.pretty(result.cause)).toContain(
+						`SERVER_EGRESS_ALLOWED_NETWORKS is invalid: ${message}.`,
+					);
+				}),
 			);
 		});
 	}
@@ -250,20 +221,17 @@ describe("OTEL_EXPORTER_OTLP_HEADERS validation", () => {
 			OTEL_EXPORTER_OTLP_HEADERS: "x-api-key=abc123 , authorization=Basic dXNlcj1wdw==,",
 		}),
 	)((test) => {
-		test.effect(
-			"retains parsed, redacted headers including value separators",
-			() =>
-				Effect.gen(function* () {
-					const result = yield* loaded;
-					assert(Exit.isSuccess(result));
-					const headers = result.value.observability.otlp.headers;
-					assert(Option.isSome(headers));
-					expect(Redacted.value(headers.value)).toEqual({
-						"x-api-key": "abc123",
-						authorization: "Basic dXNlcj1wdw==",
-					});
-				}),
-			testTimeout,
+		test.effect("retains parsed, redacted headers including value separators", () =>
+			Effect.gen(function* () {
+				const result = yield* loaded;
+				assert(Exit.isSuccess(result));
+				const headers = result.value.observability.otlp.headers;
+				assert(Option.isSome(headers));
+				expect(Redacted.value(headers.value)).toEqual({
+					"x-api-key": "abc123",
+					authorization: "Basic dXNlcj1wdw==",
+				});
+			}),
 		);
 	});
 	for (const [value, message] of [
@@ -274,17 +242,14 @@ describe("OTEL_EXPORTER_OTLP_HEADERS validation", () => {
 		[",", "it is set but contains no headers"],
 	] as const) {
 		layer(makeRequiredConfigLayer({ OTEL_EXPORTER_OTLP_HEADERS: value }))((test) => {
-			test.effect(
-				`rejects malformed headers: '${value}'`,
-				() =>
-					Effect.gen(function* () {
-						const result = yield* loaded;
-						assert(Exit.isFailure(result));
-						const error = Cause.pretty(result.cause);
-						expect(error).toContain(`OTEL_EXPORTER_OTLP_HEADERS is invalid: ${message}`);
-						expect(error).not.toContain("s3cret-token");
-					}),
-				testTimeout,
+			test.effect(`rejects malformed headers: '${value}'`, () =>
+				Effect.gen(function* () {
+					const result = yield* loaded;
+					assert(Exit.isFailure(result));
+					const error = Cause.pretty(result.cause);
+					expect(error).toContain(`OTEL_EXPORTER_OTLP_HEADERS is invalid: ${message}`);
+					expect(error).not.toContain("s3cret-token");
+				}),
 			);
 		});
 	}
@@ -297,25 +262,19 @@ describe("automation configuration", () => {
 			AUTOMATIONS_HISTORY_RETENTION_DAYS: 7,
 		}),
 	)((test) => {
-		test.effect(
-			"rejects history retention shorter than the retry window",
-			() =>
-				Effect.gen(function* () {
-					expect(Exit.isFailure(yield* loaded)).toBe(true);
-				}),
-			testTimeout,
+		test.effect("rejects history retention shorter than the retry window", () =>
+			Effect.gen(function* () {
+				expect(Exit.isFailure(yield* loaded)).toBe(true);
+			}),
 		);
 	});
 
 	for (const values of [{ AUTOMATIONS_MAX_DEPTH: 1.5 }, { AUTOMATIONS_MAX_RUNS: 10001 }]) {
 		layer(makeRequiredConfigLayer(values))((test) => {
-			test.effect(
-				"rejects unbounded or fractional recursion limits",
-				() =>
-					Effect.gen(function* () {
-						expect(Exit.isFailure(yield* loaded)).toBe(true);
-					}),
-				testTimeout,
+			test.effect("rejects unbounded or fractional recursion limits", () =>
+				Effect.gen(function* () {
+					expect(Exit.isFailure(yield* loaded)).toBe(true);
+				}),
 			);
 		});
 	}
@@ -351,40 +310,35 @@ describe("normalized optional credentials", () => {
 					}),
 				);
 				layer(makeRequiredConfigLayer(values))((test) => {
-					test.effect(
-						`${name} mask ${mask} with ${unset} fields`,
-						() =>
-							Effect.gen(function* () {
-								const result = yield* loaded;
-								if (mask > 0 && mask < 7) {
-									assert(Exit.isFailure(result));
-									expect(Cause.pretty(result.cause)).toContain(
-										`Partial ${name} configuration detected`,
-									);
-									return;
+					test.effect(`${name} mask ${mask} with ${unset} fields`, () =>
+						Effect.gen(function* () {
+							const result = yield* loaded;
+							if (mask > 0 && mask < 7) {
+								assert(Exit.isFailure(result));
+								expect(Cause.pretty(result.cause)).toContain(
+									`Partial ${name} configuration detected`,
+								);
+								return;
+							}
+							assert(Exit.isSuccess(result));
+							const config = result.value;
+							if (name === "OIDC") {
+								expect(Option.isSome(config.server.oidc)).toBe(mask === 7);
+								if (Option.isSome(config.server.oidc)) {
+									expect(config.server.oidc.value.clientId).toBe("client");
+									expect(config.server.oidc.value.issuerUrl).toBe("https://issuer.example");
+									expect(Redacted.value(config.server.oidc.value.clientSecret)).toBe("oidc-secret");
 								}
-								assert(Exit.isSuccess(result));
-								const config = result.value;
-								if (name === "OIDC") {
-									expect(Option.isSome(config.server.oidc)).toBe(mask === 7);
-									if (Option.isSome(config.server.oidc)) {
-										expect(config.server.oidc.value.clientId).toBe("client");
-										expect(config.server.oidc.value.issuerUrl).toBe("https://issuer.example");
-										expect(Redacted.value(config.server.oidc.value.clientSecret)).toBe(
-											"oidc-secret",
-										);
-									}
-								} else {
-									expect(Option.isSome(config.server.smtp)).toBe(mask === 7);
-									if (Option.isSome(config.server.smtp)) {
-										expect(config.server.smtp.value.server).toBe("smtp.example");
-										expect(config.server.smtp.value.mailbox).toBe("Ryot <no-reply@ryot.io>");
-										expect(Redacted.value(config.server.smtp.value.user)).toBe("smtp-user");
-										expect(Redacted.value(config.server.smtp.value.password)).toBe("smtp-secret");
-									}
+							} else {
+								expect(Option.isSome(config.server.smtp)).toBe(mask === 7);
+								if (Option.isSome(config.server.smtp)) {
+									expect(config.server.smtp.value.server).toBe("smtp.example");
+									expect(config.server.smtp.value.mailbox).toBe("Ryot <no-reply@ryot.io>");
+									expect(Redacted.value(config.server.smtp.value.user)).toBe("smtp-user");
+									expect(Redacted.value(config.server.smtp.value.password)).toBe("smtp-secret");
 								}
-							}),
-						testTimeout,
+							}
+						}),
 					);
 				});
 			}
@@ -417,7 +371,6 @@ describe("normalized optional credentials", () => {
 						expect(Option.isSome(result.value.server.oidc)).toBe(true);
 						expect(result.value.users.disableLocalAuth).toBe(true);
 					}),
-				testTimeout,
 			);
 		});
 	}
@@ -457,7 +410,6 @@ describe("normalized optional credentials", () => {
 								);
 							}
 						}),
-					testTimeout,
 				);
 			});
 		}

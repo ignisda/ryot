@@ -5,8 +5,7 @@ import {
 	OAUTH_NATIVE_CLIENT_ID,
 	OAUTH_WEB_CLIENT_ID,
 } from "@ryot-io/contract/oauth";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Option, Ref } from "effect";
 
 import { databaseLayer, makeAppConfigLayer } from "#testing/effect";
@@ -143,28 +142,25 @@ const reprovisioningLayer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(Layer.merge(databaseLayer, fakeAuthRepositoryLayer)));
 
 layer(reprovisioningLayer)((test) => {
-	test.effect(
-		"reprovisions the same records and updates origin-owned values",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* FakeAuthRepository;
-				const first = yield* FirstOriginProvisioning;
-				const second = yield* SecondOriginProvisioning;
-				yield* first.provision();
-				expect((yield* repository.clients).get(OAUTH_DEMO_WEB_CLIENT_ID)?.disabled).toBe(false);
-				yield* first.provision();
-				yield* second.provision();
-				const clients = yield* repository.clients;
-				const resources = yield* repository.resources;
-				expect(clients).toHaveLength(6);
-				expect(resources).toHaveLength(3);
-				expect(yield* repository.links).toHaveLength(6);
-				expect(clients.get(OAUTH_WEB_CLIENT_ID)?.redirectUris).toEqual([
-					"https://second.example/auth/callback",
-				]);
-				expect(clients.get(OAUTH_DEMO_WEB_CLIENT_ID)?.disabled).toBe(true);
-				expect(resources.get("ryot-api")?.identifier).toBe("https://second.example/api");
-			}),
-		testTimeout,
+	test.effect("reprovisions the same records and updates origin-owned values", () =>
+		Effect.gen(function* () {
+			const repository = yield* FakeAuthRepository;
+			const first = yield* FirstOriginProvisioning;
+			const second = yield* SecondOriginProvisioning;
+			yield* first.provision();
+			expect((yield* repository.clients).get(OAUTH_DEMO_WEB_CLIENT_ID)?.disabled).toBe(false);
+			yield* first.provision();
+			yield* second.provision();
+			const clients = yield* repository.clients;
+			const resources = yield* repository.resources;
+			expect(clients).toHaveLength(6);
+			expect(resources).toHaveLength(3);
+			expect(yield* repository.links).toHaveLength(6);
+			expect(clients.get(OAUTH_WEB_CLIENT_ID)?.redirectUris).toEqual([
+				"https://second.example/auth/callback",
+			]);
+			expect(clients.get(OAUTH_DEMO_WEB_CLIENT_ID)?.disabled).toBe(true);
+			expect(resources.get("ryot-api")?.identifier).toBe("https://second.example/api");
+		}),
 	);
 });

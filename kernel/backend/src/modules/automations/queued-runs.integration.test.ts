@@ -7,13 +7,12 @@ import { AutomationHookSlug, PluginId, UserId } from "@ryot-io/contract/schema/b
 import { emptySandboxExecutionMetadata } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import {
 	makeRecordingTracer,
 	maxBindParameter,
 	recordedStatements,
 } from "@ryot-io/testing/recording-tracer";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema, type Tracer } from "effect";
 
@@ -186,102 +185,98 @@ describe("recordQueuedRuns", () => {
 						),
 					).toEqual([{ name: "Owner" }]);
 				}),
-			testTimeout,
 		);
 	});
 	layer(ScriptRunRepository.layer.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
-		test.effect(
-			"pins kernel runs and verifies immutable replay after completion",
-			() =>
-				Effect.gen(function* () {
-					const repo = yield* ScriptRunRepository;
-					const triggers = yield* makeAutomationTriggerRepository;
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							const trigger = yield* triggers.insert(triggerFixture());
-							yield* db
-								.insert(sandboxScript)
-								.values({
+		test.effect("pins kernel runs and verifies immutable replay after completion", () =>
+			Effect.gen(function* () {
+				const repo = yield* ScriptRunRepository;
+				const triggers = yield* makeAutomationTriggerRepository;
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						const trigger = yield* triggers.insert(triggerFixture());
+						yield* db
+							.insert(sandboxScript)
+							.values({
+								name: "Notify",
+								source: "source",
+								id: "kernel-script",
+								contentHash: "hash",
+								compiledCode: "code",
+								slug: "kernel.notify",
+								metadata: {
 									name: "Notify",
-									source: "source",
-									id: "kernel-script",
-									contentHash: "hash",
-									compiledCode: "code",
+									...emptySandboxExecutionMetadata,
+									kind: "automation",
 									slug: "kernel.notify",
-									metadata: {
-										name: "Notify",
-										...emptySandboxExecutionMetadata,
-										kind: "automation",
-										slug: "kernel.notify",
-									},
-								});
-							const now = DateTime.toDate(DateTime.makeUnsafe(trigger.createdAt));
-							const run = yield* Schema.decodeEffect(AutomationRun)({
-								id: "run",
-								pluginId: null,
-								startedAt: null,
-								status: "queued",
-								finishedAt: null,
-								skipReason: null,
-								hookName: "Notify",
-								targetOwners: [null],
-								triggerId: trigger.id,
-								executionUserId: null,
-								pluginRevisionId: null,
-								hookSlug: "kernel.notify",
-								scriptContentHash: "hash",
-								scriptSlug: "kernel.notify",
-								queuedAt: trigger.createdAt,
-								pluginConfigRevisionId: null,
-								sandboxScriptId: "kernel-script",
-								artifactsExpireAt: "2026-10-15T00:00:00.000Z",
-							});
-							const pinned = { ...run, id: lifecycleRunId(run) };
-							expect(yield* queueRun(pinned)).toEqual(pinned);
-							expect(yield* repo.listByTrigger(trigger.id)).toMatchObject([pinned]);
-							yield* db
-								.update(scriptRun)
-								.set({ startedAt: now, finishedAt: now, status: "succeeded" })
-								.where(eq(scriptRun.id, pinned.id));
-							expect(yield* queueRun(pinned)).toMatchObject({ status: "succeeded" });
-							expect(
-								yield* queueRun({ ...pinned, scriptContentHash: "changed" }).pipe(Effect.flip),
-							).toMatchObject({ _tag: "DbError" });
-							expect(yield* repo.findById(pinned.id)).toMatchObject({ status: "succeeded" });
-							const identity = {
-								kind: trigger.kind,
-								itemIdentity: "item",
-								discriminator: "first",
-								executionId: trigger.causation.executionId,
-							};
-							expect(lifecycleTriggerId(identity)).not.toBe(
-								lifecycleTriggerId({ ...identity, discriminator: "second" }),
-							);
-							expect(lifecycleRunId(run)).not.toBe(
-								lifecycleRunId({ ...run, pluginId: PluginId.make("kernel") }),
-							);
-							expect(lifecycleRunId(run)).not.toBe(
-								lifecycleRunId({ ...run, executionUserId: UserId.make("system") }),
-							);
-							expect(
-								yield* repo.clearExpiredScriptPins({
-									limit: 10,
-									now: DateTime.toDate(DateTime.makeUnsafe("2026-10-16T00:00:00.000Z")),
-								}),
-							).toEqual([{ id: pinned.id }]);
-							expect(yield* recordQueuedRuns([pinned])).toEqual([
-								{
-									...pinned,
-									status: "succeeded",
-									sandboxScriptId: null,
-									startedAt: now.toISOString(),
-									finishedAt: now.toISOString(),
 								},
-							]);
-						}),
-					);
-				}),
-			testTimeout,
+							});
+						const now = DateTime.toDate(DateTime.makeUnsafe(trigger.createdAt));
+						const run = yield* Schema.decodeEffect(AutomationRun)({
+							id: "run",
+							pluginId: null,
+							startedAt: null,
+							status: "queued",
+							finishedAt: null,
+							skipReason: null,
+							hookName: "Notify",
+							targetOwners: [null],
+							triggerId: trigger.id,
+							executionUserId: null,
+							pluginRevisionId: null,
+							hookSlug: "kernel.notify",
+							scriptContentHash: "hash",
+							scriptSlug: "kernel.notify",
+							queuedAt: trigger.createdAt,
+							pluginConfigRevisionId: null,
+							sandboxScriptId: "kernel-script",
+							artifactsExpireAt: "2026-10-15T00:00:00.000Z",
+						});
+						const pinned = { ...run, id: lifecycleRunId(run) };
+						expect(yield* queueRun(pinned)).toEqual(pinned);
+						expect(yield* repo.listByTrigger(trigger.id)).toMatchObject([pinned]);
+						yield* db
+							.update(scriptRun)
+							.set({ startedAt: now, finishedAt: now, status: "succeeded" })
+							.where(eq(scriptRun.id, pinned.id));
+						expect(yield* queueRun(pinned)).toMatchObject({ status: "succeeded" });
+						expect(
+							yield* queueRun({ ...pinned, scriptContentHash: "changed" }).pipe(Effect.flip),
+						).toMatchObject({ _tag: "DbError" });
+						expect(yield* repo.findById(pinned.id)).toMatchObject({ status: "succeeded" });
+						const identity = {
+							kind: trigger.kind,
+							itemIdentity: "item",
+							discriminator: "first",
+							executionId: trigger.causation.executionId,
+						};
+						expect(lifecycleTriggerId(identity)).not.toBe(
+							lifecycleTriggerId({ ...identity, discriminator: "second" }),
+						);
+						expect(lifecycleRunId(run)).not.toBe(
+							lifecycleRunId({ ...run, pluginId: PluginId.make("kernel") }),
+						);
+						expect(lifecycleRunId(run)).not.toBe(
+							lifecycleRunId({ ...run, executionUserId: UserId.make("system") }),
+						);
+						expect(
+							yield* repo.clearExpiredScriptPins({
+								limit: 10,
+								now: DateTime.toDate(DateTime.makeUnsafe("2026-10-16T00:00:00.000Z")),
+							}),
+						).toEqual([{ id: pinned.id }]);
+						expect(yield* recordQueuedRuns([pinned])).toEqual([
+							{
+								...pinned,
+								status: "succeeded",
+								sandboxScriptId: null,
+								startedAt: now.toISOString(),
+								finishedAt: now.toISOString(),
+							},
+						]);
+					}),
+				);
+			}),
 		);
 	});
 });

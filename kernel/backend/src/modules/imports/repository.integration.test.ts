@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { BunCrypto } from "@effect/platform-bun";
 import { DbError } from "@ryot-io/contract/errors";
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Ref } from "effect";
 
 import { mapDatabaseErrors } from "#platform/db/errors";
@@ -90,24 +89,21 @@ const makeRepositoryLayer = (conflict: DbError) =>
 		BunCrypto.layerSecureRandom,
 	);
 layer(makeRepositoryLayer(activeRunConflict))((test) => {
-	test.effect(
-		"admits a single yank run and refuses the concurrent loser",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* ImportsRepository;
-				const database = yield* DatabaseSession;
-				const runs = yield* Effect.all(
-					[
-						database.transaction(repository.createIntegrationRunIfIdle(admission)),
-						database.transaction(repository.createIntegrationRunIfIdle(admission)),
-					],
-					{ concurrency: 2 },
-				);
-				expect(runs.filter((run) => run !== null)).toHaveLength(1);
-				expect(runs.filter((run) => run === null)).toHaveLength(1);
-				expect(savepointCalls).toBe(2);
-			}),
-		testTimeout,
+	test.effect("admits a single yank run and refuses the concurrent loser", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const database = yield* DatabaseSession;
+			const runs = yield* Effect.all(
+				[
+					database.transaction(repository.createIntegrationRunIfIdle(admission)),
+					database.transaction(repository.createIntegrationRunIfIdle(admission)),
+				],
+				{ concurrency: 2 },
+			);
+			expect(runs.filter((run) => run !== null)).toHaveLength(1);
+			expect(runs.filter((run) => run === null)).toHaveLength(1);
+			expect(savepointCalls).toBe(2);
+		}),
 	);
 });
 
@@ -116,57 +112,52 @@ layer(
 		Layer.provideMerge(isolatedDatabaseLayer("imports_disabled_yank_admission")),
 	),
 )((test) => {
-	test.effect(
-		"rejects yank run admission for a disabled user",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* ImportsRepository;
-				const database = yield* DatabaseSession;
-				const disabledUserId = UserId.make("disabled-admission-user");
-				const disabledIntegrationId = IntegrationId.make("disabled-admission-integration");
-				yield* database.run((db) =>
-					db
-						.insert(tables.user)
-						.values({
-							name: "Disabled",
-							id: disabledUserId,
-							email: "disabled-admission@example.test",
-							disabledAt: new Date("2026-09-23T00:00:00.000Z"),
-						}),
-				);
-				yield* database.run((db) =>
-					db
-						.insert(tables.integration)
-						.values({
-							lot: "sink",
-							isDisabled: false,
-							provider: "data-json",
-							providerSpecifics: {},
-							userId: disabledUserId,
-							id: disabledIntegrationId,
-							pluginInstallationId: null,
-							clientProviderSpecifics: {},
-							webhookToken: "disabled-admission-webhook",
-							extraSettings: { disableOnContinuousErrors: false },
-						}),
-				);
-
-				const run = yield* database.transaction(
-					repository.createIntegrationRunIfIdle({
-						source: "theta",
-						inputSummary: {},
-						userId: disabledUserId,
-						integrationId: disabledIntegrationId,
-						pluginInstallationId: "unused-installation",
+	test.effect("rejects yank run admission for a disabled user", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const database = yield* DatabaseSession;
+			const disabledUserId = UserId.make("disabled-admission-user");
+			const disabledIntegrationId = IntegrationId.make("disabled-admission-integration");
+			yield* database.run((db) =>
+				db
+					.insert(tables.user)
+					.values({
+						name: "Disabled",
+						id: disabledUserId,
+						email: "disabled-admission@example.test",
+						disabledAt: new Date("2026-09-23T00:00:00.000Z"),
 					}),
-				);
-				expect(run).toBeNull();
-				expect(
-					yield* database.run((db) =>
-						db.select({ id: tables.importRun.id }).from(tables.importRun),
-					),
-				).toEqual([]);
-			}),
-		testTimeout,
+			);
+			yield* database.run((db) =>
+				db
+					.insert(tables.integration)
+					.values({
+						lot: "sink",
+						isDisabled: false,
+						provider: "data-json",
+						providerSpecifics: {},
+						userId: disabledUserId,
+						id: disabledIntegrationId,
+						pluginInstallationId: null,
+						clientProviderSpecifics: {},
+						webhookToken: "disabled-admission-webhook",
+						extraSettings: { disableOnContinuousErrors: false },
+					}),
+			);
+
+			const run = yield* database.transaction(
+				repository.createIntegrationRunIfIdle({
+					source: "theta",
+					inputSummary: {},
+					userId: disabledUserId,
+					integrationId: disabledIntegrationId,
+					pluginInstallationId: "unused-installation",
+				}),
+			);
+			expect(run).toBeNull();
+			expect(
+				yield* database.run((db) => db.select({ id: tables.importRun.id }).from(tables.importRun)),
+			).toEqual([]);
+		}),
 	);
 });

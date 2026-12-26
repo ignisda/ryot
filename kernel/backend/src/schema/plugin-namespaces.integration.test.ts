@@ -5,8 +5,7 @@ import { definitionKey, definitionOwner } from "@ryot-io/contract/modules/plugin
 import { PluginId, PluginRevisionId, UserId } from "@ryot-io/contract/schema/brands";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 
@@ -25,96 +24,93 @@ import * as tables from "./tables/combined";
 
 describe("plugin namespaces in the generated migration baseline", () => {
 	layer(revisionDatabaseLayer)((test) => {
-		test.effect(
-			"enforces plugin identity namespace constraints",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const owner = UserId.make("owner");
-					const packageValue = revisionPackage("whiskey", "v1", "bottle");
-					const otherPackage = revisionPackage("other", "v1", "other-bottle");
-					const system = yield* installRevisionPackage(packageValue);
-					yield* installRevisionPackage(packageValue, owner);
-					const otherSystem = yield* installRevisionPackage(otherPackage);
+		test.effect("enforces plugin identity namespace constraints", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const owner = UserId.make("owner");
+				const packageValue = revisionPackage("whiskey", "v1", "bottle");
+				const otherPackage = revisionPackage("other", "v1", "other-bottle");
+				const system = yield* installRevisionPackage(packageValue);
+				yield* installRevisionPackage(packageValue, owner);
+				const otherSystem = yield* installRevisionPackage(otherPackage);
 
-					const duplicateSystemPackage = yield* Effect.result(
-						session.run((db) =>
-							db.transaction((tx) =>
-								tx
-									.insert(tables.plugin)
-									.values({
-										status: "installing",
-										packageId: packageValue.manifest.metadata.packageId,
-									}),
-							),
-						),
-					);
-					assert(Result.isFailure(duplicateSystemPackage));
-					assert(duplicateSystemPackage.failure instanceof DbError);
-					expect(duplicateSystemPackage.failure.code).toBe("23505");
-
-					const duplicatePrivatePackage = yield* Effect.result(
-						session.run((db) =>
-							db.transaction((tx) =>
-								tx
-									.insert(tables.plugin)
-									.values({
-										ownerId: owner,
-										status: "installing",
-										packageId: packageValue.manifest.metadata.packageId,
-									}),
-							),
-						),
-					);
-					assert(Result.isFailure(duplicatePrivatePackage));
-					assert(duplicatePrivatePackage.failure instanceof DbError);
-					expect(duplicatePrivatePackage.failure.code).toBe("23505");
-
-					const changedPackageId = yield* Effect.result(
-						session.run((db) =>
-							db.transaction((tx) =>
-								tx
-									.update(tables.plugin)
-									.set({ packageId: testPluginPackageId() })
-									.where(eq(tables.plugin.id, system.pluginId)),
-							),
-						),
-					);
-					assert(Result.isFailure(changedPackageId));
-					assert(changedPackageId.failure instanceof DbError);
-					expect(changedPackageId.failure.code).toBe("23001");
-
-					const mismatchedRevisionIdentity = yield* Effect.result(
-						session.run((db) =>
-							db.transaction((tx) =>
-								insertPluginRevision(tx, {
-									pluginId: system.pluginId,
-									id: "mismatched-revision",
-									manifest: otherPackage.manifest,
-									contentHash: otherPackage.contentHash,
+				const duplicateSystemPackage = yield* Effect.result(
+					session.run((db) =>
+						db.transaction((tx) =>
+							tx
+								.insert(tables.plugin)
+								.values({
+									status: "installing",
+									packageId: packageValue.manifest.metadata.packageId,
 								}),
-							),
 						),
-					);
-					assert(Result.isFailure(mismatchedRevisionIdentity));
-					assert(mismatchedRevisionIdentity.failure instanceof DbError);
-					expect(mismatchedRevisionIdentity.failure.code).toBe("23503");
+					),
+				);
+				assert(Result.isFailure(duplicateSystemPackage));
+				assert(duplicateSystemPackage.failure instanceof DbError);
+				expect(duplicateSystemPackage.failure.code).toBe("23505");
 
-					const mismatchedActiveRevision = yield* Effect.result(
-						session.run((db) =>
-							db.transaction((tx) =>
-								tx
-									.update(tables.plugin)
-									.set({ activeRevisionId: otherSystem.revisionId })
-									.where(eq(tables.plugin.id, system.pluginId)),
-							),
+				const duplicatePrivatePackage = yield* Effect.result(
+					session.run((db) =>
+						db.transaction((tx) =>
+							tx
+								.insert(tables.plugin)
+								.values({
+									ownerId: owner,
+									status: "installing",
+									packageId: packageValue.manifest.metadata.packageId,
+								}),
 						),
-					);
-					assert(Result.isFailure(mismatchedActiveRevision));
-					assert(mismatchedActiveRevision.failure instanceof DbError);
-					expect(mismatchedActiveRevision.failure.code).toBe("23503");
-				}),
-			testTimeout,
+					),
+				);
+				assert(Result.isFailure(duplicatePrivatePackage));
+				assert(duplicatePrivatePackage.failure instanceof DbError);
+				expect(duplicatePrivatePackage.failure.code).toBe("23505");
+
+				const changedPackageId = yield* Effect.result(
+					session.run((db) =>
+						db.transaction((tx) =>
+							tx
+								.update(tables.plugin)
+								.set({ packageId: testPluginPackageId() })
+								.where(eq(tables.plugin.id, system.pluginId)),
+						),
+					),
+				);
+				assert(Result.isFailure(changedPackageId));
+				assert(changedPackageId.failure instanceof DbError);
+				expect(changedPackageId.failure.code).toBe("23001");
+
+				const mismatchedRevisionIdentity = yield* Effect.result(
+					session.run((db) =>
+						db.transaction((tx) =>
+							insertPluginRevision(tx, {
+								pluginId: system.pluginId,
+								id: "mismatched-revision",
+								manifest: otherPackage.manifest,
+								contentHash: otherPackage.contentHash,
+							}),
+						),
+					),
+				);
+				assert(Result.isFailure(mismatchedRevisionIdentity));
+				assert(mismatchedRevisionIdentity.failure instanceof DbError);
+				expect(mismatchedRevisionIdentity.failure.code).toBe("23503");
+
+				const mismatchedActiveRevision = yield* Effect.result(
+					session.run((db) =>
+						db.transaction((tx) =>
+							tx
+								.update(tables.plugin)
+								.set({ activeRevisionId: otherSystem.revisionId })
+								.where(eq(tables.plugin.id, system.pluginId)),
+						),
+					),
+				);
+				assert(Result.isFailure(mismatchedActiveRevision));
+				assert(mismatchedActiveRevision.failure instanceof DbError);
+				expect(mismatchedActiveRevision.failure.code).toBe("23503");
+			}),
 		);
 	});
 
@@ -163,7 +159,6 @@ describe("plugin namespaces in the generated migration baseline", () => {
 					assert(authority);
 					expect(authority.sandboxAuthority.packageId).toBe(a.manifest.metadata.packageId);
 				}),
-			testTimeout,
 		);
 	});
 
@@ -238,7 +233,6 @@ describe("plugin namespaces in the generated migration baseline", () => {
 						.map(({ pluginRevisionId }) => ({ revision: pluginRevisionId }));
 					expect(activeRows).toEqual([{ revision: upgraded.revisionId }]);
 				}),
-			testTimeout,
 		);
 	});
 });

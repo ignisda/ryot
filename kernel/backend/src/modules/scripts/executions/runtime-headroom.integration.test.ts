@@ -10,10 +10,9 @@ import { SandboxExecutionAuthority } from "@ryot-io/sandbox/host/authority";
 import { SandboxHostCallScope } from "@ryot-io/sandbox/host/config";
 import { SandboxExecutor } from "@ryot-io/sandbox/host/executor";
 import { slotPlan } from "@ryot-io/sandbox/host/host.test-support";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import {
 	Clock,
@@ -316,76 +315,71 @@ const makeHeadroomLayer = Layer.provideMerge(
 );
 
 layer(makeHeadroomLayer, { excludeTestServices: true })((test) => {
-	test.effect(
-		"sandbox_dispatch_preserves_database_pool_headroom",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const engine = yield* WorkflowEngine;
-					const session = yield* DatabaseSession;
-					const compiler = yield* SandboxCompiler;
-					const control = yield* SandboxHeadroomControl;
-					const observer = yield* SandboxHeadroomObserver;
-					const admission = yield* SandboxSidecarAdmission;
-					const ownerId = UserId.make(testExecutionId("sandbox-headroom-owner"));
-					yield* session.run((db) =>
-						db
-							.insert(user)
-							.values({ id: ownerId, name: "Owner", email: `${ownerId}@example.test` }),
-					);
-					const scriptId = SandboxScriptId.make(testExecutionId("sandbox-headroom-script"));
-					const subject: ScriptExecutionPrincipal["subject"] = { type: "user", userId: ownerId };
-					const compiled = yield* compiler.compile(headroomSource);
-					const contentHash = sha256Hex(compiled.javascript);
-					const principal: ScriptExecutionPrincipal = {
-						subject,
-						scriptId,
-						contentHash,
-						providerId: null,
-						metadata: compiled.manifest,
-						scriptSlug: compiled.manifest.slug,
-						pluginRevision: makeUserPluginRevision({
-							ownerId,
-							slug: testExecutionId("sandbox-headroom-plugin"),
-							compiledHashes: { [compiled.manifest.slug]: contentHash },
-						}),
-					};
-					yield* Effect.sync(() => {
-						control.fixture = { compiled, principal };
-					});
-					const workflowExecutionId = testExecutionId("sandbox-headroom-workflow");
-					yield* Effect.addFinalizer(() => Deferred.succeed(control.releaseFirstRoot, undefined));
-					const fiber = yield* Effect.forkChild(
-						engine.execute(SandboxHeadroomReplayWorkflow, {
+	test.effect("sandbox_dispatch_preserves_database_pool_headroom", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const engine = yield* WorkflowEngine;
+				const session = yield* DatabaseSession;
+				const compiler = yield* SandboxCompiler;
+				const control = yield* SandboxHeadroomControl;
+				const observer = yield* SandboxHeadroomObserver;
+				const admission = yield* SandboxSidecarAdmission;
+				const ownerId = UserId.make(testExecutionId("sandbox-headroom-owner"));
+				yield* session.run((db) =>
+					db.insert(user).values({ id: ownerId, name: "Owner", email: `${ownerId}@example.test` }),
+				);
+				const scriptId = SandboxScriptId.make(testExecutionId("sandbox-headroom-script"));
+				const subject: ScriptExecutionPrincipal["subject"] = { type: "user", userId: ownerId };
+				const compiled = yield* compiler.compile(headroomSource);
+				const contentHash = sha256Hex(compiled.javascript);
+				const principal: ScriptExecutionPrincipal = {
+					subject,
+					scriptId,
+					contentHash,
+					providerId: null,
+					metadata: compiled.manifest,
+					scriptSlug: compiled.manifest.slug,
+					pluginRevision: makeUserPluginRevision({
+						ownerId,
+						slug: testExecutionId("sandbox-headroom-plugin"),
+						compiledHashes: { [compiled.manifest.slug]: contentHash },
+					}),
+				};
+				yield* Effect.sync(() => {
+					control.fixture = { compiled, principal };
+				});
+				const workflowExecutionId = testExecutionId("sandbox-headroom-workflow");
+				yield* Effect.addFinalizer(() => Deferred.succeed(control.releaseFirstRoot, undefined));
+				const fiber = yield* Effect.forkChild(
+					engine.execute(SandboxHeadroomReplayWorkflow, {
+						executionId: workflowExecutionId,
+						payload: {
+							subject,
+							scriptId,
+							input: {},
+							lane: "interactive",
+							resolutionMode: "exact",
 							executionId: workflowExecutionId,
-							payload: {
-								subject,
-								scriptId,
-								input: {},
-								lane: "interactive",
-								resolutionMode: "exact",
-								executionId: workflowExecutionId,
-							},
-						}),
-					);
-					yield* Deferred.await(control.fourCallbacksStarted);
-					yield* Deferred.await(control.firstRootEntered);
-					const [application] = yield* session.run((db) =>
-						db.select({ pid: sql<number>`pg_backend_pid()` }).from(sql`(select 1) as fixture`),
-					);
-					expect(application?.pid).not.toBe(control.rootPids[0]);
-					const connectionsWhileHeld = yield* observer.countApplicationConnections;
-					expect(connectionsWhileHeld).toBeGreaterThanOrEqual(2);
-					expect(connectionsWhileHeld).toBeLessThanOrEqual(8);
-					yield* Deferred.succeed(control.releaseFirstRoot, undefined);
-					yield* Fiber.join(fiber);
-					expect(control.pidPairs).not.toHaveLength(0);
-					for (const pair of control.pidPairs) {
-						expect(pair.nested).toBe(pair.root);
-					}
-					expect(admission.snapshot().runs).toBe(0);
-				}),
-			),
-		testTimeout,
+						},
+					}),
+				);
+				yield* Deferred.await(control.fourCallbacksStarted);
+				yield* Deferred.await(control.firstRootEntered);
+				const [application] = yield* session.run((db) =>
+					db.select({ pid: sql<number>`pg_backend_pid()` }).from(sql`(select 1) as fixture`),
+				);
+				expect(application?.pid).not.toBe(control.rootPids[0]);
+				const connectionsWhileHeld = yield* observer.countApplicationConnections;
+				expect(connectionsWhileHeld).toBeGreaterThanOrEqual(2);
+				expect(connectionsWhileHeld).toBeLessThanOrEqual(8);
+				yield* Deferred.succeed(control.releaseFirstRoot, undefined);
+				yield* Fiber.join(fiber);
+				expect(control.pidPairs).not.toHaveLength(0);
+				for (const pair of control.pidPairs) {
+					expect(pair.nested).toBe(pair.root);
+				}
+				expect(admission.snapshot().runs).toBe(0);
+			}),
+		),
 	);
 });

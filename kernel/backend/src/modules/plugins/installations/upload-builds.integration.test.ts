@@ -6,8 +6,7 @@ import { fixtureManifest, manifestCatalogs, testPluginPackageId } from "@ryot-io
 import { writePluginArchive } from "@ryot-io/plugin-archive";
 import { pluginSourceHash, type PluginSourceTree } from "@ryot-io/plugin-archive/source";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Stream } from "effect";
 
@@ -203,39 +202,33 @@ const installUninspected = (packageId: PluginManifest["metadata"]["packageId"]) 
 	});
 
 layer(privatePluginServiceLayer(uploadsLayer))("plugin upload builds", (it) => {
-	it.effect(
-		"updates from the build an upload's inspection kept",
-		() =>
-			Effect.gen(function* () {
-				yield* activateLibrary("v1");
-				const packageId = testPluginPackageId();
-				const installed = yield* installUninspected(packageId);
-				const before = builds;
-				expect(
-					yield* inspectThenUpdate(installed, upload(manifest(packageId, "2.0.0")), Effect.void),
-				).toBe(0);
-				expect(builds - before).toBe(1);
-			}),
-		testTimeout,
+	it.effect("updates from the build an upload's inspection kept", () =>
+		Effect.gen(function* () {
+			yield* activateLibrary("v1");
+			const packageId = testPluginPackageId();
+			const installed = yield* installUninspected(packageId);
+			const before = builds;
+			expect(
+				yield* inspectThenUpdate(installed, upload(manifest(packageId, "2.0.0")), Effect.void),
+			).toBe(0);
+			expect(builds - before).toBe(1);
+		}),
 	);
 
-	it.effect(
-		"rebuilds an inspected upload when a dependency changed before its update",
-		() =>
-			Effect.gen(function* () {
-				yield* activateLibrary("v2");
-				const packageId = testPluginPackageId();
-				const installed = yield* installUninspected(packageId);
-				const before = builds;
-				expect(
-					yield* inspectThenUpdate(
-						installed,
-						upload(manifest(packageId, "2.0.0")),
-						activateLibrary("v3"),
-					),
-				).toBe(1);
-				expect(builds - before).toBe(2);
-			}),
-		testTimeout,
+	it.effect("rebuilds an inspected upload when a dependency changed before its update", () =>
+		Effect.gen(function* () {
+			yield* activateLibrary("v2");
+			const packageId = testPluginPackageId();
+			const installed = yield* installUninspected(packageId);
+			const before = builds;
+			expect(
+				yield* inspectThenUpdate(
+					installed,
+					upload(manifest(packageId, "2.0.0")),
+					activateLibrary("v3"),
+				),
+			).toBe(1);
+			expect(builds - before).toBe(2);
+		}),
 	);
 });

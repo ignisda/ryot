@@ -2,9 +2,8 @@ import { expect } from "bun:test";
 
 import type { ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import { UserId } from "@ryot-io/contract/schema/brands";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -103,58 +102,52 @@ const due = new Date(0);
 const future = new Date("2999-01-01T00:00:00.000Z");
 
 layer(testLayer)((test) => {
-	test.effect(
-		"deletes due unreferenced assets and keeps referenced and fresh ones",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const collector = yield* makeManagedAssetCollector;
-				const deletions = yield* ObjectDeletions;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const abandoned = yield* insertAsset(ownerUserId, due);
-				const referenced = yield* insertAsset(ownerUserId, due);
-				const fresh = yield* insertAsset(ownerUserId, future);
-				yield* session.run((db) =>
-					db
-						.insert(tables.entity)
-						.values({
-							name: "Record",
-							userId: ownerUserId,
-							id: crypto.randomUUID(),
-							entitySchemaSlug: "unknown",
-							properties: { cover: referenced },
-						}),
-				);
+	test.effect("deletes due unreferenced assets and keeps referenced and fresh ones", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const collector = yield* makeManagedAssetCollector;
+			const deletions = yield* ObjectDeletions;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const abandoned = yield* insertAsset(ownerUserId, due);
+			const referenced = yield* insertAsset(ownerUserId, due);
+			const fresh = yield* insertAsset(ownerUserId, future);
+			yield* session.run((db) =>
+				db
+					.insert(tables.entity)
+					.values({
+						name: "Record",
+						userId: ownerUserId,
+						id: crypto.randomUUID(),
+						entitySchemaSlug: "unknown",
+						properties: { cover: referenced },
+					}),
+			);
 
-				yield* collector.runBatch(100);
+			yield* collector.runBatch(100);
 
-				expect(yield* readAsset(abandoned)).toBeNull();
-				expect(yield* deletions.deleted).toContain(abandoned.key);
-				expect(yield* readAsset(referenced)).toEqual({ deferred: true, retiredAt: null });
-				expect(yield* readAsset(fresh)).toEqual({ deferred: true, retiredAt: null });
-				expect(yield* deletions.deleted).not.toContain(referenced.key);
-				expect(yield* deletions.deleted).not.toContain(fresh.key);
-			}),
-		testTimeout,
+			expect(yield* readAsset(abandoned)).toBeNull();
+			expect(yield* deletions.deleted).toContain(abandoned.key);
+			expect(yield* readAsset(referenced)).toEqual({ deferred: true, retiredAt: null });
+			expect(yield* readAsset(fresh)).toEqual({ deferred: true, retiredAt: null });
+			expect(yield* deletions.deleted).not.toContain(referenced.key);
+			expect(yield* deletions.deleted).not.toContain(fresh.key);
+		}),
 	);
 
-	test.effect(
-		"keeps a retired row until its object deletion succeeds",
-		() =>
-			Effect.gen(function* () {
-				const collector = yield* makeManagedAssetCollector;
-				const deletions = yield* ObjectDeletions;
-				const locator = yield* insertAsset(UserId.make(yield* randomUuid), due);
+	test.effect("keeps a retired row until its object deletion succeeds", () =>
+		Effect.gen(function* () {
+			const collector = yield* makeManagedAssetCollector;
+			const deletions = yield* ObjectDeletions;
+			const locator = yield* insertAsset(UserId.make(yield* randomUuid), due);
 
-				yield* deletions.failFor(locator.key);
-				yield* collector.runBatch(100);
-				expect((yield* readAsset(locator))?.retiredAt).toBeInstanceOf(Date);
+			yield* deletions.failFor(locator.key);
+			yield* collector.runBatch(100);
+			expect((yield* readAsset(locator))?.retiredAt).toBeInstanceOf(Date);
 
-				yield* deletions.failFor(null);
-				yield* collector.runBatch(100);
-				expect(yield* readAsset(locator)).toBeNull();
-				expect(yield* deletions.deleted).toContain(locator.key);
-			}),
-		testTimeout,
+			yield* deletions.failFor(null);
+			yield* collector.runBatch(100);
+			expect(yield* readAsset(locator)).toBeNull();
+			expect(yield* deletions.deleted).toContain(locator.key);
+		}),
 	);
 });

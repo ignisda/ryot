@@ -13,8 +13,7 @@ import { readPluginArchive } from "@ryot-io/plugin-archive";
 import { pluginSourceHash } from "@ryot-io/plugin-archive/source";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
@@ -117,39 +116,33 @@ layer(
 		Layer.provideMerge(privatePluginServiceLayer(uploadsLayer)),
 	),
 )("plugin sources", (it) => {
-	it.effect(
-		"exports a revision's source with the release it recorded and no build cache",
-		() =>
-			Effect.gen(function* () {
-				const packageId = testPluginPackageId();
-				const revision = yield* installUploaded(packageId);
-				const exported = yield* exportThroughTicket(revision, owner);
-				const { name, publisher } = pluginPackageSegments(packageId);
-				expect(exported.fileName).toBe(`${publisher}-${name}.zip`);
+	it.effect("exports a revision's source with the release it recorded and no build cache", () =>
+		Effect.gen(function* () {
+			const packageId = testPluginPackageId();
+			const revision = yield* installUploaded(packageId);
+			const exported = yield* exportThroughTicket(revision, owner);
+			const { name, publisher } = pluginPackageSegments(packageId);
+			expect(exported.fileName).toBe(`${publisher}-${name}.zip`);
 
-				const archive = yield* readPluginArchive(exported.archive, WORKSPACE_VERSION);
-				expect(archive.cache).toBeUndefined();
-				expect(archive.ryotRelease).toBe(recordedRelease);
-				expect(archive.sourceHash).toBe(revision.sourceHash);
-				expect(pluginSourceHash(archive.source)).toBe(revision.sourceHash);
-			}),
-		testTimeout,
+			const archive = yield* readPluginArchive(exported.archive, WORKSPACE_VERSION);
+			expect(archive.cache).toBeUndefined();
+			expect(archive.ryotRelease).toBe(recordedRelease);
+			expect(archive.sourceHash).toBe(revision.sourceHash);
+			expect(pluginSourceHash(archive.source)).toBe(revision.sourceHash);
+		}),
 	);
 
-	it.effect(
-		"installs an exported revision for another user from the same source",
-		() =>
-			Effect.gen(function* () {
-				const revision = yield* installUploaded(testPluginPackageId());
-				const exported = yield* exportThroughTicket(revision, owner);
+	it.effect("installs an exported revision for another user from the same source", () =>
+		Effect.gen(function* () {
+			const revision = yield* installUploaded(testPluginPackageId());
+			const exported = yield* exportThroughTicket(revision, owner);
 
-				const installed = yield* install(recipient, uploadArchive(exported.archive));
-				assert(installed.status === "active");
-				const copy = yield* activeRevision(installed.pluginId);
-				expect(installed.pluginId).not.toBe(revision.pluginId);
-				expect(copy.sourceHash).toBe(revision.sourceHash);
-			}),
-		testTimeout,
+			const installed = yield* install(recipient, uploadArchive(exported.archive));
+			assert(installed.status === "active");
+			const copy = yield* activeRevision(installed.pluginId);
+			expect(installed.pluginId).not.toBe(revision.pluginId);
+			expect(copy.sourceHash).toBe(revision.sourceHash);
+		}),
 	);
 
 	it.effect(
@@ -168,122 +161,112 @@ layer(
 					assertExitFails(yield* Effect.exit(sources.exportUrl(input)), notFound(input.pluginId));
 				}
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"downloads only with an untampered ticket for the same revision",
-		() =>
-			Effect.gen(function* () {
-				const sources = yield* PluginSources;
-				const revision = yield* installUploaded(testPluginPackageId());
-				const other = yield* installUploaded(testPluginPackageId());
-				const { url } = yield* sources.exportUrl({ ...revision, userId: owner });
-				expect(url.startsWith(`${pluginExportPath(revision)}?`)).toBe(true);
-				const ticket = ticketOf(url);
+	it.effect("downloads only with an untampered ticket for the same revision", () =>
+		Effect.gen(function* () {
+			const sources = yield* PluginSources;
+			const revision = yield* installUploaded(testPluginPackageId());
+			const other = yield* installUploaded(testPluginPackageId());
+			const { url } = yield* sources.exportUrl({ ...revision, userId: owner });
+			expect(url.startsWith(`${pluginExportPath(revision)}?`)).toBe(true);
+			const ticket = ticketOf(url);
 
-				const tampered = ticket.replace(
-					/"expiresAt":(\d+)/,
-					(_, expiresAt: string) => `"expiresAt":${Number(expiresAt) + 60}`,
-				);
-				expect(tampered).not.toBe(ticket);
-				for (const input of [
-					{ ...revision, ticket: tampered },
-					{ ...other, ticket },
-					{ ...revision, ticket, contentHash: other.contentHash },
-				]) {
-					assertExitFails(
-						yield* Effect.exit(sources.exportWithTicket(input)),
-						notFound(input.pluginId),
-					);
-				}
-				const exported = yield* sources.exportWithTicket({ ...revision, ticket });
-				expect((yield* readPluginArchive(exported.archive, WORKSPACE_VERSION)).sourceHash).toBe(
-					revision.sourceHash,
-				);
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"downloads with a ticket until the export ticket lifetime ends",
-		() =>
-			Effect.gen(function* () {
-				const sources = yield* PluginSources;
-				const revision = yield* installUploaded(testPluginPackageId());
-				const issuedAt = yield* Clock.currentTimeMillis;
-				const exported = yield* sources.exportUrl({ ...revision, userId: owner });
-				const ticket = ticketOf(exported.url);
-				const lifetime = Duration.toMillis(PLUGIN_EXPORT_TICKET_TTL);
-				expect(DateTime.toEpochMillis(exported.expiresAt)).toBe(
-					Math.floor(issuedAt / 1000) * 1000 + lifetime,
-				);
-
-				yield* TestClock.adjust(lifetime - 1000);
-				yield* sources.exportWithTicket({ ...revision, ticket });
-				yield* TestClock.adjust(1000);
+			const tampered = ticket.replace(
+				/"expiresAt":(\d+)/,
+				(_, expiresAt: string) => `"expiresAt":${Number(expiresAt) + 60}`,
+			);
+			expect(tampered).not.toBe(ticket);
+			for (const input of [
+				{ ...revision, ticket: tampered },
+				{ ...other, ticket },
+				{ ...revision, ticket, contentHash: other.contentHash },
+			]) {
 				assertExitFails(
-					yield* Effect.exit(sources.exportWithTicket({ ...revision, ticket })),
-					notFound(revision.pluginId),
+					yield* Effect.exit(sources.exportWithTicket(input)),
+					notFound(input.pluginId),
 				);
-			}),
-		testTimeout,
+			}
+			const exported = yield* sources.exportWithTicket({ ...revision, ticket });
+			expect((yield* readPluginArchive(exported.archive, WORKSPACE_VERSION)).sourceHash).toBe(
+				revision.sourceHash,
+			);
+		}),
 	);
 
-	it.effect(
-		"resolves dependencies from system plugins and the user's own private plugins",
-		() =>
-			Effect.gen(function* () {
-				const sources = yield* PluginSources;
-				const files = {
-					"shared/messages/en.json": encode("{}\n"),
-					"backend/library.ts": encode("export {};\n"),
-					"manifest/plugin.ts": encode("export default {};\n"),
-					"client/card.tsx": encode("export default () => null;\n"),
-				};
-				const systemPackageId = testPluginPackageId();
-				const card = {
-					entry: "client/card.tsx",
-					kind: "component" as const,
-					automaticEntityPresentations: false,
-				};
-				yield* installRevisionPackage(
-					revisionClientPackage(
-						{
-							...revisionPackage("library", "v1", undefined, systemPackageId),
-							source: { files, hash: pluginSourceHash(files) },
-						},
-						{ homeView: null, exports: { card } },
-					),
-				);
-				const privatePackageId = testPluginPackageId();
-				yield* installRevisionPackage(
-					revisionPackage("notes", "v1", undefined, privatePackageId),
-					owner,
-				);
-				const notes = { scope: "user", packageId: privatePackageId } as const;
-				const library = { scope: "system", packageId: systemPackageId } as const;
-				const missing = { scope: "user", packageId: testPluginPackageId() } as const;
-				const librarySource = {
-					exports: { card },
-					sourceHash: pluginSourceHash(files),
-					files: {
-						"client/card.tsx": files["client/card.tsx"],
-						"shared/messages/en.json": files["shared/messages/en.json"],
-					},
-				};
+	it.effect("downloads with a ticket until the export ticket lifetime ends", () =>
+		Effect.gen(function* () {
+			const sources = yield* PluginSources;
+			const revision = yield* installUploaded(testPluginPackageId());
+			const issuedAt = yield* Clock.currentTimeMillis;
+			const exported = yield* sources.exportUrl({ ...revision, userId: owner });
+			const ticket = ticketOf(exported.url);
+			const lifetime = Duration.toMillis(PLUGIN_EXPORT_TICKET_TTL);
+			expect(DateTime.toEpochMillis(exported.expiresAt)).toBe(
+				Math.floor(issuedAt / 1000) * 1000 + lifetime,
+			);
 
-				expect(yield* sources.dependency(owner, library)).toEqual(librarySource);
-				expect(yield* sources.dependency(owner, notes)).toEqual({
-					files: {},
-					exports: {},
-					sourceHash: fixturePluginSource.hash,
-				});
-				expect(yield* sources.dependency(owner, missing)).toBeNull();
-				expect(yield* sources.dependency(recipient, library)).toEqual(librarySource);
-				expect(yield* sources.dependency(recipient, notes)).toBeNull();
-			}),
-		testTimeout,
+			yield* TestClock.adjust(lifetime - 1000);
+			yield* sources.exportWithTicket({ ...revision, ticket });
+			yield* TestClock.adjust(1000);
+			assertExitFails(
+				yield* Effect.exit(sources.exportWithTicket({ ...revision, ticket })),
+				notFound(revision.pluginId),
+			);
+		}),
+	);
+
+	it.effect("resolves dependencies from system plugins and the user's own private plugins", () =>
+		Effect.gen(function* () {
+			const sources = yield* PluginSources;
+			const files = {
+				"shared/messages/en.json": encode("{}\n"),
+				"backend/library.ts": encode("export {};\n"),
+				"manifest/plugin.ts": encode("export default {};\n"),
+				"client/card.tsx": encode("export default () => null;\n"),
+			};
+			const systemPackageId = testPluginPackageId();
+			const card = {
+				entry: "client/card.tsx",
+				kind: "component" as const,
+				automaticEntityPresentations: false,
+			};
+			yield* installRevisionPackage(
+				revisionClientPackage(
+					{
+						...revisionPackage("library", "v1", undefined, systemPackageId),
+						source: { files, hash: pluginSourceHash(files) },
+					},
+					{ homeView: null, exports: { card } },
+				),
+			);
+			const privatePackageId = testPluginPackageId();
+			yield* installRevisionPackage(
+				revisionPackage("notes", "v1", undefined, privatePackageId),
+				owner,
+			);
+			const notes = { scope: "user", packageId: privatePackageId } as const;
+			const library = { scope: "system", packageId: systemPackageId } as const;
+			const missing = { scope: "user", packageId: testPluginPackageId() } as const;
+			const librarySource = {
+				exports: { card },
+				sourceHash: pluginSourceHash(files),
+				files: {
+					"client/card.tsx": files["client/card.tsx"],
+					"shared/messages/en.json": files["shared/messages/en.json"],
+				},
+			};
+
+			expect(yield* sources.dependency(owner, library)).toEqual(librarySource);
+			expect(yield* sources.dependency(owner, notes)).toEqual({
+				files: {},
+				exports: {},
+				sourceHash: fixturePluginSource.hash,
+			});
+			expect(yield* sources.dependency(owner, missing)).toBeNull();
+			expect(yield* sources.dependency(recipient, library)).toEqual(librarySource);
+			expect(yield* sources.dependency(recipient, notes)).toBeNull();
+		}),
 	);
 
 	it.effect(
@@ -342,33 +325,27 @@ layer(
 					notFound(pluginId),
 				);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"reads and lists only the system plugins installed for the user",
-		() =>
-			Effect.gen(function* () {
-				const sources = yield* PluginSources;
-				const system = yield* installRevisionPackage(revisionPackage("installed-system"));
-				const pluginId = PluginId.make(system.pluginId);
+	it.effect("reads and lists only the system plugins installed for the user", () =>
+		Effect.gen(function* () {
+			const sources = yield* PluginSources;
+			const system = yield* installRevisionPackage(revisionPackage("installed-system"));
+			const pluginId = PluginId.make(system.pluginId);
 
-				const readable = yield* sources.readable(owner, pluginId);
-				assert(readable.scope === "system");
-				expect(readable.pluginId).toBe(pluginId);
-				expect(
-					(yield* sources.installedSystem(owner)).some((plugin) => plugin.pluginId === pluginId),
-				).toBe(true);
-				assertExitFails(
-					yield* Effect.exit(sources.readable(recipient, pluginId)),
-					notFound(pluginId),
-				);
-				expect(
-					(yield* sources.installedSystem(recipient)).some(
-						(plugin) => plugin.pluginId === pluginId,
-					),
-				).toBe(false);
-			}),
-		testTimeout,
+			const readable = yield* sources.readable(owner, pluginId);
+			assert(readable.scope === "system");
+			expect(readable.pluginId).toBe(pluginId);
+			expect(
+				(yield* sources.installedSystem(owner)).some((plugin) => plugin.pluginId === pluginId),
+			).toBe(true);
+			assertExitFails(
+				yield* Effect.exit(sources.readable(recipient, pluginId)),
+				notFound(pluginId),
+			);
+			expect(
+				(yield* sources.installedSystem(recipient)).some((plugin) => plugin.pluginId === pluginId),
+			).toBe(false);
+		}),
 	);
 });

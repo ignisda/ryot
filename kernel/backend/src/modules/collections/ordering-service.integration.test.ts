@@ -18,10 +18,9 @@ import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Effect, Exit, Layer } from "effect";
 
@@ -197,47 +196,44 @@ const orderingLayer = (entitlements: Entitlements = ["pro"]) =>
 	Layer.merge(repositoriesLayer, entitlementsLayer(entitlements));
 
 layer(orderingLayer())((test) => {
-	test.effect(
-		"moves members to every destination and preserves metadata and create times",
-		() =>
-			Effect.gen(function* () {
-				const ordering = yield* makeCollectionOrderingService;
-				const fixture = yield* makeFixture({ memberCount: 4 });
-				const [a, b, c, d] = fixture.memberIds;
-				assert(a && b && c && d);
-				const originalRows = yield* membershipRows(fixture.collectionId);
-				let revision = yield* orderRevision(fixture.collectionId);
-				const moves: ReadonlyArray<{
-					readonly member: EntityId;
-					readonly expected: ReadonlyArray<EntityId>;
-					readonly destination: ReorderMembershipBody["destination"];
-				}> = [
-					{ member: d, expected: [a, d, b, c], destination: { entityId: b, kind: "before" } },
-					{ member: a, expected: [d, b, c, a], destination: { entityId: c, kind: "after" } },
-					{ member: b, expected: [b, d, c, a], destination: { kind: "start" } },
-					{ member: d, expected: [b, c, a, d], destination: { kind: "end" } },
-				];
-				for (const move of moves) {
-					const result = yield* ordering.reorder(
-						currentUser(ownerId),
-						reorderInput(fixture.collectionId, move.member, revision, move.destination),
-					);
-					revision += 1;
-					expect(result).toEqual({ orderRevision: revision, collectionId: fixture.collectionId });
-					expect(yield* orderedMemberIds(fixture.collectionId)).toEqual<unknown>(move.expected);
-				}
-				const finalRows = yield* membershipRows(fixture.collectionId);
-				for (const original of originalRows) {
-					const final = finalRows.find((row) => row.sourceEntityId === original.sourceEntityId);
-					assert(final);
-					expect(final.createdAt).toEqual(original.createdAt);
-					expect(final.properties).toMatchObject({
-						note: original.properties["note"],
-						metadata: original.properties["metadata"],
-					});
-				}
-			}),
-		testTimeout,
+	test.effect("moves members to every destination and preserves metadata and create times", () =>
+		Effect.gen(function* () {
+			const ordering = yield* makeCollectionOrderingService;
+			const fixture = yield* makeFixture({ memberCount: 4 });
+			const [a, b, c, d] = fixture.memberIds;
+			assert(a && b && c && d);
+			const originalRows = yield* membershipRows(fixture.collectionId);
+			let revision = yield* orderRevision(fixture.collectionId);
+			const moves: ReadonlyArray<{
+				readonly member: EntityId;
+				readonly expected: ReadonlyArray<EntityId>;
+				readonly destination: ReorderMembershipBody["destination"];
+			}> = [
+				{ member: d, expected: [a, d, b, c], destination: { entityId: b, kind: "before" } },
+				{ member: a, expected: [d, b, c, a], destination: { entityId: c, kind: "after" } },
+				{ member: b, expected: [b, d, c, a], destination: { kind: "start" } },
+				{ member: d, expected: [b, c, a, d], destination: { kind: "end" } },
+			];
+			for (const move of moves) {
+				const result = yield* ordering.reorder(
+					currentUser(ownerId),
+					reorderInput(fixture.collectionId, move.member, revision, move.destination),
+				);
+				revision += 1;
+				expect(result).toEqual({ orderRevision: revision, collectionId: fixture.collectionId });
+				expect(yield* orderedMemberIds(fixture.collectionId)).toEqual<unknown>(move.expected);
+			}
+			const finalRows = yield* membershipRows(fixture.collectionId);
+			for (const original of originalRows) {
+				const final = finalRows.find((row) => row.sourceEntityId === original.sourceEntityId);
+				assert(final);
+				expect(final.createdAt).toEqual(original.createdAt);
+				expect(final.properties).toMatchObject({
+					note: original.properties["note"],
+					metadata: original.properties["metadata"],
+				});
+			}
+		}),
 	);
 
 	test.effect(
@@ -263,42 +259,38 @@ layer(orderingLayer())((test) => {
 				);
 				expect(yield* orderedMemberIds(fixture.collectionId)).toEqual(laterOrder);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"allows only one concurrent reorder at a shared expected revision",
-		() =>
-			Effect.gen(function* () {
-				const ordering = yield* makeCollectionOrderingService;
-				const fixture = yield* makeFixture({ memberCount: 4 });
-				const [a, , c] = fixture.memberIds;
-				assert(a && c);
-				const revision = yield* orderRevision(fixture.collectionId);
-				const moves: ReadonlyArray<{
-					readonly member: EntityId;
-					readonly destination: ReorderMembershipBody["destination"];
-				}> = [
-					{ member: a, destination: { kind: "end" } },
-					{ member: c, destination: { kind: "start" } },
-				];
-				const exits = yield* Effect.forEach(
-					moves,
-					({ member, destination }) =>
-						Effect.exit(
-							ordering.reorder(
-								currentUser(ownerId),
-								reorderInput(fixture.collectionId, member, revision, destination),
-							),
+	test.effect("allows only one concurrent reorder at a shared expected revision", () =>
+		Effect.gen(function* () {
+			const ordering = yield* makeCollectionOrderingService;
+			const fixture = yield* makeFixture({ memberCount: 4 });
+			const [a, , c] = fixture.memberIds;
+			assert(a && c);
+			const revision = yield* orderRevision(fixture.collectionId);
+			const moves: ReadonlyArray<{
+				readonly member: EntityId;
+				readonly destination: ReorderMembershipBody["destination"];
+			}> = [
+				{ member: a, destination: { kind: "end" } },
+				{ member: c, destination: { kind: "start" } },
+			];
+			const exits = yield* Effect.forEach(
+				moves,
+				({ member, destination }) =>
+					Effect.exit(
+						ordering.reorder(
+							currentUser(ownerId),
+							reorderInput(fixture.collectionId, member, revision, destination),
 						),
-					{ concurrency: 2 },
-				);
-				expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
-				const failure = exits.find(Exit.isFailure);
-				assert(failure);
-				assertExitFails(failure, new CollectionConflict({ reason: { code: "order-stale" } }));
-			}),
-		testTimeout,
+					),
+				{ concurrency: 2 },
+			);
+			expect(exits.filter(Exit.isSuccess)).toHaveLength(1);
+			const failure = exits.find(Exit.isFailure);
+			assert(failure);
+			assertExitFails(failure, new CollectionConflict({ reason: { code: "order-stale" } }));
+		}),
 	);
 
 	test.effect(
@@ -360,7 +352,6 @@ layer(orderingLayer())((test) => {
 				expect(yield* orderedMemberIds(fixture.collectionId)).toEqual(initialOrder);
 				expect(yield* orderRevision(fixture.collectionId)).toBe(revision);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -423,7 +414,6 @@ layer(orderingLayer())((test) => {
 				const ordered = yield* orderedMemberIds(fixture.collectionId);
 				expect(new Set(ordered.slice(0, 2))).toEqual(new Set(unseededMembers));
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -471,127 +461,117 @@ layer(orderingLayer())((test) => {
 					expect(row.properties["metadata"]).toEqual({ sourceIndex: originalIndex });
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"globally redistributes a dense collection when local ranks cannot fit a move",
-		() =>
-			Effect.gen(function* () {
-				const ordering = yield* makeCollectionOrderingService;
-				const fixture = yield* makeFixture({ rankStep: 1, memberCount: 620 });
-				const anchor = fixture.memberIds[310];
-				const moving = fixture.memberIds[619];
-				const first = fixture.memberIds[0];
-				assert(anchor && moving && first);
-				const revision = yield* orderRevision(fixture.collectionId);
-				const result = yield* ordering.reorder(
-					currentUser(ownerId),
-					reorderInput(fixture.collectionId, moving, revision, { kind: "after", entityId: anchor }),
-				);
-				const expectedOrder = [
-					...fixture.memberIds.slice(0, 311),
-					moving,
-					...fixture.memberIds.slice(311, 619),
-				];
-				expect(yield* orderedMemberIds(fixture.collectionId)).toEqual(expectedOrder);
-				expect(result.orderRevision).toBeGreaterThan(revision);
-				const rows = yield* membershipRows(fixture.collectionId);
-				const ranks = rows.map(({ properties }) => rankOf(properties));
-				expect(new Set(ranks).size).toBe(rows.length);
-				expect(ranks.every(Number.isSafeInteger)).toBe(true);
-				const firstRow = rows.find((row) => row.sourceEntityId === first);
-				assert(firstRow);
-				expect(rankOf(firstRow.properties)).not.toBe(0);
-			}),
-		testTimeout,
+	test.effect("globally redistributes a dense collection when local ranks cannot fit a move", () =>
+		Effect.gen(function* () {
+			const ordering = yield* makeCollectionOrderingService;
+			const fixture = yield* makeFixture({ rankStep: 1, memberCount: 620 });
+			const anchor = fixture.memberIds[310];
+			const moving = fixture.memberIds[619];
+			const first = fixture.memberIds[0];
+			assert(anchor && moving && first);
+			const revision = yield* orderRevision(fixture.collectionId);
+			const result = yield* ordering.reorder(
+				currentUser(ownerId),
+				reorderInput(fixture.collectionId, moving, revision, { kind: "after", entityId: anchor }),
+			);
+			const expectedOrder = [
+				...fixture.memberIds.slice(0, 311),
+				moving,
+				...fixture.memberIds.slice(311, 619),
+			];
+			expect(yield* orderedMemberIds(fixture.collectionId)).toEqual(expectedOrder);
+			expect(result.orderRevision).toBeGreaterThan(revision);
+			const rows = yield* membershipRows(fixture.collectionId);
+			const ranks = rows.map(({ properties }) => rankOf(properties));
+			expect(new Set(ranks).size).toBe(rows.length);
+			expect(ranks.every(Number.isSafeInteger)).toBe(true);
+			const firstRow = rows.find((row) => row.sourceEntityId === first);
+			assert(firstRow);
+			expect(rankOf(firstRow.properties)).not.toBe(0);
+		}),
 	);
 
-	test.effect(
-		"invalidates a captured revision when member deletion cascades",
-		() =>
-			Effect.gen(function* () {
-				const ordering = yield* makeCollectionOrderingService;
-				const session = yield* DatabaseSession;
-				const fixture = yield* makeFixture({ memberCount: 3 });
-				const [deleted, remaining] = fixture.memberIds;
-				assert(deleted && remaining);
-				const revision = yield* orderRevision(fixture.collectionId);
-				yield* session.run((db) => db.delete(tables.entity).where(eq(tables.entity.id, deleted)));
-				expect(yield* orderRevision(fixture.collectionId)).toBe(revision + 1);
-				expect(yield* orderedMemberIds(fixture.collectionId)).not.toContain(deleted);
-				assertExitFails(
-					yield* Effect.exit(
-						ordering.reorder(
-							currentUser(ownerId),
-							reorderInput(fixture.collectionId, remaining, revision, { kind: "end" }),
-						),
+	test.effect("invalidates a captured revision when member deletion cascades", () =>
+		Effect.gen(function* () {
+			const ordering = yield* makeCollectionOrderingService;
+			const session = yield* DatabaseSession;
+			const fixture = yield* makeFixture({ memberCount: 3 });
+			const [deleted, remaining] = fixture.memberIds;
+			assert(deleted && remaining);
+			const revision = yield* orderRevision(fixture.collectionId);
+			yield* session.run((db) => db.delete(tables.entity).where(eq(tables.entity.id, deleted)));
+			expect(yield* orderRevision(fixture.collectionId)).toBe(revision + 1);
+			expect(yield* orderedMemberIds(fixture.collectionId)).not.toContain(deleted);
+			assertExitFails(
+				yield* Effect.exit(
+					ordering.reorder(
+						currentUser(ownerId),
+						reorderInput(fixture.collectionId, remaining, revision, { kind: "end" }),
 					),
-					new CollectionConflict({ reason: { code: "order-stale" } }),
-				);
-			}),
-		testTimeout,
+				),
+				new CollectionConflict({ reason: { code: "order-stale" } }),
+			);
+		}),
 	);
 
-	test.effect(
-		"advances each collection's order revision once per membership statement",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const left = yield* makeFixture({ memberCount: 3, seededMemberCount: 0 });
-				const right = yield* makeFixture({ memberCount: 2, seededMemberCount: 0 });
-				const revisions = Effect.all([
-					orderRevision(left.collectionId),
-					orderRevision(right.collectionId),
-				]);
-				const [leftStart, rightStart] = yield* revisions;
-				yield* session.run((db) =>
-					db
-						.insert(tables.relationship)
-						.values([
-							...left.memberIds.map((id, index) =>
-								collectionMembership(left.collectionId, id, index),
-							),
-							...right.memberIds.map((id, index) =>
-								collectionMembership(right.collectionId, id, index),
-							),
-						]),
-				);
-				expect(yield* revisions).toEqual([leftStart + 1, rightStart + 1]);
-				const inLeft = eq(tables.relationship.targetEntityId, left.collectionId);
-				yield* session.run((db) =>
-					db
-						.update(tables.relationship)
-						.set({
-							properties: sql`jsonb_set(${tables.relationship.properties}, '{rank}', to_jsonb((${tables.relationship.properties} ->> 'rank')::bigint + 10))`,
-						})
-						.where(inLeft),
-				);
-				expect(yield* revisions).toEqual([leftStart + 2, rightStart + 1]);
-				yield* session.run((db) =>
-					db
-						.insert(tables.relationship)
-						.values(
-							left.memberIds.map((sourceEntityId) => ({
-								sourceEntityId,
-								userId: ownerId,
-								properties: { rank: 1 },
-								targetEntityId: left.collectionId,
-								relationshipSchemaSlug: "fixture-link",
-							})),
+	test.effect("advances each collection's order revision once per membership statement", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const left = yield* makeFixture({ memberCount: 3, seededMemberCount: 0 });
+			const right = yield* makeFixture({ memberCount: 2, seededMemberCount: 0 });
+			const revisions = Effect.all([
+				orderRevision(left.collectionId),
+				orderRevision(right.collectionId),
+			]);
+			const [leftStart, rightStart] = yield* revisions;
+			yield* session.run((db) =>
+				db
+					.insert(tables.relationship)
+					.values([
+						...left.memberIds.map((id, index) =>
+							collectionMembership(left.collectionId, id, index),
 						),
-				);
-				yield* session.run((db) =>
-					db
-						.delete(tables.relationship)
-						.where(and(inLeft, eq(tables.relationship.relationshipSchemaSlug, "fixture-link"))),
-				);
-				expect(yield* revisions).toEqual([leftStart + 2, rightStart + 1]);
-				yield* session.run((db) => db.delete(tables.relationship).where(inLeft));
-				expect(yield* revisions).toEqual([leftStart + 3, rightStart + 1]);
-				expect(yield* membershipRows(left.collectionId)).toEqual([]);
-			}),
-		testTimeout,
+						...right.memberIds.map((id, index) =>
+							collectionMembership(right.collectionId, id, index),
+						),
+					]),
+			);
+			expect(yield* revisions).toEqual([leftStart + 1, rightStart + 1]);
+			const inLeft = eq(tables.relationship.targetEntityId, left.collectionId);
+			yield* session.run((db) =>
+				db
+					.update(tables.relationship)
+					.set({
+						properties: sql`jsonb_set(${tables.relationship.properties}, '{rank}', to_jsonb((${tables.relationship.properties} ->> 'rank')::bigint + 10))`,
+					})
+					.where(inLeft),
+			);
+			expect(yield* revisions).toEqual([leftStart + 2, rightStart + 1]);
+			yield* session.run((db) =>
+				db
+					.insert(tables.relationship)
+					.values(
+						left.memberIds.map((sourceEntityId) => ({
+							sourceEntityId,
+							userId: ownerId,
+							properties: { rank: 1 },
+							targetEntityId: left.collectionId,
+							relationshipSchemaSlug: "fixture-link",
+						})),
+					),
+			);
+			yield* session.run((db) =>
+				db
+					.delete(tables.relationship)
+					.where(and(inLeft, eq(tables.relationship.relationshipSchemaSlug, "fixture-link"))),
+			);
+			expect(yield* revisions).toEqual([leftStart + 2, rightStart + 1]);
+			yield* session.run((db) => db.delete(tables.relationship).where(inLeft));
+			expect(yield* revisions).toEqual([leftStart + 3, rightStart + 1]);
+			expect(yield* membershipRows(left.collectionId)).toEqual([]);
+		}),
 	);
 
 	test.effect(
@@ -645,7 +625,6 @@ layer(orderingLayer())((test) => {
 				expect(yield* orderRevision(fixture.collectionId)).toBe(start + 3);
 				expect(yield* orderedMemberIds(fixture.collectionId)).toEqual([third, first, second]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -690,32 +669,28 @@ layer(orderingLayer())((test) => {
 				);
 				expect(yield* orderRevision(fixture.collectionId)).toBe(revision);
 			}),
-		testTimeout,
 	);
 });
 
 layer(orderingLayer([]))((test) => {
-	test.effect(
-		"requires Pro to reorder and leaves the stored order unchanged",
-		() =>
-			Effect.gen(function* () {
-				const ordering = yield* makeCollectionOrderingService;
-				const fixture = yield* makeFixture({ memberCount: 2 });
-				const [first] = fixture.memberIds;
-				assert(first);
-				const before = yield* orderedMemberIds(fixture.collectionId);
-				const revision = yield* orderRevision(fixture.collectionId);
-				assertExitFails(
-					yield* Effect.exit(
-						ordering.reorder(
-							currentUser(ownerId),
-							reorderInput(fixture.collectionId, first, revision, { kind: "end" }),
-						),
+	test.effect("requires Pro to reorder and leaves the stored order unchanged", () =>
+		Effect.gen(function* () {
+			const ordering = yield* makeCollectionOrderingService;
+			const fixture = yield* makeFixture({ memberCount: 2 });
+			const [first] = fixture.memberIds;
+			assert(first);
+			const before = yield* orderedMemberIds(fixture.collectionId);
+			const revision = yield* orderRevision(fixture.collectionId);
+			assertExitFails(
+				yield* Effect.exit(
+					ordering.reorder(
+						currentUser(ownerId),
+						reorderInput(fixture.collectionId, first, revision, { kind: "end" }),
 					),
-					entitlementRequired("pro"),
-				);
-				expect(yield* orderedMemberIds(fixture.collectionId)).toEqual(before);
-			}),
-		testTimeout,
+				),
+				entitlementRequired("pro"),
+			);
+			expect(yield* orderedMemberIds(fixture.collectionId)).toEqual(before);
+		}),
 	);
 });

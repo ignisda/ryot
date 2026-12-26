@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
@@ -13,60 +12,57 @@ import { ingestionArtifactGrants } from "./artifact-grants";
 import { IngestionCaptures } from "./capture-service";
 import { ingestionTestRun, ingestionTestScope } from "./ingestion.test-support";
 
-it.effect(
-	"grants a staged handle only to its pinned owner",
-	() =>
-		Effect.gen(function* () {
-			const reads: unknown[] = [];
-			const run = ingestionTestRun();
-			const ownerExecutionId = run.pins?.executionId ?? "";
-			const dependencies = Layer.mergeAll(
-				makeImportsRepositoryTestLayer({
-					getStagingOwner: (userId, owner) =>
-						Effect.succeed(
-							userId === ingestionTestScope.userId && owner === ownerExecutionId ? run : null,
-						),
-				}),
-				Layer.mock(IngestionCaptures)({
-					resolveStaged: (scope, owner, handle) =>
-						Effect.sync(() => {
-							reads.push({ scope, owner, handle });
-							return "/tmp/staged-input";
-						}),
-				}),
-				Layer.mock(ExecutionFileStore)({
-					resolveOutputs: () => Effect.die("Staged handles must not use temporary outputs"),
-				}),
-			);
-			yield* Effect.gen(function* () {
-				const input = { artifactHandle: "staged-output" };
-				const subject = { type: "user" as const, userId: ingestionTestScope.userId };
-				const grants = {
-					artifactOwnerExecutionId: ownerExecutionId,
-					namedArtifactPaths: { original: "/tmp/original" },
-				};
-				expect(yield* ingestionArtifactGrants(input, subject, grants)).toEqual({
-					...grants,
-					artifactPath: "/tmp/staged-input",
-				});
-				expect(reads).toEqual([
-					{ owner: ownerExecutionId, scope: ingestionTestScope, handle: input.artifactHandle },
-				]);
-				expect(
-					(yield* Effect.exit(
-						ingestionArtifactGrants(input, subject, {
-							...grants,
-							artifactOwnerExecutionId: "another-owner",
-						}),
-					))._tag,
-				).toBe("Failure");
-				expect(
-					(yield* Effect.exit(ingestionArtifactGrants(input, { type: "system" }, grants)))._tag,
-				).toBe("Failure");
-				expect(reads).toHaveLength(1);
-			}).pipe(Effect.provideContext(yield* Layer.build(dependencies)));
-		}),
-	testTimeout,
+it.effect("grants a staged handle only to its pinned owner", () =>
+	Effect.gen(function* () {
+		const reads: unknown[] = [];
+		const run = ingestionTestRun();
+		const ownerExecutionId = run.pins?.executionId ?? "";
+		const dependencies = Layer.mergeAll(
+			makeImportsRepositoryTestLayer({
+				getStagingOwner: (userId, owner) =>
+					Effect.succeed(
+						userId === ingestionTestScope.userId && owner === ownerExecutionId ? run : null,
+					),
+			}),
+			Layer.mock(IngestionCaptures)({
+				resolveStaged: (scope, owner, handle) =>
+					Effect.sync(() => {
+						reads.push({ scope, owner, handle });
+						return "/tmp/staged-input";
+					}),
+			}),
+			Layer.mock(ExecutionFileStore)({
+				resolveOutputs: () => Effect.die("Staged handles must not use temporary outputs"),
+			}),
+		);
+		yield* Effect.gen(function* () {
+			const input = { artifactHandle: "staged-output" };
+			const subject = { type: "user" as const, userId: ingestionTestScope.userId };
+			const grants = {
+				artifactOwnerExecutionId: ownerExecutionId,
+				namedArtifactPaths: { original: "/tmp/original" },
+			};
+			expect(yield* ingestionArtifactGrants(input, subject, grants)).toEqual({
+				...grants,
+				artifactPath: "/tmp/staged-input",
+			});
+			expect(reads).toEqual([
+				{ owner: ownerExecutionId, scope: ingestionTestScope, handle: input.artifactHandle },
+			]);
+			expect(
+				(yield* Effect.exit(
+					ingestionArtifactGrants(input, subject, {
+						...grants,
+						artifactOwnerExecutionId: "another-owner",
+					}),
+				))._tag,
+			).toBe("Failure");
+			expect(
+				(yield* Effect.exit(ingestionArtifactGrants(input, { type: "system" }, grants)))._tag,
+			).toBe("Failure");
+			expect(reads).toHaveLength(1);
+		}).pipe(Effect.provideContext(yield* Layer.build(dependencies)));
+	}),
 );
 
 it.effect(
@@ -155,7 +151,6 @@ it.effect(
 				expect(reads).toHaveLength(beforeDenied);
 			}).pipe(Effect.provideContext(yield* Layer.build(dependencies)));
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -214,5 +209,4 @@ it.effect(
 				expect(reads).toEqual([]);
 			}).pipe(Effect.provideContext(yield* Layer.build(dependencies)));
 		}),
-	testTimeout,
 );

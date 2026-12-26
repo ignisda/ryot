@@ -4,7 +4,7 @@ import type { AuthoredBrowseField } from "@ryot-io/contract/modules/filters/brow
 import type { PluginManifest } from "@ryot-io/contract/modules/plugins/manifest";
 import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Exit } from "effect";
 
 import { validatePluginManifestReferences } from "./validation";

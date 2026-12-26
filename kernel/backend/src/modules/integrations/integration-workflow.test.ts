@@ -6,10 +6,9 @@ import type { ImportRunFailureReason } from "@ryot-io/contract/modules/imports/s
 import { ImportRunId, IntegrationId } from "@ryot-io/contract/schema/brands";
 import { unavailableMessage } from "@ryot-io/i18n/message";
 import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
+import { it } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
@@ -228,55 +227,42 @@ it.effect(
 			expect(result.settlements).toEqual(["completed"]);
 			expect(result.finished).toHaveLength(1);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"settles cancellation before source execution",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* rootCase("cancelling");
-			expect(result.executions).toEqual([]);
-			expect(result.settlements).toEqual(["cancelled"]);
-			expect(result.finished).toEqual([]);
-		}),
-	testTimeout,
+it.effect("settles cancellation before source execution", () =>
+	Effect.gen(function* () {
+		const result = yield* rootCase("cancelling");
+		expect(result.executions).toEqual([]);
+		expect(result.settlements).toEqual(["cancelled"]);
+		expect(result.finished).toEqual([]);
+	}),
 );
 
-it.effect(
-	"does not execute blocked or expired deliveries or contribute to health",
-	() =>
-		Effect.gen(function* () {
-			for (const status of ["blocked", "expired", "cancelled"] as const) {
-				const result = yield* rootCase(status);
-				expect(result.executions).toEqual([]);
-				expect(result.settlements).toEqual([]);
-				expect(result.finished).toEqual([]);
-			}
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"recovers health finalization after settlement without replaying the source",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* rootCase("completed");
+it.effect("does not execute blocked or expired deliveries or contribute to health", () =>
+	Effect.gen(function* () {
+		for (const status of ["blocked", "expired", "cancelled"] as const) {
+			const result = yield* rootCase(status);
 			expect(result.executions).toEqual([]);
 			expect(result.settlements).toEqual([]);
-			expect(result.finished).toHaveLength(1);
-		}),
-	testTimeout,
+			expect(result.finished).toEqual([]);
+		}
+	}),
 );
 
-it.effect(
-	"fails source errors but preserves suspended work",
-	() =>
-		Effect.gen(function* () {
-			expect((yield* rootCase("running", "source")).settlements).toEqual(["failed"]);
-			expect((yield* rootCase("running", "suspend")).settlements).toEqual([]);
-		}),
-	testTimeout,
+it.effect("recovers health finalization after settlement without replaying the source", () =>
+	Effect.gen(function* () {
+		const result = yield* rootCase("completed");
+		expect(result.executions).toEqual([]);
+		expect(result.settlements).toEqual([]);
+		expect(result.finished).toHaveLength(1);
+	}),
+);
+
+it.effect("fails source errors but preserves suspended work", () =>
+	Effect.gen(function* () {
+		expect((yield* rootCase("running", "source")).settlements).toEqual(["failed"]);
+		expect((yield* rootCase("running", "suspend")).settlements).toEqual([]);
+	}),
 );
 
 it.effect(
@@ -307,7 +293,6 @@ it.effect(
 			expect(partial.settlements).toEqual(["completed"]);
 			expect(partial.reasons).toEqual([undefined]);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -337,7 +322,6 @@ it.effect(
 			expect(result.settlements).toEqual(["completed"]);
 			expect(result.finished).toHaveLength(1);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -393,7 +377,6 @@ it.effect(
 			expect(completed.finished).toHaveLength(1);
 			expect(executions).toBe(2);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -442,7 +425,6 @@ it.effect(
 			expect(replayed.settlements).toEqual(["completed"]);
 			expect(replayed.finished).toHaveLength(1);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -472,5 +454,4 @@ it.effect(
 			]);
 			expect((yield* rootCase("running", "source")).commits).toEqual([]);
 		}),
-	testTimeout,
 );

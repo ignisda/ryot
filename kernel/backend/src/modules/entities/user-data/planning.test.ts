@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { EntityId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
@@ -38,22 +37,19 @@ const graph = (
 	],
 });
 
-it.effect(
-	"maps recorded children without requiring matches for unused inventory",
-	() =>
-		Effect.gen(function* () {
-			expect(
-				yield* mergeChildReferences(
-					graph([
-						{ number: 1, id: "source" },
-						{ number: 2, id: "unused" },
-					]),
-					graph([{ number: 1, id: "target" }]),
-					new Set(["source"]),
-				),
-			).toEqual<unknown>([{ from: "source", into: "target" }]);
-		}),
-	testTimeout,
+it.effect("maps recorded children without requiring matches for unused inventory", () =>
+	Effect.gen(function* () {
+		expect(
+			yield* mergeChildReferences(
+				graph([
+					{ number: 1, id: "source" },
+					{ number: 2, id: "unused" },
+				]),
+				graph([{ number: 1, id: "target" }]),
+				new Set(["source"]),
+			),
+		).toEqual<unknown>([{ from: "source", into: "target" }]);
+	}),
 );
 
 it.effect.each([
@@ -84,33 +80,29 @@ it.effect.each([
 			assert(error.reason.code === "child-mapping-conflict");
 			expect(error.reason.entityIds).toEqual<unknown>(["source"]);
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"requires matching names where declared and excludes retired destination children",
-	() =>
-		Effect.gen(function* () {
-			const source = graph([{ number: 1, id: "source", name: " First " }], true);
-			const target = graph([{ number: 1, id: "target", name: "first" }], true);
-			expect(yield* mergeChildReferences(source, target, new Set(["source"]))).toEqual<unknown>([
-				{ from: "source", into: "target" },
-			]);
-			target.currentEntityIds = [];
-			expect(
-				(yield* Effect.flip(mergeChildReferences(source, target, new Set(["source"])))).reason.code,
-			).toBe("child-mapping-conflict");
-			expect(
-				(yield* Effect.flip(
-					mergeChildReferences(
-						source,
-						graph([{ number: 1, name: "Other", id: "different" }], true),
-						new Set(["source"]),
-					),
-				)).reason.code,
-			).toBe("child-mapping-conflict");
-		}),
-	testTimeout,
+it.effect("requires matching names where declared and excludes retired destination children", () =>
+	Effect.gen(function* () {
+		const source = graph([{ number: 1, id: "source", name: " First " }], true);
+		const target = graph([{ number: 1, id: "target", name: "first" }], true);
+		expect(yield* mergeChildReferences(source, target, new Set(["source"]))).toEqual<unknown>([
+			{ from: "source", into: "target" },
+		]);
+		target.currentEntityIds = [];
+		expect(
+			(yield* Effect.flip(mergeChildReferences(source, target, new Set(["source"])))).reason.code,
+		).toBe("child-mapping-conflict");
+		expect(
+			(yield* Effect.flip(
+				mergeChildReferences(
+					source,
+					graph([{ number: 1, name: "Other", id: "different" }], true),
+					new Set(["source"]),
+				),
+			)).reason.code,
+		).toBe("child-mapping-conflict");
+	}),
 );
 
 it("moves declared embedded entity references without changing evidence, event IDs or ordinary text", () => {

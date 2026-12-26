@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Duration, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -40,47 +39,34 @@ const schedulerLayer = (
 
 const minuteMs = Duration.toMillis(Duration.minutes(1));
 
-it.effect(
-	"queues one occurrence at the next interval boundary",
-	() =>
-		Effect.gen(function* () {
-			const queued: Queued[] = [];
-			yield* TestClock.adjust(Duration.seconds(90));
+it.effect("queues one occurrence at the next interval boundary", () =>
+	Effect.gen(function* () {
+		const queued: Queued[] = [];
+		yield* TestClock.adjust(Duration.seconds(90));
 
-			yield* Layer.build(schedulerLayer(queued, { frequentCronJobsSchedule: "every minute" }));
+		yield* Layer.build(schedulerLayer(queued, { frequentCronJobsSchedule: "every minute" }));
 
-			expect(queued).toEqual([
-				{ runAt: 2 * minuteMs, key: "frequent-cron", kind: "frequent-cron" },
-			]);
-		}),
-	testTimeout,
+		expect(queued).toEqual([{ runAt: 2 * minuteMs, key: "frequent-cron", kind: "frequent-cron" }]);
+	}),
 );
 
-it.effect(
-	"does not queue when dispatchers are disabled",
-	() =>
-		Effect.gen(function* () {
-			const queued: Queued[] = [];
+it.effect("does not queue when dispatchers are disabled", () =>
+	Effect.gen(function* () {
+		const queued: Queued[] = [];
 
-			yield* Layer.build(schedulerLayer(queued, { disableDispatchers: true }));
+		yield* Layer.build(schedulerLayer(queued, { disableDispatchers: true }));
 
-			expect(queued).toEqual([]);
-		}),
-	testTimeout,
+		expect(queued).toEqual([]);
+	}),
 );
 
-it.effect(
-	"falls back to the default 5-minute interval for an unsupported schedule",
-	() =>
-		Effect.gen(function* () {
-			const queued: Queued[] = [];
-			yield* TestClock.adjust(Duration.minutes(1));
+it.effect("falls back to the default 5-minute interval for an unsupported schedule", () =>
+	Effect.gen(function* () {
+		const queued: Queued[] = [];
+		yield* TestClock.adjust(Duration.minutes(1));
 
-			yield* Layer.build(schedulerLayer(queued, { frequentCronJobsSchedule: "every fortnight" }));
+		yield* Layer.build(schedulerLayer(queued, { frequentCronJobsSchedule: "every fortnight" }));
 
-			expect(queued).toEqual([
-				{ runAt: 5 * minuteMs, key: "frequent-cron", kind: "frequent-cron" },
-			]);
-		}),
-	testTimeout,
+		expect(queued).toEqual([{ runAt: 5 * minuteMs, key: "frequent-cron", kind: "frequent-cron" }]);
+	}),
 );

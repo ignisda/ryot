@@ -10,9 +10,8 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect, Layer } from "effect";
 
@@ -235,150 +234,126 @@ describe("Signal emission PostgreSQL", () => {
 						}),
 					);
 				}),
-			testTimeout,
 		);
 	});
 	layer(signalLayer())((test) => {
-		test.effect(
-			"excludes disabled actors and recipients from new plans",
-			() =>
-				Effect.gen(function* () {
-					const pluginId = yield* setup();
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							yield* db
-								.update(tables.user)
-								.set({ disabledAt: DateTime.toDate(yield* DateTime.now) });
-							const result = yield* planSignal(input(pluginId));
-							expect(result.wasCreated).toBe(true);
-							expect(yield* db.select().from(tables.automationTrigger)).toHaveLength(1);
-							expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([]);
-							expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
-						}),
-					);
-				}),
-			testTimeout,
+		test.effect("excludes disabled actors and recipients from new plans", () =>
+			Effect.gen(function* () {
+				const pluginId = yield* setup();
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						yield* db.update(tables.user).set({ disabledAt: DateTime.toDate(yield* DateTime.now) });
+						const result = yield* planSignal(input(pluginId));
+						expect(result.wasCreated).toBe(true);
+						expect(yield* db.select().from(tables.automationTrigger)).toHaveLength(1);
+						expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([]);
+						expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
+					}),
+				);
+			}),
 		);
 	});
 	layer(signalLayer())((test) => {
-		test.effect(
-			"does not resolve a same-slug private signal through the recipient's plugin",
-			() =>
-				Effect.gen(function* () {
-					const actorPlugin = yield* installRevisionPackage(
-						privateSignalPackage("private-a"),
-						owner,
-					);
-					yield* installRevisionPackage(privateSignalPackage("private-b"), recipient);
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							yield* db
-								.insert(tables.entity)
-								.values({
-									name: "Subject",
-									id: subjectEntityId,
-									entitySchemaSlug: "private-a-entity",
-									entitySchemaPluginId: actorPlugin.pluginId,
-								});
-							yield* db
-								.insert(tables.relationship)
-								.values(
-									[owner, recipient].map((userId) => ({
-										userId,
-										sourceEntityId: subjectEntityId,
-										targetEntityId: subjectEntityId,
-										relationshipSchemaSlug: "shared-link",
-										relationshipSchemaPluginId: actorPlugin.pluginId,
-									})),
-								);
-							const result = yield* planSignal({
-								...input(actorPlugin.pluginId),
-								command: command("private-signal"),
-								reference: {
-									owner: definitionOwner(actorPlugin.pluginId),
-									slug: SignalSchemaSlug.make("shared.signal"),
-								},
+		test.effect("does not resolve a same-slug private signal through the recipient's plugin", () =>
+			Effect.gen(function* () {
+				const actorPlugin = yield* installRevisionPackage(privateSignalPackage("private-a"), owner);
+				yield* installRevisionPackage(privateSignalPackage("private-b"), recipient);
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						yield* db
+							.insert(tables.entity)
+							.values({
+								name: "Subject",
+								id: subjectEntityId,
+								entitySchemaSlug: "private-a-entity",
+								entitySchemaPluginId: actorPlugin.pluginId,
 							});
-							expect(result.wasCreated).toBe(true);
-							expect(yield* db.select().from(tables.scriptRun)).toMatchObject([
-								{ executionUserId: owner, pluginId: actorPlugin.pluginId },
-							]);
-							expect(
-								(yield* db.select().from(tables.automationTriggerRecipient))
-									.map(({ userId }) => userId)
-									.sort(),
-							).toEqual([owner, recipient]);
-							const [trigger] = yield* db.select().from(tables.automationTrigger);
-							expect(trigger?.payload).toMatchObject({
-								signalSchemaSlug: "shared.signal",
-								signalSchemaPluginId: actorPlugin.pluginId,
-							});
-						}),
-					);
-				}),
-			testTimeout,
+						yield* db
+							.insert(tables.relationship)
+							.values(
+								[owner, recipient].map((userId) => ({
+									userId,
+									sourceEntityId: subjectEntityId,
+									targetEntityId: subjectEntityId,
+									relationshipSchemaSlug: "shared-link",
+									relationshipSchemaPluginId: actorPlugin.pluginId,
+								})),
+							);
+						const result = yield* planSignal({
+							...input(actorPlugin.pluginId),
+							command: command("private-signal"),
+							reference: {
+								owner: definitionOwner(actorPlugin.pluginId),
+								slug: SignalSchemaSlug.make("shared.signal"),
+							},
+						});
+						expect(result.wasCreated).toBe(true);
+						expect(yield* db.select().from(tables.scriptRun)).toMatchObject([
+							{ executionUserId: owner, pluginId: actorPlugin.pluginId },
+						]);
+						expect(
+							(yield* db.select().from(tables.automationTriggerRecipient))
+								.map(({ userId }) => userId)
+								.sort(),
+						).toEqual([owner, recipient]);
+						const [trigger] = yield* db.select().from(tables.automationTrigger);
+						expect(trigger?.payload).toMatchObject({
+							signalSchemaSlug: "shared.signal",
+							signalSchemaPluginId: actorPlugin.pluginId,
+						});
+					}),
+				);
+			}),
 		);
 	});
 	layer(signalLayer(failingPlannerLayer))((test) => {
-		test.effect(
-			"rolls back trigger, recipients and runs when planning fails",
-			() =>
-				Effect.gen(function* () {
-					const pluginId = yield* setup();
-					yield* (yield* DatabaseSession).run((db) =>
-						Effect.gen(function* () {
-							assertExitFails(
-								yield* planSignal(input(pluginId)).pipe(Effect.exit),
-								planningFailure,
-							);
-							expect(yield* db.select().from(tables.automationTrigger)).toEqual([]);
-							expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([]);
-							expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
-						}),
-					);
-				}),
-			testTimeout,
+		test.effect("rolls back trigger, recipients and runs when planning fails", () =>
+			Effect.gen(function* () {
+				const pluginId = yield* setup();
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						assertExitFails(yield* planSignal(input(pluginId)).pipe(Effect.exit), planningFailure);
+						expect(yield* db.select().from(tables.automationTrigger)).toEqual([]);
+						expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([]);
+						expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
+					}),
+				);
+			}),
 		);
 	});
 	layer(signalLayer())((test) => {
-		test.effect(
-			"rejects a signal that references another user's managed asset",
-			() =>
-				Effect.gen(function* () {
-					const pluginId = yield* setup();
-					const foreign = yield* insertManagedAsset(UserId.make("signal-asset-foreign"));
-					assertExitFails(
-						yield* planSignal({
-							...input(pluginId),
-							properties: { value: "first", image: foreign },
-						}).pipe(Effect.exit),
-						new ManagedAssetReferenceRejected(),
-					);
-					expect(
-						yield* (yield* DatabaseSession).run((db) => db.select().from(tables.automationTrigger)),
-					).toEqual([]);
-				}),
-			testTimeout,
+		test.effect("rejects a signal that references another user's managed asset", () =>
+			Effect.gen(function* () {
+				const pluginId = yield* setup();
+				const foreign = yield* insertManagedAsset(UserId.make("signal-asset-foreign"));
+				assertExitFails(
+					yield* planSignal({
+						...input(pluginId),
+						properties: { value: "first", image: foreign },
+					}).pipe(Effect.exit),
+					new ManagedAssetReferenceRejected(),
+				);
+				expect(
+					yield* (yield* DatabaseSession).run((db) => db.select().from(tables.automationTrigger)),
+				).toEqual([]);
+			}),
 		);
 	});
 	layer(signalLayer())((test) => {
-		test.effect(
-			"rejects a system signal that references a user's own managed asset",
-			() =>
-				Effect.gen(function* () {
-					const pluginId = yield* setup();
-					const own = yield* insertManagedAsset(owner);
-					assertExitFails(
-						yield* planSignal({
-							...input(pluginId),
-							principal: { kind: "system" },
-							command: command("system-signal"),
-							properties: { image: own, value: "first" },
-						}).pipe(Effect.exit),
-						new ManagedAssetReferenceRejected(),
-					);
-				}),
-			testTimeout,
+		test.effect("rejects a system signal that references a user's own managed asset", () =>
+			Effect.gen(function* () {
+				const pluginId = yield* setup();
+				const own = yield* insertManagedAsset(owner);
+				assertExitFails(
+					yield* planSignal({
+						...input(pluginId),
+						principal: { kind: "system" },
+						command: command("system-signal"),
+						properties: { image: own, value: "first" },
+					}).pipe(Effect.exit),
+					new ManagedAssetReferenceRejected(),
+				);
+			}),
 		);
 	});
 });

@@ -5,8 +5,7 @@ import {
 	integrationsRecipe,
 	selfPausedIntegrationsRecipe,
 } from "@ryot-io/ryotql-recipes/integrations";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { DateTime, Effect, Layer, Result } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
@@ -170,6 +169,5 @@ layer(testLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				);
 				expect(paused.map(({ id }) => String(id))).toEqual(["paused-by-ryot"]);
 			}),
-		testTimeout,
 	);
 });

@@ -6,7 +6,7 @@ import { EntityNotFound } from "@ryot-io/contract/modules/entities/schemas";
 import { EntityId } from "@ryot-io/contract/schema/brands";
 import { unavailableMessage } from "@ryot-io/i18n/message";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { MessageCatalogSource, MessageRegistry } from "./messages";

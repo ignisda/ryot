@@ -6,9 +6,8 @@ import { pluginPackageIdFromSegments, UserId } from "@ryot-io/contract/schema/br
 import { writePluginArchive } from "@ryot-io/plugin-archive";
 import type { PluginSourceTree } from "@ryot-io/plugin-archive/source";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Stream } from "effect";
 
@@ -124,31 +123,21 @@ layer(
 			],
 		},
 	] as const) {
-		it.effect(
-			`builds a plugin created from the ${template} template and activates it`,
-			() =>
-				Effect.gen(function* () {
-					const service = yield* PluginDraftService;
-					const slug = `${template}-${yield* randomUuid}`;
-					const created = yield* service.createFromTemplate(actor, {
-						slug,
-						template,
-						name: "Notes",
-					});
-					expect(created).toMatchObject({ draftRevision: 1, packageId: `owner/${slug}` });
-					const built = yield* service.build(owner, {
-						draftRevision: 1,
-						pluginId: created.pluginId,
-					});
-					expect(built.build).toMatchObject({ changes, warnings: [], status: "built" });
+		it.effect(`builds a plugin created from the ${template} template and activates it`, () =>
+			Effect.gen(function* () {
+				const service = yield* PluginDraftService;
+				const slug = `${template}-${yield* randomUuid}`;
+				const created = yield* service.createFromTemplate(actor, { slug, template, name: "Notes" });
+				expect(created).toMatchObject({ draftRevision: 1, packageId: `owner/${slug}` });
+				const built = yield* service.build(owner, { draftRevision: 1, pluginId: created.pluginId });
+				expect(built.build).toMatchObject({ changes, warnings: [], status: "built" });
 
-					expect(yield* installTemplate(template, slug)).toMatchObject({
-						changes,
-						plugin: { status: "active" },
-						installed: changes.length === 0 ? "active" : "pending",
-					});
-				}),
-			testTimeout,
+				expect(yield* installTemplate(template, slug)).toMatchObject({
+					changes,
+					plugin: { status: "active" },
+					installed: changes.length === 0 ? "active" : "pending",
+				});
+			}),
 		);
 	}
 });

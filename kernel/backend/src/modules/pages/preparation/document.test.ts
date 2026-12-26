@@ -2,9 +2,8 @@ import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { arrayContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it, layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { ClientArtifactGrantService } from "#modules/pages/bundles/grant-service";
@@ -199,6 +198,5 @@ layer(documentDependenciesLayer)((test) => {
 				);
 			});
 		},
-		testTimeout,
 	);
 });

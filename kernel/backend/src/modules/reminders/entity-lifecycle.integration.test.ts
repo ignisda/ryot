@@ -4,9 +4,8 @@ import { AutomationExecutionId, EntityId } from "@ryot-io/contract/schema/brands
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq, isNull } from "drizzle-orm";
 import { DateTime, Effect, Layer } from "effect";
 
@@ -245,126 +244,114 @@ const lifecycleCommand = (input: Effect.Success<ReturnType<typeof reminderTestIn
 	});
 
 layer(services)((test) => {
-	test.effect(
-		"clears a detached child reminder through its source parent",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture([7]);
-				const repository = yield* RemindersRepository;
-				const sourceBefore = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
-				const destinationBefore = yield* repository.findForUser(
-					input.user.id,
-					input.destinationReminder.id,
-				);
-				assert(sourceBefore);
-				assert(destinationBefore);
+	test.effect("clears a detached child reminder through its source parent", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture([7]);
+			const repository = yield* RemindersRepository;
+			const sourceBefore = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
+			const destinationBefore = yield* repository.findForUser(
+				input.user.id,
+				input.destinationReminder.id,
+			);
+			assert(sourceBefore);
+			assert(destinationBefore);
 
-				yield* clearUserData(input.user.id, input.sourceRootId, lifecycleCommand(input));
+			yield* clearUserData(input.user.id, input.sourceRootId, lifecycleCommand(input));
 
-				const sourceAfter = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
-				expect(sourceAfter).toMatchObject({
-					message: null,
-					entityId: null,
-					state: "cancelled",
-					parentEntityId: null,
-					id: input.sourceReminder.id,
-				});
-				expect(sourceAfter?.removedAt).not.toBeNull();
-				expect(sourceAfter?.dueAt).toBeNull();
-				expect(yield* repository.findForUser(input.user.id, input.destinationReminder.id)).toEqual(
-					destinationBefore,
-				);
-			}),
-		testTimeout,
+			const sourceAfter = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
+			expect(sourceAfter).toMatchObject({
+				message: null,
+				entityId: null,
+				state: "cancelled",
+				parentEntityId: null,
+				id: input.sourceReminder.id,
+			});
+			expect(sourceAfter?.removedAt).not.toBeNull();
+			expect(sourceAfter?.dueAt).toBeNull();
+			expect(yield* repository.findForUser(input.user.id, input.destinationReminder.id)).toEqual(
+				destinationBefore,
+			);
+		}),
 	);
 
-	test.effect(
-		"moves a detached child reminder to its matching destination child",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture([7]);
-				const repository = yield* RemindersRepository;
-				const sourceBefore = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
-				const destinationBefore = yield* repository.findForUser(
-					input.user.id,
-					input.destinationReminder.id,
-				);
-				assert(sourceBefore);
-				assert(destinationBefore);
-				const [destinationPart] = input.destinationParts;
-				assert(destinationPart);
+	test.effect("moves a detached child reminder to its matching destination child", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture([7]);
+			const repository = yield* RemindersRepository;
+			const sourceBefore = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
+			const destinationBefore = yield* repository.findForUser(
+				input.user.id,
+				input.destinationReminder.id,
+			);
+			assert(sourceBefore);
+			assert(destinationBefore);
+			const [destinationPart] = input.destinationParts;
+			assert(destinationPart);
 
-				yield* mergeUserData(
-					input.user.id,
-					{ mergeFrom: input.sourceRootId, mergeInto: input.destinationRootId },
-					lifecycleCommand(input),
-				);
+			yield* mergeUserData(
+				input.user.id,
+				{ mergeFrom: input.sourceRootId, mergeInto: input.destinationRootId },
+				lifecycleCommand(input),
+			);
 
-				const moved = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
-				const destination = yield* repository.findForUser(
-					input.user.id,
-					input.destinationReminder.id,
-				);
-				expect(moved).toMatchObject({
-					dueAt: sourceBefore.dueAt,
-					id: input.sourceReminder.id,
-					entityId: destinationPart.id,
-					message: sourceBefore.message,
-					parentEntityId: input.destinationRootId,
-				});
-				expect(destination).toMatchObject({
-					entityId: destinationPart.id,
-					dueAt: destinationBefore.dueAt,
-					id: input.destinationReminder.id,
-					message: destinationBefore.message,
-					parentEntityId: input.destinationRootId,
-				});
-				expect(new Set([moved?.id, destination?.id])).toEqual(
-					new Set([input.sourceReminder.id, input.destinationReminder.id]),
-				);
-			}),
-		testTimeout,
+			const moved = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
+			const destination = yield* repository.findForUser(
+				input.user.id,
+				input.destinationReminder.id,
+			);
+			expect(moved).toMatchObject({
+				dueAt: sourceBefore.dueAt,
+				id: input.sourceReminder.id,
+				entityId: destinationPart.id,
+				message: sourceBefore.message,
+				parentEntityId: input.destinationRootId,
+			});
+			expect(destination).toMatchObject({
+				entityId: destinationPart.id,
+				dueAt: destinationBefore.dueAt,
+				id: input.destinationReminder.id,
+				message: destinationBefore.message,
+				parentEntityId: input.destinationRootId,
+			});
+			expect(new Set([moved?.id, destination?.id])).toEqual(
+				new Set([input.sourceReminder.id, input.destinationReminder.id]),
+			);
+		}),
 	);
 
 	for (const [caseName, destinationPartNumbers] of [
 		["missing", [8]],
 		["ambiguous", [7, 7]],
 	] as const) {
-		test.effect(
-			`rejects ${caseName} child mapping before moving either reminder`,
-			() =>
-				Effect.gen(function* () {
-					const input = yield* fixture(destinationPartNumbers);
-					const repository = yield* RemindersRepository;
-					const sourceBefore = yield* repository.findForUser(
-						input.user.id,
-						input.sourceReminder.id,
-					);
-					const destinationBefore = yield* repository.findForUser(
-						input.user.id,
-						input.destinationReminder.id,
-					);
-					assert(sourceBefore);
-					assert(destinationBefore);
-					const exit = yield* mergeUserData(
-						input.user.id,
-						{ mergeFrom: input.sourceRootId, mergeInto: input.destinationRootId },
-						lifecycleCommand(input),
-					).pipe(Effect.exit);
-					assertExitFails(
-						exit,
-						new CommitConflict({
-							reason: { code: "child-mapping-conflict", entityIds: [input.sourcePartId] },
-						}),
-					);
-					expect(yield* repository.findForUser(input.user.id, input.sourceReminder.id)).toEqual(
-						sourceBefore,
-					);
-					expect(
-						yield* repository.findForUser(input.user.id, input.destinationReminder.id),
-					).toEqual(destinationBefore);
-				}),
-			testTimeout,
+		test.effect(`rejects ${caseName} child mapping before moving either reminder`, () =>
+			Effect.gen(function* () {
+				const input = yield* fixture(destinationPartNumbers);
+				const repository = yield* RemindersRepository;
+				const sourceBefore = yield* repository.findForUser(input.user.id, input.sourceReminder.id);
+				const destinationBefore = yield* repository.findForUser(
+					input.user.id,
+					input.destinationReminder.id,
+				);
+				assert(sourceBefore);
+				assert(destinationBefore);
+				const exit = yield* mergeUserData(
+					input.user.id,
+					{ mergeFrom: input.sourceRootId, mergeInto: input.destinationRootId },
+					lifecycleCommand(input),
+				).pipe(Effect.exit);
+				assertExitFails(
+					exit,
+					new CommitConflict({
+						reason: { code: "child-mapping-conflict", entityIds: [input.sourcePartId] },
+					}),
+				);
+				expect(yield* repository.findForUser(input.user.id, input.sourceReminder.id)).toEqual(
+					sourceBefore,
+				);
+				expect(yield* repository.findForUser(input.user.id, input.destinationReminder.id)).toEqual(
+					destinationBefore,
+				);
+			}),
 		);
 	}
 });

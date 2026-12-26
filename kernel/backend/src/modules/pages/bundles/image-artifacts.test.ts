@@ -7,8 +7,7 @@ import {
 	CLIENT_COMPILER_VERSION,
 } from "@ryot-io/plugin-client-contract";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { parseClientImageManifest } from "./image-artifacts";
@@ -46,23 +45,20 @@ const manifest = {
 	],
 };
 
-it.effect(
-	"rejects different bytes under the same image hash",
-	() =>
-		Effect.gen(function* () {
-			const [renderer] = manifest.renderers;
-			assert(renderer);
-			const conflict = {
-				...manifest,
-				renderers: [
-					{
-						...renderer,
-						artifact: artifact(runtimeHash, [file("module.js", 2), file("module.css", 3)]),
-					},
-				],
-			};
-			const failure = yield* Effect.flip(parseClientImageManifest(conflict));
-			expect(failure.message).toContain("collision");
-		}),
-	testTimeout,
+it.effect("rejects different bytes under the same image hash", () =>
+	Effect.gen(function* () {
+		const [renderer] = manifest.renderers;
+		assert(renderer);
+		const conflict = {
+			...manifest,
+			renderers: [
+				{
+					...renderer,
+					artifact: artifact(runtimeHash, [file("module.js", 2), file("module.css", 3)]),
+				},
+			],
+		};
+		const failure = yield* Effect.flip(parseClientImageManifest(conflict));
+		expect(failure.message).toContain("collision");
+	}),
 );

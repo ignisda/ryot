@@ -10,9 +10,8 @@ import { defaultUserPreferences } from "@ryot-io/contract/schema/user-preference
 import { unavailableMessage } from "@ryot-io/i18n/message";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -193,139 +192,126 @@ layer(services)((test) => {
 					}),
 				);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"queues one delivery job for an admission with channels and none without",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const admissions = yield* NotificationAdmissions;
-				const submission = yield* freshInput("queued");
-				yield* (yield* NotificationsRepository).createForUser({
-					isDisabled: false,
-					userId: submission.userId,
-					channelSpecifics: { kind: "ntfy", topic: "topic" },
-				});
-				const admitted = yield* admissions.admit(submission);
-				yield* admissions.admit(submission);
-				const empty = yield* freshInput("unqueued");
-				yield* admissions.admit(empty);
-				const queued = yield* session.run((db) =>
-					db.select().from(job).where(eq(job.kind, NotificationDeliveryJob.name)),
-				);
-				expect(
-					queued
-						.filter((row) => row.userId === submission.userId || row.userId === empty.userId)
-						.map((row) => row.payload),
-				).toEqual([{ notificationId: admitted.id, accountUserId: submission.accountUserId }]);
-			}),
-		testTimeout,
+	test.effect("queues one delivery job for an admission with channels and none without", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const admissions = yield* NotificationAdmissions;
+			const submission = yield* freshInput("queued");
+			yield* (yield* NotificationsRepository).createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { kind: "ntfy", topic: "topic" },
+			});
+			const admitted = yield* admissions.admit(submission);
+			yield* admissions.admit(submission);
+			const empty = yield* freshInput("unqueued");
+			yield* admissions.admit(empty);
+			const queued = yield* session.run((db) =>
+				db.select().from(job).where(eq(job.kind, NotificationDeliveryJob.name)),
+			);
+			expect(
+				queued
+					.filter((row) => row.userId === submission.userId || row.userId === empty.userId)
+					.map((row) => row.payload),
+			).toEqual([{ notificationId: admitted.id, accountUserId: submission.accountUserId }]);
+		}),
 	);
-	test.effect(
-		"defers capacity overflow without consuming the source identity",
-		() =>
-			Effect.gen(function* () {
-				const submission = yield* freshInput("capacity");
-				const channels = yield* NotificationsRepository;
-				const selected = yield* Effect.forEach(
-					Array.from({ length: NOTIFICATION_CHANNEL_LIMIT + 1 }, (_, index) => index),
-					(index) =>
-						channels.createForUser({
-							isDisabled: false,
-							userId: submission.userId,
-							channelSpecifics: { kind: "ntfy", topic: `topic-${index}` },
-						}),
-					{ concurrency: 4 },
-				);
-				const admissions = yield* NotificationAdmissions;
-				const result = yield* admissions.admit(submission).pipe(Effect.exit);
-				assertExitFails(
-					result,
-					new NotificationAdmissionUnavailableError({
-						reason: { code: "channel-capacity", limit: NOTIFICATION_CHANNEL_LIMIT },
-					}),
-				);
-				const last = selected.at(-1);
-				if (last) {
-					yield* channels.updateForUser({
-						channelId: last.id,
+	test.effect("defers capacity overflow without consuming the source identity", () =>
+		Effect.gen(function* () {
+			const submission = yield* freshInput("capacity");
+			const channels = yield* NotificationsRepository;
+			const selected = yield* Effect.forEach(
+				Array.from({ length: NOTIFICATION_CHANNEL_LIMIT + 1 }, (_, index) => index),
+				(index) =>
+					channels.createForUser({
+						isDisabled: false,
 						userId: submission.userId,
-						body: { isDisabled: true },
-					});
-				}
-				const admitted = yield* admissions.admit(submission);
-				expect(yield* (yield* NotificationDeliveryRepository).deliveries(admitted.id)).toHaveLength(
-					NOTIFICATION_CHANNEL_LIMIT,
-				);
-			}),
-		testTimeout,
-	);
-	test.effect(
-		"records a definite preparation failure without a Sending claim",
-		() =>
-			Effect.gen(function* () {
-				const submission = yield* freshInput("preparation-failure");
-				yield* (yield* NotificationsRepository).createForUser({
-					isDisabled: false,
-					userId: submission.userId,
-					channelSpecifics: { kind: "email", recipient: "test@example.test" },
-				});
-				const admitted = yield* (yield* NotificationAdmissions).admit(submission);
-				yield* deliverEnabledChannels({
-					notificationId: admitted.id,
-					accountUserId: submission.accountUserId,
-				}).pipe(
-					Effect.provideService(NotificationDeliveryService, {
-						prepare: () =>
-							Effect.fail(
-								new NotificationDeliveryError({
-									outcome: "failed",
-									message: "SMTP is not configured",
-								}),
-							),
+						channelSpecifics: { kind: "ntfy", topic: `topic-${index}` },
 					}),
-				);
-				const ledger = yield* NotificationDeliveryRepository;
-				expect((yield* ledger.find(admitted.id))?.outcome).toBe("failed");
-				expect((yield* ledger.deliveries(admitted.id))[0]).toMatchObject({
-					attemptId: null,
-					status: "failed",
-					reason: "preparation-failed",
+				{ concurrency: 4 },
+			);
+			const admissions = yield* NotificationAdmissions;
+			const result = yield* admissions.admit(submission).pipe(Effect.exit);
+			assertExitFails(
+				result,
+				new NotificationAdmissionUnavailableError({
+					reason: { code: "channel-capacity", limit: NOTIFICATION_CHANNEL_LIMIT },
+				}),
+			);
+			const last = selected.at(-1);
+			if (last) {
+				yield* channels.updateForUser({
+					channelId: last.id,
+					userId: submission.userId,
+					body: { isDisabled: true },
 				});
-			}),
-		testTimeout,
+			}
+			const admitted = yield* admissions.admit(submission);
+			expect(yield* (yield* NotificationDeliveryRepository).deliveries(admitted.id)).toHaveLength(
+				NOTIFICATION_CHANNEL_LIMIT,
+			);
+		}),
 	);
-	test.effect(
-		"preserves partial success across independent channels",
-		() =>
-			Effect.gen(function* () {
-				const submission = yield* freshInput("partial");
-				const channels = yield* NotificationsRepository;
-				yield* channels.createForUser({
-					isDisabled: false,
-					userId: submission.userId,
-					channelSpecifics: { kind: "ntfy", topic: "topic" },
-				});
-				yield* channels.createForUser({
-					isDisabled: false,
-					userId: submission.userId,
-					channelSpecifics: { chatId: "chat", kind: "telegram", botToken: "secret" },
-				});
-				const admitted = yield* (yield* NotificationAdmissions).admit(submission);
-				yield* deliverEnabledChannels({
-					notificationId: admitted.id,
-					accountUserId: submission.accountUserId,
-				});
-				const ledger = yield* NotificationDeliveryRepository;
-				expect((yield* ledger.find(admitted.id))?.outcome).toBe("partial");
-				expect((yield* ledger.deliveries(admitted.id)).map(({ status }) => status).sort()).toEqual([
-					"accepted",
-					"failed",
-				]);
-			}),
-		testTimeout,
+	test.effect("records a definite preparation failure without a Sending claim", () =>
+		Effect.gen(function* () {
+			const submission = yield* freshInput("preparation-failure");
+			yield* (yield* NotificationsRepository).createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { kind: "email", recipient: "test@example.test" },
+			});
+			const admitted = yield* (yield* NotificationAdmissions).admit(submission);
+			yield* deliverEnabledChannels({
+				notificationId: admitted.id,
+				accountUserId: submission.accountUserId,
+			}).pipe(
+				Effect.provideService(NotificationDeliveryService, {
+					prepare: () =>
+						Effect.fail(
+							new NotificationDeliveryError({
+								outcome: "failed",
+								message: "SMTP is not configured",
+							}),
+						),
+				}),
+			);
+			const ledger = yield* NotificationDeliveryRepository;
+			expect((yield* ledger.find(admitted.id))?.outcome).toBe("failed");
+			expect((yield* ledger.deliveries(admitted.id))[0]).toMatchObject({
+				attemptId: null,
+				status: "failed",
+				reason: "preparation-failed",
+			});
+		}),
+	);
+	test.effect("preserves partial success across independent channels", () =>
+		Effect.gen(function* () {
+			const submission = yield* freshInput("partial");
+			const channels = yield* NotificationsRepository;
+			yield* channels.createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { kind: "ntfy", topic: "topic" },
+			});
+			yield* channels.createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { chatId: "chat", kind: "telegram", botToken: "secret" },
+			});
+			const admitted = yield* (yield* NotificationAdmissions).admit(submission);
+			yield* deliverEnabledChannels({
+				notificationId: admitted.id,
+				accountUserId: submission.accountUserId,
+			});
+			const ledger = yield* NotificationDeliveryRepository;
+			expect((yield* ledger.find(admitted.id))?.outcome).toBe("partial");
+			expect((yield* ledger.deliveries(admitted.id)).map(({ status }) => status).sort()).toEqual([
+				"accepted",
+				"failed",
+			]);
+		}),
 	);
 	test.effect(
 		"skips disabled and deleted channels while preserving historical channel identity",
@@ -371,86 +357,79 @@ layer(services)((test) => {
 					description: deleted.description,
 				});
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"sends when a disabled channel is re-enabled before its claim",
-		() =>
-			Effect.gen(function* () {
-				const submission = yield* freshInput("reenabled-before-claim");
-				const channels = yield* NotificationsRepository;
-				const channel = yield* channels.createForUser({
-					isDisabled: false,
-					userId: submission.userId,
-					channelSpecifics: { kind: "ntfy", topic: "topic" },
-				});
-				const admitted = yield* (yield* NotificationAdmissions).admit(submission);
-				yield* channels.updateForUser({
-					channelId: channel.id,
-					userId: submission.userId,
-					body: { isDisabled: true },
-				});
-				const evidence = yield* DeliveryEvidence;
-				const before = (yield* evidence.sent).length;
-				yield* deliverEnabledChannels({
-					notificationId: admitted.id,
-					accountUserId: submission.accountUserId,
-				}).pipe(
-					Effect.provideService(NotificationsRepository, {
-						...channels,
-						findForUser: (input) =>
-							Effect.gen(function* () {
-								const captured = yield* channels.findForUser(input);
-								if (captured?.isDisabled) {
-									yield* channels.updateForUser({
-										userId: input.userId,
-										channelId: input.channelId,
-										body: { isDisabled: false },
-									});
-								}
-								return captured;
-							}),
-					}),
-				);
-				const ledger = yield* NotificationDeliveryRepository;
-				expect((yield* evidence.sent).length - before).toBe(1);
-				expect((yield* ledger.find(admitted.id))?.outcome).toBe("accepted");
-				expect((yield* ledger.deliveries(admitted.id))[0]?.status).toBe("accepted");
-			}),
-		testTimeout,
+	test.effect("sends when a disabled channel is re-enabled before its claim", () =>
+		Effect.gen(function* () {
+			const submission = yield* freshInput("reenabled-before-claim");
+			const channels = yield* NotificationsRepository;
+			const channel = yield* channels.createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { kind: "ntfy", topic: "topic" },
+			});
+			const admitted = yield* (yield* NotificationAdmissions).admit(submission);
+			yield* channels.updateForUser({
+				channelId: channel.id,
+				userId: submission.userId,
+				body: { isDisabled: true },
+			});
+			const evidence = yield* DeliveryEvidence;
+			const before = (yield* evidence.sent).length;
+			yield* deliverEnabledChannels({
+				notificationId: admitted.id,
+				accountUserId: submission.accountUserId,
+			}).pipe(
+				Effect.provideService(NotificationsRepository, {
+					...channels,
+					findForUser: (input) =>
+						Effect.gen(function* () {
+							const captured = yield* channels.findForUser(input);
+							if (captured?.isDisabled) {
+								yield* channels.updateForUser({
+									userId: input.userId,
+									channelId: input.channelId,
+									body: { isDisabled: false },
+								});
+							}
+							return captured;
+						}),
+				}),
+			);
+			const ledger = yield* NotificationDeliveryRepository;
+			expect((yield* evidence.sent).length - before).toBe(1);
+			expect((yield* ledger.find(admitted.id))?.outcome).toBe("accepted");
+			expect((yield* ledger.deliveries(admitted.id))[0]?.status).toBe("accepted");
+		}),
 	);
-	test.effect(
-		"marks server-disabled delivery Not sent instead of Accepted",
-		() =>
-			Effect.gen(function* () {
-				const submission = yield* freshInput("server-disabled");
-				yield* (yield* NotificationsRepository).createForUser({
-					isDisabled: false,
-					userId: submission.userId,
-					channelSpecifics: { kind: "ntfy", topic: "topic" },
-				});
-				const admitted = yield* (yield* NotificationAdmissions).admit(submission);
-				const before = (yield* (yield* DeliveryEvidence).sent).length;
-				const config = yield* AppConfig;
-				yield* deliverEnabledChannels({
-					notificationId: admitted.id,
-					accountUserId: submission.accountUserId,
-				}).pipe(
-					Effect.provideService(AppConfig, {
-						...config,
-						server: { ...config.server, disableNotifications: true },
-					}),
-				);
-				const ledger = yield* NotificationDeliveryRepository;
-				expect((yield* ledger.find(admitted.id))?.outcome).toBe("not-sent");
-				expect((yield* ledger.deliveries(admitted.id))[0]).toMatchObject({
-					attemptId: null,
-					status: "skipped",
-					reason: "server-disabled",
-				});
-				expect((yield* (yield* DeliveryEvidence).sent).length).toBe(before);
-			}),
-		testTimeout,
+	test.effect("marks server-disabled delivery Not sent instead of Accepted", () =>
+		Effect.gen(function* () {
+			const submission = yield* freshInput("server-disabled");
+			yield* (yield* NotificationsRepository).createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { kind: "ntfy", topic: "topic" },
+			});
+			const admitted = yield* (yield* NotificationAdmissions).admit(submission);
+			const before = (yield* (yield* DeliveryEvidence).sent).length;
+			const config = yield* AppConfig;
+			yield* deliverEnabledChannels({
+				notificationId: admitted.id,
+				accountUserId: submission.accountUserId,
+			}).pipe(
+				Effect.provideService(AppConfig, {
+					...config,
+					server: { ...config.server, disableNotifications: true },
+				}),
+			);
+			const ledger = yield* NotificationDeliveryRepository;
+			expect((yield* ledger.find(admitted.id))?.outcome).toBe("not-sent");
+			expect((yield* ledger.deliveries(admitted.id))[0]).toMatchObject({
+				attemptId: null,
+				status: "skipped",
+				reason: "server-disabled",
+			});
+			expect((yield* (yield* DeliveryEvidence).sent).length).toBe(before);
+		}),
 	);
 	test.effect(
 		"deduplicates concurrent admissions, rejects changed content, and preserves the selected channel set",
@@ -507,44 +486,40 @@ layer(services)((test) => {
 				expect((yield* (yield* DeliveryEvidence).sent).slice(before)).toEqual(["ntfy"]);
 				expect((yield* ledger.find(admitted.id))?.outcome).toBe("accepted");
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"retries a failed outcome write without repeating the provider request",
-		() =>
-			Effect.gen(function* () {
-				const submission = yield* freshInput("persist-retry");
-				yield* (yield* NotificationsRepository).createForUser({
-					isDisabled: false,
-					userId: submission.userId,
-					channelSpecifics: { kind: "ntfy", topic: "topic" },
-				});
-				const admitted = yield* (yield* NotificationAdmissions).admit(submission);
-				const ledger = yield* NotificationDeliveryRepository;
-				const writes = yield* Ref.make(0);
-				const before = (yield* (yield* DeliveryEvidence).sent).length;
-				yield* deliverEnabledChannels({
-					notificationId: admitted.id,
-					accountUserId: submission.accountUserId,
-				}).pipe(
-					Effect.provideService(NotificationDeliveryRepository, {
-						...ledger,
-						finishAttempt: (input) =>
-							Effect.gen(function* () {
-								const attempt = yield* Ref.getAndUpdate(writes, (count) => count + 1);
-								if (attempt === 0) {
-									return yield* new DbError({ message: "Persistence temporarily unavailable" });
-								}
-								return yield* ledger.finishAttempt(input);
-							}),
-					}),
-					TestClock.withLive,
-				);
-				expect(yield* Ref.get(writes)).toBe(2);
-				expect((yield* (yield* DeliveryEvidence).sent).length - before).toBe(1);
-				expect((yield* ledger.find(admitted.id))?.outcome).toBe("accepted");
-			}),
-		testTimeout,
+	test.effect("retries a failed outcome write without repeating the provider request", () =>
+		Effect.gen(function* () {
+			const submission = yield* freshInput("persist-retry");
+			yield* (yield* NotificationsRepository).createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { kind: "ntfy", topic: "topic" },
+			});
+			const admitted = yield* (yield* NotificationAdmissions).admit(submission);
+			const ledger = yield* NotificationDeliveryRepository;
+			const writes = yield* Ref.make(0);
+			const before = (yield* (yield* DeliveryEvidence).sent).length;
+			yield* deliverEnabledChannels({
+				notificationId: admitted.id,
+				accountUserId: submission.accountUserId,
+			}).pipe(
+				Effect.provideService(NotificationDeliveryRepository, {
+					...ledger,
+					finishAttempt: (input) =>
+						Effect.gen(function* () {
+							const attempt = yield* Ref.getAndUpdate(writes, (count) => count + 1);
+							if (attempt === 0) {
+								return yield* new DbError({ message: "Persistence temporarily unavailable" });
+							}
+							return yield* ledger.finishAttempt(input);
+						}),
+				}),
+				TestClock.withLive,
+			);
+			expect(yield* Ref.get(writes)).toBe(2);
+			expect((yield* (yield* DeliveryEvidence).sent).length - before).toBe(1);
+			expect((yield* ledger.find(admitted.id))?.outcome).toBe("accepted");
+		}),
 	);
 	test.effect(
 		"does not reuse an existing Sending claim and marks only expired attempts Unknown",
@@ -602,156 +577,144 @@ layer(services)((test) => {
 				);
 				expect((yield* ledger.deliveries(admitted.id))[0]?.status).toBe("unknown");
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"keeps compact source evidence when detailed diagnostics expire",
-		() =>
-			Effect.gen(function* () {
-				const ledger = yield* NotificationDeliveryRepository;
-				const session = yield* DatabaseSession;
-				const submission = yield* freshInput("retention");
-				const channel = yield* (yield* NotificationsRepository).createForUser({
-					isDisabled: false,
-					userId: submission.userId,
-					channelSpecifics: { kind: "ntfy", topic: "topic" },
-				});
-				const admitted = yield* (yield* NotificationAdmissions).admit(submission);
-				const now = yield* DateTime.nowAsDate;
-				yield* session.transaction(
-					ledger.claim({
-						now,
-						disabled: false,
-						channelId: channel.id,
-						attemptId: "retained",
-						notificationId: admitted.id,
-					}),
-				);
-				yield* session.transaction(
-					ledger.finishAttempt({
-						now,
-						status: "unknown",
-						channelId: channel.id,
-						attemptId: "retained",
-						diagnostic: "Unknown",
-						notificationId: admitted.id,
-					}),
-				);
-				yield* session.transaction(ledger.settle(admitted.id, now));
-				yield* TestClock.adjust("31 days");
-				yield* ledger.pruneDiagnostics(yield* DateTime.nowAsDate);
-				expect((yield* ledger.deliveries(admitted.id))[0]).toMatchObject({
-					diagnostic: null,
-					status: "unknown",
+	test.effect("keeps compact source evidence when detailed diagnostics expire", () =>
+		Effect.gen(function* () {
+			const ledger = yield* NotificationDeliveryRepository;
+			const session = yield* DatabaseSession;
+			const submission = yield* freshInput("retention");
+			const channel = yield* (yield* NotificationsRepository).createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { kind: "ntfy", topic: "topic" },
+			});
+			const admitted = yield* (yield* NotificationAdmissions).admit(submission);
+			const now = yield* DateTime.nowAsDate;
+			yield* session.transaction(
+				ledger.claim({
+					now,
+					disabled: false,
+					channelId: channel.id,
 					attemptId: "retained",
-				});
-				expect((yield* (yield* NotificationAdmissions).admit(submission)).id).toBe(admitted.id);
-			}),
-		testTimeout,
+					notificationId: admitted.id,
+				}),
+			);
+			yield* session.transaction(
+				ledger.finishAttempt({
+					now,
+					status: "unknown",
+					channelId: channel.id,
+					attemptId: "retained",
+					diagnostic: "Unknown",
+					notificationId: admitted.id,
+				}),
+			);
+			yield* session.transaction(ledger.settle(admitted.id, now));
+			yield* TestClock.adjust("31 days");
+			yield* ledger.pruneDiagnostics(yield* DateTime.nowAsDate);
+			expect((yield* ledger.deliveries(admitted.id))[0]).toMatchObject({
+				diagnostic: null,
+				status: "unknown",
+				attemptId: "retained",
+			});
+			expect((yield* (yield* NotificationAdmissions).admit(submission)).id).toBe(admitted.id);
+		}),
 	);
-	test.effect(
-		"renders each notification in the recipient's interface locale",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const admissions = yield* NotificationAdmissions;
-				const messages = yield* MessageRegistry;
-				const deliver = Effect.fnUntraced(function* (
-					submission: NotificationAdmission,
-					interfaceLocale: null | string,
-				) {
-					yield* session.run((db) =>
-						db
-							.update(user)
-							.set({ preferences: { ...defaultUserPreferences, interfaceLocale } })
-							.where(eq(user.id, submission.userId)),
-					);
-					yield* (yield* NotificationsRepository).createForUser({
-						isDisabled: false,
-						userId: submission.userId,
-						channelSpecifics: { kind: "ntfy", topic: "topic" },
-					});
-					const admitted = yield* admissions.admit(submission);
-					yield* deliverEnabledChannels({
-						notificationId: admitted.id,
-						accountUserId: submission.accountUserId,
-					});
-					return (yield* (yield* DeliveryEvidence).texts).at(-1);
-				});
-				const disabled = kernelMessage("notification.integration-disabled", {
-					provider: "example",
-				});
-				const { render: pseudo } = yield* messages.renderer("en-XA", []);
-				expect(
-					yield* deliver(
-						{ ...(yield* freshInput("pseudo")), request: { kind: "message", message: disabled } },
-						"en-XA",
-					),
-				).toMatchObject({
-					locale: "en-XA",
-					direction: "ltr",
-					body: pseudo(disabled),
-					title: pseudo(kernelMessage("notification.title")),
-				});
-				const reminder = yield* deliver(
-					{
-						...(yield* freshInput("australian")),
-						request: {
-							kind: "message",
-							message: kernelMessage("notification.reminder-due", {
-								timeZone: "UTC",
-								message: "Review",
-								entityTitle: "Sample item",
-								dueAt: {
-									timeZone: "UTC",
-									date: DateTime.toDateUtc(DateTime.makeUnsafe("2026-11-15T12:00:00.000Z")),
-								},
-							}),
-						},
-					},
-					"en-AU",
+	test.effect("renders each notification in the recipient's interface locale", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const admissions = yield* NotificationAdmissions;
+			const messages = yield* MessageRegistry;
+			const deliver = Effect.fnUntraced(function* (
+				submission: NotificationAdmission,
+				interfaceLocale: null | string,
+			) {
+				yield* session.run((db) =>
+					db
+						.update(user)
+						.set({ preferences: { ...defaultUserPreferences, interfaceLocale } })
+						.where(eq(user.id, submission.userId)),
 				);
-				expect(reminder?.locale).toBe("en");
-				expect(reminder?.body).toContain("Scheduled for 15 Nov 2026");
-				const { render: english } = yield* messages.renderer("en", []);
-				const uninstalled = { namespace: "uninstalled", key: "notification.removed" };
-				expect(
-					(yield* deliver(
-						{
-							...(yield* freshInput("unavailable")),
-							request: { kind: "message", message: uninstalled },
-						},
-						null,
-					))?.body,
-				).toBe(english(unavailableMessage));
-			}),
-		testTimeout,
-	);
-	test.effect(
-		"rejects delivery once its account is being retired",
-		() =>
-			Effect.gen(function* () {
-				const admissions = yield* NotificationAdmissions;
-				const submission = yield* freshInput("retired");
 				yield* (yield* NotificationsRepository).createForUser({
 					isDisabled: false,
 					userId: submission.userId,
 					channelSpecifics: { kind: "ntfy", topic: "topic" },
 				});
 				const admitted = yield* admissions.admit(submission);
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db.update(user).set({ retiringAt: new Date() }).where(eq(user.id, submission.userId)),
-				);
-				const result = yield* deliverEnabledChannels({
+				yield* deliverEnabledChannels({
 					notificationId: admitted.id,
 					accountUserId: submission.accountUserId,
-				}).pipe(Effect.exit);
-				assertExitFails(
-					result,
-					new DbError({ message: "Mutation command account is being retired" }),
-				);
-			}),
-		testTimeout,
+				});
+				return (yield* (yield* DeliveryEvidence).texts).at(-1);
+			});
+			const disabled = kernelMessage("notification.integration-disabled", { provider: "example" });
+			const { render: pseudo } = yield* messages.renderer("en-XA", []);
+			expect(
+				yield* deliver(
+					{ ...(yield* freshInput("pseudo")), request: { kind: "message", message: disabled } },
+					"en-XA",
+				),
+			).toMatchObject({
+				locale: "en-XA",
+				direction: "ltr",
+				body: pseudo(disabled),
+				title: pseudo(kernelMessage("notification.title")),
+			});
+			const reminder = yield* deliver(
+				{
+					...(yield* freshInput("australian")),
+					request: {
+						kind: "message",
+						message: kernelMessage("notification.reminder-due", {
+							timeZone: "UTC",
+							message: "Review",
+							entityTitle: "Sample item",
+							dueAt: {
+								timeZone: "UTC",
+								date: DateTime.toDateUtc(DateTime.makeUnsafe("2026-11-15T12:00:00.000Z")),
+							},
+						}),
+					},
+				},
+				"en-AU",
+			);
+			expect(reminder?.locale).toBe("en");
+			expect(reminder?.body).toContain("Scheduled for 15 Nov 2026");
+			const { render: english } = yield* messages.renderer("en", []);
+			const uninstalled = { namespace: "uninstalled", key: "notification.removed" };
+			expect(
+				(yield* deliver(
+					{
+						...(yield* freshInput("unavailable")),
+						request: { kind: "message", message: uninstalled },
+					},
+					null,
+				))?.body,
+			).toBe(english(unavailableMessage));
+		}),
+	);
+	test.effect("rejects delivery once its account is being retired", () =>
+		Effect.gen(function* () {
+			const admissions = yield* NotificationAdmissions;
+			const submission = yield* freshInput("retired");
+			yield* (yield* NotificationsRepository).createForUser({
+				isDisabled: false,
+				userId: submission.userId,
+				channelSpecifics: { kind: "ntfy", topic: "topic" },
+			});
+			const admitted = yield* admissions.admit(submission);
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db.update(user).set({ retiringAt: new Date() }).where(eq(user.id, submission.userId)),
+			);
+			const result = yield* deliverEnabledChannels({
+				notificationId: admitted.id,
+				accountUserId: submission.accountUserId,
+			}).pipe(Effect.exit);
+			assertExitFails(
+				result,
+				new DbError({ message: "Mutation command account is being retired" }),
+			);
+		}),
 	);
 });

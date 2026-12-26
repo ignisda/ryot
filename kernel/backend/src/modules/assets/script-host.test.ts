@@ -4,8 +4,7 @@ import { UploadBadRequest } from "@ryot-io/contract/modules/assets/schemas";
 import type { ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { automationRunSubject } from "@ryot-io/sandbox/host/run-input.test-support";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Ref } from "effect";
 
 import { makeSubjectRunInput } from "#modules/scripts/authorization/principal.test-support";
@@ -34,51 +33,42 @@ const makeManagedAssetsService = (calls: Ref.Ref<ReadonlyArray<AssetVerification
 			),
 	});
 
-it.effect(
-	"uses the trusted execution owner and returns no managed asset metadata",
-	() =>
-		Effect.gen(function* () {
-			const calls = yield* Ref.make<ReadonlyArray<AssetVerificationCall>>([]);
-			const host = yield* makeAssetsScriptHost.pipe(
-				Effect.provideService(ManagedAssetsService, makeManagedAssetsService(calls)),
-			);
-			const userId = UserId.make("execution-owner");
-			const locators = [{ type: "s3", key: "permanent/asset.webp" }] as const;
-			const input = makeSubjectRunInput({ userId, type: "user" });
+it.effect("uses the trusted execution owner and returns no managed asset metadata", () =>
+	Effect.gen(function* () {
+		const calls = yield* Ref.make<ReadonlyArray<AssetVerificationCall>>([]);
+		const host = yield* makeAssetsScriptHost.pipe(
+			Effect.provideService(ManagedAssetsService, makeManagedAssetsService(calls)),
+		);
+		const userId = UserId.make("execution-owner");
+		const locators = [{ type: "s3", key: "permanent/asset.webp" }] as const;
+		const input = makeSubjectRunInput({ userId, type: "user" });
 
-			expect(yield* host.verifyManagedAssets(input, locators)).toBeNull();
-			expect(
-				yield* host.verifyManagedAssets(
-					makeSubjectRunInput(automationRunSubject(userId)),
-					locators,
-				),
-			).toBeNull();
-			expect(yield* Ref.get(calls)).toEqual([
-				{ locators, ownerUserId: userId },
-				{ locators, ownerUserId: userId },
-			]);
-		}),
-	testTimeout,
+		expect(yield* host.verifyManagedAssets(input, locators)).toBeNull();
+		expect(
+			yield* host.verifyManagedAssets(makeSubjectRunInput(automationRunSubject(userId)), locators),
+		).toBeNull();
+		expect(yield* Ref.get(calls)).toEqual([
+			{ locators, ownerUserId: userId },
+			{ locators, ownerUserId: userId },
+		]);
+	}),
 );
 
-it.effect(
-	"fails closed when any locator is not owned by the trusted execution owner",
-	() =>
-		Effect.gen(function* () {
-			const calls = yield* Ref.make<ReadonlyArray<AssetVerificationCall>>([]);
-			const host = yield* makeAssetsScriptHost.pipe(
-				Effect.provideService(ManagedAssetsService, makeManagedAssetsService(calls)),
-			);
-			const userId = UserId.make("execution-owner");
-			const input = makeSubjectRunInput({ userId, type: "user" });
-			const failure = yield* host
-				.verifyManagedAssets(input, [{ type: "local", key: "foreign" }])
-				.pipe(Effect.flip);
+it.effect("fails closed when any locator is not owned by the trusted execution owner", () =>
+	Effect.gen(function* () {
+		const calls = yield* Ref.make<ReadonlyArray<AssetVerificationCall>>([]);
+		const host = yield* makeAssetsScriptHost.pipe(
+			Effect.provideService(ManagedAssetsService, makeManagedAssetsService(calls)),
+		);
+		const userId = UserId.make("execution-owner");
+		const input = makeSubjectRunInput({ userId, type: "user" });
+		const failure = yield* host
+			.verifyManagedAssets(input, [{ type: "local", key: "foreign" }])
+			.pipe(Effect.flip);
 
-			expect(failure.data).toEqual({ code: "asset-forbidden" });
-			expect(yield* Ref.get(calls)).toEqual([
-				{ ownerUserId: userId, locators: [{ type: "local", key: "foreign" }] },
-			]);
-		}),
-	testTimeout,
+		expect(failure.data).toEqual({ code: "asset-forbidden" });
+		expect(yield* Ref.get(calls)).toEqual([
+			{ ownerUserId: userId, locators: [{ type: "local", key: "foreign" }] },
+		]);
+	}),
 );

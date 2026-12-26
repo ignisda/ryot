@@ -15,11 +15,10 @@ import {
 import { genericImportChunkOperationIds } from "@ryot-io/plugin-backend-sdk/imports";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { makeRecordingTracer, recordedStatements } from "@ryot-io/testing/recording-tracer";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { layer } from "@voila.dev/effect-bun-test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, type Tracer } from "effect";
 
@@ -242,7 +241,6 @@ layer(
 					transferred: 0,
 				});
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"preserves the exact seven-day blocked deadline across Berlin's fall-back transition",
@@ -287,68 +285,64 @@ layer(
 					yield* repository.expireBlocked({ scope, now: DateTime.toDateUtc(deadlineAt) }),
 				).toBe(true);
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"encrypts prepared release state and binds it to its ingestion scope",
-		() =>
-			Effect.gen(function* () {
-				const database = yield* DatabaseSession;
-				const repository = yield* ImportsRepository;
-				const scope = yield* blockedRun();
-				const releasePlan = { ...plan, selection: { provider: "provider" } };
-				const marker = "prepared-release-private-value";
-				const preparedRelease = {
-					plan: releasePlan,
-					entitlement: "pro" as const,
-					state: {
-						...ingestionTestSource,
-						sourcePayload: { credential: marker },
-						executionSettings: {
-							userSettings: { timezone: "Pacific/Auckland" },
-							integration: {
-								name: null,
-								minimumProgress: 10,
-								maximumProgress: 90,
-								providerSpecifics: { token: marker, provider: "provider" },
-							},
+	test.effect("encrypts prepared release state and binds it to its ingestion scope", () =>
+		Effect.gen(function* () {
+			const database = yield* DatabaseSession;
+			const repository = yield* ImportsRepository;
+			const scope = yield* blockedRun();
+			const releasePlan = { ...plan, selection: { provider: "provider" } };
+			const marker = "prepared-release-private-value";
+			const preparedRelease = {
+				plan: releasePlan,
+				entitlement: "pro" as const,
+				state: {
+					...ingestionTestSource,
+					sourcePayload: { credential: marker },
+					executionSettings: {
+						userSettings: { timezone: "Pacific/Auckland" },
+						integration: {
+							name: null,
+							minimumProgress: 10,
+							maximumProgress: 90,
+							providerSpecifics: { token: marker, provider: "provider" },
 						},
 					},
-				};
-				const releasePins = {
-					executionId: `${scope.runId}-import`,
-					scriptId: ingestionTestSource.workflowScriptId,
-					pluginRevisionId: ingestionTestSource.pluginRevision.revisionId,
-					pluginConfigRevisionId: ingestionTestSource.pluginRevision.configRevisionId,
-				};
+				},
+			};
+			const releasePins = {
+				executionId: `${scope.runId}-import`,
+				scriptId: ingestionTestSource.workflowScriptId,
+				pluginRevisionId: ingestionTestSource.pluginRevision.revisionId,
+				pluginConfigRevisionId: ingestionTestSource.pluginRevision.configRevisionId,
+			};
 
-				yield* database.transaction(
-					repository.reserveIngestionPins(scope, releasePins, preparedRelease),
-				);
-				const [storedRun] = yield* database.run((db) =>
-					db
-						.select({ preparedRelease: tables.importRun.preparedRelease })
-						.from(tables.importRun)
-						.where(eq(tables.importRun.id, scope.runId))
-						.limit(1),
-				);
-				assert(storedRun?.preparedRelease);
-				expect(storedRun.preparedRelease).toMatchObject({ plan: releasePlan, entitlement: "pro" });
-				expect(stableStringify(storedRun.preparedRelease)).not.toContain(marker);
-				expect(stableStringify(storedRun.preparedRelease)).not.toContain("Pacific/Auckland");
-				expect(yield* repository.getPreparedRelease(scope)).toEqual(preparedRelease);
+			yield* database.transaction(
+				repository.reserveIngestionPins(scope, releasePins, preparedRelease),
+			);
+			const [storedRun] = yield* database.run((db) =>
+				db
+					.select({ preparedRelease: tables.importRun.preparedRelease })
+					.from(tables.importRun)
+					.where(eq(tables.importRun.id, scope.runId))
+					.limit(1),
+			);
+			assert(storedRun?.preparedRelease);
+			expect(storedRun.preparedRelease).toMatchObject({ plan: releasePlan, entitlement: "pro" });
+			expect(stableStringify(storedRun.preparedRelease)).not.toContain(marker);
+			expect(stableStringify(storedRun.preparedRelease)).not.toContain("Pacific/Auckland");
+			expect(yield* repository.getPreparedRelease(scope)).toEqual(preparedRelease);
 
-				const otherScope = yield* blockedRun();
-				yield* database.run((db) =>
-					db
-						.update(tables.importRun)
-						.set({ pins: releasePins, preparedRelease: storedRun.preparedRelease })
-						.where(eq(tables.importRun.id, otherScope.runId)),
-				);
-				const crossScope = yield* Effect.exit(repository.getPreparedRelease(otherScope));
-				expect(crossScope._tag).toBe("Failure");
-			}),
-		testTimeout,
+			const otherScope = yield* blockedRun();
+			yield* database.run((db) =>
+				db
+					.update(tables.importRun)
+					.set({ pins: releasePins, preparedRelease: storedRun.preparedRelease })
+					.where(eq(tables.importRun.id, otherScope.runId)),
+			);
+			const crossScope = yield* Effect.exit(repository.getPreparedRelease(otherScope));
+			expect(crossScope._tag).toBe("Failure");
+		}),
 	);
 
 	test.effect(
@@ -411,47 +405,41 @@ layer(
 					}),
 				).toBe(true);
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"starts competing deliveries in acceptance order",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* ImportsRepository;
-				const database = yield* DatabaseSession;
-				const runs = [yield* blockedRun(), yield* blockedRun()];
-				const [earlier, later] = (yield* database.run((db) =>
-					db
-						.select({ runId: tables.importRun.id })
-						.from(tables.importRun)
-						.where(
-							inArray(
-								tables.importRun.id,
-								runs.map(({ runId }) => runId),
-							),
-						)
-						.orderBy(asc(tables.importRun.createdAt), asc(tables.importRun.id)),
-				)).map(({ runId }) => runs.find((run) => run.runId === runId));
-				assert(earlier && later);
-				for (const scope of [earlier, later]) {
-					expect(yield* repository.releaseBlocked({ plan, pins, scope, now: acceptedAt })).toBe(
-						true,
-					);
-				}
-				const start = (scope: IngestionScope) =>
-					repository.startIntegrationIngestion({ scope, integrationId, startedAt: acceptedAt });
-				expect(yield* start(later)).toBe(false);
-				expect(yield* start(earlier)).toBe(true);
-				expect(
-					yield* repository.settleIngestion({
-						scope: earlier,
-						status: "completed",
-						finishedAt: acceptedAt,
-					}),
-				).toBe(true);
-				expect(yield* start(later)).toBe(true);
-			}),
-		testTimeout,
+	test.effect("starts competing deliveries in acceptance order", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const database = yield* DatabaseSession;
+			const runs = [yield* blockedRun(), yield* blockedRun()];
+			const [earlier, later] = (yield* database.run((db) =>
+				db
+					.select({ runId: tables.importRun.id })
+					.from(tables.importRun)
+					.where(
+						inArray(
+							tables.importRun.id,
+							runs.map(({ runId }) => runId),
+						),
+					)
+					.orderBy(asc(tables.importRun.createdAt), asc(tables.importRun.id)),
+			)).map(({ runId }) => runs.find((run) => run.runId === runId));
+			assert(earlier && later);
+			for (const scope of [earlier, later]) {
+				expect(yield* repository.releaseBlocked({ plan, pins, scope, now: acceptedAt })).toBe(true);
+			}
+			const start = (scope: IngestionScope) =>
+				repository.startIntegrationIngestion({ scope, integrationId, startedAt: acceptedAt });
+			expect(yield* start(later)).toBe(false);
+			expect(yield* start(earlier)).toBe(true);
+			expect(
+				yield* repository.settleIngestion({
+					scope: earlier,
+					status: "completed",
+					finishedAt: acceptedAt,
+				}),
+			).toBe(true);
+			expect(yield* start(later)).toBe(true);
+		}),
 	);
 	test.effect(
 		"expiry and cancellation retire a prepared release without extending its acceptance deadline",
@@ -497,7 +485,6 @@ layer(
 					expect((yield* repository.getRunById(run))?.updatedAt).toBe(settled?.updatedAt);
 				}
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"retains the prepared release atomically, rejects replanning, and preserves the original deadline",
@@ -542,7 +529,6 @@ layer(
 					deadline.toISOString(),
 				);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"fences admission and release before integration deletion even when admission raced retirement",
@@ -671,7 +657,6 @@ layer(
 					released: true,
 				});
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"fences manual admission before installation cleanup and retains its locator owners",
@@ -718,7 +703,6 @@ layer(
 					expect(retired.map((run) => run.id)).toContain(admission.value.id);
 				}
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"releases once, keeps the fixed deadline, and does not expire a released delivery",
@@ -746,178 +730,160 @@ layer(
 				expect(yield* repository.startIngestion({ scope, startedAt: deadline })).toBe(true);
 				expect(yield* repository.startIngestion({ scope, startedAt: deadline })).toBe(false);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"expiry wins over release at the exact deadline and records a setup reason",
-		() =>
-			Effect.gen(function* () {
-				const scope = yield* blockedRun();
-				const repository = yield* ImportsRepository;
-				expect(yield* repository.expireBlocked({ scope, now: acceptedAt })).toBe(false);
-				yield* (yield* DatabaseSession).transaction(repository.publishCapture(scope, capture));
-				const results = yield* Effect.all(
-					[
-						repository.releaseBlocked({ plan, pins, scope, now: deadline }),
-						repository.expireBlocked({ scope, now: deadline }),
-					],
-					{ concurrency: "unbounded" },
-				);
-				expect(results).toEqual([false, true]);
-				expect(yield* repository.getIngestionRun(scope)).toMatchObject({
-					status: "expired",
-					blockReasons: reasons,
-					finishedAt: deadline.toISOString(),
-					expiryReason: "setup-deadline-expired",
-				});
-				expect(yield* repository.cancelIngestion(scope)).toBe(false);
-				expect(yield* repository.releaseCapture(scope, capture.id)).toBe(true);
-			}),
-		testTimeout,
+	test.effect("expiry wins over release at the exact deadline and records a setup reason", () =>
+		Effect.gen(function* () {
+			const scope = yield* blockedRun();
+			const repository = yield* ImportsRepository;
+			expect(yield* repository.expireBlocked({ scope, now: acceptedAt })).toBe(false);
+			yield* (yield* DatabaseSession).transaction(repository.publishCapture(scope, capture));
+			const results = yield* Effect.all(
+				[
+					repository.releaseBlocked({ plan, pins, scope, now: deadline }),
+					repository.expireBlocked({ scope, now: deadline }),
+				],
+				{ concurrency: "unbounded" },
+			);
+			expect(results).toEqual([false, true]);
+			expect(yield* repository.getIngestionRun(scope)).toMatchObject({
+				status: "expired",
+				blockReasons: reasons,
+				finishedAt: deadline.toISOString(),
+				expiryReason: "setup-deadline-expired",
+			});
+			expect(yield* repository.cancelIngestion(scope)).toBe(false);
+			expect(yield* repository.releaseCapture(scope, capture.id)).toBe(true);
+		}),
 	);
 
-	test.effect(
-		"selects one winner between blocked cancellation and expiry",
-		() =>
-			Effect.gen(function* () {
-				const scope = yield* blockedRun();
-				const repository = yield* ImportsRepository;
-				const winners = yield* Effect.all(
-					[repository.cancelIngestion(scope), repository.expireBlocked({ scope, now: deadline })],
-					{ concurrency: "unbounded" },
-				);
-				expect(winners.filter(Boolean)).toHaveLength(1);
-				expect(yield* repository.releaseBlocked({ plan, pins, scope, now: acceptedAt })).toBe(
-					false,
-				);
-				expect(yield* repository.startIngestion({ scope, startedAt: acceptedAt })).toBe(false);
-			}),
-		testTimeout,
+	test.effect("selects one winner between blocked cancellation and expiry", () =>
+		Effect.gen(function* () {
+			const scope = yield* blockedRun();
+			const repository = yield* ImportsRepository;
+			const winners = yield* Effect.all(
+				[repository.cancelIngestion(scope), repository.expireBlocked({ scope, now: deadline })],
+				{ concurrency: "unbounded" },
+			);
+			expect(winners.filter(Boolean)).toHaveLength(1);
+			expect(yield* repository.releaseBlocked({ plan, pins, scope, now: acceptedAt })).toBe(false);
+			expect(yield* repository.startIngestion({ scope, startedAt: acceptedAt })).toBe(false);
+		}),
 	);
 
-	test.effect(
-		"arbitrates release against cancellation and start against cancellation",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* ImportsRepository;
-				const scope = yield* blockedRun();
-				const results = yield* Effect.all(
-					[
-						repository.releaseBlocked({ plan, pins, scope, now: acceptedAt }),
-						repository.cancelIngestion(scope),
-					],
-					{ concurrency: "unbounded" },
-				);
-				expect(results[1]).toBe(true);
-				expect(yield* repository.getIngestionRun(scope)).toMatchObject({ status: "cancelling" });
-				const pending = yield* blockedRun();
-				yield* repository.releaseBlocked({ plan, pins, scope: pending, now: acceptedAt });
-				const starts = yield* Effect.all(
-					[
-						repository.startIngestion({ scope: pending, startedAt: acceptedAt }),
-						repository.cancelIngestion(pending),
-					],
-					{ concurrency: "unbounded" },
-				);
-				expect(starts[1]).toBe(true);
-				expect(yield* repository.getIngestionRun(pending)).toMatchObject({ status: "cancelling" });
-				expect(yield* repository.startIngestion({ scope: pending, startedAt: acceptedAt })).toBe(
-					false,
-				);
-			}),
-		testTimeout,
+	test.effect("arbitrates release against cancellation and start against cancellation", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const scope = yield* blockedRun();
+			const results = yield* Effect.all(
+				[
+					repository.releaseBlocked({ plan, pins, scope, now: acceptedAt }),
+					repository.cancelIngestion(scope),
+				],
+				{ concurrency: "unbounded" },
+			);
+			expect(results[1]).toBe(true);
+			expect(yield* repository.getIngestionRun(scope)).toMatchObject({ status: "cancelling" });
+			const pending = yield* blockedRun();
+			yield* repository.releaseBlocked({ plan, pins, scope: pending, now: acceptedAt });
+			const starts = yield* Effect.all(
+				[
+					repository.startIngestion({ scope: pending, startedAt: acceptedAt }),
+					repository.cancelIngestion(pending),
+				],
+				{ concurrency: "unbounded" },
+			);
+			expect(starts[1]).toBe(true);
+			expect(yield* repository.getIngestionRun(pending)).toMatchObject({ status: "cancelling" });
+			expect(yield* repository.startIngestion({ scope: pending, startedAt: acceptedAt })).toBe(
+				false,
+			);
+		}),
 	);
 
-	test.effect(
-		"fences other users on reads and transitions",
-		() =>
-			Effect.gen(function* () {
-				const scope = yield* blockedRun();
-				const repository = yield* ImportsRepository;
-				const denied = { ...scope, userId: UserId.make("other-user") };
-				expect(yield* repository.getIngestionRun(denied)).toBeNull();
-				expect(yield* repository.getIngestionRunControl(denied)).toBeNull();
-				expect(
-					yield* repository.releaseBlocked({ plan, pins, scope: denied, now: acceptedAt }),
-				).toBe(false);
-				expect(yield* repository.expireBlocked({ scope: denied, now: deadline })).toBe(false);
-				expect(yield* repository.cancelIngestion(denied)).toBe(false);
-			}),
-		testTimeout,
+	test.effect("fences other users on reads and transitions", () =>
+		Effect.gen(function* () {
+			const scope = yield* blockedRun();
+			const repository = yield* ImportsRepository;
+			const denied = { ...scope, userId: UserId.make("other-user") };
+			expect(yield* repository.getIngestionRun(denied)).toBeNull();
+			expect(yield* repository.getIngestionRunControl(denied)).toBeNull();
+			expect(yield* repository.releaseBlocked({ plan, pins, scope: denied, now: acceptedAt })).toBe(
+				false,
+			);
+			expect(yield* repository.expireBlocked({ scope: denied, now: deadline })).toBe(false);
+			expect(yield* repository.cancelIngestion(denied)).toBe(false);
+		}),
 	);
 
-	test.effect(
-		"reads live execution control with one statement for a populated run",
-		() =>
-			Effect.gen(function* () {
-				const scope = yield* runningRun();
-				const repository = yield* ImportsRepository;
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db
-						.insert(tables.plugin)
-						.values({
-							status: "inactive",
-							id: "control-plugin",
-							packageId: PluginPackageId.make("control/plugin"),
-						}),
-				);
-				yield* session.run((db) =>
-					db
-						.insert(tables.pluginInstallation)
-						.values({ userId, id: "control-installation", pluginId: "control-plugin" }),
-				);
-				yield* session.run((db) =>
-					db
-						.update(tables.importRun)
-						.set({ pluginInstallationId: "control-installation" })
-						.where(eq(tables.importRun.id, scope.runId)),
-				);
-				yield* session.transaction(
-					Effect.gen(function* () {
-						yield* repository.publishCapture(scope, capture);
-						for (let ordinal = 0; ordinal < 25; ordinal++) {
-							const item = { ...batch, ordinal, id: `control-batch-${ordinal}` };
-							yield* repository.registerBatch(scope, item, []);
-							yield* repository.startBatch(scope, item.id);
-							yield* repository.projectBatch(scope, { ...item, summary, state: "applied" });
-							yield* repository.putActivity(scope, {
-								wait: null,
-								completed: 1,
-								parentId: null,
-								kind: "writing",
-								exactTotal: null,
-								state: "running",
-								batchId: item.id,
-								id: `control-activity-${ordinal}`,
-								lastAdvancedAt: acceptedAt.toISOString(),
-								unit: { key: "test.records", namespace: "plugin" },
-							});
-						}
+	test.effect("reads live execution control with one statement for a populated run", () =>
+		Effect.gen(function* () {
+			const scope = yield* runningRun();
+			const repository = yield* ImportsRepository;
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db
+					.insert(tables.plugin)
+					.values({
+						status: "inactive",
+						id: "control-plugin",
+						packageId: PluginPackageId.make("control/plugin"),
 					}),
-				);
-				const spans: Tracer.Span[] = [];
-				const control = yield* repository
-					.getIngestionRunControl(scope)
-					.pipe(Effect.withTracer(makeRecordingTracer(spans)));
-				const statements = recordedStatements(spans);
-				expect(statements).toHaveLength(1);
-				expect(statements[0]).toContain('from "import_run"');
-				expect(statements[0]).not.toMatch(/import_item|import_activity/);
-				expect(control).toMatchObject({
-					plan,
-					pins,
-					id: scope.runId,
-					status: "running",
-					pluginId: "control-plugin",
-				});
-				expect(control).not.toHaveProperty("summary");
-				expect(control).not.toHaveProperty("activities");
-				yield* repository.cancelIngestion(scope);
-				expect((yield* repository.getIngestionRunControl(scope))?.status).toBe("cancelling");
-			}),
-		testTimeout,
+			);
+			yield* session.run((db) =>
+				db
+					.insert(tables.pluginInstallation)
+					.values({ userId, id: "control-installation", pluginId: "control-plugin" }),
+			);
+			yield* session.run((db) =>
+				db
+					.update(tables.importRun)
+					.set({ pluginInstallationId: "control-installation" })
+					.where(eq(tables.importRun.id, scope.runId)),
+			);
+			yield* session.transaction(
+				Effect.gen(function* () {
+					yield* repository.publishCapture(scope, capture);
+					for (let ordinal = 0; ordinal < 25; ordinal++) {
+						const item = { ...batch, ordinal, id: `control-batch-${ordinal}` };
+						yield* repository.registerBatch(scope, item, []);
+						yield* repository.startBatch(scope, item.id);
+						yield* repository.projectBatch(scope, { ...item, summary, state: "applied" });
+						yield* repository.putActivity(scope, {
+							wait: null,
+							completed: 1,
+							parentId: null,
+							kind: "writing",
+							exactTotal: null,
+							state: "running",
+							batchId: item.id,
+							id: `control-activity-${ordinal}`,
+							lastAdvancedAt: acceptedAt.toISOString(),
+							unit: { key: "test.records", namespace: "plugin" },
+						});
+					}
+				}),
+			);
+			const spans: Tracer.Span[] = [];
+			const control = yield* repository
+				.getIngestionRunControl(scope)
+				.pipe(Effect.withTracer(makeRecordingTracer(spans)));
+			const statements = recordedStatements(spans);
+			expect(statements).toHaveLength(1);
+			expect(statements[0]).toContain('from "import_run"');
+			expect(statements[0]).not.toMatch(/import_item|import_activity/);
+			expect(control).toMatchObject({
+				plan,
+				pins,
+				id: scope.runId,
+				status: "running",
+				pluginId: "control-plugin",
+			});
+			expect(control).not.toHaveProperty("summary");
+			expect(control).not.toHaveProperty("activities");
+			yield* repository.cancelIngestion(scope);
+			expect((yield* repository.getIngestionRunControl(scope))?.status).toBe("cancelling");
+		}),
 	);
 
 	test.effect(
@@ -957,7 +923,6 @@ layer(
 				expect(yield* repository.getCapture(scope, capture.id)).toEqual(capture);
 				expect(yield* repository.getCapture(scope, "late-page")).toBeNull();
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1018,87 +983,75 @@ layer(
 				);
 				expect(failure.message).toBe("Ingestion operation belongs to another batch");
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"starts a batch once and retains only started owners",
-		() =>
-			Effect.gen(function* () {
-				const scope = yield* runningRun();
-				const repository = yield* ImportsRepository;
-				const session = yield* DatabaseSession;
-				yield* session.transaction(repository.publishCapture(scope, capture));
-				yield* session.transaction(repository.registerBatch(scope, batch, []));
-				expect(yield* repository.hasStartedBatch(scope)).toBe(false);
-				const changed = { ...batch, ordinal: 1 };
-				assertExitFails(
-					yield* Effect.exit(session.transaction(repository.registerBatch(scope, changed, []))),
-					new DbError({ message: "Batch identity conflict" }),
-				);
-				assertExitFails(
-					yield* Effect.exit(
-						session.transaction(repository.projectBatch(scope, { ...changed, state: "applied" })),
-					),
-					new DbError({ message: "Batch identity conflict" }),
-				);
-				expect(yield* session.transaction(repository.startBatch(scope, batch.id))).toBe(true);
-				expect(yield* repository.listBatches(scope)).toEqual([
-					{ result: null, data: { ...batch, state: "applying" } },
-				]);
-				expect(yield* repository.hasStartedBatch(scope)).toBe(true);
-				expect(yield* session.transaction(repository.startBatch(scope, batch.id))).toBe(false);
-				expect(yield* session.transaction(repository.startBatch(scope, "missing"))).toBe(false);
-				yield* session.transaction(repository.projectBatch(scope, { ...batch, state: "applied" }));
-				expect(yield* session.transaction(repository.startBatch(scope, batch.id))).toBe(false);
-				expect(yield* repository.hasStartedBatch(scope)).toBe(true);
-			}),
-		testTimeout,
+	test.effect("starts a batch once and retains only started owners", () =>
+		Effect.gen(function* () {
+			const scope = yield* runningRun();
+			const repository = yield* ImportsRepository;
+			const session = yield* DatabaseSession;
+			yield* session.transaction(repository.publishCapture(scope, capture));
+			yield* session.transaction(repository.registerBatch(scope, batch, []));
+			expect(yield* repository.hasStartedBatch(scope)).toBe(false);
+			const changed = { ...batch, ordinal: 1 };
+			assertExitFails(
+				yield* Effect.exit(session.transaction(repository.registerBatch(scope, changed, []))),
+				new DbError({ message: "Batch identity conflict" }),
+			);
+			assertExitFails(
+				yield* Effect.exit(
+					session.transaction(repository.projectBatch(scope, { ...changed, state: "applied" })),
+				),
+				new DbError({ message: "Batch identity conflict" }),
+			);
+			expect(yield* session.transaction(repository.startBatch(scope, batch.id))).toBe(true);
+			expect(yield* repository.listBatches(scope)).toEqual([
+				{ result: null, data: { ...batch, state: "applying" } },
+			]);
+			expect(yield* repository.hasStartedBatch(scope)).toBe(true);
+			expect(yield* session.transaction(repository.startBatch(scope, batch.id))).toBe(false);
+			expect(yield* session.transaction(repository.startBatch(scope, "missing"))).toBe(false);
+			yield* session.transaction(repository.projectBatch(scope, { ...batch, state: "applied" }));
+			expect(yield* session.transaction(repository.startBatch(scope, batch.id))).toBe(false);
+			expect(yield* repository.hasStartedBatch(scope)).toBe(true);
+		}),
 	);
 
-	test.effect(
-		"cancellation before batch start leaves its pending owner unstarted",
-		() =>
-			Effect.gen(function* () {
-				const scope = yield* runningRun();
-				const repository = yield* ImportsRepository;
-				const session = yield* DatabaseSession;
-				yield* session.transaction(repository.publishCapture(scope, capture));
-				yield* session.transaction(repository.registerBatch(scope, batch, []));
-				expect(yield* repository.cancelIngestion(scope)).toBe(true);
-				const exit = yield* Effect.exit(
-					session.transaction(repository.startBatch(scope, batch.id)),
-				);
-				assertExitFails(exit, new DbError({ message: "Ingestion owner is not active" }));
-				expect(yield* repository.listBatches(scope)).toEqual([{ data: batch, result: null }]);
-				expect(yield* repository.hasStartedBatch(scope)).toBe(false);
-			}),
-		testTimeout,
+	test.effect("cancellation before batch start leaves its pending owner unstarted", () =>
+		Effect.gen(function* () {
+			const scope = yield* runningRun();
+			const repository = yield* ImportsRepository;
+			const session = yield* DatabaseSession;
+			yield* session.transaction(repository.publishCapture(scope, capture));
+			yield* session.transaction(repository.registerBatch(scope, batch, []));
+			expect(yield* repository.cancelIngestion(scope)).toBe(true);
+			const exit = yield* Effect.exit(session.transaction(repository.startBatch(scope, batch.id)));
+			assertExitFails(exit, new DbError({ message: "Ingestion owner is not active" }));
+			expect(yield* repository.listBatches(scope)).toEqual([{ data: batch, result: null }]);
+			expect(yield* repository.hasStartedBatch(scope)).toBe(false);
+		}),
 	);
 
-	test.effect(
-		"rolls back registration and batch start together",
-		() =>
-			Effect.gen(function* () {
-				const scope = yield* runningRun();
-				const repository = yield* ImportsRepository;
-				const session = yield* DatabaseSession;
-				yield* session.transaction(repository.publishCapture(scope, capture));
-				const error = new DbError({ message: "Admission failed" });
-				const exit = yield* Effect.exit(
-					session.transaction(
-						Effect.gen(function* () {
-							yield* repository.registerBatch(scope, batch, []);
-							expect(yield* repository.startBatch(scope, batch.id)).toBe(true);
-							return yield* error;
-						}),
-					),
-				);
-				assertExitFails(exit, error);
-				expect(yield* repository.listBatches(scope)).toEqual([]);
-				expect(yield* repository.hasStartedBatch(scope)).toBe(false);
-			}),
-		testTimeout,
+	test.effect("rolls back registration and batch start together", () =>
+		Effect.gen(function* () {
+			const scope = yield* runningRun();
+			const repository = yield* ImportsRepository;
+			const session = yield* DatabaseSession;
+			yield* session.transaction(repository.publishCapture(scope, capture));
+			const error = new DbError({ message: "Admission failed" });
+			const exit = yield* Effect.exit(
+				session.transaction(
+					Effect.gen(function* () {
+						yield* repository.registerBatch(scope, batch, []);
+						expect(yield* repository.startBatch(scope, batch.id)).toBe(true);
+						return yield* error;
+					}),
+				),
+			);
+			assertExitFails(exit, error);
+			expect(yield* repository.listBatches(scope)).toEqual([]);
+			expect(yield* repository.hasStartedBatch(scope)).toBe(false);
+		}),
 	);
 
 	test.effect(
@@ -1156,7 +1109,6 @@ layer(
 					status: "cancelled",
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1238,7 +1190,6 @@ layer(
 				expect(yield* repository.getCapture(scope, capture.id)).toBeNull();
 				expect(yield* repository.getIngestionRun(scope)).toBeNull();
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1285,7 +1236,6 @@ layer(
 				assert(run);
 				expect(run.summary).toEqual([]);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"seals collected inputs while allowing prepared application captures and requires their applied batches",
@@ -1309,7 +1259,6 @@ layer(
 				);
 				expect(yield* repository.isIngestionApplied(scope)).toBe(true);
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"arbitrates completed admission against rollback without replacing a retained pin",
@@ -1340,7 +1289,6 @@ layer(
 					))._tag,
 				).toBe("Failure");
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"keeps the first durable reservation across concurrent encrypted-byte proposals",
@@ -1388,7 +1336,6 @@ layer(
 					))._tag,
 				).toBe("Failure");
 			}),
-		testTimeout,
 	);
 	test.effect(
 		"reuses the original Data submission under races and preserves changed-document conflict evidence",
@@ -1443,42 +1390,38 @@ layer(
 				expect(next.created).toBe(true);
 				expect(next.runId).not.toBe(changed.runId);
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"fences a reserved publication before dispatch when retirement wins",
-		() =>
-			Effect.gen(function* () {
-				const scope = yield* runningRun();
-				const repository = yield* ImportsRepository;
-				const session = yield* DatabaseSession;
-				const reservation = {
-					ordinal: 64,
-					checkpoint: null,
-					id: "pending-page",
-					recoveryBytes: "YQ==",
-					captureState: "sealed" as const,
-					inputFingerprint: "fingerprint",
-					capturePhase: "collection" as const,
-					payload: { byteSize: 1, locator: "owned", checksum: "checksum" },
-				};
-				yield* session.transaction(repository.reservePayload(scope, reservation));
-				yield* session.transaction(repository.stopPayloadWrites(scope));
-				expect(yield* repository.getPayloadReservation(scope, reservation.id)).toMatchObject({
-					retiring: true,
-					writeStarted: false,
-				});
-				expect(
-					(yield* Effect.exit(
-						session.transaction(repository.startPayloadWrite(scope, reservation.id)),
-					))._tag,
-				).toBe("Failure");
-				expect(
-					(yield* Effect.exit(session.transaction(repository.reservePayload(scope, reservation))))
-						._tag,
-				).toBe("Failure");
-			}),
-		testTimeout,
+	test.effect("fences a reserved publication before dispatch when retirement wins", () =>
+		Effect.gen(function* () {
+			const scope = yield* runningRun();
+			const repository = yield* ImportsRepository;
+			const session = yield* DatabaseSession;
+			const reservation = {
+				ordinal: 64,
+				checkpoint: null,
+				id: "pending-page",
+				recoveryBytes: "YQ==",
+				captureState: "sealed" as const,
+				inputFingerprint: "fingerprint",
+				capturePhase: "collection" as const,
+				payload: { byteSize: 1, locator: "owned", checksum: "checksum" },
+			};
+			yield* session.transaction(repository.reservePayload(scope, reservation));
+			yield* session.transaction(repository.stopPayloadWrites(scope));
+			expect(yield* repository.getPayloadReservation(scope, reservation.id)).toMatchObject({
+				retiring: true,
+				writeStarted: false,
+			});
+			expect(
+				(yield* Effect.exit(
+					session.transaction(repository.startPayloadWrite(scope, reservation.id)),
+				))._tag,
+			).toBe("Failure");
+			expect(
+				(yield* Effect.exit(session.transaction(repository.reservePayload(scope, reservation))))
+					._tag,
+			).toBe("Failure");
+		}),
 	);
 	test.effect(
 		"finds the run an admission key started, admitted once its plan is pinned, and keeps one per user, source and key",
@@ -1523,6 +1466,5 @@ layer(
 					}),
 				).toBeNull();
 			}),
-		testTimeout,
 	);
 });

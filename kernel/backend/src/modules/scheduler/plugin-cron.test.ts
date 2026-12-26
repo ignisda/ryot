@@ -9,9 +9,8 @@ import {
 	testPluginPackageId,
 } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { it, layer } from "@voila.dev/effect-bun-test";
 import { Context, Deferred, Effect, Fiber, Layer, Ref } from "effect";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
@@ -246,27 +245,24 @@ const gatedSelectionLayer = (plugins: ReadonlyArray<PluginRegistryEntry>) =>
 	);
 
 layer(makeLayer({ plugins: [normalizedPlugin("fixture")] }))((test) => {
-	test.effect(
-		"dispatches due plugin crons as deterministic system sandbox runs",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				yield* service.dispatchDue(60_000);
-				expect(yield* yield* DispatchedRuns).toEqual([
-					{
+	test.effect("dispatches due plugin crons as deterministic system sandbox runs", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			yield* service.dispatchDue(60_000);
+			expect(yield* yield* DispatchedRuns).toEqual([
+				{
+					executionId: "plugin-cron-10-fixture-id-12-fixture-cron-60000",
+					payload: {
+						input: {},
+						lane: "background",
+						resolutionMode: "exact",
+						subject: { type: "system" },
+						scriptId: SandboxScriptId.make("fixture-script-id"),
 						executionId: "plugin-cron-10-fixture-id-12-fixture-cron-60000",
-						payload: {
-							input: {},
-							lane: "background",
-							resolutionMode: "exact",
-							subject: { type: "system" },
-							scriptId: SandboxScriptId.make("fixture-script-id"),
-							executionId: "plugin-cron-10-fixture-id-12-fixture-cron-60000",
-						},
 					},
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 });
 
@@ -278,19 +274,16 @@ layer(
 		],
 	}),
 )((test) => {
-	test.effect(
-		"gives same-name system schedules independent local-owner execution ids",
-		() =>
-			Effect.gen(function* () {
-				yield* (yield* PluginCronService).dispatchDue(60_000);
-				expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId).sort()).toEqual(
-					[
-						pluginCronExecutionId("first-id", "whiskey-cron", 60_000),
-						pluginCronExecutionId("second-id", "whiskey-cron", 60_000),
-					].sort(),
-				);
-			}),
-		testTimeout,
+	test.effect("gives same-name system schedules independent local-owner execution ids", () =>
+		Effect.gen(function* () {
+			yield* (yield* PluginCronService).dispatchDue(60_000);
+			expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId).sort()).toEqual(
+				[
+					pluginCronExecutionId("first-id", "whiskey-cron", 60_000),
+					pluginCronExecutionId("second-id", "whiskey-cron", 60_000),
+				].sort(),
+			);
+		}),
 	);
 });
 
@@ -300,36 +293,30 @@ layer(
 		plugins: [normalizedPlugin("fixture", { tier: "infrequent" })],
 	}),
 )((test) => {
-	test.effect(
-		"resolves infrequent plugin cron schedules from application config",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				yield* service.dispatchDue(60_000);
-				expect(yield* yield* DispatchedRuns).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("resolves infrequent plugin cron schedules from application config", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			yield* service.dispatchDue(60_000);
+			expect(yield* yield* DispatchedRuns).toHaveLength(1);
+		}),
 	);
 });
 
 const midnight = Date.UTC(2026, 0, 2);
 
 layer(makeLayer({ plugins: [normalizedPlugin("fixture", { tier: "infrequent" })] }))((test) => {
-	test.effect(
-		"runs the latest slot missed before boot under the execution id its tick uses",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				yield* service.dispatchMissed(midnight + 6 * 60 * 60_000, () =>
-					Effect.succeed(new Set<string>()),
-				);
-				yield* service.dispatchDue(midnight);
-				expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
-					pluginCronExecutionId("fixture-id", "fixture-cron", midnight),
-					pluginCronExecutionId("fixture-id", "fixture-cron", midnight),
-				]);
-			}),
-		testTimeout,
+	test.effect("runs the latest slot missed before boot under the execution id its tick uses", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			yield* service.dispatchMissed(midnight + 6 * 60 * 60_000, () =>
+				Effect.succeed(new Set<string>()),
+			);
+			yield* service.dispatchDue(midnight);
+			expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
+				pluginCronExecutionId("fixture-id", "fixture-cron", midnight),
+				pluginCronExecutionId("fixture-id", "fixture-cron", midnight),
+			]);
+		}),
 	);
 });
 
@@ -342,25 +329,19 @@ layer(
 		],
 	}),
 )((test) => {
-	test.effect(
-		"skips settled cron slots at startup while dispatching missing work",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				const slot = (name: string) =>
-					pluginCronExecutionId(`${name}-id`, `${name}-cron`, midnight);
-				yield* service.dispatchMissed(midnight + 1, (workflow, ids) => {
-					expect(workflow).toBe("ScriptExecutionWorkflow");
-					expect(new Set(ids)).toEqual(
-						new Set([slot("failed"), slot("missing"), slot("succeeded")]),
-					);
-					return Effect.succeed(new Set([slot("failed"), slot("succeeded")]));
-				});
-				expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
-					slot("missing"),
-				]);
-			}),
-		testTimeout,
+	test.effect("skips settled cron slots at startup while dispatching missing work", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			const slot = (name: string) => pluginCronExecutionId(`${name}-id`, `${name}-cron`, midnight);
+			yield* service.dispatchMissed(midnight + 1, (workflow, ids) => {
+				expect(workflow).toBe("ScriptExecutionWorkflow");
+				expect(new Set(ids)).toEqual(new Set([slot("failed"), slot("missing"), slot("succeeded")]));
+				return Effect.succeed(new Set([slot("failed"), slot("succeeded")]));
+			});
+			expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
+				slot("missing"),
+			]);
+		}),
 	);
 });
 
@@ -370,32 +351,26 @@ layer(
 		plugins: [normalizedPlugin("fixture", { tier: "infrequent" })],
 	}),
 )((test) => {
-	test.effect(
-		"skips infrequent plugin crons when the configured schedule is invalid",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				yield* service.dispatchDue(60_000);
-				expect(yield* yield* DispatchedRuns).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("skips infrequent plugin crons when the configured schedule is invalid", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			yield* service.dispatchDue(60_000);
+			expect(yield* yield* DispatchedRuns).toEqual([]);
+		}),
 	);
 });
 
 layer(makeLayer())((test) => {
-	test.effect(
-		"observes hot-loaded snapshots without scheduler registration",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				yield* service.dispatchDue(60_000);
-				yield* (yield* PluginCatalog).load(normalizedPlugin("hot"));
-				yield* service.dispatchDue(120_000);
-				expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
-					"plugin-cron-6-hot-id-8-hot-cron-120000",
-				]);
-			}),
-		testTimeout,
+	test.effect("observes hot-loaded snapshots without scheduler registration", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			yield* service.dispatchDue(60_000);
+			yield* (yield* PluginCatalog).load(normalizedPlugin("hot"));
+			yield* service.dispatchDue(120_000);
+			expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
+				"plugin-cron-6-hot-id-8-hot-cron-120000",
+			]);
+		}),
 	);
 });
 
@@ -421,7 +396,6 @@ layer(gatedSelectionLayer([normalizedPlugin("fixture")]))((test) => {
 					scriptId: SandboxScriptId.make("fixture-compiled-id"),
 				});
 			}),
-		testTimeout,
 	);
 });
 
@@ -431,17 +405,14 @@ layer(
 		failingExecutionId: "plugin-cron-10-missing-id-12-missing-cron-60000",
 	}),
 )((test) => {
-	test.effect(
-		"isolates unavailable and failed cron dispatches",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				yield* service.dispatchDue(60_000);
-				expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
-					"plugin-cron-10-working-id-12-working-cron-60000",
-				]);
-			}),
-		testTimeout,
+	test.effect("isolates unavailable and failed cron dispatches", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			yield* service.dispatchDue(60_000);
+			expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
+				"plugin-cron-10-working-id-12-working-cron-60000",
+			]);
+		}),
 	);
 });
 
@@ -518,51 +489,45 @@ layer(
 		privateCronSchedule("installation-2", "user-2"),
 	]),
 )((test) => {
-	test.effect(
-		"dispatches one private cron per installation with its owner subject",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				yield* service.dispatchDue(60_000);
-				expect(yield* yield* DispatchedRuns).toEqual([
-					{
+	test.effect("dispatches one private cron per installation with its owner subject", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			yield* service.dispatchDue(60_000);
+			expect(yield* yield* DispatchedRuns).toEqual([
+				{
+					executionId: "private-plugin-cron-14-installation-1-12-private-cron-60000",
+					payload: {
+						input: {},
+						lane: "background",
+						resolutionMode: "exact",
+						subject: { type: "user", userId: "user-1" },
+						scriptId: SandboxScriptId.make("installation-1-script-id"),
 						executionId: "private-plugin-cron-14-installation-1-12-private-cron-60000",
-						payload: {
-							input: {},
-							lane: "background",
-							resolutionMode: "exact",
-							subject: { type: "user", userId: "user-1" },
-							scriptId: SandboxScriptId.make("installation-1-script-id"),
-							executionId: "private-plugin-cron-14-installation-1-12-private-cron-60000",
-						},
 					},
-					{
+				},
+				{
+					executionId: "private-plugin-cron-14-installation-2-12-private-cron-60000",
+					payload: {
+						input: {},
+						lane: "background",
+						resolutionMode: "exact",
+						subject: { type: "user", userId: "user-2" },
+						scriptId: SandboxScriptId.make("installation-2-script-id"),
 						executionId: "private-plugin-cron-14-installation-2-12-private-cron-60000",
-						payload: {
-							input: {},
-							lane: "background",
-							resolutionMode: "exact",
-							subject: { type: "user", userId: "user-2" },
-							scriptId: SandboxScriptId.make("installation-2-script-id"),
-							executionId: "private-plugin-cron-14-installation-2-12-private-cron-60000",
-						},
 					},
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 });
 
 layer(makePrivateCronLayer([privateCronSchedule("installation-1", "user-1")], []))((test) => {
-	test.effect(
-		"does not dispatch a private cron whose installation stopped being available",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* PluginCronService;
-				yield* service.dispatchDue(60_000);
-				expect(yield* yield* DispatchedRuns).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("does not dispatch a private cron whose installation stopped being available", () =>
+		Effect.gen(function* () {
+			const service = yield* PluginCronService;
+			yield* service.dispatchDue(60_000);
+			expect(yield* yield* DispatchedRuns).toEqual([]);
+		}),
 	);
 });
 

@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, MutableRef, Option, Redacted, Ref, Stream } from "effect";
 
 import { makeAppConfigLayer } from "#testing/effect";
@@ -112,91 +111,76 @@ layer(fakeS3Layer)((test) => {
 				);
 				assertExitFails(failure, writeFailed());
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"uploads an empty body with zero content length",
-		() =>
-			Effect.gen(function* () {
-				const s3 = yield* S3Service;
-				expect(yield* s3.writeObjectIfAbsent("empty.txt", Stream.empty, "text/plain", 0)).toBe(
-					true,
-				);
-				const objects = yield* (yield* FakeS3Server).objects;
-				expect(objects.get(`/${bucketName}/empty.txt`)).toEqual(new Uint8Array(0));
-			}),
-		testTimeout,
+	test.effect("uploads an empty body with zero content length", () =>
+		Effect.gen(function* () {
+			const s3 = yield* S3Service;
+			expect(yield* s3.writeObjectIfAbsent("empty.txt", Stream.empty, "text/plain", 0)).toBe(true);
+			const objects = yield* (yield* FakeS3Server).objects;
+			expect(objects.get(`/${bucketName}/empty.txt`)).toEqual(new Uint8Array(0));
+		}),
 	);
 
-	test.effect(
-		"releases an underflowing stream without sending a request",
-		() =>
-			Effect.gen(function* () {
-				const s3 = yield* S3Service;
-				const server = yield* FakeS3Server;
-				const requestsBefore = yield* server.requests;
+	test.effect("releases an underflowing stream without sending a request", () =>
+		Effect.gen(function* () {
+			const s3 = yield* S3Service;
+			const server = yield* FakeS3Server;
+			const requestsBefore = yield* server.requests;
+			const released = yield* Ref.make(false);
+			const stream = Stream.make(new Uint8Array([1, 2])).pipe(
+				Stream.ensuring(Ref.set(released, true)),
+			);
+			const failure = yield* Effect.exit(
+				s3.writeObjectIfAbsent("underflow.txt", stream, "text/plain", 3),
+			);
+			assertExitFails(failure, writeFailed());
+			expect(yield* Ref.get(released)).toBe(true);
+			expect(yield* server.requests).toBe(requestsBefore);
+		}),
+	);
+
+	test.effect("stops and releases an overflowing stream without sending a request", () =>
+		Effect.gen(function* () {
+			const s3 = yield* S3Service;
+			const server = yield* FakeS3Server;
+			const requestsBefore = yield* server.requests;
+			for (const contentLength of [0, 3]) {
 				const released = yield* Ref.make(false);
-				const stream = Stream.make(new Uint8Array([1, 2])).pipe(
+				const tailConsumed = yield* Ref.make(false);
+				const stream = Stream.make(new Uint8Array([1, 2]), new Uint8Array([3, 4])).pipe(
+					Stream.concat(
+						Stream.fromEffect(Ref.set(tailConsumed, true).pipe(Effect.as(new Uint8Array([5])))),
+					),
 					Stream.ensuring(Ref.set(released, true)),
 				);
 				const failure = yield* Effect.exit(
-					s3.writeObjectIfAbsent("underflow.txt", stream, "text/plain", 3),
+					s3.writeObjectIfAbsent("overflow.txt", stream, "text/plain", contentLength),
 				);
 				assertExitFails(failure, writeFailed());
+				expect(yield* Ref.get(tailConsumed)).toBe(false);
 				expect(yield* Ref.get(released)).toBe(true);
-				expect(yield* server.requests).toBe(requestsBefore);
-			}),
-		testTimeout,
+			}
+			expect(yield* server.requests).toBe(requestsBefore);
+		}),
 	);
 
-	test.effect(
-		"stops and releases an overflowing stream without sending a request",
-		() =>
-			Effect.gen(function* () {
-				const s3 = yield* S3Service;
-				const server = yield* FakeS3Server;
-				const requestsBefore = yield* server.requests;
-				for (const contentLength of [0, 3]) {
-					const released = yield* Ref.make(false);
-					const tailConsumed = yield* Ref.make(false);
-					const stream = Stream.make(new Uint8Array([1, 2]), new Uint8Array([3, 4])).pipe(
-						Stream.concat(
-							Stream.fromEffect(Ref.set(tailConsumed, true).pipe(Effect.as(new Uint8Array([5])))),
-						),
-						Stream.ensuring(Ref.set(released, true)),
-					);
-					const failure = yield* Effect.exit(
-						s3.writeObjectIfAbsent("overflow.txt", stream, "text/plain", contentLength),
-					);
-					assertExitFails(failure, writeFailed());
-					expect(yield* Ref.get(tailConsumed)).toBe(false);
-					expect(yield* Ref.get(released)).toBe(true);
-				}
-				expect(yield* server.requests).toBe(requestsBefore);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"maps upstream failures and releases the stream without sending a request",
-		() =>
-			Effect.gen(function* () {
-				const s3 = yield* S3Service;
-				const server = yield* FakeS3Server;
-				const requestsBefore = yield* server.requests;
-				const released = yield* Ref.make(false);
-				const stream = Stream.make(new Uint8Array([1, 2])).pipe(
-					Stream.concat(Stream.fail("upstream failed")),
-					Stream.ensuring(Ref.set(released, true)),
-				);
-				const failure = yield* Effect.exit(
-					s3.writeObjectIfAbsent("upstream-failure.txt", stream, "text/plain", 2),
-				);
-				assertExitFails(failure, writeFailed());
-				expect(yield* Ref.get(released)).toBe(true);
-				expect(yield* server.requests).toBe(requestsBefore);
-			}),
-		testTimeout,
+	test.effect("maps upstream failures and releases the stream without sending a request", () =>
+		Effect.gen(function* () {
+			const s3 = yield* S3Service;
+			const server = yield* FakeS3Server;
+			const requestsBefore = yield* server.requests;
+			const released = yield* Ref.make(false);
+			const stream = Stream.make(new Uint8Array([1, 2])).pipe(
+				Stream.concat(Stream.fail("upstream failed")),
+				Stream.ensuring(Ref.set(released, true)),
+			);
+			const failure = yield* Effect.exit(
+				s3.writeObjectIfAbsent("upstream-failure.txt", stream, "text/plain", 2),
+			);
+			assertExitFails(failure, writeFailed());
+			expect(yield* Ref.get(released)).toBe(true);
+			expect(yield* server.requests).toBe(requestsBefore);
+		}),
 	);
 });

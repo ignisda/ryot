@@ -8,8 +8,7 @@ import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -235,135 +234,125 @@ describe("PluginUserSettingsWriter.patchWithin", () => {
 					expect(yield* storedSettings(first.installation.id)).toEqual({ theme: "dark" });
 					expect(yield* storedSettings(second.installation.id)).toEqual({});
 				}),
-			testTimeout,
 		);
 
-		test.effect(
-			"limits keys to the pinned schema and validates against the active schema",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const plugins = yield* PluginRepository;
-					const pinned = settingsPackage("settings-evolution", {
-						unknownKeys: "strict",
-						fields: {
-							theme: textField("Theme"),
-							limit: {
-								type: "integer",
-								description: "Limit",
-								validation: { maximum: 10 },
-								label: { key: "test.limit" },
-							},
+		test.effect("limits keys to the pinned schema and validates against the active schema", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const plugins = yield* PluginRepository;
+				const pinned = settingsPackage("settings-evolution", {
+					unknownKeys: "strict",
+					fields: {
+						theme: textField("Theme"),
+						limit: {
+							type: "integer",
+							description: "Limit",
+							validation: { maximum: 10 },
+							label: { key: "test.limit" },
 						},
-					});
-					const installed = yield* installRevisionPackage(pinned);
-					const active = settingsPackage(
-						"settings-evolution",
-						{
-							...pinned.manifest.userSettingsSchema,
-							fields: { ...pinned.manifest.userSettingsSchema.fields, layout: textField("Layout") },
-						},
-						"v2",
-						pinned.manifest.metadata.packageId,
-					);
-					yield* session.transaction(
-						plugins
-							.lockIngestion()
-							.pipe(
-								Effect.andThen(
-									plugins.persist(recordedAsBuilt(active), { ownerId: null, scope: "system" }),
-								),
+					},
+				});
+				const installed = yield* installRevisionPackage(pinned);
+				const active = settingsPackage(
+					"settings-evolution",
+					{
+						...pinned.manifest.userSettingsSchema,
+						fields: { ...pinned.manifest.userSettingsSchema.fields, layout: textField("Layout") },
+					},
+					"v2",
+					pinned.manifest.metadata.packageId,
+				);
+				yield* session.transaction(
+					plugins
+						.lockIngestion()
+						.pipe(
+							Effect.andThen(
+								plugins.persist(recordedAsBuilt(active), { ownerId: null, scope: "system" }),
 							),
-					);
-					const [activePlugin] = yield* session.run((db) =>
-						db
-							.select({ activeRevisionId: tables.plugin.activeRevisionId })
-							.from(tables.plugin)
-							.where(eq(tables.plugin.id, installed.pluginId)),
-					);
-					assert(activePlugin?.activeRevisionId);
-					assert(activePlugin.activeRevisionId !== installed.revisionId);
-					const write = (revisionId: string, values: Record<string, JsonValue>) =>
-						patch({ values, revisionId, userId: owner, pluginId: installed.pluginId });
+						),
+				);
+				const [activePlugin] = yield* session.run((db) =>
+					db
+						.select({ activeRevisionId: tables.plugin.activeRevisionId })
+						.from(tables.plugin)
+						.where(eq(tables.plugin.id, installed.pluginId)),
+				);
+				assert(activePlugin?.activeRevisionId);
+				assert(activePlugin.activeRevisionId !== installed.revisionId);
+				const write = (revisionId: string, values: Record<string, JsonValue>) =>
+					patch({ values, revisionId, userId: owner, pluginId: installed.pluginId });
 
-					assertExitFails(
-						yield* Effect.exit(write(installed.revisionId, { layout: "grid" })),
-						rejected("Unknown plugin user settings: layout"),
-					);
-					assertExitFails(
-						yield* Effect.exit(write(installed.revisionId, { theme: "dark", missing: true })),
-						rejected("Unknown plugin user settings: missing"),
-					);
-					assertExitFails(
-						yield* Effect.exit(write(installed.revisionId, { limit: 11 })),
-						rejected("Expected a value less than or equal to 10"),
-					);
-					expect(yield* storedSettings(installed.installation.id)).toEqual({});
+				assertExitFails(
+					yield* Effect.exit(write(installed.revisionId, { layout: "grid" })),
+					rejected("Unknown plugin user settings: layout"),
+				);
+				assertExitFails(
+					yield* Effect.exit(write(installed.revisionId, { theme: "dark", missing: true })),
+					rejected("Unknown plugin user settings: missing"),
+				);
+				assertExitFails(
+					yield* Effect.exit(write(installed.revisionId, { limit: 11 })),
+					rejected("Expected a value less than or equal to 10"),
+				);
+				expect(yield* storedSettings(installed.installation.id)).toEqual({});
 
-					yield* write(activePlugin.activeRevisionId, { layout: "grid" });
-					yield* write(installed.revisionId, { theme: "dark" });
-					expect(yield* storedSettings(installed.installation.id)).toEqual({
-						theme: "dark",
-						layout: "grid",
-					});
-				}),
-			testTimeout,
+				yield* write(activePlugin.activeRevisionId, { layout: "grid" });
+				yield* write(installed.revisionId, { theme: "dark" });
+				expect(yield* storedSettings(installed.installation.id)).toEqual({
+					theme: "dark",
+					layout: "grid",
+				});
+			}),
 		);
 
-		test.effect(
-			"caps merged settings documents for patches and whole-document saves",
-			() =>
-				Effect.gen(function* () {
-					const writer = yield* PluginUserSettingsWriter;
-					const plugin = yield* installSettingsPlugin("settings-size", {
-						theme: "Theme",
-						layout: "Layout",
+		test.effect("caps merged settings documents for patches and whole-document saves", () =>
+			Effect.gen(function* () {
+				const writer = yield* PluginUserSettingsWriter;
+				const plugin = yield* installSettingsPlugin("settings-size", {
+					theme: "Theme",
+					layout: "Layout",
+				});
+				const half = "x".repeat(PLUGIN_USER_SETTINGS_MAX_BYTES / 2);
+				const write = (values: Record<string, JsonValue>) =>
+					patch({
+						values,
+						userId: owner,
+						pluginId: plugin.pluginId,
+						revisionId: plugin.revisionId,
 					});
-					const half = "x".repeat(PLUGIN_USER_SETTINGS_MAX_BYTES / 2);
-					const write = (values: Record<string, JsonValue>) =>
-						patch({
-							values,
-							userId: owner,
-							pluginId: plugin.pluginId,
-							revisionId: plugin.revisionId,
-						});
 
-					yield* write({ theme: half });
-					assertExitFails(
-						yield* Effect.exit(write({ layout: half })),
-						rejected(`Plugin user settings exceed ${PLUGIN_USER_SETTINGS_MAX_BYTES} UTF-8 bytes`),
-					);
-					expect(yield* storedSettings(plugin.installation.id)).toEqual({ theme: half });
+				yield* write({ theme: half });
+				assertExitFails(
+					yield* Effect.exit(write({ layout: half })),
+					rejected(`Plugin user settings exceed ${PLUGIN_USER_SETTINGS_MAX_BYTES} UTF-8 bytes`),
+				);
+				expect(yield* storedSettings(plugin.installation.id)).toEqual({ theme: half });
 
-					const oversizedSave = yield* Effect.exit(
-						writer.save(owner, plugin.installation.id, { theme: half, layout: half }, false),
-					);
-					assertExitFails(
-						oversizedSave,
-						badRequest(kernelMessage("error.plugins.user-settings-too-large")),
-					);
-					const locks = yield* RecordedIngestionLocks;
-					const before = (yield* locks.all).length;
-					yield* writer.save(owner, plugin.installation.id, { layout: "grid" }, false);
-					expect(yield* storedSettings(plugin.installation.id)).toEqual({ layout: "grid" });
-					expect((yield* locks.all).slice(before)).toEqual(["exclusive"]);
-				}),
-			testTimeout,
+				const oversizedSave = yield* Effect.exit(
+					writer.save(owner, plugin.installation.id, { theme: half, layout: half }, false),
+				);
+				assertExitFails(
+					oversizedSave,
+					badRequest(kernelMessage("error.plugins.user-settings-too-large")),
+				);
+				const locks = yield* RecordedIngestionLocks;
+				const before = (yield* locks.all).length;
+				yield* writer.save(owner, plugin.installation.id, { layout: "grid" }, false);
+				expect(yield* storedSettings(plugin.installation.id)).toEqual({ layout: "grid" });
+				expect((yield* locks.all).slice(before)).toEqual(["exclusive"]);
+			}),
 		);
 
-		test.effect(
-			"rejects invalid whole-document saves with the invalid paths",
-			() =>
-				Effect.gen(function* () {
-					const writer = yield* PluginUserSettingsWriter;
-					const plugin = yield* installSettingsPlugin("settings-invalid", { theme: "Theme" });
-					assertExitFails(
-						yield* Effect.exit(writer.save(owner, plugin.installation.id, { theme: 5 }, false)),
-						validationFailed([{ path: ["theme"], issue: "invalid-value" }]),
-					);
-					expect(yield* storedSettings(plugin.installation.id)).toEqual({});
-				}),
-			testTimeout,
+		test.effect("rejects invalid whole-document saves with the invalid paths", () =>
+			Effect.gen(function* () {
+				const writer = yield* PluginUserSettingsWriter;
+				const plugin = yield* installSettingsPlugin("settings-invalid", { theme: "Theme" });
+				assertExitFails(
+					yield* Effect.exit(writer.save(owner, plugin.installation.id, { theme: 5 }, false)),
+					validationFailed([{ path: ["theme"], issue: "invalid-value" }]),
+				);
+				expect(yield* storedSettings(plugin.installation.id)).toEqual({});
+			}),
 		);
 
 		test.effect(
@@ -407,79 +396,72 @@ describe("PluginUserSettingsWriter.patchWithin", () => {
 					expect(yield* storedSettings(inactive.installation.id)).toEqual({});
 					expect(yield* storedSettings(incompatible.installation.id)).toEqual({});
 				}),
-			testTimeout,
 		);
 
-		test.effect(
-			"rejects a mismatched account",
-			() =>
-				Effect.gen(function* () {
-					const plugin = yield* installSettingsPlugin("settings-generation");
-					const write = (accountUserId: UserId) =>
-						Effect.exit(
-							patch({
-								userId: owner,
-								accountUserId,
-								values: { theme: "dark" },
-								pluginId: plugin.pluginId,
-								revisionId: plugin.revisionId,
-							}),
-						);
-
-					assertExitFails(
-						yield* write(recipient),
-						new DbError({
-							message: "Plugin user settings account does not match the execution user",
+		test.effect("rejects a mismatched account", () =>
+			Effect.gen(function* () {
+				const plugin = yield* installSettingsPlugin("settings-generation");
+				const write = (accountUserId: UserId) =>
+					Effect.exit(
+						patch({
+							userId: owner,
+							accountUserId,
+							values: { theme: "dark" },
+							pluginId: plugin.pluginId,
+							revisionId: plugin.revisionId,
 						}),
 					);
-					expect(yield* storedSettings(plugin.installation.id)).toEqual({});
-				}),
-			testTimeout,
+
+				assertExitFails(
+					yield* write(recipient),
+					new DbError({
+						message: "Plugin user settings account does not match the execution user",
+					}),
+				);
+				expect(yield* storedSettings(plugin.installation.id)).toEqual({});
+			}),
 		);
 
-		test.effect(
-			"serializes concurrent patches per user without the exclusive ingestion lock",
-			() =>
-				Effect.gen(function* () {
-					const keys = Array.from({ length: 10 }, (_, index) => `key${index}`);
-					const plugin = yield* installSettingsPlugin(
-						"settings-concurrency",
-						Object.fromEntries(keys.map((key) => [key, key])),
-					);
-					const recipientInstallation = yield* installForRecipient(plugin.pluginId);
-					const locks = yield* RecordedIngestionLocks;
-					const before = (yield* locks.all).length;
+		test.effect("serializes concurrent patches per user without the exclusive ingestion lock", () =>
+			Effect.gen(function* () {
+				const keys = Array.from({ length: 10 }, (_, index) => `key${index}`);
+				const plugin = yield* installSettingsPlugin(
+					"settings-concurrency",
+					Object.fromEntries(keys.map((key) => [key, key])),
+				);
+				const recipientInstallation = yield* installForRecipient(plugin.pluginId);
+				const locks = yield* RecordedIngestionLocks;
+				const before = (yield* locks.all).length;
 
-					yield* Effect.all(
-						[
-							...keys.map((key) =>
-								patch({
-									userId: owner,
-									values: { [key]: key },
-									pluginId: plugin.pluginId,
-									revisionId: plugin.revisionId,
-								}),
-							),
+				yield* Effect.all(
+					[
+						...keys.map((key) =>
 							patch({
-								userId: recipient,
+								userId: owner,
+								values: { [key]: key },
 								pluginId: plugin.pluginId,
-								values: { key0: "recipient" },
 								revisionId: plugin.revisionId,
 							}),
-						],
-						{ concurrency: "unbounded" },
-					);
+						),
+						patch({
+							userId: recipient,
+							pluginId: plugin.pluginId,
+							values: { key0: "recipient" },
+							revisionId: plugin.revisionId,
+						}),
+					],
+					{ concurrency: "unbounded" },
+				);
 
-					expect((yield* locks.all).slice(before)).toEqual(
-						Array.from({ length: 11 }, () => "shared"),
-					);
+				expect((yield* locks.all).slice(before)).toEqual(
+					Array.from({ length: 11 }, () => "shared"),
+				);
 
-					expect(yield* storedSettings(plugin.installation.id)).toEqual(
-						Object.fromEntries(keys.map((key) => [key, key])),
-					);
-					expect(yield* storedSettings(recipientInstallation.id)).toEqual({ key0: "recipient" });
-				}),
-			testTimeout,
+				expect(yield* storedSettings(plugin.installation.id)).toEqual(
+					Object.fromEntries(keys.map((key) => [key, key])),
+				);
+				expect(yield* storedSettings(recipientInstallation.id)).toEqual({ key0: "recipient" });
+			}),
 		);
 	});
 });

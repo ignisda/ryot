@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import {

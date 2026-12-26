@@ -1,7 +1,6 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { runDemoSignIn } from "./demo-access-plugin";
@@ -53,46 +52,40 @@ const makeOperations = (overrides: Record<string, unknown> = {}) => {
 	};
 };
 
-it.effect(
-	"rejects disabled, missing, and disabled-user demo configuration",
-	() =>
-		Effect.forEach(
+it.effect("rejects disabled, missing, and disabled-user demo configuration", () =>
+	Effect.forEach(
+		[
+			[{ demoAccountId: null }, "DEMO_DISABLED"],
+			[{ findUserById: () => Promise.resolve(null) }, "DEMO_ACCOUNT_UNAVAILABLE"],
 			[
-				[{ demoAccountId: null }, "DEMO_DISABLED"],
-				[{ findUserById: () => Promise.resolve(null) }, "DEMO_ACCOUNT_UNAVAILABLE"],
-				[
-					{ findUserById: () => Promise.resolve({ ...user, disabledAt: new Date() }) },
-					"DEMO_ACCOUNT_UNAVAILABLE",
-				],
-			] satisfies ReadonlyArray<readonly [Record<string, unknown>, string]>,
-			([overrides, code]) =>
-				Effect.map(Effect.flip(runDemoSignIn(makeOperations(overrides).operations)), (error) =>
-					expect(error).toMatchObject({
-						status: "FORBIDDEN",
-						body: { code, message: "Demo access is unavailable." },
-					}),
-				),
-			{ discard: true, concurrency: "unbounded" },
-		),
-	testTimeout,
+				{ findUserById: () => Promise.resolve({ ...user, disabledAt: new Date() }) },
+				"DEMO_ACCOUNT_UNAVAILABLE",
+			],
+		] satisfies ReadonlyArray<readonly [Record<string, unknown>, string]>,
+		([overrides, code]) =>
+			Effect.map(Effect.flip(runDemoSignIn(makeOperations(overrides).operations)), (error) =>
+				expect(error).toMatchObject({
+					status: "FORBIDDEN",
+					body: { code, message: "Demo access is unavailable." },
+				}),
+			),
+		{ discard: true, concurrency: "unbounded" },
+	),
 );
 
-it.effect(
-	"replaces a stale demo session but preserves a standard session",
-	() =>
-		Effect.gen(function* () {
-			const stale = makeOperations({ existingSession: session("stale", "old-demo-user", "demo") });
-			const staleResult = yield* runDemoSignIn(stale.operations);
-			expect(staleResult).toEqual({ mode: "demo" });
-			expect(stale.calls.deleted).toEqual(["stale"]);
-			expect(stale.calls.created).toEqual([{ userId: "demo-user", accessClass: "demo" }]);
+it.effect("replaces a stale demo session but preserves a standard session", () =>
+	Effect.gen(function* () {
+		const stale = makeOperations({ existingSession: session("stale", "old-demo-user", "demo") });
+		const staleResult = yield* runDemoSignIn(stale.operations);
+		expect(staleResult).toEqual({ mode: "demo" });
+		expect(stale.calls.deleted).toEqual(["stale"]);
+		expect(stale.calls.created).toEqual([{ userId: "demo-user", accessClass: "demo" }]);
 
-			const standard = makeOperations({
-				existingSession: session("owner", "owner-user", "standard"),
-			});
-			const standardResult = yield* runDemoSignIn(standard.operations);
-			expect(standardResult).toEqual({ mode: "standard" });
-			expect(standard.calls).toEqual({ created: [], deleted: [], cookies: [] });
-		}),
-	testTimeout,
+		const standard = makeOperations({
+			existingSession: session("owner", "owner-user", "standard"),
+		});
+		const standardResult = yield* runDemoSignIn(standard.operations);
+		expect(standardResult).toEqual({ mode: "standard" });
+		expect(standard.calls).toEqual({ created: [], deleted: [], cookies: [] });
+	}),
 );

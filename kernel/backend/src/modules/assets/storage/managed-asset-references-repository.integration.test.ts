@@ -7,9 +7,8 @@ import { SignalSchemaSlug, UserId } from "@ryot-io/contract/schema/brands";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
@@ -258,21 +257,18 @@ const insertEncryptedConfig = Effect.fn(function* (revisionId: string, ownerUser
 
 layer(revisionDatabaseLayer)((test) => {
 	for (const source of referenceSources) {
-		test.effect(
-			`${source} matches only the owning scope and returns no candidate JSON`,
-			() =>
-				Effect.gen(function* () {
-					const references = yield* makeManagedAssetReferencesRepository;
-					const ownerUserId = UserId.make(yield* randomUuid);
-					const otherUserId = UserId.make(yield* randomUuid);
-					const locator = yield* insertManagedAsset(ownerUserId);
-					yield* insertManagedAsset(otherUserId);
-					yield* insertReferenceSource(source, otherUserId, locator);
-					expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
-					yield* insertReferenceSource(source, ownerUserId, locator);
-					expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
-				}),
-			testTimeout,
+		test.effect(`${source} matches only the owning scope and returns no candidate JSON`, () =>
+			Effect.gen(function* () {
+				const references = yield* makeManagedAssetReferencesRepository;
+				const ownerUserId = UserId.make(yield* randomUuid);
+				const otherUserId = UserId.make(yield* randomUuid);
+				const locator = yield* insertManagedAsset(ownerUserId);
+				yield* insertManagedAsset(otherUserId);
+				yield* insertReferenceSource(source, otherUserId, locator);
+				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+				yield* insertReferenceSource(source, ownerUserId, locator);
+				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+			}),
 		);
 	}
 
@@ -283,17 +279,14 @@ layer(revisionDatabaseLayer)((test) => {
 		"trigger",
 		"savedViewDefinition",
 	] as const) {
-		test.effect(
-			`${source} retains shared references`,
-			() =>
-				Effect.gen(function* () {
-					const references = yield* makeManagedAssetReferencesRepository;
-					const ownerUserId = UserId.make(yield* randomUuid);
-					const locator = yield* insertManagedAsset(ownerUserId);
-					yield* insertReferenceSource(source, null, locator);
-					expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
-				}),
-			testTimeout,
+		test.effect(`${source} retains shared references`, () =>
+			Effect.gen(function* () {
+				const references = yield* makeManagedAssetReferencesRepository;
+				const ownerUserId = UserId.make(yield* randomUuid);
+				const locator = yield* insertManagedAsset(ownerUserId);
+				yield* insertReferenceSource(source, null, locator);
+				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+			}),
 		);
 	}
 
@@ -345,202 +338,283 @@ layer(revisionDatabaseLayer)((test) => {
 					expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"returns only the referenced locators from one batch",
-		() =>
-			Effect.gen(function* () {
-				const references = yield* makeManagedAssetReferencesRepository;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const referenced = yield* insertManagedAsset(ownerUserId);
-				const unreferenced = yield* insertManagedAsset(ownerUserId);
-				const otherProvider: ManagedAssetLocator = { type: "local", key: referenced.key };
-				yield* insertReferenceSource("event", ownerUserId, referenced);
-				expect(
-					yield* references.referencedLocators(ownerUserId, [
-						unreferenced,
-						referenced,
-						otherProvider,
-					]),
-				).toEqual([referenced]);
-			}),
-		testTimeout,
+	test.effect("returns only the referenced locators from one batch", () =>
+		Effect.gen(function* () {
+			const references = yield* makeManagedAssetReferencesRepository;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const referenced = yield* insertManagedAsset(ownerUserId);
+			const unreferenced = yield* insertManagedAsset(ownerUserId);
+			const otherProvider: ManagedAssetLocator = { type: "local", key: referenced.key };
+			yield* insertReferenceSource("event", ownerUserId, referenced);
+			expect(
+				yield* references.referencedLocators(ownerUserId, [
+					unreferenced,
+					referenced,
+					otherProvider,
+				]),
+			).toEqual([referenced]);
+		}),
 	);
 
-	test.effect(
-		"derived value ownership comes from its own row, not its entity",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const references = yield* makeManagedAssetReferencesRepository;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const otherUserId = UserId.make(yield* randomUuid);
-				const locator = yield* insertManagedAsset(ownerUserId);
-				yield* insertManagedAsset(otherUserId);
-				const entityId = yield* insertEntity({
-					properties: {},
-					userId: ownerUserId,
-					entitySchemaSlug: "unknown",
-				});
-				const eventId = yield* randomUuid;
-				yield* session.run((db) =>
-					db
-						.insert(tables.event)
-						.values({
-							entityId,
-							id: eventId,
-							userId: otherUserId,
-							occurredAt: new Date(),
-							eventSchemaSlug: "unknown",
-						}),
-				);
-				yield* insertDerivedValue({
-					entityId,
-					targetId: eventId,
-					userId: otherUserId,
-					value: { image: locator },
-				});
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
-				yield* session.run((db) =>
-					db
-						.update(tables.entity)
-						.set({ userId: otherUserId })
-						.where(eq(tables.entity.id, entityId)),
-				);
-				yield* session.run((db) =>
-					db
-						.update(tables.derivedValue)
-						.set({ userId: ownerUserId })
-						.where(eq(tables.derivedValue.targetId, eventId)),
-				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
-			}),
-		testTimeout,
+	test.effect("derived value ownership comes from its own row, not its entity", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const references = yield* makeManagedAssetReferencesRepository;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const otherUserId = UserId.make(yield* randomUuid);
+			const locator = yield* insertManagedAsset(ownerUserId);
+			yield* insertManagedAsset(otherUserId);
+			const entityId = yield* insertEntity({
+				properties: {},
+				userId: ownerUserId,
+				entitySchemaSlug: "unknown",
+			});
+			const eventId = yield* randomUuid;
+			yield* session.run((db) =>
+				db
+					.insert(tables.event)
+					.values({
+						entityId,
+						id: eventId,
+						userId: otherUserId,
+						occurredAt: new Date(),
+						eventSchemaSlug: "unknown",
+					}),
+			);
+			yield* insertDerivedValue({
+				entityId,
+				targetId: eventId,
+				userId: otherUserId,
+				value: { image: locator },
+			});
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+			yield* session.run((db) =>
+				db.update(tables.entity).set({ userId: otherUserId }).where(eq(tables.entity.id, entityId)),
+			);
+			yield* session.run((db) =>
+				db
+					.update(tables.derivedValue)
+					.set({ userId: ownerUserId })
+					.where(eq(tables.derivedValue.targetId, eventId)),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+		}),
 	);
 });
 
 layer(revisionDatabaseLayer)((test) => {
-	test.effect(
-		"encrypted configurations follow declared object and array schema paths only",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const references = yield* makeManagedAssetReferencesRepository;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const otherUserId = UserId.make(yield* randomUuid);
-				const locator = yield* insertManagedAsset(ownerUserId);
-				yield* insertManagedAsset(otherUserId);
-				const schema: AuthoredPropertySchema = {
-					unknownKeys: "strict",
-					fields: {
-						'escaped"\\.[]': {
-							type: "array",
-							description: "Array",
-							label: { key: "test.array" },
-							items: {
-								type: "object",
-								description: "Object",
-								label: { key: "test.object" },
-								properties: { image: managedAssetProperty },
-							},
+	test.effect("encrypted configurations follow declared object and array schema paths only", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const references = yield* makeManagedAssetReferencesRepository;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const otherUserId = UserId.make(yield* randomUuid);
+			const locator = yield* insertManagedAsset(ownerUserId);
+			yield* insertManagedAsset(otherUserId);
+			const schema: AuthoredPropertySchema = {
+				unknownKeys: "strict",
+				fields: {
+					'escaped"\\.[]': {
+						type: "array",
+						description: "Array",
+						label: { key: "test.array" },
+						items: {
+							type: "object",
+							description: "Object",
+							label: { key: "test.object" },
+							properties: { image: managedAssetProperty },
 						},
 					},
-				};
-				const packageValue = revisionPackage(`encrypted-${yield* randomUuid}`);
-				const { revisionId, installation } = yield* installRevisionPackage(
-					{ ...packageValue, manifest: { ...packageValue.manifest, configSchema: schema } },
-					ownerUserId,
-				);
+				},
+			};
+			const packageValue = revisionPackage(`encrypted-${yield* randomUuid}`);
+			const { revisionId, installation } = yield* installRevisionPackage(
+				{ ...packageValue, manifest: { ...packageValue.manifest, configSchema: schema } },
+				ownerUserId,
+			);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ activeConfigRevisionId: null })
+					.where(eq(tables.pluginInstallation.id, installation.id)),
+			);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginConfigRevision)
+					.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
+					.where(eq(tables.pluginConfigRevision.pluginRevisionId, revisionId)),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+			yield* insertEncryptedConfig(revisionId, otherUserId);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+			const configId = yield* insertEncryptedConfig(revisionId, ownerUserId);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginConfigRevision)
+					.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
+					.where(eq(tables.pluginConfigRevision.id, configId)),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ activeConfigRevisionId: configId })
+					.where(eq(tables.pluginInstallation.id, installation.id)),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+		}),
+	);
+
+	test.effect("missing active schemas retain assets while pruned archived payloads do not", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const references = yield* makeManagedAssetReferencesRepository;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const locator = yield* insertManagedAsset(ownerUserId);
+			const { pluginId, revisionId, installation } = yield* installRevisionPackage(
+				revisionPackage(`missing-${yield* randomUuid}`),
+				ownerUserId,
+			);
+			const configId = yield* insertEncryptedConfig(revisionId, ownerUserId);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ activeConfigRevisionId: configId })
+					.where(eq(tables.pluginInstallation.id, installation.id)),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+			yield* session.run((db) =>
+				db
+					.update(tables.plugin)
+					.set({ status: "inactive", activeRevisionId: null })
+					.where(eq(tables.plugin.id, pluginId)),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+		}),
+	);
+
+	test.effect("shared encrypted configurations conservatively retain assets", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const references = yield* makeManagedAssetReferencesRepository;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const locator = yield* insertManagedAsset(ownerUserId);
+			const packageValue = revisionPackage(`shared-encrypted-${yield* randomUuid}`);
+			const { revisionId, installation } = yield* installRevisionPackage(
+				{
+					...packageValue,
+					manifest: {
+						...packageValue.manifest,
+						configSchema: {
+							...packageValue.manifest.configSchema,
+							fields: { image: managedAssetProperty },
+						},
+					},
+				},
+				ownerUserId,
+			);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ activeConfigRevisionId: null })
+					.where(eq(tables.pluginInstallation.id, installation.id)),
+			);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginConfigRevision)
+					.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
+					.where(eq(tables.pluginConfigRevision.pluginRevisionId, revisionId)),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+			yield* insertEncryptedConfig(revisionId, null);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginConfigRevision)
+					.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
+					.where(eq(tables.pluginConfigRevision.pluginRevisionId, revisionId)),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
+		}),
+	);
+
+	test.effect("schema retention ignores malformed nodes and non-schema asset markers", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const references = yield* makeManagedAssetReferencesRepository;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const locator = yield* insertManagedAsset(ownerUserId);
+			const { pluginId, revisionId, installation } = yield* installRevisionPackage(
+				revisionPackage(`schema-${yield* randomUuid}`),
+				ownerUserId,
+			);
+			const [revision] = yield* session.run((db) =>
+				db.select().from(tables.pluginRevision).where(eq(tables.pluginRevision.id, revisionId)),
+			);
+			assert(revision);
+			yield* session.run((db) =>
+				db
+					.update(tables.pluginInstallation)
+					.set({ activeConfigRevisionId: null })
+					.where(eq(tables.pluginInstallation.id, installation.id)),
+			);
+			const cases: ReadonlyArray<readonly [JsonValue, boolean]> = [
+				[null, false],
+				[{ fields: [managedAssetProperty] }, false],
+				[{ fields: { image: { ...managedAssetProperty, validation: { asset: "true" } } } }, false],
+				[{ fields: { image: { type: "string", validation: { asset: true } } } }, false],
+				[
+					{
+						fields: {
+							image: { type: "array", items: { type: "array", items: managedAssetProperty } },
+						},
+					},
+					true,
+				],
+			];
+			for (const [schema, assetBearing] of cases) {
+				const id = yield* randomUuid;
+				const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(schema);
+				const configSchema = sql`${encoded}::jsonb`;
 				yield* session.run((db) =>
 					db
-						.update(tables.pluginInstallation)
-						.set({ activeConfigRevisionId: null })
-						.where(eq(tables.pluginInstallation.id, installation.id)),
+						.insert(tables.pluginRevision)
+						.values({
+							...revision,
+							id,
+							configSchema,
+							contentHash: id,
+							manifest: sql`jsonb_set(${JSON.stringify(revision.manifest)}::jsonb, '{configSchema}', ${configSchema})`,
+						}),
 				);
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginConfigRevision)
-						.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
-						.where(eq(tables.pluginConfigRevision.pluginRevisionId, revisionId)),
+				const configId = yield* insertEncryptedConfig(id, ownerUserId);
+				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual(
+					assetBearing ? [locator] : [],
 				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
-				yield* insertEncryptedConfig(revisionId, otherUserId);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
-				const configId = yield* insertEncryptedConfig(revisionId, ownerUserId);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
 				yield* session.run((db) =>
 					db
 						.update(tables.pluginConfigRevision)
 						.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
 						.where(eq(tables.pluginConfigRevision.id, configId)),
 				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ activeConfigRevisionId: configId })
-						.where(eq(tables.pluginInstallation.id, installation.id)),
-				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"missing active schemas retain assets while pruned archived payloads do not",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const references = yield* makeManagedAssetReferencesRepository;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const locator = yield* insertManagedAsset(ownerUserId);
-				const { pluginId, revisionId, installation } = yield* installRevisionPackage(
-					revisionPackage(`missing-${yield* randomUuid}`),
-					ownerUserId,
-				);
-				const configId = yield* insertEncryptedConfig(revisionId, ownerUserId);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ activeConfigRevisionId: configId })
-						.where(eq(tables.pluginInstallation.id, installation.id)),
-				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
 				yield* session.run((db) =>
 					db
 						.update(tables.plugin)
-						.set({ status: "inactive", activeRevisionId: null })
+						.set({ activeRevisionId: id })
 						.where(eq(tables.plugin.id, pluginId)),
 				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"shared encrypted configurations conservatively retain assets",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const references = yield* makeManagedAssetReferencesRepository;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const locator = yield* insertManagedAsset(ownerUserId);
-				const packageValue = revisionPackage(`shared-encrypted-${yield* randomUuid}`);
-				const { revisionId, installation } = yield* installRevisionPackage(
-					{
-						...packageValue,
-						manifest: {
-							...packageValue.manifest,
-							configSchema: {
-								...packageValue.manifest.configSchema,
-								fields: { image: managedAssetProperty },
-							},
-						},
-					},
-					ownerUserId,
+				yield* session.run((db) =>
+					db
+						.update(tables.pluginInstallation)
+						.set({ activeConfigRevisionId: configId })
+						.where(eq(tables.pluginInstallation.id, installation.id)),
+				);
+				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual(
+					schema === null || assetBearing ? [locator] : [],
 				);
 				yield* session.run((db) =>
 					db
@@ -548,158 +622,46 @@ layer(revisionDatabaseLayer)((test) => {
 						.set({ activeConfigRevisionId: null })
 						.where(eq(tables.pluginInstallation.id, installation.id)),
 				);
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginConfigRevision)
-						.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
-						.where(eq(tables.pluginConfigRevision.pluginRevisionId, revisionId)),
-				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
-				yield* insertEncryptedConfig(revisionId, null);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginConfigRevision)
-						.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
-						.where(eq(tables.pluginConfigRevision.pluginRevisionId, revisionId)),
-				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"schema retention ignores malformed nodes and non-schema asset markers",
-		() =>
-			Effect.gen(function* () {
-				const session = yield* DatabaseSession;
-				const references = yield* makeManagedAssetReferencesRepository;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const locator = yield* insertManagedAsset(ownerUserId);
-				const { pluginId, revisionId, installation } = yield* installRevisionPackage(
-					revisionPackage(`schema-${yield* randomUuid}`),
-					ownerUserId,
-				);
-				const [revision] = yield* session.run((db) =>
-					db.select().from(tables.pluginRevision).where(eq(tables.pluginRevision.id, revisionId)),
-				);
-				assert(revision);
-				yield* session.run((db) =>
-					db
-						.update(tables.pluginInstallation)
-						.set({ activeConfigRevisionId: null })
-						.where(eq(tables.pluginInstallation.id, installation.id)),
-				);
-				const cases: ReadonlyArray<readonly [JsonValue, boolean]> = [
-					[null, false],
-					[{ fields: [managedAssetProperty] }, false],
-					[
-						{ fields: { image: { ...managedAssetProperty, validation: { asset: "true" } } } },
-						false,
-					],
-					[{ fields: { image: { type: "string", validation: { asset: true } } } }, false],
-					[
-						{
-							fields: {
-								image: { type: "array", items: { type: "array", items: managedAssetProperty } },
-							},
-						},
-						true,
-					],
-				];
-				for (const [schema, assetBearing] of cases) {
-					const id = yield* randomUuid;
-					const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(schema);
-					const configSchema = sql`${encoded}::jsonb`;
-					yield* session.run((db) =>
-						db
-							.insert(tables.pluginRevision)
-							.values({
-								...revision,
-								id,
-								configSchema,
-								contentHash: id,
-								manifest: sql`jsonb_set(${JSON.stringify(revision.manifest)}::jsonb, '{configSchema}', ${configSchema})`,
-							}),
-					);
-					const configId = yield* insertEncryptedConfig(id, ownerUserId);
-					expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual(
-						assetBearing ? [locator] : [],
-					);
-					yield* session.run((db) =>
-						db
-							.update(tables.pluginConfigRevision)
-							.set({ encryptedPayload: null, payloadPrunedAt: new Date() })
-							.where(eq(tables.pluginConfigRevision.id, configId)),
-					);
-					yield* session.run((db) =>
-						db
-							.update(tables.plugin)
-							.set({ activeRevisionId: id })
-							.where(eq(tables.plugin.id, pluginId)),
-					);
-					yield* session.run((db) =>
-						db
-							.update(tables.pluginInstallation)
-							.set({ activeConfigRevisionId: configId })
-							.where(eq(tables.pluginInstallation.id, installation.id)),
-					);
-					expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual(
-						schema === null || assetBearing ? [locator] : [],
-					);
-					yield* session.run((db) =>
-						db
-							.update(tables.pluginInstallation)
-							.set({ activeConfigRevisionId: null })
-							.where(eq(tables.pluginInstallation.id, installation.id)),
-					);
-				}
-			}),
-		testTimeout,
+			}
+		}),
 	);
 });
 
 layer(revisionDatabaseLayer)((test) => {
-	test.effect(
-		"a locator outside the schema's declared asset fields keeps it referenced",
-		() =>
-			Effect.gen(function* () {
-				const references = yield* makeManagedAssetReferencesRepository;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const locator = yield* insertManagedAsset(ownerUserId);
-				yield* insertEntity({
-					userId: ownerUserId,
-					properties: { notes: [{ attachment: locator }] },
-					entitySchemaSlug: yield* insertKernelAssetSchema(),
-				});
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
-			}),
-		testTimeout,
+	test.effect("a locator outside the schema's declared asset fields keeps it referenced", () =>
+		Effect.gen(function* () {
+			const references = yield* makeManagedAssetReferencesRepository;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const locator = yield* insertManagedAsset(ownerUserId);
+			yield* insertEntity({
+				userId: ownerUserId,
+				properties: { notes: [{ attachment: locator }] },
+				entitySchemaSlug: yield* insertKernelAssetSchema(),
+			});
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+		}),
 	);
 
-	test.effect(
-		"a kernel saved view definition holding the locator keeps it referenced",
-		() =>
-			Effect.gen(function* () {
-				const references = yield* makeManagedAssetReferencesRepository;
-				const ownerUserId = UserId.make(yield* randomUuid);
-				const locator = yield* insertManagedAsset(ownerUserId);
-				yield* (yield* DatabaseSession).run((db) =>
-					db
-						.insert(tables.definitionSavedView)
-						.values({
-							position: 0,
-							sortOrder: 0,
-							icon: "view",
-							pluginRevisionId: null,
-							slug: crypto.randomUUID(),
-							settings: { image: locator },
-							renderer: { kind: "kernel", name: "entity-browser" },
-							name: { namespace: "kernel", key: "test.kernel-view" },
-						}),
-				);
-				expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
-			}),
-		testTimeout,
+	test.effect("a kernel saved view definition holding the locator keeps it referenced", () =>
+		Effect.gen(function* () {
+			const references = yield* makeManagedAssetReferencesRepository;
+			const ownerUserId = UserId.make(yield* randomUuid);
+			const locator = yield* insertManagedAsset(ownerUserId);
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.insert(tables.definitionSavedView)
+					.values({
+						position: 0,
+						sortOrder: 0,
+						icon: "view",
+						pluginRevisionId: null,
+						slug: crypto.randomUUID(),
+						settings: { image: locator },
+						renderer: { kind: "kernel", name: "entity-browser" },
+						name: { namespace: "kernel", key: "test.kernel-view" },
+					}),
+			);
+			expect(yield* references.referencedLocators(ownerUserId, [locator])).toEqual([locator]);
+		}),
 	);
 });

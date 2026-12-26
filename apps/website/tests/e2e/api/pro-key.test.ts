@@ -4,7 +4,6 @@ import ProKeyRegeneratedEmail from "@ryot-io/email-templates/emails/pro-key-rege
 import PurchaseCompleteEmail from "@ryot-io/email-templates/emails/purchase-complete";
 import { assert } from "@ryot-io/testing/assert";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { webRequest } from "@ryot-io/testing/web-request";
 import { DateTime, Deferred, Effect, Fiber } from "effect";
 
@@ -36,41 +35,38 @@ const purchaseSelfHosted = Effect.fn(function* (
 });
 
 websiteTest((test) => {
-	test.effect(
-		"revocation during legacy key rotation also disables the replacement",
-		() =>
-			Effect.gen(function* () {
-				const entered = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const site = yield* startWebsite({
-					keyUpdate: () =>
-						Effect.gen(function* () {
-							yield* Deferred.succeed(entered, undefined);
-							yield* Deferred.await(release);
-							return Response.json({ data: {}, meta: { requestId: "rotation" } });
-						}),
-				});
-				const { email, cookie, delivery, customerId } = yield* purchaseSelfHosted(site, "monthly");
-				yield* site.giveLegacyProKey(customerId, "key_rotating");
-				const rotate = yield* webRequest(new URL("/me?intent=regenerateProKey", site.origin), {
-					method: "POST",
-					headers: { Cookie: cookie },
-				}).pipe(Effect.forkChild);
-				yield* Deferred.await(entered);
-				const cancel = yield* deliverPaddleEvent(site.origin, {
-					...delivery,
-					kind: "cancelled",
-				}).pipe(Effect.forkChild({ startImmediately: true }));
-				yield* Deferred.succeed(release, undefined);
-				expect((yield* Fiber.join(rotate)).status).toBe(200);
-				expect((yield* Fiber.join(cancel)).status).toBe(200);
-				const key = yield* readProKey(site.inbox, email, ProKeyRegeneratedEmail.subject);
-				expect(yield* verifyProKey(site.origin, key)).toEqual({ valid: false });
-				expect(site.unkey.requests.map((r) => r.body)).toMatchObject([
-					{ enabled: false, keyId: "key_rotating" },
-				]);
-			}),
-		testTimeout,
+	test.effect("revocation during legacy key rotation also disables the replacement", () =>
+		Effect.gen(function* () {
+			const entered = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const site = yield* startWebsite({
+				keyUpdate: () =>
+					Effect.gen(function* () {
+						yield* Deferred.succeed(entered, undefined);
+						yield* Deferred.await(release);
+						return Response.json({ data: {}, meta: { requestId: "rotation" } });
+					}),
+			});
+			const { email, cookie, delivery, customerId } = yield* purchaseSelfHosted(site, "monthly");
+			yield* site.giveLegacyProKey(customerId, "key_rotating");
+			const rotate = yield* webRequest(new URL("/me?intent=regenerateProKey", site.origin), {
+				method: "POST",
+				headers: { Cookie: cookie },
+			}).pipe(Effect.forkChild);
+			yield* Deferred.await(entered);
+			const cancel = yield* deliverPaddleEvent(site.origin, {
+				...delivery,
+				kind: "cancelled",
+			}).pipe(Effect.forkChild({ startImmediately: true }));
+			yield* Deferred.succeed(release, undefined);
+			expect((yield* Fiber.join(rotate)).status).toBe(200);
+			expect((yield* Fiber.join(cancel)).status).toBe(200);
+			const key = yield* readProKey(site.inbox, email, ProKeyRegeneratedEmail.subject);
+			expect(yield* verifyProKey(site.origin, key)).toEqual({ valid: false });
+			expect(site.unkey.requests.map((r) => r.body)).toMatchObject([
+				{ enabled: false, keyId: "key_rotating" },
+			]);
+		}),
 	);
 
 	test.effect(
@@ -99,7 +95,6 @@ websiteTest((test) => {
 				).toBe(200);
 				expect(yield* verifyProKey(site.origin, key)).toMatchObject({ valid: true });
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -141,170 +136,160 @@ websiteTest((test) => {
 					expect(yield* website.purchasesFor(customerId)).toContainEqual(grant);
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"reports key status and separates invalid keys from verifier downtime",
-		() =>
-			Effect.gen(function* () {
-				const { unkey, origin } = yield* startWebsite();
-				const verify = (authorization: string) =>
-					webRequest(new URL("/api/pro-key/verify", origin), {
-						method: "POST",
-						headers: { Authorization: authorization },
-					});
-				const malformed = yield* verify("Basic not-a-key");
-				expect(malformed.status).toBe(400);
-				expect(unkey.requests).toHaveLength(0);
-
-				const valid = yield* verify("Bearer valid-key");
-				expect(valid.status).toBe(200);
-				expect(yield* Effect.promise(() => valid.json())).toEqual({
-					valid: true,
-					expiry: "2031-01-01T00:00:00.000Z",
+	test.effect("reports key status and separates invalid keys from verifier downtime", () =>
+		Effect.gen(function* () {
+			const { unkey, origin } = yield* startWebsite();
+			const verify = (authorization: string) =>
+				webRequest(new URL("/api/pro-key/verify", origin), {
+					method: "POST",
+					headers: { Authorization: authorization },
 				});
+			const malformed = yield* verify("Basic not-a-key");
+			expect(malformed.status).toBe(400);
+			expect(unkey.requests).toHaveLength(0);
 
-				const invalid = yield* verify("Bearer invalid-key");
-				expect(invalid.status).toBe(200);
-				expect(yield* Effect.promise(() => invalid.json())).toEqual({ valid: false });
+			const valid = yield* verify("Bearer valid-key");
+			expect(valid.status).toBe(200);
+			expect(yield* Effect.promise(() => valid.json())).toEqual({
+				valid: true,
+				expiry: "2031-01-01T00:00:00.000Z",
+			});
 
-				const unavailable = yield* verify("Bearer upstream-failure");
-				expect(unavailable.status).toBe(503);
+			const invalid = yield* verify("Bearer invalid-key");
+			expect(invalid.status).toBe(200);
+			expect(yield* Effect.promise(() => invalid.json())).toEqual({ valid: false });
 
-				const impossibleExpiry = yield* verify("Bearer impossible-expiry-key");
-				expect(impossibleExpiry.status).toBe(503);
+			const unavailable = yield* verify("Bearer upstream-failure");
+			expect(unavailable.status).toBe(503);
 
-				const wrongMethod = yield* webRequest(new URL("/api/pro-key/verify", origin));
-				expect(wrongMethod.status).toBe(405);
-				expect(wrongMethod.headers.get("Allow")).toBe("POST");
-				for (const response of [
-					valid,
-					invalid,
-					malformed,
-					wrongMethod,
-					unavailable,
-					impossibleExpiry,
-				]) {
-					expect(response.headers.get("Cache-Control")).toBe("no-store");
-				}
-			}),
-		testTimeout,
+			const impossibleExpiry = yield* verify("Bearer impossible-expiry-key");
+			expect(impossibleExpiry.status).toBe(503);
+
+			const wrongMethod = yield* webRequest(new URL("/api/pro-key/verify", origin));
+			expect(wrongMethod.status).toBe(405);
+			expect(wrongMethod.headers.get("Allow")).toBe("POST");
+			for (const response of [
+				valid,
+				invalid,
+				malformed,
+				wrongMethod,
+				unavailable,
+				impossibleExpiry,
+			]) {
+				expect(response.headers.get("Cache-Control")).toBe("no-store");
+			}
+		}),
 	);
 
-	test.effect(
-		"verifies website-issued keys against the customer's current purchase",
-		() =>
-			Effect.gen(function* () {
-				const website = yield* startWebsite();
-				const monthly = yield* purchaseSelfHosted(website, "monthly");
-				const [purchase] = yield* website.purchasesFor(monthly.customerId);
-				assert(purchase.renewOn, "Monthly purchase has no renewal date");
-				const expiry = DateTime.add(DateTime.fromDateUnsafe(purchase.renewOn), {
-					days: gracePeriodDays,
-				});
-				expect(yield* verifyProKey(website.origin, monthly.key)).toEqual({
-					valid: true,
-					expiry: DateTime.formatIso(expiry),
-				});
-				expect((yield* website.customerFor(monthly.customerId)).proKeyVerifiedOn).not.toBeNull();
+	test.effect("verifies website-issued keys against the customer's current purchase", () =>
+		Effect.gen(function* () {
+			const website = yield* startWebsite();
+			const monthly = yield* purchaseSelfHosted(website, "monthly");
+			const [purchase] = yield* website.purchasesFor(monthly.customerId);
+			assert(purchase.renewOn, "Monthly purchase has no renewal date");
+			const expiry = DateTime.add(DateTime.fromDateUnsafe(purchase.renewOn), {
+				days: gracePeriodDays,
+			});
+			expect(yield* verifyProKey(website.origin, monthly.key)).toEqual({
+				valid: true,
+				expiry: DateTime.formatIso(expiry),
+			});
+			expect((yield* website.customerFor(monthly.customerId)).proKeyVerifiedOn).not.toBeNull();
 
-				const lifetime = yield* purchaseSelfHosted(website, "lifetime");
-				expect(yield* verifyProKey(website.origin, lifetime.key)).toEqual({ valid: true });
-				const [perpetual] = yield* website.purchasesFor(lifetime.customerId);
-				assert(perpetual.providerOrderId, "Lifetime purchase is missing its order");
-				expect(perpetual.providerSubscriptionId).toBeNull();
-				expect(
-					(yield* deliverPaddleEvent(website.origin, {
-						...lifetime.delivery,
-						orderId: perpetual.providerOrderId,
-					})).status,
-				).toBe(200);
-				expect(
-					(yield* deliverPaddleEvent(website.origin, {
-						...lifetime.delivery,
-						plan: "monthly",
-						kind: "cancelled",
-					})).status,
-				).toBe(503);
-				expect(yield* website.purchasesFor(lifetime.customerId)).toEqual([perpetual]);
-				expect(yield* verifyProKey(website.origin, lifetime.key)).toEqual({ valid: true });
+			const lifetime = yield* purchaseSelfHosted(website, "lifetime");
+			expect(yield* verifyProKey(website.origin, lifetime.key)).toEqual({ valid: true });
+			const [perpetual] = yield* website.purchasesFor(lifetime.customerId);
+			assert(perpetual.providerOrderId, "Lifetime purchase is missing its order");
+			expect(perpetual.providerSubscriptionId).toBeNull();
+			expect(
+				(yield* deliverPaddleEvent(website.origin, {
+					...lifetime.delivery,
+					orderId: perpetual.providerOrderId,
+				})).status,
+			).toBe(200);
+			expect(
+				(yield* deliverPaddleEvent(website.origin, {
+					...lifetime.delivery,
+					plan: "monthly",
+					kind: "cancelled",
+				})).status,
+			).toBe(503);
+			expect(yield* website.purchasesFor(lifetime.customerId)).toEqual([perpetual]);
+			expect(yield* verifyProKey(website.origin, lifetime.key)).toEqual({ valid: true });
 
-				expect(
-					(yield* deliverPaddleEvent(website.origin, { ...monthly.delivery, kind: "cancelled" }))
-						.status,
-				).toBe(200);
-				expect(yield* verifyProKey(website.origin, monthly.key)).toEqual({ valid: false });
+			expect(
+				(yield* deliverPaddleEvent(website.origin, { ...monthly.delivery, kind: "cancelled" }))
+					.status,
+			).toBe(200);
+			expect(yield* verifyProKey(website.origin, monthly.key)).toEqual({ valid: false });
 
-				expect(
-					(yield* deliverPaddleEvent(website.origin, { ...monthly.delivery, kind: "resumed" }))
-						.status,
-				).toBe(200);
-				expect(yield* verifyProKey(website.origin, monthly.key)).toMatchObject({ valid: true });
-				expect(website.unkey.requests).toHaveLength(0);
-			}),
-		testTimeout,
+			expect(
+				(yield* deliverPaddleEvent(website.origin, { ...monthly.delivery, kind: "resumed" }))
+					.status,
+			).toBe(200);
+			expect(yield* verifyProKey(website.origin, monthly.key)).toMatchObject({ valid: true });
+			expect(website.unkey.requests).toHaveLength(0);
+		}),
 	);
 
-	test.effect(
-		"keeps keys from before the move in sync until they are regenerated",
-		() =>
-			Effect.gen(function* () {
-				const website = yield* startWebsite();
-				const { key, email, cookie, delivery, customerId } = yield* purchaseSelfHosted(
-					website,
-					"monthly",
-				);
-				const accountPage = Effect.fn(function* () {
-					const page = yield* webRequest(new URL("/me", website.origin), {
-						headers: { Cookie: cookie },
-					});
-					return yield* Effect.promise(() => page.text());
+	test.effect("keeps keys from before the move in sync until they are regenerated", () =>
+		Effect.gen(function* () {
+			const website = yield* startWebsite();
+			const { key, email, cookie, delivery, customerId } = yield* purchaseSelfHosted(
+				website,
+				"monthly",
+			);
+			const accountPage = Effect.fn(function* () {
+				const page = yield* webRequest(new URL("/me", website.origin), {
+					headers: { Cookie: cookie },
 				});
-				const regenerate = Effect.fn(function* () {
-					const response = yield* webRequest(
-						new URL("/me?intent=regenerateProKey", website.origin),
-						{ method: "POST", headers: { Cookie: cookie } },
-					);
-					expect(response.status).toBe(200);
-					return yield* readProKey(website.inbox, email, ProKeyRegeneratedEmail.subject);
+				return yield* Effect.promise(() => page.text());
+			});
+			const regenerate = Effect.fn(function* () {
+				const response = yield* webRequest(new URL("/me?intent=regenerateProKey", website.origin), {
+					method: "POST",
+					headers: { Cookie: cookie },
 				});
-				const legacyPrompt = "Make a new key after you update your server to Ryot v11.";
-				expect(yield* accountPage()).not.toContain(legacyPrompt);
+				expect(response.status).toBe(200);
+				return yield* readProKey(website.inbox, email, ProKeyRegeneratedEmail.subject);
+			});
+			const legacyPrompt = "Make a new key after you update your server to Ryot v11.";
+			expect(yield* accountPage()).not.toContain(legacyPrompt);
 
-				const replacement = yield* regenerate();
-				expect(replacement).not.toBe(key);
-				expect(yield* verifyProKey(website.origin, key)).toEqual({ valid: false });
-				expect(yield* verifyProKey(website.origin, replacement)).toMatchObject({ valid: true });
+			const replacement = yield* regenerate();
+			expect(replacement).not.toBe(key);
+			expect(yield* verifyProKey(website.origin, key)).toEqual({ valid: false });
+			expect(yield* verifyProKey(website.origin, replacement)).toMatchObject({ valid: true });
 
-				yield* website.giveLegacyProKey(customerId, "key_legacy");
-				expect(yield* accountPage()).toContain(legacyPrompt);
-				expect(yield* verifyProKey(website.origin, replacement)).toEqual({ valid: false });
+			yield* website.giveLegacyProKey(customerId, "key_legacy");
+			expect(yield* accountPage()).toContain(legacyPrompt);
+			expect(yield* verifyProKey(website.origin, replacement)).toEqual({ valid: false });
 
-				expect(
-					(yield* deliverPaddleEvent(website.origin, { ...delivery, kind: "cancelled" })).status,
-				).toBe(200);
-				expect(website.unkey.requests.at(-1)).toMatchObject({
-					path: "/v2/keys.updateKey",
-					body: { enabled: false, keyId: "key_legacy" },
-				});
-				expect(
-					(yield* deliverPaddleEvent(website.origin, { ...delivery, kind: "resumed" })).status,
-				).toBe(200);
-				expect(website.unkey.requests.at(-1)).toMatchObject({
-					path: "/v2/keys.updateKey",
-					body: { enabled: true, keyId: "key_legacy" },
-				});
+			expect(
+				(yield* deliverPaddleEvent(website.origin, { ...delivery, kind: "cancelled" })).status,
+			).toBe(200);
+			expect(website.unkey.requests.at(-1)).toMatchObject({
+				path: "/v2/keys.updateKey",
+				body: { enabled: false, keyId: "key_legacy" },
+			});
+			expect(
+				(yield* deliverPaddleEvent(website.origin, { ...delivery, kind: "resumed" })).status,
+			).toBe(200);
+			expect(website.unkey.requests.at(-1)).toMatchObject({
+				path: "/v2/keys.updateKey",
+				body: { enabled: true, keyId: "key_legacy" },
+			});
 
-				const migrated = yield* regenerate();
-				expect(website.unkey.requests.at(-1)).toMatchObject({
-					path: "/v2/keys.updateKey",
-					body: { enabled: false, keyId: "key_legacy" },
-				});
-				expect((yield* website.customerFor(customerId)).unkeyKeyId).toBeNull();
-				expect(yield* accountPage()).not.toContain(legacyPrompt);
-				expect(yield* verifyProKey(website.origin, migrated)).toMatchObject({ valid: true });
-			}),
-		testTimeout,
+			const migrated = yield* regenerate();
+			expect(website.unkey.requests.at(-1)).toMatchObject({
+				path: "/v2/keys.updateKey",
+				body: { enabled: false, keyId: "key_legacy" },
+			});
+			expect((yield* website.customerFor(customerId)).unkeyKeyId).toBeNull();
+			expect(yield* accountPage()).not.toContain(legacyPrompt);
+			expect(yield* verifyProKey(website.origin, migrated)).toMatchObject({ valid: true });
+		}),
 	);
 });

@@ -4,8 +4,7 @@ import type { TrackerDefinition } from "@ryot-io/contract/modules/applications/t
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 
@@ -155,56 +154,53 @@ const recordHistory = Effect.fn(function* () {
 });
 
 layer(revisionDatabaseLayer)((test) => {
-	test.effect(
-		"lists events with their sentence's nested properties beside personal entries",
-		() =>
-			Effect.gen(function* () {
-				const history = historyRepository(yield* DatabaseSession);
-				const { pluginId, occurredAt } = yield* recordHistory();
-				const entry = {
-					occurredAt,
-					title: "Own",
-					key: "t:entry",
-					label: "Check",
-					dateOnly: false,
-					photoIds: ["shot"],
-					localDate: "2026-02-03",
-					source: "personal" as const,
-					href: "/trackers/log?entry=entry",
-					details: [{ value: "Fine", label: "Note" }],
-				};
-				const event = {
-					occurredAt,
-					details: [],
-					title: "Item",
-					key: "e:event",
-					dateOnly: false,
-					href: "/e/item",
-					photoIds: undefined,
-					localDate: undefined,
-					source: "imported" as const,
-					label: {
-						namespace: pluginId,
-						key: "test.sentence",
-						params: { amount: 4, unit: "kg", group: "Parent" },
-					},
-				};
-				expect(yield* history.history(owner, {})).toEqual({
-					nextCursor: null,
-					entries: [entry, event],
-				});
-				const { recent, totals } = yield* history.journalMoments(
-					owner,
-					new Map([[`t:${tracker.id}`, "Checks"]]),
-					[tracker.id],
-					UTC,
-				);
-				expect(recent).toEqual([
-					{ row: entry, icon: "list", itemIds: [null] },
-					{ icon: "box", itemIds: ["item"], row: { ...event, localDate: occurredAt.slice(0, 10) } },
-				]);
-				expect(totals).toEqual([{ count: 1, label: { key: "test.total", namespace: pluginId } }]);
-			}),
-		testTimeout,
+	test.effect("lists events with their sentence's nested properties beside personal entries", () =>
+		Effect.gen(function* () {
+			const history = historyRepository(yield* DatabaseSession);
+			const { pluginId, occurredAt } = yield* recordHistory();
+			const entry = {
+				occurredAt,
+				title: "Own",
+				key: "t:entry",
+				label: "Check",
+				dateOnly: false,
+				photoIds: ["shot"],
+				localDate: "2026-02-03",
+				source: "personal" as const,
+				href: "/trackers/log?entry=entry",
+				details: [{ value: "Fine", label: "Note" }],
+			};
+			const event = {
+				occurredAt,
+				details: [],
+				title: "Item",
+				key: "e:event",
+				dateOnly: false,
+				href: "/e/item",
+				photoIds: undefined,
+				localDate: undefined,
+				source: "imported" as const,
+				label: {
+					namespace: pluginId,
+					key: "test.sentence",
+					params: { amount: 4, unit: "kg", group: "Parent" },
+				},
+			};
+			expect(yield* history.history(owner, {})).toEqual({
+				nextCursor: null,
+				entries: [entry, event],
+			});
+			const { recent, totals } = yield* history.journalMoments(
+				owner,
+				new Map([[`t:${tracker.id}`, "Checks"]]),
+				[tracker.id],
+				UTC,
+			);
+			expect(recent).toEqual([
+				{ row: entry, icon: "list", itemIds: [null] },
+				{ icon: "box", itemIds: ["item"], row: { ...event, localDate: occurredAt.slice(0, 10) } },
+			]);
+			expect(totals).toEqual([{ count: 1, label: { key: "test.total", namespace: pluginId } }]);
+		}),
 	);
 });

@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import type { RyotQLDocument } from "@ryot-io/contract/modules/ryotql/authored";
 import { RyotQLBadRequest } from "@ryot-io/contract/modules/ryotql/contract";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { makeRememberedDocuments } from "./remembered-documents";

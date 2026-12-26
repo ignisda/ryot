@@ -1,6 +1,5 @@
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { LifecycleWriteGuard } from "#modules/accounts/auth/lifecycle-write-guard";
@@ -26,11 +25,8 @@ const provideBootstrap =
 			),
 		);
 
-it.effect(
-	"leaves the bootstrap of a user under a lifecycle operation to that operation",
-	() =>
-		runUserBootstrapJob(payload, job).pipe(
-			provideBootstrap(() => Effect.die("bootstrap ran under a lifecycle operation"), true),
-		),
-	testTimeout,
+it.effect("leaves the bootstrap of a user under a lifecycle operation to that operation", () =>
+	runUserBootstrapJob(payload, job).pipe(
+		provideBootstrap(() => Effect.die("bootstrap ran under a lifecycle operation"), true),
+	),
 );

@@ -5,7 +5,7 @@ import type { RyotQLResult } from "@ryot-io/contract/modules/ryotql/language";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { HmacSigner } from "#platform/storage/hmac-signer";

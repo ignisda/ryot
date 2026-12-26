@@ -12,8 +12,7 @@ import { SandboxExecutionAuthority } from "@ryot-io/sandbox/host/authority";
 import { SandboxHostFunctions } from "@ryot-io/sandbox/host/host-functions";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -299,104 +298,88 @@ layer(testLayer)("computed declared queries", (test) => {
 					new RyotQLBadRequest({ reason: { code: "invalid-cursor" } }),
 				);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"fails output its declared row schemas do not describe",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* builtPlugin("computed-output");
-				const invalid = new RyotQLInternalError({ reason: { code: "computed-output-invalid" } });
-				for (const output of [
-					{ items: [{ value: 1 }] },
-					{ items: [{ value: "a", extra: true }] },
-					{ items: [], other: [] },
-					{},
-					null,
-				]) {
-					assertExitFails(yield* Effect.exit(read({ source: plugin.source }, output)), invalid);
-				}
-				expect((yield* read({ source: plugin.source }, values("a"))).data["items"]).toMatchObject({
-					items: [{ value: "a" }],
-				});
-			}),
-		testTimeout,
+	test.effect("fails output its declared row schemas do not describe", () =>
+		Effect.gen(function* () {
+			const plugin = yield* builtPlugin("computed-output");
+			const invalid = new RyotQLInternalError({ reason: { code: "computed-output-invalid" } });
+			for (const output of [
+				{ items: [{ value: 1 }] },
+				{ items: [{ value: "a", extra: true }] },
+				{ items: [], other: [] },
+				{},
+				null,
+			]) {
+				assertExitFails(yield* Effect.exit(read({ source: plugin.source }, output)), invalid);
+			}
+			expect((yield* read({ source: plugin.source }, values("a"))).data["items"]).toMatchObject({
+				items: [{ value: "a" }],
+			});
+		}),
 	);
 
-	test.effect(
-		"rejects controls and runs its script with the caller's access class",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* builtPlugin("computed-access");
-				expect(
-					yield* Effect.flip(read({ sort: "name", source: plugin.source }, values())),
-				).toMatchObject({ reason: { code: "invalid-query" } });
-				yield* read({ source: plugin.source }, values(), "demo");
-				expect((yield* lastCall).principal.subject).toEqual({
-					type: "user",
-					userId: owner,
-					accessClass: "demo",
-				});
-			}),
-		testTimeout,
+	test.effect("rejects controls and runs its script with the caller's access class", () =>
+		Effect.gen(function* () {
+			const plugin = yield* builtPlugin("computed-access");
+			expect(
+				yield* Effect.flip(read({ sort: "name", source: plugin.source }, values())),
+			).toMatchObject({ reason: { code: "invalid-query" } });
+			yield* read({ source: plugin.source }, values(), "demo");
+			expect((yield* lastCall).principal.subject).toEqual({
+				type: "user",
+				userId: owner,
+				accessClass: "demo",
+			});
+		}),
 	);
 
-	test.effect(
-		"runs a draft's query as its owner's dry run of the draft revision",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* builtPlugin("computed-draft");
-				yield* read(
-					{
-						source: {
-							kind: "plugin-draft",
-							source: plugin.source,
-							pluginId: plugin.pluginId,
-							revisionId: plugin.draftRevisionId,
-							draftRevision: plugin.draftRevision,
-						},
+	test.effect("runs a draft's query as its owner's dry run of the draft revision", () =>
+		Effect.gen(function* () {
+			const plugin = yield* builtPlugin("computed-draft");
+			yield* read(
+				{
+					source: {
+						kind: "plugin-draft",
+						source: plugin.source,
+						pluginId: plugin.pluginId,
+						revisionId: plugin.draftRevisionId,
+						draftRevision: plugin.draftRevision,
 					},
-					values("draft"),
-				);
-				const call = yield* lastCall;
-				expect(call.principal.subject).toEqual({
-					type: "user",
-					dryRun: true,
-					userId: owner,
-					accessClass: "standard",
-				});
-				expect(call.principal.pluginRevision?.revisionId).toBe(
-					PluginRevisionId.make(plugin.draftRevisionId),
-				);
-			}),
-		testTimeout,
+				},
+				values("draft"),
+			);
+			const call = yield* lastCall;
+			expect(call.principal.subject).toEqual({
+				type: "user",
+				dryRun: true,
+				userId: owner,
+				accessClass: "standard",
+			});
+			expect(call.principal.pluginRevision?.revisionId).toBe(
+				PluginRevisionId.make(plugin.draftRevisionId),
+			);
+		}),
 	);
 
-	test.effect(
-		"keeps computed queries out of the RyotQL reads of a script",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* builtPlugin("computed-inside");
-				yield* read({ source: plugin.source }, values());
-				const executeRyotql = yield* lastRunRyotql;
-				expect(yield* executeRyotql([{ source: plugin.source }])).toMatchObject({
-					success: false,
-					data: { kind: "plugin", code: "source-unavailable" },
-				});
-			}),
-		testTimeout,
+	test.effect("keeps computed queries out of the RyotQL reads of a script", () =>
+		Effect.gen(function* () {
+			const plugin = yield* builtPlugin("computed-inside");
+			yield* read({ source: plugin.source }, values());
+			const executeRyotql = yield* lastRunRyotql;
+			expect(yield* executeRyotql([{ source: plugin.source }])).toMatchObject({
+				success: false,
+				data: { kind: "plugin", code: "source-unavailable" },
+			});
+		}),
 	);
 
-	test.effect(
-		"fails as demo protected when a demo reader's script stops on demo protection",
-		() =>
-			Effect.gen(function* () {
-				const plugin = yield* builtPlugin("computed-demo");
-				const error = yield* Effect.flip(read({ source: plugin.source }, demoProtected, "demo"));
-				expect(error).toBeInstanceOf(DemoOperationProtected);
-				expect(error).toMatchObject({ reason: { code: "demo-operation-protected" } });
-			}),
-		testTimeout,
+	test.effect("fails as demo protected when a demo reader's script stops on demo protection", () =>
+		Effect.gen(function* () {
+			const plugin = yield* builtPlugin("computed-demo");
+			const error = yield* Effect.flip(read({ source: plugin.source }, demoProtected, "demo"));
+			expect(error).toBeInstanceOf(DemoOperationProtected);
+			expect(error).toMatchObject({ reason: { code: "demo-operation-protected" } });
+		}),
 	);
 });

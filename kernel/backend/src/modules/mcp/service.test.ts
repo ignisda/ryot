@@ -8,10 +8,9 @@ import type { Entitlements } from "@ryot-io/contract/schema/entitlement";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { it } from "@voila.dev/effect-bun-test";
 import { Context, Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -199,50 +198,47 @@ const toolNames = Effect.fn(function* (response: Response) {
 	);
 });
 
-it.live(
-	"authenticates established requests and isolates sessions",
-	() =>
-		Effect.gen(function* () {
-			const { calls, state, request } = yield* makeHarness();
-			const session = yield* initialize(request, "alice");
-			const called = yield* request("tools/call", "alice", session, {
-				name: "execute",
-				arguments: { code: "return 1;" },
-			});
-			expect(called.status).toBe(200);
-			expect(yield* Effect.promise(() => called.text())).toContain(
-				'\\"decision\\":\\"unavailable\\"',
-			);
-			expect(calls).toHaveLength(1);
-			expect(calls[0]?.name).toBe("execute");
-			expect(calls[0]?.headers["x-api-key"]).toBe("alice");
-			expect(calls[0]?.resource).toBe(getMcpOAuthResource(origin));
-			const foreign = yield* request("tools/list", "bob", session);
-			expect(foreign.status).toBe(404);
-			yield* Effect.promise(() => foreign.text());
-			state.retiring = true;
-			expect(
-				(yield* request("tools/call", "alice", session, { arguments: {}, name: "search" })).status,
-			).toBe(401);
-			state.retiring = false;
-			state.entitlements = [];
-			const lapsed = yield* request("tools/call", "alice", session, {
-				arguments: {},
-				name: "search",
-			});
-			expect(lapsed.status).toBe(402);
-			expect(yield* Effect.promise(() => lapsed.json())).toEqual({
-				entitlement: "pro",
-				code: "entitlement-required",
-			});
-			state.entitlements = ["pro"];
-			state.disabled = true;
-			expect(
-				(yield* request("tools/call", "alice", session, { arguments: {}, name: "search" })).status,
-			).toBe(401);
-			expect(calls).toHaveLength(1);
-		}).pipe(Effect.scoped),
-	testTimeout,
+it.live("authenticates established requests and isolates sessions", () =>
+	Effect.gen(function* () {
+		const { calls, state, request } = yield* makeHarness();
+		const session = yield* initialize(request, "alice");
+		const called = yield* request("tools/call", "alice", session, {
+			name: "execute",
+			arguments: { code: "return 1;" },
+		});
+		expect(called.status).toBe(200);
+		expect(yield* Effect.promise(() => called.text())).toContain(
+			'\\"decision\\":\\"unavailable\\"',
+		);
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.name).toBe("execute");
+		expect(calls[0]?.headers["x-api-key"]).toBe("alice");
+		expect(calls[0]?.resource).toBe(getMcpOAuthResource(origin));
+		const foreign = yield* request("tools/list", "bob", session);
+		expect(foreign.status).toBe(404);
+		yield* Effect.promise(() => foreign.text());
+		state.retiring = true;
+		expect(
+			(yield* request("tools/call", "alice", session, { arguments: {}, name: "search" })).status,
+		).toBe(401);
+		state.retiring = false;
+		state.entitlements = [];
+		const lapsed = yield* request("tools/call", "alice", session, {
+			arguments: {},
+			name: "search",
+		});
+		expect(lapsed.status).toBe(402);
+		expect(yield* Effect.promise(() => lapsed.json())).toEqual({
+			entitlement: "pro",
+			code: "entitlement-required",
+		});
+		state.entitlements = ["pro"];
+		state.disabled = true;
+		expect(
+			(yield* request("tools/call", "alice", session, { arguments: {}, name: "search" })).status,
+		).toBe(401);
+		expect(calls).toHaveLength(1);
+	}).pipe(Effect.scoped),
 );
 
 it.live(

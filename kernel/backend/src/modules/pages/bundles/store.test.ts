@@ -7,8 +7,7 @@ import {
 	CLIENT_BRIDGE_PROTOCOL_VERSION,
 	CLIENT_COMPILER_VERSION,
 } from "@ryot-io/plugin-client-contract";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref } from "effect";
 
 import { ImageClientArtifacts } from "./image-artifacts";
@@ -109,6 +108,5 @@ layer(storeLayer)((test) => {
 					`describe:${privateHash}`,
 				]);
 			}),
-		testTimeout,
 	);
 });

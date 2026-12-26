@@ -3,9 +3,8 @@ import { expect } from "bun:test";
 import { BackupRunId, UserId } from "@ryot-io/contract/schema/brands";
 import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import { BackupStaging } from "#modules/backups/staging";
@@ -260,6 +259,5 @@ layer(
 					(yield* staging.listRecords(runId, "entity-dependencies.ndjson")).map(({ id }) => id),
 				).toEqual([targetKernel, targetMatrix, targetNested, targetRoot].sort());
 			}),
-		testTimeout,
 	);
 });

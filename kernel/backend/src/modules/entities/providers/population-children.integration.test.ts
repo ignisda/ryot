@@ -14,8 +14,7 @@ import {
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import type { EntityRelationshipDefinitions } from "@ryot-io/definitions/snapshot";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
@@ -145,38 +144,35 @@ const providerWritesLayer = Layer.unwrap(
 );
 
 layer(providerWritesLayer)((it) => {
-	it.effect(
-		"commits children in provider order with their authoritative child relationships",
-		() =>
-			Effect.gen(function* () {
-				const children = yield* writeChildEntitySet({
-					command,
-					pluginId,
-					population,
-					providerId,
-					definitions,
-					userId: null,
-					owner: populationOwner,
-					parentEntityId: rootEntityId,
-					parentEntitySchemaSlug: rootSchemaSlug,
-					expectedChildEntitySchemaSlug: childSchemaSlug,
-					childEntities: [
-						{ name: "Second", properties: {}, externalId: "b", entitySchemaSlug: childSchemaSlug },
-						{ name: "First", properties: {}, externalId: "A", entitySchemaSlug: childSchemaSlug },
-					],
-				});
-				expect(children.map(({ externalId }) => externalId)).toEqual(["b", "A"]);
-				const [commit, ...others] = yield* (yield* FakeProviderWrites).commits;
-				expect(others).toEqual([]);
-				expect(commit?.changes.globalRelationships).toMatchObject([
-					{
-						relationshipSchemaSlug,
-						preserveExisting: true,
-						selector: { direction: "outgoing", anchor: { entityId: rootEntityId } },
-					},
-				]);
-			}),
-		testTimeout,
+	it.effect("commits children in provider order with their authoritative child relationships", () =>
+		Effect.gen(function* () {
+			const children = yield* writeChildEntitySet({
+				command,
+				pluginId,
+				population,
+				providerId,
+				definitions,
+				userId: null,
+				owner: populationOwner,
+				parentEntityId: rootEntityId,
+				parentEntitySchemaSlug: rootSchemaSlug,
+				expectedChildEntitySchemaSlug: childSchemaSlug,
+				childEntities: [
+					{ name: "Second", properties: {}, externalId: "b", entitySchemaSlug: childSchemaSlug },
+					{ name: "First", properties: {}, externalId: "A", entitySchemaSlug: childSchemaSlug },
+				],
+			});
+			expect(children.map(({ externalId }) => externalId)).toEqual(["b", "A"]);
+			const [commit, ...others] = yield* (yield* FakeProviderWrites).commits;
+			expect(others).toEqual([]);
+			expect(commit?.changes.globalRelationships).toMatchObject([
+				{
+					relationshipSchemaSlug,
+					preserveExisting: true,
+					selector: { direction: "outgoing", anchor: { entityId: rootEntityId } },
+				},
+			]);
+		}),
 	);
 });
 
@@ -271,27 +267,23 @@ const rootPopulationLayer = Layer.unwrap(
 ).pipe(Layer.provideMerge(revisionDatabaseLayer));
 
 layer(rootPopulationLayer)((it) => {
-	it.effect(
-		"uses command causation for deterministic root and final lifecycle writes",
-		() => {
-			return Effect.gen(function* () {
-				const fake = yield* FakeRootPopulation;
-				const payload = fake.payload;
-				yield* runPopulationAttempt(payload, payload.executionId);
-				const commands = yield* fake.commands;
-				expect(commands).toHaveLength(2);
-				expect(commands.map(({ causation }) => causation)).toEqual([
-					command.causation,
-					command.causation,
-				]);
-				expect(commands.map(({ itemIdentity }) => itemIdentity)).toEqual([
-					'["provider-population","root","upsert"]',
-					'["provider-population","root","stamp"]',
-				]);
-				expect(commands[0]?.population).toBeDefined();
-				expect(commands[1]?.population).toEqual(commands[0]?.population);
-			});
-		},
-		testTimeout,
-	);
+	it.effect("uses command causation for deterministic root and final lifecycle writes", () => {
+		return Effect.gen(function* () {
+			const fake = yield* FakeRootPopulation;
+			const payload = fake.payload;
+			yield* runPopulationAttempt(payload, payload.executionId);
+			const commands = yield* fake.commands;
+			expect(commands).toHaveLength(2);
+			expect(commands.map(({ causation }) => causation)).toEqual([
+				command.causation,
+				command.causation,
+			]);
+			expect(commands.map(({ itemIdentity }) => itemIdentity)).toEqual([
+				'["provider-population","root","upsert"]',
+				'["provider-population","root","stamp"]',
+			]);
+			expect(commands[0]?.population).toBeDefined();
+			expect(commands[1]?.population).toEqual(commands[0]?.population);
+		});
+	});
 });

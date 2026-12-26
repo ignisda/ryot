@@ -5,10 +5,9 @@ import { BunCrypto, BunFileSystem } from "@effect/platform-bun";
 import { DbError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { TimeZone } from "@ryot-io/contract/schema/time-zone";
+import { layer } from "@ryot-io/testing/effect-test";
 import { anyOf } from "@ryot-io/testing/matchers";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { CryptoHasher } from "bun";
 import { eq } from "drizzle-orm";
 import { Context, DateTime, Deferred, Effect, Exit, Fiber, Layer, Ref, Stream } from "effect";
@@ -262,141 +261,74 @@ const prepare = Effect.fnUntraced(function* (scenario: Scenario) {
 });
 
 layer(Layer.provideMerge(operationsLayer, BunCrypto.layerSecureRandom))((test) => {
-	test.effect(
-		"commits historical data and completion before unavailable cleanup or replay",
-		() =>
-			Effect.gen(function* () {
-				const payload = yield* prepare("success");
-				const repository = yield* BackupsRepository;
-				const operations = yield* RestoreBackupOperations;
-				const database = yield* DatabaseSession;
-				yield* repository.updateProgress({ ...payload, progress: 90 });
-				yield* operations.restore(payload, archiveLocator);
-				const [restored] = yield* database.run((db) =>
-					db.select().from(user).where(eq(user.id, payload.userId)),
-				);
-				expect(restored).toMatchObject(profile);
-				const completed = yield* repository.getRunById(payload);
-				expect(completed).toMatchObject({ progress: 100, failure: null, status: "completed" });
-				expect(completed?.finishedAt).toEqual<unknown>(anyOf(String));
-				yield* operations.cleanup(payload, archiveLocator);
-				expect(yield* operations.begin(payload)).toBe(false);
-				yield* operations.restore(payload, archiveLocator);
-				const restoredReminders = yield* database.run((db) =>
-					db.select().from(reminder).where(eq(reminder.userId, payload.userId)),
-				);
-				expect(restoredReminders).toHaveLength(1);
-				yield* operations.fail(payload, failure);
-				expect(yield* repository.getRunById(payload)).toEqual(completed);
-				expect(yield* (yield* RestoreDatabaseHarness).calls).toEqual([
-					"open",
-					"restore",
-					"catalog-invalidated",
-					"completion-written",
-					"delete",
-					"delete",
-					"delete",
-				]);
-			}),
-		testTimeout,
+	test.effect("commits historical data and completion before unavailable cleanup or replay", () =>
+		Effect.gen(function* () {
+			const payload = yield* prepare("success");
+			const repository = yield* BackupsRepository;
+			const operations = yield* RestoreBackupOperations;
+			const database = yield* DatabaseSession;
+			yield* repository.updateProgress({ ...payload, progress: 90 });
+			yield* operations.restore(payload, archiveLocator);
+			const [restored] = yield* database.run((db) =>
+				db.select().from(user).where(eq(user.id, payload.userId)),
+			);
+			expect(restored).toMatchObject(profile);
+			const completed = yield* repository.getRunById(payload);
+			expect(completed).toMatchObject({ progress: 100, failure: null, status: "completed" });
+			expect(completed?.finishedAt).toEqual<unknown>(anyOf(String));
+			yield* operations.cleanup(payload, archiveLocator);
+			expect(yield* operations.begin(payload)).toBe(false);
+			yield* operations.restore(payload, archiveLocator);
+			const restoredReminders = yield* database.run((db) =>
+				db.select().from(reminder).where(eq(reminder.userId, payload.userId)),
+			);
+			expect(restoredReminders).toHaveLength(1);
+			yield* operations.fail(payload, failure);
+			expect(yield* repository.getRunById(payload)).toEqual(completed);
+			expect(yield* (yield* RestoreDatabaseHarness).calls).toEqual([
+				"open",
+				"restore",
+				"catalog-invalidated",
+				"completion-written",
+				"delete",
+				"delete",
+				"delete",
+			]);
+		}),
 	);
 
 	for (const scenario of ["write-failure", "completion-rollback"] as const) {
-		test.effect(
-			`rolls back historical data and real run completion on ${scenario}`,
-			() =>
-				Effect.gen(function* () {
-					const payload = yield* prepare(scenario);
-					const operations = yield* RestoreBackupOperations;
-					yield* operations.restore(payload, archiveLocator).pipe(Effect.flip);
-					const database = yield* DatabaseSession;
-					const [unchanged] = yield* database.run((db) =>
-						db.select().from(user).where(eq(user.id, payload.userId)),
-					);
-					expect(unchanged?.name).toBe("Before restore");
-					expect(
-						yield* database.run((db) =>
-							db.select().from(reminder).where(eq(reminder.userId, payload.userId)),
-						),
-					).toHaveLength(0);
-					const repository = yield* BackupsRepository;
-					expect(yield* repository.getRunById(payload)).toMatchObject({
-						progress: 5,
-						finishedAt: null,
-						status: "running",
-					});
-					yield* operations.fail(payload, failure);
-					expect(yield* repository.getRunById(payload)).toMatchObject({ status: "failed" });
-				}),
-			testTimeout,
+		test.effect(`rolls back historical data and real run completion on ${scenario}`, () =>
+			Effect.gen(function* () {
+				const payload = yield* prepare(scenario);
+				const operations = yield* RestoreBackupOperations;
+				yield* operations.restore(payload, archiveLocator).pipe(Effect.flip);
+				const database = yield* DatabaseSession;
+				const [unchanged] = yield* database.run((db) =>
+					db.select().from(user).where(eq(user.id, payload.userId)),
+				);
+				expect(unchanged?.name).toBe("Before restore");
+				expect(
+					yield* database.run((db) =>
+						db.select().from(reminder).where(eq(reminder.userId, payload.userId)),
+					),
+				).toHaveLength(0);
+				const repository = yield* BackupsRepository;
+				expect(yield* repository.getRunById(payload)).toMatchObject({
+					progress: 5,
+					finishedAt: null,
+					status: "running",
+				});
+				yield* operations.fail(payload, failure);
+				expect(yield* repository.getRunById(payload)).toMatchObject({ status: "failed" });
+			}),
 		);
 	}
 
 	for (const scenario of ["commit-error", "commit-deadlock"] as const) {
-		test.effect(
-			`resolves ${scenario} from completed status without retrying or failing`,
-			() =>
-				Effect.gen(function* () {
-					const payload = yield* prepare(scenario);
-					yield* (yield* RestoreBackupOperations).restore(payload, archiveLocator);
-					expect(yield* (yield* BackupsRepository).getRunById(payload)).toMatchObject({
-						progress: 100,
-						status: "completed",
-					});
-					const database = yield* DatabaseSession;
-					const restoredReminders = yield* database.run((db) =>
-						db.select().from(reminder).where(eq(reminder.userId, payload.userId)),
-					);
-					expect(restoredReminders).toHaveLength(1);
-					expect(yield* (yield* RestoreDatabaseHarness).calls).toEqual([
-						"open",
-						"restore",
-						"catalog-invalidated",
-						"completion-written",
-						"commit-unacknowledged",
-					]);
-				}),
-			testTimeout,
-		);
-	}
-
-	test.effect(
-		"replays completed data after interruption between commit and acknowledgement",
-		() =>
+		test.effect(`resolves ${scenario} from completed status without retrying or failing`, () =>
 			Effect.gen(function* () {
-				const payload = yield* prepare("commit-interrupt");
-				const operations = yield* RestoreBackupOperations;
-				const fiber = yield* operations.restore(payload, archiveLocator).pipe(Effect.forkChild);
-				yield* (yield* RestoreDatabaseHarness).committed;
-				yield* Fiber.interrupt(fiber);
-				expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
-				expect(yield* (yield* BackupsRepository).getRunById(payload)).toMatchObject({
-					progress: 100,
-					status: "completed",
-				});
-				expect(yield* operations.begin(payload)).toBe(false);
-				yield* operations.restore(payload, archiveLocator);
-				const database = yield* DatabaseSession;
-				const restoredReminders = yield* database.run((db) =>
-					db.select().from(reminder).where(eq(reminder.userId, payload.userId)),
-				);
-				expect(restoredReminders).toHaveLength(1);
-				expect(yield* (yield* RestoreDatabaseHarness).calls).toEqual([
-					"open",
-					"restore",
-					"catalog-invalidated",
-					"completion-written",
-					"commit-unacknowledged",
-				]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"retries a rolled-back deadlock and commits data with real completion once",
-		() =>
-			Effect.gen(function* () {
-				const payload = yield* prepare("deadlock");
+				const payload = yield* prepare(scenario);
 				yield* (yield* RestoreBackupOperations).restore(payload, archiveLocator);
 				expect(yield* (yield* BackupsRepository).getRunById(payload)).toMatchObject({
 					progress: 100,
@@ -410,11 +342,63 @@ layer(Layer.provideMerge(operationsLayer, BunCrypto.layerSecureRandom))((test) =
 				expect(yield* (yield* RestoreDatabaseHarness).calls).toEqual([
 					"open",
 					"restore",
-					"restore",
 					"catalog-invalidated",
 					"completion-written",
+					"commit-unacknowledged",
 				]);
 			}),
-		testTimeout,
+		);
+	}
+
+	test.effect("replays completed data after interruption between commit and acknowledgement", () =>
+		Effect.gen(function* () {
+			const payload = yield* prepare("commit-interrupt");
+			const operations = yield* RestoreBackupOperations;
+			const fiber = yield* operations.restore(payload, archiveLocator).pipe(Effect.forkChild);
+			yield* (yield* RestoreDatabaseHarness).committed;
+			yield* Fiber.interrupt(fiber);
+			expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+			expect(yield* (yield* BackupsRepository).getRunById(payload)).toMatchObject({
+				progress: 100,
+				status: "completed",
+			});
+			expect(yield* operations.begin(payload)).toBe(false);
+			yield* operations.restore(payload, archiveLocator);
+			const database = yield* DatabaseSession;
+			const restoredReminders = yield* database.run((db) =>
+				db.select().from(reminder).where(eq(reminder.userId, payload.userId)),
+			);
+			expect(restoredReminders).toHaveLength(1);
+			expect(yield* (yield* RestoreDatabaseHarness).calls).toEqual([
+				"open",
+				"restore",
+				"catalog-invalidated",
+				"completion-written",
+				"commit-unacknowledged",
+			]);
+		}),
+	);
+
+	test.effect("retries a rolled-back deadlock and commits data with real completion once", () =>
+		Effect.gen(function* () {
+			const payload = yield* prepare("deadlock");
+			yield* (yield* RestoreBackupOperations).restore(payload, archiveLocator);
+			expect(yield* (yield* BackupsRepository).getRunById(payload)).toMatchObject({
+				progress: 100,
+				status: "completed",
+			});
+			const database = yield* DatabaseSession;
+			const restoredReminders = yield* database.run((db) =>
+				db.select().from(reminder).where(eq(reminder.userId, payload.userId)),
+			);
+			expect(restoredReminders).toHaveLength(1);
+			expect(yield* (yield* RestoreDatabaseHarness).calls).toEqual([
+				"open",
+				"restore",
+				"restore",
+				"catalog-invalidated",
+				"completion-written",
+			]);
+		}),
 	);
 });

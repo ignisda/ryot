@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { TransientValues } from "#platform/transient-values";
@@ -37,6 +36,5 @@ layer(grantServiceLayer)((test) => {
 				expect((yield* grants.issue(user, "artifact-A")).token).not.toBe(first.token);
 			});
 		},
-		testTimeout,
 	);
 });

@@ -17,9 +17,8 @@ import {
 } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, asc, eq } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
@@ -362,55 +361,51 @@ layer(privatePluginChangeSetsLayer(uploadsLayer))(
 					);
 					expect(yield* storedItems(pluginIds)).toEqual(items);
 				}),
-			testTimeout,
 		);
 
-		it.effect(
-			"refuses to approve removing a client export that an extension began importing",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					const shelfId = testPluginPackageId();
-					const dependency = yield* installReviewed(uploadBuilt(shelf(shelfId)));
-					const before = yield* activeRevision(dependency.pluginId);
-					const removing = versioned(
-						{
-							...shelf(shelfId),
-							httpOrigins: ["https://api.example.test"],
-							client: { homeView: null, exports: { badge: component("client/badge.tsx") } },
-						},
-						"1.1.0",
-					);
-					expect((yield* update(dependency, uploadBuilt(removing), false)).status).toBe("pending");
-					yield* installReviewed(uploadBuilt(notes(testPluginPackageId(), shelfId), [shelfId]));
+		it.effect("refuses to approve removing a client export that an extension began importing", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const shelfId = testPluginPackageId();
+				const dependency = yield* installReviewed(uploadBuilt(shelf(shelfId)));
+				const before = yield* activeRevision(dependency.pluginId);
+				const removing = versioned(
+					{
+						...shelf(shelfId),
+						httpOrigins: ["https://api.example.test"],
+						client: { homeView: null, exports: { badge: component("client/badge.tsx") } },
+					},
+					"1.1.0",
+				);
+				expect((yield* update(dependency, uploadBuilt(removing), false)).status).toBe("pending");
+				yield* installReviewed(uploadBuilt(notes(testPluginPackageId(), shelfId), [shelfId]));
 
-					const [pending] = yield* session.run((db) =>
-						db
-							.select()
-							.from(tables.pluginPendingActivation)
-							.where(eq(tables.pluginPendingActivation.pluginId, dependency.pluginId)),
-					);
-					assert(pending);
-					assertExitFails(
-						yield* Effect.exit(
-							(yield* PluginInstallationService).approvePendingActivation({
-								userId: owner,
-								firstParty: true,
-								pendingActivationId: pending.id,
-								reviewRevision: pending.reviewRevision,
-							}),
-						),
-						new PluginConflictError({
-							reason: {
-								declarations: ["client-export:card"],
-								code: "referenced-definition-incompatible",
-								pluginId: PluginId.make(dependency.pluginId),
-							},
+				const [pending] = yield* session.run((db) =>
+					db
+						.select()
+						.from(tables.pluginPendingActivation)
+						.where(eq(tables.pluginPendingActivation.pluginId, dependency.pluginId)),
+				);
+				assert(pending);
+				assertExitFails(
+					yield* Effect.exit(
+						(yield* PluginInstallationService).approvePendingActivation({
+							userId: owner,
+							firstParty: true,
+							pendingActivationId: pending.id,
+							reviewRevision: pending.reviewRevision,
 						}),
-					);
-					expect(yield* activeRevision(dependency.pluginId)).toEqual(before);
-				}),
-			testTimeout,
+					),
+					new PluginConflictError({
+						reason: {
+							declarations: ["client-export:card"],
+							code: "referenced-definition-incompatible",
+							pluginId: PluginId.make(dependency.pluginId),
+						},
+					}),
+				);
+				expect(yield* activeRevision(dependency.pluginId)).toEqual(before);
+			}),
 		);
 	},
 );

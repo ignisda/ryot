@@ -1,9 +1,8 @@
 import { expect } from "bun:test";
 
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import { Context, type Duration, Effect, Fiber, Layer, Option, Ref } from "effect";
 import { TestClock } from "effect/testing";
@@ -18,27 +17,24 @@ import { awaitWorkflowSettled, WorkflowExecutionNotifications } from "./executio
 const firstIdentity = { executionId: "b", workflowName: "workflow:a" };
 const collidingIdentity = { executionId: "a:b", workflowName: "workflow" };
 layer(WorkflowExecutionNotifications.layer.pipe(Layer.provideMerge(TestClock.layer())))((test) => {
-	test.effect(
-		"wakes every matching listener without crossing identity boundaries",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const notifications = yield* WorkflowExecutionNotifications;
-					const firstWaiter = yield* notifications.listen(firstIdentity);
-					const secondWaiter = yield* notifications.listen(firstIdentity);
-					const collisionWaiter = yield* notifications.listen(collidingIdentity);
-					const collisionFiber = yield* Effect.forkChild(
-						Effect.timeoutOption(collisionWaiter, "1 second"),
-					);
+	test.effect("wakes every matching listener without crossing identity boundaries", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const notifications = yield* WorkflowExecutionNotifications;
+				const firstWaiter = yield* notifications.listen(firstIdentity);
+				const secondWaiter = yield* notifications.listen(firstIdentity);
+				const collisionWaiter = yield* notifications.listen(collidingIdentity);
+				const collisionFiber = yield* Effect.forkChild(
+					Effect.timeoutOption(collisionWaiter, "1 second"),
+				);
 
-					yield* notifications.publish(firstIdentity);
-					yield* firstWaiter;
-					yield* secondWaiter;
-					yield* TestClock.adjust("1 second");
-					expect(yield* Fiber.join(collisionFiber)).toEqual(Option.none());
-				}),
-			),
-		testTimeout,
+				yield* notifications.publish(firstIdentity);
+				yield* firstWaiter;
+				yield* secondWaiter;
+				yield* TestClock.adjust("1 second");
+				expect(yield* Fiber.join(collisionFiber)).toEqual(Option.none());
+			}),
+		),
 	);
 
 	test.effect(
@@ -77,30 +73,26 @@ layer(WorkflowExecutionNotifications.layer.pipe(Layer.provideMerge(TestClock.lay
 					),
 				).toBe(5);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"releases listeners and does not retain published results",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const notifications = yield* WorkflowExecutionNotifications;
-					yield* Effect.scoped(
-						Effect.gen(function* () {
-							const waiter = yield* notifications.listen(firstIdentity);
-							yield* notifications.publish(firstIdentity);
-							yield* waiter;
-						}),
-					);
-					yield* notifications.publish(firstIdentity);
-					const waiter = yield* notifications.listen(firstIdentity);
-					const fiber = yield* Effect.forkChild(Effect.timeoutOption(waiter, "1 second"));
-					yield* TestClock.adjust("1 second");
-					expect(yield* Fiber.join(fiber)).toEqual(Option.none());
-				}),
-			),
-		testTimeout,
+	test.effect("releases listeners and does not retain published results", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const notifications = yield* WorkflowExecutionNotifications;
+				yield* Effect.scoped(
+					Effect.gen(function* () {
+						const waiter = yield* notifications.listen(firstIdentity);
+						yield* notifications.publish(firstIdentity);
+						yield* waiter;
+					}),
+				);
+				yield* notifications.publish(firstIdentity);
+				const waiter = yield* notifications.listen(firstIdentity);
+				const fiber = yield* Effect.forkChild(Effect.timeoutOption(waiter, "1 second"));
+				yield* TestClock.adjust("1 second");
+				expect(yield* Fiber.join(fiber)).toEqual(Option.none());
+			}),
+		),
 	);
 });
 
@@ -114,29 +106,21 @@ const heard = (waiter: Effect.Effect<void>, within: Duration.Input) =>
 	Effect.timeoutOption(waiter, within).pipe(Effect.map(Option.isSome));
 
 layer(isolatedDatabaseLayer("workflow_notifications"), { excludeTestServices: true })((test) => {
-	test.effect(
-		"delivers notifications between live instances",
-		() =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const first = yield* Layer.build(liveInstance);
-					const second = yield* Layer.build(liveInstance);
-					yield* awaitBroadcastListening.pipe(Effect.provideContext(second));
-					const identity = {
-						executionId: yield* randomUuid,
-						workflowName: "CrossInstanceWorkflow",
-					};
-					const waiter = yield* Context.get(second, WorkflowExecutionNotifications).listen(
-						identity,
-					);
+	test.effect("delivers notifications between live instances", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const first = yield* Layer.build(liveInstance);
+				const second = yield* Layer.build(liveInstance);
+				yield* awaitBroadcastListening.pipe(Effect.provideContext(second));
+				const identity = { executionId: yield* randomUuid, workflowName: "CrossInstanceWorkflow" };
+				const waiter = yield* Context.get(second, WorkflowExecutionNotifications).listen(identity);
 
-					yield* Context.get(first, Broadcast).publish("workflow-execution", "malformed");
-					expect(yield* heard(waiter, "100 millis")).toBe(false);
-					yield* Context.get(first, WorkflowExecutionNotifications).publish(identity);
-					expect(yield* heard(waiter, "5 seconds")).toBe(true);
-				}),
-			),
-		testTimeout,
+				yield* Context.get(first, Broadcast).publish("workflow-execution", "malformed");
+				expect(yield* heard(waiter, "100 millis")).toBe(false);
+				yield* Context.get(first, WorkflowExecutionNotifications).publish(identity);
+				expect(yield* heard(waiter, "5 seconds")).toBe(true);
+			}),
+		),
 	);
 
 	test.effect(
@@ -169,6 +153,5 @@ layer(isolatedDatabaseLayer("workflow_notifications"), { excludeTestServices: tr
 					expect(yield* heard(freshWaiter, "5 seconds")).toBe(true);
 				}),
 			),
-		testTimeout,
 	);
 });

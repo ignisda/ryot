@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import type { ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import type { PageDraft } from "@ryot-io/contract/modules/publishing/schemas";
 import { EntityId } from "@ryot-io/contract/schema/brands";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { draftPhotos, draftReferences, remapDraft } from "./references";

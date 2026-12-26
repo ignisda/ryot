@@ -5,7 +5,7 @@ import { SandboxRunError, TimeoutError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { PluginBuildFailure, PluginBuildUnavailable } from "@ryot-io/plugin-build/diagnostics";
 import { stubRuntimeSandboxExecutor } from "@ryot-io/sandbox/host/executor.test-support";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 import { SecureRandom } from "effect/crypto";
 

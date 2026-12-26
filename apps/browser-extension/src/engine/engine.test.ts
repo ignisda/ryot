@@ -6,7 +6,7 @@ import type {
 	BrowserPage,
 } from "@ryot-io/contract/modules/browser-sources/schemas";
 import { IntegrationId } from "@ryot-io/contract/schema/brands";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 

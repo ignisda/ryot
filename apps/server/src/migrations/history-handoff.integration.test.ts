@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { AuthRepository } from "@ryot-io/kernel-backend/modules/accounts/auth/repository";
 import { MediaHistoryItem } from "@ryot-io/media-plugin/shared/media-history";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { CryptoHasher } from "bun";
 import { Effect, Layer, Schema } from "effect";
 

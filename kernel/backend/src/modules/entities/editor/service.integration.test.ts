@@ -20,10 +20,9 @@ import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { column, field, rows, table } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { objectContaining, stringContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Layer, Ref } from "effect";
 
@@ -350,7 +349,7 @@ const triggerIds = Effect.gen(function* () {
 const editorCase = (
 	name: string,
 	body: Effect.Effect<void, unknown, Layer.Success<ReturnType<typeof freshLayer>>>,
-) => layer(freshLayer())(name, (test) => test.effect(name, () => body, testTimeout));
+) => layer(freshLayer())(name, (test) => test.effect(name, () => body));
 
 const freshLayer = () =>
 	RyotQLService.layer.pipe(

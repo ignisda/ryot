@@ -33,10 +33,9 @@ import {
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { scriptsDigestOf } from "@ryot-io/sandbox/host/executor.test-support";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { stringMatching } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Effect, Layer, Ref, Result } from "effect";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
@@ -474,7 +473,6 @@ layer(
 					datetime: "2026-01-01T00:00:00Z",
 				});
 			}),
-		testTimeout,
 	);
 });
 
@@ -486,100 +484,89 @@ const updatePayload = {
 };
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"rejects reserved, invented, and unsupported member fields on create",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* CollectionsService;
-				const calls = yield* CollectionCalls;
-				const before = yield* calls.createdEntities;
-				const create = (fields: Parameters<typeof service.create>[1]["fields"]) =>
-					Effect.exit(service.create(user, { fields, name: "Fields" }, createCommand));
+	test.effect("rejects reserved, invented, and unsupported member fields on create", () =>
+		Effect.gen(function* () {
+			const service = yield* CollectionsService;
+			const calls = yield* CollectionCalls;
+			const before = yield* calls.createdEntities;
+			const create = (fields: Parameters<typeof service.create>[1]["fields"]) =>
+				Effect.exit(service.create(user, { fields, name: "Fields" }, createCommand));
+			assertExitFails(
+				yield* create([{ key: "rank", label: "Rank", type: "number", required: false }]),
+				new CollectionBadRequest({
+					reason: { code: "reserved-field-key", paths: [["fields", "0", "key"]] },
+				}),
+			);
+			assertExitFails(
+				yield* create([{ type: "text", label: "Note", key: "invented", required: false }]),
+				new CollectionBadRequest({
+					reason: { code: "invalid-fields", paths: [["fields", "0", "key"]] },
+				}),
+			);
+			assertExitFails(
+				yield* create([
+					{ type: "choice", label: "Format", required: false },
+					{ type: "text", label: "Note", choices: ["a"], required: false },
+					{ label: " ", type: "text", required: false },
+					{ label: "Tags", required: false, type: "multi-choice", choices: ["a", " a"] },
+					{ label: "Count", type: "number", required: false, defaultValue: "many" },
+				]),
+				new CollectionBadRequest({
+					reason: {
+						code: "invalid-fields",
+						paths: [
+							["fields", "0", "choices"],
+							["fields", "1", "choices"],
+							["fields", "2", "label"],
+							["fields", "3", "choices"],
+						],
+					},
+				}),
+			);
+			assertExitFails(
+				yield* create([{ label: "Count", type: "number", required: false, defaultValue: "many" }]),
+				new CollectionBadRequest({
+					reason: { code: "invalid-fields", paths: [["fields", "0", "defaultValue"]] },
+				}),
+			);
+			expect(yield* calls.createdEntities).toEqual(before);
+		}),
+	);
+
+	test.effect("preserves sandbox authority for membership definition writes", () =>
+		Effect.gen(function* () {
+			const calls = yield* CollectionCalls;
+			yield* runMembershipWorkflow({
+				lifecycle: {
+					...command("sandbox-membership-execution", "collection:add-membership"),
+					writeContext: sandboxWriteContext,
+				},
+			});
+			const relationshipCommand = (yield* calls.lifecycleCommands)["relationships.write"];
+			expect(relationshipCommand).toMatchObject({
+				kernelCollection: true,
+				writeContext: sandboxWriteContext,
+			});
+		}),
+	);
+
+	test.effect("rejects client ranks and unknown member keys, including without fields", () =>
+		Effect.gen(function* () {
+			const calls = yield* CollectionCalls;
+			const before = yield* calls.relationshipInputs;
+			for (const properties of [{ rank: -100 }, { anything: "value" }]) {
 				assertExitFails(
-					yield* create([{ key: "rank", label: "Rank", type: "number", required: false }]),
-					new CollectionBadRequest({
-						reason: { code: "reserved-field-key", paths: [["fields", "0", "key"]] },
-					}),
-				);
-				assertExitFails(
-					yield* create([{ type: "text", label: "Note", key: "invented", required: false }]),
-					new CollectionBadRequest({
-						reason: { code: "invalid-fields", paths: [["fields", "0", "key"]] },
-					}),
-				);
-				assertExitFails(
-					yield* create([
-						{ type: "choice", label: "Format", required: false },
-						{ type: "text", label: "Note", choices: ["a"], required: false },
-						{ label: " ", type: "text", required: false },
-						{ label: "Tags", required: false, type: "multi-choice", choices: ["a", " a"] },
-						{ label: "Count", type: "number", required: false, defaultValue: "many" },
-					]),
+					yield* Effect.exit(runMembershipWorkflow({ properties })),
 					new CollectionBadRequest({
 						reason: {
-							code: "invalid-fields",
-							paths: [
-								["fields", "0", "choices"],
-								["fields", "1", "choices"],
-								["fields", "2", "label"],
-								["fields", "3", "choices"],
-							],
+							code: "invalid-membership-properties",
+							paths: [[Object.keys(properties)[0] ?? ""]],
 						},
 					}),
 				);
-				assertExitFails(
-					yield* create([
-						{ label: "Count", type: "number", required: false, defaultValue: "many" },
-					]),
-					new CollectionBadRequest({
-						reason: { code: "invalid-fields", paths: [["fields", "0", "defaultValue"]] },
-					}),
-				);
-				expect(yield* calls.createdEntities).toEqual(before);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"preserves sandbox authority for membership definition writes",
-		() =>
-			Effect.gen(function* () {
-				const calls = yield* CollectionCalls;
-				yield* runMembershipWorkflow({
-					lifecycle: {
-						...command("sandbox-membership-execution", "collection:add-membership"),
-						writeContext: sandboxWriteContext,
-					},
-				});
-				const relationshipCommand = (yield* calls.lifecycleCommands)["relationships.write"];
-				expect(relationshipCommand).toMatchObject({
-					kernelCollection: true,
-					writeContext: sandboxWriteContext,
-				});
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"rejects client ranks and unknown member keys, including without fields",
-		() =>
-			Effect.gen(function* () {
-				const calls = yield* CollectionCalls;
-				const before = yield* calls.relationshipInputs;
-				for (const properties of [{ rank: -100 }, { anything: "value" }]) {
-					assertExitFails(
-						yield* Effect.exit(runMembershipWorkflow({ properties })),
-						new CollectionBadRequest({
-							reason: {
-								code: "invalid-membership-properties",
-								paths: [[Object.keys(properties)[0] ?? ""]],
-							},
-						}),
-					);
-				}
-				expect(yield* calls.relationshipInputs).toEqual(before);
-			}),
-		testTimeout,
+			}
+			expect(yield* calls.relationshipInputs).toEqual(before);
+		}),
 	);
 });
 
@@ -593,22 +580,19 @@ layer(
 		},
 	}),
 )((test) => {
-	test.effect(
-		"maps a concurrent duplicate-name write to name-taken",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* CollectionsService;
-				const taken = new CollectionBadRequest({ reason: { field: "name", code: "name-taken" } });
-				assertExitFails(
-					yield* Effect.exit(service.create(user, { name: "Favorites" }, createCommand)),
-					taken,
-				);
-				assertExitFails(
-					yield* Effect.exit(service.update(user, updatePayload, updateCommand)),
-					taken,
-				);
-			}),
-		testTimeout,
+	test.effect("maps a concurrent duplicate-name write to name-taken", () =>
+		Effect.gen(function* () {
+			const service = yield* CollectionsService;
+			const taken = new CollectionBadRequest({ reason: { field: "name", code: "name-taken" } });
+			assertExitFails(
+				yield* Effect.exit(service.create(user, { name: "Favorites" }, createCommand)),
+				taken,
+			);
+			assertExitFails(
+				yield* Effect.exit(service.update(user, updatePayload, updateCommand)),
+				taken,
+			);
+		}),
 	);
 });
 
@@ -620,50 +604,47 @@ layer(
 		},
 	}),
 )((test) => {
-	test.effect(
-		"replaces fields wholesale with an owner guard and the read as the expectation",
-		() =>
-			Effect.gen(function* () {
-				yield* (yield* CollectionsService).update(
-					user,
-					{
-						collectionId,
-						name: "Favorites",
-						description: null,
-						fields: [
-							{ key: "note", type: "text", required: true, label: "Comment" },
-							{ label: "Note", type: "boolean", required: false },
-						],
-					},
-					updateCommand,
-				);
-				const calls = yield* CollectionCalls;
-				const [input] = yield* calls.updatedEntities;
-				expect(input).toMatchObject({
-					userId: user.id,
-					lifecycle: { kernelCollection: true },
-					entitySchemaSlug: collectionEntity.entitySchemaSlug,
-					target: {
-						kind: "update",
-						entityId: collectionId,
-						expected: { updatedAt: now, name: "Favorites", properties: noteCollection.properties },
-					},
-					properties: {
-						membershipFields: [
-							{ key: "note", type: "text", required: true, label: "Comment" },
-							{
-								label: "Note",
-								type: "boolean",
-								required: false,
-								key: stringMatching(/^note-[0-9a-f]{6}$/),
-							},
-						],
-					},
-				});
-				expect(input?.properties).not.toHaveProperty("description");
-				expect(yield* calls.relationshipInputs).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("replaces fields wholesale with an owner guard and the read as the expectation", () =>
+		Effect.gen(function* () {
+			yield* (yield* CollectionsService).update(
+				user,
+				{
+					collectionId,
+					name: "Favorites",
+					description: null,
+					fields: [
+						{ key: "note", type: "text", required: true, label: "Comment" },
+						{ label: "Note", type: "boolean", required: false },
+					],
+				},
+				updateCommand,
+			);
+			const calls = yield* CollectionCalls;
+			const [input] = yield* calls.updatedEntities;
+			expect(input).toMatchObject({
+				userId: user.id,
+				lifecycle: { kernelCollection: true },
+				entitySchemaSlug: collectionEntity.entitySchemaSlug,
+				target: {
+					kind: "update",
+					entityId: collectionId,
+					expected: { updatedAt: now, name: "Favorites", properties: noteCollection.properties },
+				},
+				properties: {
+					membershipFields: [
+						{ key: "note", type: "text", required: true, label: "Comment" },
+						{
+							label: "Note",
+							type: "boolean",
+							required: false,
+							key: stringMatching(/^note-[0-9a-f]{6}$/),
+						},
+					],
+				},
+			});
+			expect(input?.properties).not.toHaveProperty("description");
+			expect(yield* calls.relationshipInputs).toEqual([]);
+		}),
 	);
 });
 
@@ -677,42 +658,34 @@ layer(
 		},
 	}),
 )((test) => {
-	test.effect(
-		"reports a collection changed since it was read as stale",
-		() =>
-			Effect.gen(function* () {
-				assertExitFails(
-					yield* Effect.exit(
-						(yield* CollectionsService).update(user, updatePayload, updateCommand),
-					),
-					new CollectionBadRequest({ reason: { collectionId, code: "collection-stale" } }),
-				);
-			}),
-		testTimeout,
+	test.effect("reports a collection changed since it was read as stale", () =>
+		Effect.gen(function* () {
+			assertExitFails(
+				yield* Effect.exit((yield* CollectionsService).update(user, updatePayload, updateCommand)),
+				new CollectionBadRequest({ reason: { collectionId, code: "collection-stale" } }),
+			);
+		}),
 	);
 });
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"deletes only the caller's kernel collection through the entity delete path",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* (yield* CollectionsService).delete(
-					user,
-					{ collectionId },
-					deleteCommand,
-				);
-				expect(result).toEqual({ id: collectionId });
-				const [[deletes, lifecycle] = []] = yield* (yield* CollectionCalls).deletedEntities;
-				expect(deletes).toEqual([
-					{ entityId: collectionId, entitySchemaSlug: collectionEntity.entitySchemaSlug },
-				]);
-				expect(lifecycle).toMatchObject({
-					kernelCollection: true,
-					itemIdentity: "collection:delete",
-				});
-			}),
-		testTimeout,
+	test.effect("deletes only the caller's kernel collection through the entity delete path", () =>
+		Effect.gen(function* () {
+			const result = yield* (yield* CollectionsService).delete(
+				user,
+				{ collectionId },
+				deleteCommand,
+			);
+			expect(result).toEqual({ id: collectionId });
+			const [[deletes, lifecycle] = []] = yield* (yield* CollectionCalls).deletedEntities;
+			expect(deletes).toEqual([
+				{ entityId: collectionId, entitySchemaSlug: collectionEntity.entitySchemaSlug },
+			]);
+			expect(lifecycle).toMatchObject({
+				kernelCollection: true,
+				itemIdentity: "collection:delete",
+			});
+		}),
 	);
 });
 
@@ -726,18 +699,15 @@ layer(
 		},
 	}),
 )((test) => {
-	test.effect(
-		"reports foreign, global, and non-collection ids as missing on delete",
-		() =>
-			Effect.gen(function* () {
-				assertExitFails(
-					yield* Effect.exit(
-						(yield* CollectionsService).delete(user, { collectionId }, deleteCommand),
-					),
-					new CollectionNotFound({ reason: { collectionId, code: "collection-not-found" } }),
-				);
-			}),
-		testTimeout,
+	test.effect("reports foreign, global, and non-collection ids as missing on delete", () =>
+		Effect.gen(function* () {
+			assertExitFails(
+				yield* Effect.exit(
+					(yield* CollectionsService).delete(user, { collectionId }, deleteCommand),
+				),
+				new CollectionNotFound({ reason: { collectionId, code: "collection-not-found" } }),
+			);
+		}),
 	);
 });
 
@@ -751,52 +721,46 @@ layer(
 		},
 	}),
 )((test) => {
-	test.effect(
-		"does not dispatch an added event for an existing membership",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* runMembershipWorkflow({ mode: "add-if-absent" });
-				const [relationshipInput] = yield* (yield* CollectionCalls).relationshipInputs;
-				expect(result.memberOf.id).toBe(relationshipId);
-				expect(relationshipInput?.mode).toBe("ensure");
-				expect(yield* (yield* CollectionCalls).eventCreates).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("does not dispatch an added event for an existing membership", () =>
+		Effect.gen(function* () {
+			const result = yield* runMembershipWorkflow({ mode: "add-if-absent" });
+			const [relationshipInput] = yield* (yield* CollectionCalls).relationshipInputs;
+			expect(result.memberOf.id).toBe(relationshipId);
+			expect(relationshipInput?.mode).toBe("ensure");
+			expect(yield* (yield* CollectionCalls).eventCreates).toEqual([]);
+		}),
 	);
 });
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"accepts cross-plugin collection members with the kernel membership schema",
-		() =>
-			Effect.gen(function* () {
-				const calls = yield* CollectionCalls;
-				yield* runMembershipWorkflow();
-				const membershipCommand = (yield* calls.lifecycleCommands)["relationships.write"];
-				const [relationshipInput] = yield* calls.relationshipInputs;
-				expect(relationshipInput).toMatchObject({
-					kernelCollection: true,
-					relationshipSchemaSlug: RelationshipSchemaSlug.make("member-of"),
-				});
-				const [created] = yield* calls.eventCreates;
-				expect(created).toMatchObject({
-					command: membershipCommand,
-					properties: {
-						entityId,
-						relationshipId,
-						relationshipProperties: {},
-						entitySchemaSlug: "record",
-					},
-					event: {
-						...membershipEvent(
-							EventSchemaSlug.make(addEventSchema.slug),
-							"collection:add-membership",
-						),
-						occurredAt: membershipCommand?.occurredAt,
-					},
-				});
-			}),
-		testTimeout,
+	test.effect("accepts cross-plugin collection members with the kernel membership schema", () =>
+		Effect.gen(function* () {
+			const calls = yield* CollectionCalls;
+			yield* runMembershipWorkflow();
+			const membershipCommand = (yield* calls.lifecycleCommands)["relationships.write"];
+			const [relationshipInput] = yield* calls.relationshipInputs;
+			expect(relationshipInput).toMatchObject({
+				kernelCollection: true,
+				relationshipSchemaSlug: RelationshipSchemaSlug.make("member-of"),
+			});
+			const [created] = yield* calls.eventCreates;
+			expect(created).toMatchObject({
+				command: membershipCommand,
+				properties: {
+					entityId,
+					relationshipId,
+					relationshipProperties: {},
+					entitySchemaSlug: "record",
+				},
+				event: {
+					...membershipEvent(
+						EventSchemaSlug.make(addEventSchema.slug),
+						"collection:add-membership",
+					),
+					occurredAt: membershipCommand?.occurredAt,
+				},
+			});
+		}),
 	);
 });
 
@@ -805,39 +769,36 @@ layer(
 		collections: { findMembership: () => Effect.succeed({ properties: {}, id: relationshipId }) },
 	}),
 )((test) => {
-	test.effect(
-		"removes a membership durably and records the removal event",
-		() =>
-			Effect.gen(function* () {
-				const lifecycle = command(membershipExecutionId, "collection:remove-membership");
-				const result = yield* runMembershipWorkflow({ lifecycle, operation: "remove" });
-				const calls = yield* CollectionCalls;
-				const commands = yield* calls.lifecycleCommands;
-				const relationshipCommand = commands["relationships.deleteById"];
-				expect(result).toEqual<unknown>({
-					memberOf: {
-						createdAt: now,
-						updatedAt: now,
-						id: relationshipId,
-						sourceEntityId: entityId,
-						targetEntityId: collectionId,
-						relationshipSchemaPluginId: null,
-						properties: { rank: 3, note: "kept" },
-						relationshipSchemaSlug: RelationshipSchemaSlug.make("member-of"),
-					},
-				});
-				expect(relationshipCommand).toMatchObject({ writeContext: null, kernelCollection: true });
-				const [created] = yield* calls.eventCreates;
-				expect(created).toMatchObject({
-					command: relationshipCommand,
-					properties: { relationshipId, relationshipProperties: { rank: 3, note: "kept" } },
-					event: membershipEvent(
-						EventSchemaSlug.make(removeEventSchema.slug),
-						"collection:remove-membership",
-					),
-				});
-			}),
-		testTimeout,
+	test.effect("removes a membership durably and records the removal event", () =>
+		Effect.gen(function* () {
+			const lifecycle = command(membershipExecutionId, "collection:remove-membership");
+			const result = yield* runMembershipWorkflow({ lifecycle, operation: "remove" });
+			const calls = yield* CollectionCalls;
+			const commands = yield* calls.lifecycleCommands;
+			const relationshipCommand = commands["relationships.deleteById"];
+			expect(result).toEqual<unknown>({
+				memberOf: {
+					createdAt: now,
+					updatedAt: now,
+					id: relationshipId,
+					sourceEntityId: entityId,
+					targetEntityId: collectionId,
+					relationshipSchemaPluginId: null,
+					properties: { rank: 3, note: "kept" },
+					relationshipSchemaSlug: RelationshipSchemaSlug.make("member-of"),
+				},
+			});
+			expect(relationshipCommand).toMatchObject({ writeContext: null, kernelCollection: true });
+			const [created] = yield* calls.eventCreates;
+			expect(created).toMatchObject({
+				command: relationshipCommand,
+				properties: { relationshipId, relationshipProperties: { rank: 3, note: "kept" } },
+				event: membershipEvent(
+					EventSchemaSlug.make(removeEventSchema.slug),
+					"collection:remove-membership",
+				),
+			});
+		}),
 	);
 });
 
@@ -847,23 +808,20 @@ layer(
 		collections: { findMembership: () => Effect.succeed({ properties: {}, id: relationshipId }) },
 	}),
 )((test) => {
-	test.effect(
-		"fails a removal whose event fails without deleting its membership",
-		() =>
-			Effect.gen(function* () {
-				const exit = yield* Effect.exit(
-					runMembershipWorkflow({
-						operation: "remove",
-						lifecycle: command(membershipExecutionId, "collection:remove-membership"),
-					}),
-				);
-				assertExitFails(
-					exit,
-					new CollectionBadRequest({ reason: { code: "membership-event-failed" } }),
-				);
-				expect(yield* (yield* CollectionCalls).lifecycleCommands).toEqual({});
-			}),
-		testTimeout,
+	test.effect("fails a removal whose event fails without deleting its membership", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				runMembershipWorkflow({
+					operation: "remove",
+					lifecycle: command(membershipExecutionId, "collection:remove-membership"),
+				}),
+			);
+			assertExitFails(
+				exit,
+				new CollectionBadRequest({ reason: { code: "membership-event-failed" } }),
+			);
+			expect(yield* (yield* CollectionCalls).lifecycleCommands).toEqual({});
+		}),
 	);
 });
 
@@ -904,33 +862,27 @@ for (const [name, membershipFields] of [
 			},
 		}),
 	)((test) => {
-		test.effect(
-			`rejects members of a stored schema with ${name} without evaluating it`,
-			() =>
-				Effect.gen(function* () {
-					assertExitFails(
-						yield* Effect.exit(
-							runMembershipWorkflow({ properties: { format: "x", note: `${"a".repeat(64)}!` } }),
-						),
-						new CollectionBadRequest({ reason: { code: "invalid-collection-schema" } }),
-					);
-					expect(yield* (yield* CollectionCalls).relationshipInputs).toEqual([]);
-				}),
-			testTimeout,
+		test.effect(`rejects members of a stored schema with ${name} without evaluating it`, () =>
+			Effect.gen(function* () {
+				assertExitFails(
+					yield* Effect.exit(
+						runMembershipWorkflow({ properties: { format: "x", note: `${"a".repeat(64)}!` } }),
+					),
+					new CollectionBadRequest({ reason: { code: "invalid-collection-schema" } }),
+				);
+				expect(yield* (yield* CollectionCalls).relationshipInputs).toEqual([]);
+			}),
 		);
-		test.effect(
-			`rejects editing stored fields with ${name}`,
-			() =>
-				Effect.gen(function* () {
-					assertExitFails(
-						yield* Effect.exit(
-							(yield* CollectionsService).update(user, updatePayload, updateCommand),
-						),
-						new CollectionBadRequest({ reason: { code: "invalid-collection-schema" } }),
-					);
-					expect(yield* (yield* CollectionCalls).updatedEntities).toEqual([]);
-				}),
-			testTimeout,
+		test.effect(`rejects editing stored fields with ${name}`, () =>
+			Effect.gen(function* () {
+				assertExitFails(
+					yield* Effect.exit(
+						(yield* CollectionsService).update(user, updatePayload, updateCommand),
+					),
+					new CollectionBadRequest({ reason: { code: "invalid-collection-schema" } }),
+				);
+				expect(yield* (yield* CollectionCalls).updatedEntities).toEqual([]);
+			}),
 		);
 	});
 }

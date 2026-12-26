@@ -13,8 +13,7 @@ import { fixtureManifest } from "@ryot-io/contract/testing";
 import { scriptsDigestOf } from "@ryot-io/sandbox/host/executor.test-support";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import type { SQLWrapper } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Context, Effect, Exit, Layer, Ref, Schema } from "effect";
@@ -532,25 +531,22 @@ const makeServiceLayer = (
 	);
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"enqueues with the provider owner and an unrestricted user command",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* TranslationsService;
-				yield* service.requestFill(request);
-				expect(yield* (yield* TranslationEffects).executions).toEqual([
-					{ priority: 0, executionId: sourceExecutionId(translationOperation, payload) },
-				]);
-				const [admission] = yield* (yield* TranslationEffects).admissions;
-				expect(admission?.payload).toMatchObject({
-					providerId: payload.providerId,
-					command: { writeContext: null },
-					entitySchemaPluginId: payload.entitySchemaPluginId,
-				});
-				expect(admission).toMatchObject({ sourceGeneration: 1, scopeUserId: payload.userId });
-				expect(admission?.payload).not.toHaveProperty("properties");
-			}),
-		testTimeout,
+	test.effect("enqueues with the provider owner and an unrestricted user command", () =>
+		Effect.gen(function* () {
+			const service = yield* TranslationsService;
+			yield* service.requestFill(request);
+			expect(yield* (yield* TranslationEffects).executions).toEqual([
+				{ priority: 0, executionId: sourceExecutionId(translationOperation, payload) },
+			]);
+			const [admission] = yield* (yield* TranslationEffects).admissions;
+			expect(admission?.payload).toMatchObject({
+				providerId: payload.providerId,
+				command: { writeContext: null },
+				entitySchemaPluginId: payload.entitySchemaPluginId,
+			});
+			expect(admission).toMatchObject({ sourceGeneration: 1, scopeUserId: payload.userId });
+			expect(admission?.payload).not.toHaveProperty("properties");
+		}),
 	);
 });
 
@@ -571,81 +567,68 @@ layer(makeServiceLayer())((test) => {
 					expect(owner).toContain(payload.userId);
 				}
 			}),
-		testTimeout,
 	);
 });
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"rejects quarantine after execution before overlay commit",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* TranslationsService;
-				yield* (yield* TranslationEffects).quarantine;
-				assertExitFails(
-					yield* Effect.exit(service.upsert(overlay, payload, 1)),
-					new DbError({ message: "Current domain write installation authority is unavailable" }),
-				);
-				expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects quarantine after execution before overlay commit", () =>
+		Effect.gen(function* () {
+			const service = yield* TranslationsService;
+			yield* (yield* TranslationEffects).quarantine;
+			assertExitFails(
+				yield* Effect.exit(service.upsert(overlay, payload, 1)),
+				new DbError({ message: "Current domain write installation authority is unavailable" }),
+			);
+			expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
+		}),
 	);
 });
 
 layer(makeServiceLayer({ foreignProvider: true }))((test) => {
-	test.effect(
-		"rejects a foreign same-schema provider at capture",
-		() =>
-			Effect.gen(function* () {
-				assertExitFails(
-					yield* Effect.exit((yield* TranslationsService).admitExecution(yield* pinnedPayload)),
-					new SandboxRunError({
-						kind: "invalid-input",
-						message: "Translation entity or provider identity is unavailable",
-					}),
-				);
-				expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects a foreign same-schema provider at capture", () =>
+		Effect.gen(function* () {
+			assertExitFails(
+				yield* Effect.exit((yield* TranslationsService).admitExecution(yield* pinnedPayload)),
+				new SandboxRunError({
+					kind: "invalid-input",
+					message: "Translation entity or provider identity is unavailable",
+				}),
+			);
+			expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
+		}),
 	);
 });
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"retains a plugin caller's owner restriction at translation admission",
-		() =>
-			Effect.gen(function* () {
-				const caller = {
-					...payload.principal,
-					pluginRevision: {
-						...payload.principal.pluginRevision,
-						id: PluginId.make("foreign-plugin"),
-					},
-				};
-				expect(
-					yield* Effect.exit(
-						(yield* TranslationsService).admitExecution({
-							...(yield* pinnedPayload),
-							command: { ...payload.command, writeContext: caller },
-						}),
-					),
-				).toSatisfy(Exit.isFailure);
-				expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("retains a plugin caller's owner restriction at translation admission", () =>
+		Effect.gen(function* () {
+			const caller = {
+				...payload.principal,
+				pluginRevision: {
+					...payload.principal.pluginRevision,
+					id: PluginId.make("foreign-plugin"),
+				},
+			};
+			expect(
+				yield* Effect.exit(
+					(yield* TranslationsService).admitExecution({
+						...(yield* pinnedPayload),
+						command: { ...payload.command, writeContext: caller },
+					}),
+				),
+			).toSatisfy(Exit.isFailure);
+			expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
+		}),
 	);
 });
 
 layer(makeServiceLayer({ globalEntity: true }))((test) => {
-	test.effect(
-		"rejects a private translation for a global entity",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* Effect.exit((yield* TranslationsService).admitExecution(yield* pinnedPayload)),
-				).toSatisfy(Exit.isFailure);
-			}),
-		testTimeout,
+	test.effect("rejects a private translation for a global entity", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* Effect.exit((yield* TranslationsService).admitExecution(yield* pinnedPayload)),
+			).toSatisfy(Exit.isFailure);
+		}),
 	);
 });
 
@@ -671,7 +654,6 @@ layer(makeServiceLayer({ registrationFailure: true }))((test) => {
 				expect(yield* effects.executions).toEqual([]);
 				expect(yield* effects.upserts).toEqual([]);
 			}),
-		testTimeout,
 	);
 });
 
@@ -687,90 +669,74 @@ layer(makeServiceLayer({ globalEntity: true, systemPlugin: true }))((test) => {
 				yield* service.upsert(negativeOverlay, globalPayload, 1);
 				expect(yield* (yield* TranslationEffects).upserts).toEqual([negativeOverlay]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(makeServiceLayer({ rootSchemaSlug: "parent-record" }))((test) => {
-	test.effect(
-		"authorizes a declared child schema without requiring the provider root",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* TranslationsService;
-				const captured = yield* service.admitExecution(yield* pinnedPayload);
-				expect(captured.properties).toEqual({ title: "Stored Record" });
-				yield* service.upsert(overlay, payload, 1);
-				expect(yield* (yield* TranslationEffects).upserts).toEqual([overlay]);
-			}),
-		testTimeout,
+	test.effect("authorizes a declared child schema without requiring the provider root", () =>
+		Effect.gen(function* () {
+			const service = yield* TranslationsService;
+			const captured = yield* service.admitExecution(yield* pinnedPayload);
+			expect(captured.properties).toEqual({ title: "Stored Record" });
+			yield* service.upsert(overlay, payload, 1);
+			expect(yield* (yield* TranslationEffects).upserts).toEqual([overlay]);
+		}),
 	);
 });
 
 layer(makeServiceLayer({ selectedKeys: [] }))((test) => {
-	test.effect(
-		"captures no canonical properties for an empty selection",
-		() =>
-			Effect.gen(function* () {
-				const captured = yield* (yield* TranslationsService).admitExecution(yield* pinnedPayload);
-				expect(captured.properties).toEqual({});
-				expect(captured.name).toBe(execution.name);
-			}),
-		testTimeout,
+	test.effect("captures no canonical properties for an empty selection", () =>
+		Effect.gen(function* () {
+			const captured = yield* (yield* TranslationsService).admitExecution(yield* pinnedPayload);
+			expect(captured.properties).toEqual({});
+			expect(captured.name).toBe(execution.name);
+		}),
 	);
 });
 
 layer(makeServiceLayer({ unsupportedSchema: true }))((test) => {
-	test.effect(
-		"rejects an undeclared schema even when it is the provider root",
-		() =>
-			Effect.gen(function* () {
-				assertExitFails(
-					yield* Effect.exit((yield* TranslationsService).admitExecution(yield* pinnedPayload)),
-					new SandboxRunError({
-						kind: "invalid-input",
-						message: "Translation entity or provider identity is unavailable",
-					}),
-				);
-			}),
-		testTimeout,
+	test.effect("rejects an undeclared schema even when it is the provider root", () =>
+		Effect.gen(function* () {
+			assertExitFails(
+				yield* Effect.exit((yield* TranslationsService).admitExecution(yield* pinnedPayload)),
+				new SandboxRunError({
+					kind: "invalid-input",
+					message: "Translation entity or provider identity is unavailable",
+				}),
+			);
+		}),
 	);
 });
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"uses a new initial identity for changed canonical content",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* TranslationsService;
-				const effects = yield* TranslationEffects;
-				expect(yield* service.requestFill(request)).toBe(true);
-				yield* effects.changeContent;
-				expect(yield* service.requestFill(request)).toBe(true);
-				const ids = (yield* effects.executions).map(({ executionId }) => executionId);
-				expect(new Set(ids).size).toBe(2);
-				expect((yield* effects.admissions).map(({ sourceGeneration }) => sourceGeneration)).toEqual(
-					[1, 2],
-				);
-			}),
-		testTimeout,
+	test.effect("uses a new initial identity for changed canonical content", () =>
+		Effect.gen(function* () {
+			const service = yield* TranslationsService;
+			const effects = yield* TranslationEffects;
+			expect(yield* service.requestFill(request)).toBe(true);
+			yield* effects.changeContent;
+			expect(yield* service.requestFill(request)).toBe(true);
+			const ids = (yield* effects.executions).map(({ executionId }) => executionId);
+			expect(new Set(ids).size).toBe(2);
+			expect((yield* effects.admissions).map(({ sourceGeneration }) => sourceGeneration)).toEqual([
+				1, 2,
+			]);
+		}),
 	);
 
-	test.effect(
-		"admits a manual retry as fresh work and links its predecessor",
-		() =>
-			Effect.gen(function* () {
-				const accepted = yield* (yield* TranslationsService).requestFill({
-					...request,
-					retryOf: "failed-request",
-				});
-				expect(accepted).toBe(true);
-				const admission = (yield* (yield* TranslationEffects).admissions).find(
-					({ retryOf }) => retryOf === "failed-request",
-				);
-				expect(admission).toMatchObject({ retryOf: "failed-request" });
-				expect(admission?.id).not.toBe(sourceExecutionId(translationOperation, payload));
-			}),
-		testTimeout,
+	test.effect("admits a manual retry as fresh work and links its predecessor", () =>
+		Effect.gen(function* () {
+			const accepted = yield* (yield* TranslationsService).requestFill({
+				...request,
+				retryOf: "failed-request",
+			});
+			expect(accepted).toBe(true);
+			const admission = (yield* (yield* TranslationEffects).admissions).find(
+				({ retryOf }) => retryOf === "failed-request",
+			);
+			expect(admission).toMatchObject({ retryOf: "failed-request" });
+			expect(admission?.id).not.toBe(sourceExecutionId(translationOperation, payload));
+		}),
 	);
 });
 
@@ -811,122 +777,103 @@ layer(makeServiceLayer())((test) => {
 					},
 				});
 			}),
-		testTimeout,
 	);
 });
 
 for (const options of [{ requestState: "succeeded" as const }, { reusedRetry: true }]) {
 	layer(makeServiceLayer(options))((test) => {
-		test.effect(
-			"does not dispatch terminal or reused retry admissions",
-			() =>
-				Effect.gen(function* () {
-					expect(
-						yield* (yield* TranslationsService).requestFill({
-							...request,
-							retryOf: "failed-request",
-						}),
-					).toBe(false);
-					expect(yield* (yield* TranslationEffects).executions).toEqual([]);
-					const effects = yield* TranslationEffects;
-					expect(yield* effects.released).toEqual(yield* effects.registrations);
-					expect(yield* effects.registrations).toEqual([]);
-				}),
-			testTimeout,
+		test.effect("does not dispatch terminal or reused retry admissions", () =>
+			Effect.gen(function* () {
+				expect(
+					yield* (yield* TranslationsService).requestFill({
+						...request,
+						retryOf: "failed-request",
+					}),
+				).toBe(false);
+				expect(yield* (yield* TranslationEffects).executions).toEqual([]);
+				const effects = yield* TranslationEffects;
+				expect(yield* effects.released).toEqual(yield* effects.registrations);
+				expect(yield* effects.registrations).toEqual([]);
+			}),
 		);
 	});
 }
 
 layer(makeServiceLayer({ storedProperties: {} }))((test) => {
-	test.effect(
-		"fails closed when a selected canonical field is missing",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* (yield* TranslationsService).requestFill(request)).toBe(true);
-				assertExitFails(
-					yield* Effect.exit((yield* TranslationsService).admitExecution(yield* pinnedPayload)),
-					new SandboxRunError({
-						kind: "invalid-input",
-						message: "Translation input property 'title' is unavailable",
-					}),
-				);
-				expect(yield* (yield* TranslationEffects).admissions).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("fails closed when a selected canonical field is missing", () =>
+		Effect.gen(function* () {
+			expect(yield* (yield* TranslationsService).requestFill(request)).toBe(true);
+			assertExitFails(
+				yield* Effect.exit((yield* TranslationsService).admitExecution(yield* pinnedPayload)),
+				new SandboxRunError({
+					kind: "invalid-input",
+					message: "Translation input property 'title' is unavailable",
+				}),
+			);
+			expect(yield* (yield* TranslationEffects).admissions).toHaveLength(1);
+		}),
 	);
 });
 
 layer(makeServiceLayer({ storedProperties: { title: "x".repeat(65_450) } }))((test) => {
-	test.effect(
-		"bounds the full translation context before capturing execution",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* (yield* TranslationsService).requestFill(request)).toBe(true);
-				const failure = yield* (yield* TranslationsService)
-					.admitExecution(yield* pinnedPayload)
-					.pipe(Effect.flip);
-				expect(failure.message).toContain("exceeds 65536 UTF-8 bytes");
-			}),
-		testTimeout,
+	test.effect("bounds the full translation context before capturing execution", () =>
+		Effect.gen(function* () {
+			expect(yield* (yield* TranslationsService).requestFill(request)).toBe(true);
+			const failure = yield* (yield* TranslationsService)
+				.admitExecution(yield* pinnedPayload)
+				.pipe(Effect.flip);
+			expect(failure.message).toContain("exceeds 65536 UTF-8 bytes");
+		}),
 	);
 });
 
 layer(makeServiceLayer())((test) => {
-	test.effect(
-		"rejects stale content without writing a success or negative-cache overlay",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* TranslationsService;
-				yield* (yield* TranslationEffects).changeContent;
-				for (const input of [overlay, { ...overlay, name: null, properties: null }]) {
-					assertExitFails(
-						yield* Effect.exit(service.upsert(input, payload, 1)),
-						new SandboxRunError({ kind: "invalid-input", message: "Translation source changed" }),
-					);
-				}
-				expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects stale content without writing a success or negative-cache overlay", () =>
+		Effect.gen(function* () {
+			const service = yield* TranslationsService;
+			yield* (yield* TranslationEffects).changeContent;
+			for (const input of [overlay, { ...overlay, name: null, properties: null }]) {
+				assertExitFails(
+					yield* Effect.exit(service.upsert(input, payload, 1)),
+					new SandboxRunError({ kind: "invalid-input", message: "Translation source changed" }),
+				);
+			}
+			expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
+		}),
 	);
 });
 
 layer(makeServiceLayer({ assetOwnerUserId: "foreign-user" }))((test) => {
-	test.effect(
-		"rejects a translation that references another user's managed asset",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* TranslationsService;
-				assertExitFails(
-					yield* Effect.exit(service.upsert(assetOverlay, payload, 1)),
-					new SandboxRunError({
-						kind: "invalid-input",
-						data: { code: "asset-forbidden" },
-						message: "Translation references a forbidden managed asset",
-					}),
-				);
-				expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects a translation that references another user's managed asset", () =>
+		Effect.gen(function* () {
+			const service = yield* TranslationsService;
+			assertExitFails(
+				yield* Effect.exit(service.upsert(assetOverlay, payload, 1)),
+				new SandboxRunError({
+					kind: "invalid-input",
+					data: { code: "asset-forbidden" },
+					message: "Translation references a forbidden managed asset",
+				}),
+			);
+			expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
+		}),
 	);
 });
 
 layer(makeServiceLayer({ globalEntity: true, systemPlugin: true }))((test) => {
-	test.effect(
-		"rejects a global-entity translation that references a user's own asset",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* TranslationsService;
-				const globalPayload = yield* pinnedPayload;
-				assertExitFails(
-					yield* Effect.exit(service.upsert(assetOverlay, globalPayload, 1)),
-					new SandboxRunError({
-						kind: "invalid-input",
-						data: { code: "asset-forbidden" },
-						message: "Translation references a forbidden managed asset",
-					}),
-				);
-				expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects a global-entity translation that references a user's own asset", () =>
+		Effect.gen(function* () {
+			const service = yield* TranslationsService;
+			const globalPayload = yield* pinnedPayload;
+			assertExitFails(
+				yield* Effect.exit(service.upsert(assetOverlay, globalPayload, 1)),
+				new SandboxRunError({
+					kind: "invalid-input",
+					data: { code: "asset-forbidden" },
+					message: "Translation references a forbidden managed asset",
+				}),
+			);
+			expect(yield* (yield* TranslationEffects).upserts).toEqual([]);
+		}),
 	);
 });

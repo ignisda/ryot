@@ -43,15 +43,14 @@ import {
 import { parameters } from "@ryot-io/ryotql/authoring";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import {
 	anyOf,
 	arrayContaining,
 	objectContaining,
 	stringMatching,
 } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Exit, Layer, Ref, Schema } from "effect";
 import { Headers as PlatformHeaders } from "effect/http";
@@ -682,7 +681,6 @@ layer(registryLayer)("agent tools", (test) => {
 					new DemoOperationProtected({ reason: { code: "demo-operation-protected" } }),
 				);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -780,7 +778,6 @@ layer(registryLayer)("agent tools", (test) => {
 					value: { items: arrayContaining(["kernel:tables/entity", "kernel:tables/event"]) },
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -847,7 +844,6 @@ layer(registryLayer)("agent tools", (test) => {
 					capabilities: ["testing/guided:queries/search"],
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -894,45 +890,36 @@ layer(registryLayer)("agent tools", (test) => {
 					},
 				});
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"pages collection members beyond a hundred rows within the sandbox budget",
-		() =>
-			Effect.gen(function* () {
-				yield* bootstrapped;
-				yield* (yield* DatabaseSession).run((db) =>
-					Effect.gen(function* () {
-						yield* db
-							.insert(tables.entity)
-							.values({
-								id: "shelf",
-								name: "Shelf",
-								userId: owner,
-								entitySchemaSlug: "collection",
-							});
-						yield* db.execute(
-							sql`insert into entity (id, name, user_id, entity_schema_slug)
+	test.effect("pages collection members beyond a hundred rows within the sandbox budget", () =>
+		Effect.gen(function* () {
+			yield* bootstrapped;
+			yield* (yield* DatabaseSession).run((db) =>
+				Effect.gen(function* () {
+					yield* db
+						.insert(tables.entity)
+						.values({ id: "shelf", name: "Shelf", userId: owner, entitySchemaSlug: "collection" });
+					yield* db.execute(
+						sql`insert into entity (id, name, user_id, entity_schema_slug)
 							select 'shelf-' || g, 'Member ' || g, ${owner}, 'shelf-member' from generate_series(1, 150) g`,
-						);
-						yield* db.execute(
-							sql`insert into relationship (id, user_id, source_entity_id, target_entity_id, relationship_schema_slug, properties)
+					);
+					yield* db.execute(
+						sql`insert into relationship (id, user_id, source_entity_id, target_entity_id, relationship_schema_slug, properties)
 							select 'shelf-membership-' || g, ${owner}, 'shelf-' || g, 'shelf', 'member-of', jsonb_build_object('rank', g)
 							from generate_series(1, 150) g`,
-						);
-					}),
-				);
-				const first = yield* shelfMembers({ members: { limit: 120 } });
-				expect(first?.items).toHaveLength(120);
-				expect(first?.pageInfo?.hasMore).toBe(true);
-				const cursor = first?.pageInfo?.nextCursor;
-				assert(typeof cursor === "string");
-				const rest = yield* shelfMembers({ members: { limit: 120, after: cursor } });
-				expect(rest?.items).toHaveLength(30);
-				expect(rest?.pageInfo).toMatchObject({ hasMore: false, nextCursor: null });
-			}),
-		testTimeout,
+					);
+				}),
+			);
+			const first = yield* shelfMembers({ members: { limit: 120 } });
+			expect(first?.items).toHaveLength(120);
+			expect(first?.pageInfo?.hasMore).toBe(true);
+			const cursor = first?.pageInfo?.nextCursor;
+			assert(typeof cursor === "string");
+			const rest = yield* shelfMembers({ members: { limit: 120, after: cursor } });
+			expect(rest?.items).toHaveLength(30);
+			expect(rest?.pageInfo).toMatchObject({ hasMore: false, nextCursor: null });
+		}),
 	);
 
 	test.effect(
@@ -1016,94 +1003,81 @@ layer(registryLayer)("agent tools", (test) => {
 				});
 				expiredDecision = "decline";
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps agent-created shared pages private and requires write approval",
-		() =>
-			Effect.gen(function* () {
-				yield* installRevisionPackage(registryPackage("page-owner"), owner);
-				yield* bootstrapped;
-				const calls = [
-					{
-						id: "kernel:publishing.draft",
-						input: {
-							draft: {
-								byline: true,
-								accent: "default",
-								title: "Reading list",
-								sections: [
-									{ id: "words", kind: "text", body: "Beds for the winter" },
-									{
-										id: "item",
-										include: [],
-										kind: "item",
-										keepUpdated: false,
-										entityId: "removed",
-									},
-								],
-							},
+	test.effect("keeps agent-created shared pages private and requires write approval", () =>
+		Effect.gen(function* () {
+			yield* installRevisionPackage(registryPackage("page-owner"), owner);
+			yield* bootstrapped;
+			const calls = [
+				{
+					id: "kernel:publishing.draft",
+					input: {
+						draft: {
+							byline: true,
+							accent: "default",
+							title: "Reading list",
+							sections: [
+								{ id: "words", kind: "text", body: "Beds for the winter" },
+								{ id: "item", include: [], kind: "item", keepUpdated: false, entityId: "removed" },
+							],
 						},
 					},
-				];
-				expect(yield* execute(calls, { _tag: "decline", reason: "read-only" })).toEqual([
-					{ error: "This connection is read-only." },
-				]);
-				const db = yield* DatabaseSession;
-				const pages = db.run((q) =>
-					q.select().from(tables.sharedPage).where(eq(tables.sharedPage.userId, owner)),
-				);
-				expect(yield* pages).toEqual([]);
-				const saved = yield* execute(calls, { _tag: "approve" });
-				const [draft] = yield* pages;
-				assert(draft);
-				expect(saved).toMatchObject([{ value: { page: draft.id } }]);
-				expect(draft).toMatchObject({ publicPath: null, audience: "private" });
-				expect(yield* db.run((q) => q.select().from(tables.sharedLink))).toEqual([]);
-				expect(yield* db.run((q) => q.select().from(tables.sharedEdition))).toEqual([]);
-				const hidden = yield* execute(
-					[
-						"publish",
-						"audience",
-						"link",
-						"addLink",
-						"resetLink",
-						"removeLink",
-						"duplicate",
-						"remove",
-					].map((name) => ({ input: {}, id: `kernel:publishing.${name}` })),
-					{ _tag: "approve" },
-				);
-				expect(hidden.every((entry) => "error" in entry)).toBe(true);
-			}),
-		testTimeout,
+				},
+			];
+			expect(yield* execute(calls, { _tag: "decline", reason: "read-only" })).toEqual([
+				{ error: "This connection is read-only." },
+			]);
+			const db = yield* DatabaseSession;
+			const pages = db.run((q) =>
+				q.select().from(tables.sharedPage).where(eq(tables.sharedPage.userId, owner)),
+			);
+			expect(yield* pages).toEqual([]);
+			const saved = yield* execute(calls, { _tag: "approve" });
+			const [draft] = yield* pages;
+			assert(draft);
+			expect(saved).toMatchObject([{ value: { page: draft.id } }]);
+			expect(draft).toMatchObject({ publicPath: null, audience: "private" });
+			expect(yield* db.run((q) => q.select().from(tables.sharedLink))).toEqual([]);
+			expect(yield* db.run((q) => q.select().from(tables.sharedEdition))).toEqual([]);
+			const hidden = yield* execute(
+				[
+					"publish",
+					"audience",
+					"link",
+					"addLink",
+					"resetLink",
+					"removeLink",
+					"duplicate",
+					"remove",
+				].map((name) => ({ input: {}, id: `kernel:publishing.${name}` })),
+				{ _tag: "approve" },
+			);
+			expect(hidden.every((entry) => "error" in entry)).toBe(true);
+		}),
 	);
-	test.effect(
-		"applies the caller's write policy and refusals to execute writes",
-		() =>
-			Effect.gen(function* () {
-				yield* installRevisionPackage(registryPackage("access-owner"), owner);
-				yield* bootstrapped;
-				const calls = [{ input: { value: "write" }, id: "testing/access-owner:operations/write" }];
-				expect(yield* execute(calls, { _tag: "decline", reason: "unavailable" })).toEqual([
-					{
-						error:
-							"This client can't ask the user to approve changes. Reconnect it with “Allow changes without asking” to let it write.",
-					},
-				]);
-				refusal = null;
-				expect(yield* execute(calls, { _tag: "caller" })).toEqual([
-					{ value: { committed, result: { accepted: { value: "write" } } } },
-				]);
-				yield* Ref.set(yield* Recorded, []);
-				refusal = "Authentication required.";
-				expect(yield* execute(calls, { _tag: "caller" })).toEqual([
-					{ error: "Authentication required." },
-				]);
-				expect(yield* Ref.get(yield* Recorded)).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("applies the caller's write policy and refusals to execute writes", () =>
+		Effect.gen(function* () {
+			yield* installRevisionPackage(registryPackage("access-owner"), owner);
+			yield* bootstrapped;
+			const calls = [{ input: { value: "write" }, id: "testing/access-owner:operations/write" }];
+			expect(yield* execute(calls, { _tag: "decline", reason: "unavailable" })).toEqual([
+				{
+					error:
+						"This client can't ask the user to approve changes. Reconnect it with “Allow changes without asking” to let it write.",
+				},
+			]);
+			refusal = null;
+			expect(yield* execute(calls, { _tag: "caller" })).toEqual([
+				{ value: { committed, result: { accepted: { value: "write" } } } },
+			]);
+			yield* Ref.set(yield* Recorded, []);
+			refusal = "Authentication required.";
+			expect(yield* execute(calls, { _tag: "caller" })).toEqual([
+				{ error: "Authentication required." },
+			]);
+			expect(yield* Ref.get(yield* Recorded)).toEqual([]);
+		}),
 	);
 
 	test.effect(
@@ -1206,7 +1180,6 @@ layer(registryLayer)("agent tools", (test) => {
 					text: "1: export const a = 1;\n2: export const b = 2;\n3: ",
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1278,74 +1251,67 @@ layer(registryLayer)("agent tools", (test) => {
 					currentDraftRevision: 2,
 				});
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"returns a failed operation dry run with its logs and reason",
-		() =>
-			Effect.gen(function* () {
-				const draft = yield* writeDraft("tried", { [draftOperationFile("cache")]: "cache" });
-				const { result } = yield* call(
-					"plugin_try",
-					{ ...draft, input: {}, operation: "cache" },
-					null,
-				);
-				expect(value(result)).toMatchObject({
-					status: "failed",
-					logs: ["caching"],
-					reason: stringMatching(/\S/),
-				});
-			}),
-		testTimeout,
+	test.effect("returns a failed operation dry run with its logs and reason", () =>
+		Effect.gen(function* () {
+			const draft = yield* writeDraft("tried", { [draftOperationFile("cache")]: "cache" });
+			const { result } = yield* call(
+				"plugin_try",
+				{ ...draft, input: {}, operation: "cache" },
+				null,
+			);
+			expect(value(result)).toMatchObject({
+				status: "failed",
+				logs: ["caching"],
+				reason: stringMatching(/\S/),
+			});
+		}),
 	);
 
-	test.effect(
-		"dry-runs a draft's document and computed queries and refuses a stale build",
-		() =>
-			Effect.gen(function* () {
-				yield* bootstrapped;
-				const draft = yield* writeDraft("queried", {
-					[draftSearchFile]: "search",
-					[draftRecentFile]: "recent",
-				});
-				const invoke = (args: Record<string, JsonValue>, draftRevision = draft.draftRevision) =>
-					call("plugin_try", { ...args, draftRevision, pluginId: draft.pluginId }, null).pipe(
-						Effect.map(({ result }): unknown => value(result)),
-					);
-
-				expect(
-					yield* invoke({ query: "search", operation: null, arguments: { prefix: "Missing" } }),
-				).toMatchObject({
-					...draft,
-					status: "completed",
-					response: objectContaining({ data: { items: objectContaining({ items: [] }) } }),
-				});
-				expect(yield* invoke({ query: "recent", arguments: { prefix: "Recent" } })).toMatchObject({
-					...draft,
-					status: "completed",
-					response: objectContaining({
-						data: { items: objectContaining({ items: [{ value: "Recent" }] }) },
-					}),
-				});
-				expect(yield* invoke({ query: "recent", arguments: { prefix: "Fail" } })).toMatchObject({
-					...draft,
-					status: "failed",
-					reason: anyOf(String),
-					logs: ["reading recent"],
-				});
-				assertExitFails(
-					yield* Effect.exit(invoke({ query: "search" }, draft.draftRevision - 1)),
-					new PluginConflictError({
-						reason: {
-							code: "draft-revision-stale",
-							draftRevision: draft.draftRevision,
-							pluginId: PluginId.make(draft.pluginId),
-						},
-					}),
+	test.effect("dry-runs a draft's document and computed queries and refuses a stale build", () =>
+		Effect.gen(function* () {
+			yield* bootstrapped;
+			const draft = yield* writeDraft("queried", {
+				[draftSearchFile]: "search",
+				[draftRecentFile]: "recent",
+			});
+			const invoke = (args: Record<string, JsonValue>, draftRevision = draft.draftRevision) =>
+				call("plugin_try", { ...args, draftRevision, pluginId: draft.pluginId }, null).pipe(
+					Effect.map(({ result }): unknown => value(result)),
 				);
-			}),
-		testTimeout,
+
+			expect(
+				yield* invoke({ query: "search", operation: null, arguments: { prefix: "Missing" } }),
+			).toMatchObject({
+				...draft,
+				status: "completed",
+				response: objectContaining({ data: { items: objectContaining({ items: [] }) } }),
+			});
+			expect(yield* invoke({ query: "recent", arguments: { prefix: "Recent" } })).toMatchObject({
+				...draft,
+				status: "completed",
+				response: objectContaining({
+					data: { items: objectContaining({ items: [{ value: "Recent" }] }) },
+				}),
+			});
+			expect(yield* invoke({ query: "recent", arguments: { prefix: "Fail" } })).toMatchObject({
+				...draft,
+				status: "failed",
+				reason: anyOf(String),
+				logs: ["reading recent"],
+			});
+			assertExitFails(
+				yield* Effect.exit(invoke({ query: "search" }, draft.draftRevision - 1)),
+				new PluginConflictError({
+					reason: {
+						code: "draft-revision-stale",
+						draftRevision: draft.draftRevision,
+						pluginId: PluginId.make(draft.pluginId),
+					},
+				}),
+			);
+		}),
 	);
 
 	test.effect(
@@ -1450,7 +1416,6 @@ layer(registryLayer)("agent tools", (test) => {
 					objectContaining({ ...again, status: "active" }),
 				);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1564,7 +1529,6 @@ layer(registryLayer)("agent tools", (test) => {
 					objectContaining({ ...draft, status: "active" }),
 				);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1674,7 +1638,6 @@ layer(registryLayer)("agent tools", (test) => {
 					}),
 				);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1743,25 +1706,21 @@ layer(registryLayer)("agent tools", (test) => {
 					}
 				}
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"denies writing a draft for another publisher's installed plugin",
-		() =>
-			Effect.gen(function* () {
-				const registry = yield* AgentToolsService;
-				const invoke = (name: string, args: JsonValue) =>
-					registry
-						.call({ name, arguments: args, headers: headers(), confirm: approvingGate })
-						.pipe(Effect.map(({ result }): unknown => value(result)));
-				const { pluginId } = yield* installBuilt(PluginPackageId.make("alice/tracker"), "Tracker");
-				const file = { text: "export {};\n", path: "shared/notes.ts" };
+	test.effect("denies writing a draft for another publisher's installed plugin", () =>
+		Effect.gen(function* () {
+			const registry = yield* AgentToolsService;
+			const invoke = (name: string, args: JsonValue) =>
+				registry
+					.call({ name, arguments: args, headers: headers(), confirm: approvingGate })
+					.pipe(Effect.map(({ result }): unknown => value(result)));
+			const { pluginId } = yield* installBuilt(PluginPackageId.make("alice/tracker"), "Tracker");
+			const file = { text: "export {};\n", path: "shared/notes.ts" };
 
-				expect(
-					yield* invoke("plugin_write", { pluginId, files: [file], expectedDraftRevision: 1 }),
-				).toMatchObject({ pluginId, status: "publisher-mismatch" });
-			}),
-		testTimeout,
+			expect(
+				yield* invoke("plugin_write", { pluginId, files: [file], expectedDraftRevision: 1 }),
+			).toMatchObject({ pluginId, status: "publisher-mismatch" });
+		}),
 	);
 });

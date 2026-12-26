@@ -6,8 +6,7 @@ import { validateDefinitionSet } from "@ryot-io/definitions/definition-set";
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { compilerPlatformLayer } from "@ryot-io/plugin-build/vite/platform";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Fiber, Layer } from "effect";
 
 import { loadPluginSource, normalizeInMemorySource } from "../source.test-support";
@@ -30,70 +29,59 @@ const invalidPlugin = {
 
 layer(Layer.merge(BunServices.layer, compilerPlatformLayer), { excludeTestServices: true })(
 	(test) => {
-		test.effect(
-			"returns the in-process validation error across the worker boundary",
-			() =>
-				Effect.gen(function* () {
-					const { session } = yield* makePluginValidationWorker(PLUGIN_VALIDATION_WORKER_LIMITS);
-					const worker = yield* session;
-					const thrown = yield* Effect.try({
-						catch: String,
-						try: () => validateDefinitionSet(kernelDefinitionSource(), [invalidPlugin]),
-					}).pipe(Effect.flip);
+		test.effect("returns the in-process validation error across the worker boundary", () =>
+			Effect.gen(function* () {
+				const { session } = yield* makePluginValidationWorker(PLUGIN_VALIDATION_WORKER_LIMITS);
+				const worker = yield* session;
+				const thrown = yield* Effect.try({
+					catch: String,
+					try: () => validateDefinitionSet(kernelDefinitionSource(), [invalidPlugin]),
+				}).pipe(Effect.flip);
 
-					const failure = yield* worker
-						.validateDefinitionSet(kernelDefinitionSource(), [invalidPlugin])
-						.pipe(Effect.flip);
+				const failure = yield* worker
+					.validateDefinitionSet(kernelDefinitionSource(), [invalidPlugin])
+					.pipe(Effect.flip);
 
-					expect(failure).toMatchObject({ issues: [thrown], _tag: "PluginValidationError" });
-					yield* worker.validateDefinitionSet(kernelDefinitionSource(), [
-						{ manifest, id: "valid" },
-					]);
-				}).pipe(Effect.scoped),
-			testTimeout,
+				expect(failure).toMatchObject({ issues: [thrown], _tag: "PluginValidationError" });
+				yield* worker.validateDefinitionSet(kernelDefinitionSource(), [{ manifest, id: "valid" }]);
+			}).pipe(Effect.scoped),
 		);
 
-		test.effect(
-			"checks a package source with the in-process content hash and errors",
-			() =>
-				Effect.gen(function* () {
-					const { session } = yield* makePluginValidationWorker(PLUGIN_VALIDATION_WORKER_LIMITS);
-					const worker = yield* session;
-					const source = yield* loadPluginSource(fixturePackageRoot(), manifest);
-					const missingCatalog = { ...source, catalogs: {} };
+		test.effect("checks a package source with the in-process content hash and errors", () =>
+			Effect.gen(function* () {
+				const { session } = yield* makePluginValidationWorker(PLUGIN_VALIDATION_WORKER_LIMITS);
+				const worker = yield* session;
+				const source = yield* loadPluginSource(fixturePackageRoot(), manifest);
+				const missingCatalog = { ...source, catalogs: {} };
 
-					expect(yield* worker.checkSource(source)).toBe(
-						(yield* normalizeInMemorySource(source)).contentHash,
-					);
-					expect(yield* worker.checkSource(missingCatalog).pipe(Effect.flip)).toEqual(
-						yield* normalizeInMemorySource(missingCatalog).pipe(Effect.flip),
-					);
-				}).pipe(Effect.scoped),
-			testTimeout,
+				expect(yield* worker.checkSource(source)).toBe(
+					(yield* normalizeInMemorySource(source)).contentHash,
+				);
+				expect(yield* worker.checkSource(missingCatalog).pipe(Effect.flip)).toEqual(
+					yield* normalizeInMemorySource(missingCatalog).pipe(Effect.flip),
+				);
+			}).pipe(Effect.scoped),
 		);
 
-		test.effect(
-			"keeps the event loop responsive while the worker validates",
-			() =>
-				Effect.gen(function* () {
-					const { session } = yield* makePluginValidationWorker(PLUGIN_VALIDATION_WORKER_LIMITS);
-					const worker = yield* session;
+		test.effect("keeps the event loop responsive while the worker validates", () =>
+			Effect.gen(function* () {
+				const { session } = yield* makePluginValidationWorker(PLUGIN_VALIDATION_WORKER_LIMITS);
+				const worker = yield* session;
 
-					const startedAt = performance.now();
-					const validation = yield* worker
-						.validateDefinitionSet(heavyDefinitionBaseline(), [])
-						.pipe(Effect.forkChild);
-					let turns = 0;
-					while (validation.pollUnsafe() === undefined && turns < EVENT_LOOP_TURNS) {
-						yield* Effect.yieldNow;
-						turns++;
-					}
-					yield* Fiber.join(validation);
+				const startedAt = performance.now();
+				const validation = yield* worker
+					.validateDefinitionSet(heavyDefinitionBaseline(), [])
+					.pipe(Effect.forkChild);
+				let turns = 0;
+				while (validation.pollUnsafe() === undefined && turns < EVENT_LOOP_TURNS) {
+					yield* Effect.yieldNow;
+					turns++;
+				}
+				yield* Fiber.join(validation);
 
-					expect(turns).toBe(EVENT_LOOP_TURNS);
-					expect(performance.now() - startedAt).toBeGreaterThan(500);
-				}).pipe(Effect.scoped),
-			testTimeout,
+				expect(turns).toBe(EVENT_LOOP_TURNS);
+				expect(performance.now() - startedAt).toBeGreaterThan(500);
+			}).pipe(Effect.scoped),
 		);
 	},
 );

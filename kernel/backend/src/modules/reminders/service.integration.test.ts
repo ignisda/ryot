@@ -8,9 +8,8 @@ import {
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -61,21 +60,16 @@ layer(services)((test) => {
 					timezone: "Asia/Kolkata",
 				});
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"serializes concurrent identical creates without producing another occurrence",
-		() =>
-			Effect.gen(function* () {
-				const { user, body } = yield* reminderTestInput();
-				const service = yield* RemindersService;
-				const results = yield* Effect.all(
-					[service.create(user, body), service.create(user, body)],
-					{ concurrency: 2 },
-				);
-				expect(results[0]).toEqual(results[1]);
-			}),
-		testTimeout,
+	test.effect("serializes concurrent identical creates without producing another occurrence", () =>
+		Effect.gen(function* () {
+			const { user, body } = yield* reminderTestInput();
+			const service = yield* RemindersService;
+			const results = yield* Effect.all([service.create(user, body), service.create(user, body)], {
+				concurrency: 2,
+			});
+			expect(results[0]).toEqual(results[1]);
+		}),
 	);
 	test.effect(
 		"rejects past schedules, invalid timezones and invisible or forged child scopes",
@@ -106,41 +100,37 @@ layer(services)((test) => {
 					new ReminderInvalid({ reason: "invalid-message" }),
 				);
 			}),
-		testTimeout,
 	);
-	test.effect(
-		"settles a matching edit and rejects stale editors",
-		() =>
-			Effect.gen(function* () {
-				const { user, body } = yield* reminderTestInput();
-				const service = yield* RemindersService;
-				const created = yield* service.create(user, body);
-				const edit = {
-					message: "Edited",
-					dueAt: body.dueAt,
-					timezone: body.timezone,
-					revision: created.revision,
-				};
-				const edited = yield* service.edit(user, created.id, edit);
-				expect(edited.revision).toBe(2);
-				expect(yield* service.edit(user, created.id, edit)).toEqual(edited);
-				assertExitFails(
-					yield* service
-						.edit(user, created.id, { ...edit, message: "Edited again" })
-						.pipe(Effect.exit),
-					new ReminderConflict({ reason: "stale-revision" }),
-				);
-				const other = {
-					...user,
-					id: UserId.make("recipient"),
-					accountUserId: UserId.make("recipient"),
-				};
-				assertExitFails(
-					yield* service.cancel(other, created.id, { revision: edited.revision }).pipe(Effect.exit),
-					new ReminderNotFound({ id: created.id }),
-				);
-			}),
-		testTimeout,
+	test.effect("settles a matching edit and rejects stale editors", () =>
+		Effect.gen(function* () {
+			const { user, body } = yield* reminderTestInput();
+			const service = yield* RemindersService;
+			const created = yield* service.create(user, body);
+			const edit = {
+				message: "Edited",
+				dueAt: body.dueAt,
+				timezone: body.timezone,
+				revision: created.revision,
+			};
+			const edited = yield* service.edit(user, created.id, edit);
+			expect(edited.revision).toBe(2);
+			expect(yield* service.edit(user, created.id, edit)).toEqual(edited);
+			assertExitFails(
+				yield* service
+					.edit(user, created.id, { ...edit, message: "Edited again" })
+					.pipe(Effect.exit),
+				new ReminderConflict({ reason: "stale-revision" }),
+			);
+			const other = {
+				...user,
+				id: UserId.make("recipient"),
+				accountUserId: UserId.make("recipient"),
+			};
+			assertExitFails(
+				yield* service.cancel(other, created.id, { revision: edited.revision }).pipe(Effect.exit),
+				new ReminderNotFound({ id: created.id }),
+			);
+		}),
 	);
 	test.effect(
 		"cancels pending work and removes its authored content while retaining immutable replay",
@@ -175,6 +165,5 @@ layer(services)((test) => {
 				});
 				expect(stored.removedAt).not.toBeNull();
 			}),
-		testTimeout,
 	);
 });

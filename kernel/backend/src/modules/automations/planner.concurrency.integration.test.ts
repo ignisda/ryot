@@ -8,10 +8,9 @@ import {
 import { emptySandboxExecutionMetadata, fixtureManifest } from "@ryot-io/contract/testing";
 import { kernelDefinitionSource } from "@ryot-io/definitions/kernel-definitions";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { objectContaining, stringContaining } from "@ryot-io/testing/matchers";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq, sql } from "drizzle-orm";
 import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 
@@ -146,215 +145,202 @@ const withRoot = (id: string, rootExecutionId: string) => {
 
 describe("LifecyclePlanner independent PostgreSQL transactions", () => {
 	layer(plannerSchemaLayer)((test) => {
-		test.effect(
-			"serializes a shared root budget and replays without spending it twice",
-			() =>
-				Effect.gen(function* () {
-					const planner = yield* LifecyclePlanner;
-					const { statements, transaction } = yield* PlannerSchema;
-					yield* transaction(
-						Effect.gen(function* () {
-							yield* (yield* DatabaseSession).run((db) =>
-								Effect.gen(function* () {
-									yield* applyBaselineMigration(statements, (statement) =>
-										db.execute(sql.raw(statement)),
-									);
-									yield* db
-										.insert(tables.user)
-										.values({ id: "owner", name: "Owner", email: "owner@example.test" });
-									yield* (yield* DefinitionRepository.make.pipe(
-										Effect.provideServiceEffect(DefinitionCatalog, DefinitionCatalog.make),
-									)).replaceKernelDefinitions(kernelDefinitionSource());
-									yield* persistKernelScript({
+		test.effect("serializes a shared root budget and replays without spending it twice", () =>
+			Effect.gen(function* () {
+				const planner = yield* LifecyclePlanner;
+				const { statements, transaction } = yield* PlannerSchema;
+				yield* transaction(
+					Effect.gen(function* () {
+						yield* (yield* DatabaseSession).run((db) =>
+							Effect.gen(function* () {
+								yield* applyBaselineMigration(statements, (statement) =>
+									db.execute(sql.raw(statement)),
+								);
+								yield* db
+									.insert(tables.user)
+									.values({ id: "owner", name: "Owner", email: "owner@example.test" });
+								yield* (yield* DefinitionRepository.make.pipe(
+									Effect.provideServiceEffect(DefinitionCatalog, DefinitionCatalog.make),
+								)).replaceKernelDefinitions(kernelDefinitionSource());
+								yield* persistKernelScript({
+									name: "Notify",
+									source: "code",
+									compiledFormat: 1,
+									compiledCode: "code",
+									contentHash: "kernel-current",
+									slug: "automation.notification",
+									metadata: {
 										name: "Notify",
-										source: "code",
-										compiledFormat: 1,
-										compiledCode: "code",
-										contentHash: "kernel-current",
+										...emptySandboxExecutionMetadata,
+										kind: "automation",
+										automationType: "automation",
 										slug: "automation.notification",
-										metadata: {
-											name: "Notify",
-											...emptySandboxExecutionMetadata,
-											kind: "automation",
-											automationType: "automation",
-											slug: "automation.notification",
-											inputProjection: {
-												entity: {
-													properties: [],
-													compareProperties: [],
-													parentEntityProperties: [],
-												},
-											},
+										inputProjection: {
+											entity: { properties: [], compareProperties: [], parentEntityProperties: [] },
 										},
-									});
-								}),
-							);
-						}),
-					);
-					const inputs = ["left", "right"].map((id) => {
-						const trigger = triggerFixture(id);
-						assert(trigger.payload?.resource === "signal");
-						return {
-							trigger: {
-								...trigger,
-								causation: { ...trigger.causation, depth: 1 },
-								payload: {
-									...trigger.payload,
-									signalSchemaSlug: SignalSchemaSlug.make("integration.disabled"),
-								},
-							},
-						};
-					});
-					const results = yield* Effect.forEach(
-						inputs,
-						(input) => transaction(planner.plan({ ...input, transaction: new WriteTransaction() })),
-						{ concurrency: 2 },
-					);
-					expect(results.map(({ runs }) => runs.length).sort((a, b) => a - b)).toEqual([0, 1]);
-					expect(results.find(({ runs }) => runs.length === 0)).toMatchObject({
-						trigger: { blockedReason: { code: "automation-limit-reached" } },
-					});
-					const replayed = yield* Effect.forEach(
-						inputs,
-						(input) => transaction(planner.plan({ ...input, transaction: new WriteTransaction() })),
-						{ concurrency: 2 },
-					);
-					expect(replayed).toEqual(
-						results.map((result) => Object.assign(result, { wasCreated: false })),
-					);
-					yield* transaction(
-						Effect.gen(function* () {
-							const { runCount, triggers } = yield* (yield* DatabaseSession).run((db) =>
-								Effect.gen(function* () {
-									const runs = yield* db.select().from(tables.scriptRun);
-									const triggerRows = yield* db.select().from(tables.automationTrigger);
-									return { triggers: triggerRows, runCount: runs.length };
-								}),
-							);
-							expect(runCount).toBe(1);
-							expect(triggers).toHaveLength(2);
-							expect(
-								triggers
-									.filter(({ blockedReason }) => blockedReason !== null)
-									.map(({ blockedReason }) => blockedReason),
-							).toEqual<unknown>([
-								{
-									code: "automation-limit-reached",
-									omittedHooks: [{ pluginId: null, hookSlug: "automation.notification" }],
-								},
-							]);
-						}),
-					);
-					const original = inputs[0];
-					assert(original);
-					const duplicate = {
+									},
+								});
+							}),
+						);
+					}),
+				);
+				const inputs = ["left", "right"].map((id) => {
+					const trigger = triggerFixture(id);
+					assert(trigger.payload?.resource === "signal");
+					return {
 						trigger: {
-							...original.trigger,
-							id: AutomationTriggerId.make("concurrent-identical"),
-							causation: {
-								...original.trigger.causation,
-								rootExecutionId: AutomationExecutionId.make("another-root"),
+							...trigger,
+							causation: { ...trigger.causation, depth: 1 },
+							payload: {
+								...trigger.payload,
+								signalSchemaSlug: SignalSchemaSlug.make("integration.disabled"),
 							},
 						},
 					};
-					const identical = yield* Effect.forEach(
-						[duplicate, duplicate],
-						(input) => transaction(planner.plan({ ...input, transaction: new WriteTransaction() })),
-						{ concurrency: 2 },
-					);
-					expect(
-						identical
-							.map(({ wasCreated }) => wasCreated)
-							.sort((left, right) => Number(left) - Number(right)),
-					).toEqual([false, true]);
-					expect(identical[0]?.runs).toEqual(identical[1]?.runs);
-				}),
-			testTimeout,
+				});
+				const results = yield* Effect.forEach(
+					inputs,
+					(input) => transaction(planner.plan({ ...input, transaction: new WriteTransaction() })),
+					{ concurrency: 2 },
+				);
+				expect(results.map(({ runs }) => runs.length).sort((a, b) => a - b)).toEqual([0, 1]);
+				expect(results.find(({ runs }) => runs.length === 0)).toMatchObject({
+					trigger: { blockedReason: { code: "automation-limit-reached" } },
+				});
+				const replayed = yield* Effect.forEach(
+					inputs,
+					(input) => transaction(planner.plan({ ...input, transaction: new WriteTransaction() })),
+					{ concurrency: 2 },
+				);
+				expect(replayed).toEqual(
+					results.map((result) => Object.assign(result, { wasCreated: false })),
+				);
+				yield* transaction(
+					Effect.gen(function* () {
+						const { runCount, triggers } = yield* (yield* DatabaseSession).run((db) =>
+							Effect.gen(function* () {
+								const runs = yield* db.select().from(tables.scriptRun);
+								const triggerRows = yield* db.select().from(tables.automationTrigger);
+								return { triggers: triggerRows, runCount: runs.length };
+							}),
+						);
+						expect(runCount).toBe(1);
+						expect(triggers).toHaveLength(2);
+						expect(
+							triggers
+								.filter(({ blockedReason }) => blockedReason !== null)
+								.map(({ blockedReason }) => blockedReason),
+						).toEqual<unknown>([
+							{
+								code: "automation-limit-reached",
+								omittedHooks: [{ pluginId: null, hookSlug: "automation.notification" }],
+							},
+						]);
+					}),
+				);
+				const original = inputs[0];
+				assert(original);
+				const duplicate = {
+					trigger: {
+						...original.trigger,
+						id: AutomationTriggerId.make("concurrent-identical"),
+						causation: {
+							...original.trigger.causation,
+							rootExecutionId: AutomationExecutionId.make("another-root"),
+						},
+					},
+				};
+				const identical = yield* Effect.forEach(
+					[duplicate, duplicate],
+					(input) => transaction(planner.plan({ ...input, transaction: new WriteTransaction() })),
+					{ concurrency: 2 },
+				);
+				expect(
+					identical
+						.map(({ wasCreated }) => wasCreated)
+						.sort((left, right) => Number(left) - Number(right)),
+				).toEqual([false, true]);
+				expect(identical[0]?.runs).toEqual(identical[1]?.runs);
+			}),
 		);
 	});
 
 	layer(plannerSchemaLayer)((test) => {
-		test.effect(
-			"plans while another planner holds the catalog lock open",
-			() =>
-				Effect.gen(function* () {
-					const planner = yield* LifecyclePlanner;
-					const { statements, transaction } = yield* PlannerSchema;
-					yield* transaction(seedCatalog(statements));
-					const holding = yield* Deferred.make<void>();
-					const release = yield* Deferred.make<void>();
-					const holder = yield* Effect.forkChild(
-						transaction(
-							planner
-								.plan({
-									transaction: new WriteTransaction(),
-									trigger: withRoot("holder", "holder-root"),
-								})
-								.pipe(
-									Effect.andThen(Deferred.succeed(holding, undefined)),
-									Effect.andThen(Deferred.await(release)),
-								),
-						),
-					);
-					yield* Deferred.await(holding);
-					const planned = yield* transaction(
-						setLocalStatementTimeout(2_000).pipe(
-							Effect.andThen(
-								planner.plan({
-									transaction: new WriteTransaction(),
-									trigger: withRoot("reader", "reader-root"),
-								}),
+		test.effect("plans while another planner holds the catalog lock open", () =>
+			Effect.gen(function* () {
+				const planner = yield* LifecyclePlanner;
+				const { statements, transaction } = yield* PlannerSchema;
+				yield* transaction(seedCatalog(statements));
+				const holding = yield* Deferred.make<void>();
+				const release = yield* Deferred.make<void>();
+				const holder = yield* Effect.forkChild(
+					transaction(
+						planner
+							.plan({
+								transaction: new WriteTransaction(),
+								trigger: withRoot("holder", "holder-root"),
+							})
+							.pipe(
+								Effect.andThen(Deferred.succeed(holding, undefined)),
+								Effect.andThen(Deferred.await(release)),
 							),
+					),
+				);
+				yield* Deferred.await(holding);
+				const planned = yield* transaction(
+					setLocalStatementTimeout(2_000).pipe(
+						Effect.andThen(
+							planner.plan({
+								transaction: new WriteTransaction(),
+								trigger: withRoot("reader", "reader-root"),
+							}),
 						),
-					).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
-					expect(planned).toMatchObject({ runs: [], wasCreated: true });
-					yield* Fiber.join(holder);
-				}),
-			testTimeout,
+					),
+				).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
+				expect(planned).toMatchObject({ runs: [], wasCreated: true });
+				yield* Fiber.join(holder);
+			}),
 		);
 	});
 
 	layer(plannerSchemaLayer)((test) => {
-		test.effect(
-			"cannot plan while a configuration writer holds the catalog lock",
-			() =>
-				Effect.gen(function* () {
-					const planner = yield* LifecyclePlanner;
-					const { statements, transaction } = yield* PlannerSchema;
-					yield* transaction(seedCatalog(statements));
-					const holding = yield* Deferred.make<void>();
-					const release = yield* Deferred.make<void>();
-					const configs = yield* PluginConfigRevisions;
-					const holder = yield* Effect.forkChild(
-						transaction(
-							configs
-								.lock(pluginId)
-								.pipe(
-									Effect.andThen(Deferred.succeed(holding, undefined)),
-									Effect.andThen(Deferred.await(release)),
-								),
-						),
-					);
-					yield* Deferred.await(holding);
-					const failure = yield* transaction(
-						setLocalStatementTimeout(250).pipe(
-							Effect.andThen(
-								planner.plan({
-									transaction: new WriteTransaction(),
-									trigger: withRoot("blocked", "blocked-root"),
-								}),
+		test.effect("cannot plan while a configuration writer holds the catalog lock", () =>
+			Effect.gen(function* () {
+				const planner = yield* LifecyclePlanner;
+				const { statements, transaction } = yield* PlannerSchema;
+				yield* transaction(seedCatalog(statements));
+				const holding = yield* Deferred.make<void>();
+				const release = yield* Deferred.make<void>();
+				const configs = yield* PluginConfigRevisions;
+				const holder = yield* Effect.forkChild(
+					transaction(
+						configs
+							.lock(pluginId)
+							.pipe(
+								Effect.andThen(Deferred.succeed(holding, undefined)),
+								Effect.andThen(Deferred.await(release)),
 							),
+					),
+				);
+				yield* Deferred.await(holding);
+				const failure = yield* transaction(
+					setLocalStatementTimeout(250).pipe(
+						Effect.andThen(
+							planner.plan({
+								transaction: new WriteTransaction(),
+								trigger: withRoot("blocked", "blocked-root"),
+							}),
 						),
-					).pipe(Effect.flip, Effect.ensuring(Deferred.succeed(release, undefined)));
-					expect(failure).toEqual<unknown>(
-						objectContaining({
-							_tag: "DbError",
-							message: stringContaining("canceling statement due to statement timeout"),
-						}),
-					);
-					yield* Fiber.join(holder);
-				}),
-			testTimeout,
+					),
+				).pipe(Effect.flip, Effect.ensuring(Deferred.succeed(release, undefined)));
+				expect(failure).toEqual<unknown>(
+					objectContaining({
+						_tag: "DbError",
+						message: stringContaining("canceling statement due to statement timeout"),
+					}),
+				);
+				yield* Fiber.join(holder);
+			}),
 		);
 	});
 });

@@ -22,8 +22,7 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
@@ -128,40 +127,33 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					{ id: "a", events: -1, value: "kept" },
 				]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"picks a page from a guarded lateral together with the lateral its guard reads",
-		() =>
-			Effect.gen(function* () {
-				const untouched = isNull(latest(column(source, "id")));
-				const items = yield* execute(
-					rows(root, {
-						orderBy: [ascending(column(root, "id"))],
-						where: and(
-							isRoot,
-							gt(conditional(folded, literal(1), count(source, scope)), literal(0)),
+	test.effect("picks a page from a guarded lateral together with the lateral its guard reads", () =>
+		Effect.gen(function* () {
+			const untouched = isNull(latest(column(source, "id")));
+			const items = yield* execute(
+				rows(root, {
+					orderBy: [ascending(column(root, "id"))],
+					where: and(isRoot, gt(conditional(folded, literal(1), count(source, scope)), literal(0))),
+					fields: [
+						field("id", column(root, "id")),
+						field("latest", latest(column(source, "id"))),
+						field("events", conditional(untouched, literal(0), count(source, scope))),
+						field(
+							"later",
+							count(source, {
+								where: and(scope.where, eq(column(source, "eventSchemaSlug"), literal("y"))),
+							}),
 						),
-						fields: [
-							field("id", column(root, "id")),
-							field("latest", latest(column(source, "id"))),
-							field("events", conditional(untouched, literal(0), count(source, scope))),
-							field(
-								"later",
-								count(source, {
-									where: and(scope.where, eq(column(source, "eventSchemaSlug"), literal("y"))),
-								}),
-							),
-						],
-					}),
-				);
-				expect(items).toEqual([
-					{ id: "a", later: 0, events: 1, latest: "a-1" },
-					{ id: "b", later: 1, events: 2, latest: "b-2" },
-					{ id: "c", later: 0, events: 1, latest: "c-1" },
-				]);
-			}),
-		testTimeout,
+					],
+				}),
+			);
+			expect(items).toEqual([
+				{ id: "a", later: 0, events: 1, latest: "a-1" },
+				{ id: "b", later: 1, events: 2, latest: "b-2" },
+				{ id: "c", later: 0, events: 1, latest: "c-1" },
+			]);
+		}),
 	);
 });

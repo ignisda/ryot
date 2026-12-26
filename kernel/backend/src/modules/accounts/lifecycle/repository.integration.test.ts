@@ -3,9 +3,8 @@ import { describe, expect } from "bun:test";
 import { BunCrypto } from "@effect/platform-bun";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -83,20 +82,17 @@ layer(
 		BunCrypto.layerSecureRandom,
 	),
 )((test) => {
-	test.effect(
-		"acquires the per-user lock before reading an active operation",
-		() =>
-			Effect.gen(function* () {
-				const repository = yield* UserLifecycleRepository;
-				const prepared = yield* repository.loadPreparationForUpdate(UserId.make("user-1"), "reset");
-				expect(prepared?.active?.operation.id).toBe("operation-1");
-				expect(yield* (yield* RecordedDatabaseEvents).events).toEqual([
-					"account-lock",
-					"lock",
-					"active",
-				]);
-			}),
-		testTimeout,
+	test.effect("acquires the per-user lock before reading an active operation", () =>
+		Effect.gen(function* () {
+			const repository = yield* UserLifecycleRepository;
+			const prepared = yield* repository.loadPreparationForUpdate(UserId.make("user-1"), "reset");
+			expect(prepared?.active?.operation.id).toBe("operation-1");
+			expect(yield* (yield* RecordedDatabaseEvents).events).toEqual([
+				"account-lock",
+				"lock",
+				"active",
+			]);
+		}),
 	);
 });
 
@@ -302,7 +298,6 @@ describe("user lifecycle persistence cleanup", () => {
 						}),
 					);
 				}),
-			testTimeout,
 		);
 	});
 });

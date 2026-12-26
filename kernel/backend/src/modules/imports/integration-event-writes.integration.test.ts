@@ -4,9 +4,8 @@ import { BunCrypto } from "@effect/platform-bun";
 import { EventSchemaSlug, IntegrationId } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Layer } from "effect";
 
@@ -120,23 +119,20 @@ const testLayer = Layer.provideMerge(
 );
 
 layer(testLayer)((test) => {
-	test.effect(
-		"stores a sample within its interval as pending and schedules its flush",
-		() =>
-			Effect.gen(function* () {
-				const writes = yield* IntegrationEventWrites;
-				const fixture = yield* streamFixture();
-				expect((yield* fixture.sample(writes, { value: 1, observedAt: at(1) })).count).toBe(1);
-				expect((yield* fixture.sample(writes, { value: 2, observedAt: at(2) })).count).toBe(0);
-				expect(yield* fixture.events).toEqual([{ properties: { value: 1 } }]);
-				const stream = yield* fixture.stream;
-				expect(stream?.pending).toMatchObject({ event: { properties: { value: 2 } } });
-				assert(stream?.eligibleAt);
-				expect(yield* flushJobs).toContainEqual({
-					payload: { ...fixture.key, dueAt: stream.eligibleAt.toISOString() },
-				});
-			}),
-		testTimeout,
+	test.effect("stores a sample within its interval as pending and schedules its flush", () =>
+		Effect.gen(function* () {
+			const writes = yield* IntegrationEventWrites;
+			const fixture = yield* streamFixture();
+			expect((yield* fixture.sample(writes, { value: 1, observedAt: at(1) })).count).toBe(1);
+			expect((yield* fixture.sample(writes, { value: 2, observedAt: at(2) })).count).toBe(0);
+			expect(yield* fixture.events).toEqual([{ properties: { value: 1 } }]);
+			const stream = yield* fixture.stream;
+			expect(stream?.pending).toMatchObject({ event: { properties: { value: 2 } } });
+			assert(stream?.eligibleAt);
+			expect(yield* flushJobs).toContainEqual({
+				payload: { ...fixture.key, dueAt: stream.eligibleAt.toISOString() },
+			});
+		}),
 	);
 
 	test.effect(
@@ -151,101 +147,85 @@ layer(testLayer)((test) => {
 				expect(yield* fixture.events).toHaveLength(1);
 				expect(yield* fixture.stream).toMatchObject({ pending: null, fingerprint: "1" });
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"always writes a boundary event",
-		() =>
-			Effect.gen(function* () {
-				const writes = yield* IntegrationEventWrites;
-				const fixture = yield* streamFixture();
-				const boundary = { kind: "boundary" as const };
-				yield* fixture.sample(writes, { value: 1, observedAt: at(1) });
-				for (const [minute, value] of [
-					[2, 2],
-					[3, 3],
-				] as const) {
-					expect(
-						(yield* fixture.sample(writes, { value, coalescing: boundary, observedAt: at(minute) }))
-							.count,
-					).toBe(1);
-				}
-				expect(yield* fixture.events).toHaveLength(3);
-			}),
-		testTimeout,
+	test.effect("always writes a boundary event", () =>
+		Effect.gen(function* () {
+			const writes = yield* IntegrationEventWrites;
+			const fixture = yield* streamFixture();
+			const boundary = { kind: "boundary" as const };
+			yield* fixture.sample(writes, { value: 1, observedAt: at(1) });
+			for (const [minute, value] of [
+				[2, 2],
+				[3, 3],
+			] as const) {
+				expect(
+					(yield* fixture.sample(writes, { value, coalescing: boundary, observedAt: at(minute) }))
+						.count,
+				).toBe(1);
+			}
+			expect(yield* fixture.events).toHaveLength(3);
+		}),
 	);
 
-	test.effect(
-		"ignores a sample observed before the stream",
-		() =>
-			Effect.gen(function* () {
-				const writes = yield* IntegrationEventWrites;
-				const fixture = yield* streamFixture();
-				yield* fixture.sample(writes, { value: 1, observedAt: at(5) });
-				expect((yield* fixture.sample(writes, { value: 2, observedAt: at(4) })).count).toBe(0);
-				expect(yield* fixture.events).toHaveLength(1);
-				expect(yield* fixture.stream).toMatchObject({ pending: null, fingerprint: "1" });
-			}),
-		testTimeout,
+	test.effect("ignores a sample observed before the stream", () =>
+		Effect.gen(function* () {
+			const writes = yield* IntegrationEventWrites;
+			const fixture = yield* streamFixture();
+			yield* fixture.sample(writes, { value: 1, observedAt: at(5) });
+			expect((yield* fixture.sample(writes, { value: 2, observedAt: at(4) })).count).toBe(0);
+			expect(yield* fixture.events).toHaveLength(1);
+			expect(yield* fixture.stream).toMatchObject({ pending: null, fingerprint: "1" });
+		}),
 	);
 
-	test.effect(
-		"replays an applied sample's recorded result without writing it again",
-		() =>
-			Effect.gen(function* () {
-				const writes = yield* IntegrationEventWrites;
-				const fixture = yield* streamFixture();
-				const identity = yield* randomUuid;
-				const first = yield* fixture.sample(writes, { identity, value: 1, observedAt: at(1) });
-				const replay = yield* fixture.sample(writes, { identity, value: 1, observedAt: at(1) });
-				expect(first.count).toBe(1);
-				expect(replay).toEqual(first);
-				expect(yield* fixture.events).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("replays an applied sample's recorded result without writing it again", () =>
+		Effect.gen(function* () {
+			const writes = yield* IntegrationEventWrites;
+			const fixture = yield* streamFixture();
+			const identity = yield* randomUuid;
+			const first = yield* fixture.sample(writes, { identity, value: 1, observedAt: at(1) });
+			const replay = yield* fixture.sample(writes, { identity, value: 1, observedAt: at(1) });
+			expect(first.count).toBe(1);
+			expect(replay).toEqual(first);
+			expect(yield* fixture.events).toHaveLength(1);
+		}),
 	);
 
-	test.effect(
-		"flushes only the current pending sample once it is due",
-		() =>
-			Effect.gen(function* () {
-				const writes = yield* IntegrationEventWrites;
-				const fixture = yield* streamFixture();
-				yield* fixture.sample(writes, { value: 1, observedAt: at(1) });
-				yield* fixture.sample(writes, { value: 2, observedAt: at(2) });
-				yield* fixture.sample(writes, { value: 3, observedAt: at(3) });
-				const pending = yield* fixture.stream;
-				assert(pending?.eligibleAt);
-				yield* writes.flush({ ...fixture.key, dueAt: IsoUtcString.make(at(59)) });
-				expect(yield* fixture.events).toHaveLength(1);
-				yield* writes.flush({
-					...fixture.key,
-					dueAt: IsoUtcString.make(pending.eligibleAt.toISOString()),
-				});
-				expect(yield* fixture.events).toEqual([
-					{ properties: { value: 1 } },
-					{ properties: { value: 3 } },
-				]);
-				expect(yield* fixture.stream).toMatchObject({ pending: null, fingerprint: "3" });
-			}),
-		testTimeout,
+	test.effect("flushes only the current pending sample once it is due", () =>
+		Effect.gen(function* () {
+			const writes = yield* IntegrationEventWrites;
+			const fixture = yield* streamFixture();
+			yield* fixture.sample(writes, { value: 1, observedAt: at(1) });
+			yield* fixture.sample(writes, { value: 2, observedAt: at(2) });
+			yield* fixture.sample(writes, { value: 3, observedAt: at(3) });
+			const pending = yield* fixture.stream;
+			assert(pending?.eligibleAt);
+			yield* writes.flush({ ...fixture.key, dueAt: IsoUtcString.make(at(59)) });
+			expect(yield* fixture.events).toHaveLength(1);
+			yield* writes.flush({
+				...fixture.key,
+				dueAt: IsoUtcString.make(pending.eligibleAt.toISOString()),
+			});
+			expect(yield* fixture.events).toEqual([
+				{ properties: { value: 1 } },
+				{ properties: { value: 3 } },
+			]);
+			expect(yield* fixture.stream).toMatchObject({ pending: null, fingerprint: "3" });
+		}),
 	);
 
-	test.effect(
-		"decides a sample by when its delivery was accepted, not by when it applies",
-		() =>
-			Effect.gen(function* () {
-				const writes = yield* IntegrationEventWrites;
-				const fixture = yield* streamFixture();
-				yield* fixture.sample(writes, { value: 1, observedAt: at(1) });
-				expect((yield* fixture.sample(writes, { value: 2, observedAt: at(2) })).count).toBe(0);
-				expect((yield* fixture.sample(writes, { value: 3, observedAt: at(11) })).count).toBe(1);
-				const stream = yield* fixture.stream;
-				expect(stream?.pending).toBeNull();
-				expect(stream?.eligibleAt?.toISOString()).toBe(at(21));
-			}),
-		testTimeout,
+	test.effect("decides a sample by when its delivery was accepted, not by when it applies", () =>
+		Effect.gen(function* () {
+			const writes = yield* IntegrationEventWrites;
+			const fixture = yield* streamFixture();
+			yield* fixture.sample(writes, { value: 1, observedAt: at(1) });
+			expect((yield* fixture.sample(writes, { value: 2, observedAt: at(2) })).count).toBe(0);
+			expect((yield* fixture.sample(writes, { value: 3, observedAt: at(11) })).count).toBe(1);
+			const stream = yield* fixture.stream;
+			expect(stream?.pending).toBeNull();
+			expect(stream?.eligibleAt?.toISOString()).toBe(at(21));
+		}),
 	);
 
 	test.effect(
@@ -292,85 +272,78 @@ layer(testLayer)((test) => {
 				expect(stream?.pending).toBeNull();
 				expect(stream?.eligibleAt?.toISOString()).toBe(at(21));
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"clears a pending sample whose flush is refused",
-		() =>
-			Effect.gen(function* () {
-				const writes = yield* IntegrationEventWrites;
-				const fixture = yield* streamFixture();
-				yield* fixture.sample(writes, { value: 1, observedAt: at(1) });
-				yield* fixture.sample(writes, { value: "invalid", observedAt: at(2) });
-				const pending = yield* fixture.stream;
-				assert(pending?.eligibleAt && pending.pending);
-				yield* writes.flush({
-					...fixture.key,
-					dueAt: IsoUtcString.make(pending.eligibleAt.toISOString()),
-				});
-				expect(yield* fixture.events).toHaveLength(1);
-				expect(yield* fixture.stream).toMatchObject({ pending: null, fingerprint: "1" });
-			}),
-		testTimeout,
+	test.effect("clears a pending sample whose flush is refused", () =>
+		Effect.gen(function* () {
+			const writes = yield* IntegrationEventWrites;
+			const fixture = yield* streamFixture();
+			yield* fixture.sample(writes, { value: 1, observedAt: at(1) });
+			yield* fixture.sample(writes, { value: "invalid", observedAt: at(2) });
+			const pending = yield* fixture.stream;
+			assert(pending?.eligibleAt && pending.pending);
+			yield* writes.flush({
+				...fixture.key,
+				dueAt: IsoUtcString.make(pending.eligibleAt.toISOString()),
+			});
+			expect(yield* fixture.events).toHaveLength(1);
+			expect(yield* fixture.stream).toMatchObject({ pending: null, fingerprint: "1" });
+		}),
 	);
 
-	test.effect(
-		"re-checks the stream after policies and skips a sample a newer one superseded",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* streamFixture();
-				let policyRuns = 0;
-				const streams = yield* makeIntegrationEventStreamRepository;
-				const supersede = fixture.session.transaction(
-					streams.write(fixture.key, {
-						pending: null,
-						eligibleAt: null,
-						fingerprint: "newer",
-						observedAt: DateTime.toDateUtc(DateTime.makeUnsafe(at(9))),
-					}),
-				);
-				const writes = yield* IntegrationEventWrites.make.pipe(
-					Effect.provideServiceEffect(
-						ChangeSets,
-						ChangeSets.make.pipe(
-							Effect.provideService(
-								LifecyclePolicies,
-								decidingPolicies(
-									() =>
-										Effect.succeed([
-											policyFixture(
-												0,
-												[
-													{
-														resource: "event",
-														operation: "create",
-														owner: { kind: "self" },
-														eventSchemaSlug: progress,
-														entitySchemaSlug: "subject",
-													},
-												],
-												fixture.key.userId,
-											),
-										]),
-									() =>
-										Effect.sync(() => {
-											policyRuns += 1;
-										}).pipe(
-											Effect.andThen(supersede),
-											Effect.orDie,
-											Effect.as({ action: "allow" as const }),
+	test.effect("re-checks the stream after policies and skips a sample a newer one superseded", () =>
+		Effect.gen(function* () {
+			const fixture = yield* streamFixture();
+			let policyRuns = 0;
+			const streams = yield* makeIntegrationEventStreamRepository;
+			const supersede = fixture.session.transaction(
+				streams.write(fixture.key, {
+					pending: null,
+					eligibleAt: null,
+					fingerprint: "newer",
+					observedAt: DateTime.toDateUtc(DateTime.makeUnsafe(at(9))),
+				}),
+			);
+			const writes = yield* IntegrationEventWrites.make.pipe(
+				Effect.provideServiceEffect(
+					ChangeSets,
+					ChangeSets.make.pipe(
+						Effect.provideService(
+							LifecyclePolicies,
+							decidingPolicies(
+								() =>
+									Effect.succeed([
+										policyFixture(
+											0,
+											[
+												{
+													resource: "event",
+													operation: "create",
+													owner: { kind: "self" },
+													eventSchemaSlug: progress,
+													entitySchemaSlug: "subject",
+												},
+											],
+											fixture.key.userId,
 										),
-								),
+									]),
+								() =>
+									Effect.sync(() => {
+										policyRuns += 1;
+									}).pipe(
+										Effect.andThen(supersede),
+										Effect.orDie,
+										Effect.as({ action: "allow" as const }),
+									),
 							),
 						),
 					),
-				);
-				expect((yield* fixture.sample(writes, { value: 1, observedAt: at(1) })).count).toBe(0);
-				expect(policyRuns).toBe(1);
-				expect(yield* fixture.events).toEqual([]);
-				expect(yield* fixture.stream).toMatchObject({ fingerprint: "newer" });
-			}),
-		testTimeout,
+				),
+			);
+			expect((yield* fixture.sample(writes, { value: 1, observedAt: at(1) })).count).toBe(0);
+			expect(policyRuns).toBe(1);
+			expect(yield* fixture.events).toEqual([]);
+			expect(yield* fixture.stream).toMatchObject({ fingerprint: "newer" });
+		}),
 	);
 });

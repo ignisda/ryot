@@ -1,8 +1,7 @@
 import { expect } from "bun:test";
 
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { slugify } from "@ryot-io/ts-utils/slug";
-import { layer } from "@voila.dev/effect-bun-test";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -22,21 +21,18 @@ const inputs = [
 
 layer(Layer.effect(DatabaseSession, DatabaseSession.make).pipe(Layer.provide(testPgClientLayer())))(
 	(test) => {
-		test.effect(
-			"normalizes names in SQL exactly as slugify does",
-			() =>
-				Effect.gen(function* () {
-					const session = yield* DatabaseSession;
-					for (const input of inputs) {
-						const { rows } = yield* session.run((db) =>
-							db.execute<{ readonly slug: string }>(
-								sql`select ${slugSql(sql`${input}::text`)} as slug`,
-							),
-						);
-						expect(rows).toEqual([{ slug: slugify(input) }]);
-					}
-				}),
-			testTimeout,
+		test.effect("normalizes names in SQL exactly as slugify does", () =>
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				for (const input of inputs) {
+					const { rows } = yield* session.run((db) =>
+						db.execute<{ readonly slug: string }>(
+							sql`select ${slugSql(sql`${input}::text`)} as slug`,
+						),
+					);
+					expect(rows).toEqual([{ slug: slugify(input) }]);
+				}
+			}),
 		);
 	},
 );

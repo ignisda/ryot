@@ -8,9 +8,8 @@ import { fixtureManifest, manifestCatalogs } from "@ryot-io/contract/testing";
 import { clientArtifactMetadata, clientDeclarationHash } from "@ryot-io/plugin-client-contract";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Exit, FileSystem, Schema, Stream } from "effect";
 import { unzipSync, Zip, ZipPassThrough, zipSync } from "fflate";
 
@@ -298,120 +297,111 @@ const rawZip = (paths: ReadonlyArray<string>) => {
 };
 
 layer(BunFileSystem.layer)((test) => {
-	test.effect(
-		"reads ZIP input on demand and closes it when the consumer stops early",
-		() =>
-			Effect.gen(function* () {
-				let closed = false;
-				let reads = 0;
-				function* chunks() {
-					try {
-						reads += 1;
-						yield new Uint8Array([1]);
-						reads += 1;
-						yield new Uint8Array([2]);
-					} finally {
-						closed = true;
-					}
+	test.effect("reads ZIP input on demand and closes it when the consumer stops early", () =>
+		Effect.gen(function* () {
+			let closed = false;
+			let reads = 0;
+			function* chunks() {
+				try {
+					reads += 1;
+					yield new Uint8Array([1]);
+					reads += 1;
+					yield new Uint8Array([2]);
+				} finally {
+					closed = true;
 				}
-				const archive = zipChunks([{ path: "fixture", chunks: chunks(), compression: "store" }]);
-				yield* Effect.promise(() => archive.next());
-				yield* Effect.promise(() => archive.next());
-				expect(reads).toBe(1);
-				yield* Effect.promise(() => archive.return());
-				expect(reads).toBe(1);
-				expect(closed).toBe(true);
-			}),
-		testTimeout,
+			}
+			const archive = zipChunks([{ path: "fixture", chunks: chunks(), compression: "store" }]);
+			yield* Effect.promise(() => archive.next());
+			yield* Effect.promise(() => archive.next());
+			expect(reads).toBe(1);
+			yield* Effect.promise(() => archive.return());
+			expect(reads).toBe(1);
+			expect(closed).toBe(true);
+		}),
 	);
 
-	test.effect(
-		"round-trips source-free compiled packages and binary client assets",
-		() =>
-			Effect.gen(function* () {
-				const manifest = {
-					...fixtureManifest(),
-					client: {
-						homeView: null,
-						exports: {
-							card: {
-								entry: "client/card.tsx",
-								kind: "component" as const,
-								automaticEntityPresentations: false,
-							},
+	test.effect("round-trips source-free compiled packages and binary client assets", () =>
+		Effect.gen(function* () {
+			const manifest = {
+				...fixtureManifest(),
+				client: {
+					homeView: null,
+					exports: {
+						card: {
+							entry: "client/card.tsx",
+							kind: "component" as const,
+							automaticEntityPresentations: false,
 						},
 					},
-				};
-				const files = [
-					...fixtureClientArtifact(manifest.metadata.packageId, manifest.client).files,
-					{
-						name: "asset.png",
-						staticImports: [],
-						contentType: "image/png",
-						contents: new Uint8Array([0x00, 0xff, 0x80, 0x41]),
-					},
-				];
-				const compiledClient = {
-					...clientArtifactMetadata(manifest.metadata.packageId, files, {
-						imports: [],
-						clientDeclarationHash: clientDeclarationHash(manifest.client),
-					}),
-					files,
-				};
-				const compiledScripts = manifest.scripts.map(({ entry }) => ({
-					entry,
-					javascript: "export {};",
-				}));
-				const contentHash = yield* checkPluginSource(manifest, {
-					manifest,
-					compiledClient,
-					compiledScripts,
-					sourceHash: fixturePluginSource.hash,
-					catalogs: manifestCatalogs(manifest),
-				});
-				const privatePlugin = {
-					manifest,
-					contentHash,
-					compiledClient,
-					compiledScripts,
-					recordedManifest: manifest,
-					source: fixturePluginSource.files,
-					version: manifest.metadata.version,
-					catalogs: manifestCatalogs(manifest),
-					packageId: manifest.metadata.packageId,
-					key: pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId }),
-				};
-				const archive = yield* archiveBytes(
-					input({ records: { ...records, privatePlugins: [privatePlugin] } }),
-				);
-				const section = unzipSync(archive)["private-plugins.ndjson"];
-				assert(section);
-				const text = new TextDecoder().decode(section);
-				const decoded = yield* Schema.decodeEffect(
-					Schema.fromJsonString(ArchivePrivatePluginRecord),
-				)(text);
-				expect(decoded).not.toHaveProperty("files");
-				expect(decoded.compiledScripts).toEqual(compiledScripts);
-				expect(decoded.source).toEqual(fixturePluginSource.files);
-				expect(text).toContain('"contents":"AP+AQQ=="');
-				const validated = yield* validateArchive(archive);
-				expect(validated.records.privatePlugins).toEqual([privatePlugin]);
-			}).pipe(Effect.scoped),
-		testTimeout,
+				},
+			};
+			const files = [
+				...fixtureClientArtifact(manifest.metadata.packageId, manifest.client).files,
+				{
+					name: "asset.png",
+					staticImports: [],
+					contentType: "image/png",
+					contents: new Uint8Array([0x00, 0xff, 0x80, 0x41]),
+				},
+			];
+			const compiledClient = {
+				...clientArtifactMetadata(manifest.metadata.packageId, files, {
+					imports: [],
+					clientDeclarationHash: clientDeclarationHash(manifest.client),
+				}),
+				files,
+			};
+			const compiledScripts = manifest.scripts.map(({ entry }) => ({
+				entry,
+				javascript: "export {};",
+			}));
+			const contentHash = yield* checkPluginSource(manifest, {
+				manifest,
+				compiledClient,
+				compiledScripts,
+				sourceHash: fixturePluginSource.hash,
+				catalogs: manifestCatalogs(manifest),
+			});
+			const privatePlugin = {
+				manifest,
+				contentHash,
+				compiledClient,
+				compiledScripts,
+				recordedManifest: manifest,
+				source: fixturePluginSource.files,
+				version: manifest.metadata.version,
+				catalogs: manifestCatalogs(manifest),
+				packageId: manifest.metadata.packageId,
+				key: pluginPackageKey({ scope: "user", packageId: manifest.metadata.packageId }),
+			};
+			const archive = yield* archiveBytes(
+				input({ records: { ...records, privatePlugins: [privatePlugin] } }),
+			);
+			const section = unzipSync(archive)["private-plugins.ndjson"];
+			assert(section);
+			const text = new TextDecoder().decode(section);
+			const decoded = yield* Schema.decodeEffect(Schema.fromJsonString(ArchivePrivatePluginRecord))(
+				text,
+			);
+			expect(decoded).not.toHaveProperty("files");
+			expect(decoded.compiledScripts).toEqual(compiledScripts);
+			expect(decoded.source).toEqual(fixturePluginSource.files);
+			expect(text).toContain('"contents":"AP+AQQ=="');
+			const validated = yield* validateArchive(archive);
+			expect(validated.records.privatePlugins).toEqual([privatePlugin]);
+		}).pipe(Effect.scoped),
 	);
 
-	test.effect(
-		"creates deterministic V1 archives and validates the round trip",
-		() =>
-			Effect.gen(function* () {
-				const first = yield* archiveBytes();
-				const second = yield* archiveBytes();
-				expect(first).toEqual(second);
-				const validated = yield* validateArchive(first);
-				expect(validated.manifest.version).toBe(1);
-				expect(yield* collectFixtureRecords(validated)).toEqual<unknown>(records);
-			}).pipe(Effect.scoped),
-		testTimeout,
+	test.effect("creates deterministic V1 archives and validates the round trip", () =>
+		Effect.gen(function* () {
+			const first = yield* archiveBytes();
+			const second = yield* archiveBytes();
+			expect(first).toEqual(second);
+			const validated = yield* validateArchive(first);
+			expect(validated.manifest.version).toBe(1);
+			expect(yield* collectFixtureRecords(validated)).toEqual<unknown>(records);
+		}).pipe(Effect.scoped),
 	);
 
 	test.effect(
@@ -471,65 +461,58 @@ layer(BunFileSystem.layer)((test) => {
 					expect(record).not.toHaveProperty("installationId");
 				}
 			}).pipe(Effect.scoped),
-		testTimeout,
 	);
 
-	test.effect(
-		"rejects duplicate installation keys and missing installation plugin keys",
-		() =>
-			Effect.gen(function* () {
-				const installation = records.installations[0];
-				assert(installation);
-				for (const { path, values, reason } of [
-					{
-						path: "installations.ndjson",
-						reason: "duplicate_record_id",
-						values: [installation, installation],
-					},
-					{
-						path: "installations.ndjson",
-						reason: "missing_reference_mapping",
-						values: [{ ...installation, packageKey: "undeclared" }],
-					},
-				] as const) {
-					const archive = yield* mutateArchive(input(), (files) => {
-						return replaceSection(
-							files,
-							path,
-							encoder.encode(values.map((value) => `${JSON.stringify(value)}\n`).join("")),
-							values.length,
-						);
-					});
-					expect((yield* validationError(archive)).reason).toBe(reason);
-				}
-			}),
-		testTimeout,
+	test.effect("rejects duplicate installation keys and missing installation plugin keys", () =>
+		Effect.gen(function* () {
+			const installation = records.installations[0];
+			assert(installation);
+			for (const { path, values, reason } of [
+				{
+					path: "installations.ndjson",
+					reason: "duplicate_record_id",
+					values: [installation, installation],
+				},
+				{
+					path: "installations.ndjson",
+					reason: "missing_reference_mapping",
+					values: [{ ...installation, packageKey: "undeclared" }],
+				},
+			] as const) {
+				const archive = yield* mutateArchive(input(), (files) => {
+					return replaceSection(
+						files,
+						path,
+						encoder.encode(values.map((value) => `${JSON.stringify(value)}\n`).join("")),
+						values.length,
+					);
+				});
+				expect((yield* validationError(archive)).reason).toBe(reason);
+			}
+		}),
 	);
 
-	test.effect(
-		"rejects source installation IDs and invalid null integration ownership",
-		() =>
-			Effect.gen(function* () {
-				const installation = records.installations[0];
-				assert(installation);
-				for (const { path, value } of [
-					{ path: "installations.ndjson", value: { ...installation, id: "source-installation" } },
-					{
-						path: "integrations.ndjson",
-						value: { ...integration(systemKey), installationId: "source-installation" },
-					},
-					{
-						path: "integrations.ndjson",
-						value: { ...integration(null), provider: "plugin-provider" },
-					},
-				] as const) {
-					const archive = yield* mutateArchive(input(), (files) => {
-						return replaceSection(files, path, encoder.encode(`${JSON.stringify(value)}\n`), 1);
-					});
-					expect(yield* validationError(archive)).toMatchObject({ path, reason: "invalid_entry" });
-				}
-			}),
-		testTimeout,
+	test.effect("rejects source installation IDs and invalid null integration ownership", () =>
+		Effect.gen(function* () {
+			const installation = records.installations[0];
+			assert(installation);
+			for (const { path, value } of [
+				{ path: "installations.ndjson", value: { ...installation, id: "source-installation" } },
+				{
+					path: "integrations.ndjson",
+					value: { ...integration(systemKey), installationId: "source-installation" },
+				},
+				{
+					path: "integrations.ndjson",
+					value: { ...integration(null), provider: "plugin-provider" },
+				},
+			] as const) {
+				const archive = yield* mutateArchive(input(), (files) => {
+					return replaceSection(files, path, encoder.encode(`${JSON.stringify(value)}\n`), 1);
+				});
+				expect(yield* validationError(archive)).toMatchObject({ path, reason: "invalid_entry" });
+			}
+		}),
 	);
 
 	test.effect(
@@ -599,34 +582,30 @@ layer(BunFileSystem.layer)((test) => {
 					path: "installations.ndjson",
 				});
 			}).pipe(Effect.scoped),
-		testTimeout,
 	);
 
-	test.effect(
-		"round-trips dependency translations by entity and language",
-		() =>
-			Effect.gen(function* () {
-				const dependency = {
-					...entity(),
-					kind: "snapshot" as const,
-					identity: { kind: "unmanaged" as const },
-					translations: [
-						{
-							language: "es",
-							name: "Entidad",
-							createdAt: timestamp,
-							updatedAt: timestamp,
-							populatedAt: timestamp,
-							properties: { description: "Traducida" },
-						},
-					],
-				};
-				const validated = yield* validateArchive(
-					yield* archiveBytes(input({ records: { ...records, entityDependencies: [dependency] } })),
-				);
-				expect((yield* collectFixtureRecords(validated)).entityDependencies).toEqual([dependency]);
-			}).pipe(Effect.scoped),
-		testTimeout,
+	test.effect("round-trips dependency translations by entity and language", () =>
+		Effect.gen(function* () {
+			const dependency = {
+				...entity(),
+				kind: "snapshot" as const,
+				identity: { kind: "unmanaged" as const },
+				translations: [
+					{
+						language: "es",
+						name: "Entidad",
+						createdAt: timestamp,
+						updatedAt: timestamp,
+						populatedAt: timestamp,
+						properties: { description: "Traducida" },
+					},
+				],
+			};
+			const validated = yield* validateArchive(
+				yield* archiveBytes(input({ records: { ...records, entityDependencies: [dependency] } })),
+			);
+			expect((yield* collectFixtureRecords(validated)).entityDependencies).toEqual([dependency]);
+		}).pipe(Effect.scoped),
 	);
 
 	test.effect(
@@ -686,7 +665,6 @@ layer(BunFileSystem.layer)((test) => {
 				);
 				expect((yield* validationError(yield* withEntry("11.2.0"))).reason).toBe("unexpected_path");
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -749,265 +727,233 @@ layer(BunFileSystem.layer)((test) => {
 					(yield* validationError(yield* withPlugin("11.0.0", ',"futureField":true'))).reason,
 				).toBe("invalid_entry");
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"rejects unsafe ZIP paths",
-		() =>
-			Effect.gen(function* () {
-				const error = yield* validateArchive(
-					zipSync({ "../manifest.json": new Uint8Array() }),
-				).pipe(Effect.scoped, Effect.flip);
-				assert(error instanceof BackupArchiveError);
-				expect(error.reason).toBe("invalid_path");
-			}),
-		testTimeout,
+	test.effect("rejects unsafe ZIP paths", () =>
+		Effect.gen(function* () {
+			const error = yield* validateArchive(zipSync({ "../manifest.json": new Uint8Array() })).pipe(
+				Effect.scoped,
+				Effect.flip,
+			);
+			assert(error instanceof BackupArchiveError);
+			expect(error.reason).toBe("invalid_path");
+		}),
 	);
 
-	test.effect(
-		"enforces record, entry, and total archive limits",
-		() =>
-			Effect.gen(function* () {
-				const { asset } = assetInput();
-				const archive = yield* archiveBytes(
-					input({ assets: [asset], records: { ...records, entities: [entity()] } }),
-				);
-				const cases = [
-					{ reason: "count_mismatch", limits: { maxRecordsPerSection: 0 } },
-					{ limits: { maxEntryCount: 1 }, reason: "entry_count_exceeded" },
-					{ reason: "entry_too_large", limits: { maxEntryBytes: 1 } },
-					{ reason: "entry_too_large", limits: { maxMetadataEntryBytes: 1 } },
-					{ reason: "total_size_exceeded", limits: { maxTotalUncompressedBytes: 1 } },
-				] as const;
-				for (const testCase of cases) {
-					const error = yield* validationError(archive, { limits: testCase.limits });
-					expect(error.reason).toBe(testCase.reason);
-				}
-			}),
-		testTimeout,
+	test.effect("enforces record, entry, and total archive limits", () =>
+		Effect.gen(function* () {
+			const { asset } = assetInput();
+			const archive = yield* archiveBytes(
+				input({ assets: [asset], records: { ...records, entities: [entity()] } }),
+			);
+			const cases = [
+				{ reason: "count_mismatch", limits: { maxRecordsPerSection: 0 } },
+				{ limits: { maxEntryCount: 1 }, reason: "entry_count_exceeded" },
+				{ reason: "entry_too_large", limits: { maxEntryBytes: 1 } },
+				{ reason: "entry_too_large", limits: { maxMetadataEntryBytes: 1 } },
+				{ reason: "total_size_exceeded", limits: { maxTotalUncompressedBytes: 1 } },
+			] as const;
+			for (const testCase of cases) {
+				const error = yield* validationError(archive, { limits: testCase.limits });
+				expect(error.reason).toBe(testCase.reason);
+			}
+		}),
 	);
 
-	test.effect(
-		"reports the path and byte limit for an oversized export entry",
-		() =>
-			Effect.gen(function* () {
-				const { asset } = assetInput();
-				const error = yield* Stream.runCollect(
-					createArchiveStream(
-						input({ assets: [asset], records: { ...records, calendarSourceOverrides: [] } }),
-						{ maxEntryBytes: 1 },
+	test.effect("reports the path and byte limit for an oversized export entry", () =>
+		Effect.gen(function* () {
+			const { asset } = assetInput();
+			const error = yield* Stream.runCollect(
+				createArchiveStream(
+					input({ assets: [asset], records: { ...records, calendarSourceOverrides: [] } }),
+					{ maxEntryBytes: 1 },
+				),
+			).pipe(Effect.flip);
+
+			expect(error).toBeInstanceOf(BackupArchiveError);
+			expect(error).toMatchObject({
+				maxBytes: 1,
+				path: asset.metadata.path,
+				reason: "entry_too_large",
+				actualBytes: asset.metadata.size,
+			});
+		}),
+	);
+
+	test.effect("rejects section digest and count mismatches including streamed events", () =>
+		Effect.gen(function* () {
+			const populated = input({
+				events: eventsInput([event()]),
+				records: { ...records, entities: [entity()] },
+			});
+			const boundedDigest = yield* mutateArchive(populated, (files) =>
+				Effect.sync(() => {
+					files["entities.ndjson"] = encoder.encode("\n");
+				}),
+			);
+			expect((yield* validationError(boundedDigest)).reason).toBe("checksum_mismatch");
+
+			const eventDigest = yield* mutateArchive(populated, (files) =>
+				Effect.sync(() => {
+					files["events.ndjson"] = encoder.encode("\n");
+				}),
+			);
+			expect((yield* validationError(eventDigest)).reason).toBe("checksum_mismatch");
+
+			const boundedCount = yield* mutateArchive(populated, (files) => {
+				return updateManifest(files, (manifest) => ({
+					...manifest,
+					sections: manifest.sections.map((section) =>
+						section.path === "entities.ndjson" ? Object.assign({}, section, { count: 2 }) : section,
 					),
-				).pipe(Effect.flip);
+				}));
+			});
+			expect((yield* validationError(boundedCount)).reason).toBe("count_mismatch");
 
-				expect(error).toBeInstanceOf(BackupArchiveError);
-				expect(error).toMatchObject({
-					maxBytes: 1,
-					path: asset.metadata.path,
-					reason: "entry_too_large",
-					actualBytes: asset.metadata.size,
-				});
-			}),
-		testTimeout,
+			const eventCount = yield* mutateArchive(populated, (files) => {
+				return updateManifest(files, (manifest) => ({
+					...manifest,
+					sections: manifest.sections.map((section) =>
+						section.path === "events.ndjson" ? Object.assign({}, section, { count: 2 }) : section,
+					),
+				}));
+			});
+			yield* Effect.gen(function* () {
+				const validated = yield* validateArchive(eventCount);
+				const error = yield* Stream.runDrain(validated.sections["events.ndjson"].read()).pipe(
+					Effect.flip,
+				);
+				expect(error).toMatchObject({ path: "events.ndjson", reason: "count_mismatch" });
+			}).pipe(Effect.scoped);
+		}),
 	);
 
-	test.effect(
-		"rejects section digest and count mismatches including streamed events",
-		() =>
-			Effect.gen(function* () {
-				const populated = input({
-					events: eventsInput([event()]),
-					records: { ...records, entities: [entity()] },
+	test.effect("rejects duplicate and missing paths and unsupported compression", () =>
+		Effect.gen(function* () {
+			expect((yield* validationError(rawZip(["manifest.json", "manifest.json"]))).reason).toBe(
+				"duplicate_path",
+			);
+			const missing = yield* mutateArchive(input(), (files) =>
+				Effect.sync(() => {
+					Reflect.deleteProperty(files, "entities.ndjson");
+				}),
+			);
+			expect((yield* validationError(missing)).reason).toBe("missing_entry");
+
+			const unsupported = (yield* archiveBytes()).slice();
+			const view = new DataView(unsupported.buffer, unsupported.byteOffset, unsupported.byteLength);
+			for (let offset = 0; offset <= unsupported.byteLength - 12; offset += 1) {
+				const signature = view.getUint32(offset, true);
+				if (signature === 0x04034b50) {
+					view.setUint16(offset + 8, 99, true);
+				} else if (signature === 0x02014b50) {
+					view.setUint16(offset + 10, 99, true);
+				}
+			}
+			expect((yield* validationError(unsupported)).reason).toBe("unsupported_compression");
+		}),
+	);
+
+	test.effect("rejects malformed and truncated bounded and streamed NDJSON", () =>
+		Effect.gen(function* () {
+			for (const { reason, payload } of [
+				{ payload: "not-json\n", reason: "invalid_entry" },
+				{ payload: '{"id":', reason: "truncated_ndjson" },
+			] as const) {
+				const bounded = yield* mutateArchive(input(), (files) => {
+					return replaceSection(files, "entities.ndjson", encoder.encode(payload));
 				});
-				const boundedDigest = yield* mutateArchive(populated, (files) =>
-					Effect.sync(() => {
-						files["entities.ndjson"] = encoder.encode("\n");
-					}),
-				);
-				expect((yield* validationError(boundedDigest)).reason).toBe("checksum_mismatch");
+				expect((yield* validationError(bounded)).reason).toBe(reason);
 
-				const eventDigest = yield* mutateArchive(populated, (files) =>
-					Effect.sync(() => {
-						files["events.ndjson"] = encoder.encode("\n");
-					}),
-				);
-				expect((yield* validationError(eventDigest)).reason).toBe("checksum_mismatch");
-
-				const boundedCount = yield* mutateArchive(populated, (files) => {
-					return updateManifest(files, (manifest) => ({
-						...manifest,
-						sections: manifest.sections.map((section) =>
-							section.path === "entities.ndjson"
-								? Object.assign({}, section, { count: 2 })
-								: section,
-						),
-					}));
-				});
-				expect((yield* validationError(boundedCount)).reason).toBe("count_mismatch");
-
-				const eventCount = yield* mutateArchive(populated, (files) => {
-					return updateManifest(files, (manifest) => ({
-						...manifest,
-						sections: manifest.sections.map((section) =>
-							section.path === "events.ndjson" ? Object.assign({}, section, { count: 2 }) : section,
-						),
-					}));
+				const streamed = yield* mutateArchive(input(), (files) => {
+					return replaceSection(files, "events.ndjson", encoder.encode(payload));
 				});
 				yield* Effect.gen(function* () {
-					const validated = yield* validateArchive(eventCount);
+					const validated = yield* validateArchive(streamed);
 					const error = yield* Stream.runDrain(validated.sections["events.ndjson"].read()).pipe(
 						Effect.flip,
 					);
-					expect(error).toMatchObject({ path: "events.ndjson", reason: "count_mismatch" });
+					expect(error).toMatchObject({ reason, path: "events.ndjson" });
 				}).pipe(Effect.scoped);
-			}),
-		testTimeout,
+			}
+		}),
 	);
 
-	test.effect(
-		"rejects duplicate and missing paths and unsupported compression",
-		() =>
-			Effect.gen(function* () {
-				expect((yield* validationError(rawZip(["manifest.json", "manifest.json"]))).reason).toBe(
-					"duplicate_path",
-				);
-				const missing = yield* mutateArchive(input(), (files) =>
-					Effect.sync(() => {
-						Reflect.deleteProperty(files, "entities.ndjson");
-					}),
-				);
-				expect((yield* validationError(missing)).reason).toBe("missing_entry");
+	test.effect("rejects undeclared, missing, and mismatched assets", () =>
+		Effect.gen(function* () {
+			const { asset } = assetInput();
+			const archiveInput = input({ assets: [asset] });
+			const undeclared = yield* mutateArchive(archiveInput, (files) =>
+				Effect.sync(() => {
+					files[`assets/${"a".repeat(64)}`] = encoder.encode("undeclared");
+				}),
+			);
+			expect((yield* validationError(undeclared)).reason).toBe("undeclared_asset");
 
-				const unsupported = (yield* archiveBytes()).slice();
-				const view = new DataView(
-					unsupported.buffer,
-					unsupported.byteOffset,
-					unsupported.byteLength,
-				);
-				for (let offset = 0; offset <= unsupported.byteLength - 12; offset += 1) {
-					const signature = view.getUint32(offset, true);
-					if (signature === 0x04034b50) {
-						view.setUint16(offset + 8, 99, true);
-					} else if (signature === 0x02014b50) {
-						view.setUint16(offset + 10, 99, true);
-					}
-				}
-				expect((yield* validationError(unsupported)).reason).toBe("unsupported_compression");
-			}),
-		testTimeout,
+			const missing = yield* mutateArchive(archiveInput, (files) =>
+				Effect.sync(() => {
+					Reflect.deleteProperty(files, asset.metadata.path);
+				}),
+			);
+			expect((yield* validationError(missing)).reason).toBe("missing_entry");
+
+			const digest = yield* mutateArchive(archiveInput, (files) =>
+				Effect.sync(() => {
+					files[asset.metadata.path] = encoder.encode("changed asset");
+				}),
+			);
+			expect((yield* validationError(digest)).reason).toBe("checksum_mismatch");
+
+			const size = yield* mutateArchive(archiveInput, (files) => {
+				return updateManifest(files, (manifest) => ({
+					...manifest,
+					assets: manifest.assets.map((item) => Object.assign({}, item, { size: item.size + 1 })),
+				}));
+			});
+			expect((yield* validationError(size)).reason).toBe("checksum_mismatch");
+		}),
 	);
 
-	test.effect(
-		"rejects malformed and truncated bounded and streamed NDJSON",
-		() =>
-			Effect.gen(function* () {
-				for (const { reason, payload } of [
-					{ payload: "not-json\n", reason: "invalid_entry" },
-					{ payload: '{"id":', reason: "truncated_ndjson" },
-				] as const) {
-					const bounded = yield* mutateArchive(input(), (files) => {
-						return replaceSection(files, "entities.ndjson", encoder.encode(payload));
-					});
-					expect((yield* validationError(bounded)).reason).toBe(reason);
+	test.effect("releases the spool directory on success, failure, and interruption", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const root = yield* fs.makeTempDirectory({ prefix: "ryot-backup-spool-test-" });
+			const spooled = yield* archiveBytes(input({ records: { ...records, entities: [entity()] } }));
+			const spoolEntries = () => fs.readDirectory(root).pipe(Effect.map((paths) => paths.length));
 
-					const streamed = yield* mutateArchive(input(), (files) => {
-						return replaceSection(files, "events.ndjson", encoder.encode(payload));
-					});
-					yield* Effect.gen(function* () {
-						const validated = yield* validateArchive(streamed);
-						const error = yield* Stream.runDrain(validated.sections["events.ndjson"].read()).pipe(
-							Effect.flip,
-						);
-						expect(error).toMatchObject({ reason, path: "events.ndjson" });
-					}).pipe(Effect.scoped);
-				}
-			}),
-		testTimeout,
-	);
+			const held = yield* Effect.gen(function* () {
+				const validated = yield* validateArchive(spooled, { directory: root });
+				expect(yield* spoolEntries()).toBe(1);
+				return validated.assets.length;
+			}).pipe(Effect.scoped);
+			expect(held).toBe(0);
+			expect(yield* spoolEntries()).toBe(0);
 
-	test.effect(
-		"rejects undeclared, missing, and mismatched assets",
-		() =>
-			Effect.gen(function* () {
-				const { asset } = assetInput();
-				const archiveInput = input({ assets: [asset] });
-				const undeclared = yield* mutateArchive(archiveInput, (files) =>
-					Effect.sync(() => {
-						files[`assets/${"a".repeat(64)}`] = encoder.encode("undeclared");
-					}),
-				);
-				expect((yield* validationError(undeclared)).reason).toBe("undeclared_asset");
+			const truncated = yield* mutateArchive(input(), (files) => {
+				return replaceSection(files, "events.ndjson", encoder.encode('{"id":'));
+			});
+			yield* Effect.gen(function* () {
+				const validated = yield* validateArchive(truncated, { directory: root });
+				return yield* Stream.runDrain(validated.sections["events.ndjson"].read());
+			}).pipe(Effect.scoped, Effect.flip);
+			expect(yield* spoolEntries()).toBe(0);
 
-				const missing = yield* mutateArchive(archiveInput, (files) =>
-					Effect.sync(() => {
-						Reflect.deleteProperty(files, asset.metadata.path);
-					}),
-				);
-				expect((yield* validationError(missing)).reason).toBe("missing_entry");
+			expect(
+				(yield* validationError(rawZip(["manifest.json", "manifest.json"]), { directory: root }))
+					.reason,
+			).toBe("duplicate_path");
+			expect(yield* spoolEntries()).toBe(0);
 
-				const digest = yield* mutateArchive(archiveInput, (files) =>
-					Effect.sync(() => {
-						files[asset.metadata.path] = encoder.encode("changed asset");
-					}),
-				);
-				expect((yield* validationError(digest)).reason).toBe("checksum_mismatch");
+			const exit = yield* Effect.exit(
+				Effect.gen(function* () {
+					yield* validateArchive(spooled, { directory: root });
+					return yield* Effect.interrupt;
+				}).pipe(Effect.scoped),
+			);
+			expect(exit._tag).toBe("Failure");
+			expect(yield* spoolEntries()).toBe(0);
 
-				const size = yield* mutateArchive(archiveInput, (files) => {
-					return updateManifest(files, (manifest) => ({
-						...manifest,
-						assets: manifest.assets.map((item) => Object.assign({}, item, { size: item.size + 1 })),
-					}));
-				});
-				expect((yield* validationError(size)).reason).toBe("checksum_mismatch");
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"releases the spool directory on success, failure, and interruption",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const root = yield* fs.makeTempDirectory({ prefix: "ryot-backup-spool-test-" });
-				const spooled = yield* archiveBytes(
-					input({ records: { ...records, entities: [entity()] } }),
-				);
-				const spoolEntries = () => fs.readDirectory(root).pipe(Effect.map((paths) => paths.length));
-
-				const held = yield* Effect.gen(function* () {
-					const validated = yield* validateArchive(spooled, { directory: root });
-					expect(yield* spoolEntries()).toBe(1);
-					return validated.assets.length;
-				}).pipe(Effect.scoped);
-				expect(held).toBe(0);
-				expect(yield* spoolEntries()).toBe(0);
-
-				const truncated = yield* mutateArchive(input(), (files) => {
-					return replaceSection(files, "events.ndjson", encoder.encode('{"id":'));
-				});
-				yield* Effect.gen(function* () {
-					const validated = yield* validateArchive(truncated, { directory: root });
-					return yield* Stream.runDrain(validated.sections["events.ndjson"].read());
-				}).pipe(Effect.scoped, Effect.flip);
-				expect(yield* spoolEntries()).toBe(0);
-
-				expect(
-					(yield* validationError(rawZip(["manifest.json", "manifest.json"]), { directory: root }))
-						.reason,
-				).toBe("duplicate_path");
-				expect(yield* spoolEntries()).toBe(0);
-
-				const exit = yield* Effect.exit(
-					Effect.gen(function* () {
-						yield* validateArchive(spooled, { directory: root });
-						return yield* Effect.interrupt;
-					}).pipe(Effect.scoped),
-				);
-				expect(exit._tag).toBe("Failure");
-				expect(yield* spoolEntries()).toBe(0);
-
-				yield* fs.remove(root, { force: true, recursive: true });
-			}),
-		testTimeout,
+			yield* fs.remove(root, { force: true, recursive: true });
+		}),
 	);
 });

@@ -14,9 +14,8 @@ import {
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import type { ProviderDetailsRelatedEntityGroup } from "@ryot-io/plugin-backend-sdk/provider";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { layer } from "@ryot-io/testing/effect-test";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Deferred, Effect, Fiber, Layer, Ref, Schema } from "effect";
 
@@ -330,37 +329,34 @@ layer(
 		}),
 	),
 )((test) => {
-	test.effect(
-		"preserves sandbox boundary reasons from a failed related page",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("boundary-failure");
-				const error = yield* h
-					.populate(
-						"boundary-full",
-						"ensure",
-						rootDetails([
-							group([related("first")], { coverage: { status: "more", continuation: "next" } }),
-						]),
-						() => ({
-							...completed(null),
-							error: {
-								phase: "execute",
-								message: "Budget exceeded",
-								kind: "resource-unavailable",
-								data: { operation: "httpCall", code: "execution-limit" },
-							},
-						}),
-					)
-					.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
-				expect(error.kind).toBe("resource-unavailable");
-				expect(error.data).toEqual({ operation: "httpCall", code: "execution-limit" });
-				const root = yield* h.root;
-				assert(root);
-				expect(root.populatedAt).not.toBeNull();
-				expect(root.relatedPopulatedAt).toBeNull();
-			}),
-		testTimeout,
+	test.effect("preserves sandbox boundary reasons from a failed related page", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("boundary-failure");
+			const error = yield* h
+				.populate(
+					"boundary-full",
+					"ensure",
+					rootDetails([
+						group([related("first")], { coverage: { status: "more", continuation: "next" } }),
+					]),
+					() => ({
+						...completed(null),
+						error: {
+							phase: "execute",
+							message: "Budget exceeded",
+							kind: "resource-unavailable",
+							data: { operation: "httpCall", code: "execution-limit" },
+						},
+					}),
+				)
+				.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
+			expect(error.kind).toBe("resource-unavailable");
+			expect(error.data).toEqual({ operation: "httpCall", code: "execution-limit" });
+			const root = yield* h.root;
+			assert(root);
+			expect(root.populatedAt).not.toBeNull();
+			expect(root.relatedPopulatedAt).toBeNull();
+		}),
 	);
 
 	test.effect(
@@ -399,7 +395,6 @@ layer(
 					"good",
 				]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -439,113 +434,103 @@ layer(
 				expect((yield* h.status(anchor.id))?.relatedPopulatedAt).toBeNull();
 				expect((yield* h.relatedRuns).map(({ continuation }) => continuation)).toEqual(["sibling"]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"publishes the base before related work and awaits every page and the sweep",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("pages");
-				const anchor = yield* seedRoot(h);
-				const details = rootDetails([
-					group([related("keep", "old"), related("first"), related("keep", "new")], {
-						coverage: { status: "more", continuation: { page: 2 } },
-					}),
-				]);
+	test.effect("publishes the base before related work and awaits every page and the sweep", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("pages");
+			const anchor = yield* seedRoot(h);
+			const details = rootDetails([
+				group([related("keep", "old"), related("first"), related("keep", "new")], {
+					coverage: { status: "more", continuation: { page: 2 } },
+				}),
+			]);
 
-				const observed: Array<
-					undefined | { populatedAt: Date | null; relatedPopulatedAt: Date | null }
-				> = [];
-				yield* h.populate("refresh", "refresh", details, (continuation) =>
-					h.status(anchor.id).pipe(
-						Effect.orDie,
-						Effect.tap((status) => Effect.sync(() => observed.push(status))),
-						Effect.as(
-							JSON.stringify(continuation) === JSON.stringify({ page: 2 })
-								? page([related("second")], { status: "more", continuation: { page: 3 } })
-								: page([related("third")], { status: "complete" }),
-						),
-					),
-				);
-
-				expect(observed).toEqual(
-					[0, 1].map(() => ({
-						relatedPopulatedAt: null,
-						populatedAt: DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-14T00:00:00.000Z")),
-					})),
-				);
-
-				expect((yield* h.relatedRuns).map(({ continuation }) => continuation)).toEqual([
-					{ page: 2 },
-					{ page: 3 },
-				]);
-				expect(new Set((yield* h.relatedRuns).map(({ executionId }) => executionId)).size).toBe(2);
-				expect(yield* h.credits(anchor)).toEqual([
-					{ externalId: "first", role: { role: "maker" } },
-					{ externalId: "keep", role: { role: "new" } },
-					{ externalId: "second", role: { role: "maker" } },
-					{ externalId: "third", role: { role: "maker" } },
-				]);
-				expect((yield* h.status(anchor.id))?.relatedPopulatedAt).toEqual(
-					DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-14T00:00:00.000Z")),
-				);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"never sweeps additive groups",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("additive");
-				const anchor = yield* seedRoot(h);
-				const details = rootDetails([
-					group([related("keep", "new")], {
-						synchronization: "additive",
-						coverage: { status: "more", continuation: { page: 2 } },
-					}),
-				]);
-				yield* h.populate("refresh", "refresh", details, () =>
-					page([related("more")], { status: "complete" }),
-				);
-
-				expect(yield* h.credits(anchor)).toEqual([
-					{ externalId: "keep", role: { role: "old" } },
-					{ externalId: "more", role: { role: "maker" } },
-					{ externalId: "stale", role: { role: "maker" } },
-				]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"keeps earlier pages and skips the sweep when a later page fails",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("failure");
-				const anchor = yield* seedRoot(h);
-				const details = rootDetails([
-					group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
-				]);
-				const error = yield* h
-					.populate("refresh", "refresh", details, (continuation) =>
+			const observed: Array<
+				undefined | { populatedAt: Date | null; relatedPopulatedAt: Date | null }
+			> = [];
+			yield* h.populate("refresh", "refresh", details, (continuation) =>
+				h.status(anchor.id).pipe(
+					Effect.orDie,
+					Effect.tap((status) => Effect.sync(() => observed.push(status))),
+					Effect.as(
 						JSON.stringify(continuation) === JSON.stringify({ page: 2 })
 							? page([related("second")], { status: "more", continuation: { page: 3 } })
-							: "fail",
-					)
-					.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
-				expect(error.message).toBe("page failed");
+							: page([related("third")], { status: "complete" }),
+					),
+				),
+			);
 
-				expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual([
-					"first",
-					"keep",
-					"second",
-					"stale",
-				]);
-				expect((yield* h.status(anchor.id))?.relatedPopulatedAt).toBeNull();
-			}),
-		testTimeout,
+			expect(observed).toEqual(
+				[0, 1].map(() => ({
+					relatedPopulatedAt: null,
+					populatedAt: DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-14T00:00:00.000Z")),
+				})),
+			);
+
+			expect((yield* h.relatedRuns).map(({ continuation }) => continuation)).toEqual([
+				{ page: 2 },
+				{ page: 3 },
+			]);
+			expect(new Set((yield* h.relatedRuns).map(({ executionId }) => executionId)).size).toBe(2);
+			expect(yield* h.credits(anchor)).toEqual([
+				{ externalId: "first", role: { role: "maker" } },
+				{ externalId: "keep", role: { role: "new" } },
+				{ externalId: "second", role: { role: "maker" } },
+				{ externalId: "third", role: { role: "maker" } },
+			]);
+			expect((yield* h.status(anchor.id))?.relatedPopulatedAt).toEqual(
+				DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-14T00:00:00.000Z")),
+			);
+		}),
+	);
+
+	test.effect("never sweeps additive groups", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("additive");
+			const anchor = yield* seedRoot(h);
+			const details = rootDetails([
+				group([related("keep", "new")], {
+					synchronization: "additive",
+					coverage: { status: "more", continuation: { page: 2 } },
+				}),
+			]);
+			yield* h.populate("refresh", "refresh", details, () =>
+				page([related("more")], { status: "complete" }),
+			);
+
+			expect(yield* h.credits(anchor)).toEqual([
+				{ externalId: "keep", role: { role: "old" } },
+				{ externalId: "more", role: { role: "maker" } },
+				{ externalId: "stale", role: { role: "maker" } },
+			]);
+		}),
+	);
+
+	test.effect("keeps earlier pages and skips the sweep when a later page fails", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("failure");
+			const anchor = yield* seedRoot(h);
+			const details = rootDetails([
+				group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
+			]);
+			const error = yield* h
+				.populate("refresh", "refresh", details, (continuation) =>
+					JSON.stringify(continuation) === JSON.stringify({ page: 2 })
+						? page([related("second")], { status: "more", continuation: { page: 3 } })
+						: "fail",
+				)
+				.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
+			expect(error.message).toBe("page failed");
+
+			expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual([
+				"first",
+				"keep",
+				"second",
+				"stale",
+			]);
+			expect((yield* h.status(anchor.id))?.relatedPopulatedAt).toBeNull();
+		}),
 	);
 
 	test.effect(
@@ -569,247 +554,217 @@ layer(
 				expect(yield* h.credits(anchor)).toEqual([]);
 				expect((yield* h.status(anchor.id))?.relatedPopulatedAt).not.toBeNull();
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"keeps prior rows and earlier pages when a later page is source-limited",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("source-limited-page");
-				const anchor = yield* seedRoot(h);
-				const details = rootDetails([
-					group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
-				]);
-				const reason = "the provider stopped before the final page";
-				yield* h.populate("refresh", "refresh", details, () =>
-					page([related("limited-page"), related("keep", "new")], {
-						reason,
-						status: "source-limited",
-					}),
-				);
-				expect(yield* h.credits(anchor)).toEqual([
-					{ externalId: "first", role: { role: "maker" } },
-					{ externalId: "keep", role: { role: "new" } },
-					{ role: { role: "maker" }, externalId: "limited-page" },
-					{ externalId: "stale", role: { role: "maker" } },
-				]);
-				expect(yield* h.relatedRuns).toHaveLength(1);
-				expect((yield* h.status(anchor.id))?.relatedPopulatedAt).toBeNull();
-			}),
-		testTimeout,
+	test.effect("keeps prior rows and earlier pages when a later page is source-limited", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("source-limited-page");
+			const anchor = yield* seedRoot(h);
+			const details = rootDetails([
+				group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
+			]);
+			const reason = "the provider stopped before the final page";
+			yield* h.populate("refresh", "refresh", details, () =>
+				page([related("limited-page"), related("keep", "new")], {
+					reason,
+					status: "source-limited",
+				}),
+			);
+			expect(yield* h.credits(anchor)).toEqual([
+				{ externalId: "first", role: { role: "maker" } },
+				{ externalId: "keep", role: { role: "new" } },
+				{ role: { role: "maker" }, externalId: "limited-page" },
+				{ externalId: "stale", role: { role: "maker" } },
+			]);
+			expect(yield* h.relatedRuns).toHaveLength(1);
+			expect((yield* h.status(anchor.id))?.relatedPopulatedAt).toBeNull();
+		}),
 	);
 
-	test.effect(
-		"rejects a repeated related-page cursor before fetching it again",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("repeated-cursor");
-				yield* seedRoot(h);
-				const details = rootDetails([
-					group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
-				]);
-				const error = yield* h
-					.populate("refresh", "refresh", details, () =>
-						page([related("second")], { status: "more", continuation: { page: 2 } }),
-					)
-					.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
+	test.effect("rejects a repeated related-page cursor before fetching it again", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("repeated-cursor");
+			yield* seedRoot(h);
+			const details = rootDetails([
+				group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
+			]);
+			const error = yield* h
+				.populate("refresh", "refresh", details, () =>
+					page([related("second")], { status: "more", continuation: { page: 2 } }),
+				)
+				.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
 
-				expect(error.kind).toBe("invalid-output");
-				expect(yield* h.relatedRuns).toHaveLength(1);
-			}),
-		testTimeout,
+			expect(error.kind).toBe("invalid-output");
+			expect(yield* h.relatedRuns).toHaveLength(1);
+		}),
 	);
 
-	test.effect(
-		"stops at the page limit without sweeping",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("limit");
-				const anchor = yield* seedRoot(h);
-				const details = rootDetails([
-					group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
-				]);
-				let nextPage = 3;
-				const error = yield* h
-					.populate("refresh", "refresh", details, () =>
-						page([], { status: "more", continuation: { page: nextPage++ } }),
-					)
-					.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
-				expect(error.kind).toBe("invalid-output");
-				expect(error.message).toBe("Related entity pages reached the page limit");
+	test.effect("stops at the page limit without sweeping", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("limit");
+			const anchor = yield* seedRoot(h);
+			const details = rootDetails([
+				group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
+			]);
+			let nextPage = 3;
+			const error = yield* h
+				.populate("refresh", "refresh", details, () =>
+					page([], { status: "more", continuation: { page: nextPage++ } }),
+				)
+				.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
+			expect(error.kind).toBe("invalid-output");
+			expect(error.message).toBe("Related entity pages reached the page limit");
 
-				expect(yield* h.relatedRuns).toHaveLength(PROVIDER_INVENTORY_MAX_PAGES - 1);
-				expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual([
-					"first",
-					"keep",
-					"stale",
-				]);
-			}),
-		testTimeout,
+			expect(yield* h.relatedRuns).toHaveLength(PROVIDER_INVENTORY_MAX_PAGES - 1);
+			expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual([
+				"first",
+				"keep",
+				"stale",
+			]);
+		}),
 	);
 
-	test.effect(
-		"lets only the newest execution write or sweep when two interleave",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("interleave");
-				const anchor = yield* seedRoot(h);
-				const olderPaused = yield* Deferred.make<void>();
-				const resumeOlder = yield* Deferred.make<void>();
-				const older = yield* h
-					.populate(
-						"older",
-						"refresh",
-						rootDetails([
-							group([related("older-a")], {
-								coverage: { status: "more", continuation: { run: "old" } },
-							}),
-						]),
-						() =>
-							Deferred.succeed(olderPaused, undefined).pipe(
-								Effect.andThen(Deferred.await(resumeOlder)),
-								Effect.as(page([related("older-b")], { status: "complete" })),
-							),
-					)
-					.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip, Effect.forkChild);
-				yield* Deferred.await(olderPaused);
-				yield* h.populate(
-					"newer",
+	test.effect("lets only the newest execution write or sweep when two interleave", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("interleave");
+			const anchor = yield* seedRoot(h);
+			const olderPaused = yield* Deferred.make<void>();
+			const resumeOlder = yield* Deferred.make<void>();
+			const older = yield* h
+				.populate(
+					"older",
 					"refresh",
 					rootDetails([
-						group([related("newer-a"), related("keep")], {
-							coverage: { status: "more", continuation: { run: "new" } },
+						group([related("older-a")], {
+							coverage: { status: "more", continuation: { run: "old" } },
 						}),
 					]),
-					() => page([related("newer-b")], { status: "complete" }),
-				);
-				yield* Deferred.succeed(resumeOlder, undefined);
-				expect((yield* Fiber.join(older)).message).toBe("Provider population was superseded");
-				expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual([
-					"keep",
-					"newer-a",
-					"newer-b",
-				]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"repeats an attempt without identity conflicts",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("replay");
-				const anchor = yield* seedRoot(h);
-				const details = rootDetails([
-					group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
-				]);
-				const pages: RelatedPageHandler = (continuation) =>
-					JSON.stringify(continuation) === JSON.stringify({ page: 2 })
-						? page([related("second")], { status: "more", continuation: { page: 3 } })
-						: page([related("third")], { status: "complete" });
-
-				yield* h.populate("refresh", "refresh", details, pages);
-				yield* h.populate("refresh", "refresh", details, pages);
-
-				expect(yield* h.credits(anchor)).toEqual(
-					["first", "second", "third"].map((externalId) => ({
-						externalId,
-						role: { role: "maker" },
-					})),
-				);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"fails the population before writing when a continuation has no related script",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("missing-script", { relatedScript: false });
-				const session = yield* DatabaseSession;
-				const details = rootDetails([
-					group([related("unwritten")], {
-						coverage: { status: "more", continuation: { page: 2 } },
+					() =>
+						Deferred.succeed(olderPaused, undefined).pipe(
+							Effect.andThen(Deferred.await(resumeOlder)),
+							Effect.as(page([related("older-b")], { status: "complete" })),
+						),
+				)
+				.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip, Effect.forkChild);
+			yield* Deferred.await(olderPaused);
+			yield* h.populate(
+				"newer",
+				"refresh",
+				rootDetails([
+					group([related("newer-a"), related("keep")], {
+						coverage: { status: "more", continuation: { run: "new" } },
 					}),
-				]);
-
-				const error = yield* h
-					.populate("refresh", "ensure", details)
-					.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
-
-				expect(error.message).toBe("Pinned provider related script is unavailable");
-				expect(
-					yield* session.run((db) =>
-						db.select().from(tables.entity).where(eq(tables.entity.externalId, "unwritten")),
-					),
-				).toEqual([]);
-			}),
-		testTimeout,
+				]),
+				() => page([related("newer-b")], { status: "complete" }),
+			);
+			yield* Deferred.succeed(resumeOlder, undefined);
+			expect((yield* Fiber.join(older)).message).toBe("Provider population was superseded");
+			expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual([
+				"keep",
+				"newer-a",
+				"newer-b",
+			]);
+		}),
 	);
 
-	test.effect(
-		"populates a child's declared related groups from its selected properties",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("child", { relatedInputs: labelInputs });
-				yield* seedLabel(h);
-				const child = yield* h.stored("label-1");
-				assert(child);
-				expect(child.relatedPopulatedAt).toBeNull();
+	test.effect("repeats an attempt without identity conflicts", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("replay");
+			const anchor = yield* seedRoot(h);
+			const details = rootDetails([
+				group([related("first")], { coverage: { status: "more", continuation: { page: 2 } } }),
+			]);
+			const pages: RelatedPageHandler = (continuation) =>
+				JSON.stringify(continuation) === JSON.stringify({ page: 2 })
+					? page([related("second")], { status: "more", continuation: { page: 3 } })
+					: page([related("third")], { status: "complete" });
 
-				yield* h.populate(
-					"child-full",
-					"ensure",
-					null,
-					(continuation) =>
-						continuation === null
-							? page([related("maker")], { status: "more", continuation: "next" })
-							: page([related("bottler", "bottler")], { status: "complete" }),
-					labelOne,
-				);
-				expect(
-					(yield* h.relatedRuns).map(({ properties, continuation }) => ({
-						properties,
-						continuation,
-					})),
-				).toEqual([
-					{ continuation: null, properties: { title: "Label one" } },
-					{ continuation: "next", properties: { title: "Label one" } },
-				]);
-				expect(
-					(yield* h.credits(child, "label-credits")).map(({ externalId }) => externalId),
-				).toEqual(["bottler", "maker"]);
-				expect((yield* h.stored("label-1"))?.relatedPopulatedAt).not.toBeNull();
+			yield* h.populate("refresh", "refresh", details, pages);
+			yield* h.populate("refresh", "refresh", details, pages);
 
-				yield* h.populate(
-					"child-refresh",
-					"refresh",
-					null,
-					() => page([related("maker")], { status: "complete" }),
-					labelOne,
-				);
-				expect(
-					(yield* h.credits(child, "label-credits")).map(({ externalId }) => externalId),
-				).toEqual(["maker"]);
-			}),
-		testTimeout,
+			expect(yield* h.credits(anchor)).toEqual(
+				["first", "second", "third"].map((externalId) => ({ externalId, role: { role: "maker" } })),
+			);
+		}),
 	);
 
-	test.effect(
-		"refuses a child whose related script declares no groups for its schema",
-		() =>
-			Effect.gen(function* () {
-				const h = yield* harness("undeclared-child");
-				yield* seedLabel(h);
+	test.effect("fails the population before writing when a continuation has no related script", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("missing-script", { relatedScript: false });
+			const session = yield* DatabaseSession;
+			const details = rootDetails([
+				group([related("unwritten")], { coverage: { status: "more", continuation: { page: 2 } } }),
+			]);
 
-				const error = yield* h
-					.populate("child-full", "ensure", null, undefined, labelOne)
-					.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
+			const error = yield* h
+				.populate("refresh", "ensure", details)
+				.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
 
-				expect(error.message).toBe("Provider declares no related groups for entity schema 'label'");
-				expect(yield* h.relatedRuns).toEqual([]);
-			}),
-		testTimeout,
+			expect(error.message).toBe("Pinned provider related script is unavailable");
+			expect(
+				yield* session.run((db) =>
+					db.select().from(tables.entity).where(eq(tables.entity.externalId, "unwritten")),
+				),
+			).toEqual([]);
+		}),
+	);
+
+	test.effect("populates a child's declared related groups from its selected properties", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("child", { relatedInputs: labelInputs });
+			yield* seedLabel(h);
+			const child = yield* h.stored("label-1");
+			assert(child);
+			expect(child.relatedPopulatedAt).toBeNull();
+
+			yield* h.populate(
+				"child-full",
+				"ensure",
+				null,
+				(continuation) =>
+					continuation === null
+						? page([related("maker")], { status: "more", continuation: "next" })
+						: page([related("bottler", "bottler")], { status: "complete" }),
+				labelOne,
+			);
+			expect(
+				(yield* h.relatedRuns).map(({ properties, continuation }) => ({
+					properties,
+					continuation,
+				})),
+			).toEqual([
+				{ continuation: null, properties: { title: "Label one" } },
+				{ continuation: "next", properties: { title: "Label one" } },
+			]);
+			expect(
+				(yield* h.credits(child, "label-credits")).map(({ externalId }) => externalId),
+			).toEqual(["bottler", "maker"]);
+			expect((yield* h.stored("label-1"))?.relatedPopulatedAt).not.toBeNull();
+
+			yield* h.populate(
+				"child-refresh",
+				"refresh",
+				null,
+				() => page([related("maker")], { status: "complete" }),
+				labelOne,
+			);
+			expect(
+				(yield* h.credits(child, "label-credits")).map(({ externalId }) => externalId),
+			).toEqual(["maker"]);
+		}),
+	);
+
+	test.effect("refuses a child whose related script declares no groups for its schema", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("undeclared-child");
+			yield* seedLabel(h);
+
+			const error = yield* h
+				.populate("child-full", "ensure", null, undefined, labelOne)
+				.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
+
+			expect(error.message).toBe("Provider declares no related groups for entity schema 'label'");
+			expect(yield* h.relatedRuns).toEqual([]);
+		}),
 	);
 });

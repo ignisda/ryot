@@ -9,9 +9,8 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { makeRecordingTracer, recordedStatements } from "@ryot-io/testing/recording-tracer";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { asc, eq } from "drizzle-orm";
 import { Context, Effect, Layer, type Tracer } from "effect";
 
@@ -153,32 +152,28 @@ describe("provider import admission", () => {
 						{ id: "a2", priority: 1, status: "queued" },
 					]);
 				}),
-			testTimeout,
 		);
 	});
 
 	layer(admissionLayer)((test) => {
-		test.effect(
-			"answers a repeated request with the import already queued or running",
-			() =>
-				Effect.gen(function* () {
-					yield* submit("first", alice, "same-external");
-					expect(yield* submit("repeat", alice, "same-external")).toEqual({
-						id: "first",
-						status: "duplicate",
-					});
+		test.effect("answers a repeated request with the import already queued or running", () =>
+			Effect.gen(function* () {
+				yield* submit("first", alice, "same-external");
+				expect(yield* submit("repeat", alice, "same-external")).toEqual({
+					id: "first",
+					status: "duplicate",
+				});
 
-					const session = yield* DatabaseSession;
-					yield* session.run((db) =>
-						db.update(job).set({ status: "running" }).where(eq(job.id, "first")),
-					);
-					expect(yield* submit("again", alice, "same-external")).toEqual({
-						id: "first",
-						status: "duplicate",
-					});
-					expect((yield* importJobs).map(({ id }) => id)).toEqual(["first"]);
-				}),
-			testTimeout,
+				const session = yield* DatabaseSession;
+				yield* session.run((db) =>
+					db.update(job).set({ status: "running" }).where(eq(job.id, "first")),
+				);
+				expect(yield* submit("again", alice, "same-external")).toEqual({
+					id: "first",
+					status: "duplicate",
+				});
+				expect((yield* importJobs).map(({ id }) => id)).toEqual(["first"]);
+			}),
 		);
 	});
 
@@ -196,7 +191,6 @@ describe("provider import admission", () => {
 					expect(yield* submit("over", alice)).toEqual({ status: "backlog-full" });
 					expect(yield* submit("b1", bob)).toEqual({ id: "b1", status: "queued" });
 				}),
-			testTimeout,
 		);
 	});
 
@@ -221,7 +215,6 @@ describe("provider import admission", () => {
 						}),
 					).toEqual(["shared", "shared", "user-write", "shared", "installation"]);
 				}),
-			testTimeout,
 		);
 	});
 });

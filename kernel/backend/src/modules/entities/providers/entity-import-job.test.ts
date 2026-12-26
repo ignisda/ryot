@@ -13,11 +13,10 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
+import { layer } from "@ryot-io/testing/effect-test";
 import { partialFake } from "@ryot-io/testing/fakes";
 import { objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -181,159 +180,136 @@ const outcomeOf = (stored: ReadonlyMap<string, string>, executionId: string) =>
 	);
 
 layer(mutationAdmissionTestLayer)((it) => {
-	it.effect(
-		"populates, runs completion hooks, stores the entity and releases its pin",
-		() =>
-			Effect.gen(function* () {
-				const harness = makeHarness();
-				yield* harness.run("plain-import");
+	it.effect("populates, runs completion hooks, stores the entity and releases its pin", () =>
+		Effect.gen(function* () {
+			const harness = makeHarness();
+			yield* harness.run("plain-import");
 
-				expect(harness.calls).toEqual<unknown>([
-					{
-						name: "population",
-						options: objectContaining({
-							executionId: "plain-import-provider-population",
-							payload: objectContaining({ level: "base", mode: "ensure" }),
-						}),
+			expect(harness.calls).toEqual<unknown>([
+				{
+					name: "population",
+					options: objectContaining({
+						executionId: "plain-import-provider-population",
+						payload: objectContaining({ level: "base", mode: "ensure" }),
+					}),
+				},
+				{ name: "completion" },
+			]);
+			expect(yield* outcomeOf(harness.stored, "plain-import")).toMatchObject({
+				_tag: "completed",
+				entity: { id: entity.id },
+			});
+			expect(harness.released).toEqual(["plain-import"]);
+		}),
+	);
+
+	it.effect("waits for a population still running", () =>
+		Effect.gen(function* () {
+			let reads = 0;
+			const harness = makeHarness({ ready: () => (reads += 1) > 2 });
+			const fiber = yield* Effect.forkChild(harness.run("slow-import"));
+			yield* TestClock.adjust("1 minute");
+			yield* TestClock.adjust("1 minute");
+			yield* Fiber.join(fiber);
+
+			expect(reads).toBe(3);
+			expect(yield* outcomeOf(harness.stored, "slow-import")).toMatchObject({ _tag: "completed" });
+		}),
+	);
+
+	it.effect("records the requested entry event after the import completes", () =>
+		Effect.gen(function* () {
+			const harness = makeHarness();
+			yield* harness.run("entry-event-import", 1, true);
+
+			expect(harness.calls.map(({ name }) => name)).toEqual([
+				"population",
+				"completion",
+				"entry-event",
+			]);
+			expect(harness.calls[2]?.options).toMatchObject({
+				options: {
+					independentEvents: true,
+					writer: kernelWriter(userId),
+					idempotency: { kind: "event-creates", key: "entry-event-import" },
+				},
+				command: {
+					writeContext: null,
+					causation: { executionId: "entry-event-import" },
+					itemIdentity: stableStringify(["provider-import:entry-event-import", "entry-event"]),
+				},
+				changes: {
+					events: {
+						changes: [
+							{
+								kind: "create",
+								properties: {},
+								eventSchemaSlug: "planned",
+								entity: { kind: "existing", entityId: entity.id },
+							},
+						],
 					},
-					{ name: "completion" },
-				]);
-				expect(yield* outcomeOf(harness.stored, "plain-import")).toMatchObject({
-					_tag: "completed",
-					entity: { id: entity.id },
-				});
-				expect(harness.released).toEqual(["plain-import"]);
-			}),
-		testTimeout,
+				},
+			});
+		}),
 	);
 
-	it.effect(
-		"waits for a population still running",
-		() =>
-			Effect.gen(function* () {
-				let reads = 0;
-				const harness = makeHarness({ ready: () => (reads += 1) > 2 });
-				const fiber = yield* Effect.forkChild(harness.run("slow-import"));
-				yield* TestClock.adjust("1 minute");
-				yield* TestClock.adjust("1 minute");
-				yield* Fiber.join(fiber);
+	it.effect("keys a retried attempt's entry event by the job, so its commit replays", () =>
+		Effect.gen(function* () {
+			const harness = makeHarness();
+			yield* harness.run("retried-import", 1, true);
+			yield* harness.run("retried-import", 2, true);
 
-				expect(reads).toBe(3);
-				expect(yield* outcomeOf(harness.stored, "slow-import")).toMatchObject({
-					_tag: "completed",
-				});
-			}),
-		testTimeout,
+			expect(
+				harness.calls.flatMap(({ name, options }) => (name === "entry-event" ? [options] : [])),
+			).toMatchObject([
+				{ options: { idempotency: { key: "retried-import" } } },
+				{ options: { idempotency: { key: "retried-import" } } },
+			]);
+		}),
 	);
 
-	it.effect(
-		"records the requested entry event after the import completes",
-		() =>
-			Effect.gen(function* () {
-				const harness = makeHarness();
-				yield* harness.run("entry-event-import", 1, true);
+	it.effect("stores a failure at the entry-event stage when the event is refused", () =>
+		Effect.gen(function* () {
+			const harness = makeHarness({
+				eventOutcomes: [{ index: 0, status: "failed", reason: { code: "invalid-properties" } }],
+			});
+			yield* harness.run("refused-import", 1, true);
 
-				expect(harness.calls.map(({ name }) => name)).toEqual([
-					"population",
-					"completion",
-					"entry-event",
-				]);
-				expect(harness.calls[2]?.options).toMatchObject({
-					options: {
-						independentEvents: true,
-						writer: kernelWriter(userId),
-						idempotency: { kind: "event-creates", key: "entry-event-import" },
-					},
-					command: {
-						writeContext: null,
-						causation: { executionId: "entry-event-import" },
-						itemIdentity: stableStringify(["provider-import:entry-event-import", "entry-event"]),
-					},
-					changes: {
-						events: {
-							changes: [
-								{
-									kind: "create",
-									properties: {},
-									eventSchemaSlug: "planned",
-									entity: { kind: "existing", entityId: entity.id },
-								},
-							],
-						},
-					},
-				});
-			}),
-		testTimeout,
+			expect(yield* outcomeOf(harness.stored, "refused-import")).toEqual({
+				_tag: "failed",
+				stage: "entry-event",
+				message: "invalid-properties",
+			});
+			expect(harness.released).toEqual(["refused-import"]);
+		}),
 	);
 
-	it.effect(
-		"keys a retried attempt's entry event by the job, so its commit replays",
-		() =>
-			Effect.gen(function* () {
-				const harness = makeHarness();
-				yield* harness.run("retried-import", 1, true);
-				yield* harness.run("retried-import", 2, true);
+	it.effect("stores a failure at the automation stage when completion fails", () =>
+		Effect.gen(function* () {
+			const harness = makeHarness({
+				completion: () =>
+					Effect.fail(
+						new SandboxRunError({ kind: "script-failure", message: "membership hook failed" }),
+					),
+			});
+			yield* harness.run("failed-import");
 
-				expect(
-					harness.calls.flatMap(({ name, options }) => (name === "entry-event" ? [options] : [])),
-				).toMatchObject([
-					{ options: { idempotency: { key: "retried-import" } } },
-					{ options: { idempotency: { key: "retried-import" } } },
-				]);
-			}),
-		testTimeout,
+			expect(yield* outcomeOf(harness.stored, "failed-import")).toEqual({
+				_tag: "failed",
+				message: "membership hook failed",
+				stage: "provider-import-automation",
+			});
+		}),
 	);
 
-	it.effect(
-		"stores a failure at the entry-event stage when the event is refused",
-		() =>
-			Effect.gen(function* () {
-				const harness = makeHarness({
-					eventOutcomes: [{ index: 0, status: "failed", reason: { code: "invalid-properties" } }],
-				});
-				yield* harness.run("refused-import", 1, true);
+	it.effect("keeps the first stored outcome when an attempt runs again", () =>
+		Effect.gen(function* () {
+			const harness = makeHarness();
+			harness.stored.set("entity-import-outcome/repeated-import", '{"_tag":"cancelled"}');
+			yield* harness.run("repeated-import");
 
-				expect(yield* outcomeOf(harness.stored, "refused-import")).toEqual({
-					_tag: "failed",
-					stage: "entry-event",
-					message: "invalid-properties",
-				});
-				expect(harness.released).toEqual(["refused-import"]);
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"stores a failure at the automation stage when completion fails",
-		() =>
-			Effect.gen(function* () {
-				const harness = makeHarness({
-					completion: () =>
-						Effect.fail(
-							new SandboxRunError({ kind: "script-failure", message: "membership hook failed" }),
-						),
-				});
-				yield* harness.run("failed-import");
-
-				expect(yield* outcomeOf(harness.stored, "failed-import")).toEqual({
-					_tag: "failed",
-					message: "membership hook failed",
-					stage: "provider-import-automation",
-				});
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"keeps the first stored outcome when an attempt runs again",
-		() =>
-			Effect.gen(function* () {
-				const harness = makeHarness();
-				harness.stored.set("entity-import-outcome/repeated-import", '{"_tag":"cancelled"}');
-				yield* harness.run("repeated-import");
-
-				expect(yield* outcomeOf(harness.stored, "repeated-import")).toEqual({ _tag: "cancelled" });
-			}),
-		testTimeout,
+			expect(yield* outcomeOf(harness.stored, "repeated-import")).toEqual({ _tag: "cancelled" });
+		}),
 	);
 });

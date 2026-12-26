@@ -27,8 +27,7 @@ import {
 } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { eq, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Ref, Schema } from "effect";
 
@@ -436,7 +435,6 @@ describe("LifecyclePlanner PostgreSQL", () => {
 							new Set([plannedAt]),
 						);
 					}),
-				testTimeout,
 			);
 		},
 	);
@@ -513,218 +511,201 @@ describe("LifecyclePlanner PostgreSQL", () => {
 							),
 						).toEqual([]);
 					}),
-				testTimeout,
 			);
 		},
 	);
 	layer(plannerLayer().pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"planner harness",
 		(test) => {
-			test.effect(
-				"pins batch hooks with the same script slug to their own revisions",
-				() =>
-					Effect.gen(function* () {
-						const session = yield* DatabaseSession;
-						const first = yield* installRevisionPackage(
-							afterHookPackage("v1", { frequency: "batch" }, testPluginPackageId()),
-						);
-						const second = yield* installRevisionPackage(
-							afterHookPackage("v2", { frequency: "batch" }, testPluginPackageId()),
-						);
-						const resolver = yield* AutomationPlannerResolver.make;
-						const transaction = new WriteTransaction();
-						const pins = yield* nested(
-							Effect.gen(function* () {
-								yield* resolver.lockCatalog([owner], transaction);
-								return yield* resolver.resolveBatchCandidates({
-									transaction,
-									userId: owner,
-									source: "api",
-									resource: "entity",
-								});
-							}),
-						);
-						expect(pins).toHaveLength(2);
-						for (const installed of [first, second]) {
-							const scripts = yield* session.run((db) =>
-								db
-									.select()
-									.from(tables.sandboxScript)
-									.where(eq(tables.sandboxScript.pluginRevisionId, installed.revisionId)),
-							);
-							const script = scripts.find(({ slug }) => slug === "fixture.automation");
-							assert(script);
-							expect(
-								pins.find(({ references }) => references.pluginId === installed.pluginId),
-							).toMatchObject({
-								references: { sandboxScriptId: script.id, pluginRevisionId: installed.revisionId },
-								payload: {
-									scriptSlug: "fixture.automation",
-									scriptContentHash: script.contentHash,
-								},
+			test.effect("pins batch hooks with the same script slug to their own revisions", () =>
+				Effect.gen(function* () {
+					const session = yield* DatabaseSession;
+					const first = yield* installRevisionPackage(
+						afterHookPackage("v1", { frequency: "batch" }, testPluginPackageId()),
+					);
+					const second = yield* installRevisionPackage(
+						afterHookPackage("v2", { frequency: "batch" }, testPluginPackageId()),
+					);
+					const resolver = yield* AutomationPlannerResolver.make;
+					const transaction = new WriteTransaction();
+					const pins = yield* nested(
+						Effect.gen(function* () {
+							yield* resolver.lockCatalog([owner], transaction);
+							return yield* resolver.resolveBatchCandidates({
+								transaction,
+								userId: owner,
+								source: "api",
+								resource: "entity",
 							});
-						}
-					}),
-				testTimeout,
-			);
-		},
-	);
-	layer(plannerLayer().pipe(Layer.provideMerge(revisionDatabaseLayer)))(
-		"planner harness",
-		(test) => {
-			test.effect(
-				"takes again in its transaction the locks a rolled-back savepoint took",
-				() =>
-					Effect.gen(function* () {
-						const session = yield* DatabaseSession;
-						yield* installRevisionPackage(
-							afterHookPackage("v1", { frequency: "batch" }, testPluginPackageId()),
+						}),
+					);
+					expect(pins).toHaveLength(2);
+					for (const installed of [first, second]) {
+						const scripts = yield* session.run((db) =>
+							db
+								.select()
+								.from(tables.sandboxScript)
+								.where(eq(tables.sandboxScript.pluginRevisionId, installed.revisionId)),
 						);
-						const resolver = yield* AutomationPlannerResolver.make;
-						const advisoryLocks = session
-							.run((db) =>
-								db.execute<{ held: number }>(
-									sql`select count(*)::int as held from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`,
-									"objects",
-								),
-							)
-							.pipe(Effect.map(([row]) => row?.held));
-						const inSavepoint = yield* Ref.make<number | undefined>(undefined);
-						const held = yield* nested(
-							Effect.gen(function* () {
-								const transaction = new WriteTransaction();
-								yield* session
-									.savepoint(
-										Effect.gen(function* () {
-											yield* resolver.lockCatalog(
-												[owner],
-												new WriteTransaction(transaction.preparation),
-											);
-											yield* Ref.set(inSavepoint, yield* advisoryLocks);
-											return yield* Effect.fail("rolled back" as const);
-										}),
-									)
-									.pipe(
-										Effect.catchIf(
-											(error) => error === "rolled back",
-											() => Effect.void,
-										),
-									);
-								const afterRollback = yield* advisoryLocks;
-								yield* resolver.lockCatalog([owner], transaction);
-								return { afterRollback, relocked: yield* advisoryLocks };
-							}),
-						);
-						const taken = yield* Ref.get(inSavepoint);
-						expect(taken).toBeGreaterThan(0);
-						expect(held).toEqual({ relocked: taken, afterRollback: 0 });
-					}),
-				testTimeout,
-			);
-		},
-	);
-	layer(plannerLayer().pipe(Layer.provideMerge(revisionDatabaseLayer)))(
-		"planner harness",
-		(test) => {
-			test.effect(
-				"pins kernel targets without admitting same-name plugin events",
-				() =>
-					Effect.gen(function* () {
-						const source = hookPackage();
-						const [entity] = source.manifest.entitySchemas;
-						assert(entity);
-						const target = {
-							resource: "event",
-							operation: "create",
-							owner: { kind: "kernel" },
-							entitySchemaSlug: "collection",
-							eventSchemaSlug: "add-entity-to-collection",
-						} as const;
-						const candidate = {
-							...source,
-							manifest: {
-								...source.manifest,
-								entitySchemas: [
-									...source.manifest.entitySchemas,
-									{
-										...entity,
-										slug: "collection",
-										eventSchemas: [
-											{
-												slug: target.eventSchemaSlug,
-												propertiesSchema: { fields: {} },
-												name: { key: "test.local-collection-add" },
-											},
-										],
-									},
-								],
-								hooks: [
-									...source.manifest.hooks,
-									{
-										targets: [target],
-										stage: "after" as const,
-										frequency: "batch" as const,
-										name: "Kernel collection hook",
-										executionScope: "user" as const,
-										scriptSlug: "fixture.automation",
-										slug: "fixture.collection-observer",
-									},
-								],
-							},
-						};
-						const installed = yield* installRevisionPackage({
-							...candidate,
-							manifest: yield* Schema.decodeEffect(PluginManifest)(candidate.manifest),
-						});
-						const planner = yield* LifecyclePlanner;
-						const makePayload = Effect.fnUntraced(function* (pluginId: null | string) {
-							const change = yield* eventChange(
-								pluginId,
-								"collection-item",
-								target.eventSchemaSlug,
-							);
-							assert(change.operation === "create");
-							return { ...change, after: { ...change.after, entitySchemaSlug: "collection" } };
-						});
-						const kernelPayload = yield* makePayload(null);
-						const batch = yield* Schema.decodeEffect(AutomationTrigger)({
-							...triggerFixture("kernel-batch"),
-							scopeUserId: owner,
-							kind: { resource: "event", category: "change", operation: "batch" },
-							payload: {
-								resource: "event",
-								category: "change",
-								operation: "batch",
-								items: [kernelPayload],
-							},
-						});
-						const planned = yield* nested(
-							planner.plan({ trigger: batch, transaction: new WriteTransaction() }),
-						);
-						expect(planned.runs).toMatchObject([
-							{
-								pluginId: installed.pluginId,
-								pluginRevisionId: installed.revisionId,
-								hookSlug: "fixture.collection-observer",
-							},
-						]);
-						const pluginBatch = yield* Schema.decodeEffect(AutomationTrigger)({
-							...batch,
-							id: "plugin-batch",
-							payload: {
-								resource: "event",
-								category: "change",
-								operation: "batch",
-								items: [yield* makePayload(installed.pluginId)],
-							},
-						});
+						const script = scripts.find(({ slug }) => slug === "fixture.automation");
+						assert(script);
 						expect(
-							(yield* nested(
-								planner.plan({ trigger: pluginBatch, transaction: new WriteTransaction() }),
-							)).runs,
-						).toEqual([]);
-					}),
-				testTimeout,
+							pins.find(({ references }) => references.pluginId === installed.pluginId),
+						).toMatchObject({
+							references: { sandboxScriptId: script.id, pluginRevisionId: installed.revisionId },
+							payload: { scriptSlug: "fixture.automation", scriptContentHash: script.contentHash },
+						});
+					}
+				}),
+			);
+		},
+	);
+	layer(plannerLayer().pipe(Layer.provideMerge(revisionDatabaseLayer)))(
+		"planner harness",
+		(test) => {
+			test.effect("takes again in its transaction the locks a rolled-back savepoint took", () =>
+				Effect.gen(function* () {
+					const session = yield* DatabaseSession;
+					yield* installRevisionPackage(
+						afterHookPackage("v1", { frequency: "batch" }, testPluginPackageId()),
+					);
+					const resolver = yield* AutomationPlannerResolver.make;
+					const advisoryLocks = session
+						.run((db) =>
+							db.execute<{ held: number }>(
+								sql`select count(*)::int as held from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()`,
+								"objects",
+							),
+						)
+						.pipe(Effect.map(([row]) => row?.held));
+					const inSavepoint = yield* Ref.make<number | undefined>(undefined);
+					const held = yield* nested(
+						Effect.gen(function* () {
+							const transaction = new WriteTransaction();
+							yield* session
+								.savepoint(
+									Effect.gen(function* () {
+										yield* resolver.lockCatalog(
+											[owner],
+											new WriteTransaction(transaction.preparation),
+										);
+										yield* Ref.set(inSavepoint, yield* advisoryLocks);
+										return yield* Effect.fail("rolled back" as const);
+									}),
+								)
+								.pipe(
+									Effect.catchIf(
+										(error) => error === "rolled back",
+										() => Effect.void,
+									),
+								);
+							const afterRollback = yield* advisoryLocks;
+							yield* resolver.lockCatalog([owner], transaction);
+							return { afterRollback, relocked: yield* advisoryLocks };
+						}),
+					);
+					const taken = yield* Ref.get(inSavepoint);
+					expect(taken).toBeGreaterThan(0);
+					expect(held).toEqual({ relocked: taken, afterRollback: 0 });
+				}),
+			);
+		},
+	);
+	layer(plannerLayer().pipe(Layer.provideMerge(revisionDatabaseLayer)))(
+		"planner harness",
+		(test) => {
+			test.effect("pins kernel targets without admitting same-name plugin events", () =>
+				Effect.gen(function* () {
+					const source = hookPackage();
+					const [entity] = source.manifest.entitySchemas;
+					assert(entity);
+					const target = {
+						resource: "event",
+						operation: "create",
+						owner: { kind: "kernel" },
+						entitySchemaSlug: "collection",
+						eventSchemaSlug: "add-entity-to-collection",
+					} as const;
+					const candidate = {
+						...source,
+						manifest: {
+							...source.manifest,
+							entitySchemas: [
+								...source.manifest.entitySchemas,
+								{
+									...entity,
+									slug: "collection",
+									eventSchemas: [
+										{
+											slug: target.eventSchemaSlug,
+											propertiesSchema: { fields: {} },
+											name: { key: "test.local-collection-add" },
+										},
+									],
+								},
+							],
+							hooks: [
+								...source.manifest.hooks,
+								{
+									targets: [target],
+									stage: "after" as const,
+									frequency: "batch" as const,
+									name: "Kernel collection hook",
+									executionScope: "user" as const,
+									scriptSlug: "fixture.automation",
+									slug: "fixture.collection-observer",
+								},
+							],
+						},
+					};
+					const installed = yield* installRevisionPackage({
+						...candidate,
+						manifest: yield* Schema.decodeEffect(PluginManifest)(candidate.manifest),
+					});
+					const planner = yield* LifecyclePlanner;
+					const makePayload = Effect.fnUntraced(function* (pluginId: null | string) {
+						const change = yield* eventChange(pluginId, "collection-item", target.eventSchemaSlug);
+						assert(change.operation === "create");
+						return { ...change, after: { ...change.after, entitySchemaSlug: "collection" } };
+					});
+					const kernelPayload = yield* makePayload(null);
+					const batch = yield* Schema.decodeEffect(AutomationTrigger)({
+						...triggerFixture("kernel-batch"),
+						scopeUserId: owner,
+						kind: { resource: "event", category: "change", operation: "batch" },
+						payload: {
+							resource: "event",
+							category: "change",
+							operation: "batch",
+							items: [kernelPayload],
+						},
+					});
+					const planned = yield* nested(
+						planner.plan({ trigger: batch, transaction: new WriteTransaction() }),
+					);
+					expect(planned.runs).toMatchObject([
+						{
+							pluginId: installed.pluginId,
+							pluginRevisionId: installed.revisionId,
+							hookSlug: "fixture.collection-observer",
+						},
+					]);
+					const pluginBatch = yield* Schema.decodeEffect(AutomationTrigger)({
+						...batch,
+						id: "plugin-batch",
+						payload: {
+							resource: "event",
+							category: "change",
+							operation: "batch",
+							items: [yield* makePayload(installed.pluginId)],
+						},
+					});
+					expect(
+						(yield* nested(
+							planner.plan({ trigger: pluginBatch, transaction: new WriteTransaction() }),
+						)).runs,
+					).toEqual([]);
+				}),
 			);
 		},
 	);
@@ -865,7 +846,6 @@ describe("LifecyclePlanner PostgreSQL", () => {
 							}
 						}
 					}),
-				testTimeout,
 			);
 		},
 	);
@@ -875,56 +855,53 @@ describe("LifecyclePlanner PostgreSQL", () => {
 			Layer.provideMerge(revisionDatabaseLayer),
 		),
 	)("planner harness", (test) => {
-		test.effect(
-			"stores at most 100 distinct omitted hooks and accepts no partial runs",
-			() =>
-				Effect.gen(function* () {
-					const planner = yield* LifecyclePlanner;
-					const session = yield* DatabaseSession;
-					const value = hookPackage();
-					const hook = value.manifest.hooks.find(({ slug }) => slug === "fixture.changed");
-					assert(hook?.stage === "after");
-					const installed = yield* installRevisionPackage({
-						...value,
-						manifest: {
-							...value.manifest,
-							hooks: [
-								...value.manifest.hooks,
-								...Array.from({ length: 101 }, (_, index) => ({
-									...hook,
-									slug: `fixture.extra-${index}`,
-								})),
-							],
-						},
-					});
-					const bounded = yield* entityTrigger(installed.pluginId, "bounded");
-					const boundedDescendant = { ...bounded, causation: { ...bounded.causation, depth: 1 } };
-					const blocked = yield* nested(
-						planner.plan({ trigger: boundedDescendant, transaction: new WriteTransaction() }),
-					);
-					assert(blocked.trigger);
-					expect(blocked).toMatchObject({
-						runs: [],
-						trigger: { blockedReason: { code: "automation-limit-reached" } },
-					});
-					const [trigger] = yield* session.run((db) =>
-						db
-							.select()
-							.from(tables.automationTrigger)
-							.where(eq(tables.automationTrigger.id, "bounded")),
-					);
-					expect(trigger?.blockedReason?.omittedHooks).toHaveLength(100);
-					expect(blocked.trigger.blockedReason).toEqual<unknown>(trigger?.blockedReason);
-					const replayWithLargerBudget = yield* nested(
-						(yield* LargerBudgetPlanner).plan({
-							trigger: boundedDescendant,
-							transaction: new WriteTransaction(),
-						}),
-					);
-					expect(replayWithLargerBudget).toEqual({ ...blocked, wasCreated: false });
-					expect(yield* session.run((db) => db.select().from(tables.scriptRun))).toEqual([]);
-				}),
-			testTimeout,
+		test.effect("stores at most 100 distinct omitted hooks and accepts no partial runs", () =>
+			Effect.gen(function* () {
+				const planner = yield* LifecyclePlanner;
+				const session = yield* DatabaseSession;
+				const value = hookPackage();
+				const hook = value.manifest.hooks.find(({ slug }) => slug === "fixture.changed");
+				assert(hook?.stage === "after");
+				const installed = yield* installRevisionPackage({
+					...value,
+					manifest: {
+						...value.manifest,
+						hooks: [
+							...value.manifest.hooks,
+							...Array.from({ length: 101 }, (_, index) => ({
+								...hook,
+								slug: `fixture.extra-${index}`,
+							})),
+						],
+					},
+				});
+				const bounded = yield* entityTrigger(installed.pluginId, "bounded");
+				const boundedDescendant = { ...bounded, causation: { ...bounded.causation, depth: 1 } };
+				const blocked = yield* nested(
+					planner.plan({ trigger: boundedDescendant, transaction: new WriteTransaction() }),
+				);
+				assert(blocked.trigger);
+				expect(blocked).toMatchObject({
+					runs: [],
+					trigger: { blockedReason: { code: "automation-limit-reached" } },
+				});
+				const [trigger] = yield* session.run((db) =>
+					db
+						.select()
+						.from(tables.automationTrigger)
+						.where(eq(tables.automationTrigger.id, "bounded")),
+				);
+				expect(trigger?.blockedReason?.omittedHooks).toHaveLength(100);
+				expect(blocked.trigger.blockedReason).toEqual<unknown>(trigger?.blockedReason);
+				const replayWithLargerBudget = yield* nested(
+					(yield* LargerBudgetPlanner).plan({
+						trigger: boundedDescendant,
+						transaction: new WriteTransaction(),
+					}),
+				);
+				expect(replayWithLargerBudget).toEqual({ ...blocked, wasCreated: false });
+				expect(yield* session.run((db) => db.select().from(tables.scriptRun))).toEqual([]);
+			}),
 		);
 	});
 
@@ -1004,7 +981,6 @@ describe("LifecyclePlanner PostgreSQL", () => {
 							),
 						).toHaveLength(0);
 					}),
-				testTimeout,
 			);
 		},
 	);
@@ -1097,7 +1073,6 @@ describe("LifecyclePlanner PostgreSQL", () => {
 							),
 						).toMatchObject({ runs: [] });
 					}),
-				testTimeout,
 			);
 		},
 	);
@@ -1160,7 +1135,6 @@ describe("LifecyclePlanner PostgreSQL", () => {
 							hookSlug: "automation.notification",
 						});
 					}),
-				testTimeout,
 			);
 		},
 	);
@@ -1218,65 +1192,61 @@ describe("LifecyclePlanner PostgreSQL", () => {
 						);
 						expect(user?.name).toBe("Owner");
 					}),
-				testTimeout,
 			);
 		},
 	);
 	layer(plannerLayer().pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"planner harness",
 		(test) => {
-			test.effect(
-				"plans an after hook only for the execution scope it declares",
-				() =>
-					Effect.gen(function* () {
-						const planner = yield* LifecyclePlanner;
-						const installed = yield* installRevisionPackage(
-							afterHookPackage("v1", { executionScope: "user" }),
-						);
-						const globalTrigger = (id: string) =>
-							Effect.map(entityTrigger(installed.pluginId, id), (trigger) => ({
-								...trigger,
-								scopeUserId: null,
-							}));
-						expect(
-							(yield* nested(
+			test.effect("plans an after hook only for the execution scope it declares", () =>
+				Effect.gen(function* () {
+					const planner = yield* LifecyclePlanner;
+					const installed = yield* installRevisionPackage(
+						afterHookPackage("v1", { executionScope: "user" }),
+					);
+					const globalTrigger = (id: string) =>
+						Effect.map(entityTrigger(installed.pluginId, id), (trigger) => ({
+							...trigger,
+							scopeUserId: null,
+						}));
+					expect(
+						(yield* nested(
+							planner.plan({
+								transaction: new WriteTransaction(),
+								trigger: yield* entityTrigger(installed.pluginId, "user-a"),
+							}),
+						)).runs,
+					).toHaveLength(1);
+					expect(
+						(yield* nested(
+							planner.plan({
+								transaction: new WriteTransaction(),
+								trigger: yield* globalTrigger("global-a"),
+							}),
+						)).runs,
+					).toEqual([]);
+					yield* installRevisionPackage(afterHookPackage("v2", { executionScope: "global" }));
+					expect(
+						(yield* nested(
+							nested(
 								planner.plan({
 									transaction: new WriteTransaction(),
-									trigger: yield* entityTrigger(installed.pluginId, "user-a"),
+									trigger: yield* entityTrigger(installed.pluginId, "user-b"),
 								}),
-							)).runs,
-						).toHaveLength(1);
-						expect(
-							(yield* nested(
+							),
+						)).runs,
+					).toEqual([]);
+					expect(
+						(yield* nested(
+							nested(
 								planner.plan({
 									transaction: new WriteTransaction(),
-									trigger: yield* globalTrigger("global-a"),
+									trigger: yield* globalTrigger("global-b"),
 								}),
-							)).runs,
-						).toEqual([]);
-						yield* installRevisionPackage(afterHookPackage("v2", { executionScope: "global" }));
-						expect(
-							(yield* nested(
-								nested(
-									planner.plan({
-										transaction: new WriteTransaction(),
-										trigger: yield* entityTrigger(installed.pluginId, "user-b"),
-									}),
-								),
-							)).runs,
-						).toEqual([]);
-						expect(
-							(yield* nested(
-								nested(
-									planner.plan({
-										transaction: new WriteTransaction(),
-										trigger: yield* globalTrigger("global-b"),
-									}),
-								),
-							)).runs,
-						).toHaveLength(1);
-					}),
-				testTimeout,
+							),
+						)).runs,
+					).toHaveLength(1);
+				}),
 			);
 		},
 	);
@@ -1284,62 +1254,59 @@ describe("LifecyclePlanner PostgreSQL", () => {
 	layer(plannerLayer().pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"planner harness",
 		(test) => {
-			test.effect(
-				"matches item hooks to item triggers and batch hooks to batch triggers",
-				() =>
-					Effect.gen(function* () {
-						const planner = yield* LifecyclePlanner;
-						const installed = yield* installRevisionPackage(hookPackage());
-						const items = [
-							entityChange(installed.pluginId, "entity-1"),
-							entityChange(installed.pluginId, "entity-2"),
-						];
-						expect(
-							(yield* nested(
+			test.effect("matches item hooks to item triggers and batch hooks to batch triggers", () =>
+				Effect.gen(function* () {
+					const planner = yield* LifecyclePlanner;
+					const installed = yield* installRevisionPackage(hookPackage());
+					const items = [
+						entityChange(installed.pluginId, "entity-1"),
+						entityChange(installed.pluginId, "entity-2"),
+					];
+					expect(
+						(yield* nested(
+							planner.plan({
+								transaction: new WriteTransaction(),
+								trigger: yield* entityBatchTrigger("batch", items),
+							}),
+						)).runs,
+					).toEqual([]);
+					yield* installRevisionPackage(afterHookPackage("v2", { frequency: "batch" }));
+					expect(
+						(yield* nested(
+							nested(
 								planner.plan({
 									transaction: new WriteTransaction(),
-									trigger: yield* entityBatchTrigger("batch", items),
+									trigger: yield* entityTrigger(installed.pluginId, "item-2"),
 								}),
-							)).runs,
-						).toEqual([]);
-						yield* installRevisionPackage(afterHookPackage("v2", { frequency: "batch" }));
-						expect(
-							(yield* nested(
-								nested(
-									planner.plan({
-										transaction: new WriteTransaction(),
-										trigger: yield* entityTrigger(installed.pluginId, "item-2"),
-									}),
-								),
-							)).runs,
-						).toEqual([]);
-						expect(
-							(yield* nested(
-								nested(
-									planner.plan({
-										transaction: new WriteTransaction(),
-										trigger: yield* entityBatchTrigger("batch-partial", [
-											entityChange(installed.pluginId, "other", "absent-entity"),
-											entityChange(installed.pluginId, "entity-3"),
-										]),
-									}),
-								),
-							)).runs,
-						).toHaveLength(1);
-						expect(
-							(yield* nested(
-								nested(
-									planner.plan({
-										transaction: new WriteTransaction(),
-										trigger: yield* entityBatchTrigger("batch-none", [
-											entityChange(installed.pluginId, "other", "absent-entity"),
-										]),
-									}),
-								),
-							)).runs,
-						).toEqual([]);
-					}),
-				testTimeout,
+							),
+						)).runs,
+					).toEqual([]);
+					expect(
+						(yield* nested(
+							nested(
+								planner.plan({
+									transaction: new WriteTransaction(),
+									trigger: yield* entityBatchTrigger("batch-partial", [
+										entityChange(installed.pluginId, "other", "absent-entity"),
+										entityChange(installed.pluginId, "entity-3"),
+									]),
+								}),
+							),
+						)).runs,
+					).toHaveLength(1);
+					expect(
+						(yield* nested(
+							nested(
+								planner.plan({
+									transaction: new WriteTransaction(),
+									trigger: yield* entityBatchTrigger("batch-none", [
+										entityChange(installed.pluginId, "other", "absent-entity"),
+									]),
+								}),
+							),
+						)).runs,
+					).toEqual([]);
+				}),
 			);
 		},
 	);
@@ -1347,315 +1314,297 @@ describe("LifecyclePlanner PostgreSQL", () => {
 	layer(plannerLayer(100, 2).pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"planner harness",
 		(test) => {
-			test.effect(
-				"chunks batch evidence for batch-only hooks",
-				() =>
-					Effect.gen(function* () {
-						const planner = yield* LifecyclePlanner;
-						const session = yield* DatabaseSession;
-						const installed = yield* installRevisionPackage(
-							afterHookPackage("v1", { frequency: "batch" }),
-						);
-						const input = {
-							resource: "entity" as const,
-							identity: ["children", "entity"],
-							command: {
-								accountUserId: owner,
-								itemIdentity: "population",
-								occurredAt: "2026-09-15T00:00:00.000Z",
-								causation: triggerFixture("unused").causation,
-							},
-						};
-						yield* nested(
-							Effect.gen(function* () {
-								const transaction = new WriteTransaction();
-								const decision = yield* planner.prepareBatch(transaction, {
-									...input,
-									scopes: [owner],
+			test.effect("chunks batch evidence for batch-only hooks", () =>
+				Effect.gen(function* () {
+					const planner = yield* LifecyclePlanner;
+					const session = yield* DatabaseSession;
+					const installed = yield* installRevisionPackage(
+						afterHookPackage("v1", { frequency: "batch" }),
+					);
+					const input = {
+						resource: "entity" as const,
+						identity: ["children", "entity"],
+						command: {
+							accountUserId: owner,
+							itemIdentity: "population",
+							occurredAt: "2026-09-15T00:00:00.000Z",
+							causation: triggerFixture("unused").causation,
+						},
+					};
+					yield* nested(
+						Effect.gen(function* () {
+							const transaction = new WriteTransaction();
+							const decision = yield* planner.prepareBatch(transaction, {
+								...input,
+								scopes: [owner],
+							});
+							expect(decision.hasCandidates).toBe(true);
+							for (const [index, id] of ["first", "second", "third"].entries()) {
+								yield* planner.recordBatchChange(transaction, decision.id, {
+									index,
+									scopeUserId: owner,
+									payload: yield* Schema.decodeEffect(AutomationEntityChangePayload)(
+										entityChange(installed.pluginId, id),
+									),
 								});
-								expect(decision.hasCandidates).toBe(true);
-								for (const [index, id] of ["first", "second", "third"].entries()) {
-									yield* planner.recordBatchChange(transaction, decision.id, {
-										index,
-										scopeUserId: owner,
-										payload: yield* Schema.decodeEffect(AutomationEntityChangePayload)(
-											entityChange(installed.pluginId, id),
-										),
-									});
-								}
-								return yield* nested(planner.planBatch(transaction, input));
-							}),
-						);
-						const triggers = yield* session.run((db) =>
-							db
-								.select({
-									id: tables.automationTrigger.id,
-									payload: tables.automationTrigger.payload,
-								})
-								.from(tables.automationTrigger),
-						);
-						expect(
-							triggers
-								.flatMap(({ payload }) =>
-									payload?.operation === "batch" ? [payload.items.length] : [],
-								)
-								.sort((left, right) => left - right),
-						).toEqual([1, 2]);
-						expect(yield* plannedRunHookSlugs).toHaveLength(2);
-					}),
-				testTimeout,
+							}
+							return yield* nested(planner.planBatch(transaction, input));
+						}),
+					);
+					const triggers = yield* session.run((db) =>
+						db
+							.select({
+								id: tables.automationTrigger.id,
+								payload: tables.automationTrigger.payload,
+							})
+							.from(tables.automationTrigger),
+					);
+					expect(
+						triggers
+							.flatMap(({ payload }) =>
+								payload?.operation === "batch" ? [payload.items.length] : [],
+							)
+							.sort((left, right) => left - right),
+					).toEqual([1, 2]);
+					expect(yield* plannedRunHookSlugs).toHaveLength(2);
+				}),
 			);
 		},
 	);
 	layer(plannerLayer(100, 200).pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"planner harness",
 		(test) => {
-			test.effect(
-				"applies a hook item cap to 200 matching items without loss or duplication",
-				() =>
-					Effect.gen(function* () {
-						const planner = yield* LifecyclePlanner;
-						const session = yield* DatabaseSession;
-						const ids = Array.from(
-							{ length: 200 },
-							(_, index) => `item-${String(index).padStart(3, "0")}`,
-						);
-						const input: LifecycleBatchInput = {
-							resource: "entity",
-							identity: ["item-records", "entity"],
-							command: {
-								accountUserId: owner,
-								itemIdentity: "item-records",
-								occurredAt: "2026-09-15T00:00:00.000Z",
-								causation: triggerFixture("item-records").causation,
-							},
-						};
-						const installed = yield* installRevisionPackage(
-							afterHookPackage("v1", { batchMaxItems: 50, frequency: "batch" }),
-							owner,
-						);
-						yield* nested(
-							Effect.gen(function* () {
-								const transaction = new WriteTransaction();
-								const decision = yield* planner.prepareBatch(transaction, {
-									...input,
-									scopes: [owner],
+			test.effect("applies a hook item cap to 200 matching items without loss or duplication", () =>
+				Effect.gen(function* () {
+					const planner = yield* LifecyclePlanner;
+					const session = yield* DatabaseSession;
+					const ids = Array.from(
+						{ length: 200 },
+						(_, index) => `item-${String(index).padStart(3, "0")}`,
+					);
+					const input: LifecycleBatchInput = {
+						resource: "entity",
+						identity: ["item-records", "entity"],
+						command: {
+							accountUserId: owner,
+							itemIdentity: "item-records",
+							occurredAt: "2026-09-15T00:00:00.000Z",
+							causation: triggerFixture("item-records").causation,
+						},
+					};
+					const installed = yield* installRevisionPackage(
+						afterHookPackage("v1", { batchMaxItems: 50, frequency: "batch" }),
+						owner,
+					);
+					yield* nested(
+						Effect.gen(function* () {
+							const transaction = new WriteTransaction();
+							const decision = yield* planner.prepareBatch(transaction, {
+								...input,
+								scopes: [owner],
+							});
+							expect(decision.hasCandidates).toBe(true);
+							for (const [batchIndex, id] of ids.entries()) {
+								yield* planner.recordBatchChange(transaction, decision.id, {
+									index: batchIndex,
+									scopeUserId: owner,
+									payload: yield* Schema.decodeEffect(AutomationEntityChangePayload)(
+										entityChange(installed.pluginId, id),
+									),
 								});
-								expect(decision.hasCandidates).toBe(true);
-								for (const [batchIndex, id] of ids.entries()) {
-									yield* planner.recordBatchChange(transaction, decision.id, {
-										index: batchIndex,
-										scopeUserId: owner,
-										payload: yield* Schema.decodeEffect(AutomationEntityChangePayload)(
-											entityChange(installed.pluginId, id),
-										),
-									});
-								}
-								return yield* nested(planner.planBatch(transaction, input));
-							}),
-						);
-						const triggers = yield* session.run((db) =>
-							db
-								.select({ payload: tables.automationTrigger.payload })
-								.from(tables.automationTrigger),
-						);
-						const batches = triggers.flatMap(({ payload }) =>
-							payload?.category === "change" &&
-							payload.operation === "batch" &&
-							payload.resource === "entity"
-								? [payload]
-								: [],
-						);
-						expect(
-							batches.map(({ items }) => items.length).sort((left, right) => left - right),
-						).toEqual([50, 50, 50, 50]);
-						const committedIds = batches.flatMap(({ items }) =>
-							items.map((item) => (item.operation === "delete" ? item.before.id : item.after.id)),
-						);
-						expect(committedIds).toHaveLength(200);
-						expect(new Set(committedIds).size).toBe(200);
-						expect([...committedIds].sort()).toEqual<unknown>(ids);
-						expect(yield* plannedRunHookSlugs).toHaveLength(4);
-					}),
-				testTimeout,
+							}
+							return yield* nested(planner.planBatch(transaction, input));
+						}),
+					);
+					const triggers = yield* session.run((db) =>
+						db.select({ payload: tables.automationTrigger.payload }).from(tables.automationTrigger),
+					);
+					const batches = triggers.flatMap(({ payload }) =>
+						payload?.category === "change" &&
+						payload.operation === "batch" &&
+						payload.resource === "entity"
+							? [payload]
+							: [],
+					);
+					expect(
+						batches.map(({ items }) => items.length).sort((left, right) => left - right),
+					).toEqual([50, 50, 50, 50]);
+					const committedIds = batches.flatMap(({ items }) =>
+						items.map((item) => (item.operation === "delete" ? item.before.id : item.after.id)),
+					);
+					expect(committedIds).toHaveLength(200);
+					expect(new Set(committedIds).size).toBe(200);
+					expect([...committedIds].sort()).toEqual<unknown>(ids);
+					expect(yield* plannedRunHookSlugs).toHaveLength(4);
+				}),
 			);
 		},
 	);
 	layer(plannerLayer(100, 200).pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"planner harness",
 		(test) => {
-			test.effect(
-				"uses the lowest limit from matching batch hooks",
-				() =>
-					Effect.gen(function* () {
-						const planner = yield* LifecyclePlanner;
-						const session = yield* DatabaseSession;
-						const value = afterHookPackage("v1", { batchMaxItems: 10, frequency: "batch" });
-						const capHook = value.manifest.hooks.find(({ slug }) => slug === "fixture.changed");
-						assert(capHook?.stage === "after");
-						const installed = yield* installRevisionPackage(
-							{
-								...value,
-								manifest: {
-									...value.manifest,
-									hooks: [
-										...value.manifest.hooks,
-										{
-											...capHook,
-											batchMaxItems: 4,
-											name: "Small batch",
-											slug: "fixture.small-batch",
-										},
-									],
-								},
+			test.effect("uses the lowest limit from matching batch hooks", () =>
+				Effect.gen(function* () {
+					const planner = yield* LifecyclePlanner;
+					const session = yield* DatabaseSession;
+					const value = afterHookPackage("v1", { batchMaxItems: 10, frequency: "batch" });
+					const capHook = value.manifest.hooks.find(({ slug }) => slug === "fixture.changed");
+					assert(capHook?.stage === "after");
+					const installed = yield* installRevisionPackage(
+						{
+							...value,
+							manifest: {
+								...value.manifest,
+								hooks: [
+									...value.manifest.hooks,
+									{
+										...capHook,
+										batchMaxItems: 4,
+										name: "Small batch",
+										slug: "fixture.small-batch",
+									},
+								],
 							},
-							owner,
-						);
-						const input: LifecycleBatchInput = {
-							resource: "entity",
-							identity: ["mixed-limits", "entity"],
-							command: {
-								accountUserId: owner,
-								itemIdentity: "mixed-limits",
-								occurredAt: "2026-09-15T00:00:00.000Z",
-								causation: triggerFixture("mixed-limits").causation,
-							},
-						};
-						const ids = Array.from({ length: 11 }, (_, index) => `mixed-${index}`);
-						yield* nested(
-							Effect.gen(function* () {
-								const transaction = new WriteTransaction();
-								const decision = yield* planner.prepareBatch(transaction, {
-									...input,
-									scopes: [owner],
+						},
+						owner,
+					);
+					const input: LifecycleBatchInput = {
+						resource: "entity",
+						identity: ["mixed-limits", "entity"],
+						command: {
+							accountUserId: owner,
+							itemIdentity: "mixed-limits",
+							occurredAt: "2026-09-15T00:00:00.000Z",
+							causation: triggerFixture("mixed-limits").causation,
+						},
+					};
+					const ids = Array.from({ length: 11 }, (_, index) => `mixed-${index}`);
+					yield* nested(
+						Effect.gen(function* () {
+							const transaction = new WriteTransaction();
+							const decision = yield* planner.prepareBatch(transaction, {
+								...input,
+								scopes: [owner],
+							});
+							for (const [batchIndex, id] of ids.entries()) {
+								yield* planner.recordBatchChange(transaction, decision.id, {
+									index: batchIndex,
+									scopeUserId: owner,
+									payload: yield* Schema.decodeEffect(AutomationEntityChangePayload)(
+										entityChange(installed.pluginId, id),
+									),
 								});
-								for (const [batchIndex, id] of ids.entries()) {
-									yield* planner.recordBatchChange(transaction, decision.id, {
-										index: batchIndex,
-										scopeUserId: owner,
-										payload: yield* Schema.decodeEffect(AutomationEntityChangePayload)(
-											entityChange(installed.pluginId, id),
-										),
-									});
-								}
-								return yield* nested(planner.planBatch(transaction, input));
-							}),
-						);
-						const triggers = yield* session.run((db) =>
-							db
-								.select({ payload: tables.automationTrigger.payload })
-								.from(tables.automationTrigger),
-						);
-						expect(
-							triggers
-								.flatMap(({ payload }) =>
-									payload?.operation === "batch" ? [payload.items.length] : [],
-								)
-								.sort((left, right) => left - right),
-						).toEqual([3, 4, 4]);
-						expect(yield* plannedRunHookSlugs).toHaveLength(6);
-					}),
-				testTimeout,
+							}
+							return yield* nested(planner.planBatch(transaction, input));
+						}),
+					);
+					const triggers = yield* session.run((db) =>
+						db.select({ payload: tables.automationTrigger.payload }).from(tables.automationTrigger),
+					);
+					expect(
+						triggers
+							.flatMap(({ payload }) =>
+								payload?.operation === "batch" ? [payload.items.length] : [],
+							)
+							.sort((left, right) => left - right),
+					).toEqual([3, 4, 4]);
+					expect(yield* plannedRunHookSlugs).toHaveLength(6);
+				}),
 			);
 		},
 	);
 	layer(plannerLayer(100, 200).pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"planner harness",
 		(test) => {
-			test.effect(
-				"ignores a pinned cap when its target does not match committed event items",
-				() =>
-					Effect.gen(function* () {
-						const planner = yield* LifecyclePlanner;
-						const session = yield* DatabaseSession;
-						const value = hookPackage("v1");
-						const [entitySchema] = value.manifest.entitySchemas;
-						assert(entitySchema);
-						const installed = yield* installRevisionPackage(
-							{
-								...value,
-								manifest: {
-									...value.manifest,
-									entitySchemas: [
-										{
-											...entitySchema,
-											eventSchemas: [
-												...entitySchema.eventSchemas,
-												{
-													slug: "record-set",
-													name: { key: "test.record-set" },
-													propertiesSchema: { fields: {} },
-												},
-											],
-										},
-									],
-									hooks: [
-										...value.manifest.hooks,
-										{
-											stage: "after",
-											frequency: "batch",
-											name: "Fixture batch",
-											slug: "fixture.fixture-batch",
-											scriptSlug: "fixture.automation",
-											targets: [eventTarget("changed")],
-										},
-										{
-											stage: "after",
-											batchMaxItems: 50,
-											frequency: "batch",
-											name: "Record logs",
-											slug: "fixture.record-logs",
-											scriptSlug: "fixture.automation",
-											targets: [eventTarget("record-set")],
-										},
-									],
-								},
+			test.effect("ignores a pinned cap when its target does not match committed event items", () =>
+				Effect.gen(function* () {
+					const planner = yield* LifecyclePlanner;
+					const session = yield* DatabaseSession;
+					const value = hookPackage("v1");
+					const [entitySchema] = value.manifest.entitySchemas;
+					assert(entitySchema);
+					const installed = yield* installRevisionPackage(
+						{
+							...value,
+							manifest: {
+								...value.manifest,
+								entitySchemas: [
+									{
+										...entitySchema,
+										eventSchemas: [
+											...entitySchema.eventSchemas,
+											{
+												slug: "record-set",
+												name: { key: "test.record-set" },
+												propertiesSchema: { fields: {} },
+											},
+										],
+									},
+								],
+								hooks: [
+									...value.manifest.hooks,
+									{
+										stage: "after",
+										frequency: "batch",
+										name: "Fixture batch",
+										slug: "fixture.fixture-batch",
+										scriptSlug: "fixture.automation",
+										targets: [eventTarget("changed")],
+									},
+									{
+										stage: "after",
+										batchMaxItems: 50,
+										frequency: "batch",
+										name: "Record logs",
+										slug: "fixture.record-logs",
+										scriptSlug: "fixture.automation",
+										targets: [eventTarget("record-set")],
+									},
+								],
 							},
-							owner,
-						);
-						const input: LifecycleBatchInput = {
-							resource: "event",
-							identity: ["fixture-only", "events"],
-							command: {
-								accountUserId: owner,
-								itemIdentity: "fixture-only",
-								occurredAt: "2026-09-15T00:00:00.000Z",
-								causation: triggerFixture("fixture-only").causation,
-							},
-						};
-						const ids = Array.from({ length: 60 }, (_, index) => `fixture-${index}`);
-						yield* nested(
-							Effect.gen(function* () {
-								const transaction = new WriteTransaction();
-								const decision = yield* planner.prepareBatch(transaction, {
-									...input,
-									scopes: [owner],
+						},
+						owner,
+					);
+					const input: LifecycleBatchInput = {
+						resource: "event",
+						identity: ["fixture-only", "events"],
+						command: {
+							accountUserId: owner,
+							itemIdentity: "fixture-only",
+							occurredAt: "2026-09-15T00:00:00.000Z",
+							causation: triggerFixture("fixture-only").causation,
+						},
+					};
+					const ids = Array.from({ length: 60 }, (_, index) => `fixture-${index}`);
+					yield* nested(
+						Effect.gen(function* () {
+							const transaction = new WriteTransaction();
+							const decision = yield* planner.prepareBatch(transaction, {
+								...input,
+								scopes: [owner],
+							});
+							for (const [batchIndex, id] of ids.entries()) {
+								yield* planner.recordBatchChange(transaction, decision.id, {
+									index: batchIndex,
+									scopeUserId: owner,
+									payload: yield* Schema.decodeEffect(AutomationEventChangePayload)(
+										yield* eventChange(installed.pluginId, id),
+									),
 								});
-								for (const [batchIndex, id] of ids.entries()) {
-									yield* planner.recordBatchChange(transaction, decision.id, {
-										index: batchIndex,
-										scopeUserId: owner,
-										payload: yield* Schema.decodeEffect(AutomationEventChangePayload)(
-											yield* eventChange(installed.pluginId, id),
-										),
-									});
-								}
-								return yield* nested(planner.planBatch(transaction, input));
-							}),
-						);
-						const triggers = yield* session.run((db) =>
-							db
-								.select({ payload: tables.automationTrigger.payload })
-								.from(tables.automationTrigger),
-						);
-						const batches = triggers.flatMap(({ payload }) =>
-							payload?.operation === "batch" && payload.resource === "event" ? [payload] : [],
-						);
-						expect(batches).toHaveLength(1);
-						expect(batches[0]?.items).toHaveLength(60);
-						expect(yield* plannedRunHookSlugs).toEqual<unknown>(["fixture.fixture-batch"]);
-					}),
-				testTimeout,
+							}
+							return yield* nested(planner.planBatch(transaction, input));
+						}),
+					);
+					const triggers = yield* session.run((db) =>
+						db.select({ payload: tables.automationTrigger.payload }).from(tables.automationTrigger),
+					);
+					const batches = triggers.flatMap(({ payload }) =>
+						payload?.operation === "batch" && payload.resource === "event" ? [payload] : [],
+					);
+					expect(batches).toHaveLength(1);
+					expect(batches[0]?.items).toHaveLength(60);
+					expect(yield* plannedRunHookSlugs).toEqual<unknown>(["fixture.fixture-batch"]);
+				}),
 			);
 		},
 	);
@@ -1811,91 +1760,82 @@ describe("automation preparation", () => {
 			scriptedSandbox,
 		).pipe(Layer.provideMerge(revisionDatabaseLayer)),
 	)("planner harness", (test) => {
-		test.effect(
-			"commits an after hook's changes with its attempt's success exactly once",
-			() =>
-				Effect.gen(function* () {
-					const planner = yield* LifecyclePlanner;
-					const operations = yield* makeAutomationRunOperations;
-					const installed = yield* installRevisionPackage(preparationPackage("v1"));
-					const planned = yield* nested(
-						planner.plan({
-							transaction: new WriteTransaction(),
-							trigger: yield* entityTrigger(installed.pluginId, "committed-changes"),
-						}),
-					);
-					const run = planned.runs.find(({ hookSlug }) => hookSlug === "fixture.changed");
-					assert(run);
-					expect(yield* operations.claim(run.id)).toBe("running");
-					const prepared = yield* operations.prepare(run.id);
-					const changes = {
-						signals: [{ properties: {}, discriminator: "done", schemaSlug: "fixture.signal" }],
-					};
-					const settlement = {
-						runId: run.id,
-						status: "succeeded" as const,
-						outcome: { logs: [], error: null, timing: null, output: null, failureKind: null },
-					};
-					yield* operations.finalize(settlement, { changes, prepared });
-					yield* operations.finalize(settlement, { changes, prepared });
-					const settled = yield* (yield* ScriptRunRepository).findById(run.id);
-					expect(settled?.status).toBe("succeeded");
-					const commits = yield* (yield* RecordedScriptChanges).commits;
-					expect(commits).toHaveLength(1);
-				}),
-			testTimeout,
+		test.effect("commits an after hook's changes with its attempt's success exactly once", () =>
+			Effect.gen(function* () {
+				const planner = yield* LifecyclePlanner;
+				const operations = yield* makeAutomationRunOperations;
+				const installed = yield* installRevisionPackage(preparationPackage("v1"));
+				const planned = yield* nested(
+					planner.plan({
+						transaction: new WriteTransaction(),
+						trigger: yield* entityTrigger(installed.pluginId, "committed-changes"),
+					}),
+				);
+				const run = planned.runs.find(({ hookSlug }) => hookSlug === "fixture.changed");
+				assert(run);
+				expect(yield* operations.claim(run.id)).toBe("running");
+				const prepared = yield* operations.prepare(run.id);
+				const changes = {
+					signals: [{ properties: {}, discriminator: "done", schemaSlug: "fixture.signal" }],
+				};
+				const settlement = {
+					runId: run.id,
+					status: "succeeded" as const,
+					outcome: { logs: [], error: null, timing: null, output: null, failureKind: null },
+				};
+				yield* operations.finalize(settlement, { changes, prepared });
+				yield* operations.finalize(settlement, { changes, prepared });
+				const settled = yield* (yield* ScriptRunRepository).findById(run.id);
+				expect(settled?.status).toBe("succeeded");
+				const commits = yield* (yield* RecordedScriptChanges).commits;
+				expect(commits).toHaveLength(1);
+			}),
 		);
-		test.effect(
-			"prepares from the pinned hooks and scripts after a plugin update",
-			() =>
-				Effect.gen(function* () {
-					const planner = yield* LifecyclePlanner;
-					const operations = yield* makeAutomationRunOperations;
-					const installed = yield* installRevisionPackage(preparationPackage("v1"));
-					const planned = yield* nested(
-						planner.plan({
-							transaction: new WriteTransaction(),
-							trigger: yield* entityTrigger(installed.pluginId, "pinned-preparation"),
-						}),
-					);
-					const run = planned.runs.find(({ hookSlug }) => hookSlug === "fixture.changed");
-					assert(run);
-					yield* installRevisionPackage(preparationPackage("v2"));
-					const prepared = yield* operations.prepare(run.id);
-					assert("automation" in prepared.input);
-					expect(prepared.input.automation.hookMetadata).toEqual({ version: "v1" });
-					expect(prepared.subject).toMatchObject({ pluginRevisionId: installed.revisionId });
-				}),
-			testTimeout,
+		test.effect("prepares from the pinned hooks and scripts after a plugin update", () =>
+			Effect.gen(function* () {
+				const planner = yield* LifecyclePlanner;
+				const operations = yield* makeAutomationRunOperations;
+				const installed = yield* installRevisionPackage(preparationPackage("v1"));
+				const planned = yield* nested(
+					planner.plan({
+						transaction: new WriteTransaction(),
+						trigger: yield* entityTrigger(installed.pluginId, "pinned-preparation"),
+					}),
+				);
+				const run = planned.runs.find(({ hookSlug }) => hookSlug === "fixture.changed");
+				assert(run);
+				yield* installRevisionPackage(preparationPackage("v2"));
+				const prepared = yield* operations.prepare(run.id);
+				assert("automation" in prepared.input);
+				expect(prepared.input.automation.hookMetadata).toEqual({ version: "v1" });
+				expect(prepared.subject).toMatchObject({ pluginRevisionId: installed.revisionId });
+			}),
 		);
-		test.effect(
-			"runs an after hook's job once: a settled run's job does nothing again",
-			() =>
-				Effect.gen(function* () {
-					const sandbox = yield* ScriptedSandbox;
-					const { run } = yield* planAfterHook("job-success");
-					const changes = {
-						signals: [{ properties: {}, discriminator: "done", schemaSlug: "fixture.signal" }],
-					};
-					yield* sandbox.next(scriptCallResult({ changes }));
-					const job = { id: run.id, attempt: 1, final: false };
-					yield* runScriptRunJob(payloadFor(run.id), job);
-					yield* runScriptRunJob(payloadFor(run.id), { ...job, attempt: 2 });
-					expect(yield* sandbox.executions).toEqual([
-						`${automationRunExecutionId(run.id)}-attempt-1`,
-					]);
-					expect(yield* (yield* ScriptRunRepository).findById(run.id)).toMatchObject({
-						error: null,
-						failureKind: null,
-						status: "succeeded",
-						output: { changes },
-					});
-					const commits = (yield* (yield* RecordedScriptChanges).commits).filter(
-						({ executionId }) => executionId === automationRunExecutionId(run.id),
-					);
-					expect(commits).toHaveLength(1);
-				}),
-			testTimeout,
+		test.effect("runs an after hook's job once: a settled run's job does nothing again", () =>
+			Effect.gen(function* () {
+				const sandbox = yield* ScriptedSandbox;
+				const { run } = yield* planAfterHook("job-success");
+				const changes = {
+					signals: [{ properties: {}, discriminator: "done", schemaSlug: "fixture.signal" }],
+				};
+				yield* sandbox.next(scriptCallResult({ changes }));
+				const job = { id: run.id, attempt: 1, final: false };
+				yield* runScriptRunJob(payloadFor(run.id), job);
+				yield* runScriptRunJob(payloadFor(run.id), { ...job, attempt: 2 });
+				expect(yield* sandbox.executions).toEqual([
+					`${automationRunExecutionId(run.id)}-attempt-1`,
+				]);
+				expect(yield* (yield* ScriptRunRepository).findById(run.id)).toMatchObject({
+					error: null,
+					failureKind: null,
+					status: "succeeded",
+					output: { changes },
+				});
+				const commits = (yield* (yield* RecordedScriptChanges).commits).filter(
+					({ executionId }) => executionId === automationRunExecutionId(run.id),
+				);
+				expect(commits).toHaveLength(1);
+			}),
 		);
 		test.effect(
 			"queues a retryable failure again and fails the job until its final attempt settles the run",
@@ -1921,22 +1861,18 @@ describe("automation preparation", () => {
 					expect(settled).toMatchObject({ status: "failed", failureKind: "sandbox-timeout" });
 					expect(settled?.finishedAt).not.toBeNull();
 				}),
-			testTimeout,
 		);
-		test.effect(
-			"settles a failure that is not retryable on its first attempt",
-			() =>
-				Effect.gen(function* () {
-					const sandbox = yield* ScriptedSandbox;
-					const { run } = yield* planAfterHook("job-invalid-output");
-					yield* sandbox.next(scriptCallResult(1));
-					yield* runScriptRunJob(payloadFor(run.id), { id: run.id, attempt: 1, final: false });
-					expect(yield* (yield* ScriptRunRepository).findById(run.id)).toMatchObject({
-						status: "failed",
-						failureKind: "invalid-output",
-					});
-				}),
-			testTimeout,
+		test.effect("settles a failure that is not retryable on its first attempt", () =>
+			Effect.gen(function* () {
+				const sandbox = yield* ScriptedSandbox;
+				const { run } = yield* planAfterHook("job-invalid-output");
+				yield* sandbox.next(scriptCallResult(1));
+				yield* runScriptRunJob(payloadFor(run.id), { id: run.id, attempt: 1, final: false });
+				expect(yield* (yield* ScriptRunRepository).findById(run.id)).toMatchObject({
+					status: "failed",
+					failureKind: "invalid-output",
+				});
+			}),
 		);
 		test.effect(
 			"keeps a run's planned owners and skips item and batch runs once their dependency is hidden",
@@ -1982,30 +1918,26 @@ describe("automation preparation", () => {
 					}
 					expect(yield* sandbox.executions).toEqual(before);
 				}),
-			testTimeout,
 		);
-		test.effect(
-			"skips the run of a disabled user without running its script",
-			() =>
-				Effect.gen(function* () {
-					const sandbox = yield* ScriptedSandbox;
-					const { run } = yield* planAfterHook("job-disabled");
-					assert(run.executionUserId);
-					const before = yield* sandbox.executions;
-					yield* (yield* DatabaseSession).run((db) =>
-						db
-							.update(tables.user)
-							.set({ disabledAt: new Date() })
-							.where(eq(tables.user.id, run.executionUserId ?? "")),
-					);
-					yield* runScriptRunJob(payloadFor(run.id), { id: run.id, attempt: 1, final: false });
-					expect(yield* sandbox.executions).toEqual(before);
-					expect(yield* (yield* ScriptRunRepository).findById(run.id)).toMatchObject({
-						status: "skipped",
-						skipReason: { code: "user-disabled" },
-					});
-				}),
-			testTimeout,
+		test.effect("skips the run of a disabled user without running its script", () =>
+			Effect.gen(function* () {
+				const sandbox = yield* ScriptedSandbox;
+				const { run } = yield* planAfterHook("job-disabled");
+				assert(run.executionUserId);
+				const before = yield* sandbox.executions;
+				yield* (yield* DatabaseSession).run((db) =>
+					db
+						.update(tables.user)
+						.set({ disabledAt: new Date() })
+						.where(eq(tables.user.id, run.executionUserId ?? "")),
+				);
+				yield* runScriptRunJob(payloadFor(run.id), { id: run.id, attempt: 1, final: false });
+				expect(yield* sandbox.executions).toEqual(before);
+				expect(yield* (yield* ScriptRunRepository).findById(run.id)).toMatchObject({
+					status: "skipped",
+					skipReason: { code: "user-disabled" },
+				});
+			}),
 		);
 	});
 });
@@ -2062,7 +1994,6 @@ describe("after hook queueing", () => {
 							},
 						]);
 					}),
-				testTimeout,
 			);
 		},
 	);
@@ -2102,49 +2033,46 @@ describe("LifecyclePolicies PostgreSQL", () => {
 	layer(recordedPolicies.pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"policies harness",
 		(test) => {
-			test.effect(
-				"calls each matched policy once with all of its items in position order",
-				() =>
-					Effect.gen(function* () {
-						const policies = yield* LifecyclePolicies;
-						const installed = yield* installRevisionPackage(hookPackage());
-						const request = yield* Schema.decodeEffect(AutomationRequestPayload)({
-							resource: "entity",
-							category: "request",
-							operation: "create",
-							draft: {
-								name: "Entity",
-								properties: {},
-								externalId: null,
-								providerId: null,
-								populatedAt: null,
-								entitySchemaSlug: "fixture-entity",
-								entitySchemaPluginId: installed.pluginId,
-							},
-						});
-						const policyRequest = policyRequestFixture(
-							"entity",
-							["first", "second", "third"].map((itemIdentity) => ({ request, itemIdentity })),
-						);
-						const matched = yield* policies.match(policyRequest, new WriteTransaction());
-						expect(matched.map(({ hook }) => hook.slug)).toEqual([
-							"fixture.z-first",
-							"fixture.a-second",
-						]);
-						for (const policy of matched) {
-							yield* policies.run({ policy, request: policyRequest });
-						}
-						expect(
-							(yield* (yield* RecordedPolicyCalls).calls).map(({ items, automation }) => ({
-								hookSlug: automation.hookSlug,
-								items: items.map(({ itemIdentity }) => itemIdentity),
-							})),
-						).toEqual<unknown>([
-							{ hookSlug: "fixture.z-first", items: ["first", "second", "third"] },
-							{ hookSlug: "fixture.a-second", items: ["first", "second", "third"] },
-						]);
-					}),
-				testTimeout,
+			test.effect("calls each matched policy once with all of its items in position order", () =>
+				Effect.gen(function* () {
+					const policies = yield* LifecyclePolicies;
+					const installed = yield* installRevisionPackage(hookPackage());
+					const request = yield* Schema.decodeEffect(AutomationRequestPayload)({
+						resource: "entity",
+						category: "request",
+						operation: "create",
+						draft: {
+							name: "Entity",
+							properties: {},
+							externalId: null,
+							providerId: null,
+							populatedAt: null,
+							entitySchemaSlug: "fixture-entity",
+							entitySchemaPluginId: installed.pluginId,
+						},
+					});
+					const policyRequest = policyRequestFixture(
+						"entity",
+						["first", "second", "third"].map((itemIdentity) => ({ request, itemIdentity })),
+					);
+					const matched = yield* policies.match(policyRequest, new WriteTransaction());
+					expect(matched.map(({ hook }) => hook.slug)).toEqual([
+						"fixture.z-first",
+						"fixture.a-second",
+					]);
+					for (const policy of matched) {
+						yield* policies.run({ policy, request: policyRequest });
+					}
+					expect(
+						(yield* (yield* RecordedPolicyCalls).calls).map(({ items, automation }) => ({
+							hookSlug: automation.hookSlug,
+							items: items.map(({ itemIdentity }) => itemIdentity),
+						})),
+					).toEqual<unknown>([
+						{ hookSlug: "fixture.z-first", items: ["first", "second", "third"] },
+						{ hookSlug: "fixture.a-second", items: ["first", "second", "third"] },
+					]);
+				}),
 			);
 		},
 	);
@@ -2152,34 +2080,28 @@ describe("LifecyclePolicies PostgreSQL", () => {
 	layer(recordedPolicies.pipe(Layer.provideMerge(revisionDatabaseLayer)))(
 		"policies harness",
 		(test) => {
-			test.effect(
-				"gives a once-per-subject policy one item per subject",
-				() =>
-					Effect.gen(function* () {
-						const policies = yield* LifecyclePolicies;
-						const installed = yield* installRevisionPackage(
-							eventPolicyPackage("v1", 7, "once-per-subject"),
-						);
-						const request = yield* eventPolicyRequest(installed.pluginId);
-						assert(request.resource === "event" && request.operation === "create");
-						const other = yield* Schema.decodeEffect(AutomationRequestPayload)({
-							...request,
-							draft: { ...request.draft, entityId: "other" },
-						});
-						const policyRequest = policyRequestFixture("event", [
-							{ request, itemIdentity: "first" },
-							{ request, itemIdentity: "repeat" },
-							{ request: other, itemIdentity: "other" },
-						]);
-						const [policy] = yield* policies.match(policyRequest, new WriteTransaction());
-						assert(policy);
-						const output = yield* policies.run({ policy, request: policyRequest });
-						expect(output.items.map(({ itemIdentity }) => itemIdentity)).toEqual([
-							"first",
-							"other",
-						]);
-					}),
-				testTimeout,
+			test.effect("gives a once-per-subject policy one item per subject", () =>
+				Effect.gen(function* () {
+					const policies = yield* LifecyclePolicies;
+					const installed = yield* installRevisionPackage(
+						eventPolicyPackage("v1", 7, "once-per-subject"),
+					);
+					const request = yield* eventPolicyRequest(installed.pluginId);
+					assert(request.resource === "event" && request.operation === "create");
+					const other = yield* Schema.decodeEffect(AutomationRequestPayload)({
+						...request,
+						draft: { ...request.draft, entityId: "other" },
+					});
+					const policyRequest = policyRequestFixture("event", [
+						{ request, itemIdentity: "first" },
+						{ request, itemIdentity: "repeat" },
+						{ request: other, itemIdentity: "other" },
+					]);
+					const [policy] = yield* policies.match(policyRequest, new WriteTransaction());
+					assert(policy);
+					const output = yield* policies.run({ policy, request: policyRequest });
+					expect(output.items.map(({ itemIdentity }) => itemIdentity)).toEqual(["first", "other"]);
+				}),
 			);
 		},
 	);
@@ -2199,26 +2121,23 @@ describe("LifecyclePolicies PostgreSQL", () => {
 			Layer.provideMerge(revisionDatabaseLayer),
 		),
 	)("failing policy reads", (test) => {
-		test.effect(
-			"surfaces a policy's database failure instead of policy-execution-failed",
-			() =>
-				Effect.gen(function* () {
-					const exit = yield* Effect.exit(
-						(yield* LifecyclePolicies).run({
-							request: policyRequestFixture("entity", []),
-							policy: policyFixture(0, [
-								{
-									resource: "entity",
-									operation: "create",
-									owner: { kind: "self" },
-									entitySchemaSlug: "record",
-								},
-							]),
-						}),
-					);
-					assertExitFails(exit, new DbError({ message: "Script pin read failed" }));
-				}),
-			testTimeout,
+		test.effect("surfaces a policy's database failure instead of policy-execution-failed", () =>
+			Effect.gen(function* () {
+				const exit = yield* Effect.exit(
+					(yield* LifecyclePolicies).run({
+						request: policyRequestFixture("entity", []),
+						policy: policyFixture(0, [
+							{
+								resource: "entity",
+								operation: "create",
+								owner: { kind: "self" },
+								entitySchemaSlug: "record",
+							},
+						]),
+					}),
+				);
+				assertExitFails(exit, new DbError({ message: "Script pin read failed" }));
+			}),
 		);
 	});
 });

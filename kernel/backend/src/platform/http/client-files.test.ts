@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { BunServices } from "@effect/platform-bun";
 import * as BunHttpPlatform from "@effect/platform-bun/BunHttpPlatform";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem, Layer } from "effect";
 import { HttpEffect } from "effect/http";
 
@@ -71,6 +70,5 @@ layer(PlatformLive)("client files", (it) => {
 				expect(yield* request("/assets/index-0.js")).toMatchObject({ body: "", status: 404 });
 				expect(yield* request("/robots.txt")).toMatchObject({ body: "", status: 404 });
 			}),
-		testTimeout,
 	);
 });

@@ -14,9 +14,8 @@ import {
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { defaultUserPreferences } from "@ryot-io/contract/schema/user-preferences";
 import { assert } from "@ryot-io/testing/assert";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq } from "drizzle-orm";
 import { ConfigProvider, Effect, FileSystem, Layer, Schema, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -347,6 +346,5 @@ layer(roundTripLayer)((test) => {
 				expect(restored?.providerSpecifics).not.toHaveProperty("account");
 				expect(yield* session.run((db) => db.select().from(tables.oauthConnection))).toEqual([]);
 			}).pipe(Effect.scoped),
-		testTimeout,
 	);
 });

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Option } from "effect";
 
 import { AppConfig } from "#platform/config/service";

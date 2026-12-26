@@ -15,8 +15,7 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { emptySandboxExecutionMetadata } from "@ryot-io/contract/testing";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import { triggerFixture } from "./lifecycle.test-support";
@@ -145,7 +144,6 @@ it.effect(
 				),
 			).toEqual(retained);
 		}),
-	testTimeout,
 );
 const otherTrigger = AutomationTrigger.make({ ...trigger, id: AutomationTriggerId.make("other") });
 
@@ -211,7 +209,6 @@ it.effect(
 				pluginConfigRevisionId: null,
 			});
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -256,73 +253,63 @@ it.effect(
 				expect(error).toMatchObject({ kind: "invalid-input" });
 			}
 		}),
-	testTimeout,
 );
 
-it.effect(
-	"runs after hooks on the background lane whatever lane triggered them",
-	() =>
-		Effect.gen(function* () {
-			const prepared = yield* prepareAutomationInvocation(
-				run,
-				{ ...trigger, causation: { ...trigger.causation, lane: "interactive" } },
-				run.id,
-				afterScript,
-				accountUserId,
-			);
-			expect(prepared.lane).toBe("background");
-			expect(prepared.subject).toMatchObject({
-				stage: "after",
-				causation: { lane: "interactive" },
-			});
-		}),
-	testTimeout,
+it.effect("runs after hooks on the background lane whatever lane triggered them", () =>
+	Effect.gen(function* () {
+		const prepared = yield* prepareAutomationInvocation(
+			run,
+			{ ...trigger, causation: { ...trigger.causation, lane: "interactive" } },
+			run.id,
+			afterScript,
+			accountUserId,
+		);
+		expect(prepared.lane).toBe("background");
+		expect(prepared.subject).toMatchObject({ stage: "after", causation: { lane: "interactive" } });
+	}),
 );
 
-it.effect(
-	"uses safe standard preparation diagnostics",
-	() =>
-		Effect.gen(function* () {
-			const mismatch = yield* prepareAutomationInvocation(
-				run,
-				otherTrigger,
-				run.id,
-				afterScript,
-				accountUserId,
-			).pipe(Effect.flip);
-			expect(mismatch).toMatchObject({
-				kind: "invalid-input",
-				message: "Automation input does not match the retained run",
-			});
-			const missingScript = yield* prepareAutomationInvocation(
-				{ ...run, sandboxScriptId: null },
-				trigger,
-				run.id,
-				afterScript,
-				accountUserId,
-			).pipe(Effect.flip);
-			expect(missingScript).toMatchObject({
-				kind: "missing-artifact",
-				message: "Pinned automation script or hook declaration is unavailable",
-			});
+it.effect("uses safe standard preparation diagnostics", () =>
+	Effect.gen(function* () {
+		const mismatch = yield* prepareAutomationInvocation(
+			run,
+			otherTrigger,
+			run.id,
+			afterScript,
+			accountUserId,
+		).pipe(Effect.flip);
+		expect(mismatch).toMatchObject({
+			kind: "invalid-input",
+			message: "Automation input does not match the retained run",
+		});
+		const missingScript = yield* prepareAutomationInvocation(
+			{ ...run, sandboxScriptId: null },
+			trigger,
+			run.id,
+			afterScript,
+			accountUserId,
+		).pipe(Effect.flip);
+		expect(missingScript).toMatchObject({
+			kind: "missing-artifact",
+			message: "Pinned automation script or hook declaration is unavailable",
+		});
 
-			const invalidProjection = yield* prepareAutomationInvocation(
-				run,
-				trigger,
-				run.id,
-				{
-					...afterScript,
-					inputProjection: {
-						entity: { properties: [], compareProperties: [], parentEntityProperties: [] },
-					},
+		const invalidProjection = yield* prepareAutomationInvocation(
+			run,
+			trigger,
+			run.id,
+			{
+				...afterScript,
+				inputProjection: {
+					entity: { properties: [], compareProperties: [], parentEntityProperties: [] },
 				},
-				accountUserId,
-			).pipe(Effect.flip);
-			expect(invalidProjection).toMatchObject({
-				kind: "invalid-input",
-				message:
-					"Automation input projection for script 'hook-script' and hook 'hook' does not declare the retained trigger resource",
-			});
-		}),
-	testTimeout,
+			},
+			accountUserId,
+		).pipe(Effect.flip);
+		expect(invalidProjection).toMatchObject({
+			kind: "invalid-input",
+			message:
+				"Automation input projection for script 'hook-script' and hook 'hook' does not declare the retained trigger resource",
+		});
+	}),
 );

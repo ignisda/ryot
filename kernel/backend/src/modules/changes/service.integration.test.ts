@@ -30,10 +30,9 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { automationInputSchema } from "@ryot-io/plugin-backend-sdk/automation";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { makeRecordingTracer } from "@ryot-io/testing/recording-tracer";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
 	Context,
@@ -357,62 +356,59 @@ const guardedPackage = (
 	);
 
 layer(testLayer(false, false, true))((test) => {
-	test.effect(
-		"gives event policies the root entity as its entity policies transformed it",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture(
-					policyPackage({ entity: { properties: ["name"] }, event: { properties: ["value"] } }, [
-						{
-							resource: "entity",
-							operation: "create",
-							owner: { kind: "self" },
-							entitySchemaSlug: "record",
-						},
-						{
-							resource: "event",
-							operation: "create",
-							owner: { kind: "self" },
-							eventSchemaSlug: "changed",
-							entitySchemaSlug: "record",
-						},
-					]),
-				);
-				const { match } = yield* LifecyclePolicies;
-				const changeSets = yield* ChangeSets.make.pipe(
-					Effect.provideService(
-						LifecyclePolicies,
-						LifecyclePolicies.of({
-							match,
-							run: ({ request: { items, references } }) =>
-								Effect.succeed({
-									items: items.map(({ request, itemIdentity }) => ({
-										itemIdentity,
-										decision: renamingRoot(request, references),
-									})),
-								}),
-						}),
-					),
-				);
-				const {
-					committed: { entityId },
-				} = yield* changeSets.commit({ ...input.input, relationships: {} }, input.command, {
-					writer: { kind: "script", principal: input.command.writeContext },
-				});
-				assert(entityId);
-				expect((yield* (yield* EntitiesRepository).getById(entityId))?.properties).toEqual({
-					name: "Transformed",
-				});
-				expect(
-					yield* input.session.run((db) =>
-						db
-							.select({ properties: tables.event.properties })
-							.from(tables.event)
-							.where(eq(tables.event.entityId, entityId)),
-					),
-				).toEqual([{ properties: { value: "Transformed" } }]);
-			}),
-		testTimeout,
+	test.effect("gives event policies the root entity as its entity policies transformed it", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture(
+				policyPackage({ entity: { properties: ["name"] }, event: { properties: ["value"] } }, [
+					{
+						resource: "entity",
+						operation: "create",
+						owner: { kind: "self" },
+						entitySchemaSlug: "record",
+					},
+					{
+						resource: "event",
+						operation: "create",
+						owner: { kind: "self" },
+						eventSchemaSlug: "changed",
+						entitySchemaSlug: "record",
+					},
+				]),
+			);
+			const { match } = yield* LifecyclePolicies;
+			const changeSets = yield* ChangeSets.make.pipe(
+				Effect.provideService(
+					LifecyclePolicies,
+					LifecyclePolicies.of({
+						match,
+						run: ({ request: { items, references } }) =>
+							Effect.succeed({
+								items: items.map(({ request, itemIdentity }) => ({
+									itemIdentity,
+									decision: renamingRoot(request, references),
+								})),
+							}),
+					}),
+				),
+			);
+			const {
+				committed: { entityId },
+			} = yield* changeSets.commit({ ...input.input, relationships: {} }, input.command, {
+				writer: { kind: "script", principal: input.command.writeContext },
+			});
+			assert(entityId);
+			expect((yield* (yield* EntitiesRepository).getById(entityId))?.properties).toEqual({
+				name: "Transformed",
+			});
+			expect(
+				yield* input.session.run((db) =>
+					db
+						.select({ properties: tables.event.properties })
+						.from(tables.event)
+						.where(eq(tables.event.entityId, entityId)),
+				),
+			).toEqual([{ properties: { value: "Transformed" } }]);
+		}),
 	);
 
 	test.effect(
@@ -499,61 +495,54 @@ layer(testLayer(false, false, true))((test) => {
 					),
 				).toEqual([{ target: shelf.id }]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"queues the plugin's population requests in the commit that names them",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const target = input.input.relationships.upserts[0]?.target;
-				assert(target?.kind === "existing");
-				yield* commitUserCommand({
-					command: input.command,
-					input: { ...input.input, populationRequests: [target.entityId] },
-				});
-				expect(
-					yield* input.session.run((db) =>
-						db
-							.select({ payload: tables.job.payload })
-							.from(tables.job)
-							.where(eq(tables.job.kind, "entity-population-requests")),
-					),
-				).toEqual([
-					{
-						payload: {
-							userId,
-							lane: "requested",
-							pluginId: input.pluginId,
-							entityIds: [target.entityId],
-						},
+	test.effect("queues the plugin's population requests in the commit that names them", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const target = input.input.relationships.upserts[0]?.target;
+			assert(target?.kind === "existing");
+			yield* commitUserCommand({
+				command: input.command,
+				input: { ...input.input, populationRequests: [target.entityId] },
+			});
+			expect(
+				yield* input.session.run((db) =>
+					db
+						.select({ payload: tables.job.payload })
+						.from(tables.job)
+						.where(eq(tables.job.kind, "entity-population-requests")),
+				),
+			).toEqual([
+				{
+					payload: {
+						userId,
+						lane: "requested",
+						pluginId: input.pluginId,
+						entityIds: [target.entityId],
 					},
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 
-	test.effect(
-		"runs before policies without persisting automation triggers or runs",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture(guardedPackage());
-				const automationRows = input.session.run((db) =>
-					Effect.all([
-						db.select({ id: tables.automationTrigger.id }).from(tables.automationTrigger),
-						db.select({ id: tables.scriptRun.id }).from(tables.scriptRun),
-					]),
-				);
-				const before = yield* automationRows;
-				const spans: Tracer.Span[] = [];
-				yield* commitUserCommand({ input: input.input, command: input.command }).pipe(
-					Effect.withTracer(makeRecordingTracer(spans)),
-				);
-				expect(spans.filter(({ name }) => name === "LifecyclePolicies.run")).toHaveLength(1);
-				expect(yield* automationRows).toEqual(before);
-			}),
-		testTimeout,
+	test.effect("runs before policies without persisting automation triggers or runs", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture(guardedPackage());
+			const automationRows = input.session.run((db) =>
+				Effect.all([
+					db.select({ id: tables.automationTrigger.id }).from(tables.automationTrigger),
+					db.select({ id: tables.scriptRun.id }).from(tables.scriptRun),
+				]),
+			);
+			const before = yield* automationRows;
+			const spans: Tracer.Span[] = [];
+			yield* commitUserCommand({ input: input.input, command: input.command }).pipe(
+				Effect.withTracer(makeRecordingTracer(spans)),
+			);
+			expect(spans.filter(({ name }) => name === "LifecyclePolicies.run")).toHaveLength(1);
+			expect(yield* automationRows).toEqual(before);
+		}),
 	);
 
 	test.effect(
@@ -579,7 +568,6 @@ layer(testLayer(false, false, true))((test) => {
 				expect(committed.events).toHaveLength(101);
 				expect(spans.filter(({ name }) => name === "LifecyclePolicies.run")).toHaveLength(2);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -609,7 +597,6 @@ layer(testLayer(false, false, true))((test) => {
 				);
 				expect(rejected).toEqual(new EventBadRequest({ reason: { code: "root-entity-required" } }));
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -649,91 +636,87 @@ layer(testLayer(false, false, true))((test) => {
 				yield* Fiber.join(commit);
 				expect(yield* Fiber.join(prepare)).toEqual({ value: "Saved" });
 			}).pipe(Effect.scoped),
-		testTimeout,
 	);
 
-	test.effect(
-		"retains source order across derived event creation, repair and explicit reset",
-		() =>
-			Effect.gen(function* () {
-				const fixtureInput = yield* fixture();
-				const initial = yield* commitUserCommand({
-					input: fixtureInput.input,
-					command: fixtureInput.command,
+	test.effect("retains source order across derived event creation, repair and explicit reset", () =>
+		Effect.gen(function* () {
+			const fixtureInput = yield* fixture();
+			const initial = yield* commitUserCommand({
+				input: fixtureInput.input,
+				command: fixtureInput.command,
+			});
+			const source = initial.events[0];
+			assert(source);
+			const execute = (events: ChangeSet["events"]) =>
+				commitUserCommand({
+					input: { ...fixtureInput.input, events, relationships: {} },
+					command: {
+						...fixtureInput.command,
+						...command(crypto.randomUUID()),
+						writeContext: fixtureInput.command.writeContext,
+						accountUserId: fixtureInput.command.accountUserId,
+					},
 				});
-				const source = initial.events[0];
-				assert(source);
-				const execute = (events: ChangeSet["events"]) =>
-					commitUserCommand({
-						input: { ...fixtureInput.input, events, relationships: {} },
-						command: {
-							...fixtureInput.command,
-							...command(crypto.randomUUID()),
-							writeContext: fixtureInput.command.writeContext,
-							accountUserId: fixtureInput.command.accountUserId,
-						},
-					});
-				const derived = yield* execute({
-					changes: [
-						{
-							kind: "create",
-							itemIdentity: "derived",
-							eventSchemaSlug: "changed",
-							properties: { value: "Derived" },
-							entity: { kind: "existing", entityId: initial.entityId },
-							orderAfter: { suffix: "derived", eventId: source.eventId },
-						},
-					],
-				});
-				const output = derived.events[0];
-				assert(output);
-				const [row] = yield* fixtureInput.session.run((db) =>
-					db.select().from(tables.event).where(eq(tables.event.id, output.eventId)),
-				);
-				const [sourceRow] = yield* fixtureInput.session.run((db) =>
-					db.select().from(tables.event).where(eq(tables.event.id, source.eventId)),
-				);
-				assert(row && sourceRow);
-				expect(row.orderKey).toBe(`${source.eventId}~derived`);
-				expect(row.orderCreatedAt?.toISOString()).toBe(sourceRow.createdAt.toISOString());
-				yield* execute({
-					changes: [
-						{
-							kind: "update",
-							itemIdentity: "repair",
-							item: {
-								eventId: output.eventId,
-								patch: {
-									occurredAt: "2026-01-02T00:00:00.000Z",
-									orderAfter: { suffix: "repaired", eventId: source.eventId },
-								},
+			const derived = yield* execute({
+				changes: [
+					{
+						kind: "create",
+						itemIdentity: "derived",
+						eventSchemaSlug: "changed",
+						properties: { value: "Derived" },
+						entity: { kind: "existing", entityId: initial.entityId },
+						orderAfter: { suffix: "derived", eventId: source.eventId },
+					},
+				],
+			});
+			const output = derived.events[0];
+			assert(output);
+			const [row] = yield* fixtureInput.session.run((db) =>
+				db.select().from(tables.event).where(eq(tables.event.id, output.eventId)),
+			);
+			const [sourceRow] = yield* fixtureInput.session.run((db) =>
+				db.select().from(tables.event).where(eq(tables.event.id, source.eventId)),
+			);
+			assert(row && sourceRow);
+			expect(row.orderKey).toBe(`${source.eventId}~derived`);
+			expect(row.orderCreatedAt?.toISOString()).toBe(sourceRow.createdAt.toISOString());
+			yield* execute({
+				changes: [
+					{
+						kind: "update",
+						itemIdentity: "repair",
+						item: {
+							eventId: output.eventId,
+							patch: {
+								occurredAt: "2026-01-02T00:00:00.000Z",
+								orderAfter: { suffix: "repaired", eventId: source.eventId },
 							},
 						},
-					],
-				});
-				const [repaired] = yield* fixtureInput.session.run((db) =>
-					db.select().from(tables.event).where(eq(tables.event.id, output.eventId)),
-				);
-				expect(repaired?.orderKey).toBe(`${source.eventId}~repaired`);
-				yield* execute({
-					changes: [
-						{
-							kind: "update",
-							itemIdentity: "explicit",
-							item: { eventId: output.eventId, patch: { orderAfter: null } },
-						},
-					],
-				});
-				const [explicit] = yield* fixtureInput.session.run((db) =>
-					db.select().from(tables.event).where(eq(tables.event.id, output.eventId)),
-				);
-				expect(explicit).toMatchObject({
-					orderKey: null,
-					orderCreatedAt: null,
-					createdAt: row.createdAt,
-				});
-			}),
-		testTimeout,
+					},
+				],
+			});
+			const [repaired] = yield* fixtureInput.session.run((db) =>
+				db.select().from(tables.event).where(eq(tables.event.id, output.eventId)),
+			);
+			expect(repaired?.orderKey).toBe(`${source.eventId}~repaired`);
+			yield* execute({
+				changes: [
+					{
+						kind: "update",
+						itemIdentity: "explicit",
+						item: { eventId: output.eventId, patch: { orderAfter: null } },
+					},
+				],
+			});
+			const [explicit] = yield* fixtureInput.session.run((db) =>
+				db.select().from(tables.event).where(eq(tables.event.id, output.eventId)),
+			);
+			expect(explicit).toMatchObject({
+				orderKey: null,
+				orderCreatedAt: null,
+				createdAt: row.createdAt,
+			});
+		}),
 	);
 
 	for (const mutation of ["update", "delete"] as const) {
@@ -787,287 +770,280 @@ layer(testLayer(false, false, true))((test) => {
 					);
 					expect(partial).toEqual([]);
 				}),
-			testTimeout,
 		);
 	}
 
-	test.effect(
-		"checks source and evidence event baselines together and atomically",
-		() =>
-			Effect.gen(function* () {
-				const matching = yield* fixture();
-				const original = yield* commitUserCommand({
-					input: matching.input,
-					command: matching.command,
-				});
-				const matchingRelationship = matching.input.relationships.upserts[0];
-				assert(matchingRelationship);
-				assert(matchingRelationship.target.kind === "existing");
-				const matchingEvidenceId = matchingRelationship.target.entityId;
-				const eventRows = yield* EventsRepository;
-				const matchingBaselines = [
-					{
+	test.effect("checks source and evidence event baselines together and atomically", () =>
+		Effect.gen(function* () {
+			const matching = yield* fixture();
+			const original = yield* commitUserCommand({
+				input: matching.input,
+				command: matching.command,
+			});
+			const matchingRelationship = matching.input.relationships.upserts[0];
+			assert(matchingRelationship);
+			assert(matchingRelationship.target.kind === "existing");
+			const matchingEvidenceId = matchingRelationship.target.entityId;
+			const eventRows = yield* EventsRepository;
+			const matchingBaselines = [
+				{
+					entityId: original.entityId,
+					revision: yield* eventRows.getScopeRevision({
+						userId,
 						entityId: original.entityId,
-						revision: yield* eventRows.getScopeRevision({
-							userId,
-							entityId: original.entityId,
-							eventSchemaPluginId: matching.pluginId,
-						}),
-					},
-					{
+						eventSchemaPluginId: matching.pluginId,
+					}),
+				},
+				{
+					entityId: matchingEvidenceId,
+					revision: yield* eventRows.getScopeRevision({
+						userId,
 						entityId: matchingEvidenceId,
-						revision: yield* eventRows.getScopeRevision({
-							userId,
-							entityId: matchingEvidenceId,
-							eventSchemaPluginId: matching.pluginId,
-						}),
-					},
-				];
-				expect(matchingBaselines[1]?.revision).toBe(0);
-				const matchingInput = yield* Schema.decodeEffect(ChangeSet)({
-					...matching.input,
-					relationships: {},
-					events: { ...matching.input.events, baselines: matchingBaselines },
-				});
-				const matchingResult = yield* commitUserCommand({
-					input: matchingInput,
-					command: {
-						...matching.command,
-						...command(yield* randomUuid),
-						writeContext: matching.command.writeContext,
-						accountUserId: matching.command.accountUserId,
-					},
-				});
-				expect(matchingResult.events).toHaveLength(1);
+						eventSchemaPluginId: matching.pluginId,
+					}),
+				},
+			];
+			expect(matchingBaselines[1]?.revision).toBe(0);
+			const matchingInput = yield* Schema.decodeEffect(ChangeSet)({
+				...matching.input,
+				relationships: {},
+				events: { ...matching.input.events, baselines: matchingBaselines },
+			});
+			const matchingResult = yield* commitUserCommand({
+				input: matchingInput,
+				command: {
+					...matching.command,
+					...command(yield* randomUuid),
+					writeContext: matching.command.writeContext,
+					accountUserId: matching.command.accountUserId,
+				},
+			});
+			expect(matchingResult.events).toHaveLength(1);
 
-				const input = yield* fixture();
-				const source = yield* commitUserCommand({ input: input.input, command: input.command });
-				const relationship = input.input.relationships.upserts[0];
-				assert(relationship);
-				assert(relationship.target.kind === "existing");
-				const evidenceId = relationship.target.entityId;
-				const baselines = [
-					{
+			const input = yield* fixture();
+			const source = yield* commitUserCommand({ input: input.input, command: input.command });
+			const relationship = input.input.relationships.upserts[0];
+			assert(relationship);
+			assert(relationship.target.kind === "existing");
+			const evidenceId = relationship.target.entityId;
+			const baselines = [
+				{
+					entityId: source.entityId,
+					revision: yield* eventRows.getScopeRevision({
+						userId,
 						entityId: source.entityId,
-						revision: yield* eventRows.getScopeRevision({
-							userId,
-							entityId: source.entityId,
-							eventSchemaPluginId: input.pluginId,
-						}),
-					},
-					{
+						eventSchemaPluginId: input.pluginId,
+					}),
+				},
+				{
+					entityId: evidenceId,
+					revision: yield* eventRows.getScopeRevision({
+						userId,
 						entityId: evidenceId,
-						revision: yield* eventRows.getScopeRevision({
-							userId,
-							entityId: evidenceId,
-							eventSchemaPluginId: input.pluginId,
-						}),
-					},
-				];
-				expect(baselines[1]?.revision).toBe(0);
-				const racingInput = yield* Schema.decodeEffect(ChangeSet)({
-					...input.input,
-					relationships: {},
-					events: {
-						changes: [
-							{
-								kind: "create",
-								eventSchemaSlug: "changed",
-								properties: { value: "Raced" },
-								itemIdentity: "racing-evidence",
-								entity: { kind: "existing", entityId: evidenceId },
-							},
-						],
-					},
-				});
-				yield* commitUserCommand({
-					input: racingInput,
-					command: {
-						...input.command,
-						...command(yield* randomUuid),
-						writeContext: input.command.writeContext,
-						accountUserId: input.command.accountUserId,
-					},
-				});
+						eventSchemaPluginId: input.pluginId,
+					}),
+				},
+			];
+			expect(baselines[1]?.revision).toBe(0);
+			const racingInput = yield* Schema.decodeEffect(ChangeSet)({
+				...input.input,
+				relationships: {},
+				events: {
+					changes: [
+						{
+							kind: "create",
+							eventSchemaSlug: "changed",
+							properties: { value: "Raced" },
+							itemIdentity: "racing-evidence",
+							entity: { kind: "existing", entityId: evidenceId },
+						},
+					],
+				},
+			});
+			yield* commitUserCommand({
+				input: racingInput,
+				command: {
+					...input.command,
+					...command(yield* randomUuid),
+					writeContext: input.command.writeContext,
+					accountUserId: input.command.accountUserId,
+				},
+			});
 
-				const sourceEvidenceBefore = yield* input.session.run((db) =>
+			const sourceEvidenceBefore = yield* input.session.run((db) =>
+				db
+					.select()
+					.from(tables.entity)
+					.where(inArray(tables.entity.id, [source.entityId, evidenceId]))
+					.orderBy(tables.entity.id),
+			);
+			const committedBefore = {
+				events: yield* input.session.run((db) =>
 					db
-						.select()
-						.from(tables.entity)
-						.where(inArray(tables.entity.id, [source.entityId, evidenceId]))
-						.orderBy(tables.entity.id),
-				);
-				const committedBefore = {
-					events: yield* input.session.run((db) =>
-						db
-							.select({ id: tables.event.id })
-							.from(tables.event)
-							.where(eq(tables.event.eventSchemaPluginId, input.pluginId))
-							.orderBy(tables.event.id),
-					),
-					entities: yield* input.session.run((db) =>
-						db
-							.select({ id: tables.entity.id })
-							.from(tables.entity)
-							.where(eq(tables.entity.entitySchemaPluginId, input.pluginId))
-							.orderBy(tables.entity.id),
-					),
-					relationships: yield* input.session.run((db) =>
-						db
-							.select({ id: tables.relationship.id })
-							.from(tables.relationship)
-							.where(eq(tables.relationship.relationshipSchemaPluginId, input.pluginId))
-							.orderBy(tables.relationship.id),
-					),
-				};
-				const staleInput = yield* Schema.decodeEffect(ChangeSet)({
-					...input.input,
-					events: { ...input.input.events, baselines },
-					entity: { ...input.input.entity, name: "Must not commit" },
-				});
-				assertExitFails(
-					yield* Effect.exit(
-						commitUserCommand({
-							input: staleInput,
-							command: {
-								...input.command,
-								...command(yield* randomUuid),
-								writeContext: input.command.writeContext,
-								accountUserId: input.command.accountUserId,
-							},
-						}),
-					),
-					new CommitConflict({ reason: { code: "entity-stale", entityId: evidenceId } }),
-				);
-				const sourceEvidenceAfter = yield* input.session.run((db) =>
+						.select({ id: tables.event.id })
+						.from(tables.event)
+						.where(eq(tables.event.eventSchemaPluginId, input.pluginId))
+						.orderBy(tables.event.id),
+				),
+				entities: yield* input.session.run((db) =>
 					db
-						.select()
+						.select({ id: tables.entity.id })
 						.from(tables.entity)
-						.where(inArray(tables.entity.id, [source.entityId, evidenceId]))
+						.where(eq(tables.entity.entitySchemaPluginId, input.pluginId))
 						.orderBy(tables.entity.id),
-				);
-				const committedAfter = {
-					events: yield* input.session.run((db) =>
-						db
-							.select({ id: tables.event.id })
-							.from(tables.event)
-							.where(eq(tables.event.eventSchemaPluginId, input.pluginId))
-							.orderBy(tables.event.id),
-					),
-					entities: yield* input.session.run((db) =>
-						db
-							.select({ id: tables.entity.id })
-							.from(tables.entity)
-							.where(eq(tables.entity.entitySchemaPluginId, input.pluginId))
-							.orderBy(tables.entity.id),
-					),
-					relationships: yield* input.session.run((db) =>
-						db
-							.select({ id: tables.relationship.id })
-							.from(tables.relationship)
-							.where(eq(tables.relationship.relationshipSchemaPluginId, input.pluginId))
-							.orderBy(tables.relationship.id),
-					),
-				};
-				expect(sourceEvidenceAfter).toEqual(sourceEvidenceBefore);
-				expect(committedAfter).toEqual(committedBefore);
-			}),
-		testTimeout,
+				),
+				relationships: yield* input.session.run((db) =>
+					db
+						.select({ id: tables.relationship.id })
+						.from(tables.relationship)
+						.where(eq(tables.relationship.relationshipSchemaPluginId, input.pluginId))
+						.orderBy(tables.relationship.id),
+				),
+			};
+			const staleInput = yield* Schema.decodeEffect(ChangeSet)({
+				...input.input,
+				events: { ...input.input.events, baselines },
+				entity: { ...input.input.entity, name: "Must not commit" },
+			});
+			assertExitFails(
+				yield* Effect.exit(
+					commitUserCommand({
+						input: staleInput,
+						command: {
+							...input.command,
+							...command(yield* randomUuid),
+							writeContext: input.command.writeContext,
+							accountUserId: input.command.accountUserId,
+						},
+					}),
+				),
+				new CommitConflict({ reason: { code: "entity-stale", entityId: evidenceId } }),
+			);
+			const sourceEvidenceAfter = yield* input.session.run((db) =>
+				db
+					.select()
+					.from(tables.entity)
+					.where(inArray(tables.entity.id, [source.entityId, evidenceId]))
+					.orderBy(tables.entity.id),
+			);
+			const committedAfter = {
+				events: yield* input.session.run((db) =>
+					db
+						.select({ id: tables.event.id })
+						.from(tables.event)
+						.where(eq(tables.event.eventSchemaPluginId, input.pluginId))
+						.orderBy(tables.event.id),
+				),
+				entities: yield* input.session.run((db) =>
+					db
+						.select({ id: tables.entity.id })
+						.from(tables.entity)
+						.where(eq(tables.entity.entitySchemaPluginId, input.pluginId))
+						.orderBy(tables.entity.id),
+				),
+				relationships: yield* input.session.run((db) =>
+					db
+						.select({ id: tables.relationship.id })
+						.from(tables.relationship)
+						.where(eq(tables.relationship.relationshipSchemaPluginId, input.pluginId))
+						.orderBy(tables.relationship.id),
+				),
+			};
+			expect(sourceEvidenceAfter).toEqual(sourceEvidenceBefore);
+			expect(committedAfter).toEqual(committedBefore);
+		}),
 	);
 
-	test.effect(
-		"event-only commands keep entity and data revisions unchanged",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const original = yield* commitUserCommand({ input: input.input, command: input.command });
-				const [rootBefore] = yield* input.session.run((db) =>
-					db
-						.select({
-							name: tables.entity.name,
-							updatedAt: tables.entity.updatedAt,
-							properties: tables.entity.properties,
-						})
-						.from(tables.entity)
-						.where(eq(tables.entity.id, original.entityId)),
-				);
-				assert(rootBefore);
-				expect(rootBefore.name).toBe(input.input.entity.name);
-				expect(rootBefore.properties).toEqual(input.input.entity.properties);
-				const eventRows = yield* EventsRepository;
-				const evidenceRevisionBefore = yield* eventRows.getScopeRevision({
-					userId,
-					entityId: original.entityId,
-					eventSchemaPluginId: input.pluginId,
-				});
-				const executeEventOnly = (itemIdentity: string) =>
-					Effect.gen(function* () {
-						const commandInput = yield* Schema.decodeEffect(ChangeSet)({
-							...input.input,
-							relationships: {},
-							events: {
-								changes: [
-									{
-										itemIdentity,
-										kind: "create",
-										eventSchemaSlug: "changed",
-										properties: { value: itemIdentity },
-										entity: { kind: "existing", entityId: original.entityId },
-									},
-								],
-							},
-							entity: {
-								...input.input.entity,
-								target: {
-									kind: "update",
-									entityId: original.entityId,
-									expected: {
-										name: input.input.entity.name,
-										properties: input.input.entity.properties,
-										updatedAt: rootBefore.updatedAt.toISOString(),
-									},
+	test.effect("event-only commands keep entity and data revisions unchanged", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const original = yield* commitUserCommand({ input: input.input, command: input.command });
+			const [rootBefore] = yield* input.session.run((db) =>
+				db
+					.select({
+						name: tables.entity.name,
+						updatedAt: tables.entity.updatedAt,
+						properties: tables.entity.properties,
+					})
+					.from(tables.entity)
+					.where(eq(tables.entity.id, original.entityId)),
+			);
+			assert(rootBefore);
+			expect(rootBefore.name).toBe(input.input.entity.name);
+			expect(rootBefore.properties).toEqual(input.input.entity.properties);
+			const eventRows = yield* EventsRepository;
+			const evidenceRevisionBefore = yield* eventRows.getScopeRevision({
+				userId,
+				entityId: original.entityId,
+				eventSchemaPluginId: input.pluginId,
+			});
+			const executeEventOnly = (itemIdentity: string) =>
+				Effect.gen(function* () {
+					const commandInput = yield* Schema.decodeEffect(ChangeSet)({
+						...input.input,
+						relationships: {},
+						events: {
+							changes: [
+								{
+									itemIdentity,
+									kind: "create",
+									eventSchemaSlug: "changed",
+									properties: { value: itemIdentity },
+									entity: { kind: "existing", entityId: original.entityId },
+								},
+							],
+						},
+						entity: {
+							...input.input.entity,
+							target: {
+								kind: "update",
+								entityId: original.entityId,
+								expected: {
+									name: input.input.entity.name,
+									properties: input.input.entity.properties,
+									updatedAt: rootBefore.updatedAt.toISOString(),
 								},
 							},
-						});
-						return yield* commitUserCommand({
-							input: commandInput,
-							command: {
-								...input.command,
-								...command(yield* randomUuid),
-								writeContext: input.command.writeContext,
-								accountUserId: input.command.accountUserId,
-							},
-						});
+						},
 					});
-				const first = yield* executeEventOnly("checkpoint-one");
-				const evidenceRevisionAfterFirst = yield* eventRows.getScopeRevision({
-					userId,
-					entityId: original.entityId,
-					eventSchemaPluginId: input.pluginId,
+					return yield* commitUserCommand({
+						input: commandInput,
+						command: {
+							...input.command,
+							...command(yield* randomUuid),
+							writeContext: input.command.writeContext,
+							accountUserId: input.command.accountUserId,
+						},
+					});
 				});
-				expect(evidenceRevisionAfterFirst).toBe(evidenceRevisionBefore + 1);
-				const second = yield* executeEventOnly("checkpoint-two");
-				const evidenceRevisionAfterSecond = yield* eventRows.getScopeRevision({
-					userId,
-					entityId: original.entityId,
-					eventSchemaPluginId: input.pluginId,
-				});
-				expect(first.events).toHaveLength(1);
-				expect(second.events).toHaveLength(1);
-				expect(evidenceRevisionAfterSecond).toBe(evidenceRevisionAfterFirst + 1);
-				const [rootAfter] = yield* input.session.run((db) =>
-					db
-						.select({
-							name: tables.entity.name,
-							updatedAt: tables.entity.updatedAt,
-							properties: tables.entity.properties,
-						})
-						.from(tables.entity)
-						.where(eq(tables.entity.id, original.entityId)),
-				);
-				expect(rootAfter).toEqual(rootBefore);
-			}),
-		testTimeout,
+			const first = yield* executeEventOnly("checkpoint-one");
+			const evidenceRevisionAfterFirst = yield* eventRows.getScopeRevision({
+				userId,
+				entityId: original.entityId,
+				eventSchemaPluginId: input.pluginId,
+			});
+			expect(evidenceRevisionAfterFirst).toBe(evidenceRevisionBefore + 1);
+			const second = yield* executeEventOnly("checkpoint-two");
+			const evidenceRevisionAfterSecond = yield* eventRows.getScopeRevision({
+				userId,
+				entityId: original.entityId,
+				eventSchemaPluginId: input.pluginId,
+			});
+			expect(first.events).toHaveLength(1);
+			expect(second.events).toHaveLength(1);
+			expect(evidenceRevisionAfterSecond).toBe(evidenceRevisionAfterFirst + 1);
+			const [rootAfter] = yield* input.session.run((db) =>
+				db
+					.select({
+						name: tables.entity.name,
+						updatedAt: tables.entity.updatedAt,
+						properties: tables.entity.properties,
+					})
+					.from(tables.entity)
+					.where(eq(tables.entity.id, original.entityId)),
+			);
+			expect(rootAfter).toEqual(rootBefore);
+		}),
 	);
 });
 
@@ -1110,46 +1086,39 @@ layer(testLayer(true))((test) => {
 					),
 				).toEqual([{ source: root.entityId }]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"rolls back every source component and import item after a late commit failure",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				assertExitFails(
-					yield* Effect.exit(commitUserCommand({ input: input.input, command: input.command })),
-					new DbError({ message: "Injected atomic commit failure" }),
-				);
-				expect(yield* (yield* AtomicWriteObservation).staged).toEqual({
-					events: 1,
-					entities: 1,
-					relationships: 1,
-				});
-				const entities = yield* input.session.run((db) =>
-					db
-						.select()
-						.from(tables.entity)
-						.where(eq(tables.entity.entitySchemaPluginId, input.pluginId)),
-				);
-				const relationships = yield* input.session.run((db) =>
-					db
-						.select()
-						.from(tables.relationship)
-						.where(eq(tables.relationship.relationshipSchemaPluginId, input.pluginId)),
-				);
-				const events = yield* input.session.run((db) =>
-					db
-						.select()
-						.from(tables.event)
-						.where(eq(tables.event.eventSchemaPluginId, input.pluginId)),
-				);
-				expect(entities).toMatchObject([{ name: "Existing target" }]);
-				expect(relationships).toEqual([]);
-				expect(events).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rolls back every source component and import item after a late commit failure", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			assertExitFails(
+				yield* Effect.exit(commitUserCommand({ input: input.input, command: input.command })),
+				new DbError({ message: "Injected atomic commit failure" }),
+			);
+			expect(yield* (yield* AtomicWriteObservation).staged).toEqual({
+				events: 1,
+				entities: 1,
+				relationships: 1,
+			});
+			const entities = yield* input.session.run((db) =>
+				db
+					.select()
+					.from(tables.entity)
+					.where(eq(tables.entity.entitySchemaPluginId, input.pluginId)),
+			);
+			const relationships = yield* input.session.run((db) =>
+				db
+					.select()
+					.from(tables.relationship)
+					.where(eq(tables.relationship.relationshipSchemaPluginId, input.pluginId)),
+			);
+			const events = yield* input.session.run((db) =>
+				db.select().from(tables.event).where(eq(tables.event.eventSchemaPluginId, input.pluginId)),
+			);
+			expect(entities).toMatchObject([{ name: "Existing target" }]);
+			expect(relationships).toEqual([]);
+			expect(events).toEqual([]);
+		}),
 	);
 });
 
@@ -1391,7 +1360,6 @@ layer(testLayer(false))((test) => {
 					sessionEntityId: root.entityId,
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1447,155 +1415,145 @@ layer(testLayer(false))((test) => {
 				);
 				expect(yield* eventRow(input, "cascaded-event")).toBeNull();
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"clears and merges entity data for a kernel writer and answers their results",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const root = yield* commitUserCommand(input);
-				const target = targetOf(input);
-				const sets = yield* ChangeSets;
-				const writer = kernelWriter(userId, recordSchema(input).owner);
-				const merged = yield* sets.commit(
-					{
-						entities: {
-							merges: [{ mergeInto: target, mergeFrom: root.entityId, entitySchemaSlug: "record" }],
+	test.effect("clears and merges entity data for a kernel writer and answers their results", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const root = yield* commitUserCommand(input);
+			const target = targetOf(input);
+			const sets = yield* ChangeSets;
+			const writer = kernelWriter(userId, recordSchema(input).owner);
+			const merged = yield* sets.commit(
+				{
+					entities: {
+						merges: [{ mergeInto: target, mergeFrom: root.entityId, entitySchemaSlug: "record" }],
+					},
+				},
+				kernelWriterCommand(input),
+				{ writer },
+			);
+			expect(merged.merged).toEqual([
+				{
+					mergeInto: target,
+					movedEventsCount: 1,
+					mergeFrom: root.entityId,
+					movedRelationshipsCount: 1,
+				},
+			]);
+			expect(merged.committed.events).toHaveLength(1);
+			const cleared = yield* sets.commit(
+				{ entities: { clears: [{ entityId: target, entitySchemaSlug: "record" }] } },
+				kernelWriterCommand(input),
+				{ writer },
+			);
+			expect(cleared.cleared).toEqual([
+				{ entityId: target, deletedEventsCount: 1, deletedRelationshipsCount: 0 },
+			]);
+			expect(
+				yield* input.session.run((db) =>
+					db
+						.select({ id: tables.event.id })
+						.from(tables.event)
+						.where(
+							inArray(
+								tables.event.id,
+								root.events.map(({ eventId }) => eventId),
+							),
+						),
+				),
+			).toEqual([]);
+		}),
+	);
+
+	test.effect("runs the event policies of an entity data clear and merge once per batch", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture(guardedPackage(undefined, ["update", "delete"]));
+			const root = yield* commitScriptChanges(
+				{ entity: input.input.entity, relationships: input.input.relationships },
+				input.command,
+			);
+			assert(root.entityId);
+			const target = targetOf(input);
+			for (const index of [0, 1, 2]) {
+				yield* seedEvent(input, root.entityId, undefined, `policy-event-${index}`);
+			}
+			expect(
+				yield* policyRunsOf(
+					commitScriptChanges(
+						{
+							entities: {
+								merges: [
+									{ mergeInto: target, mergeFrom: root.entityId, entitySchemaSlug: "record" },
+								],
+							},
 						},
-					},
-					kernelWriterCommand(input),
-					{ writer },
-				);
-				expect(merged.merged).toEqual([
-					{
-						mergeInto: target,
-						movedEventsCount: 1,
-						mergeFrom: root.entityId,
-						movedRelationshipsCount: 1,
-					},
-				]);
-				expect(merged.committed.events).toHaveLength(1);
-				const cleared = yield* sets.commit(
-					{ entities: { clears: [{ entityId: target, entitySchemaSlug: "record" }] } },
-					kernelWriterCommand(input),
-					{ writer },
-				);
-				expect(cleared.cleared).toEqual([
-					{ entityId: target, deletedEventsCount: 1, deletedRelationshipsCount: 0 },
-				]);
-				expect(
-					yield* input.session.run((db) =>
+						nextCommand(input),
+					),
+				),
+			).toBe(1);
+			expect((yield* eventRow(input, "policy-event-0"))?.entityId).toBe(target);
+			expect(
+				yield* policyRunsOf(
+					commitScriptChanges(
+						{ entities: { clears: [{ entityId: target, entitySchemaSlug: "record" }] } },
+						nextCommand(input),
+					),
+				),
+			).toBe(1);
+			expect(yield* eventRow(input, "policy-event-0")).toBeNull();
+		}),
+	);
+
+	test.effect("commits relationship and entity deletes", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const root = yield* commitUserCommand(input);
+			const target = targetOf(input);
+			const rowsOf = Effect.gen(function* () {
+				return {
+					entities: yield* input.session.run((db) =>
+						db
+							.select({ id: tables.entity.id })
+							.from(tables.entity)
+							.where(eq(tables.entity.id, root.entityId)),
+					),
+					events: yield* input.session.run((db) =>
 						db
 							.select({ id: tables.event.id })
 							.from(tables.event)
-							.where(
-								inArray(
-									tables.event.id,
-									root.events.map(({ eventId }) => eventId),
-								),
-							),
+							.where(eq(tables.event.entityId, root.entityId)),
 					),
-				).toEqual([]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"runs the event policies of an entity data clear and merge once per batch",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture(guardedPackage(undefined, ["update", "delete"]));
-				const root = yield* commitScriptChanges(
-					{ entity: input.input.entity, relationships: input.input.relationships },
-					input.command,
-				);
-				assert(root.entityId);
-				const target = targetOf(input);
-				for (const index of [0, 1, 2]) {
-					yield* seedEvent(input, root.entityId, undefined, `policy-event-${index}`);
-				}
-				expect(
-					yield* policyRunsOf(
-						commitScriptChanges(
+					relationships: yield* input.session.run((db) =>
+						db
+							.select({ id: tables.relationship.id })
+							.from(tables.relationship)
+							.where(eq(tables.relationship.sourceEntityId, root.entityId)),
+					),
+				};
+			});
+			expect(yield* rowsOf).toMatchObject({ events: [{}], entities: [{}], relationships: [{}] });
+			yield* commitScriptChanges(
+				{
+					relationships: {
+						deletes: [
 							{
-								entities: {
-									merges: [
-										{ mergeInto: target, mergeFrom: root.entityId, entitySchemaSlug: "record" },
-									],
-								},
+								relationshipSchemaSlug: "atomic-link",
+								target: { kind: "existing", entityId: target },
+								source: { kind: "existing", entityId: root.entityId },
 							},
-							nextCommand(input),
-						),
-					),
-				).toBe(1);
-				expect((yield* eventRow(input, "policy-event-0"))?.entityId).toBe(target);
-				expect(
-					yield* policyRunsOf(
-						commitScriptChanges(
-							{ entities: { clears: [{ entityId: target, entitySchemaSlug: "record" }] } },
-							nextCommand(input),
-						),
-					),
-				).toBe(1);
-				expect(yield* eventRow(input, "policy-event-0")).toBeNull();
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"commits relationship and entity deletes",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const root = yield* commitUserCommand(input);
-				const target = targetOf(input);
-				const rowsOf = Effect.gen(function* () {
-					return {
-						entities: yield* input.session.run((db) =>
-							db
-								.select({ id: tables.entity.id })
-								.from(tables.entity)
-								.where(eq(tables.entity.id, root.entityId)),
-						),
-						events: yield* input.session.run((db) =>
-							db
-								.select({ id: tables.event.id })
-								.from(tables.event)
-								.where(eq(tables.event.entityId, root.entityId)),
-						),
-						relationships: yield* input.session.run((db) =>
-							db
-								.select({ id: tables.relationship.id })
-								.from(tables.relationship)
-								.where(eq(tables.relationship.sourceEntityId, root.entityId)),
-						),
-					};
-				});
-				expect(yield* rowsOf).toMatchObject({ events: [{}], entities: [{}], relationships: [{}] });
-				yield* commitScriptChanges(
-					{
-						relationships: {
-							deletes: [
-								{
-									relationshipSchemaSlug: "atomic-link",
-									target: { kind: "existing", entityId: target },
-									source: { kind: "existing", entityId: root.entityId },
-								},
-							],
-						},
+						],
 					},
-					nextCommand(input),
-				);
-				expect((yield* rowsOf).relationships).toEqual([]);
-				yield* commitScriptChanges(
-					{ entities: { deletes: [{ entityId: root.entityId, entitySchemaSlug: "record" }] } },
-					nextCommand(input),
-				);
-				expect(yield* rowsOf).toEqual({ events: [], entities: [], relationships: [] });
-			}),
-		testTimeout,
+				},
+				nextCommand(input),
+			);
+			expect((yield* rowsOf).relationships).toEqual([]);
+			yield* commitScriptChanges(
+				{ entities: { deletes: [{ entityId: root.entityId, entitySchemaSlug: "record" }] } },
+				nextCommand(input),
+			);
+			expect(yield* rowsOf).toEqual({ events: [], entities: [], relationships: [] });
+		}),
 	);
 
 	test.effect(
@@ -1622,42 +1580,38 @@ layer(testLayer(false))((test) => {
 				);
 				expect(yield* read).toMatchObject({ name: "Renamed" });
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"applies entity merges before entity updates",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const root = yield* commitUserCommand(input);
-				const target = targetOf(input);
-				const read = entityBaseline(input, target);
-				const updates = yield* entityUpdates([[target, yield* read, "Merged"]]);
-				yield* commitScriptChanges(
-					{
-						entities: {
-							...updates.entities,
-							merges: [{ mergeInto: target, mergeFrom: root.entityId, entitySchemaSlug: "record" }],
-						},
+	test.effect("applies entity merges before entity updates", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const root = yield* commitUserCommand(input);
+			const target = targetOf(input);
+			const read = entityBaseline(input, target);
+			const updates = yield* entityUpdates([[target, yield* read, "Merged"]]);
+			yield* commitScriptChanges(
+				{
+					entities: {
+						...updates.entities,
+						merges: [{ mergeInto: target, mergeFrom: root.entityId, entitySchemaSlug: "record" }],
 					},
-					nextCommand(input),
-				);
-				expect(yield* read).toMatchObject({ name: "Merged", properties: { name: "Merged" } });
-				const moved = yield* input.session.run((db) =>
-					db
-						.select({ entityId: tables.event.entityId })
-						.from(tables.event)
-						.where(
-							inArray(
-								tables.event.id,
-								root.events.map(({ eventId }) => eventId),
-							),
+				},
+				nextCommand(input),
+			);
+			expect(yield* read).toMatchObject({ name: "Merged", properties: { name: "Merged" } });
+			const moved = yield* input.session.run((db) =>
+				db
+					.select({ entityId: tables.event.entityId })
+					.from(tables.event)
+					.where(
+						inArray(
+							tables.event.id,
+							root.events.map(({ eventId }) => eventId),
 						),
-				);
-				expect(moved).toEqual([{ entityId: target }]);
-			}),
-		testTimeout,
+					),
+			);
+			expect(moved).toEqual([{ entityId: target }]);
+		}),
 	);
 
 	test.effect(
@@ -1727,7 +1681,6 @@ layer(testLayer(false))((test) => {
 					),
 				).toEqual([]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1773,7 +1726,6 @@ layer(testLayer(false))((test) => {
 				);
 				expect(yield* keyed).toEqual([{ id: before.id, targetEntityId: target }]);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -1843,167 +1795,155 @@ layer(testLayer(false))((test) => {
 					),
 				).toEqual([{ properties: { origin: "integration" } }]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"ensures the bootstrap's entity once and refuses ensures from other scripts",
-		() =>
-			Effect.gen(function* () {
-				const source = revisionPackage("atomic", "fixture", "record");
-				const input = yield* fixture({
-					...source,
-					manifest: {
-						...source.manifest,
-						userBootstrap: [
-							{ slug: "bootstrap", description: "Bootstrap", scriptSlug: "atomic.task" },
-						],
-					},
-				});
-				const [task] = yield* input.session.run((db) =>
-					db
-						.select({ id: tables.sandboxScript.id })
-						.from(tables.sandboxScript)
-						.where(
-							and(
-								eq(tables.sandboxScript.slug, "atomic.task"),
-								eq(tables.sandboxScript.pluginRevisionId, input.revisionId),
-							),
+	test.effect("ensures the bootstrap's entity once and refuses ensures from other scripts", () =>
+		Effect.gen(function* () {
+			const source = revisionPackage("atomic", "fixture", "record");
+			const input = yield* fixture({
+				...source,
+				manifest: {
+					...source.manifest,
+					userBootstrap: [
+						{ slug: "bootstrap", description: "Bootstrap", scriptSlug: "atomic.task" },
+					],
+				},
+			});
+			const [task] = yield* input.session.run((db) =>
+				db
+					.select({ id: tables.sandboxScript.id })
+					.from(tables.sandboxScript)
+					.where(
+						and(
+							eq(tables.sandboxScript.slug, "atomic.task"),
+							eq(tables.sandboxScript.pluginRevisionId, input.revisionId),
 						),
-				);
-				assert(task);
-				const subject = { userId, type: "user" as const };
-				const pin = yield* (yield* SandboxRepository.make).getScriptPin(
-					SandboxScriptId.make(task.id),
-					undefined,
-					subject,
-				);
-				assert(pin?.pluginRevision);
-				expect(pin.pluginRevision.userBootstrapScriptSlugs).toEqual(["atomic.task"]);
-				const bootstrap = yield* Schema.decodeEffect(ScriptExecutionPrincipal)({ ...pin, subject });
-				const ensure = {
-					entities: {
-						ensures: [{ name: "Ensured", properties: { name: "E" }, entitySchemaSlug: "record" }],
-					},
-				} satisfies ChangeSet;
-				expect(yield* Effect.flip(commitScriptChanges(ensure, nextCommand(input)))).toMatchObject(
-					rejection("entities.ensures"),
-				);
-				yield* commitScriptChanges(
-					{ entities: { deletes: [{ entityId: targetOf(input), entitySchemaSlug: "record" }] } },
-					nextCommand(input),
-				);
-				yield* commitScriptChanges(ensure, nextCommand(input, bootstrap));
-				yield* commitScriptChanges(ensure, nextCommand(input, bootstrap));
-				const ensured = yield* input.session.run((db) =>
-					db
-						.select({ name: tables.entity.name })
-						.from(tables.entity)
-						.where(eq(tables.entity.entitySchemaPluginId, input.pluginId)),
-				);
-				expect(ensured).toEqual([{ name: "Ensured" }]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"emits signals and admits notifications from a user automation run",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const run = automationRun(input);
-				yield* commitScriptChanges(
-					{
-						notifications: [{ key: "notification.done" }],
-						signals: [{ properties: {}, discriminator: "first", schemaSlug: "atomic.signal" }],
-					},
-					nextCommand(input, run),
-				);
-				const signals = yield* input.session.run((db) =>
-					db
-						.select({ id: tables.automationTrigger.id })
-						.from(tables.automationTrigger)
-						.where(eq(tables.automationTrigger.category, "signal")),
-				);
-				expect(signals).toHaveLength(1);
-				const notifications = yield* input.session.run((db) =>
-					db
-						.select({ sourceKey: tables.notification.sourceKey })
-						.from(tables.notification)
-						.where(eq(tables.notification.userId, userId)),
-				);
-				expect(notifications).toEqual([
-					{ sourceKey: `${run.subject.runId}-changes-0-notification` },
-				]);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"records a kernel writer's provider import completion trigger",
-		() =>
-			Effect.gen(function* () {
-				const source = revisionPackage("atomic", "fixture", "record");
-				const [notify] = source.manifest.hooks;
-				assert(notify);
-				const input = yield* fixture({
-					...source,
-					manifest: {
-						...source.manifest,
-						hooks: [
-							{
-								...notify,
-								targets: [
-									...notify.targets,
-									{
-										operation: "complete",
-										owner: { kind: "self" },
-										entitySchemaSlug: "record",
-										resource: "provider-entity-import",
-									},
-								],
-							},
-						],
-					},
-				});
-				const entityId = targetOf(input);
-				yield* (yield* ChangeSets).commit(
-					{
-						triggers: [
-							{
-								scopeUserId: userId,
-								change: {
-									entityId,
-									category: "change",
-									externalId: "root",
-									operation: "complete",
-									providerId: input.providerId,
-									resource: "provider-entity-import",
-									entitySchemaSlug: EntitySchemaSlug.make("record"),
-									entitySchemaPluginId: PluginId.make(input.pluginId),
-								},
-							},
-						],
-					},
-					kernelWriterCommand(input),
-					{ writer: kernelWriter(userId, definitionOwner(input.pluginId)) },
-				);
-				expect(
-					yield* input.session.run((db) =>
-						db
-							.select({
-								operation: tables.automationTrigger.operation,
-								scopeUserId: tables.automationTrigger.scopeUserId,
-								resourceKind: tables.automationTrigger.resourceKind,
-							})
-							.from(tables.automationTrigger)
-							.where(eq(tables.automationTrigger.resourceKind, "provider-entity-import")),
 					),
-				).toEqual([
-					{ scopeUserId: userId, operation: "complete", resourceKind: "provider-entity-import" },
-				]);
-			}),
-		testTimeout,
+			);
+			assert(task);
+			const subject = { userId, type: "user" as const };
+			const pin = yield* (yield* SandboxRepository.make).getScriptPin(
+				SandboxScriptId.make(task.id),
+				undefined,
+				subject,
+			);
+			assert(pin?.pluginRevision);
+			expect(pin.pluginRevision.userBootstrapScriptSlugs).toEqual(["atomic.task"]);
+			const bootstrap = yield* Schema.decodeEffect(ScriptExecutionPrincipal)({ ...pin, subject });
+			const ensure = {
+				entities: {
+					ensures: [{ name: "Ensured", properties: { name: "E" }, entitySchemaSlug: "record" }],
+				},
+			} satisfies ChangeSet;
+			expect(yield* Effect.flip(commitScriptChanges(ensure, nextCommand(input)))).toMatchObject(
+				rejection("entities.ensures"),
+			);
+			yield* commitScriptChanges(
+				{ entities: { deletes: [{ entityId: targetOf(input), entitySchemaSlug: "record" }] } },
+				nextCommand(input),
+			);
+			yield* commitScriptChanges(ensure, nextCommand(input, bootstrap));
+			yield* commitScriptChanges(ensure, nextCommand(input, bootstrap));
+			const ensured = yield* input.session.run((db) =>
+				db
+					.select({ name: tables.entity.name })
+					.from(tables.entity)
+					.where(eq(tables.entity.entitySchemaPluginId, input.pluginId)),
+			);
+			expect(ensured).toEqual([{ name: "Ensured" }]);
+		}),
+	);
+
+	test.effect("emits signals and admits notifications from a user automation run", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const run = automationRun(input);
+			yield* commitScriptChanges(
+				{
+					notifications: [{ key: "notification.done" }],
+					signals: [{ properties: {}, discriminator: "first", schemaSlug: "atomic.signal" }],
+				},
+				nextCommand(input, run),
+			);
+			const signals = yield* input.session.run((db) =>
+				db
+					.select({ id: tables.automationTrigger.id })
+					.from(tables.automationTrigger)
+					.where(eq(tables.automationTrigger.category, "signal")),
+			);
+			expect(signals).toHaveLength(1);
+			const notifications = yield* input.session.run((db) =>
+				db
+					.select({ sourceKey: tables.notification.sourceKey })
+					.from(tables.notification)
+					.where(eq(tables.notification.userId, userId)),
+			);
+			expect(notifications).toEqual([{ sourceKey: `${run.subject.runId}-changes-0-notification` }]);
+		}),
+	);
+
+	test.effect("records a kernel writer's provider import completion trigger", () =>
+		Effect.gen(function* () {
+			const source = revisionPackage("atomic", "fixture", "record");
+			const [notify] = source.manifest.hooks;
+			assert(notify);
+			const input = yield* fixture({
+				...source,
+				manifest: {
+					...source.manifest,
+					hooks: [
+						{
+							...notify,
+							targets: [
+								...notify.targets,
+								{
+									operation: "complete",
+									owner: { kind: "self" },
+									entitySchemaSlug: "record",
+									resource: "provider-entity-import",
+								},
+							],
+						},
+					],
+				},
+			});
+			const entityId = targetOf(input);
+			yield* (yield* ChangeSets).commit(
+				{
+					triggers: [
+						{
+							scopeUserId: userId,
+							change: {
+								entityId,
+								category: "change",
+								externalId: "root",
+								operation: "complete",
+								providerId: input.providerId,
+								resource: "provider-entity-import",
+								entitySchemaSlug: EntitySchemaSlug.make("record"),
+								entitySchemaPluginId: PluginId.make(input.pluginId),
+							},
+						},
+					],
+				},
+				kernelWriterCommand(input),
+				{ writer: kernelWriter(userId, definitionOwner(input.pluginId)) },
+			);
+			expect(
+				yield* input.session.run((db) =>
+					db
+						.select({
+							operation: tables.automationTrigger.operation,
+							scopeUserId: tables.automationTrigger.scopeUserId,
+							resourceKind: tables.automationTrigger.resourceKind,
+						})
+						.from(tables.automationTrigger)
+						.where(eq(tables.automationTrigger.resourceKind, "provider-entity-import")),
+				),
+			).toEqual([
+				{ scopeUserId: userId, operation: "complete", resourceKind: "provider-entity-import" },
+			]);
+		}),
 	);
 
 	test.effect(
@@ -2051,35 +1991,31 @@ layer(testLayer(false))((test) => {
 					expect(yield* rows).toEqual(before);
 				}),
 			),
-		testTimeout,
 	);
 
-	test.effect(
-		"answers the part a validated change set may not write as its rejection",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const changes = yield* ChangeSets;
-				const validated = (changeSet: ChangeSet) =>
-					changes.validate(changeSet, input.command, input.command.writeContext);
-				expect(
-					yield* validated({
-						globalEntities: [
-							{
-								properties: {},
-								name: "Global",
-								populatedAt: null,
-								externalId: "global",
-								entitySchemaSlug: "record",
-							},
-						],
-					}),
-				).toMatchObject({ status: "rejected", part: "globalEntities" });
-				expect(
-					yield* validated({ entity: { ...input.input.entity, entitySchemaSlug: "undeclared" } }),
-				).toMatchObject({ part: "schemas", status: "rejected" });
-			}),
-		testTimeout,
+	test.effect("answers the part a validated change set may not write as its rejection", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const changes = yield* ChangeSets;
+			const validated = (changeSet: ChangeSet) =>
+				changes.validate(changeSet, input.command, input.command.writeContext);
+			expect(
+				yield* validated({
+					globalEntities: [
+						{
+							properties: {},
+							name: "Global",
+							populatedAt: null,
+							externalId: "global",
+							entitySchemaSlug: "record",
+						},
+					],
+				}),
+			).toMatchObject({ status: "rejected", part: "globalEntities" });
+			expect(
+				yield* validated({ entity: { ...input.input.entity, entitySchemaSlug: "undeclared" } }),
+			).toMatchObject({ part: "schemas", status: "rejected" });
+		}),
 	);
 
 	test.effect(
@@ -2133,189 +2069,182 @@ layer(testLayer(false))((test) => {
 					expect(yield* entities).toEqual(before);
 				}),
 			),
-		testTimeout,
 	);
 
-	test.effect(
-		"commits concurrent settings patches for one user",
-		() =>
-			Effect.gen(function* () {
-				const source = revisionPackage("atomic", "fixture", "record");
-				const input = yield* fixture({
-					...source,
-					manifest: {
-						...source.manifest,
-						userSettingsSchema: {
-							unknownKeys: "strict",
-							fields: { theme: stringField("theme"), layout: stringField("layout") },
-						},
+	test.effect("commits concurrent settings patches for one user", () =>
+		Effect.gen(function* () {
+			const source = revisionPackage("atomic", "fixture", "record");
+			const input = yield* fixture({
+				...source,
+				manifest: {
+					...source.manifest,
+					userSettingsSchema: {
+						unknownKeys: "strict",
+						fields: { theme: stringField("theme"), layout: stringField("layout") },
 					},
-				});
-				const changeSets = yield* ChangeSets;
-				const patches: ReadonlyArray<readonly [string, Record<string, string>]> = [
-					["theme", { theme: "dark" }],
-					["layout", { layout: "grid" }],
-				];
-				const started = yield* Ref.make(0);
-				const bothStarted = yield* Deferred.make<void>();
-				const loads = yield* Effect.forEach(patches, () => Ref.make(0));
-				// A commit loads its receipt once before preparing, where it waits until both commits have
-				// started, and once in each commit transaction it starts, which a transaction retried after
-				// a deadlock loads again.
-				yield* Effect.forEach(
-					patches,
-					([item, settings], index) => {
-						const count = loads[index];
-						assert(count);
-						return changeSets.commit(
-							{ settings },
-							{
-								...command(`${input.command.causation.executionId}:${item}`),
-								writeContext: input.command.writeContext,
-								accountUserId: input.command.accountUserId,
-							},
-							{
-								writer: { kind: "script", principal: input.command.writeContext },
-								receipt: {
-									...unrecorded(Function.identity<CommitResult>),
-									load: Effect.gen(function* () {
-										if ((yield* Ref.updateAndGet(count, (value) => value + 1)) === 1) {
-											if (
-												(yield* Ref.updateAndGet(started, (value) => value + 1)) === patches.length
-											) {
-												yield* Deferred.succeed(bothStarted, undefined);
-											}
-											yield* Deferred.await(bothStarted);
+				},
+			});
+			const changeSets = yield* ChangeSets;
+			const patches: ReadonlyArray<readonly [string, Record<string, string>]> = [
+				["theme", { theme: "dark" }],
+				["layout", { layout: "grid" }],
+			];
+			const started = yield* Ref.make(0);
+			const bothStarted = yield* Deferred.make<void>();
+			const loads = yield* Effect.forEach(patches, () => Ref.make(0));
+			// A commit loads its receipt once before preparing, where it waits until both commits have
+			// started, and once in each commit transaction it starts, which a transaction retried after
+			// a deadlock loads again.
+			yield* Effect.forEach(
+				patches,
+				([item, settings], index) => {
+					const count = loads[index];
+					assert(count);
+					return changeSets.commit(
+						{ settings },
+						{
+							...command(`${input.command.causation.executionId}:${item}`),
+							writeContext: input.command.writeContext,
+							accountUserId: input.command.accountUserId,
+						},
+						{
+							writer: { kind: "script", principal: input.command.writeContext },
+							receipt: {
+								...unrecorded(Function.identity<CommitResult>),
+								load: Effect.gen(function* () {
+									if ((yield* Ref.updateAndGet(count, (value) => value + 1)) === 1) {
+										if (
+											(yield* Ref.updateAndGet(started, (value) => value + 1)) === patches.length
+										) {
+											yield* Deferred.succeed(bothStarted, undefined);
 										}
-										return null;
-									}),
-								},
+										yield* Deferred.await(bothStarted);
+									}
+									return null;
+								}),
 							},
-						);
-					},
-					{ concurrency: "unbounded" },
-				);
-				expect(yield* Effect.forEach(loads, Ref.get)).toEqual([2, 2]);
-				expect(
-					yield* input.session.run((db) =>
-						db
-							.select({ userSettings: tables.pluginInstallation.userSettings })
-							.from(tables.pluginInstallation)
-							.where(
-								and(
-									eq(tables.pluginInstallation.userId, userId),
-									eq(tables.pluginInstallation.pluginId, input.pluginId),
-								),
+						},
+					);
+				},
+				{ concurrency: "unbounded" },
+			);
+			expect(yield* Effect.forEach(loads, Ref.get)).toEqual([2, 2]);
+			expect(
+				yield* input.session.run((db) =>
+					db
+						.select({ userSettings: tables.pluginInstallation.userSettings })
+						.from(tables.pluginInstallation)
+						.where(
+							and(
+								eq(tables.pluginInstallation.userId, userId),
+								eq(tables.pluginInstallation.pluginId, input.pluginId),
 							),
-					),
-				).toEqual([{ userSettings: { theme: "dark", layout: "grid" } }]);
-			}),
-		testTimeout,
+						),
+				),
+			).toEqual([{ userSettings: { theme: "dark", layout: "grid" } }]);
+		}),
 	);
 
-	test.effect(
-		"rejects every part its writer's principal may not write",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const user = input.command.writeContext;
-				assert(user.subject.type === "user" && user.pluginRevision);
-				const run = automationRun(input);
-				const target = targetOf(input);
-				const events = {
-					changes: [
-						{
-							itemIdentity: "denied",
-							kind: "create" as const,
-							eventSchemaSlug: "changed",
-							properties: { value: "Denied" },
-							entity: { entityId: target, kind: "existing" as const },
-						},
-					],
-				};
-				const cases: ReadonlyArray<readonly [ChangeSet, ScriptExecutionPrincipal, string]> = [
-					[{ entity: input.input.entity }, run, "entity"],
-					[{ settings: { theme: "dark" } }, run, "settings"],
-					[
-						{ entities: { deletes: [{ entityId: target, entitySchemaSlug: "record" }] } },
-						run,
-						"entities.deletes",
-					],
-					[
-						yield* entityUpdates([[target, yield* entityBaseline(input, target), "Denied"]]),
-						run,
-						"entities.updates",
-					],
-					[
-						{ settings: { theme: "dark" } },
-						{
-							...user,
-							subject: { ...user.subject, integrationId: IntegrationId.make("integration") },
-						},
-						"settings",
-					],
-					[
-						{ signals: [{ properties: {}, discriminator: "d", schemaSlug: "atomic.signal" }] },
-						user,
-						"signals",
-					],
-					[{ notifications: [{ key: "notification.done" }] }, user, "notifications"],
-					[
-						{
-							globalEntities: [
-								{
-									name: "G",
-									properties: {},
-									externalId: "g",
-									populatedAt: null,
-									entitySchemaSlug: "record",
-								},
-							],
-						},
-						user,
-						"globalEntities",
-					],
-					[
-						{
-							globalRelationships: [
-								{
-									relationships: [],
-									relationshipSchemaSlug: "atomic-link",
-									selector: { type: "self", entitySchemaSlug: "record" },
-								},
-							],
-						},
-						user,
-						"globalRelationships",
-					],
-					[{ events }, { ...user, subject: { userId, type: "projection" } }, "changes"],
-					[{ events }, policyRun(input), "changes"],
-					[{ events }, { ...user, subject: { type: "system" } }, "events"],
-					[
-						{ folds: { scope: "all-users", entityIds: [target] } },
-						{ ...user, subject: { type: "system" } },
-						"folds",
-					],
-					[
-						{ entities: { deletes: [{ entityId: target, entitySchemaSlug: "undeclared" }] } },
-						user,
-						"schemas",
-					],
-				];
-				for (const [changes, principal, part] of cases) {
-					expect(
-						yield* Effect.flip(commitScriptChanges(changes, nextCommand(input, principal))),
-					).toMatchObject(rejection(part));
-				}
-				const writtenEvents = yield* input.session.run((db) =>
-					db
-						.select({ id: tables.event.id })
-						.from(tables.event)
-						.where(eq(tables.event.entityId, target)),
-				);
-				expect(writtenEvents).toEqual([]);
-			}),
-		testTimeout,
+	test.effect("rejects every part its writer's principal may not write", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const user = input.command.writeContext;
+			assert(user.subject.type === "user" && user.pluginRevision);
+			const run = automationRun(input);
+			const target = targetOf(input);
+			const events = {
+				changes: [
+					{
+						itemIdentity: "denied",
+						kind: "create" as const,
+						eventSchemaSlug: "changed",
+						properties: { value: "Denied" },
+						entity: { entityId: target, kind: "existing" as const },
+					},
+				],
+			};
+			const cases: ReadonlyArray<readonly [ChangeSet, ScriptExecutionPrincipal, string]> = [
+				[{ entity: input.input.entity }, run, "entity"],
+				[{ settings: { theme: "dark" } }, run, "settings"],
+				[
+					{ entities: { deletes: [{ entityId: target, entitySchemaSlug: "record" }] } },
+					run,
+					"entities.deletes",
+				],
+				[
+					yield* entityUpdates([[target, yield* entityBaseline(input, target), "Denied"]]),
+					run,
+					"entities.updates",
+				],
+				[
+					{ settings: { theme: "dark" } },
+					{
+						...user,
+						subject: { ...user.subject, integrationId: IntegrationId.make("integration") },
+					},
+					"settings",
+				],
+				[
+					{ signals: [{ properties: {}, discriminator: "d", schemaSlug: "atomic.signal" }] },
+					user,
+					"signals",
+				],
+				[{ notifications: [{ key: "notification.done" }] }, user, "notifications"],
+				[
+					{
+						globalEntities: [
+							{
+								name: "G",
+								properties: {},
+								externalId: "g",
+								populatedAt: null,
+								entitySchemaSlug: "record",
+							},
+						],
+					},
+					user,
+					"globalEntities",
+				],
+				[
+					{
+						globalRelationships: [
+							{
+								relationships: [],
+								relationshipSchemaSlug: "atomic-link",
+								selector: { type: "self", entitySchemaSlug: "record" },
+							},
+						],
+					},
+					user,
+					"globalRelationships",
+				],
+				[{ events }, { ...user, subject: { userId, type: "projection" } }, "changes"],
+				[{ events }, policyRun(input), "changes"],
+				[{ events }, { ...user, subject: { type: "system" } }, "events"],
+				[
+					{ folds: { scope: "all-users", entityIds: [target] } },
+					{ ...user, subject: { type: "system" } },
+					"folds",
+				],
+				[
+					{ entities: { deletes: [{ entityId: target, entitySchemaSlug: "undeclared" }] } },
+					user,
+					"schemas",
+				],
+			];
+			for (const [changes, principal, part] of cases) {
+				expect(
+					yield* Effect.flip(commitScriptChanges(changes, nextCommand(input, principal))),
+				).toMatchObject(rejection(part));
+			}
+			const writtenEvents = yield* input.session.run((db) =>
+				db
+					.select({ id: tables.event.id })
+					.from(tables.event)
+					.where(eq(tables.event.entityId, target)),
+			);
+			expect(writtenEvents).toEqual([]);
+		}),
 	);
 
 	test.effect(
@@ -2441,123 +2370,116 @@ layer(testLayer(false))((test) => {
 					}),
 				);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"matches the preferred entity first among the entities a name match finds",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const target = targetOf(input);
-				const [other] = yield* input.session.run((db) =>
-					db
-						.insert(tables.entity)
-						.values({
-							userId,
-							name: "Existing-Target",
-							entitySchemaSlug: "record",
-							entitySchemaPluginId: input.pluginId,
-						})
-						.returning({ id: tables.entity.id }),
-				);
-				assert(other);
-				const preferred = EntityId.make(other.id);
-				const create = (key: string, prefer?: EntityId) => ({
-					key,
+	test.effect("matches the preferred entity first among the entities a name match finds", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const target = targetOf(input);
+			const [other] = yield* input.session.run((db) =>
+				db
+					.insert(tables.entity)
+					.values({
+						userId,
+						name: "Existing-Target",
+						entitySchemaSlug: "record",
+						entitySchemaPluginId: input.pluginId,
+					})
+					.returning({ id: tables.entity.id }),
+			);
+			assert(other);
+			const preferred = EntityId.make(other.id);
+			const create = (key: string, prefer?: EntityId) => ({
+				key,
+				properties: {},
+				name: "Unused",
+				itemIdentity: key,
+				entitySchemaSlug: recordSchema(input).slug,
+				match: {
 					properties: {},
-					name: "Unused",
-					itemIdentity: key,
-					entitySchemaSlug: recordSchema(input).slug,
-					match: {
-						properties: {},
-						required: true,
-						name: "existing target",
-						nameNormalization: "slug" as const,
-						...(prefer === undefined ? {} : { prefer }),
-					},
-				});
-				const committed = yield* (yield* ChangeSets).commit(
-					{ entities: { creates: [create("first"), create("preferred", preferred)] } },
-					kernelWriterCommand(input),
-					{
-						verbatimIdentities: { entities: true },
-						writer: kernelWriter(userId, recordSchema(input).owner),
-					},
-				);
-				expect(committed.entities.map(({ entity }) => entity.id)).toEqual([target, preferred]);
-			}),
-		testTimeout,
+					required: true,
+					name: "existing target",
+					nameNormalization: "slug" as const,
+					...(prefer === undefined ? {} : { prefer }),
+				},
+			});
+			const committed = yield* (yield* ChangeSets).commit(
+				{ entities: { creates: [create("first"), create("preferred", preferred)] } },
+				kernelWriterCommand(input),
+				{
+					verbatimIdentities: { entities: true },
+					writer: kernelWriter(userId, recordSchema(input).owner),
+				},
+			);
+			expect(committed.entities.map(({ entity }) => entity.id)).toEqual([target, preferred]);
+		}),
 	);
 
-	test.effect(
-		"commits two creates matching one name into the entity the first wrote",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture(
-					policyPackage({ entity: { properties: ["name"] } }, [
-						{
-							resource: "entity",
-							operation: "create",
-							owner: { kind: "self" },
-							entitySchemaSlug: "record",
-						},
-					]),
-				);
-				const { match } = yield* LifecyclePolicies;
-				const raced = yield* Ref.make(false);
-				const shared = (sets: ChangeSets["Service"]) =>
-					sets.commit(
-						{
-							entities: {
-								creates: [
-									{
+	test.effect("commits two creates matching one name into the entity the first wrote", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture(
+				policyPackage({ entity: { properties: ["name"] } }, [
+					{
+						resource: "entity",
+						operation: "create",
+						owner: { kind: "self" },
+						entitySchemaSlug: "record",
+					},
+				]),
+			);
+			const { match } = yield* LifecyclePolicies;
+			const raced = yield* Ref.make(false);
+			const shared = (sets: ChangeSets["Service"]) =>
+				sets.commit(
+					{
+						entities: {
+							creates: [
+								{
+									name: "Shared",
+									properties: {},
+									entitySchemaSlug: recordSchema(input).slug,
+									match: {
 										name: "Shared",
 										properties: {},
-										entitySchemaSlug: recordSchema(input).slug,
-										match: {
-											name: "Shared",
-											properties: {},
-											required: false,
-											nameNormalization: "exact",
-										},
+										required: false,
+										nameNormalization: "exact",
 									},
-								],
-							},
+								},
+							],
 						},
-						kernelWriterCommand(input),
-						{ writer: kernelWriter(userId, recordSchema(input).owner) },
-					);
-				const changeSets: ChangeSets["Service"] = yield* ChangeSets.make.pipe(
-					Effect.provideService(
-						LifecyclePolicies,
-						LifecyclePolicies.of({
-							match,
-							run: ({ request: { items } }) =>
-								Effect.gen(function* () {
-									if (!(yield* Ref.getAndSet(raced, true))) {
-										yield* shared(changeSets).pipe(Effect.orDie);
-									}
-									return {
-										items: items.map(({ itemIdentity }) => ({
-											itemIdentity,
-											decision: { action: "allow" as const },
-										})),
-									};
-								}),
-						}),
-					),
+					},
+					kernelWriterCommand(input),
+					{ writer: kernelWriter(userId, recordSchema(input).owner) },
 				);
-				const joined = yield* shared(changeSets);
-				const stored = yield* input.session.run((db) =>
-					db
-						.select({ id: tables.entity.id })
-						.from(tables.entity)
-						.where(and(eq(tables.entity.name, "Shared"), eq(tables.entity.userId, userId))),
-				);
-				expect(stored).toEqual(joined.entities.map(({ entity }) => ({ id: entity.id })));
-			}),
-		testTimeout,
+			const changeSets: ChangeSets["Service"] = yield* ChangeSets.make.pipe(
+				Effect.provideService(
+					LifecyclePolicies,
+					LifecyclePolicies.of({
+						match,
+						run: ({ request: { items } }) =>
+							Effect.gen(function* () {
+								if (!(yield* Ref.getAndSet(raced, true))) {
+									yield* shared(changeSets).pipe(Effect.orDie);
+								}
+								return {
+									items: items.map(({ itemIdentity }) => ({
+										itemIdentity,
+										decision: { action: "allow" as const },
+									})),
+								};
+							}),
+					}),
+				),
+			);
+			const joined = yield* shared(changeSets);
+			const stored = yield* input.session.run((db) =>
+				db
+					.select({ id: tables.entity.id })
+					.from(tables.entity)
+					.where(and(eq(tables.entity.name, "Shared"), eq(tables.entity.userId, userId))),
+			);
+			expect(stored).toEqual(joined.entities.map(({ entity }) => ({ id: entity.id })));
+		}),
 	);
 
 	test.effect(
@@ -2644,7 +2566,6 @@ layer(testLayer(false))((test) => {
 					),
 				).toEqual(linksBefore);
 			}),
-		testTimeout,
 	);
 });
 
@@ -2727,58 +2648,54 @@ layer(testLayer(false))((test) => {
 					),
 				).toEqual([{ userId: null, sourceEntityId: entity.id, targetEntityId: entity.id }]);
 			}),
-		testTimeout,
 	);
 });
 
 layer(testLayer(false, true))((test) => {
-	test.effect(
-		"writes no event or signal when a later notification admission fails",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const target = targetOf(input);
-				assertExitFails(
-					yield* Effect.exit(
-						commitScriptChanges(
-							{
-								notifications: [{ key: "notification.done" }],
-								signals: [{ properties: {}, discriminator: "late", schemaSlug: "atomic.signal" }],
-								events: {
-									changes: [
-										{
-											kind: "create",
-											itemIdentity: "late",
-											eventSchemaSlug: "changed",
-											properties: { value: "Late" },
-											entity: { kind: "existing", entityId: target },
-										},
-									],
-								},
+	test.effect("writes no event or signal when a later notification admission fails", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const target = targetOf(input);
+			assertExitFails(
+				yield* Effect.exit(
+					commitScriptChanges(
+						{
+							notifications: [{ key: "notification.done" }],
+							signals: [{ properties: {}, discriminator: "late", schemaSlug: "atomic.signal" }],
+							events: {
+								changes: [
+									{
+										kind: "create",
+										itemIdentity: "late",
+										eventSchemaSlug: "changed",
+										properties: { value: "Late" },
+										entity: { kind: "existing", entityId: target },
+									},
+								],
 							},
-							nextCommand(input, automationRun(input)),
-						),
+						},
+						nextCommand(input, automationRun(input)),
 					),
-					new DbError({ message: "Notification admission failed" }),
-				);
-				expect(
-					yield* input.session.run((db) =>
-						db
-							.select({ id: tables.event.id })
-							.from(tables.event)
-							.where(eq(tables.event.entityId, target)),
-					),
-				).toEqual([]);
-				expect(
-					yield* input.session.run((db) =>
-						db
-							.select({ id: tables.automationTrigger.id })
-							.from(tables.automationTrigger)
-							.where(eq(tables.automationTrigger.category, "signal")),
-					),
-				).toEqual([]);
-			}),
-		testTimeout,
+				),
+				new DbError({ message: "Notification admission failed" }),
+			);
+			expect(
+				yield* input.session.run((db) =>
+					db
+						.select({ id: tables.event.id })
+						.from(tables.event)
+						.where(eq(tables.event.entityId, target)),
+				),
+			).toEqual([]);
+			expect(
+				yield* input.session.run((db) =>
+					db
+						.select({ id: tables.automationTrigger.id })
+						.from(tables.automationTrigger)
+						.where(eq(tables.automationTrigger.category, "signal")),
+				),
+			).toEqual([]);
+		}),
 	);
 });
 
@@ -2818,70 +2735,64 @@ const notificationInput = (executionUserId: UserId) =>
 	});
 
 layer(ScriptChangesLayer.pipe(Layer.provideMerge(testLayer(false))))((test) => {
-	test.effect(
-		"commits a keyed script execution's changes once and replays its result",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const commitKeyed = Effect.flatMap(ScriptChanges, (scripts) =>
-					scripts.commitKeyed({
-						lane: "background",
-						changes: input.input,
-						executionId: "workflow-step-1",
-						occurredAt: input.command.occurredAt,
-						principal: input.command.writeContext,
-					}),
-				);
-				const first = yield* commitKeyed;
-				expect(yield* commitKeyed).toEqual(first);
-				assert(first.entityId);
-				const events = yield* input.session.run((db) =>
-					db
-						.select({ id: tables.event.id })
-						.from(tables.event)
-						.where(eq(tables.event.entityId, first.entityId ?? "")),
-				);
-				expect(events).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("commits a keyed script execution's changes once and replays its result", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const commitKeyed = Effect.flatMap(ScriptChanges, (scripts) =>
+				scripts.commitKeyed({
+					lane: "background",
+					changes: input.input,
+					executionId: "workflow-step-1",
+					occurredAt: input.command.occurredAt,
+					principal: input.command.writeContext,
+				}),
+			);
+			const first = yield* commitKeyed;
+			expect(yield* commitKeyed).toEqual(first);
+			assert(first.entityId);
+			const events = yield* input.session.run((db) =>
+				db
+					.select({ id: tables.event.id })
+					.from(tables.event)
+					.where(eq(tables.event.entityId, first.entityId ?? "")),
+			);
+			expect(events).toHaveLength(1);
+		}),
 	);
 
-	test.effect(
-		"admits the kernel notification script's notifications in the kernel namespace",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const run = automationRun(input);
-				const kernelRun = yield* Schema.decodeEffect(ScriptExecutionPrincipal)({
-					...run,
-					kernelScript: true,
-					pluginRevision: null,
-					subject: {
-						...run.subject,
-						pluginId: null,
-						pluginRevisionId: null,
-						pluginConfigRevisionId: null,
+	test.effect("admits the kernel notification script's notifications in the kernel namespace", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const run = automationRun(input);
+			const kernelRun = yield* Schema.decodeEffect(ScriptExecutionPrincipal)({
+				...run,
+				kernelScript: true,
+				pluginRevision: null,
+				subject: {
+					...run.subject,
+					pluginId: null,
+					pluginRevisionId: null,
+					pluginConfigRevisionId: null,
+				},
+			});
+			const result = yield* notificationDefinition.run(yield* notificationInput(userId));
+			assert(result.changes);
+			yield* commitScriptChanges(result.changes, nextCommand(input, kernelRun));
+			const admitted = yield* input.session.run((db) =>
+				db
+					.select({ request: tables.notification.request })
+					.from(tables.notification)
+					.where(eq(tables.notification.userId, userId)),
+			);
+			expect(admitted).toMatchObject([
+				{
+					request: {
+						kind: "message",
+						message: { namespace: KERNEL_NAMESPACE, key: "notification.integration-disabled" },
 					},
-				});
-				const result = yield* notificationDefinition.run(yield* notificationInput(userId));
-				assert(result.changes);
-				yield* commitScriptChanges(result.changes, nextCommand(input, kernelRun));
-				const admitted = yield* input.session.run((db) =>
-					db
-						.select({ request: tables.notification.request })
-						.from(tables.notification)
-						.where(eq(tables.notification.userId, userId)),
-				);
-				expect(admitted).toMatchObject([
-					{
-						request: {
-							kind: "message",
-							message: { namespace: KERNEL_NAMESPACE, key: "notification.integration-disabled" },
-						},
-					},
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 });
 
@@ -3200,7 +3111,6 @@ layer(ScriptChangesLayer.pipe(Layer.provideMerge(testLayer(false))))((test) => {
 				}
 				expect(outcomes).toEqual(expected);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -3277,7 +3187,6 @@ layer(ScriptChangesLayer.pipe(Layer.provideMerge(testLayer(false))))((test) => {
 				expect(outcomes).toEqual(expected);
 				expect(yield* entityBaseline(own, note)).toEqual(target.expected);
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -3332,29 +3241,25 @@ layer(ScriptChangesLayer.pipe(Layer.provideMerge(testLayer(false))))((test) => {
 					expect(outcomes).toEqual({ timeout: unavailable, "script-failure": invalid });
 				}),
 			),
-		testTimeout,
 	);
 
-	test.effect(
-		"refuses to commit as a dry run's principal",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* fixture();
-				const principal = {
-					...input.command.writeContext,
-					subject: { userId, dryRun: true as const, type: "user" as const },
-				};
-				expect(
-					yield* Effect.flip(
-						(yield* ChangeSets).commit(input.input, nextCommand(input, principal), {
-							writer: { principal, kind: "script" },
-						}),
-					),
-				).toEqual(
-					new ChangeSetRejected({ part: "writer", message: "A dry run never commits its changes" }),
-				);
-			}),
-		testTimeout,
+	test.effect("refuses to commit as a dry run's principal", () =>
+		Effect.gen(function* () {
+			const input = yield* fixture();
+			const principal = {
+				...input.command.writeContext,
+				subject: { userId, dryRun: true as const, type: "user" as const },
+			};
+			expect(
+				yield* Effect.flip(
+					(yield* ChangeSets).commit(input.input, nextCommand(input, principal), {
+						writer: { principal, kind: "script" },
+					}),
+				),
+			).toEqual(
+				new ChangeSetRejected({ part: "writer", message: "A dry run never commits its changes" }),
+			);
+		}),
 	);
 
 	test.effect(
@@ -3418,6 +3323,5 @@ layer(ScriptChangesLayer.pipe(Layer.provideMerge(testLayer(false))))((test) => {
 					}),
 				);
 			}),
-		testTimeout,
 	);
 });

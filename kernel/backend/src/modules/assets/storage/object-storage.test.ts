@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { UploadBadRequest } from "@ryot-io/contract/modules/assets/schemas";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Ref, Stream } from "effect";
 
 import { writeFailed } from "#platform/storage/errors";
@@ -41,71 +40,60 @@ const boundedWriteLayer = ObjectStorageService.layer.pipe(
 );
 
 layer(boundedWriteLayer)((test) => {
-	test.effect(
-		"rejects bytes past the limit and deletes the partial S3 object",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* ObjectStorageService;
-				const exit = yield* Effect.exit(
-					service.writeObject(
-						{ type: "s3", key: "temporary/archive.zip" },
-						Stream.make(new Uint8Array(2), new Uint8Array(2)),
-						"application/zip",
-						{ maxBytes: 3 },
-					),
-				);
-				assertExitFails(
-					exit,
-					new UploadBadRequest({
-						reason: { maxBytes: 3, actualBytes: 4, code: "upload-too-large" },
-					}),
-				);
-				expect(yield* (yield* FakeS3).deletedKeys).toEqual(["temporary/archive.zip"]);
-			}),
-		testTimeout,
+	test.effect("rejects bytes past the limit and deletes the partial S3 object", () =>
+		Effect.gen(function* () {
+			const service = yield* ObjectStorageService;
+			const exit = yield* Effect.exit(
+				service.writeObject(
+					{ type: "s3", key: "temporary/archive.zip" },
+					Stream.make(new Uint8Array(2), new Uint8Array(2)),
+					"application/zip",
+					{ maxBytes: 3 },
+				),
+			);
+			assertExitFails(
+				exit,
+				new UploadBadRequest({ reason: { maxBytes: 3, actualBytes: 4, code: "upload-too-large" } }),
+			);
+			expect(yield* (yield* FakeS3).deletedKeys).toEqual(["temporary/archive.zip"]);
+		}),
 	);
 
-	test.effect(
-		"rejects a write that ends before its exact size",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* ObjectStorageService;
-				const exit = yield* Effect.exit(
-					service.writeObject(
-						{ type: "s3", key: "permanent/short.png" },
-						Stream.make(new Uint8Array(2)),
-						"image/png",
-						{ exactBytes: 3 },
-					),
-				);
-				assertExitFails(
-					exit,
-					new UploadBadRequest({
-						reason: { actualBytes: 2, expectedBytes: 3, code: "upload-size-mismatch" },
-					}),
-				);
-			}),
-		testTimeout,
+	test.effect("rejects a write that ends before its exact size", () =>
+		Effect.gen(function* () {
+			const service = yield* ObjectStorageService;
+			const exit = yield* Effect.exit(
+				service.writeObject(
+					{ type: "s3", key: "permanent/short.png" },
+					Stream.make(new Uint8Array(2)),
+					"image/png",
+					{ exactBytes: 3 },
+				),
+			);
+			assertExitFails(
+				exit,
+				new UploadBadRequest({
+					reason: { actualBytes: 2, expectedBytes: 3, code: "upload-size-mismatch" },
+				}),
+			);
+		}),
 	);
 
-	test.effect(
-		"keeps an upload rejection raised by the caller's stream",
-		() =>
-			Effect.gen(function* () {
-				const service = yield* ObjectStorageService;
-				const expired = new UploadBadRequest({
-					reason: { intentId: "intent-1", code: "intent-expired" },
-				});
-				const exit = yield* Effect.exit(
-					service.writeObject(
-						{ type: "s3", key: "permanent/leased.png" },
-						Stream.concat(Stream.make(new Uint8Array(1)), Stream.fail(expired)),
-						"image/png",
-						{ exactBytes: 3 },
-					),
-				);
-				assertExitFails(exit, expired);
-			}),
-		testTimeout,
+	test.effect("keeps an upload rejection raised by the caller's stream", () =>
+		Effect.gen(function* () {
+			const service = yield* ObjectStorageService;
+			const expired = new UploadBadRequest({
+				reason: { intentId: "intent-1", code: "intent-expired" },
+			});
+			const exit = yield* Effect.exit(
+				service.writeObject(
+					{ type: "s3", key: "permanent/leased.png" },
+					Stream.concat(Stream.make(new Uint8Array(1)), Stream.fail(expired)),
+					"image/png",
+					{ exactBytes: 3 },
+				),
+			);
+			assertExitFails(exit, expired);
+		}),
 	);
 });

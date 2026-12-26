@@ -5,7 +5,7 @@ import type { CurrentUserValue } from "@ryot-io/contract/auth-middleware";
 import { ProviderEntityBadRequest } from "@ryot-io/contract/modules/entity-providers/schemas";
 import { SandboxProviderId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
 import { ContentReportsRepository } from "#modules/content-reports/repository";

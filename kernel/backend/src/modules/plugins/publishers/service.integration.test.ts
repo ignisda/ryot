@@ -6,10 +6,9 @@ import {
 	PluginRequestError,
 } from "@ryot-io/contract/modules/plugins/schemas";
 import { PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
+import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -82,61 +81,49 @@ layer(
 		Layer.provideMerge(revisionDatabaseLayer),
 	),
 )("plugin publishers", (it) => {
-	it.effect(
-		"defaults to the slug of the account name once",
-		() =>
-			Effect.gen(function* () {
-				const userId = yield* userNamed("  José Núñez_Dev  ");
-				expect(yield* claim(userId)).toBe("jose-nunez-dev");
-				const session = yield* DatabaseSession;
-				yield* session.run((db) =>
-					db.update(tables.user).set({ name: "Renamed" }).where(eq(tables.user.id, userId)),
-				);
-				expect(yield* claim(userId)).toBe("jose-nunez-dev");
-				expect(yield* publisherOf(userId)).toBe("jose-nunez-dev");
-			}),
-		testTimeout,
+	it.effect("defaults to the slug of the account name once", () =>
+		Effect.gen(function* () {
+			const userId = yield* userNamed("  José Núñez_Dev  ");
+			expect(yield* claim(userId)).toBe("jose-nunez-dev");
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db.update(tables.user).set({ name: "Renamed" }).where(eq(tables.user.id, userId)),
+			);
+			expect(yield* claim(userId)).toBe("jose-nunez-dev");
+			expect(yield* publisherOf(userId)).toBe("jose-nunez-dev");
+		}),
 	);
 
-	it.effect(
-		"falls back to a publisher of the account when its name has no usable slug",
-		() =>
-			Effect.gen(function* () {
-				const system = yield* systemPublisher;
-				for (const name of ["李雷", "Admin", system.toUpperCase()]) {
-					const userId = yield* userNamed(name);
-					expect(yield* claim(userId)).toBe(`user-${sha256Hex(userId).slice(0, 8)}`);
-				}
-			}),
-		testTimeout,
+	it.effect("falls back to a publisher of the account when its name has no usable slug", () =>
+		Effect.gen(function* () {
+			const system = yield* systemPublisher;
+			for (const name of ["李雷", "Admin", system.toUpperCase()]) {
+				const userId = yield* userNamed(name);
+				expect(yield* claim(userId)).toBe(`user-${sha256Hex(userId).slice(0, 8)}`);
+			}
+		}),
 	);
 
-	it.effect(
-		"refuses to claim a publisher that a system plugin took after it was set",
-		() =>
-			Effect.gen(function* () {
-				const userId = yield* userNamed("Owner");
-				const publisher = `taken-${yield* randomUuid}`;
-				yield* set(userId, publisher);
-				yield* insertPlugin(`${publisher}/tool`, null, "inactive");
-				expect(yield* Effect.flip(claim(userId))).toEqual(reserved);
-			}),
-		testTimeout,
+	it.effect("refuses to claim a publisher that a system plugin took after it was set", () =>
+		Effect.gen(function* () {
+			const userId = yield* userNamed("Owner");
+			const publisher = `taken-${yield* randomUuid}`;
+			yield* set(userId, publisher);
+			yield* insertPlugin(`${publisher}/tool`, null, "inactive");
+			expect(yield* Effect.flip(claim(userId))).toEqual(reserved);
+		}),
 	);
 
-	it.effect(
-		"refuses reserved publishers and callers other than Ryot's own apps",
-		() =>
-			Effect.gen(function* () {
-				const userId = yield* userNamed("Owner");
-				expect(yield* Effect.flip(set(userId, "ryot"))).toEqual(reserved);
-				expect(yield* Effect.flip(set(userId, yield* systemPublisher))).toEqual(reserved);
-				expect(yield* Effect.flip(set(userId, "mine", false))).toEqual(
-					new PluginFirstPartyAppRequired({ reason: { code: "first-party-app-required" } }),
-				);
-				expect(yield* publisherOf(userId)).toBeNull();
-			}),
-		testTimeout,
+	it.effect("refuses reserved publishers and callers other than Ryot's own apps", () =>
+		Effect.gen(function* () {
+			const userId = yield* userNamed("Owner");
+			expect(yield* Effect.flip(set(userId, "ryot"))).toEqual(reserved);
+			expect(yield* Effect.flip(set(userId, yield* systemPublisher))).toEqual(reserved);
+			expect(yield* Effect.flip(set(userId, "mine", false))).toEqual(
+				new PluginFirstPartyAppRequired({ reason: { code: "first-party-app-required" } }),
+			);
+			expect(yield* publisherOf(userId)).toBeNull();
+		}),
 	);
 
 	it.effect(
@@ -155,26 +142,22 @@ layer(
 				yield* set(userId, "second");
 				expect(yield* publisherOf(userId)).toBe("second");
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"adopts the first pushed publisher and refuses another or a reserved one",
-		() =>
-			Effect.gen(function* () {
-				const userId = yield* userNamed("Owner");
-				yield* adopt(userId, "mine/first");
-				yield* adopt(userId, "mine/second");
-				expect(yield* Effect.flip(adopt(userId, "theirs/plugin"))).toEqual(
-					new PluginConflictError({ reason: { publisher: "mine", code: "publisher-mismatch" } }),
-				);
-				expect(yield* publisherOf(userId)).toBe("mine");
-				const newcomer = yield* userNamed("Newcomer");
-				expect(yield* Effect.flip(adopt(newcomer, `${yield* systemPublisher}/plugin`))).toEqual(
-					reserved,
-				);
-				expect(yield* publisherOf(newcomer)).toBeNull();
-			}),
-		testTimeout,
+	it.effect("adopts the first pushed publisher and refuses another or a reserved one", () =>
+		Effect.gen(function* () {
+			const userId = yield* userNamed("Owner");
+			yield* adopt(userId, "mine/first");
+			yield* adopt(userId, "mine/second");
+			expect(yield* Effect.flip(adopt(userId, "theirs/plugin"))).toEqual(
+				new PluginConflictError({ reason: { publisher: "mine", code: "publisher-mismatch" } }),
+			);
+			expect(yield* publisherOf(userId)).toBe("mine");
+			const newcomer = yield* userNamed("Newcomer");
+			expect(yield* Effect.flip(adopt(newcomer, `${yield* systemPublisher}/plugin`))).toEqual(
+				reserved,
+			);
+			expect(yield* publisherOf(newcomer)).toBeNull();
+		}),
 	);
 });

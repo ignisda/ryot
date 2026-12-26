@@ -10,8 +10,7 @@ import {
 	UserId,
 } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
@@ -66,72 +65,65 @@ const operationsLayer = EntityImportWorkflowOperationsLive.pipe(
 );
 
 layer(operationsLayer)((test) => {
-	test.effect(
-		"commits the provider completion as an owner-scoped kernel trigger",
-		() => {
-			const command = {
-				...rootLifecycleCommand({
-					occurredAt: now,
-					source: "import",
-					lane: "background",
-					accountUserId: userId,
-					itemIdentity: "import-item",
-					initiator: { id: userId, kind: "user" },
-					importRunId: ImportRunId.make("import-1"),
-					executionId: AutomationExecutionId.make("import-command"),
-				}),
-				writeContext: null,
-			};
-			const instance = WorkflowInstance.initial(
-				ScriptExecutionWorkflow,
-				"provider-completion-test",
+	test.effect("commits the provider completion as an owner-scoped kernel trigger", () => {
+		const command = {
+			...rootLifecycleCommand({
+				occurredAt: now,
+				source: "import",
+				lane: "background",
+				accountUserId: userId,
+				itemIdentity: "import-item",
+				initiator: { id: userId, kind: "user" },
+				importRunId: ImportRunId.make("import-1"),
+				executionId: AutomationExecutionId.make("import-command"),
+			}),
+			writeContext: null,
+		};
+		const instance = WorkflowInstance.initial(ScriptExecutionWorkflow, "provider-completion-test");
+
+		return Effect.gen(function* () {
+			const operations = yield* EntityImportWorkflowOperations;
+			yield* operations.completeProviderEntityImport(
+				{
+					command,
+					providerId,
+					entitySchemaSlug,
+					externalId: entity.externalId,
+					executionId: "provider-completion",
+					pluginId: entity.entitySchemaPluginId,
+					entityScope: { userId, type: "global" },
+				},
+				entity,
 			);
 
-			return Effect.gen(function* () {
-				const operations = yield* EntityImportWorkflowOperations;
-				yield* operations.completeProviderEntityImport(
-					{
-						command,
-						providerId,
-						entitySchemaSlug,
-						externalId: entity.externalId,
-						executionId: "provider-completion",
-						pluginId: entity.entitySchemaPluginId,
-						entityScope: { userId, type: "global" },
+			expect(commits).toEqual([
+				{
+					command,
+					options: {
+						writer: kernelWriter(null, { kind: "plugin", pluginId: entity.entitySchemaPluginId }),
 					},
-					entity,
-				);
-
-				expect(commits).toEqual([
-					{
-						command,
-						options: {
-							writer: kernelWriter(null, { kind: "plugin", pluginId: entity.entitySchemaPluginId }),
-						},
-						changes: {
-							triggers: [
-								{
-									scopeUserId: userId,
-									change: {
-										providerId,
-										entitySchemaSlug,
-										category: "change",
-										entityId: entity.id,
-										operation: "complete",
-										externalId: entity.externalId,
-										resource: "provider-entity-import",
-										entitySchemaPluginId: entity.entitySchemaPluginId,
-									},
+					changes: {
+						triggers: [
+							{
+								scopeUserId: userId,
+								change: {
+									providerId,
+									entitySchemaSlug,
+									category: "change",
+									entityId: entity.id,
+									operation: "complete",
+									externalId: entity.externalId,
+									resource: "provider-entity-import",
+									entitySchemaPluginId: entity.entitySchemaPluginId,
 								},
-							],
-						},
+							},
+						],
 					},
-				]);
-			}).pipe(
-				Effect.provideService(WorkflowInstance, instance),
-				Effect.provideService(WorkflowEngine, makeWorkflowActivityEngine(instance)),
-			);
-		},
-		testTimeout,
-	);
+				},
+			]);
+		}).pipe(
+			Effect.provideService(WorkflowInstance, instance),
+			Effect.provideService(WorkflowEngine, makeWorkflowActivityEngine(instance)),
+		);
+	});
 });

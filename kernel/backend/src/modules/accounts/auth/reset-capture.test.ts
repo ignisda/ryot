@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { BunCrypto } from "@effect/platform-bun";
 import { badRequest, internalError } from "@ryot-io/contract/errors";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
@@ -96,48 +95,42 @@ const capture = (
 	);
 
 layer(BunCrypto.layerSecureRandom)((test) => {
-	test.effect(
-		"listens before initiation and releases resources after capture",
-		() =>
-			Effect.gen(function* () {
-				const state = harness();
-				const runtime = yield* Effect.context();
-				const result = yield* capture(state.transport, (request) => {
-					expect(state.listeners.size).toBe(1);
-					return Effect.runPromiseWith(runtime)(
-						deliverResetLink({
-							email,
-							userId,
-							request,
-							frontendUrl,
-							token: "token",
-							transport: state.transport,
-							revokeToken: state.revokeToken,
-						}).pipe(Effect.as(new Response(null, { status: 200 }))),
-					);
-				});
-				expect(result.resetUrl).toBe(`${frontendUrl}/reset-password?token=token`);
-				expect(state.pending.size).toBe(0);
-				expect(state.listeners.size).toBe(0);
-				expect(state.closed()).toBe(1);
-			}),
-		testTimeout,
+	test.effect("listens before initiation and releases resources after capture", () =>
+		Effect.gen(function* () {
+			const state = harness();
+			const runtime = yield* Effect.context();
+			const result = yield* capture(state.transport, (request) => {
+				expect(state.listeners.size).toBe(1);
+				return Effect.runPromiseWith(runtime)(
+					deliverResetLink({
+						email,
+						userId,
+						request,
+						frontendUrl,
+						token: "token",
+						transport: state.transport,
+						revokeToken: state.revokeToken,
+					}).pipe(Effect.as(new Response(null, { status: 200 }))),
+				);
+			});
+			expect(result.resetUrl).toBe(`${frontendUrl}/reset-password?token=token`);
+			expect(state.pending.size).toBe(0);
+			expect(state.listeners.size).toBe(0);
+			expect(state.closed()).toBe(1);
+		}),
 	);
 
-	test.effect(
-		"reports an initiation failure",
-		() =>
-			Effect.gen(function* () {
-				const failedInitiate = harness();
-				const error = yield* Effect.flip(
-					capture(failedInitiate.transport, () => Promise.reject(new Error("no reset"))),
-				);
-				expect(error).toEqual(internalError(kernelMessage("error.accounts.reset-link-failed")));
-				expect(failedInitiate.pending.size).toBe(0);
-				expect(failedInitiate.listeners.size).toBe(0);
-				expect(failedInitiate.closed()).toBe(1);
-			}),
-		testTimeout,
+	test.effect("reports an initiation failure", () =>
+		Effect.gen(function* () {
+			const failedInitiate = harness();
+			const error = yield* Effect.flip(
+				capture(failedInitiate.transport, () => Promise.reject(new Error("no reset"))),
+			);
+			expect(error).toEqual(internalError(kernelMessage("error.accounts.reset-link-failed")));
+			expect(failedInitiate.pending.size).toBe(0);
+			expect(failedInitiate.listeners.size).toBe(0);
+			expect(failedInitiate.closed()).toBe(1);
+		}),
 	);
 
 	test.effect(
@@ -214,49 +207,45 @@ layer(BunCrypto.layerSecureRandom)((test) => {
 				expect(state.pending.size).toBe(0);
 				expect(state.closed()).toBe(2);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"interrupts a pending capture and allows a different email concurrently",
-		() =>
-			Effect.gen(function* () {
-				const state = harness();
-				const runtime = yield* Effect.context();
-				const started = yield* Deferred.make<void>();
-				const finish = yield* Deferred.make<void>();
-				const fiber = yield* capture(state.transport, () => {
-					Effect.runSyncWith(runtime)(Deferred.succeed(started, undefined));
-					return Effect.runPromiseWith(runtime)(
-						Deferred.await(finish).pipe(Effect.as(new Response(null))),
-					);
-				}).pipe(Effect.forkChild);
-				yield* Deferred.await(started);
-				const other = yield* capture(
-					state.transport,
-					(request) =>
-						Effect.runPromiseWith(runtime)(
-							deliverResetLink({
-								userId,
-								request,
-								frontendUrl,
-								token: "other",
-								transport: state.transport,
-								email: "other@example.test",
-								revokeToken: state.revokeToken,
-							}).pipe(Effect.as(new Response(null))),
-						),
-					"other@example.test",
+	test.effect("interrupts a pending capture and allows a different email concurrently", () =>
+		Effect.gen(function* () {
+			const state = harness();
+			const runtime = yield* Effect.context();
+			const started = yield* Deferred.make<void>();
+			const finish = yield* Deferred.make<void>();
+			const fiber = yield* capture(state.transport, () => {
+				Effect.runSyncWith(runtime)(Deferred.succeed(started, undefined));
+				return Effect.runPromiseWith(runtime)(
+					Deferred.await(finish).pipe(Effect.as(new Response(null))),
 				);
-				expect(other.resetUrl).toContain("other");
-				expect(state.pending.size).toBe(1);
-				yield* Fiber.interrupt(fiber);
-				yield* Deferred.succeed(finish, undefined);
-				expect(state.pending.size).toBe(0);
-				expect(state.listeners.size).toBe(0);
-				expect(state.closed()).toBe(2);
-			}),
-		testTimeout,
+			}).pipe(Effect.forkChild);
+			yield* Deferred.await(started);
+			const other = yield* capture(
+				state.transport,
+				(request) =>
+					Effect.runPromiseWith(runtime)(
+						deliverResetLink({
+							userId,
+							request,
+							frontendUrl,
+							token: "other",
+							transport: state.transport,
+							email: "other@example.test",
+							revokeToken: state.revokeToken,
+						}).pipe(Effect.as(new Response(null))),
+					),
+				"other@example.test",
+			);
+			expect(other.resetUrl).toContain("other");
+			expect(state.pending.size).toBe(1);
+			yield* Fiber.interrupt(fiber);
+			yield* Deferred.succeed(finish, undefined);
+			expect(state.pending.size).toBe(0);
+			expect(state.listeners.size).toBe(0);
+			expect(state.closed()).toBe(2);
+		}),
 	);
 
 	test.effect(
@@ -292,6 +281,5 @@ layer(BunCrypto.layerSecureRandom)((test) => {
 				expect(state.listeners.size).toBe(0);
 				expect(state.closed()).toBe(1);
 			}),
-		testTimeout,
 	);
 });

@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { IntegrationId, PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { sql } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 
@@ -81,236 +80,223 @@ layer(
 		Layer.provideMerge(makeConfigProviderLayer()),
 	),
 )((test) => {
-	test.effect(
-		"lists enabled yank integrations only for active users",
-		() =>
-			Effect.gen(function* () {
-				const database = yield* DatabaseSession;
-				const repository = yield* IntegrationsRepository;
-				const activeUserId = UserId.make("active-yank-user");
-				const disabledUserId = UserId.make("disabled-yank-user");
-				const pluginId = "yank-listing-fixture-plugin";
-				const activeInstallationId = "active-yank-installation";
-				const disabledInstallationId = "disabled-yank-installation";
-				const activeYankId = IntegrationId.make("active-yank-integration");
-				const disabledUserYankId = IntegrationId.make("disabled-user-yank-integration");
-				const disabledIntegrationId = IntegrationId.make("disabled-integration");
-				const nonYankId = IntegrationId.make("non-yank-integration");
+	test.effect("lists enabled yank integrations only for active users", () =>
+		Effect.gen(function* () {
+			const database = yield* DatabaseSession;
+			const repository = yield* IntegrationsRepository;
+			const activeUserId = UserId.make("active-yank-user");
+			const disabledUserId = UserId.make("disabled-yank-user");
+			const pluginId = "yank-listing-fixture-plugin";
+			const activeInstallationId = "active-yank-installation";
+			const disabledInstallationId = "disabled-yank-installation";
+			const activeYankId = IntegrationId.make("active-yank-integration");
+			const disabledUserYankId = IntegrationId.make("disabled-user-yank-integration");
+			const disabledIntegrationId = IntegrationId.make("disabled-integration");
+			const nonYankId = IntegrationId.make("non-yank-integration");
 
-				yield* database.run((db) =>
-					db.insert(tables.user).values([
-						{ name: "Active", id: activeUserId, email: "active-yank@example.test" },
-						{
-							name: "Disabled",
-							id: disabledUserId,
-							disabledAt: timestamp,
-							email: "disabled-yank@example.test",
-						},
-					]),
-				);
-				yield* database.run((db) =>
-					db
-						.insert(tables.plugin)
-						.values({
-							id: pluginId,
-							status: "inactive",
-							packageId: PluginPackageId.make("fixture/yank"),
-						}),
-				);
-				yield* database.run((db) =>
-					db.insert(tables.pluginInstallation).values([
-						{ pluginId, userId: activeUserId, id: activeInstallationId },
-						{ pluginId, userId: disabledUserId, id: disabledInstallationId },
-					]),
-				);
-
-				const yankIntegration = {
-					lot: "yank",
-					isDisabled: false,
-					userId: activeUserId,
-					providerSpecifics: {},
-					provider: "fixture-yank",
-					clientProviderSpecifics: {},
-					pluginInstallationId: activeInstallationId,
-					extraSettings: { disableOnContinuousErrors: false },
-				} satisfies typeof tables.integration.$inferInsert;
-				yield* database.run((db) =>
-					db.insert(tables.integration).values([
-						{ ...yankIntegration, id: activeYankId },
-						{
-							...yankIntegration,
-							id: disabledUserYankId,
-							userId: disabledUserId,
-							pluginInstallationId: disabledInstallationId,
-						},
-						{ ...yankIntegration, isDisabled: true, id: disabledIntegrationId },
-						{ ...yankIntegration, lot: "push", id: nonYankId },
-					]),
-				);
-
-				expect(
-					(yield* repository.listEnabledYankIntegrations({ userId: null })).map(({ id }) => id),
-				).toEqual([activeYankId]);
-				expect(
-					(yield* repository.listEnabledYankIntegrations({ userId: activeUserId })).map(
-						({ id }) => id,
-					),
-				).toEqual([activeYankId]);
-				expect(yield* repository.listEnabledYankIntegrations({ userId: disabledUserId })).toEqual(
-					[],
-				);
-				expect(yield* repository.isUserDisabled({ userId: disabledUserId })).toBe(true);
-				expect(yield* repository.isUserDisabled({ userId: activeUserId })).toBe(false);
-				expect(yield* repository.isUserDisabled({ userId: UserId.make("missing-yank-user") })).toBe(
-					true,
-				);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"pages a user's integrations by id after the cursor",
-		() =>
-			Effect.gen(function* () {
-				const database = yield* DatabaseSession;
-				const repository = yield* IntegrationsRepository;
-				const userId = UserId.make("paged-user");
-				const pluginId = "paged-fixture-plugin";
-				const pluginInstallationId = "paged-installation";
-				yield* database.run((db) =>
-					db.insert(tables.user).values({ id: userId, name: "Paged", email: "paged@example.test" }),
-				);
-				yield* database.run((db) =>
-					db
-						.insert(tables.plugin)
-						.values({
-							id: pluginId,
-							status: "inactive",
-							packageId: PluginPackageId.make("fixture/paged"),
-						}),
-				);
-				yield* database.run((db) =>
-					db
-						.insert(tables.pluginInstallation)
-						.values({ userId, pluginId, id: pluginInstallationId }),
-				);
-				const first = IntegrationId.make("paged-a");
-				const second = IntegrationId.make("paged-b");
-				const third = IntegrationId.make("paged-c");
-				const disabled = IntegrationId.make("paged-disabled");
-				const ids = [first, second, third, disabled];
-				yield* database.run((db) =>
-					db
-						.insert(tables.integration)
-						.values(
-							ids.map((id) => ({
-								id,
-								userId,
-								lot: "push" as const,
-								pluginInstallationId,
-								providerSpecifics: {},
-								provider: "fixture-push",
-								clientProviderSpecifics: {},
-								isDisabled: id === disabled,
-								extraSettings: { disableOnContinuousErrors: false },
-							})),
-						),
-				);
-				const page = (afterId?: string) =>
-					repository
-						.listPageForUser({ userId, afterId, limit: 2, isDisabled: false })
-						.pipe(
-							Effect.map(({ items, nextAfterId }) => ({
-								nextAfterId,
-								ids: items.map(({ id }) => id),
-							})),
-						);
-
-				expect(yield* page()).toEqual({ nextAfterId: second, ids: [first, second] });
-				expect(yield* page(second)).toEqual({ ids: [third], nextAfterId: null });
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"lists the settings of a user's enabled integrations with a plugin's providers",
-		() =>
-			Effect.gen(function* () {
-				const database = yield* DatabaseSession;
-				const repository = yield* IntegrationsRepository;
-				const userId = UserId.make("server-user");
-				const otherUserId = UserId.make("other-server-user");
-				const pluginId = "server-fixture-plugin";
-				const otherPluginId = "other-server-fixture-plugin";
-				yield* database.run((db) =>
-					db.insert(tables.user).values([
-						{ id: userId, name: "Server", email: "server@example.test" },
-						{ name: "Other", id: otherUserId, email: "other-server@example.test" },
-					]),
-				);
-				yield* database.run((db) =>
-					db.insert(tables.plugin).values([
-						{ id: pluginId, status: "inactive", packageId: PluginPackageId.make("fixture/server") },
-						{
-							id: otherPluginId,
-							status: "inactive",
-							packageId: PluginPackageId.make("fixture/other-server"),
-						},
-					]),
-				);
-				yield* database.run((db) =>
-					db.insert(tables.pluginInstallation).values([
-						{ userId, pluginId, id: "server-installation" },
-						{ userId, pluginId: otherPluginId, id: "other-plugin-installation" },
-						{ pluginId, userId: otherUserId, id: "other-user-installation" },
-					]),
-				);
-				const serverIntegration = (
-					id: string,
-					provider: string,
-					pluginInstallationId: string,
-					overrides: Partial<typeof tables.integration.$inferInsert> = {},
-				) =>
-					({
-						userId,
-						provider,
-						lot: "push",
-						isDisabled: false,
-						pluginInstallationId,
-						id: IntegrationId.make(id),
-						clientProviderSpecifics: {},
-						extraSettings: { disableOnContinuousErrors: false },
-						providerSpecifics: { baseUrl: `https://${id}.lan` },
-						...overrides,
-					}) satisfies typeof tables.integration.$inferInsert;
-				yield* database.run((db) =>
-					db
-						.insert(tables.integration)
-						.values([
-							serverIntegration("greenhouse", "greenhouse", "server-installation"),
-							serverIntegration("nursery", "nursery", "server-installation"),
-							serverIntegration("orchard", "orchard", "server-installation", { isDisabled: true }),
-							serverIntegration("other-plugin", "greenhouse", "other-plugin-installation"),
-							serverIntegration("other-user", "greenhouse", "other-user-installation", {
-								userId: otherUserId,
-							}),
-						]),
-				);
-
-				expect(
-					yield* repository.listPluginProviderSettings({
-						userId,
-						pluginId,
-						providers: ["greenhouse", "orchard"],
+			yield* database.run((db) =>
+				db.insert(tables.user).values([
+					{ name: "Active", id: activeUserId, email: "active-yank@example.test" },
+					{
+						name: "Disabled",
+						id: disabledUserId,
+						disabledAt: timestamp,
+						email: "disabled-yank@example.test",
+					},
+				]),
+			);
+			yield* database.run((db) =>
+				db
+					.insert(tables.plugin)
+					.values({
+						id: pluginId,
+						status: "inactive",
+						packageId: PluginPackageId.make("fixture/yank"),
 					}),
-				).toEqual([
-					{ provider: "greenhouse", providerSpecifics: { baseUrl: "https://greenhouse.lan" } },
-				]);
-				expect(
-					yield* repository.listPluginProviderSettings({ userId, pluginId, providers: [] }),
-				).toEqual([]);
-			}),
-		testTimeout,
+			);
+			yield* database.run((db) =>
+				db.insert(tables.pluginInstallation).values([
+					{ pluginId, userId: activeUserId, id: activeInstallationId },
+					{ pluginId, userId: disabledUserId, id: disabledInstallationId },
+				]),
+			);
+
+			const yankIntegration = {
+				lot: "yank",
+				isDisabled: false,
+				userId: activeUserId,
+				providerSpecifics: {},
+				provider: "fixture-yank",
+				clientProviderSpecifics: {},
+				pluginInstallationId: activeInstallationId,
+				extraSettings: { disableOnContinuousErrors: false },
+			} satisfies typeof tables.integration.$inferInsert;
+			yield* database.run((db) =>
+				db.insert(tables.integration).values([
+					{ ...yankIntegration, id: activeYankId },
+					{
+						...yankIntegration,
+						id: disabledUserYankId,
+						userId: disabledUserId,
+						pluginInstallationId: disabledInstallationId,
+					},
+					{ ...yankIntegration, isDisabled: true, id: disabledIntegrationId },
+					{ ...yankIntegration, lot: "push", id: nonYankId },
+				]),
+			);
+
+			expect(
+				(yield* repository.listEnabledYankIntegrations({ userId: null })).map(({ id }) => id),
+			).toEqual([activeYankId]);
+			expect(
+				(yield* repository.listEnabledYankIntegrations({ userId: activeUserId })).map(
+					({ id }) => id,
+				),
+			).toEqual([activeYankId]);
+			expect(yield* repository.listEnabledYankIntegrations({ userId: disabledUserId })).toEqual([]);
+			expect(yield* repository.isUserDisabled({ userId: disabledUserId })).toBe(true);
+			expect(yield* repository.isUserDisabled({ userId: activeUserId })).toBe(false);
+			expect(yield* repository.isUserDisabled({ userId: UserId.make("missing-yank-user") })).toBe(
+				true,
+			);
+		}),
+	);
+
+	test.effect("pages a user's integrations by id after the cursor", () =>
+		Effect.gen(function* () {
+			const database = yield* DatabaseSession;
+			const repository = yield* IntegrationsRepository;
+			const userId = UserId.make("paged-user");
+			const pluginId = "paged-fixture-plugin";
+			const pluginInstallationId = "paged-installation";
+			yield* database.run((db) =>
+				db.insert(tables.user).values({ id: userId, name: "Paged", email: "paged@example.test" }),
+			);
+			yield* database.run((db) =>
+				db
+					.insert(tables.plugin)
+					.values({
+						id: pluginId,
+						status: "inactive",
+						packageId: PluginPackageId.make("fixture/paged"),
+					}),
+			);
+			yield* database.run((db) =>
+				db.insert(tables.pluginInstallation).values({ userId, pluginId, id: pluginInstallationId }),
+			);
+			const first = IntegrationId.make("paged-a");
+			const second = IntegrationId.make("paged-b");
+			const third = IntegrationId.make("paged-c");
+			const disabled = IntegrationId.make("paged-disabled");
+			const ids = [first, second, third, disabled];
+			yield* database.run((db) =>
+				db
+					.insert(tables.integration)
+					.values(
+						ids.map((id) => ({
+							id,
+							userId,
+							lot: "push" as const,
+							pluginInstallationId,
+							providerSpecifics: {},
+							provider: "fixture-push",
+							clientProviderSpecifics: {},
+							isDisabled: id === disabled,
+							extraSettings: { disableOnContinuousErrors: false },
+						})),
+					),
+			);
+			const page = (afterId?: string) =>
+				repository
+					.listPageForUser({ userId, afterId, limit: 2, isDisabled: false })
+					.pipe(
+						Effect.map(({ items, nextAfterId }) => ({
+							nextAfterId,
+							ids: items.map(({ id }) => id),
+						})),
+					);
+
+			expect(yield* page()).toEqual({ nextAfterId: second, ids: [first, second] });
+			expect(yield* page(second)).toEqual({ ids: [third], nextAfterId: null });
+		}),
+	);
+
+	test.effect("lists the settings of a user's enabled integrations with a plugin's providers", () =>
+		Effect.gen(function* () {
+			const database = yield* DatabaseSession;
+			const repository = yield* IntegrationsRepository;
+			const userId = UserId.make("server-user");
+			const otherUserId = UserId.make("other-server-user");
+			const pluginId = "server-fixture-plugin";
+			const otherPluginId = "other-server-fixture-plugin";
+			yield* database.run((db) =>
+				db.insert(tables.user).values([
+					{ id: userId, name: "Server", email: "server@example.test" },
+					{ name: "Other", id: otherUserId, email: "other-server@example.test" },
+				]),
+			);
+			yield* database.run((db) =>
+				db.insert(tables.plugin).values([
+					{ id: pluginId, status: "inactive", packageId: PluginPackageId.make("fixture/server") },
+					{
+						id: otherPluginId,
+						status: "inactive",
+						packageId: PluginPackageId.make("fixture/other-server"),
+					},
+				]),
+			);
+			yield* database.run((db) =>
+				db.insert(tables.pluginInstallation).values([
+					{ userId, pluginId, id: "server-installation" },
+					{ userId, pluginId: otherPluginId, id: "other-plugin-installation" },
+					{ pluginId, userId: otherUserId, id: "other-user-installation" },
+				]),
+			);
+			const serverIntegration = (
+				id: string,
+				provider: string,
+				pluginInstallationId: string,
+				overrides: Partial<typeof tables.integration.$inferInsert> = {},
+			) =>
+				({
+					userId,
+					provider,
+					lot: "push",
+					isDisabled: false,
+					pluginInstallationId,
+					id: IntegrationId.make(id),
+					clientProviderSpecifics: {},
+					extraSettings: { disableOnContinuousErrors: false },
+					providerSpecifics: { baseUrl: `https://${id}.lan` },
+					...overrides,
+				}) satisfies typeof tables.integration.$inferInsert;
+			yield* database.run((db) =>
+				db
+					.insert(tables.integration)
+					.values([
+						serverIntegration("greenhouse", "greenhouse", "server-installation"),
+						serverIntegration("nursery", "nursery", "server-installation"),
+						serverIntegration("orchard", "orchard", "server-installation", { isDisabled: true }),
+						serverIntegration("other-plugin", "greenhouse", "other-plugin-installation"),
+						serverIntegration("other-user", "greenhouse", "other-user-installation", {
+							userId: otherUserId,
+						}),
+					]),
+			);
+
+			expect(
+				yield* repository.listPluginProviderSettings({
+					userId,
+					pluginId,
+					providers: ["greenhouse", "orchard"],
+				}),
+			).toEqual([
+				{ provider: "greenhouse", providerSpecifics: { baseUrl: "https://greenhouse.lan" } },
+			]);
+			expect(
+				yield* repository.listPluginProviderSettings({ userId, pluginId, providers: [] }),
+			).toEqual([]);
+		}),
 	);
 });
 
@@ -399,7 +385,6 @@ describe("integration client settings projection", () => {
 					);
 					expect(yield* client).toEqual({ kind: "notes" });
 				}),
-			testTimeout,
 		);
 	});
 
@@ -440,7 +425,6 @@ describe("integration client settings projection", () => {
 						kind: "notes",
 					});
 				}),
-			testTimeout,
 		);
 	});
 
@@ -506,7 +490,6 @@ describe("integration client settings projection", () => {
 							?.providerSpecifics,
 					).toMatchObject({ endpoint: "https://other.test" });
 				}),
-			testTimeout,
 		);
 	});
 });

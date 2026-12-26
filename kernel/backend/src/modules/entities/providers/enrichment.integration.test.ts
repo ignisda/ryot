@@ -16,9 +16,8 @@ import {
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { anyOf, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Ref } from "effect";
 
@@ -272,176 +271,158 @@ const notFound = (entityId: EntityId) =>
 	new EntityNotFound({ reason: { entityId, code: "entity-not-found" } });
 
 layer(retryLayer())((test) => {
-	test.effect(
-		"refreshes successful data without changing the stored entity",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				const service = yield* makeEntityEnrichmentService;
-				const entityId = yield* fixture.seed({
-					failed: false,
-					relatedPopulated: true,
-					externalId: "successful-refresh",
-				});
-				const input = {
-					entityId,
-					user: owner,
-					pluginId: fixture.pluginId,
-					action: "refresh" as const,
-					operation: "population" as const,
-				};
-				const before = yield* (yield* EntitiesRepository).getById(entityId);
-				const accepted = yield* service.request(input);
-				assert(accepted.enrichmentRequestId);
-				expect(yield* (yield* EntitiesRepository).getById(entityId)).toEqual(before);
-				expect(
-					(yield* fixture.runs).filter((id) => id === accepted.enrichmentRequestId),
-				).toHaveLength(1);
-			}),
-		testTimeout,
+	test.effect("refreshes successful data without changing the stored entity", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			const service = yield* makeEntityEnrichmentService;
+			const entityId = yield* fixture.seed({
+				failed: false,
+				relatedPopulated: true,
+				externalId: "successful-refresh",
+			});
+			const input = {
+				entityId,
+				user: owner,
+				pluginId: fixture.pluginId,
+				action: "refresh" as const,
+				operation: "population" as const,
+			};
+			const before = yield* (yield* EntitiesRepository).getById(entityId);
+			const accepted = yield* service.request(input);
+			assert(accepted.enrichmentRequestId);
+			expect(yield* (yield* EntitiesRepository).getById(entityId)).toEqual(before);
+			expect(
+				(yield* fixture.runs).filter((id) => id === accepted.enrichmentRequestId),
+			).toHaveLength(1);
+		}),
 	);
-	test.effect(
-		"creates one full retry and preserves the failed request",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				const entityId = yield* fixture.seed({ failed: false, externalId: "rerun" });
-				yield* fixture.reconcilerRequest(entityId, "rerun");
-				yield* fixture.markFailed(entityId);
-				const failed = yield* fixture.latest(entityId);
-				assert(failed);
-				yield* fixture.reconcilerRequest(entityId, "rerun");
-				expect((yield* fixture.runs).filter((id) => id === failed.id)).toEqual([failed.id]);
+	test.effect("creates one full retry and preserves the failed request", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			const entityId = yield* fixture.seed({ failed: false, externalId: "rerun" });
+			yield* fixture.reconcilerRequest(entityId, "rerun");
+			yield* fixture.markFailed(entityId);
+			const failed = yield* fixture.latest(entityId);
+			assert(failed);
+			yield* fixture.reconcilerRequest(entityId, "rerun");
+			expect((yield* fixture.runs).filter((id) => id === failed.id)).toEqual([failed.id]);
+			expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual<unknown>(
+				objectContaining({ enrichmentRequestId: anyOf(String) }),
+			);
+			expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual({
+				enrichmentRequestId: null,
+			});
+			const admitted = yield* fixture.latest(entityId);
+			expect(admitted).toMatchObject({ level: "full", state: "queued", retryOf: failed.id });
+			expect(admitted?.id).not.toBe(failed.id);
+			expect(yield* (yield* EnrichmentRequests).get(failed.id)).toEqual(failed);
+		}),
+	);
+
+	test.effect("retries a failure that never attached to the entity the page shows it on", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			const entityId = yield* fixture.seed({ attached: false, externalId: "unattached" });
+			const failed = yield* fixture.latest(entityId);
+			expect(failed).toMatchObject({ entityId: null, state: "failed" });
+
+			const accepted = yield* retry(owner, entityId, fixture.pluginId);
+			assert(accepted.enrichmentRequestId);
+			expect(yield* fixture.latest(entityId)).toMatchObject({
+				state: "queued",
+				retryOf: failed?.id,
+				id: accepted.enrichmentRequestId,
+			});
+		}),
+	);
+
+	test.effect("retries failures at full even when base and related data are already cached", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			for (const input of [
+				{ level: "base" as const, externalId: "base-failed" },
+				{ basePopulated: true, externalId: "related-failed" },
+				{ relatedPopulated: true, externalId: "cached-failed" },
+			]) {
+				const entityId = yield* fixture.seed(input);
 				expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual<unknown>(
 					objectContaining({ enrichmentRequestId: anyOf(String) }),
 				);
-				expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual({
-					enrichmentRequestId: null,
-				});
-				const admitted = yield* fixture.latest(entityId);
-				expect(admitted).toMatchObject({ level: "full", state: "queued", retryOf: failed.id });
-				expect(admitted?.id).not.toBe(failed.id);
-				expect(yield* (yield* EnrichmentRequests).get(failed.id)).toEqual(failed);
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"retries a failure that never attached to the entity the page shows it on",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				const entityId = yield* fixture.seed({ attached: false, externalId: "unattached" });
-				const failed = yield* fixture.latest(entityId);
-				expect(failed).toMatchObject({ entityId: null, state: "failed" });
-
-				const accepted = yield* retry(owner, entityId, fixture.pluginId);
-				assert(accepted.enrichmentRequestId);
 				expect(yield* fixture.latest(entityId)).toMatchObject({
-					state: "queued",
-					retryOf: failed?.id,
-					id: accepted.enrichmentRequestId,
-				});
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"retries failures at full even when base and related data are already cached",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				for (const input of [
-					{ level: "base" as const, externalId: "base-failed" },
-					{ basePopulated: true, externalId: "related-failed" },
-					{ relatedPopulated: true, externalId: "cached-failed" },
-				]) {
-					const entityId = yield* fixture.seed(input);
-					expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual<unknown>(
-						objectContaining({ enrichmentRequestId: anyOf(String) }),
-					);
-					expect(yield* fixture.latest(entityId)).toMatchObject({
-						level: "full",
-						state: "queued",
-						retryOf: `initial-${entityId}`,
-					});
-				}
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"retries a failed full request when a newer base request succeeded",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				const entityId = yield* fixture.seed({
-					basePopulated: true,
-					externalId: "full-failure-base-success",
-				});
-				const failedFull = yield* fixture.latest(entityId);
-				assert(failedFull);
-				assert(failedFull.sourceGeneration !== null);
-				const requests = yield* EnrichmentRequests;
-				const baseSuccess = yield* requests.ensure({
-					entityId,
-					payload: {},
-					level: "base",
-					language: null,
-					requester: owner.id,
-					operation: "population",
-					pluginId: failedFull.pluginId,
-					id: `base-success-${entityId}`,
-					externalId: failedFull.externalId,
-					entitySchemaSlug: failedFull.entitySchemaSlug,
-					sourceGeneration: failedFull.sourceGeneration,
-					providerId: SandboxProviderId.make(failedFull.providerId),
-					scopeUserId: failedFull.scopeUserId === null ? null : UserId.make(failedFull.scopeUserId),
-				});
-				yield* requests.update(baseSuccess.id, { state: "succeeded" });
-				expect(yield* fixture.latest(entityId)).toMatchObject({
-					level: "base",
-					id: baseSuccess.id,
-					state: "succeeded",
-				});
-
-				expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual<unknown>(
-					objectContaining({ enrichmentRequestId: anyOf(String) }),
-				);
-				expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual({
-					enrichmentRequestId: null,
-				});
-				expect(yield* fixture.latest(entityId, owner, "population", "full")).toMatchObject({
 					level: "full",
 					state: "queued",
-					retryOf: failedFull.id,
+					retryOf: `initial-${entityId}`,
 				});
-			}),
-		testTimeout,
+			}
+		}),
 	);
 
-	test.effect(
-		"retries a cancelled request but not missing or successful work",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				const cancelled = yield* fixture.seed({ state: "cancelled", externalId: "cancelled" });
-				expect(yield* retry(owner, cancelled, fixture.pluginId)).toEqual<unknown>(
-					objectContaining({ enrichmentRequestId: anyOf(String) }),
-				);
-				for (const input of [
-					{ failed: false, externalId: "not-failed" },
-					{ externalId: "succeeded", state: "succeeded" as const },
-				]) {
-					const entityId = yield* fixture.seed(input);
-					const before = yield* fixture.runs;
-					expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual({
-						enrichmentRequestId: null,
-					});
-					expect(yield* fixture.runs).toEqual(before);
-				}
-			}),
-		testTimeout,
+	test.effect("retries a failed full request when a newer base request succeeded", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			const entityId = yield* fixture.seed({
+				basePopulated: true,
+				externalId: "full-failure-base-success",
+			});
+			const failedFull = yield* fixture.latest(entityId);
+			assert(failedFull);
+			assert(failedFull.sourceGeneration !== null);
+			const requests = yield* EnrichmentRequests;
+			const baseSuccess = yield* requests.ensure({
+				entityId,
+				payload: {},
+				level: "base",
+				language: null,
+				requester: owner.id,
+				operation: "population",
+				pluginId: failedFull.pluginId,
+				id: `base-success-${entityId}`,
+				externalId: failedFull.externalId,
+				entitySchemaSlug: failedFull.entitySchemaSlug,
+				sourceGeneration: failedFull.sourceGeneration,
+				providerId: SandboxProviderId.make(failedFull.providerId),
+				scopeUserId: failedFull.scopeUserId === null ? null : UserId.make(failedFull.scopeUserId),
+			});
+			yield* requests.update(baseSuccess.id, { state: "succeeded" });
+			expect(yield* fixture.latest(entityId)).toMatchObject({
+				level: "base",
+				id: baseSuccess.id,
+				state: "succeeded",
+			});
+
+			expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual<unknown>(
+				objectContaining({ enrichmentRequestId: anyOf(String) }),
+			);
+			expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual({
+				enrichmentRequestId: null,
+			});
+			expect(yield* fixture.latest(entityId, owner, "population", "full")).toMatchObject({
+				level: "full",
+				state: "queued",
+				retryOf: failedFull.id,
+			});
+		}),
+	);
+
+	test.effect("retries a cancelled request but not missing or successful work", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			const cancelled = yield* fixture.seed({ state: "cancelled", externalId: "cancelled" });
+			expect(yield* retry(owner, cancelled, fixture.pluginId)).toEqual<unknown>(
+				objectContaining({ enrichmentRequestId: anyOf(String) }),
+			);
+			for (const input of [
+				{ failed: false, externalId: "not-failed" },
+				{ externalId: "succeeded", state: "succeeded" as const },
+			]) {
+				const entityId = yield* fixture.seed(input);
+				const before = yield* fixture.runs;
+				expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual({
+					enrichmentRequestId: null,
+				});
+				expect(yield* fixture.runs).toEqual(before);
+			}
+		}),
 	);
 
 	test.effect(
@@ -473,44 +454,37 @@ layer(retryLayer())((test) => {
 					},
 				]);
 			}),
-		testTimeout,
 	);
 
-	test.effect(
-		"answers missing and invisible entities with the same not-found",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				for (const entityId of [
-					EntityId.make("missing-entity"),
-					yield* fixture.seed({
-						userId: owner.id,
-						providerBacked: false,
-						externalId: "invisible-local",
-					}),
-				]) {
-					assertExitFails(
-						yield* Effect.exit(retry(recipient, entityId, fixture.pluginId)),
-						notFound(entityId),
-					);
-				}
-			}),
-		testTimeout,
-	);
-
-	test.effect(
-		"refuses a plugin that does not own the entity",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				const mismatch = yield* fixture.seed({ externalId: "mismatch" });
+	test.effect("answers missing and invisible entities with the same not-found", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			for (const entityId of [
+				EntityId.make("missing-entity"),
+				yield* fixture.seed({
+					userId: owner.id,
+					providerBacked: false,
+					externalId: "invisible-local",
+				}),
+			]) {
 				assertExitFails(
-					yield* Effect.exit(retry(owner, mismatch, PluginId.make("other-plugin"))),
-					refused("plugin-mismatch"),
+					yield* Effect.exit(retry(recipient, entityId, fixture.pluginId)),
+					notFound(entityId),
 				);
-				expect(yield* fixture.latest(mismatch)).toMatchObject({ state: "failed" });
-			}),
-		testTimeout,
+			}
+		}),
+	);
+
+	test.effect("refuses a plugin that does not own the entity", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			const mismatch = yield* fixture.seed({ externalId: "mismatch" });
+			assertExitFails(
+				yield* Effect.exit(retry(owner, mismatch, PluginId.make("other-plugin"))),
+				refused("plugin-mismatch"),
+			);
+			expect(yield* fixture.latest(mismatch)).toMatchObject({ state: "failed" });
+		}),
 	);
 
 	test.effect(
@@ -531,22 +505,18 @@ layer(retryLayer())((test) => {
 				expect(yield* fixture.latest(entityId, recipient)).toBeNull();
 				expect(yield* fixture.runs).toEqual(before);
 			}),
-		testTimeout,
 	);
 });
 
 layer(retryLayer(owner.id))((test) => {
-	test.effect(
-		"retries the caller's private entity with private scope",
-		() =>
-			Effect.gen(function* () {
-				const fixture = yield* RetryFixture;
-				const entityId = yield* fixture.seed({ userId: owner.id, externalId: "private" });
-				expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual<unknown>(
-					objectContaining({ enrichmentRequestId: anyOf(String) }),
-				);
-				expect(yield* fixture.latest(entityId)).toMatchObject({ scopeUserId: owner.id });
-			}),
-		testTimeout,
+	test.effect("retries the caller's private entity with private scope", () =>
+		Effect.gen(function* () {
+			const fixture = yield* RetryFixture;
+			const entityId = yield* fixture.seed({ userId: owner.id, externalId: "private" });
+			expect(yield* retry(owner, entityId, fixture.pluginId)).toEqual<unknown>(
+				objectContaining({ enrichmentRequestId: anyOf(String) }),
+			);
+			expect(yield* fixture.latest(entityId)).toMatchObject({ scopeUserId: owner.id });
+		}),
 	);
 });

@@ -8,9 +8,8 @@ import { defaultUserPreferences } from "@ryot-io/contract/schema/user-preference
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
+import { layer } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer } from "effect";
 
 import { realSandboxLayer } from "#modules/scripts/executions/real-sandbox.test-support";
@@ -74,19 +73,16 @@ const agentLayer = Layer.succeed(
 ).pipe(Layer.provideMerge(realSandboxLayer()), Layer.provide(BunCrypto.layerSecureRandom));
 
 layer(agentLayer)((test) => {
-	test.effect(
-		"refuses a key reused with different code",
-		() =>
-			Effect.gen(function* () {
-				const code = "return 1;";
-				expect((yield* prepare(code, "reused"))._tag).toBe("start");
-				expect((yield* prepare(code, "reused"))._tag).toBe("start");
-				assertExitFails(
-					yield* Effect.exit(prepare("return 2;", "reused")),
-					badRequest(kernelMessage("error.scripts.execution-key-reused")),
-				);
-			}),
-		testTimeout,
+	test.effect("refuses a key reused with different code", () =>
+		Effect.gen(function* () {
+			const code = "return 1;";
+			expect((yield* prepare(code, "reused"))._tag).toBe("start");
+			expect((yield* prepare(code, "reused"))._tag).toBe("start");
+			assertExitFails(
+				yield* Effect.exit(prepare("return 2;", "reused")),
+				badRequest(kernelMessage("error.scripts.execution-key-reused")),
+			);
+		}),
 	);
 
 	test.effect(
@@ -110,7 +106,6 @@ layer(agentLayer)((test) => {
 					},
 				});
 			}),
-		testTimeout,
 	);
 
 	test.effect(
@@ -129,6 +124,5 @@ layer(agentLayer)((test) => {
 					});
 				}
 			}),
-		testTimeout,
 	);
 });
