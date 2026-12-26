@@ -79,6 +79,7 @@ import {
 import type {
 	ArchiveMetadata,
 	ArchiveSectionInput,
+	ArchiveSectionRecord,
 	StreamedSectionPath,
 } from "../archive/sections";
 import { encodeArchiveJsonLine, encodeNdjson, IncrementalSha256 } from "../archive/streaming";
@@ -87,13 +88,13 @@ import { BackupStaging } from "../staging";
 import { BackupExportRepository, type BackupPropertyReferenceDeclaration } from "./repository";
 
 type ExportCursors = {
-	entities: string | undefined;
-	reminders: string | undefined;
-	dependencies: string | undefined;
-	integrations: string | undefined;
-	relationships: string | undefined;
-	calendar: undefined | { slug: string; pluginId: string };
-	foldValues: undefined | { entityId: string; pluginId: string };
+	entities: null | string | undefined;
+	reminders: null | string | undefined;
+	dependencies: null | string | undefined;
+	integrations: null | string | undefined;
+	relationships: null | string | undefined;
+	calendar: null | undefined | { slug: string; pluginId: string };
+	foldValues: null | undefined | { entityId: string; pluginId: string };
 };
 
 const emptyCursors = (): ExportCursors => ({
@@ -401,30 +402,6 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 				const pluginKeyById = new Map(
 					installedPlugins.map((plugin) => [plugin.id, pluginPackageKey(plugin)]),
 				);
-				return {
-					pluginByKey,
-					pluginKeyById,
-					privatePlugins,
-					installedPlugins,
-					pluginIdForKey: (pluginKey: null | string) =>
-						pluginKey ? pluginByKey.get(pluginKey)?.id : null,
-					definitionSnapshots: [
-						definitions,
-						...privateDefinitionSnapshots(privatePlugins).values(),
-					],
-					...definitionLookups(definitions, privateDefinitionSnapshots(privatePlugins)),
-				};
-			});
-
-			type BackupExportContext = Effect.Success<ReturnType<typeof readExportContext>>;
-
-			const readExportData = Effect.fn("BackupExportSnapshot.readExportData")(function* (
-				userId: UserId,
-				context: BackupExportContext,
-				runId: BackupRunId,
-				cursors: ExportCursors,
-				includeMetadata: boolean,
-			) {
 				const profile = yield* auth.getPortableProfile(userId);
 				if (!profile) {
 					return yield* archiveError("invalid_entry", "Backup user does not exist");
@@ -440,27 +417,69 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						"installations.ndjson",
 					);
 				}
-				const { pluginKeyById, privatePlugins, installedPlugins } = context;
-				const getEntitySchema = (entity: PortableEntityRecord) =>
-					context.entitySchema(entity.entitySchemaSlug, entity.entitySchemaPluginId);
 				const installedPluginIds = new Set(installedPlugins.map(({ id }) => id));
 				const storedInstallations = allStoredInstallations.filter(({ pluginId }) =>
 					installedPluginIds.has(pluginId),
 				);
-				const userEntities = yield* entities.listUserEntitiesForBackup(userId, {
-					limit: exportPageSize,
-					afterId: cursors.entities,
-				});
-				const dependencyRows = yield* staging.listRecords(
-					runId,
-					"entity-dependencies.ndjson",
-					cursors.dependencies,
-					exportPageSize,
-				);
+				const privatePluginIds = new Set(privatePlugins.map(({ id }) => id));
+				const installationById = new Map(allStoredInstallations.map((state) => [state.id, state]));
+				const privateDefinitions = privateDefinitionSnapshots(privatePlugins);
+				return {
+					profile,
+					pluginByKey,
+					pluginKeyById,
+					privatePlugins,
+					installationById,
+					privatePluginIds,
+					installedPlugins,
+					storedInstallations,
+					definitionSnapshots: [definitions, ...privateDefinitions.values()],
+					pluginIdForKey: (pluginKey: null | string) =>
+						pluginKey ? pluginByKey.get(pluginKey)?.id : null,
+					...definitionLookups(definitions, privateDefinitions),
+				};
+			});
+
+			type BackupExportContext = Effect.Success<ReturnType<typeof readExportContext>>;
+
+			const readExportData = Effect.fn("BackupExportSnapshot.readExportData")(function* (
+				userId: UserId,
+				context: BackupExportContext,
+				runId: BackupRunId,
+				cursors: ExportCursors,
+				includeMetadata: boolean,
+			) {
+				const {
+					profile,
+					pluginKeyById,
+					privatePlugins,
+					installedPlugins,
+					installationById,
+					privatePluginIds,
+					storedInstallations,
+				} = context;
+				const getEntitySchema = (entity: PortableEntityRecord) =>
+					context.entitySchema(entity.entitySchemaSlug, entity.entitySchemaPluginId);
+				const userEntities =
+					cursors.entities === null
+						? []
+						: yield* entities.listUserEntitiesForBackup(userId, {
+								limit: exportPageSize,
+								afterId: cursors.entities,
+							});
+				const dependencyRows =
+					cursors.dependencies === null
+						? []
+						: yield* staging.listRecords(
+								runId,
+								"entity-dependencies.ndjson",
+								cursors.dependencies,
+								exportPageSize,
+							);
 				const dependencies = yield* entities.listGlobalEntitiesByIdsForBackup(
 					dependencyRows.map(({ id }) => EntityId.make(id)),
 				);
-				const privatePluginIds = new Set(privatePlugins.map(({ id }) => id));
+
 				if (
 					dependencies.some(
 						({ entitySchemaPluginId }) =>
@@ -472,26 +491,41 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						"Backup private entity cannot be exported as a global dependency",
 					);
 				}
-				const storedRelationships = yield* relationships.listUserRelationshipsForBackup(userId, {
-					limit: exportPageSize,
-					afterId: cursors.relationships,
-				});
-				const storedIntegrations = yield* integrations.listForBackup(userId, {
-					limit: exportPageSize,
-					afterId: cursors.integrations,
-				});
-				const storedReminders = yield* exportRepository.listReminders(userId, {
-					limit: exportPageSize,
-					afterId: cursors.reminders,
-				});
-				const storedCalendarOverrides = yield* exportRepository.listCalendarSourceOverrides(
-					userId,
-					{ limit: exportPageSize, after: cursors.calendar },
-				);
-				const storedFoldValues = yield* exportRepository.listFoldValues(userId, {
-					limit: exportPageSize,
-					after: cursors.foldValues,
-				});
+				const storedRelationships =
+					cursors.relationships === null
+						? []
+						: yield* relationships.listUserRelationshipsForBackup(userId, {
+								limit: exportPageSize,
+								afterId: cursors.relationships,
+							});
+				const storedIntegrations =
+					cursors.integrations === null
+						? []
+						: yield* integrations.listForBackup(userId, {
+								limit: exportPageSize,
+								afterId: cursors.integrations,
+							});
+				const storedReminders =
+					cursors.reminders === null
+						? []
+						: yield* exportRepository.listReminders(userId, {
+								limit: exportPageSize,
+								afterId: cursors.reminders,
+							});
+				const storedCalendarOverrides =
+					cursors.calendar === null
+						? []
+						: yield* exportRepository.listCalendarSourceOverrides(userId, {
+								limit: exportPageSize,
+								after: cursors.calendar,
+							});
+				const storedFoldValues =
+					cursors.foldValues === null
+						? []
+						: yield* exportRepository.listFoldValues(userId, {
+								limit: exportPageSize,
+								after: cursors.foldValues,
+							});
 				const lastFoldValue = storedFoldValues.at(-1);
 				const foldValueRecords = storedFoldValues.flatMap((row) => {
 					const pluginKey = pluginKeyById.get(row.pluginId);
@@ -588,7 +622,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 							} satisfies ArchiveRelationship;
 						}),
 				);
-				const installationById = new Map(allStoredInstallations.map((state) => [state.id, state]));
+
 				const requireInstallation = (installationId: null | string, message: string) => {
 					if (installationId === null) {
 						return Effect.succeed(null);
@@ -611,7 +645,9 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 					});
 				}
 				const referencedInstallationIds = new Set(
-					yield* exportRepository.listReferencedInstallationIds(userId, pluginRecordLimit + 1),
+					includeMetadata
+						? yield* exportRepository.listReferencedInstallationIds(userId, pluginRecordLimit + 1)
+						: [],
 				);
 				const application = includeMetadata ? yield* applications.defaultFor(userId) : null;
 				const portableHome = (home: NonNullable<typeof application>["home"]) =>
@@ -776,25 +812,16 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 					entities: yield* Effect.forEach(userEntities, (entity) =>
 						toArchiveEntity(entity, pluginKeyById),
 					),
-					hasRecords:
-						userEntities.length +
-							dependencyRows.length +
-							storedRelationships.length +
-							storedIntegrations.length +
-							storedReminders.length +
-							storedFoldValues.length +
-							storedCalendarOverrides.length >
-						0,
 					nextCursors: {
-						entities: userEntities.at(-1)?.id ?? cursors.entities,
-						reminders: storedReminders.at(-1)?.id ?? cursors.reminders,
-						calendar: storedCalendarOverrides.at(-1) ?? cursors.calendar,
-						dependencies: dependencyRows.at(-1)?.id ?? cursors.dependencies,
-						integrations: storedIntegrations.at(-1)?.id ?? cursors.integrations,
-						relationships: storedRelationships.at(-1)?.id ?? cursors.relationships,
+						entities: userEntities.at(-1)?.id ?? null,
+						reminders: storedReminders.at(-1)?.id ?? null,
+						dependencies: dependencyRows.at(-1)?.id ?? null,
+						calendar: storedCalendarOverrides.at(-1) ?? null,
+						integrations: storedIntegrations.at(-1)?.id ?? null,
+						relationships: storedRelationships.at(-1)?.id ?? null,
 						foldValues: lastFoldValue
 							? { entityId: lastFoldValue.entityId, pluginId: lastFoldValue.pluginId }
-							: cursors.foldValues,
+							: null,
 					} satisfies ExportCursors,
 					privatePlugins: yield* Effect.forEach(includeMetadata ? privatePlugins : [], (plugin) =>
 						Effect.gen(function* () {
@@ -932,7 +959,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 				runId: BackupRunId,
 				cursors: ExportCursors,
 				includeMetadata: boolean,
-				includeEvents: boolean,
+
 				context: BackupExportContext,
 			) {
 				const data = yield* readExportData(userId, context, runId, cursors, includeMetadata);
@@ -990,6 +1017,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						propertiesSchema: plugin.configSchema,
 					});
 				}
+				const integrationSettings = [];
 				for (const integration of data.integrations) {
 					const plugin =
 						integration.packageKey === null ? undefined : pluginByKey.get(integration.packageKey);
@@ -1008,6 +1036,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						propertiesSchema: settingsSchema,
 						properties: integration.providerSpecifics,
 					}).pipe(Effect.mapError((error) => archiveError("invalid_entry", error.message)));
+					integrationSettings.push({ integration, settingsSchema });
 					additionalPropertyRecords.push({
 						propertiesSchema: settingsSchema,
 						properties: integration.providerSpecifics,
@@ -1133,10 +1162,9 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 				}
 				let eventCount = 0;
 				const eventsHash = new IncrementalSha256();
-				if (includeEvents) {
+				const done = Object.values(data.nextCursors).every((cursor) => cursor === null);
+				if (done) {
 					yield* fs.writeFile(eventsPath, new Uint8Array(0));
-				}
-				if (includeEvents) {
 					yield* eachEventPage(userId, pluginKeyById, transientEvidenceSchemas(context), (page) =>
 						Effect.gen(function* () {
 							const pageLocators = new Map<string, ManagedAssetLocator>();
@@ -1156,7 +1184,10 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 							for (const asset of pageAssets) {
 								if (!managedAssets.some((existing) => existing.sha256 === asset.sha256)) {
 									managedAssets.push(asset);
-									if (managedAssets.length + 13 > ARCHIVE_LIMITS.maxEntryCount) {
+									if (
+										managedAssets.length + ARCHIVE_SECTION_PATHS.length >
+										ARCHIVE_LIMITS.maxEntryCount
+									) {
 										return yield* archiveError(
 											"entry_count_exceeded",
 											"Backup asset entry limit exceeded",
@@ -1252,19 +1283,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 					});
 				}
 				const restoredIntegrations: ArchiveIntegration[] = [];
-				for (const integration of data.integrations) {
-					const plugin =
-						integration.packageKey === null ? undefined : pluginByKey.get(integration.packageKey);
-					const settingsSchema = resolveIntegrationSettingsSchema(
-						integration,
-						plugin?.integrationProviders,
-					);
-					if (!settingsSchema) {
-						return yield* archiveError(
-							"invalid_entry",
-							"Backup references unavailable integration provider",
-						);
-					}
+				for (const { integration, settingsSchema } of integrationSettings) {
 					restoredIntegrations.push({
 						...integration,
 						providerSpecifics: yield* transformProperties(
@@ -1306,10 +1325,10 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						definitionContract: archivePluginDefinitionContract(manifest),
 					}));
 				return {
+					done,
 					records,
 					managedAssets,
 					requiredPlugins,
-					hasRecords: data.hasRecords,
 					nextCursors: data.nextCursors,
 					redactions: [...new Set(redactions)].sort(),
 					events: { path: eventsPath, count: eventCount, ...eventsHash.digest() },
@@ -1377,18 +1396,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						}
 					}
 					yield* exportRepository.discoverDependencies(runId, userId, declarations);
-					const installationMetadata = yield* installations.listHydratedForUser(
-						userId,
-						pluginRecordLimit + 1,
-					);
-					if (installationMetadata.length > pluginRecordLimit) {
-						return yield* archiveError(
-							"count_mismatch",
-							"Installation metadata limit exceeded",
-							"installations.ndjson",
-						);
-					}
-					for (const state of installationMetadata) {
+					for (const state of context.storedInstallations) {
 						const plugin = context.installedPlugins.find(({ id }) => id === state.pluginId);
 						if (!plugin) {
 							continue;
@@ -1415,14 +1423,22 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						.discoverSnapshotDependencies(runId, declarations)
 						.pipe(Effect.repeat({ while: (count) => count > 0 }));
 					let totalBytes = 0;
-					const spool = <A, I>(path: StreamedSectionPath, codec: Schema.Codec<A, I>) => {
+					const codecs: {
+						[P in StreamedSectionPath]: Schema.Codec<
+							ArchiveSectionRecord<P>,
+							(typeof ARCHIVE_CODECS)[P]["Encoded"]
+						>;
+					} = ARCHIVE_CODECS;
+					const spool = <P extends StreamedSectionPath>(path: P) => {
 						const hash = new IncrementalSha256();
 						const filePath = `${eventsPath}.${path}`;
 						let count = 0;
-						const append = Effect.fnUntraced(function* (records: ReadonlyArray<A>) {
+						const append = Effect.fnUntraced(function* (
+							records: ReadonlyArray<ArchiveSectionRecord<P>>,
+						) {
 							for (const record of records) {
 								const chunk = yield* Effect.try({
-									try: () => encodeArchiveJsonLine(codec, record, path),
+									try: () => encodeArchiveJsonLine(codecs[path], record, path),
 									catch: (error) =>
 										error instanceof BackupArchiveError
 											? error
@@ -1456,27 +1472,21 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						};
 					};
 					const spools = {
-						entities: spool("entities.ndjson", ARCHIVE_CODECS["entities.ndjson"]),
-						trackers: spool("trackers.ndjson", ARCHIVE_CODECS["trackers.ndjson"]),
-						reminders: spool("reminders.ndjson", ARCHIVE_CODECS["reminders.ndjson"]),
-						foldValues: spool("fold-values.ndjson", ARCHIVE_CODECS["fold-values.ndjson"]),
-						sharedPages: spool("shared-pages.ndjson", ARCHIVE_CODECS["shared-pages.ndjson"]),
-						integrations: spool("integrations.ndjson", ARCHIVE_CODECS["integrations.ndjson"]),
-						relationships: spool("relationships.ndjson", ARCHIVE_CODECS["relationships.ndjson"]),
-						entityDependencies: spool(
-							"entity-dependencies.ndjson",
-							ARCHIVE_CODECS["entity-dependencies.ndjson"],
-						),
-						calendarSourceOverrides: spool(
-							"calendar-source-overrides.ndjson",
-							ARCHIVE_CODECS["calendar-source-overrides.ndjson"],
-						),
+						entities: spool("entities.ndjson"),
+						trackers: spool("trackers.ndjson"),
+						reminders: spool("reminders.ndjson"),
+						foldValues: spool("fold-values.ndjson"),
+						sharedPages: spool("shared-pages.ndjson"),
+						integrations: spool("integrations.ndjson"),
+						relationships: spool("relationships.ndjson"),
+						entityDependencies: spool("entity-dependencies.ndjson"),
+						calendarSourceOverrides: spool("calendar-source-overrides.ndjson"),
 					};
 					for (const section of Object.values(spools)) {
 						yield* fs.writeFile(section.path, new Uint8Array(0));
 					}
 					let cursors = emptyCursors();
-					let first = true;
+
 					let metadata: undefined | ArchiveMetadata;
 					const assetsBySha = new Map<
 						string,
@@ -1556,24 +1566,22 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						}
 						return yield* Effect.void;
 					});
-					let hasRecords = true;
-					while (hasRecords) {
+					let eventSection:
+						undefined | Effect.Success<ReturnType<typeof prepareExportPage>>["events"];
+					while (!eventSection) {
 						const page = yield* prepareExportPage(
 							userId,
 							eventsPath,
 							runId,
 							cursors,
-							first,
-							false,
+							metadata === undefined,
 							context,
 						);
-						if (first) {
-							metadata = {
-								profile: page.records.profile,
-								installations: page.records.installations,
-								privatePlugins: page.records.privatePlugins,
-							};
-						}
+						metadata ??= {
+							profile: page.records.profile,
+							installations: page.records.installations,
+							privatePlugins: page.records.privatePlugins,
+						};
 						yield* spools.entities.append(page.records.entities);
 						yield* spools.entityDependencies.append(page.records.entityDependencies);
 						yield* spools.relationships.append(page.records.relationships);
@@ -1583,20 +1591,10 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						yield* spools.calendarSourceOverrides.append(page.records.calendarSourceOverrides);
 						yield* retainSummary(page);
 						cursors = page.nextCursors;
-						hasRecords = page.hasRecords;
-						first = false;
+						if (page.done) {
+							eventSection = page.events;
+						}
 					}
-					const eventPage = yield* prepareExportPage(
-						userId,
-						eventsPath,
-						runId,
-						cursors,
-						false,
-						true,
-						context,
-					);
-					yield* retainSummary(eventPage);
-
 					if (!metadata) {
 						return yield* archiveError("invalid_entry", "Backup metadata is unavailable");
 					}
@@ -1707,11 +1705,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						requiredPlugins: [...requiredByPackage.values()],
 						sections: [
 							...sections,
-							{
-								...eventPage.events,
-								path: "events.ndjson" as const,
-								filePath: eventPage.events.path,
-							},
+							{ ...eventSection, filePath: eventSection.path, path: "events.ndjson" as const },
 						],
 					};
 				},

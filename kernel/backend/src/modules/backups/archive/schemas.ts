@@ -47,6 +47,8 @@ import {
 	decodeDataRelationshipRecord,
 } from "#modules/data-records/decoder";
 
+import { STREAMED_SECTION_PATHS } from "./sections";
+
 const nonNegativeInteger = Schema.Finite.pipe(
 	Schema.check(Schema.isInt()),
 	Schema.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -60,16 +62,7 @@ export const ARCHIVE_SECTION_PATHS = [
 	"profile.json",
 	"private-plugins.ndjson",
 	"installations.ndjson",
-	"entities.ndjson",
-	"entity-dependencies.ndjson",
-	"relationships.ndjson",
-	"events.ndjson",
-	"trackers.ndjson",
-	"calendar-source-overrides.ndjson",
-	"integrations.ndjson",
-	"reminders.ndjson",
-	"fold-values.ndjson",
-	"shared-pages.ndjson",
+	...STREAMED_SECTION_PATHS,
 ] as const;
 
 export type ArchiveSectionPath = (typeof ARCHIVE_SECTION_PATHS)[number];

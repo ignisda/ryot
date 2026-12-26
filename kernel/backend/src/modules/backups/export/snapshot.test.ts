@@ -174,32 +174,23 @@ const installationRow = (input: {
 	updatedAt: new Date("2026-08-24T12:00:00.000Z"),
 });
 
+const makeExportReads = Effect.all({
+	privateReads: Ref.make(0),
+	portableReads: Ref.make(0),
+	integrationReads: Ref.make(0),
+	installationReads: Ref.make(0),
+});
 class FakeExportReads extends Context.Service<
 	FakeExportReads,
-	{ readonly privateReads: Effect.Effect<number>; readonly portableReads: Effect.Effect<number> }
+	Effect.Success<typeof makeExportReads>
 >()("@ryot-io/kernel-backend/modules/backups/export/snapshot.test/FakeExportReads") {}
-
-const makeExportReads = Effect.gen(function* () {
-	const privateReads = yield* Ref.make(0);
-	const portableReads = yield* Ref.make(0);
-	return {
-		privateReads,
-		portableReads,
-		service: FakeExportReads.of({
-			privateReads: Ref.get(privateReads),
-			portableReads: Ref.get(portableReads),
-		}),
-	};
-});
 
 const withExportReads = <A, E, R>(
 	build: (reads: Effect.Success<typeof makeExportReads>) => Layer.Layer<A, E, R>,
 ) =>
 	Layer.unwrap(
 		makeExportReads.pipe(
-			Effect.map((reads) =>
-				Layer.merge(build(reads), Layer.succeed(FakeExportReads, reads.service)),
-			),
+			Effect.map((reads) => Layer.merge(build(reads), Layer.succeed(FakeExportReads, reads))),
 		),
 	);
 
@@ -882,7 +873,10 @@ const eventPagesExportLayer = withExportReads((reads) =>
 								: [],
 						),
 				}),
-				Layer.mock(IntegrationsRepository, { listForBackup: () => Effect.succeed([]) }),
+				Layer.mock(IntegrationsRepository, {
+					listForBackup: () =>
+						Ref.update(reads.integrationReads, (count) => count + 1).pipe(Effect.as([])),
+				}),
 				Layer.mock(ManagedAssetsService, {
 					verifyManagedAssetOwnership: (ownerUserId, locators) =>
 						Effect.succeed(
@@ -926,7 +920,10 @@ const eventPagesExportLayer = withExportReads((reads) =>
 							]),
 						),
 				}),
-				Layer.mock(PluginInstallationRepository, { listHydratedForUser: () => Effect.succeed([]) }),
+				Layer.mock(PluginInstallationRepository, {
+					listHydratedForUser: () =>
+						Ref.update(reads.installationReads, (count) => count + 1).pipe(Effect.as([])),
+				}),
 			),
 		),
 	),
@@ -944,8 +941,10 @@ layer(eventPagesExportLayer)((test) => {
 					eventPagesRunId,
 				);
 				const reads = yield* FakeExportReads;
-				expect(yield* reads.portableReads).toBe(1);
-				expect(yield* reads.privateReads).toBe(1);
+				expect(yield* Ref.get(reads.portableReads)).toBe(1);
+				expect(yield* Ref.get(reads.privateReads)).toBe(1);
+				expect(yield* Ref.get(reads.installationReads)).toBe(1);
+				expect(yield* Ref.get(reads.integrationReads)).toBe(1);
 				expect(prepared.redactions).toEqual([
 					"/events/event-1/properties/token",
 					"/events/event-2/properties/token",
