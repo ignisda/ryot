@@ -113,20 +113,15 @@ export const RyotClientErrorReason = Schema.Literals([
 
 export type RyotClientErrorReason = Schema.Schema.Type<typeof RyotClientErrorReason>;
 
-const capability = <
-	Name extends string,
-	Success extends Schema.Struct.Fields,
-	Reason extends Schema.Top,
->(
+const capability = <Name extends string, Success extends Schema.Top, Reason extends Schema.Top>(
 	name: Name,
-	fields: Success,
+	value: Success,
 	reason: Reason,
 ) => {
-	const success = strictStruct({ ...fields, outcome: Schema.Literal("success") });
+	const success = strictStruct({ value, outcome: Schema.Literal("success") });
 	const failure = strictStruct({ reason, outcome: Schema.Literal("failure") });
 	const result = bridgeFields(`${name}-result`);
 	return {
-		success,
 		request: bridgeRequest(`${name}-request`),
 		outcome: Schema.Union([success, failure]),
 		result: Schema.Union([
@@ -146,11 +141,11 @@ const externalLinkErrorReason = Schema.Literals([
 	"activation-required",
 ]);
 
-const externalLink = capability("external-link", {}, externalLinkErrorReason);
+export const ExternalLinkSuccess = strictStruct({ outcome: Schema.Literal("success") });
+
+const externalLink = capability("external-link", ExternalLinkSuccess, externalLinkErrorReason);
 
 export const PluginBridgeExternalLinkRequest = externalLink.request(ExternalLinkRequest.fields);
-
-export const ExternalLinkSuccess = externalLink.success;
 
 export const ExternalLinkOutcome = externalLink.outcome;
 
@@ -180,7 +175,7 @@ export type PluginCollectionRequest = Schema.Schema.Type<typeof PluginCollection
 
 const collection = capability(
 	"collection",
-	{ response: Schema.Union([CollectionResponse, MembershipResponse, ReorderMembershipResponse]) },
+	Schema.Union([CollectionResponse, MembershipResponse, ReorderMembershipResponse]),
 	PluginCollectionBridgeErrorReason,
 );
 
@@ -208,7 +203,7 @@ export type PluginCalendarSourceVisibilityRequest = Schema.Schema.Type<
 
 const calendarSourceVisibility = capability(
 	"calendar-source-visibility",
-	{},
+	Schema.Null,
 	PluginCalendarSourceVisibilityBridgeErrorReason,
 );
 
@@ -238,7 +233,7 @@ export type PluginAssetRequest = Schema.Schema.Type<typeof PluginAssetRequest>;
 
 const asset = capability(
 	"asset",
-	{ resolutions: Schema.Array(PluginManagedAssetResolution) },
+	Schema.Array(PluginManagedAssetResolution),
 	PluginAssetBridgeErrorReason,
 );
 
@@ -268,9 +263,8 @@ export const PluginBridgeOperationRequest = strictStruct({
 });
 
 const pluginOperationSuccessFields = {
-	value: JsonValue,
-	committed: CommittedChanges,
 	outcome: Schema.Literal("success"),
+	value: strictStruct({ value: JsonValue, committed: CommittedChanges }),
 };
 
 /**
@@ -327,7 +321,7 @@ export type PluginEntitySaveBridgeErrorReason = Schema.Schema.Type<
 
 const entitySave = capability(
 	"entity-editor-save",
-	{ output: EntityEditorSaveOutput },
+	EntityEditorSaveOutput,
 	PluginEntitySaveBridgeErrorReason,
 );
 
@@ -358,7 +352,7 @@ export type PluginEnrichmentRequest = Schema.Schema.Type<typeof PluginEnrichment
 
 const enrichment = capability(
 	"enrichment",
-	RequestEntityEnrichmentResult.fields,
+	RequestEntityEnrichmentResult,
 	PluginEnrichmentBridgeErrorReason,
 );
 
@@ -395,7 +389,7 @@ export type DeviceStorageRequest = Schema.Schema.Type<typeof DeviceStorageReques
 
 const deviceStorage = capability(
 	"device-storage",
-	{ value: Schema.NullOr(JsonValue) },
+	Schema.NullOr(JsonValue),
 	DeviceStorageBridgeErrorReason,
 );
 
@@ -420,7 +414,7 @@ export type PluginUserSettingsRequest = Schema.Schema.Type<typeof PluginUserSett
 
 const userSettings = capability(
 	"user-settings",
-	{ settings: Schema.Record(Schema.String, JsonValue) },
+	Schema.Record(Schema.String, JsonValue),
 	PluginUserSettingsBridgeErrorReason,
 );
 
@@ -451,7 +445,7 @@ export type PluginAccount = Schema.Schema.Type<typeof PluginAccount>;
 
 export const PluginAccountBridgeErrorReason = Schema.Literals(["invalid-request", "transport"]);
 
-const account = capability("account", { account: PluginAccount }, PluginAccountBridgeErrorReason);
+const account = capability("account", PluginAccount, PluginAccountBridgeErrorReason);
 
 export const PluginBridgeAccountRequest = account.request({});
 
@@ -491,30 +485,10 @@ export const PluginUploadResult = Schema.Union(pluginUploadResultVariants);
 
 export type PluginUploadResult = Schema.Schema.Type<typeof PluginUploadResult>;
 
-const pluginUploadSuccessVariants = pluginUploadResultVariants.map((variant) =>
-	strictStruct({ ...variant.fields, outcome: Schema.Literal("success") }),
-);
-
-const pluginUploadFailureFields = {
-	outcome: Schema.Literal("failure"),
-	reason: PluginUploadBridgeErrorReason,
-};
-
-const pluginBridgeUploadResultFields = bridgeFields("upload-result");
-
-export const PluginUploadOutcome = Schema.Union([
-	...pluginUploadSuccessVariants,
-	strictStruct(pluginUploadFailureFields),
-]);
-
+const upload = capability("upload", PluginUploadResult, PluginUploadBridgeErrorReason);
+export const PluginUploadOutcome = upload.outcome;
 export type PluginUploadOutcome = Schema.Schema.Type<typeof PluginUploadOutcome>;
-
-export const PluginBridgeUploadResult = Schema.Union([
-	...pluginUploadSuccessVariants.map((variant) =>
-		strictStruct({ ...variant.fields, ...pluginBridgeUploadResultFields }),
-	),
-	strictStruct({ ...pluginUploadFailureFields, ...pluginBridgeUploadResultFields }),
-]);
+export const PluginBridgeUploadResult = upload.result;
 
 export const PluginRyotQLFailureReason = Schema.Literals([
 	"query-failed",
@@ -524,7 +498,7 @@ export const PluginRyotQLFailureReason = Schema.Literals([
 
 const ryotQL = capability(
 	"ryotql",
-	{ response: Schema.Union([RyotQLResponse, DescribeResponse]) },
+	Schema.Union([RyotQLResponse, DescribeResponse]),
 	PluginRyotQLFailureReason,
 );
 

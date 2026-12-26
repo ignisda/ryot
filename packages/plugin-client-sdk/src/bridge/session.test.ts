@@ -188,7 +188,7 @@ describe("plugin Effect request engine", () => {
 					outcome: "success",
 					requestId: "ryotql-1",
 					type: "ryotql-result",
-					response: { sort: [], filter: [], parameters: { fields: {} } },
+					value: { sort: [], filter: [], parameters: { fields: {} } },
 				});
 				expect(yield* Fiber.join(description)).toEqual({
 					sort: [],
@@ -316,6 +316,7 @@ describe("plugin Effect request engine", () => {
 					},
 				]);
 				channel.port1.postMessage({
+					value: null,
 					outcome: "success",
 					requestId: "calendar-source-visibility-1",
 					type: "calendar-source-visibility-result",
@@ -544,7 +545,7 @@ describe("plugin Effect request engine", () => {
 				const success = yield* Fiber.join(captured);
 				assert(success.outcome === "success");
 				expect(success.requestId).toBe("capture-1");
-				expect(yield* Effect.promise(() => success.image.text())).toBe("capture");
+				expect(yield* Effect.promise(() => success.value.text())).toBe("capture");
 				const failed = yield* Effect.forkChild(nextResult, { startImmediately: true });
 				channel.port1.postMessage({ type: "capture", requestId: "capture-2" });
 				expect(yield* Fiber.join(failed)).toEqual({
@@ -665,9 +666,9 @@ describe("plugin Effect request engine", () => {
 				});
 				channel.port1.postMessage({
 					outcome: "success",
+					value: { data: {} },
 					type: "ryotql-result",
 					requestId: "ryotql-1",
-					response: { data: {} },
 				});
 				expect(yield* Fiber.join(first)).toEqual({ data: {} });
 				yield* waitForMessagePortMacrotask;
@@ -701,9 +702,9 @@ describe("plugin Effect request engine", () => {
 				]);
 				channel.port1.postMessage({
 					outcome: "success",
+					value: { data: {} },
 					type: "ryotql-result",
 					requestId: "ryotql-1",
-					response: { data: {} },
 				});
 				const next = yield* Effect.forkChild(query(runtime), { startImmediately: true });
 				yield* waitForMessagePortMacrotask;
@@ -715,9 +716,9 @@ describe("plugin Effect request engine", () => {
 				});
 				channel.port1.postMessage({
 					outcome: "success",
+					value: { data: {} },
 					type: "ryotql-result",
 					requestId: "ryotql-2",
-					response: { data: {} },
 				});
 				expect(yield* Fiber.join(next)).toEqual({ data: {} });
 			}),
@@ -740,9 +741,9 @@ describe("plugin Effect request engine", () => {
 				]);
 				channel.port1.postMessage({
 					outcome: "success",
+					value: [resolution],
 					type: "asset-result",
 					requestId: "asset-1",
-					resolutions: [resolution],
 				});
 				const next = yield* Effect.forkChild(runtime.client.assets.resolve([asset]), {
 					startImmediately: true,
@@ -750,9 +751,9 @@ describe("plugin Effect request engine", () => {
 				yield* waitForMessagePortMacrotask;
 				channel.port1.postMessage({
 					outcome: "success",
+					value: [resolution],
 					type: "asset-result",
 					requestId: "asset-2",
-					resolutions: [resolution],
 				});
 				expect(yield* Fiber.join(next)).toEqual([resolution]);
 			}),
@@ -834,10 +835,12 @@ describe("plugin Effect request engine", () => {
 				expect(yield* Effect.promise(() => uploadSource.text())).toBe("id,title");
 				channel.port1.postMessage({
 					outcome: "success",
-					action: "temporary",
 					type: "upload-result",
 					requestId: "upload-1",
-					token: { token: "upload-token", expiresAt: "2026-01-01T00:15:00.000Z" },
+					value: {
+						action: "temporary",
+						token: { token: "upload-token", expiresAt: "2026-01-01T00:15:00.000Z" },
+					},
 				});
 				expect(yield* Fiber.join(upload)).toMatchObject({ token: "upload-token" });
 				const permanentUpload = yield* Effect.forkChild(
@@ -855,11 +858,10 @@ describe("plugin Effect request engine", () => {
 					requestId: "upload-2",
 				});
 				channel.port1.postMessage({
-					asset,
 					outcome: "success",
-					action: "permanent",
 					type: "upload-result",
 					requestId: "upload-2",
+					value: { asset, action: "permanent" },
 				});
 				expect(yield* Fiber.join(permanentUpload)).toEqual(asset);
 				const storage = yield* Effect.forkChild(
@@ -927,7 +929,7 @@ describe("plugin Effect request engine", () => {
 					outcome: "success",
 					type: "enrichment-result",
 					requestId: "enrichment-1",
-					enrichmentRequestId: "enrichment-job",
+					value: { enrichmentRequestId: "enrichment-job" },
 				});
 				expect(yield* Fiber.join(request)).toEqual({ enrichmentRequestId: "enrichment-job" });
 				expect(refreshes).toBe(1);
@@ -976,7 +978,7 @@ describe("plugin Effect request engine", () => {
 				]);
 				channel.port1.postMessage({
 					outcome: "success",
-					settings: { limit: 3 },
+					value: { limit: 3 },
 					type: "user-settings-result",
 					requestId: "user-settings-1",
 				});
@@ -1027,7 +1029,7 @@ describe("plugin Effect request engine", () => {
 					outcome: "success",
 					requestId: "entity-editor-save-1",
 					type: "entity-editor-save-result",
-					output: { kind: "saved", entityId: "entity-1" },
+					value: { kind: "saved", entityId: "entity-1" },
 				});
 				expect(yield* Fiber.join(save)).toEqual<unknown>({ kind: "saved", entityId: "entity-1" });
 				expect(refreshes).toHaveLength(1);
@@ -1080,9 +1082,9 @@ describe("plugin Effect request engine", () => {
 				runtime.dispose();
 				channel.port1.postMessage({
 					outcome: "success",
+					value: { data: {} },
 					type: "ryotql-result",
 					requestId: "ryotql-2",
-					response: { data: {} },
 				});
 				expect(yield* Fiber.join(next)).toMatchObject({ failure: { reason: "disposed" } });
 				expect(yield* Effect.result(query(runtime))).toMatchObject({
@@ -1205,11 +1207,10 @@ describe("plugin Effect request engine", () => {
 				);
 				yield* waitForMessagePortMacrotask;
 				channel.port1.postMessage({
-					committed,
-					value: "hello",
 					outcome: "success",
 					type: "operation-result",
 					requestId: "operation-1",
+					value: { committed, value: "hello" },
 				});
 				expect(yield* Fiber.join(pending)).toEqual({ committed, output: "hello" });
 			}),
@@ -1285,11 +1286,10 @@ describe("plugin Effect request engine", () => {
 					},
 				]);
 				channel.port1.postMessage({
-					value: "hello",
 					outcome: "success",
 					type: "operation-result",
 					requestId: "operation-1",
-					committed: { events: [] },
+					value: { value: "hello", committed: { events: [] } },
 				});
 				expect(yield* Fiber.join(operation)).toBe("hello");
 				expect(hints).toBe(1);
@@ -1355,7 +1355,7 @@ describe("plugin Effect request engine", () => {
 
 				channel.port1.postMessage({
 					outcome: "success",
-					submissionId: "submission-1",
+					value: "submission-1",
 					requestId: "background-operation-1",
 					type: "background-operation-accepted",
 				});

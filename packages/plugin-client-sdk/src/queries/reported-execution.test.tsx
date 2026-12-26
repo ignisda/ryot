@@ -109,7 +109,7 @@ it.live(
 						requests.push(message.request);
 						page.replyQuery(message.requestId, {
 							outcome: "success",
-							response: {
+							value: {
 								execution: {
 									weekStart: 1,
 									timeZone: TimeZone.make("Asia/Tokyo"),
@@ -153,7 +153,7 @@ it.live(
 					}
 					page.replyQuery(message.requestId, {
 						outcome: "success",
-						response: {
+						value: {
 							data: {
 								points: {
 									items: [],

@@ -437,13 +437,13 @@ describe("bridge page screens", () => {
 					outcome: "success",
 					requestId: "wrong",
 					type: "capture-result",
-					image: new Blob(["other"], { type: "image/png" }),
+					value: new Blob(["other"], { type: "image/png" }),
 				});
 				pluginPort.postMessage({
 					outcome: "success",
 					requestId: "capture-1",
 					type: "capture-result",
-					image: new Blob(["capture"], { type: "image/png" }),
+					value: new Blob(["capture"], { type: "image/png" }),
 				});
 				const image = yield* Fiber.join(captured);
 				expect(yield* Effect.promise(() => image.text())).toBe("capture");
@@ -459,7 +459,7 @@ describe("bridge page screens", () => {
 					outcome: "success",
 					requestId: "capture-2",
 					type: "capture-result",
-					image: new Blob(["capture"], { type: "image/svg+xml" }),
+					value: new Blob(["capture"], { type: "image/svg+xml" }),
 				});
 				expect((yield* Fiber.join(notPng)).reason).toEqual(
 					kernelMessage("error.plugins.capture-failed"),
@@ -523,14 +523,18 @@ describe("bridge page screens", () => {
 							calls.push(request);
 							return request.url.endsWith("/blocked")
 								? { outcome: "failure" as const, reason: "link-open-failed" as const }
-								: { outcome: "success" as const };
+								: { outcome: "success" as const, value: { outcome: "success" as const } };
 						}),
 				});
 				pluginPort.postMessage(readyFor(init));
 				yield* Effect.promise(() => waitFor(() => expect(received).toContainEqual(at(home, 0))));
 				for (const [requestId, url, outcome] of [
 					["invalid", "javascript:alert(1)", { outcome: "failure", reason: "invalid-request" }],
-					["success", "https://example.test", { outcome: "success" }],
+					[
+						"success",
+						"https://example.test",
+						{ outcome: "success", value: { outcome: "success" as const } },
+					],
 					[
 						"blocked",
 						"https://example.test/blocked",
@@ -1395,12 +1399,12 @@ describe("plugin bridge", () => {
 					waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS + 1)),
 				);
 
-				calls[0]?.resolve({ resolutions: [], outcome: "success" });
-				calls.at(-1)?.resolve({ resolutions: [], outcome: "success" });
+				calls[0]?.resolve({ value: [], outcome: "success" });
+				calls.at(-1)?.resolve({ value: [], outcome: "success" });
 				yield* Effect.promise(() =>
 					waitFor(() =>
 						expect(received).toContainEqual({
-							resolutions: [],
+							value: [],
 							outcome: "success",
 							type: "asset-result",
 							requestId: "replacement",
@@ -1464,7 +1468,7 @@ describe("plugin bridge", () => {
 				pluginPort.postMessage({ reason: "disposed", type: "lifecycle-close" });
 				yield* Effect.promise(() => waitFor(() => expect(signal?.aborted).toBe(true)));
 				pluginPort.postMessage({ mode: "push", target: home, type: "navigate" });
-				call.resolve({ value: "late", outcome: "success", committed: { events: [] } });
+				call.resolve({ outcome: "success", value: { value: "late", committed: { events: [] } } });
 				yield* Effect.promise(() => delay(10));
 
 				expect(navigations).toEqual([]);
@@ -1524,7 +1528,7 @@ describe("plugin bridge", () => {
 						calls.push(request);
 						return Effect.succeed({
 							outcome: "success",
-							output: { kind: "saved", entityId: EntityId.make("entity-1") },
+							value: { kind: "saved", entityId: EntityId.make("entity-1") },
 						});
 					},
 				});
@@ -1553,7 +1557,7 @@ describe("plugin bridge", () => {
 					outcome: "success",
 					requestId: "save-1",
 					type: "entity-editor-save-result",
-					output: { kind: "saved", entityId: "entity-1" },
+					value: { kind: "saved", entityId: "entity-1" },
 				});
 				expect(calls).toEqual<unknown>([save]);
 				expect(failures).toEqual([]);
@@ -1632,7 +1636,7 @@ describe("plugin bridge", () => {
 				const { init, received, pluginPort } = yield* connect({
 					onUpload: (request) => {
 						calls.push(request);
-						return Effect.succeed({ token, outcome: "success", action: "temporary" });
+						return Effect.succeed({ outcome: "success", value: { token, action: "temporary" } });
 					},
 				});
 				pluginPort.postMessage(readyFor(init));
@@ -1650,11 +1654,10 @@ describe("plugin bridge", () => {
 				yield* Effect.promise(() =>
 					waitFor(() =>
 						expect(received).toContainEqual({
-							token,
 							outcome: "success",
-							action: "temporary",
 							requestId: "upload-1",
 							type: "upload-result",
+							value: { token, action: "temporary" },
 						}),
 					),
 				);
@@ -1833,9 +1836,8 @@ describe("plugin bridge", () => {
 			Effect.gen(function* () {
 				let calls = 0;
 				const malformedOutcome: PluginOperationOutcome = {
-					value: null,
 					outcome: "success",
-					committed: { events: [] },
+					value: { value: null, committed: { events: [] } },
 				};
 				// Model an untyped callback violating its declared return type at runtime.
 				Reflect.set(malformedOutcome, "value", () => undefined);
@@ -1845,7 +1847,7 @@ describe("plugin bridge", () => {
 						return Effect.succeed(
 							calls === 1
 								? malformedOutcome
-								: { value: "ok", outcome: "success", committed: { events: [] } },
+								: { outcome: "success", value: { value: "ok", committed: { events: [] } } },
 						);
 					},
 				});
@@ -1878,11 +1880,10 @@ describe("plugin bridge", () => {
 				yield* Effect.promise(() =>
 					waitFor(() =>
 						expect(received).toContainEqual({
-							value: "ok",
 							outcome: "success",
 							requestId: "request-2",
 							type: "operation-result",
-							committed: { events: [] },
+							value: { value: "ok", committed: { events: [] } },
 						}),
 					),
 				);
@@ -1955,28 +1956,32 @@ describe("plugin bridge", () => {
 				});
 				yield* Effect.promise(() => waitFor(() => expect(calls).toHaveLength(2)));
 
-				calls[1]?.resolve({ value: "b-value", outcome: "success", committed: { events: [] } });
+				calls[1]?.resolve({
+					outcome: "success",
+					value: { value: "b-value", committed: { events: [] } },
+				});
 				yield* Effect.promise(() =>
 					waitFor(() =>
 						expect(received).toContainEqual({
-							value: "b-value",
 							outcome: "success",
 							requestId: "request-b",
 							type: "operation-result",
-							committed: { events: [] },
+							value: { value: "b-value", committed: { events: [] } },
 						}),
 					),
 				);
 
-				calls[0]?.resolve({ value: "a-value", outcome: "success", committed: { events: [] } });
+				calls[0]?.resolve({
+					outcome: "success",
+					value: { value: "a-value", committed: { events: [] } },
+				});
 				yield* Effect.promise(() =>
 					waitFor(() =>
 						expect(received).toContainEqual({
-							value: "a-value",
 							outcome: "success",
 							requestId: "request-a",
 							type: "operation-result",
-							committed: { events: [] },
+							value: { value: "a-value", committed: { events: [] } },
 						}),
 					),
 				);
@@ -2093,10 +2098,9 @@ describe("plugin bridge", () => {
 
 				operationCall.resolve({
 					outcome: "success",
-					value: "late-operation",
-					committed: { events: [] },
+					value: { value: "late-operation", committed: { events: [] } },
 				});
-				queryCall.resolve({ outcome: "success", response: { data: {} } });
+				queryCall.resolve({ outcome: "success", value: { data: {} } });
 				yield* Effect.promise(() => delay(10));
 
 				expect(received).toEqual([at(), { reason: "failed", type: "lifecycle-close" }]);
@@ -2154,7 +2158,10 @@ describe("plugin bridge", () => {
 				session.close();
 				expect(signal?.aborted).toBe(true);
 
-				call.resolve({ value: "too-late", outcome: "success", committed: { events: [] } });
+				call.resolve({
+					outcome: "success",
+					value: { value: "too-late", committed: { events: [] } },
+				});
 				yield* Effect.promise(() => delay(10));
 
 				expect(received).toEqual([at(), { reason: "disposed", type: "lifecycle-close" }]);
@@ -2172,7 +2179,10 @@ describe("plugin bridge", () => {
 					onRyotQL: () => Effect.promise(() => query.promise),
 					onOperation: (request) => {
 						operationCalls.push(request);
-						return Effect.succeed({ value: null, outcome: "success", committed: { events: [] } });
+						return Effect.succeed({
+							outcome: "success",
+							value: { value: null, committed: { events: [] } },
+						});
 					},
 				});
 				pluginPort.postMessage(readyFor(init));
@@ -2193,7 +2203,7 @@ describe("plugin bridge", () => {
 				yield* Effect.promise(() => delay(10));
 
 				expect(operationCalls).toEqual([]);
-				query.resolve({ outcome: "success", response: { data: {} } });
+				query.resolve({ outcome: "success", value: { data: {} } });
 				yield* Effect.promise(() => waitFor(() => expect(received).toHaveLength(2)));
 			}),
 		testTimeout,
@@ -2243,14 +2253,14 @@ describe("plugin bridge", () => {
 					waitFor(() => expect(signals).toHaveLength(CLIENT_BRIDGE_MAX_PENDING_REQUESTS + 1)),
 				);
 
-				calls[0]?.resolve({ outcome: "success", response: { data: {} } });
-				calls.at(-1)?.resolve({ outcome: "success", response: { data: {} } });
+				calls[0]?.resolve({ outcome: "success", value: { data: {} } });
+				calls.at(-1)?.resolve({ outcome: "success", value: { data: {} } });
 				yield* Effect.promise(() =>
 					waitFor(() =>
 						expect(received).toContainEqual({
 							outcome: "success",
+							value: { data: {} },
 							type: "ryotql-result",
-							response: { data: {} },
 							requestId: "replacement",
 						}),
 					),
@@ -2323,8 +2333,8 @@ describe("bridge background submissions", () => {
 				expect(events).toEqual(["request:key-1:entry.logged", "start:1"]);
 				expect(received[1]).toEqual({
 					outcome: "success",
+					value: "submission-1",
 					requestId: "background-1",
-					submissionId: "submission-1",
 					type: "background-operation-accepted",
 				});
 
@@ -2355,8 +2365,8 @@ describe("bridge background submissions", () => {
 				expect(received.slice(4)).toEqual([
 					{
 						outcome: "success",
+						value: "submission-2",
 						requestId: "background-2",
-						submissionId: "submission-2",
 						type: "background-operation-accepted",
 					},
 					{
@@ -2477,7 +2487,7 @@ describe("plugin draft frames", () => {
 						page: draftPage,
 						onRyotQL: (request) => {
 							calls.push(request);
-							return Effect.succeed({ outcome: "success", response: { data: {} } });
+							return Effect.succeed({ outcome: "success", value: { data: {} } });
 						},
 					});
 				pluginPort.postMessage(readyFor(init));
@@ -2534,7 +2544,7 @@ describe("plugin draft frames", () => {
 						...frame,
 						onRyotQL: (request) => {
 							calls.push(request);
-							return Effect.succeed({ outcome: "success", response: { data: {} } });
+							return Effect.succeed({ outcome: "success", value: { data: {} } });
 						},
 					});
 					pluginPort.postMessage(readyFor(init));

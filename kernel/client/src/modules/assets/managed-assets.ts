@@ -78,7 +78,7 @@ export class ManagedAssetsService extends Context.Service<ManagedAssetsService>(
 			): Effect.Effect<PluginAssetOutcome> =>
 				read(scope, assets).pipe(
 					Effect.match({
-						onSuccess: (resolutions) => ({ resolutions, outcome: "success" }) as const,
+						onSuccess: (resolutions) => ({ outcome: "success", value: resolutions }) as const,
 						onFailure: (error) =>
 							({
 								outcome: "failure",

@@ -276,7 +276,7 @@ function mount(options: {
 			operations.push(input);
 			return (
 				options.invoke?.(input) ??
-				Effect.succeed({ value: null, outcome: "success", committed: { events: [] } })
+				Effect.succeed({ outcome: "success", value: { value: null, committed: { events: [] } } })
 			);
 		},
 	});
@@ -1268,9 +1268,8 @@ describe("client page routes", () => {
 				yield* Effect.promise(() => view.router.navigate({ href: "/settings/preferences" }));
 				yield* Effect.promise(() => screen.findByRole("heading", { name: "Preferences" }));
 				yield* Deferred.succeed(reply, {
-					value: null,
 					outcome: "success",
-					committed: { events: [] },
+					value: { value: null, committed: { events: [] } },
 				});
 				yield* Effect.promise(() =>
 					waitFor(() =>
@@ -1287,8 +1286,8 @@ describe("client page routes", () => {
 					outcome: { status: "succeeded" },
 					type: "background-operation-settled",
 					submissionId:
-						typeof accepted === "object" && accepted !== null && "submissionId" in accepted
-							? accepted.submissionId
+						typeof accepted === "object" && accepted !== null && "value" in accepted
+							? accepted.value
 							: undefined,
 				});
 				expect(view.operations).toEqual<unknown>([

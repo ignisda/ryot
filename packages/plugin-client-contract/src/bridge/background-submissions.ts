@@ -47,7 +47,7 @@ export type PluginBridgeBackgroundOperationRequest = Schema.Schema.Type<
 >;
 
 const backgroundAcceptedSuccessFields = {
-	submissionId: Schema.String,
+	value: Schema.String,
 	outcome: Schema.Literal("success"),
 };
 

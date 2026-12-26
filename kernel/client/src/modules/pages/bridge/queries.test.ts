@@ -109,7 +109,7 @@ describe("plugin query outcome", () => {
 							},
 						},
 					]);
-					expect(outcome).toEqual({ response, outcome: "success" });
+					expect(outcome).toEqual({ value: response, outcome: "success" });
 				}),
 			testTimeout,
 		);
@@ -154,7 +154,7 @@ describe("plugin query outcome", () => {
 						{ payload: { source: { ...draft, source: plugin, kind: "plugin-draft" } } },
 					]);
 					expect(outcomes).toEqual([
-						{ response, outcome: "success" },
+						{ value: response, outcome: "success" },
 						{ outcome: "failure", reason: "query-failed" },
 					]);
 				}),
@@ -190,7 +190,7 @@ describe("plugin query outcome", () => {
 						},
 					});
 					for (let visit = 0; visit < 3; visit += 1) {
-						expect(yield* read).toEqual({ response, outcome: "success" });
+						expect(yield* read).toEqual({ value: response, outcome: "success" });
 					}
 					const sources = (yield* (yield* FakeRyotQLApi).requests).map(
 						({ payload }) => payload.source.kind,

@@ -124,7 +124,7 @@ export const makeUploads = (
 	): Effect.Effect<PluginUploadOutcome> => {
 		return upload(scope, request).pipe(
 			Effect.match({
-				onSuccess: (result) => ({ ...result, outcome: "success" }) as const,
+				onSuccess: (result) => ({ value: result, outcome: "success" }) as const,
 				onFailure: (error) => ({ outcome: "failure", reason: error.reason }) as const,
 			}),
 		);

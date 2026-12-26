@@ -525,8 +525,8 @@ export function openPluginBridge(options: PluginBridgeOptions): PluginBridgeSess
 		captures.delete(result.requestId);
 		if (result.outcome === "success") {
 			complete?.(
-				result.image.type === "image/png" && result.image.size <= CAPTURE_SOURCE_MAX_BYTES
-					? Effect.succeed(result.image)
+				result.value.type === "image/png" && result.value.size <= CAPTURE_SOURCE_MAX_BYTES
+					? Effect.succeed(result.value)
 					: Effect.fail(previewCaptureFailed()),
 			);
 			return;
@@ -731,10 +731,7 @@ export function openPluginBridge(options: PluginBridgeOptions): PluginBridgeSess
 								return acceptance;
 							}
 							reservation = acceptance.reservation;
-							return {
-								outcome: "success",
-								submissionId: acceptance.reservation.submissionId,
-							} as const;
+							return { outcome: "success", value: acceptance.reservation.submissionId } as const;
 						}),
 					),
 			(posted) => {

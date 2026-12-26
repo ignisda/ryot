@@ -395,11 +395,10 @@ describe("bootstrapClientPlugin", () => {
 					),
 				);
 				port.postMessage({
-					value: "Hello",
 					outcome: "success",
 					type: "operation-result",
 					requestId: "operation-1",
-					committed: { events: [] },
+					value: { value: "Hello", committed: { events: [] } },
 				});
 				yield* Effect.promise(() =>
 					waitFor(() => expect(document.getElementById("app")?.textContent).toBe("light:Hello")),

@@ -40,7 +40,7 @@ export const entitySaveOutcome = (
 		group.saveEditor({ payload: request }),
 	).pipe(
 		Effect.match({
-			onSuccess: (result) => ({ outcome: "success", output: result.output }) as const,
+			onSuccess: (result) => ({ outcome: "success", value: result.output }) as const,
 			onFailure: (error) => ({ outcome: "failure", reason: failureReason(error) }) as const,
 		}),
 	);

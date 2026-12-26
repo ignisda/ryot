@@ -92,7 +92,7 @@ describe("calendar source visibility outcome", () => {
 			"forwards a request from the kernel calendar document",
 			() =>
 				Effect.gen(function* () {
-					expect(yield* outcome(calendarPage)).toEqual({ outcome: "success" });
+					expect(yield* outcome(calendarPage)).toEqual({ value: null, outcome: "success" });
 					expect(accepted).toEqual([{ payload: request }]);
 				}),
 			testTimeout,

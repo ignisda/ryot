@@ -153,7 +153,7 @@ const captureResultFields = { requestId: Schema.String, type: Schema.Literal("ca
 export const PluginBridgeCaptureResult = Schema.Union([
 	strictStruct({
 		...captureResultFields,
-		image: PluginFileSource,
+		value: PluginFileSource,
 		outcome: Schema.Literal("success"),
 	}),
 	strictStruct({ ...captureResultFields, reason: Message, outcome: Schema.Literal("failure") }),

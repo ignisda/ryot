@@ -82,7 +82,8 @@ The complete public `RyotClientErrorReason` set is `RyotClientPlainErrorReason` 
 submission reason may still have been applied (`transport`, `protocol`, `disposed`,
 `malformed-result`), so only a retry settles it.
 
-A successful `operation-result` carries the operation's `value` and `committed`, the kernel's
+Every successful capability result carries its payload in `value`. For `operation-result` this
+is an object containing the operation's `value` and `committed`, the kernel's
 `CommittedChanges` for the changes the operation returned (empty `events` when nothing was
 committed). `pluginOperationFailures(fields, plain)` defines the failure variants that
 `operation-result`, `PluginOperationOutcome` and `background-operation-settled` share. Their plain
@@ -98,7 +99,7 @@ by demo protection as `operation-rejected` with its own message.
 `operation-request`, plus a required idempotency key (non-empty, at most 128 characters) and a
 `label`: a local message from the plugin's own catalog, which the host stamps with the plugin's
 namespace and renders in the tray. It never carries a content hash, action, URL, or icon. The reply
-`background-operation-accepted` returns a kernel `submissionId` or fails with `transport`,
+`background-operation-accepted` returns a kernel submission ID in `value` or fails with `transport`,
 `operation-failed`, or `malformed-result`. Later, `background-operation-settled` reports that
 submission's outcome: `succeeded` or `failed` with `transport`, `operation-failed`,
 `malformed-result`, `app-updated`, `operation-rejected` plus its message, or `changes-conflict` plus

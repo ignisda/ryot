@@ -253,7 +253,10 @@ function mount(
 			operations.push(request);
 			return (
 				options.onInvokeOperation?.(request) ??
-				Effect.succeed({ value: null, committed: { events: [] }, outcome: "success" as const })
+				Effect.succeed({
+					outcome: "success" as const,
+					value: { value: null, committed: { events: [] } },
+				})
 			);
 		},
 		page: options.page ?? {
@@ -439,7 +442,7 @@ describe("PageIframeHost", () => {
 					outcome: "success",
 					requestId: "capture-1",
 					type: "capture-result",
-					image: new Blob(["preview"], { type: "image/png" }),
+					value: new Blob(["preview"], { type: "image/png" }),
 				});
 				const image = yield* Fiber.join(pending);
 				expect(yield* Effect.promise(() => image.text())).toBe("preview");
@@ -997,8 +1000,8 @@ describe("PageIframeHost", () => {
 				yield* Effect.promise(() => waitFor(() => expect(reply("active")).toBeDefined()));
 				expect(reply("active")).toEqual({
 					outcome: "success",
+					value: "submission-active",
 					requestId: "request-active",
-					submissionId: "submission-active",
 					type: "background-operation-accepted",
 				});
 

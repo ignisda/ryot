@@ -249,7 +249,7 @@ describe("background submission tray", () => {
 				yield* reply(
 					test,
 					0,
-				)({ outcome: "success", value: { count: 3 }, committed: { events: [] } });
+				)({ outcome: "success", value: { value: { count: 3 }, committed: { events: [] } } });
 				expect(tray.getSnapshot().entries.map(({ state }) => state.status)).toEqual(["succeeded"]);
 				expect(hints).toEqual(["hint"]);
 
@@ -317,7 +317,10 @@ describe("background submission tray", () => {
 					operationSlug: original.operationSlug,
 				});
 
-				yield* reply(test, 1)({ value: null, outcome: "success", committed: { events: [] } });
+				yield* reply(
+					test,
+					1,
+				)({ outcome: "success", value: { value: null, committed: { events: [] } } });
 				expect(settled.at(-1)).toEqual({ status: "succeeded" });
 				expect(hints).toEqual(["hint"]);
 			}),
@@ -479,7 +482,7 @@ describe("background submission tray", () => {
 							if (call !== undefined) {
 								yield* settle(call.reply)(
 									prefix === "ok"
-										? { value: null, outcome: "success", committed: { events: [] } }
+										? { outcome: "success", value: { value: null, committed: { events: [] } } }
 										: { outcome: "failure", reason: "operation-failed" },
 								);
 							}
@@ -532,15 +535,17 @@ describe("background submission tray", () => {
 					0,
 				)({
 					outcome: "success",
-					committed: { events: [event("event-1"), event("moved", "update")] },
 					value: {
-						count: 1,
-						followUps: {
-							rate: true,
-							undo: true,
-							context: { entry: "k1" },
-							operationSlug: "entry-follow-up",
-							more: { label: { key: "activity.more" }, done: { key: "activity.more-done" } },
+						committed: { events: [event("event-1"), event("moved", "update")] },
+						value: {
+							count: 1,
+							followUps: {
+								rate: true,
+								undo: true,
+								context: { entry: "k1" },
+								operationSlug: "entry-follow-up",
+								more: { label: { key: "activity.more" }, done: { key: "activity.more-done" } },
+							},
 						},
 					},
 				});
@@ -557,8 +562,10 @@ describe("background submission tray", () => {
 					1,
 				)({
 					outcome: "success",
-					committed: { events: [event("event-2"), event("event-3")] },
-					value: { count: 2, followUpContext: { more: true, entry: "k1" } },
+					value: {
+						committed: { events: [event("event-2"), event("event-3")] },
+						value: { count: 2, followUpContext: { more: true, entry: "k1" } },
+					},
 				});
 				expect<string>(present(tray, only()).title).toBe("2 earlier logged");
 				present(tray, only()).rating?.onChange(80);
@@ -566,7 +573,10 @@ describe("background submission tray", () => {
 				yield* reply(
 					test,
 					2,
-				)({ outcome: "success", value: { count: 1 }, committed: { events: [event("event-4")] } });
+				)({
+					outcome: "success",
+					value: { value: { count: 1 }, committed: { events: [event("event-4")] } },
+				});
 				expect(only().followUps?.rating).toBe(80);
 				present(tray, only()).actions?.[0]?.onClick();
 				yield* drain;
@@ -582,7 +592,7 @@ describe("background submission tray", () => {
 				yield* reply(
 					test,
 					3,
-				)({ outcome: "success", value: { count: 4 }, committed: { events: [] } });
+				)({ outcome: "success", value: { value: { count: 4 }, committed: { events: [] } } });
 				expect<string>(present(tray, only()).title).toBe("Undone");
 				expect(only().followUps).toBeUndefined();
 				expect(settled).toEqual([{ status: "succeeded" }]);
@@ -608,8 +618,12 @@ describe("background submission tray", () => {
 							index,
 						)({
 							outcome: "success",
-							committed: { events: [] },
-							value: { followUps: { undo: true, context: null, operationSlug: "entry-follow-up" } },
+							value: {
+								committed: { events: [] },
+								value: {
+									followUps: { undo: true, context: null, operationSlug: "entry-follow-up" },
+								},
+							},
 						});
 					});
 				yield* save("a", 0);
@@ -671,7 +685,10 @@ describe("background submission tray", () => {
 					"3 background updates. Latest: Journal: Logged d – Saving…",
 				);
 
-				yield* reply(test, 0)({ value: null, outcome: "success", committed: { events: [] } });
+				yield* reply(
+					test,
+					0,
+				)({ outcome: "success", value: { value: null, committed: { events: [] } } });
 				expect(announcement(tray)).toBe(
 					"3 background updates. Latest: Journal: Logged d – Saving…",
 				);

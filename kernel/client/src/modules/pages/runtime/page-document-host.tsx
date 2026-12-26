@@ -424,7 +424,7 @@ export function PageDocumentHost(props: {
 						),
 						Effect.tap(() => ryot.mutationCompleted.refresh),
 						Effect.match({
-							onSuccess: (response) => ({ response, outcome: "success" }) as const,
+							onSuccess: (response) => ({ value: response, outcome: "success" }) as const,
 							onFailure: (error) =>
 								({ outcome: "failure", reason: classifyCollectionFailure(error) }) as const,
 						}),

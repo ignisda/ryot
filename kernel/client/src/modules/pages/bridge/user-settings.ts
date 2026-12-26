@@ -39,7 +39,7 @@ export const accountOutcome = (input: {
 		}
 		return Result.isFailure(account)
 			? transport
-			: ({ outcome: "success", account: account.success } as const);
+			: ({ outcome: "success", value: account.success } as const);
 	});
 
 export const pluginUserSettingsOutcome = (input: {
@@ -80,12 +80,12 @@ export const pluginUserSettingsOutcome = (input: {
 		}
 		const row = decoded.success;
 		if (!row?.settingsSchema) {
-			return { settings: {}, outcome: "success" } as const;
+			return { value: {}, outcome: "success" } as const;
 		}
 		const settings: Record<string, JsonValue> = Object.fromEntries(
 			Object.entries(initialSchemaFormValues(row.settingsSchema, undefined, row.settings)).filter(
 				(entry): entry is [string, JsonValue] => isJsonValue(entry[1]),
 			),
 		);
-		return { settings, outcome: "success" } as const;
+		return { value: settings, outcome: "success" } as const;
 	});

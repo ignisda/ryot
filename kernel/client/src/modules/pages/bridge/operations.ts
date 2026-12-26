@@ -79,8 +79,7 @@ export class PluginOperationsService extends Context.Service<PluginOperationsSer
 						onSuccess: (response) =>
 							({
 								outcome: "success",
-								value: response.result,
-								committed: response.committed,
+								value: { value: response.result, committed: response.committed },
 							}) as const,
 						onFailure: (error) => {
 							if (isReadOnlyFrameError(error)) {

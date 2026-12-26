@@ -85,40 +85,6 @@ type PendingCall = {
 	readonly complete: (result: Effect.Effect<unknown, RyotClientError>) => void;
 };
 
-const resultValue = (result: Extract<BridgeResult, { readonly outcome: "success" }>) => {
-	if ("value" in result && result.type !== "operation-result") {
-		return result.value;
-	}
-	switch (result.type) {
-		case "asset-result":
-			return result.resolutions;
-		case "ryotql-result":
-		case "collection-result":
-			return result.response;
-		case "upload-result": {
-			const { type: _type, requestId: _id, outcome: _outcome, ...value } = result;
-			return value;
-		}
-		case "account-result":
-			return result.account;
-		case "operation-result":
-			return { value: result.value, committed: result.committed };
-		case "enrichment-result":
-			return { enrichmentRequestId: result.enrichmentRequestId };
-		case "external-link-result":
-			return { outcome: result.outcome };
-		case "user-settings-result":
-			return result.settings;
-		case "entity-editor-save-result":
-			return result.output;
-		case "background-operation-accepted":
-			return result.submissionId;
-		case "calendar-source-visibility-result":
-			return null;
-	}
-	throw new Error("Unhandled bridge result", { cause: result satisfies never });
-};
-
 const decodeHostMessage = decodeFromHost(PluginBridgeHostMessage);
 const noOverlayToDismiss = () => false;
 
@@ -429,7 +395,7 @@ export const createPluginRuntime = (
 			return;
 		}
 		if (result.outcome === "success") {
-			call.complete(Effect.succeed(resultValue(result)));
+			call.complete(Effect.succeed(result.value));
 		} else if (result.reason === "operation-rejected") {
 			call.complete(Effect.fail(new OperationRejected({ rejection: result.message })));
 		} else if (result.reason === "changes-conflict") {
@@ -703,8 +669,8 @@ export const createPluginRuntime = (
 						renderCapture.pipe(
 							Effect.matchCause({
 								onSuccess: (image): PluginBridgeCaptureResult => ({
-									image,
 									requestId,
+									value: image,
 									outcome: "success",
 									type: "capture-result",
 								}),

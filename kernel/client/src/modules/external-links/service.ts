@@ -61,7 +61,7 @@ export class ExternalLinks extends Context.Service<ExternalLinks>()(
 			const outcome = (request: ExternalLinkRequest): Effect.Effect<ExternalLinkOutcome> =>
 				open(request).pipe(
 					Effect.match({
-						onSuccess: (value) => value,
+						onSuccess: (value) => ({ value, outcome: "success" }),
 						onFailure: (error) => ({
 							outcome: "failure" as const,
 							reason:

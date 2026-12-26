@@ -99,7 +99,7 @@ describe("plugin entity saves", () => {
 					const request = requestFor({ kind: "plugin", pluginId: contributor });
 					expect(yield* outcome(request)).toEqual<unknown>({
 						outcome: "success",
-						output: { kind: "saved", entityId: "entity-1" },
+						value: { kind: "saved", entityId: "entity-1" },
 					});
 					expect(calls).toEqual([request]);
 

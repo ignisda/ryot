@@ -112,7 +112,10 @@ describe("plugin operations service", () => {
 						},
 					});
 
-					expect(outcome).toEqual({ committed, outcome: "success", value: { greeted: "hi" } });
+					expect(outcome).toEqual({
+						outcome: "success",
+						value: { committed, value: { greeted: "hi" } },
+					});
 				}),
 			testTimeout,
 		);

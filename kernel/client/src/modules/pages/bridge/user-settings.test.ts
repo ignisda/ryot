@@ -120,9 +120,9 @@ describe("plugin user settings bridge read", () => {
 
 				expect(yield* read(api, pluginA)).toEqual({
 					outcome: "success",
-					settings: { limit: 5, enabled: true },
+					value: { limit: 5, enabled: true },
 				});
-				expect(yield* read(api, pluginB)).toEqual({ settings: {}, outcome: "success" });
+				expect(yield* read(api, pluginB)).toEqual({ value: {}, outcome: "success" });
 				expect(yield* read(api, pluginC)).toEqual({
 					outcome: "failure",
 					reason: "invalid-request",
@@ -228,7 +228,7 @@ describe("account bridge read", () => {
 				};
 				expect(yield* accountOutcome(input)).toEqual<unknown>({
 					outcome: "success",
-					account: {
+					value: {
 						entitlements: ["pro"],
 						preferences: { weekStart: 6, ratingScale: "five", timeZone: "Asia/Tokyo" },
 					},

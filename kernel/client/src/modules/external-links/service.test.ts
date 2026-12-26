@@ -120,7 +120,9 @@ describe("external links", () => {
 						...(fail ? { failAt: "native" } : {}),
 					});
 					expect(yield* service.outcome({ url: "http://example.test" })).toEqual(
-						fail ? { outcome: "failure", reason: "link-open-failed" } : { outcome: "success" },
+						fail
+							? { outcome: "failure", reason: "link-open-failed" }
+							: { outcome: "success", value: { outcome: "success" as const } },
 					);
 					expect(events).toEqual(["native", "http://example.test"]);
 				});

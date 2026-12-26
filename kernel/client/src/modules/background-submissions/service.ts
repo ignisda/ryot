@@ -60,7 +60,10 @@ export type BackgroundSubmissionEntry = {
 	readonly followUps: undefined | BackgroundFollowUps;
 };
 
-type SavedResult = Extract<PluginOperationDispatchOutcome, { readonly outcome: "success" }>;
+type SavedResult = Extract<
+	PluginOperationDispatchOutcome,
+	{ readonly outcome: "success" }
+>["value"];
 
 type BackgroundSubmissionSnapshot = {
 	readonly announcement: Message | undefined;
@@ -370,7 +373,7 @@ export class BackgroundSubmissionService extends Context.Service<BackgroundSubmi
 					record.fiber = undefined;
 					record.state = state;
 					if (outcome.outcome === "success") {
-						applyResult(record, outcome);
+						applyResult(record, outcome.value);
 					}
 					if (state.status === "failed" && state.reason === "transport") {
 						record.transportSeen = true;

@@ -498,7 +498,7 @@ export const mountPluginPage = (
 					outcome: "success",
 					type: "account-result",
 					requestId: decoded.success.requestId,
-					account: {
+					value: {
 						entitlements: options.entitlements ?? ["pro"],
 						preferences: options.userPreferences ?? {
 							weekStart: 1,
@@ -583,12 +583,12 @@ export const mountPluginPage = (
 		},
 		replyQuery: (requestId: string, outcome: PluginRyotQLOutcome) => {
 			const execution = options.queryExecution?.();
-			if (outcome.outcome === "success" && "data" in outcome.response && execution !== undefined) {
+			if (outcome.outcome === "success" && "data" in outcome.value && execution !== undefined) {
 				send({
 					...outcome,
 					requestId,
 					type: "ryotql-result",
-					response: { execution, ...outcome.response },
+					value: { execution, ...outcome.value },
 				});
 			} else {
 				send({ ...outcome, requestId, type: "ryotql-result" });

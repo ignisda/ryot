@@ -32,7 +32,7 @@ export const calendarSourceVisibilityOutcome = (
 				group.setVisibility({ payload: request }),
 			).pipe(
 				Effect.match({
-					onSuccess: () => ({ outcome: "success" }) as const,
+					onSuccess: () => ({ value: null, outcome: "success" }) as const,
 					onFailure: (error) =>
 						error instanceof AuthenticatedApiError && error.cause instanceof CalendarSourceNotFound
 							? invalidRequest

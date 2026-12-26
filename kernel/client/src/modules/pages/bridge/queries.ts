@@ -45,7 +45,7 @@ export const pluginQueryOutcome = Effect.fn("pluginQueryOutcome")(function* (
 	}
 	const payload = { ...request.request, source };
 	const program: Effect.Effect<
-		Extract<PluginRyotQLOutcome, { readonly outcome: "success" }>["response"],
+		Extract<PluginRyotQLOutcome, { readonly outcome: "success" }>["value"],
 		AuthenticatedApiError
 	> =
 		request.action === "describe"
@@ -59,7 +59,7 @@ export const pluginQueryOutcome = Effect.fn("pluginQueryOutcome")(function* (
 				});
 	const outcome = yield* program.pipe(
 		Effect.match({
-			onSuccess: (response) => ({ response, outcome: "success" }) as const,
+			onSuccess: (response) => ({ value: response, outcome: "success" }) as const,
 			onFailure: (error) => ({ outcome: "failure", reason: classifyRyotQLFailure(error) }) as const,
 		}),
 	);

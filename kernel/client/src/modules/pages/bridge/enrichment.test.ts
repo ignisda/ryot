@@ -83,7 +83,7 @@ describe("plugin entity enrichment", () => {
 							pluginId: contributor,
 							operation: "population",
 						}),
-					).toEqual({ outcome: "success", enrichmentRequestId: "enrichment-job" });
+					).toEqual({ outcome: "success", value: { enrichmentRequestId: "enrichment-job" } });
 					expect(calls).toEqual([
 						{
 							params: { entityId },
@@ -97,7 +97,7 @@ describe("plugin entity enrichment", () => {
 							pluginId: contributor,
 							operation: "translation",
 						}),
-					).toEqual({ outcome: "success", enrichmentRequestId: "enrichment-job" });
+					).toEqual({ outcome: "success", value: { enrichmentRequestId: "enrichment-job" } });
 					expect(calls.at(-1)).toEqual({
 						params: { entityId },
 						payload: { action: "retry", pluginId: contributor, operation: "translation" },

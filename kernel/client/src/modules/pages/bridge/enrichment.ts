@@ -39,7 +39,7 @@ export const enrichmentOutcome = (
 		}),
 	).pipe(
 		Effect.match({
-			onSuccess: (result) => ({ ...result, outcome: "success" }) as const,
+			onSuccess: (result) => ({ value: result, outcome: "success" }) as const,
 			onFailure: (error) => ({ outcome: "failure", reason: failureReason(error) }) as const,
 		}),
 	);
