@@ -1,7 +1,5 @@
-import type { InternalError } from "@ryot-io/contract/errors";
 import type {
 	UserLifecycleOperationFailure,
-	UserLifecycleOperationKind,
 	UserResetResult,
 } from "@ryot-io/contract/modules/instance-admin/user-lifecycle";
 import type { UserId } from "@ryot-io/contract/schema/brands";
@@ -25,209 +23,193 @@ import { interruptExecutionAndWait } from "#platform/workflow/interruption";
 import { UserLifecycleRepository } from "./repository";
 import { UserLifecycleJob } from "./service";
 
-type UserLifecycleJobOperationsValue = {
-	bootstrapResetUser: (userId: UserId) => Effect.Effect<void, InternalError>;
-	cleanupObjects: (operationId: string) => Effect.Effect<void, InternalError>;
-	purgeApiKeyCaches: (operationId: string) => Effect.Effect<void, InternalError>;
-	deleteDatabaseUser: (operationId: string) => Effect.Effect<void, InternalError>;
-	recreateResetUser: (operationId: string) => Effect.Effect<UserId, InternalError>;
-	finishResetUser: (operationId: string) => Effect.Effect<UserResetResult, InternalError>;
-	begin: (operationId: string) => Effect.Effect<null | UserLifecycleOperationKind, InternalError>;
-	complete: (
-		operationId: string,
-		result: null | UserResetResult,
-	) => Effect.Effect<void, InternalError>;
-	fail: (
-		operationId: string,
-		failure: UserLifecycleOperationFailure,
-	) => Effect.Effect<void, InternalError>;
-};
+export class UserLifecycleJobOperations extends Context.Service<UserLifecycleJobOperations>()(
+	"@ryot-io/kernel-backend/modules/accounts/lifecycle/job/UserLifecycleJobOperations",
+	{
+		make: Effect.gen(function* () {
+			const auth = yield* AuthService;
+			const database = yield* DatabaseSession;
+			const repository = yield* UserLifecycleRepository;
+			const objectStorage = yield* ObjectStorageService;
+			const engine = yield* WorkflowEngine;
+			const notifications = yield* WorkflowExecutionNotifications;
+			const admission = yield* makeAccountAdmission;
+			const bootstrap = yield* UserBootstrap;
+			const accounts = yield* WorkflowAccounts;
+			const ingestion = yield* IngestionExecution;
+			const requests = yield* EnrichmentRequests;
 
-export class UserLifecycleJobOperations extends Context.Service<
-	UserLifecycleJobOperations,
-	UserLifecycleJobOperationsValue
->()("@ryot-io/kernel-backend/modules/accounts/lifecycle/job/UserLifecycleJobOperations") {}
+			const requireOperation = (operationId: string) =>
+				repository.getInternalById(operationId).pipe(
+					Effect.filterOrElse(
+						(operation): operation is NonNullable<typeof operation> => operation !== null,
+						() => Effect.die("User lifecycle operation was not found"),
+					),
+				);
+
+			const purgeApiKeyCaches = (operationId: string) =>
+				asUnexpected(
+					Effect.flatMap(repository.getInternalById(operationId), (row) =>
+						row ? auth.purgeUserApiKeyCaches(row.operation.userId) : Effect.void,
+					),
+					"User lifecycle API-key cache purge failed",
+				);
+
+			const begin = (operationId: string) =>
+				asUnexpected(
+					Effect.gen(function* () {
+						const operation = yield* repository.markRunning(operationId);
+						if (!operation || operation.operation.status === "failed") {
+							return null;
+						}
+						return operation.operation.kind;
+					}),
+					"User lifecycle operation could not start",
+				);
+
+			const cleanupObjects = (operationId: string) =>
+				asUnexpected(
+					Effect.gen(function* () {
+						const operation = yield* requireOperation(operationId);
+						for (const identity of yield* accounts.listActive(operation.operation.userId)) {
+							yield* interruptExecutionAndWait(identity).pipe(
+								Effect.provideService(WorkflowEngine, engine),
+								Effect.provideService(WorkflowExecutionNotifications, notifications),
+							);
+						}
+						yield* ingestion.retire({ userId: operation.operation.userId });
+						yield* Effect.forEach(operation.metadata.locators, objectStorage.deleteObject, {
+							discard: true,
+							concurrency: 1,
+						});
+						return yield* Effect.void;
+					}),
+					"User-owned object cleanup failed",
+				);
+
+			const deleteDatabaseUser = (operationId: string) =>
+				asUnexpected(
+					Effect.gen(function* () {
+						const operation = yield* requireOperation(operationId);
+						if (operation.databaseCleanupCompletedAt !== null) {
+							return yield* Effect.void;
+						}
+						const { userId } = operation.operation;
+						yield* database.transaction(
+							Effect.andThen(requests.cancelForAccount(userId), repository.deleteUserData(userId)),
+						);
+						yield* repository.markDatabaseCleanupCompleted(operationId);
+						return yield* Effect.void;
+					}),
+					"User database cleanup failed",
+				);
+
+			const recreateResetUser = (operationId: string) =>
+				asUnexpected(
+					Effect.gen(function* () {
+						const operation = yield* requireOperation(operationId);
+						if (
+							operation.operation.kind !== "reset" ||
+							operation.databaseCleanupCompletedAt === null
+						) {
+							return yield* Effect.die("Reset recreation started before database cleanup");
+						}
+						const { metadata } = operation;
+						const disabledAt = yield* DateTime.nowAsDate;
+						let identity = yield* repository.loadRecreatedIdentity(operation.operation.userId);
+						if (!identity) {
+							yield* auth.createAuthUser({
+								disabledAt,
+								name: metadata.user.name,
+								email: metadata.user.email,
+								id: operation.operation.userId,
+								emailVerified: metadata.user.emailVerified,
+							});
+							identity = yield* repository.loadRecreatedIdentity(operation.operation.userId);
+						}
+						yield* auth.updateAuthUserDisabled(operation.operation.userId, {
+							disabledAt,
+							updatedAt: yield* DateTime.nowAsDate,
+						});
+						if (
+							!identity ||
+							identity.user.email.toLowerCase() !== metadata.user.email.toLowerCase()
+						) {
+							return yield* Effect.die("Reset user identity could not be recreated");
+						}
+
+						const oidc = metadata.accounts.find((account) => account.providerId === "oidc");
+						if (
+							oidc &&
+							!identity.accounts.some(
+								(account) => account.providerId === "oidc" && account.accountId === oidc.accountId,
+							)
+						) {
+							yield* auth.linkAuthAccount({
+								providerId: "oidc",
+								accountId: oidc.accountId,
+								id: metadata.recreatedAccountId,
+								userId: operation.operation.userId,
+							});
+						}
+
+						return operation.operation.userId;
+					}),
+					"Reset user recreation failed",
+				);
+
+			const bootstrapResetUser = (userId: UserId) =>
+				asUnexpected(
+					Effect.gen(function* () {
+						const accountUserId = yield* admission.currentAccount(userId);
+						yield* bootstrapUser(userId, accountUserId).pipe(
+							Effect.provideService(UserBootstrap, bootstrap),
+						);
+					}),
+					"Reset user bootstrap failed",
+				);
+
+			const finishResetUser = (operationId: string) =>
+				asUnexpected(
+					Effect.gen(function* () {
+						const operation = yield* requireOperation(operationId);
+						const { metadata } = operation;
+						const resetUrl = metadata.usesLocalAuth
+							? (yield* auth.requestPasswordResetLink(metadata.user.email)).resetUrl
+							: null;
+						return { resetUrl, email: metadata.user.email, userId: operation.operation.userId };
+					}),
+					"Reset user completion failed",
+				);
+
+			const complete = (operationId: string, result: null | UserResetResult) =>
+				asUnexpected(
+					database.transaction(repository.markCompleted(operationId, result)).pipe(Effect.asVoid),
+					"User lifecycle completion could not be recorded",
+				);
+			const fail = (operationId: string, failure: UserLifecycleOperationFailure) =>
+				asUnexpected(
+					repository.markFailed(operationId, failure),
+					"User lifecycle failure could not be recorded",
+				);
+			return {
+				fail,
+				begin,
+				complete,
+				cleanupObjects,
+				finishResetUser,
+				purgeApiKeyCaches,
+				recreateResetUser,
+				bootstrapResetUser,
+				deleteDatabaseUser,
+			};
+		}),
+	},
+) {}
 
 export const UserLifecycleJobOperationsLive = Layer.effect(
 	UserLifecycleJobOperations,
-	Effect.gen(function* () {
-		const auth = yield* AuthService;
-		const database = yield* DatabaseSession;
-		const repository = yield* UserLifecycleRepository;
-		const objectStorage = yield* ObjectStorageService;
-		const engine = yield* WorkflowEngine;
-		const notifications = yield* WorkflowExecutionNotifications;
-		const admission = yield* makeAccountAdmission;
-		const bootstrap = yield* UserBootstrap;
-		const accounts = yield* WorkflowAccounts;
-		const ingestion = yield* IngestionExecution;
-		const requests = yield* EnrichmentRequests;
-
-		const requireOperation = (operationId: string) =>
-			repository.getInternalById(operationId).pipe(
-				Effect.filterOrElse(
-					(operation): operation is NonNullable<typeof operation> => operation !== null,
-					() => Effect.die("User lifecycle operation was not found"),
-				),
-			);
-
-		const purgeApiKeyCaches = (operationId: string) =>
-			asUnexpected(
-				Effect.flatMap(repository.getInternalById(operationId), (row) =>
-					row ? auth.purgeUserApiKeyCaches(row.operation.userId) : Effect.void,
-				),
-				"User lifecycle API-key cache purge failed",
-			);
-
-		const begin = (operationId: string) =>
-			asUnexpected(
-				Effect.gen(function* () {
-					const operation = yield* repository.markRunning(operationId);
-					if (!operation || operation.operation.status === "failed") {
-						return null;
-					}
-					return operation.operation.kind;
-				}),
-				"User lifecycle operation could not start",
-			);
-
-		const cleanupObjects = (operationId: string) =>
-			asUnexpected(
-				Effect.gen(function* () {
-					const operation = yield* requireOperation(operationId);
-					for (const identity of yield* accounts.listActive(operation.operation.userId)) {
-						yield* interruptExecutionAndWait(identity).pipe(
-							Effect.provideService(WorkflowEngine, engine),
-							Effect.provideService(WorkflowExecutionNotifications, notifications),
-						);
-					}
-					yield* ingestion.retire({ userId: operation.operation.userId });
-					yield* Effect.forEach(operation.metadata.locators, objectStorage.deleteObject, {
-						discard: true,
-						concurrency: 1,
-					});
-					return yield* Effect.void;
-				}),
-				"User-owned object cleanup failed",
-			);
-
-		const deleteDatabaseUser = (operationId: string) =>
-			asUnexpected(
-				Effect.gen(function* () {
-					const operation = yield* requireOperation(operationId);
-					if (operation.databaseCleanupCompletedAt !== null) {
-						return yield* Effect.void;
-					}
-					const { userId } = operation.operation;
-					yield* database.transaction(
-						Effect.andThen(requests.cancelForAccount(userId), repository.deleteUserData(userId)),
-					);
-					yield* repository.markDatabaseCleanupCompleted(operationId);
-					return yield* Effect.void;
-				}),
-				"User database cleanup failed",
-			);
-
-		const recreateResetUser = (operationId: string) =>
-			asUnexpected(
-				Effect.gen(function* () {
-					const operation = yield* requireOperation(operationId);
-					if (
-						operation.operation.kind !== "reset" ||
-						operation.databaseCleanupCompletedAt === null
-					) {
-						return yield* Effect.die("Reset recreation started before database cleanup");
-					}
-					const { metadata } = operation;
-					const disabledAt = yield* DateTime.nowAsDate;
-					let identity = yield* repository.loadRecreatedIdentity(operation.operation.userId);
-					if (!identity) {
-						yield* auth.createAuthUser({
-							disabledAt,
-							name: metadata.user.name,
-							email: metadata.user.email,
-							id: operation.operation.userId,
-							emailVerified: metadata.user.emailVerified,
-						});
-						identity = yield* repository.loadRecreatedIdentity(operation.operation.userId);
-					}
-					yield* auth.updateAuthUserDisabled(operation.operation.userId, {
-						disabledAt,
-						updatedAt: yield* DateTime.nowAsDate,
-					});
-					if (
-						!identity ||
-						identity.user.email.toLowerCase() !== metadata.user.email.toLowerCase()
-					) {
-						return yield* Effect.die("Reset user identity could not be recreated");
-					}
-
-					const oidc = metadata.accounts.find((account) => account.providerId === "oidc");
-					if (
-						oidc &&
-						!identity.accounts.some(
-							(account) => account.providerId === "oidc" && account.accountId === oidc.accountId,
-						)
-					) {
-						yield* auth.linkAuthAccount({
-							providerId: "oidc",
-							accountId: oidc.accountId,
-							id: metadata.recreatedAccountId,
-							userId: operation.operation.userId,
-						});
-					}
-
-					return operation.operation.userId;
-				}),
-				"Reset user recreation failed",
-			);
-
-		const bootstrapResetUser = (userId: UserId) =>
-			asUnexpected(
-				Effect.gen(function* () {
-					const accountUserId = yield* admission.currentAccount(userId);
-					yield* bootstrapUser(userId, accountUserId).pipe(
-						Effect.provideService(UserBootstrap, bootstrap),
-					);
-				}),
-				"Reset user bootstrap failed",
-			);
-
-		const finishResetUser = (operationId: string) =>
-			asUnexpected(
-				Effect.gen(function* () {
-					const operation = yield* requireOperation(operationId);
-					const { metadata } = operation;
-					const resetUrl = metadata.usesLocalAuth
-						? (yield* auth.requestPasswordResetLink(metadata.user.email)).resetUrl
-						: null;
-					return { resetUrl, email: metadata.user.email, userId: operation.operation.userId };
-				}),
-				"Reset user completion failed",
-			);
-
-		const complete = (operationId: string, result: null | UserResetResult) =>
-			asUnexpected(
-				database.transaction(repository.markCompleted(operationId, result)),
-				"User lifecycle completion could not be recorded",
-			);
-		const fail = (operationId: string, failure: UserLifecycleOperationFailure) =>
-			asUnexpected(
-				repository.markFailed(operationId, failure),
-				"User lifecycle failure could not be recorded",
-			);
-		return {
-			fail,
-			begin,
-			complete,
-			cleanupObjects,
-			finishResetUser,
-			purgeApiKeyCaches,
-			recreateResetUser,
-			bootstrapResetUser,
-			deleteDatabaseUser,
-		} satisfies UserLifecycleJobOperationsValue;
-	}),
+	UserLifecycleJobOperations.make,
 );
 
 // Each step is idempotent, so a retried job resumes where the last attempt stopped. Only the last

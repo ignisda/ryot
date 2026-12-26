@@ -39,9 +39,6 @@ const RestoreBackupPayload = Schema.Struct({
 });
 type RestoreBackupPayload = typeof RestoreBackupPayload.Type;
 
-const ClaimedArchive = Schema.Struct({ key: Schema.String, intentId: Schema.String });
-type ClaimedArchive = typeof ClaimedArchive.Type;
-
 export class BackupRestoreError extends Schema.TaggedError<
 	BackupRestoreError,
 	{ readonly brand: unique symbol }
@@ -93,273 +90,260 @@ const asRestoreError = <A, E, R>(
 		),
 	);
 
-type RestoreBackupOperationsValue = {
-	begin: (payload: RestoreBackupPayload) => Effect.Effect<boolean, BackupRestoreError>;
-	claim: (payload: RestoreBackupPayload) => Effect.Effect<ClaimedArchive, BackupRestoreError>;
-	restore: (
-		payload: RestoreBackupPayload,
-		archive: ClaimedArchive,
-	) => Effect.Effect<void, BackupRestoreError>;
-	cleanup: (
-		payload: RestoreBackupPayload,
-		archive: ClaimedArchive,
-	) => Effect.Effect<void, BackupRestoreError>;
-	fail: (
-		payload: RestoreBackupPayload,
-		error: BackupRestoreError,
-		archive?: ClaimedArchive,
-	) => Effect.Effect<void, BackupRestoreError>;
-};
+export class RestoreBackupOperations extends Context.Service<RestoreBackupOperations>()(
+	"@ryot-io/kernel-backend/modules/backups/restore/job/RestoreBackupOperations",
+	{
+		make: Effect.gen(function* () {
+			const config = yield* AppConfig;
+			const database = yield* DatabaseSession;
+			const fs = yield* FileSystem.FileSystem;
+			const writer = yield* BackupRestoreWriter;
+			const staging = yield* BackupStaging;
+			const repository = yield* BackupsRepository;
+			const pluginRestore = yield* PluginBackupRestore;
+			const uploadIntents = yield* UploadIntentsService;
+			const managedAssets = yield* ManagedAssetsService;
+			const objectStorage = yield* ObjectStorageService;
+			const cleanliness = yield* BackupAccountCleanliness;
+			const folds = yield* FoldMarks;
+			const invalidator = yield* PluginCatalogInvalidator;
 
-export class RestoreBackupOperations extends Context.Service<
-	RestoreBackupOperations,
-	RestoreBackupOperationsValue
->()("@ryot-io/kernel-backend/modules/backups/restore/job/RestoreBackupOperations") {}
-
-export const RestoreBackupOperationsLive = Layer.effect(
-	RestoreBackupOperations,
-	Effect.gen(function* () {
-		const config = yield* AppConfig;
-		const database = yield* DatabaseSession;
-		const fs = yield* FileSystem.FileSystem;
-		const writer = yield* BackupRestoreWriter;
-		const staging = yield* BackupStaging;
-		const repository = yield* BackupsRepository;
-		const pluginRestore = yield* PluginBackupRestore;
-		const uploadIntents = yield* UploadIntentsService;
-		const managedAssets = yield* ManagedAssetsService;
-		const objectStorage = yield* ObjectStorageService;
-		const cleanliness = yield* BackupAccountCleanliness;
-		const folds = yield* FoldMarks;
-		const invalidator = yield* PluginCatalogInvalidator;
-
-		const begin = (payload: RestoreBackupPayload) =>
-			asRestoreError(
-				Effect.gen(function* () {
-					const run = yield* repository.getRunById(payload);
-					if (run?.kind !== "restore" || run.status === "failed") {
-						return yield* Effect.die("Backup restore run is unavailable");
-					}
-					if (run.status === "completed") {
-						return false;
-					}
-					if (run.status === "running") {
+			const begin = (payload: RestoreBackupPayload) =>
+				asRestoreError(
+					Effect.gen(function* () {
+						const run = yield* repository.getRunById(payload);
+						if (run?.kind !== "restore" || run.status === "failed") {
+							return yield* Effect.die("Backup restore run is unavailable");
+						}
+						if (run.status === "completed") {
+							return false;
+						}
+						if (run.status === "running") {
+							return true;
+						}
+						yield* cleanliness.assertAccountIsClean(payload.userId);
+						if (!(yield* repository.markRunRunning({ ...payload, progress: 5 }))) {
+							return yield* Effect.die("Backup restore run could not start");
+						}
 						return true;
-					}
-					yield* cleanliness.assertAccountIsClean(payload.userId);
-					if (!(yield* repository.markRunRunning({ ...payload, progress: 5 }))) {
-						return yield* Effect.die("Backup restore run could not start");
-					}
-					return true;
-				}),
-				{ operation: "restore", code: "unexpected-failure" },
-				restoreFailure,
-			);
+					}),
+					{ operation: "restore", code: "unexpected-failure" },
+					restoreFailure,
+				);
 
-		const claim = (payload: RestoreBackupPayload) =>
-			asRestoreError(
-				uploadIntents
-					.claimTemporaryUpload(payload.uploadToken, payload.userId, payload.runId)
-					.pipe(Effect.map(({ locator, intentId }) => ({ intentId, key: locator.key }))),
-				{ code: "upload-unavailable" },
-			);
+			const claim = (payload: RestoreBackupPayload) =>
+				asRestoreError(
+					uploadIntents
+						.claimTemporaryUpload(payload.uploadToken, payload.userId, payload.runId)
+						.pipe(Effect.map(({ locator, intentId }) => ({ intentId, key: locator.key }))),
+					{ code: "upload-unavailable" },
+				);
 
-		const restore = (payload: RestoreBackupPayload, archive: ClaimedArchive) =>
-			asRestoreError(
-				Effect.gen(function* () {
-					const run = yield* repository.getRunById(payload);
-					if (!run) {
-						return yield* Effect.die("Backup restore run is unavailable");
-					}
-					if (run.status === "completed") {
-						return yield* Effect.void;
-					}
-					yield* staging.recoverAbandoned();
-					yield* staging.begin(payload.runId);
-					yield* Effect.addFinalizer(() =>
-						staging
-							.cleanup(payload.runId)
-							.pipe(
-								Effect.catchCause((cause) =>
-									Effect.logWarning("backup restore staging cleanup failed", cause).pipe(
-										Effect.annotateLogs({ runId: payload.runId }),
+			type ClaimedArchive = Effect.Success<ReturnType<typeof claim>>;
+			const restore = (payload: RestoreBackupPayload, archive: ClaimedArchive) =>
+				asRestoreError(
+					Effect.gen(function* () {
+						const run = yield* repository.getRunById(payload);
+						if (!run) {
+							return yield* Effect.die("Backup restore run is unavailable");
+						}
+						if (run.status === "completed") {
+							return yield* Effect.void;
+						}
+						yield* staging.recoverAbandoned();
+						yield* staging.begin(payload.runId);
+						yield* Effect.addFinalizer(() =>
+							staging
+								.cleanup(payload.runId)
+								.pipe(
+									Effect.catchCause((cause) =>
+										Effect.logWarning("backup restore staging cleanup failed", cause).pipe(
+											Effect.annotateLogs({ runId: payload.runId }),
+										),
 									),
 								),
-							),
-					);
-					const source = yield* objectStorage.openObject({ type: "local", key: archive.key });
-					const validated = yield* validateArchiveStream(source, {
-						directory: config.fileStorage.localTempDir,
-					}).pipe(Effect.provideService(FileSystem.FileSystem, fs));
-					const blobs = new Map(validated.blobs.map((blob) => [blob.sha256, blob]));
-					const stagedBySha = new Map<string, StagedPermanentAsset>();
-					const stageAndRestore = Effect.fnUntraced(function* () {
-						const systemPluginIds = yield* writer.assertRequiredPlugins(
-							validated.manifest.requiredPlugins,
 						);
-						const preparedPlugins = yield* pluginRestore.prepare(validated.records.privatePlugins);
-						const preflightPluginIds = new Map(systemPluginIds);
-						for (const plugin of preparedPlugins) {
-							// Private plugins get IDs when persisted; definitions stamp the placeholder as a catalog namespace.
-							preflightPluginIds.set(plugin.key, generateId());
-						}
-						const preflightDefinitions = yield* pluginRestore.buildDefinitions(
-							preparedPlugins,
-							preflightPluginIds,
-						);
-						yield* writer.stageArchive(
-							payload.runId,
-							validated.records,
-							validated.sections,
-							preflightPluginIds,
-							preflightDefinitions,
-						);
-						yield* writer.preflightArchive(
-							payload.runId,
-							validated.records,
-							preflightPluginIds,
-							preflightDefinitions,
-							validated.manifest.requiredPlugins,
-						);
-						const provider = yield* objectStorage.permanentStorageProvider;
-						for (const asset of validated.assets) {
-							if (stagedBySha.has(asset.sha256)) {
-								continue;
-							}
-							const staged = yield* managedAssets.stageContentAddressedPermanentAsset({
-								provider,
-								size: asset.size,
-								sha256: asset.sha256,
-								stream: asset.stream,
-								ownerUserId: payload.userId,
-								contentType: asset.contentType,
-							});
-							stagedBySha.set(asset.sha256, staged);
-						}
-						const assetLocators = new Map<string, AssetLocator>();
-						for (const [sha256, staged] of stagedBySha) {
-							assetLocators.set(`local:${sha256}`, staged.locator);
-							assetLocators.set(`s3:${sha256}`, staged.locator);
-						}
-						const restoreTransaction = Effect.fnUntraced(function* () {
-							yield* pluginRestore.lockIngestionForUser(payload.userId);
-							yield* database.acquireUserWriteLock(payload.userId);
-							const currentRun = yield* repository.getRunById(payload);
-							if (currentRun?.status === "completed") {
-								return yield* Effect.void;
-							}
-							yield* cleanliness.assertAccountIsClean(payload.userId);
-							const pluginIdByKey = new Map(
-								yield* writer.assertRequiredPlugins(validated.manifest.requiredPlugins),
+						const source = yield* objectStorage.openObject({ type: "local", key: archive.key });
+						const validated = yield* validateArchiveStream(source, {
+							directory: config.fileStorage.localTempDir,
+						}).pipe(Effect.provideService(FileSystem.FileSystem, fs));
+						const blobs = new Map(validated.blobs.map((blob) => [blob.sha256, blob]));
+						const stagedBySha = new Map<string, StagedPermanentAsset>();
+						const stageAndRestore = Effect.fnUntraced(function* () {
+							const systemPluginIds = yield* writer.assertRequiredPlugins(
+								validated.manifest.requiredPlugins,
 							);
-							const privatePluginIds = yield* pluginRestore.persist(
-								payload.userId,
-								preparedPlugins,
+							const preparedPlugins = yield* pluginRestore.prepare(
+								validated.records.privatePlugins,
 							);
-							for (const [key, id] of privatePluginIds) {
-								pluginIdByKey.set(key, id);
+							const preflightPluginIds = new Map(systemPluginIds);
+							for (const plugin of preparedPlugins) {
+								// Private plugins get IDs when persisted; definitions stamp the placeholder as a catalog namespace.
+								preflightPluginIds.set(plugin.key, generateId());
 							}
-							const definitions = yield* pluginRestore.buildDefinitions(
+							const preflightDefinitions = yield* pluginRestore.buildDefinitions(
 								preparedPlugins,
-								pluginIdByKey,
+								preflightPluginIds,
+							);
+							yield* writer.stageArchive(
+								payload.runId,
+								validated.records,
+								validated.sections,
+								preflightPluginIds,
+								preflightDefinitions,
 							);
 							yield* writer.preflightArchive(
 								payload.runId,
 								validated.records,
-								pluginIdByKey,
-								definitions,
+								preflightPluginIds,
+								preflightDefinitions,
 								validated.manifest.requiredPlugins,
 							);
-							for (const staged of stagedBySha.values()) {
-								yield* managedAssets.registerManagedAssetInLockedTransaction(staged.metadata);
+							const provider = yield* objectStorage.permanentStorageProvider;
+							for (const asset of validated.assets) {
+								if (stagedBySha.has(asset.sha256)) {
+									continue;
+								}
+								const staged = yield* managedAssets.stageContentAddressedPermanentAsset({
+									provider,
+									size: asset.size,
+									sha256: asset.sha256,
+									stream: asset.stream,
+									ownerUserId: payload.userId,
+									contentType: asset.contentType,
+								});
+								stagedBySha.set(asset.sha256, staged);
 							}
-							yield* writer.restoreArchive(
-								payload.userId,
-								payload.runId,
-								validated.records,
-								pluginIdByKey,
-								definitions,
-								assetLocators,
-								blobs,
-							);
-							yield* folds.queueRebuilds(
-								[...new Set(pluginIdByKey.values())].map((pluginId) => ({
-									userId: payload.userId,
-									pluginId: PluginId.make(pluginId),
-								})),
-							);
-							yield* invalidator.user(payload.userId);
-							if (!(yield* repository.completeRun(payload))) {
-								return yield* Effect.die("Backup restore could not be completed");
+							const assetLocators = new Map<string, AssetLocator>();
+							for (const [sha256, staged] of stagedBySha) {
+								assetLocators.set(`local:${sha256}`, staged.locator);
+								assetLocators.set(`s3:${sha256}`, staged.locator);
 							}
-							return yield* Effect.void;
-						});
-						yield* database.transaction(restoreTransaction()).pipe(
-							Effect.catchCause((cause) =>
-								Effect.gen(function* () {
-									const committed = yield* repository.getRunById(payload);
-									if (committed?.status !== "completed") {
-										return yield* Effect.failCause(cause);
-									}
+							const restoreTransaction = Effect.fnUntraced(function* () {
+								yield* pluginRestore.lockIngestionForUser(payload.userId);
+								yield* database.acquireUserWriteLock(payload.userId);
+								const currentRun = yield* repository.getRunById(payload);
+								if (currentRun?.status === "completed") {
 									return yield* Effect.void;
-								}),
+								}
+								yield* cleanliness.assertAccountIsClean(payload.userId);
+								const pluginIdByKey = new Map(
+									yield* writer.assertRequiredPlugins(validated.manifest.requiredPlugins),
+								);
+								const privatePluginIds = yield* pluginRestore.persist(
+									payload.userId,
+									preparedPlugins,
+								);
+								for (const [key, id] of privatePluginIds) {
+									pluginIdByKey.set(key, id);
+								}
+								const definitions = yield* pluginRestore.buildDefinitions(
+									preparedPlugins,
+									pluginIdByKey,
+								);
+								yield* writer.preflightArchive(
+									payload.runId,
+									validated.records,
+									pluginIdByKey,
+									definitions,
+									validated.manifest.requiredPlugins,
+								);
+								for (const staged of stagedBySha.values()) {
+									yield* managedAssets.registerManagedAssetInLockedTransaction(staged.metadata);
+								}
+								yield* writer.restoreArchive(
+									payload.userId,
+									payload.runId,
+									validated.records,
+									pluginIdByKey,
+									definitions,
+									assetLocators,
+									blobs,
+								);
+								yield* folds.queueRebuilds(
+									[...new Set(pluginIdByKey.values())].map((pluginId) => ({
+										userId: payload.userId,
+										pluginId: PluginId.make(pluginId),
+									})),
+								);
+								yield* invalidator.user(payload.userId);
+								if (!(yield* repository.completeRun(payload))) {
+									return yield* Effect.die("Backup restore could not be completed");
+								}
+								return yield* Effect.void;
+							});
+							yield* database.transaction(restoreTransaction()).pipe(
+								Effect.catchCause((cause) =>
+									Effect.gen(function* () {
+										const committed = yield* repository.getRunById(payload);
+										if (committed?.status !== "completed") {
+											return yield* Effect.failCause(cause);
+										}
+										return yield* Effect.void;
+									}),
+								),
+								retryOnSerializationFailure,
+							);
+						});
+						yield* stageAndRestore().pipe(
+							Effect.catchCause((cause) =>
+								Effect.forEach(
+									stagedBySha.values(),
+									(staged) => managedAssets.cleanupStagedPermanentAsset(staged).pipe(Effect.ignore),
+									{ discard: true },
+								).pipe(Effect.andThen(Effect.failCause(cause))),
 							),
-							retryOnSerializationFailure,
 						);
-					});
-					yield* stageAndRestore().pipe(
-						Effect.catchCause((cause) =>
-							Effect.forEach(
-								stagedBySha.values(),
-								(staged) => managedAssets.cleanupStagedPermanentAsset(staged).pipe(Effect.ignore),
-								{ discard: true },
-							).pipe(Effect.andThen(Effect.failCause(cause))),
-						),
-					);
-					return yield* Effect.void;
-				}).pipe(Effect.scoped, Effect.annotateLogs({ runId: payload.runId })),
-				{ operation: "restore", code: "unexpected-failure" },
-				restoreFailure,
-			);
+						return yield* Effect.void;
+					}).pipe(Effect.scoped, Effect.annotateLogs({ runId: payload.runId })),
+					{ operation: "restore", code: "unexpected-failure" },
+					restoreFailure,
+				);
 
-		const cleanup = (payload: RestoreBackupPayload, archive: ClaimedArchive) =>
-			asRestoreError(
-				Effect.gen(function* () {
-					yield* uploadIntents.deleteTemporaryUpload(archive.intentId).pipe(
-						Effect.retry(Schedule.recurs(2)),
-						Effect.catchCause((cause) =>
-							Effect.logWarning("backup restore temporary upload cleanup failed", cause).pipe(
-								Effect.annotateLogs({ runId: payload.runId }),
+			const cleanup = (payload: RestoreBackupPayload, archive: ClaimedArchive) =>
+				asRestoreError(
+					Effect.gen(function* () {
+						yield* uploadIntents.deleteTemporaryUpload(archive.intentId).pipe(
+							Effect.retry(Schedule.recurs(2)),
+							Effect.catchCause((cause) =>
+								Effect.logWarning("backup restore temporary upload cleanup failed", cause).pipe(
+									Effect.annotateLogs({ runId: payload.runId }),
+								),
 							),
-						),
-					);
-					return yield* Effect.void;
-				}),
-				{ operation: "restore", code: "unexpected-failure" },
-			);
+						);
+						return yield* Effect.void;
+					}),
+					{ operation: "restore", code: "unexpected-failure" },
+				);
 
-		const fail = (
-			payload: RestoreBackupPayload,
-			error: BackupRestoreError,
-			archive?: ClaimedArchive,
-		) =>
-			asRestoreError(
-				Effect.gen(function* () {
-					const run = yield* repository.getRunById(payload);
-					if (run?.status !== "completed") {
-						yield* repository.failRun({ ...payload, failure: error.failure });
-					}
-					if (archive) {
-						yield* uploadIntents
-							.deleteTemporaryUpload(archive.intentId)
-							.pipe(Effect.retry(Schedule.recurs(2)), Effect.ignore);
-					}
-				}),
-				{ operation: "restore", code: "unexpected-failure" },
-			);
+			const fail = (
+				payload: RestoreBackupPayload,
+				error: BackupRestoreError,
+				archive?: ClaimedArchive,
+			) =>
+				asRestoreError(
+					Effect.gen(function* () {
+						const run = yield* repository.getRunById(payload);
+						if (run?.status !== "completed") {
+							yield* repository.failRun({ ...payload, failure: error.failure });
+						}
+						if (archive) {
+							yield* uploadIntents
+								.deleteTemporaryUpload(archive.intentId)
+								.pipe(Effect.retry(Schedule.recurs(2)), Effect.ignore);
+						}
+					}),
+					{ operation: "restore", code: "unexpected-failure" },
+				);
 
-		return { fail, claim, begin, restore, cleanup } satisfies RestoreBackupOperationsValue;
-	}),
+			return { fail, claim, begin, restore, cleanup };
+		}),
+	},
+) {}
+
+export const RestoreBackupOperationsLive = Layer.effect(
+	RestoreBackupOperations,
+	RestoreBackupOperations.make,
 );
 
 const runRestoreBackupJob = Effect.fn("RestoreBackupJob")(

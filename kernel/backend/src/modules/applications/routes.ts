@@ -1,4 +1,8 @@
-import { AuthorizationContext, CurrentUser } from "@ryot-io/contract/auth-middleware";
+import {
+	AuthorizationContext,
+	CurrentUser,
+	type CurrentUserValue,
+} from "@ryot-io/contract/auth-middleware";
 import { RyotHttpApi } from "@ryot-io/contract/contract";
 import { dieOnDbError } from "@ryot-io/contract/errors";
 import { ApplicationActionUnavailable } from "@ryot-io/contract/modules/applications/schemas";
@@ -11,187 +15,92 @@ import { requestContentRestricted } from "#platform/http/content-restriction";
 
 import { ApplicationsService } from "./service";
 
-const privateAccess = Effect.gen(function* () {
-	const authorization = yield* AuthorizationContext;
-	if (!isFirstPartyCredential(authorization.credential)) {
-		return yield* new ApplicationActionUnavailable({ reason: { code: "action-unavailable" } });
-	}
-	return yield* CurrentUser;
-});
+const privateHandler = <A, E, R>(
+	use: (service: ApplicationsService["Service"], user: CurrentUserValue) => Effect.Effect<A, E, R>,
+) =>
+	Effect.gen(function* () {
+		const authorization = yield* AuthorizationContext;
+		if (!isFirstPartyCredential(authorization.credential)) {
+			return yield* new ApplicationActionUnavailable({ reason: { code: "action-unavailable" } });
+		}
+		return yield* use(yield* ApplicationsService, yield* CurrentUser);
+	}).pipe(dieOnDbError);
+
 export const ApplicationsRoutesLive = HttpApiBuilder.group(
 	RyotHttpApi,
 	"applications",
 	(handlers) =>
 		handlers
-			.handle("appDirectory", () =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.appDirectory(yield* privateAccess)
-						.pipe(dieOnDbError);
-				}),
-			)
+			.handle("appDirectory", () => privateHandler((service, user) => service.appDirectory(user)))
 			.handle("exportTemplate", ({ query }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.exportTemplate(yield* privateAccess, query.trackerId)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.exportTemplate(user, query.trackerId)),
 			)
 			.handle("previewTemplate", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.previewTemplate(yield* privateAccess, payload)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.previewTemplate(user, payload)),
 			)
 			.handle("applyTemplate", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.applyTemplate(yield* privateAccess, payload)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.applyTemplate(user, payload)),
 			)
 			.handle("changeApp", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.changeApp(yield* privateAccess, payload)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.changeApp(user, payload)),
 			)
 			.handle("journal", () =>
-				Effect.gen(function* () {
-					const user = yield* privateAccess;
-					return yield* (yield* ApplicationsService)
-						.journal(user, {
+				privateHandler((service, user) =>
+					Effect.gen(function* () {
+						return yield* service.journal(user, {
 							authorization: yield* AuthorizationContext,
 							restricted: yield* requestContentRestricted,
-						})
-						.pipe(dieOnDbError);
-				}),
+						});
+					}),
+				),
 			)
 			.handle("history", ({ query }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.history((yield* privateAccess).id, query)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.history(user.id, query)),
 			)
 			.handle("editForms", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.edit(yield* privateAccess, payload)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.edit(user, payload)),
 			)
 			.handle("pinAction", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.edit(yield* privateAccess, payload)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.edit(user, payload)),
 			)
 			.handle("searchTrackers", ({ query }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.searchTrackers(yield* privateAccess, query)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.searchTrackers(user, query)),
 			)
 			.handle("designAccess", ({ query }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.designAccess(yield* privateAccess, query.trackerId)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.designAccess(user, query.trackerId)),
 			)
 			.handle("setDesignAccess", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.setDesignAccess(yield* privateAccess, payload)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.setDesignAccess(user, payload)),
 			)
 			.handle("trackerAccess", ({ query }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.trackerAccess(yield* privateAccess, query.entryId)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.trackerAccess(user, query.entryId)),
 			)
 			.handle("setTrackerAccess", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.setTrackerAccess(yield* privateAccess, payload)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.setTrackerAccess(user, payload)),
 			)
-			.handle("trackers", () =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.trackers(yield* privateAccess)
-						.pipe(dieOnDbError);
-				}),
-			)
-			.handle("photo", ({ query }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.photo(yield* privateAccess, query)
-						.pipe(dieOnDbError);
-				}),
-			)
+			.handle("trackers", () => privateHandler((service, user) => service.trackers(user)))
+			.handle("photo", ({ query }) => privateHandler((service, user) => service.photo(user, query)))
 			.handle("uploadPhoto", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.uploadPhoto(yield* privateAccess, payload)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.uploadPhoto(user, payload)),
 			)
 			.handle("trackerPage", ({ query }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.trackerPage(yield* privateAccess, query)
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.trackerPage(user, query)),
 			)
 			.handle("previewTracker", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.previewTracker(yield* privateAccess, payload, "owner")
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.previewTracker(user, payload, "owner")),
 			)
 			.handle("applyTracker", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.commitTracker(yield* privateAccess, payload, "owner")
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.commitTracker(user, payload, "owner")),
 			)
 			.handle("addJournalNote", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.commitTracker(yield* privateAccess, payload, "owner")
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.commitTracker(user, payload, "owner")),
 			)
 			.handle("writeTracker", ({ payload }) =>
-				Effect.gen(function* () {
-					return yield* (yield* ApplicationsService)
-						.commitTracker(yield* privateAccess, payload, "owner")
-						.pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.commitTracker(user, payload, "owner")),
 			)
-			.handle("get", () =>
-				Effect.gen(function* () {
-					const user = yield* privateAccess;
-					return yield* (yield* ApplicationsService).get(user).pipe(dieOnDbError);
-				}),
-			)
+			.handle("get", () => privateHandler((service, user) => service.get(user)))
 			.handle("replaceSelection", ({ payload }) =>
-				Effect.gen(function* () {
-					const user = yield* privateAccess;
-					return yield* (yield* ApplicationsService).edit(user, payload).pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.edit(user, payload)),
 			)
 			.handle("pagePreference", ({ query }) =>
 				Effect.gen(function* () {
@@ -209,23 +118,12 @@ export const ApplicationsRoutesLive = HttpApiBuilder.group(
 						.pipe(dieOnDbError);
 				}),
 			)
-			.handle("arrangement", () =>
-				Effect.gen(function* () {
-					const user = yield* privateAccess;
-					return yield* (yield* ApplicationsService).arrangement(user).pipe(dieOnDbError);
-				}),
-			)
+			.handle("arrangement", () => privateHandler((service, user) => service.arrangement(user)))
 			.handle("replaceHome", ({ payload }) =>
-				Effect.gen(function* () {
-					const user = yield* privateAccess;
-					return yield* (yield* ApplicationsService).edit(user, payload).pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.edit(user, payload)),
 			)
 			.handle("revertChange", ({ payload }) =>
-				Effect.gen(function* () {
-					const user = yield* privateAccess;
-					return yield* (yield* ApplicationsService).revertChange(user, payload).pipe(dieOnDbError);
-				}),
+				privateHandler((service, user) => service.revertChange(user, payload)),
 			)
 			.handle("actionOptions", ({ query }) =>
 				Effect.gen(function* () {
@@ -237,15 +135,14 @@ export const ApplicationsRoutesLive = HttpApiBuilder.group(
 				}),
 			)
 			.handle("invokeAction", ({ payload }) =>
-				Effect.gen(function* () {
-					const user = yield* privateAccess;
-					const request = yield* HttpServerRequest.HttpServerRequest;
-					return yield* (yield* ApplicationsService)
-						.invokeAction(user, payload, {
+				privateHandler((service, user) =>
+					Effect.gen(function* () {
+						const request = yield* HttpServerRequest.HttpServerRequest;
+						return yield* service.invokeAction(user, payload, {
 							headers: request.headers,
 							credentialTarget: { method: request.method },
-						})
-						.pipe(dieOnDbError);
-				}),
+						});
+					}),
+				),
 			),
 );
