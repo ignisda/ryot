@@ -56,6 +56,7 @@ import {
 	makePluginCatalog,
 } from "#/modules/plugins/catalog/service.test-layer";
 import type { ThemeStore } from "#/modules/theme/store";
+import { documentVisibility } from "#/visibility.test-support";
 
 const theme: ThemeStore = {
 	destroy: () => undefined,
@@ -802,56 +803,35 @@ describe("PageIframeHost", () => {
 
 	it.live(
 		"sends one lifecycle page refresh only when the application becomes visible",
-		() => {
-			const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
-			return Effect.gen(function* () {
-				mount();
-				yield* Effect.promise(() => flush());
-				const bridge = yield* connectFrame(
-					yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
-				);
-				bridge.port.postMessage(bridge.ready);
-				yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const showDocument = yield* documentVisibility;
+					mount();
+					yield* Effect.promise(() => flush());
+					const bridge = yield* connectFrame(
+						yield* Effect.promise(() => screen.findByTitle<HTMLIFrameElement>("Fixture plugin")),
+					);
+					bridge.port.postMessage(bridge.ready);
+					yield* Effect.promise(() => waitFor(() => expect(bridge.messages).toHaveLength(1)));
 
-				act(() => {
-					Object.defineProperty(document, "visibilityState", {
-						value: "hidden",
-						configurable: true,
-					});
-					document.dispatchEvent(new Event("visibilitychange"));
-				});
-				expect(bridge.messages).not.toContainEqual({ type: "page-refresh" });
+					showDocument("hidden");
+					expect(bridge.messages).not.toContainEqual({ type: "page-refresh" });
 
-				act(() => {
-					Object.defineProperty(document, "visibilityState", {
-						value: "visible",
-						configurable: true,
-					});
-					document.dispatchEvent(new Event("visibilitychange"));
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(bridge.messages).toContainEqual({ type: "page-refresh" })),
-				);
-				expect(
-					bridge.messages.filter(
-						(message) =>
-							typeof message === "object" &&
-							message !== null &&
-							Reflect.get(message, "type") === "page-refresh",
-					),
-				).toHaveLength(1);
-			}).pipe(
-				Effect.ensuring(
-					Effect.sync(() => {
-						if (visibility) {
-							Object.defineProperty(document, "visibilityState", visibility);
-						} else {
-							Reflect.deleteProperty(document, "visibilityState");
-						}
-					}),
-				),
-			);
-		},
+					showDocument("visible");
+					yield* Effect.promise(() =>
+						waitFor(() => expect(bridge.messages).toContainEqual({ type: "page-refresh" })),
+					);
+					expect(
+						bridge.messages.filter(
+							(message) =>
+								typeof message === "object" &&
+								message !== null &&
+								Reflect.get(message, "type") === "page-refresh",
+						),
+					).toHaveLength(1);
+				}),
+			),
 		testTimeout,
 	);
 

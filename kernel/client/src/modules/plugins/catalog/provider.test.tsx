@@ -25,6 +25,7 @@ import { makePluginCatalogEventsTestLayer } from "#/modules/plugins/catalog/even
 import { PluginCatalogProvider, usePluginCatalog } from "#/modules/plugins/catalog/provider";
 import { PluginCatalogService } from "#/modules/plugins/catalog/service";
 import { loadedPluginCatalog } from "#/modules/plugins/catalog/service.test-layer";
+import { documentVisibility } from "#/visibility.test-support";
 
 const scope: ApiScope = { userId: "user-1", serverUrl: ServerOrigin.make("https://ryot.example") };
 const catalog: PluginClientCatalog = [
@@ -87,12 +88,6 @@ const makeView = (
 		removeProvider: () => view.rerender(<RyotProvider runtime={ryot.runtime}>{null}</RyotProvider>),
 	};
 };
-
-const showDocument = (value: DocumentVisibilityState) =>
-	act(() => {
-		Object.defineProperty(document, "visibilityState", { value, configurable: true });
-		document.dispatchEvent(new Event("visibilitychange"));
-	});
 
 describe("plugin catalog provider", () => {
 	it.live(
@@ -239,40 +234,33 @@ describe("plugin catalog provider", () => {
 
 	it.live(
 		"gives its connection back while the document is hidden and catches up when it returns",
-		() => {
-			const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
-			return Effect.gen(function* () {
-				const view = makeView(() =>
-					Effect.succeed(
-						loadedPluginCatalog(
-							[{ ...catalog[0], contentHash: "updated-source-hash" }],
-							"version-2",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const showDocument = yield* documentVisibility;
+					const view = makeView(() =>
+						Effect.succeed(
+							loadedPluginCatalog(
+								[{ ...catalog[0], contentHash: "updated-source-hash" }],
+								"version-2",
+							),
 						),
-					),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(true)));
+					);
+					yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(true)));
 
-				showDocument("hidden");
-				yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(false)));
+					showDocument("hidden");
+					yield* Effect.promise(() =>
+						waitFor(() => expect(view.events.isSubscribed()).toBe(false)),
+					);
 
-				showDocument("visible");
-				yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(true)));
-				act(() => view.events.connect("version-2"));
-				yield* Effect.promise(() => screen.findByText("catalog:updated-source-hash"));
-				view.unmount();
-				yield* Effect.promise(() => view.runtime.dispose());
-			}).pipe(
-				Effect.ensuring(
-					Effect.sync(() => {
-						if (visibility) {
-							Object.defineProperty(document, "visibilityState", visibility);
-						} else {
-							Reflect.deleteProperty(document, "visibilityState");
-						}
-					}),
-				),
-			);
-		},
+					showDocument("visible");
+					yield* Effect.promise(() => waitFor(() => expect(view.events.isSubscribed()).toBe(true)));
+					act(() => view.events.connect("version-2"));
+					yield* Effect.promise(() => screen.findByText("catalog:updated-source-hash"));
+					view.unmount();
+					yield* Effect.promise(() => view.runtime.dispose());
+				}),
+			),
 		testTimeout,
 	);
 
