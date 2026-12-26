@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { inMemoryRyotql, type StoredTables } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { ExerciseNoteUpdateInput } from "../../shared/exercise-note-operations";
 import createDefinition from "./exercise-note-create.sandbox";
@@ -117,79 +116,70 @@ const foreignEventIds = [
 ];
 
 describe("exercise note operations", () => {
-	it.live(
-		"creates one review on an exercise with only note properties",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* runSandboxTestScript(
+	it.live("creates one review on an exercise with only note properties", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* runSandboxTestScript(
+					createDefinition,
+					{ rating: 80, exerciseId: "exercise-1", text: "  Keep elbows tucked  " },
+					hosts.create,
+					execution,
+				),
+			).toEqual<unknown>(noteCreated({ rating: 80, text: "Keep elbows tucked" }));
+			expect(
+				yield* runSandboxTestScript(
+					createDefinition,
+					{ text: "No rating", exerciseId: "exercise-1" },
+					hosts.create,
+					execution,
+				),
+			).toEqual<unknown>(noteCreated({ text: "No rating" }));
+		}),
+	);
+
+	it.live("rejects creating a note on a non-exercise or missing entity", () =>
+		Effect.gen(function* () {
+			for (const exerciseId of ["movie-1", "collection-1", "missing", "foreign-exercise"]) {
+				const failure = yield* Effect.flip(
+					runSandboxTestScript(
 						createDefinition,
-						{ rating: 80, exerciseId: "exercise-1", text: "  Keep elbows tucked  " },
+						{ exerciseId, text: "Note" },
 						hosts.create,
 						execution,
 					),
-				).toEqual<unknown>(noteCreated({ rating: 80, text: "Keep elbows tucked" }));
-				expect(
-					yield* runSandboxTestScript(
-						createDefinition,
-						{ text: "No rating", exerciseId: "exercise-1" },
-						hosts.create,
+				);
+				expect(failure).toMatchObject({
+					_tag: "OperationRejectedError",
+					reason: { key: "rejection.exercise-note.missing-exercise" },
+				});
+			}
+		}),
+	);
+
+	it.live("rejects updating or deleting anything but an exercise review", () =>
+		Effect.gen(function* () {
+			for (const noteId of foreignEventIds) {
+				const updateFailure = yield* Effect.flip(
+					runSandboxTestScript(
+						updateDefinition,
+						{ noteId, rating: 20, text: "Changed" },
+						hosts.update,
 						execution,
 					),
-				).toEqual<unknown>(noteCreated({ text: "No rating" }));
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"rejects creating a note on a non-exercise or missing entity",
-		() =>
-			Effect.gen(function* () {
-				for (const exerciseId of ["movie-1", "collection-1", "missing", "foreign-exercise"]) {
-					const failure = yield* Effect.flip(
-						runSandboxTestScript(
-							createDefinition,
-							{ exerciseId, text: "Note" },
-							hosts.create,
-							execution,
-						),
-					);
-					expect(failure).toMatchObject({
-						_tag: "OperationRejectedError",
-						reason: { key: "rejection.exercise-note.missing-exercise" },
-					});
-				}
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"rejects updating or deleting anything but an exercise review",
-		() =>
-			Effect.gen(function* () {
-				for (const noteId of foreignEventIds) {
-					const updateFailure = yield* Effect.flip(
-						runSandboxTestScript(
-							updateDefinition,
-							{ noteId, rating: 20, text: "Changed" },
-							hosts.update,
-							execution,
-						),
-					);
-					expect(updateFailure).toMatchObject({
-						_tag: "OperationRejectedError",
-						reason: { key: "rejection.exercise-note.missing" },
-					});
-					const deleteFailure = yield* Effect.flip(
-						runSandboxTestScript(deleteDefinition, { noteId }, hosts.delete, execution),
-					);
-					expect(deleteFailure).toMatchObject({
-						_tag: "OperationRejectedError",
-						reason: { key: "rejection.exercise-note.missing" },
-					});
-				}
-			}),
-		testTimeout,
+				);
+				expect(updateFailure).toMatchObject({
+					_tag: "OperationRejectedError",
+					reason: { key: "rejection.exercise-note.missing" },
+				});
+				const deleteFailure = yield* Effect.flip(
+					runSandboxTestScript(deleteDefinition, { noteId }, hosts.delete, execution),
+				);
+				expect(deleteFailure).toMatchObject({
+					_tag: "OperationRejectedError",
+					reason: { key: "rejection.exercise-note.missing" },
+				});
+			}
+		}),
 	);
 
 	it.live(
@@ -203,6 +193,5 @@ describe("exercise note operations", () => {
 					noteUpdated({ set: { text: "Cleared" }, remove: ["isSpoiler", "rating"] }),
 				);
 			}),
-		testTimeout,
 	);
 });

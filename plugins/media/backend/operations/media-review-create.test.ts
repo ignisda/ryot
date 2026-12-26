@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { MediaPosition } from "../../shared/consumption";
 import { catalogMessage } from "../../shared/messages.generated";
@@ -74,135 +73,118 @@ const createLinked = (consumption: undefined | { entityId: string; eventSchemaSl
 		execution,
 	);
 describe("create media review", () => {
-	it.live(
-		"returns trimmed text, rating and spoiler state as one review event",
-		() =>
-			Effect.gen(function* () {
-				const documents: unknown[] = [];
-				const host = defineSandboxTestHost(manifest, {
-					executeRyotql: (document) =>
-						Effect.sync(() => {
-							documents.push(bindTestRequest(document));
-							return targetRows([{ id: "media-1", entitySchemaSlug: "movie" }]);
-						}),
-				});
-				expect(
-					yield* runSandboxTestScript(
-						definition,
-						{ rating: 82.5, isSpoiler: true, entityId: "media-1", text: "  Great ending  " },
-						host,
-						execution,
-					),
-				).toEqual<unknown>(
-					reviewChange("media-1", { rating: 82.5, isSpoiler: true, text: "Great ending" }),
-				);
-				const nodes = ryotqlDocumentNodes(documents);
-				expect(nodes).toContainEqual({ type: "pluginId", reference: { kind: "self" } });
-				expect(nodes).toContainEqual({ type: "literal", value: "media-1" });
-				expect(nodes).toContainEqual({ type: "literal", value: "person" });
-				expect(nodes).toContainEqual({ type: "literal", value: "movie-group" });
-				expect(nodes).not.toContainEqual({ value: "genre", type: "literal" });
-				expect(nodes).not.toContainEqual({ type: "literal", value: "media-library" });
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"stores the position of a positional review and rejects it for other targets",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* createPositioned("manga", { volume: 2, position: 12, unit: "chapters" }),
-				).toEqual<unknown>(
-					reviewChange("media-1", {
-						rating: 70,
-						position: { volume: 2, position: 12, unit: "chapters" },
+	it.live("returns trimmed text, rating and spoiler state as one review event", () =>
+		Effect.gen(function* () {
+			const documents: unknown[] = [];
+			const host = defineSandboxTestHost(manifest, {
+				executeRyotql: (document) =>
+					Effect.sync(() => {
+						documents.push(bindTestRequest(document));
+						return targetRows([{ id: "media-1", entitySchemaSlug: "movie" }]);
 					}),
-				);
-				for (const [slug, position, reason] of [
-					[
-						"movie",
-						{ position: 1, unit: "episodes" },
-						catalogMessage("rejection.position.unsupported"),
-					],
-					[
-						"anime",
-						{ position: 1, unit: "chapters" },
-						catalogMessage("rejection.position.unsupported"),
-					],
-					[
-						"anime",
-						{ position: 1.5, unit: "episodes" },
-						catalogMessage("rejection.position.episode-not-whole"),
-					],
-				] as const) {
-					expect(yield* Effect.flip(createPositioned(slug, position))).toMatchObject({ reason });
-				}
-			}),
-		testTimeout,
+			});
+			expect(
+				yield* runSandboxTestScript(
+					definition,
+					{ rating: 82.5, isSpoiler: true, entityId: "media-1", text: "  Great ending  " },
+					host,
+					execution,
+				),
+			).toEqual<unknown>(
+				reviewChange("media-1", { rating: 82.5, isSpoiler: true, text: "Great ending" }),
+			);
+			const nodes = ryotqlDocumentNodes(documents);
+			expect(nodes).toContainEqual({ type: "pluginId", reference: { kind: "self" } });
+			expect(nodes).toContainEqual({ type: "literal", value: "media-1" });
+			expect(nodes).toContainEqual({ type: "literal", value: "person" });
+			expect(nodes).toContainEqual({ type: "literal", value: "movie-group" });
+			expect(nodes).not.toContainEqual({ value: "genre", type: "literal" });
+			expect(nodes).not.toContainEqual({ type: "literal", value: "media-library" });
+		}),
 	);
 
-	it.live(
-		"links the review to an occurrence of its subject and refuses any other record",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* createLinked({ entityId: "episode-1", eventSchemaSlug: "progress" }),
-				).toEqual<unknown>(
-					reviewChange("episode-1", { rating: 70, consumptionEventId: "watch-1" }),
-				);
-				for (const [consumption, reason] of [
-					[undefined, catalogMessage("rejection.review.consumption-not-found")],
-					[
-						{ entityId: "episode-1", eventSchemaSlug: "review" },
-						catalogMessage("rejection.review.consumption-not-reviewable"),
-					],
-					[
-						{ entityId: "show-1", eventSchemaSlug: "complete" },
-						catalogMessage("rejection.review.consumption-other-entity"),
-					],
-				] as const) {
-					expect(yield* Effect.flip(createLinked(consumption))).toMatchObject({ reason });
-				}
-			}),
-		testTimeout,
+	it.live("stores the position of a positional review and rejects it for other targets", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* createPositioned("manga", { volume: 2, position: 12, unit: "chapters" }),
+			).toEqual<unknown>(
+				reviewChange("media-1", {
+					rating: 70,
+					position: { volume: 2, position: 12, unit: "chapters" },
+				}),
+			);
+			for (const [slug, position, reason] of [
+				[
+					"movie",
+					{ position: 1, unit: "episodes" },
+					catalogMessage("rejection.position.unsupported"),
+				],
+				[
+					"anime",
+					{ position: 1, unit: "chapters" },
+					catalogMessage("rejection.position.unsupported"),
+				],
+				[
+					"anime",
+					{ position: 1.5, unit: "episodes" },
+					catalogMessage("rejection.position.episode-not-whole"),
+				],
+			] as const) {
+				expect(yield* Effect.flip(createPositioned(slug, position))).toMatchObject({ reason });
+			}
+		}),
 	);
 
-	it.live(
-		"rejects a review when no visible plugin-owned target exists",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* Effect.result(
-					runSandboxTestScript(
-						definition,
-						{ rating: null, text: "Review", isSpoiler: false, entityId: "missing" },
-						reviewHost([]),
-						execution,
-					),
-				);
-				expect(result).toMatchObject({
-					_tag: "Failure",
-					failure: { reason: catalogMessage("rejection.review.target-not-found") },
-				});
-			}),
-		testTimeout,
+	it.live("links the review to an occurrence of its subject and refuses any other record", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* createLinked({ entityId: "episode-1", eventSchemaSlug: "progress" }),
+			).toEqual<unknown>(reviewChange("episode-1", { rating: 70, consumptionEventId: "watch-1" }));
+			for (const [consumption, reason] of [
+				[undefined, catalogMessage("rejection.review.consumption-not-found")],
+				[
+					{ entityId: "episode-1", eventSchemaSlug: "review" },
+					catalogMessage("rejection.review.consumption-not-reviewable"),
+				],
+				[
+					{ entityId: "show-1", eventSchemaSlug: "complete" },
+					catalogMessage("rejection.review.consumption-other-entity"),
+				],
+			] as const) {
+				expect(yield* Effect.flip(createLinked(consumption))).toMatchObject({ reason });
+			}
+		}),
 	);
 
-	it.live(
-		"rejects an empty review before reading or writing",
-		() =>
-			Effect.gen(function* () {
-				const host = defineSandboxTestHost(manifest, {});
-				const result = yield* Effect.result(
-					runSandboxTestScript(
-						definition,
-						{ text: "   ", rating: null, isSpoiler: false, entityId: "media-1" },
-						host,
-						execution,
-					),
-				);
-				expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "SchemaError" } });
-			}),
-		testTimeout,
+	it.live("rejects a review when no visible plugin-owned target exists", () =>
+		Effect.gen(function* () {
+			const result = yield* Effect.result(
+				runSandboxTestScript(
+					definition,
+					{ rating: null, text: "Review", isSpoiler: false, entityId: "missing" },
+					reviewHost([]),
+					execution,
+				),
+			);
+			expect(result).toMatchObject({
+				_tag: "Failure",
+				failure: { reason: catalogMessage("rejection.review.target-not-found") },
+			});
+		}),
+	);
+
+	it.live("rejects an empty review before reading or writing", () =>
+		Effect.gen(function* () {
+			const host = defineSandboxTestHost(manifest, {});
+			const result = yield* Effect.result(
+				runSandboxTestScript(
+					definition,
+					{ text: "   ", rating: null, isSpoiler: false, entityId: "media-1" },
+					host,
+					execution,
+				),
+			);
+			expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "SchemaError" } });
+		}),
 	);
 });

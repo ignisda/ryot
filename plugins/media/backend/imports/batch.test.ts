@@ -6,8 +6,7 @@ import { defineWorkflow, Effect } from "@ryot-io/plugin-backend-sdk/workflow";
 import type { WorkflowReplayJournalEntry } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../shared/messages.generated";
 import { runMediaImportBatch } from "./batch";
@@ -159,7 +158,6 @@ it.live.each([
 			}
 			expect(resolved && written).toBe(true);
 		}),
-	testTimeout,
 );
 
 const episodeCopy = (sourceId: string, seasonNumber: number) => ({
@@ -246,7 +244,6 @@ it.live(
 				journal.push({ request, value: { chunkHandles: ["chunk"] } });
 			}
 		}),
-	testTimeout,
 );
 
 const play = (operationId: string, openFor: null | number) => ({
@@ -378,5 +375,4 @@ it.live(
 			);
 			expect(chunk.failures.map(({ sourceIdentifier }) => sourceIdentifier)).toEqual(["gone"]);
 		}),
-	testTimeout,
 );

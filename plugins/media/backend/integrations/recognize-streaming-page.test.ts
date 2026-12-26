@@ -4,8 +4,7 @@ import type { JsonValue } from "@ryot-io/contract/schema/json";
 import type { BrowserPage } from "@ryot-io/plugin-backend-sdk/browser";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../shared/messages.generated";
 import { execution, httpSuccess } from "../../tests/backend/automations/automation-test-utils";
@@ -53,58 +52,49 @@ const episodeData = (fields: Record<string, JsonValue>) => ({
 });
 
 describe("streaming page recognition", () => {
-	it.live(
-		"leaves YouTube to its own connection",
-		() =>
-			Effect.gen(function* () {
-				const { output, queries } = yield* recognize(
-					{ headings: [], structuredData: [], title: "The Matrix" },
-					"https://www.youtube.com/",
-				);
-				expect(output).toBeNull();
-				expect(queries).toEqual([]);
-			}),
-		testTimeout,
+	it.live("leaves YouTube to its own connection", () =>
+		Effect.gen(function* () {
+			const { output, queries } = yield* recognize(
+				{ headings: [], structuredData: [], title: "The Matrix" },
+				"https://www.youtube.com/",
+			);
+			expect(output).toBeNull();
+			expect(queries).toEqual([]);
+		}),
 	);
 
-	it.live(
-		"takes the episode a page publishes over its text",
-		() =>
-			Effect.gen(function* () {
-				const { output, queries } = yield* recognize({
-					title: "Watch now",
-					headings: ["Bit by a Dead Bee"],
-					structuredData: [
-						{
-							"@graph": [
-								{ name: "Stream", "@type": "WebSite" },
-								episodeData({
-									episodeNumber: "3",
-									partOfSeason: { seasonNumber: 2, "@type": "TVSeason" },
-								}),
-							],
-						},
-					],
-				});
-				expect(output).toEqual(breakingBad(2, 3));
-				expect(queries).toEqual(["/3/search/tv?Breaking Bad"]);
-			}),
-		testTimeout,
+	it.live("takes the episode a page publishes over its text", () =>
+		Effect.gen(function* () {
+			const { output, queries } = yield* recognize({
+				title: "Watch now",
+				headings: ["Bit by a Dead Bee"],
+				structuredData: [
+					{
+						"@graph": [
+							{ name: "Stream", "@type": "WebSite" },
+							episodeData({
+								episodeNumber: "3",
+								partOfSeason: { seasonNumber: 2, "@type": "TVSeason" },
+							}),
+						],
+					},
+				],
+			});
+			expect(output).toEqual(breakingBad(2, 3));
+			expect(queries).toEqual(["/3/search/tv?Breaking Bad"]);
+		}),
 	);
 
-	it.live(
-		"tells remakes apart by the published year",
-		() =>
-			Effect.gen(function* () {
-				const { output } = yield* recognize({
-					title: "Dune",
-					structuredData: [
-						{ name: "Dune", datePublished: "2021-10-22", "@type": ["Movie", "Product"] },
-					],
-				});
-				expect(output).toEqual({ label: "Dune", subject: { lot: "movie", identifier: "438631" } });
-			}),
-		testTimeout,
+	it.live("tells remakes apart by the published year", () =>
+		Effect.gen(function* () {
+			const { output } = yield* recognize({
+				title: "Dune",
+				structuredData: [
+					{ name: "Dune", datePublished: "2021-10-22", "@type": ["Movie", "Product"] },
+				],
+			});
+			expect(output).toEqual({ label: "Dune", subject: { lot: "movie", identifier: "438631" } });
+		}),
 	);
 
 	it.live(
@@ -121,28 +111,18 @@ describe("streaming page recognition", () => {
 				});
 				expect(output).toEqual(breakingBad(2, 3));
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"falls back to the title when the heading names nothing known",
-		() =>
-			Effect.gen(function* () {
-				const { output } = yield* recognize({ headings: ["My List"], title: "The Matrix (1999)" });
-				expect(output).toEqual({
-					label: "The Matrix",
-					subject: { lot: "movie", identifier: "603" },
-				});
-			}),
-		testTimeout,
+	it.live("falls back to the title when the heading names nothing known", () =>
+		Effect.gen(function* () {
+			const { output } = yield* recognize({ headings: ["My List"], title: "The Matrix (1999)" });
+			expect(output).toEqual({ label: "The Matrix", subject: { lot: "movie", identifier: "603" } });
+		}),
 	);
 
-	it.live(
-		"recognizes nothing on a show's page that names no episode",
-		() =>
-			Effect.gen(function* () {
-				expect((yield* recognize({ title: "Breaking Bad" })).output).toBeNull();
-			}),
-		testTimeout,
+	it.live("recognizes nothing on a show's page that names no episode", () =>
+		Effect.gen(function* () {
+			expect((yield* recognize({ title: "Breaking Bad" })).output).toBeNull();
+		}),
 	);
 });

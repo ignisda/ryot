@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 
 import { Schema } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { MediaActivityLogInput } from "../../../shared/media-activity-operations";
 import {

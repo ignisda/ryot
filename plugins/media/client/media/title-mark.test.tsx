@@ -3,9 +3,8 @@ import { expect } from "bun:test";
 import { type RyotClientAdapter, RyotClientError } from "@ryot-io/plugin-client-sdk";
 import { createTestBackgroundSubmissions } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, getByRole, queryAllByRole, queryByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { mediaActivityProfiles } from "../../shared/media-activity-profiles";
@@ -57,75 +56,67 @@ const mount = (
 	};
 };
 
-it.live(
-	"marks the next episode once per press, and lets a refused mark be pressed again",
-	() =>
-		Effect.gen(function* () {
-			const mounted = mount(<TitleCheck logger={show} title={severance} />, {
-				accept: (attempt) =>
-					attempt === 1
-						? Effect.fail(new RyotClientError({ reason: "operation-failed" }))
-						: Effect.succeed(`submission-${attempt}`),
+it.live("marks the next episode once per press, and lets a refused mark be pressed again", () =>
+	Effect.gen(function* () {
+		const mounted = mount(<TitleCheck logger={show} title={severance} />, {
+			accept: (attempt) =>
+				attempt === 1
+					? Effect.fail(new RyotClientError({ reason: "operation-failed" }))
+					: Effect.succeed(`submission-${attempt}`),
+		});
+		const check = () => mounted.button("Mark S2 · E5 watched, Severance");
+		try {
+			clickRyotElement(check());
+			yield* eventually(() =>
+				expect(check().getAttribute("aria-description")).toBe("Couldn't save. Try again."),
+			);
+			clickRyotElement(check());
+			yield* eventually(() => expect(mounted.background.requests).toHaveLength(2));
+			expect(check().disabled).toBe(true);
+			expect(mounted.entries()[1]).toMatchObject({
+				entry: { kind: "episodes", parentEntityId: "show-1", episodeEntityIds: ["s2e5"] },
 			});
-			const check = () => mounted.button("Mark S2 · E5 watched, Severance");
-			try {
-				clickRyotElement(check());
-				yield* eventually(() =>
-					expect(check().getAttribute("aria-description")).toBe("Couldn't save. Try again."),
-				);
-				clickRyotElement(check());
-				yield* eventually(() => expect(mounted.background.requests).toHaveLength(2));
-				expect(check().disabled).toBe(true);
-				expect(mounted.entries()[1]).toMatchObject({
-					entry: { kind: "episodes", parentEntityId: "show-1", episodeEntityIds: ["s2e5"] },
-				});
-			} finally {
-				mounted.view.unmount();
-			}
-		}),
-	testTimeout,
+		} finally {
+			mounted.view.unmount();
+		}
+	}),
 );
 
-it.live(
-	"updates a book's page in place, and finishes it at the last page",
-	() =>
-		Effect.gen(function* () {
-			const mounted = mount(
-				<TitleLeadActions logger={book} title={novel} onLog={() => undefined} />,
-			);
-			const save = (page: string) => {
-				clickRyotElement(mounted.button("Update page"));
-				const field = getByRole<HTMLInputElement>(mounted.view.container, "textbox");
-				act(() => {
-					fireEvent.change(field, { target: { value: page } });
-				});
-				clickRyotElement(mounted.button("Save"));
-			};
-			try {
-				save("134");
-				yield* eventually(() => expect(mounted.entries()).toHaveLength(1));
-				expect(mounted.entries()[0]).toMatchObject({
-					entry: { kind: "progress", position: { unit: "pages", position: 134 } },
-				});
-				mounted.background.settle("submission-1", { status: "succeeded" });
-				yield* eventually(() => expect(mounted.button("Update page").disabled).toBe(false));
-				clickRyotElement(mounted.button("Update page"));
-				const field = getByRole<HTMLInputElement>(mounted.view.container, "textbox");
-				act(() => {
-					fireEvent.change(field, { target: { value: "576" } });
-				});
-				act(() => {
-					fireEvent.keyDown(field, { key: "Enter" });
-				});
-				yield* eventually(() => expect(mounted.entries()).toHaveLength(2));
-				expect(mounted.entries()[1]).toMatchObject({
-					entry: { kind: "complete", entityId: "book-1" },
-				});
-			} finally {
-				mounted.view.unmount();
-			}
-		}),
-	testTimeout,
+it.live("updates a book's page in place, and finishes it at the last page", () =>
+	Effect.gen(function* () {
+		const mounted = mount(<TitleLeadActions logger={book} title={novel} onLog={() => undefined} />);
+		const save = (page: string) => {
+			clickRyotElement(mounted.button("Update page"));
+			const field = getByRole<HTMLInputElement>(mounted.view.container, "textbox");
+			act(() => {
+				fireEvent.change(field, { target: { value: page } });
+			});
+			clickRyotElement(mounted.button("Save"));
+		};
+		try {
+			save("134");
+			yield* eventually(() => expect(mounted.entries()).toHaveLength(1));
+			expect(mounted.entries()[0]).toMatchObject({
+				entry: { kind: "progress", position: { unit: "pages", position: 134 } },
+			});
+			mounted.background.settle("submission-1", { status: "succeeded" });
+			yield* eventually(() => expect(mounted.button("Update page").disabled).toBe(false));
+			clickRyotElement(mounted.button("Update page"));
+			const field = getByRole<HTMLInputElement>(mounted.view.container, "textbox");
+			act(() => {
+				fireEvent.change(field, { target: { value: "576" } });
+			});
+			act(() => {
+				fireEvent.keyDown(field, { key: "Enter" });
+			});
+			yield* eventually(() => expect(mounted.entries()).toHaveLength(2));
+			expect(mounted.entries()[1]).toMatchObject({
+				entry: { kind: "complete", entityId: "book-1" },
+			});
+		} finally {
+			mounted.view.unmount();
+		}
+	}),
 );
 
 it.live(
@@ -162,5 +153,4 @@ it.live(
 				mounted.view.unmount();
 			}
 		}),
-	testTimeout,
 );

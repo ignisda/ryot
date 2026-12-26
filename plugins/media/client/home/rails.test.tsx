@@ -6,9 +6,8 @@ import { useLocalToday } from "@ryot-io/plugin-client-sdk/react";
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindRecipe } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { getByRole, getByText, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import {
 	podcastEpisodicKindConfig,
@@ -314,57 +313,54 @@ function UpcomingToday(props: {
 }
 
 describe("UpcomingRail", () => {
-	it.live(
-		"merges every source by local day and recaptions them at local midnight",
-		() =>
-			Effect.gen(function* () {
-				const mondayMorning = DateTime.formatIso(
-					localDateTime({ day: 28, hour: 10, month: 9, year: 2026 }),
-				);
-				const data = upcomingData({
-					anime: [upcomingAnime("anime-1", "Frieren", [mondayMorning])],
-					shows: [upcomingShow(3, [upcomingEpisode("episode-1", "2026-09-26", 2, 10)])],
-					releases: [
-						{
-							...mediaIdentity("movie-1", "Dune", "movie"),
-							backdrop: null,
-							publishDate: "2026-10-05",
-						},
-					],
-					podcasts: [
-						upcomingEpisodic(mediaIdentity("podcast-1", "Hardcore History", "podcast"), 1, [
-							upcomingEpisode("podcast-ep", "2026-09-28", null, 71),
-						]),
-					],
-				});
-				const view = mountRyotClient(noopAdapter, null);
-				yield* Effect.promise(() =>
-					view.setTime(
-						DateTime.toEpochMillis(
-							localDateTime({ day: 25, hour: 23, month: 9, minute: 30, year: 2026 }),
-						),
+	it.live("merges every source by local day and recaptions them at local midnight", () =>
+		Effect.gen(function* () {
+			const mondayMorning = DateTime.formatIso(
+				localDateTime({ day: 28, hour: 10, month: 9, year: 2026 }),
+			);
+			const data = upcomingData({
+				anime: [upcomingAnime("anime-1", "Frieren", [mondayMorning])],
+				shows: [upcomingShow(3, [upcomingEpisode("episode-1", "2026-09-26", 2, 10)])],
+				releases: [
+					{
+						...mediaIdentity("movie-1", "Dune", "movie"),
+						backdrop: null,
+						publishDate: "2026-10-05",
+					},
+				],
+				podcasts: [
+					upcomingEpisodic(mediaIdentity("podcast-1", "Hardcore History", "podcast"), 1, [
+						upcomingEpisode("podcast-ep", "2026-09-28", null, 71),
+					]),
+				],
+			});
+			const view = mountRyotClient(noopAdapter, null);
+			yield* Effect.promise(() =>
+				view.setTime(
+					DateTime.toEpochMillis(
+						localDateTime({ day: 25, hour: 23, month: 9, minute: 30, year: 2026 }),
 					),
-				);
-				view.rerender(<UpcomingToday onePerTitle data={data} />);
+				),
+			);
+			view.rerender(<UpcomingToday onePerTitle data={data} />);
 
-				expect(tileLines(view.container)).toEqual([
-					["Open Severance", "Severance", "S2 · E10", "Tomorrow · +2 more"],
-					["Open Hardcore History", "Hardcore History", "E71", "Monday"],
-					["Open Frieren", "Frieren", "E4", "Monday"],
-					["Open Dune", "Dune", "Oct 5"],
-				]);
+			expect(tileLines(view.container)).toEqual([
+				["Open Severance", "Severance", "S2 · E10", "Tomorrow · +2 more"],
+				["Open Hardcore History", "Hardcore History", "E71", "Monday"],
+				["Open Frieren", "Frieren", "E4", "Monday"],
+				["Open Dune", "Dune", "Oct 5"],
+			]);
 
-				yield* Effect.promise(() => view.advance("30 minutes"));
+			yield* Effect.promise(() => view.advance("30 minutes"));
 
-				expect(tileLines(view.container).map((tile) => tile.at(-1))).toEqual([
-					"Today · +2 more",
-					"Monday",
-					"Monday",
-					"Oct 5",
-				]);
-				view.unmount();
-			}),
-		testTimeout,
+			expect(tileLines(view.container).map((tile) => tile.at(-1))).toEqual([
+				"Today · +2 more",
+				"Monday",
+				"Monday",
+				"Oct 5",
+			]);
+			view.unmount();
+		}),
 	);
 
 	it("keeps each title's soonest entry across sources and counts the rest", () => {
@@ -431,67 +427,55 @@ const respondWith =
 		Effect.succeed({ data: Object.fromEntries(queries.map((name) => [name, data[name]])) });
 
 describe("lazily queried rails", () => {
-	it.live(
-		"hides suggestions without Pro and never queries them",
-		() =>
-			Effect.gen(function* () {
-				const queried: string[][] = [];
-				const view = mountRyotClient(
-					{
-						...respondingAdapter((queries) => {
-							queried.push([...queries]);
-							return Effect.never;
+	it.live("hides suggestions without Pro and never queries them", () =>
+		Effect.gen(function* () {
+			const queried: string[][] = [];
+			const view = mountRyotClient(
+				{
+					...respondingAdapter((queries) => {
+						queried.push([...queries]);
+						return Effect.never;
+					}),
+					readAccount: () =>
+						Effect.succeed({
+							entitlements: [],
+							preferences: { weekStart: 1, ratingScale: "hundred", timeZone: TimeZone.make("UTC") },
 						}),
-						readAccount: () =>
-							Effect.succeed({
-								entitlements: [],
-								preferences: {
-									weekStart: 1,
-									ratingScale: "hundred",
-									timeZone: TimeZone.make("UTC"),
-								},
-							}),
-					},
-					<SuggestionsRail />,
-				);
-				yield* Effect.promise(() => flushRyotClient());
-				expect(view.container.textContent).toBe("");
-				expect(queried).toEqual([]);
-				view.unmount();
-			}),
-		testTimeout,
+				},
+				<SuggestionsRail />,
+			);
+			yield* Effect.promise(() => flushRyotClient());
+			expect(view.container.textContent).toBe("");
+			expect(queried).toEqual([]);
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"titles suggestions after the completion they come from and watches both",
-		() =>
-			Effect.gen(function* () {
-				const interests: EntityWatch[] = [];
-				const view = mountRyotClient(
-					respondingAdapter(
-						respondWith({
-							source: rows([mediaIdentity("movie-1", "Heat", "movie")]),
-							items: rows([mediaIdentity("movie-2", "Collateral", "movie")]),
-						}),
-						interests,
-					),
-					<SuggestionsRail />,
-				);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(view.container.querySelector("h2")?.textContent).toBe(
-							"Because you finished Heat",
-						),
-					),
-				);
-				expect(tileLines(view.container)).toEqual([["Open Collateral", "Collateral"]]);
-				expect(interests.at(-1)).toEqual({
-					assets: [],
-					foreground: [],
-					visible: ["movie-1", "movie-2"],
-				});
-				view.unmount();
-			}),
-		testTimeout,
+	it.live("titles suggestions after the completion they come from and watches both", () =>
+		Effect.gen(function* () {
+			const interests: EntityWatch[] = [];
+			const view = mountRyotClient(
+				respondingAdapter(
+					respondWith({
+						source: rows([mediaIdentity("movie-1", "Heat", "movie")]),
+						items: rows([mediaIdentity("movie-2", "Collateral", "movie")]),
+					}),
+					interests,
+				),
+				<SuggestionsRail />,
+			);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(view.container.querySelector("h2")?.textContent).toBe("Because you finished Heat"),
+				),
+			);
+			expect(tileLines(view.container)).toEqual([["Open Collateral", "Collateral"]]);
+			expect(interests.at(-1)).toEqual({
+				assets: [],
+				foreground: [],
+				visible: ["movie-1", "movie-2"],
+			});
+			view.unmount();
+		}),
 	);
 });

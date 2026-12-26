@@ -10,9 +10,8 @@ import {
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import { requireInlineDocument } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { PLUGIN_PACKAGE_ID } from "../../../shared/plugin-identity";
@@ -92,64 +91,55 @@ const click = (element: HTMLElement) =>
 	});
 
 describe("short videos page", () => {
-	it.live(
-		"changes the count of a day from its row",
-		() =>
-			Effect.gen(function* () {
-				const { page, shown } = openPage([
-					{ count: 12, date: today, app: "TikTok" },
-					{ count: 30, date: today, app: "YouTube" },
-				]);
-				const table = yield* shown(() => screen.getByRole("table", { name: "Each day" }));
-				const [, tiktok] = within(table).getAllByRole("row");
-				assert(tiktok);
-				click(within(tiktok).getByRole("button", { name: /^Edit TikTok/ }));
-				const dialog = yield* shown(() => screen.getByRole("dialog"));
-				fireEvent.change(within(dialog).getByLabelText("Total for the day"), {
-					target: { value: "15" },
-				});
-				click(within(dialog).getByRole("button", { name: "Save" }));
-				yield* shown(() => within(dialog).getByRole("button", { name: "Saving…" }));
-				act(() => {
-					fireEvent.keyDown(within(dialog).getByLabelText("Total for the day"), { key: "Enter" });
-				});
-				yield* Effect.promise(() => act(() => Promise.resolve()));
-				yield* shown(() =>
-					expect(submitted(page)).toEqual([{ count: 15, date: today, app: "TikTok" }]),
-				);
-			}),
-		testTimeout,
+	it.live("changes the count of a day from its row", () =>
+		Effect.gen(function* () {
+			const { page, shown } = openPage([
+				{ count: 12, date: today, app: "TikTok" },
+				{ count: 30, date: today, app: "YouTube" },
+			]);
+			const table = yield* shown(() => screen.getByRole("table", { name: "Each day" }));
+			const [, tiktok] = within(table).getAllByRole("row");
+			assert(tiktok);
+			click(within(tiktok).getByRole("button", { name: /^Edit TikTok/ }));
+			const dialog = yield* shown(() => screen.getByRole("dialog"));
+			fireEvent.change(within(dialog).getByLabelText("Total for the day"), {
+				target: { value: "15" },
+			});
+			click(within(dialog).getByRole("button", { name: "Save" }));
+			yield* shown(() => within(dialog).getByRole("button", { name: "Saving…" }));
+			act(() => {
+				fireEvent.keyDown(within(dialog).getByLabelText("Total for the day"), { key: "Enter" });
+			});
+			yield* Effect.promise(() => act(() => Promise.resolve()));
+			yield* shown(() =>
+				expect(submitted(page)).toEqual([{ count: 15, date: today, app: "TikTok" }]),
+			);
+		}),
 	);
 
-	it.live(
-		"deletes a day by setting its count to zero",
-		() =>
-			Effect.gen(function* () {
-				const { page, shown } = openPage([{ count: 12, date: today, app: "TikTok" }]);
-				click(yield* shown(() => screen.getByRole("button", { name: /^Delete TikTok/ })));
-				const dialog = yield* shown(() => screen.getByRole("alertdialog"));
-				click(within(dialog).getByRole("button", { name: "Delete count" }));
-				yield* shown(() =>
-					expect(submitted(page)).toEqual([{ count: 0, date: today, app: "TikTok" }]),
-				);
-			}),
-		testTimeout,
+	it.live("deletes a day by setting its count to zero", () =>
+		Effect.gen(function* () {
+			const { page, shown } = openPage([{ count: 12, date: today, app: "TikTok" }]);
+			click(yield* shown(() => screen.getByRole("button", { name: /^Delete TikTok/ })));
+			const dialog = yield* shown(() => screen.getByRole("alertdialog"));
+			click(within(dialog).getByRole("button", { name: "Delete count" }));
+			yield* shown(() =>
+				expect(submitted(page)).toEqual([{ count: 0, date: today, app: "TikTok" }]),
+			);
+		}),
 	);
 
-	it.live(
-		"says which count a new one replaces when the day already has one",
-		() =>
-			Effect.gen(function* () {
-				const { shown } = openPage([{ count: 12, date: today, app: "TikTok" }]);
-				yield* shown(() => screen.getByRole("table", { name: "Each day" }));
-				click(screen.getByRole("button", { name: "Log short videos" }));
-				const dialog = yield* shown(() => screen.getByRole("dialog"));
-				expect(within(dialog).queryByText(/^Replaces/)).toBeNull();
-				const app = within(dialog).getByLabelText("App");
-				fireEvent.change(app, { target: { value: "TikTok" } });
-				fireEvent.keyDown(app, { key: "Enter" });
-				yield* shown(() => within(dialog).getByText("Replaces the 12 videos already logged"));
-			}),
-		testTimeout,
+	it.live("says which count a new one replaces when the day already has one", () =>
+		Effect.gen(function* () {
+			const { shown } = openPage([{ count: 12, date: today, app: "TikTok" }]);
+			yield* shown(() => screen.getByRole("table", { name: "Each day" }));
+			click(screen.getByRole("button", { name: "Log short videos" }));
+			const dialog = yield* shown(() => screen.getByRole("dialog"));
+			expect(within(dialog).queryByText(/^Replaces/)).toBeNull();
+			const app = within(dialog).getByLabelText("App");
+			fireEvent.change(app, { target: { value: "TikTok" } });
+			fireEvent.keyDown(app, { key: "Enter" });
+			yield* shown(() => within(dialog).getByText("Replaces the 12 videos already logged"));
+		}),
 	);
 });

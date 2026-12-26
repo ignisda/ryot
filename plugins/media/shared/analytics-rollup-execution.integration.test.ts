@@ -40,9 +40,8 @@ import {
 	reportingParameterFields,
 	reportingWindow,
 } from "@ryot-io/ryotql-recipes/reporting-parameters";
+import { layer } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -627,7 +626,6 @@ layer(
 					"types",
 				]);
 			}),
-		testTimeout,
 	);
 
 	test.effect("ranks a title whose entity no longer exists without its name", () =>

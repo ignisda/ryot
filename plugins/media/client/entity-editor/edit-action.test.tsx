@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, getByRole, queryByRole } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import {

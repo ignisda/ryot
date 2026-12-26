@@ -5,7 +5,7 @@ import { PluginRevisionId } from "@ryot-io/contract/schema/brands";
 import { RyotQLService } from "@ryot-io/kernel-backend/modules/ryotql/service";
 import { FoldInput } from "@ryot-io/plugin-backend-sdk/folds";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Schema } from "effect";
 
 import {

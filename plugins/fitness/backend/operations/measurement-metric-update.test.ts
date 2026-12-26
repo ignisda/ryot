@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { inMemoryRyotql } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import updateDefinition from "./measurement-metric-update.sandbox";
 
@@ -40,33 +39,23 @@ const update = (input: {
 	);
 
 describe("measurement metric update operation", () => {
-	it.live(
-		"renames a metric in place and moves its key along",
-		() =>
-			Effect.gen(function* () {
-				const { changes } = yield* update({
-					unit: "bpm",
-					metricId: "pulse",
-					name: "Resting pulse",
-				});
-				expect(changes?.entity).toMatchObject({
-					name: "Resting pulse",
-					properties: { unit: "bpm", key: "resting_pulse" },
-					target: { entityId: "pulse", expected: { name: "Restng pulse" } },
-				});
-			}),
-		testTimeout,
+	it.live("renames a metric in place and moves its key along", () =>
+		Effect.gen(function* () {
+			const { changes } = yield* update({ unit: "bpm", metricId: "pulse", name: "Resting pulse" });
+			expect(changes?.entity).toMatchObject({
+				name: "Resting pulse",
+				properties: { unit: "bpm", key: "resting_pulse" },
+				target: { entityId: "pulse", expected: { name: "Restng pulse" } },
+			});
+		}),
 	);
 
-	it.live(
-		"refuses the name of another metric but keeps its own",
-		() =>
-			Effect.gen(function* () {
-				const taken = yield* Effect.flip(update({ name: "waist!", metricId: "pulse" }));
-				expect(taken).toMatchObject({ reason: { key: "rejection.measurement-metric.duplicate" } });
-				const { changes } = yield* update({ name: "WAIST", metricId: "waist" });
-				expect(changes?.entity).toMatchObject({ name: "WAIST" });
-			}),
-		testTimeout,
+	it.live("refuses the name of another metric but keeps its own", () =>
+		Effect.gen(function* () {
+			const taken = yield* Effect.flip(update({ name: "waist!", metricId: "pulse" }));
+			expect(taken).toMatchObject({ reason: { key: "rejection.measurement-metric.duplicate" } });
+			const { changes } = yield* update({ name: "WAIST", metricId: "waist" });
+			expect(changes?.entity).toMatchObject({ name: "WAIST" });
+		}),
 	);
 });

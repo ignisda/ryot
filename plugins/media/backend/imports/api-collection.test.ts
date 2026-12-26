@@ -1,8 +1,7 @@
 import { afterEach, expect } from "bun:test";
 
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../shared/messages.generated";
 import { stubHttpHost } from "../../tests/backend/imports/source-test-utils";
@@ -12,65 +11,58 @@ import type { MediaSourceRecord } from "./collection-schemas";
 import { mediaFilesystem, mediaStageInput, resetMediaFilesystem } from "./ingestion.test-support";
 
 afterEach(resetMediaFilesystem);
-it.live(
-	"collects Trakt history and custom list pages once with original record attribution",
-	() =>
-		Effect.gen(function* () {
-			const calls: string[] = [];
-			const host = stubHttpHost(({ url }) => {
-				const target = new URL(url);
-				const page = Number(target.searchParams.get("page"));
-				calls.push(`${target.pathname}:${page}`);
-				if (target.pathname.endsWith("/history")) {
-					return {
-						body: Array.from({ length: page === 1 ? 25 : 1 }, (_, index) => ({
-							type: "movie",
-							id: index + page * 25,
-							movie: { ids: { tmdb: 1 }, title: `Record ${index + page * 25}` },
-							watched_at: `2026-01-01T00:${String((page - 1) * 25 + index).padStart(2, "0")}:00Z`,
-						})),
-					};
-				}
-				if (target.pathname.endsWith("/lists")) {
-					return { body: [{ name: "Custom", ids: { trakt: 7 } }] };
-				}
-				if (target.pathname.endsWith("/lists/7/items")) {
-					return { body: [{ type: "movie", movie: { ids: { tmdb: 1 }, title: "List original" } }] };
-				}
-				return { body: [] };
-			});
-			const fs = mediaFilesystem({});
-			const input = mediaStageInput({ settings: { mode: "user", username: "alice" } });
-			const records: MediaSourceRecord[] = [];
-			for (let step = 0; ; step++) {
-				const result = yield* collectTraktApi(input, "client", host);
-				records.push(...(yield* fs.records()));
-				if (result.done) {
-					break;
-				}
-				fs.files.set("carry", fs.scratch.get("state.json") ?? new Uint8Array());
-				Object.assign(input, {
-					itemIndex: result.itemIndex,
-					ingestionArtifacts: { runId: "run", captures: { carry: "carry" } },
-				});
-				expect(step).toBeLessThan(30);
+it.live("collects Trakt history and custom list pages once with original record attribution", () =>
+	Effect.gen(function* () {
+		const calls: string[] = [];
+		const host = stubHttpHost(({ url }) => {
+			const target = new URL(url);
+			const page = Number(target.searchParams.get("page"));
+			calls.push(`${target.pathname}:${page}`);
+			if (target.pathname.endsWith("/history")) {
+				return {
+					body: Array.from({ length: page === 1 ? 25 : 1 }, (_, index) => ({
+						type: "movie",
+						id: index + page * 25,
+						movie: { ids: { tmdb: 1 }, title: `Record ${index + page * 25}` },
+						watched_at: `2026-01-01T00:${String((page - 1) * 25 + index).padStart(2, "0")}:00Z`,
+					})),
+				};
 			}
-			expect(new Set(calls).size).toBe(calls.length);
-			expect(calls.filter((call) => call.includes("/history:"))).toEqual([
-				"/users/alice/history:1",
-				"/users/alice/history:2",
-			]);
-			expect(records.flatMap((record) => record.group?.events ?? [])).toHaveLength(26);
-			expect(
-				records.find((record) => record.itemIndex === 25)?.group?.events[0]?.attribution,
-			).toEqual({
-				sourceIdentifier: "1",
-				sourceLabel: "Record 50",
-				recordId: '["media-source",25]',
+			if (target.pathname.endsWith("/lists")) {
+				return { body: [{ name: "Custom", ids: { trakt: 7 } }] };
+			}
+			if (target.pathname.endsWith("/lists/7/items")) {
+				return { body: [{ type: "movie", movie: { ids: { tmdb: 1 }, title: "List original" } }] };
+			}
+			return { body: [] };
+		});
+		const fs = mediaFilesystem({});
+		const input = mediaStageInput({ settings: { mode: "user", username: "alice" } });
+		const records: MediaSourceRecord[] = [];
+		for (let step = 0; ; step++) {
+			const result = yield* collectTraktApi(input, "client", host);
+			records.push(...(yield* fs.records()));
+			if (result.done) {
+				break;
+			}
+			fs.files.set("carry", fs.scratch.get("state.json") ?? new Uint8Array());
+			Object.assign(input, {
+				itemIndex: result.itemIndex,
+				ingestionArtifacts: { runId: "run", captures: { carry: "carry" } },
 			});
-			expect(records.at(-1)?.group?.collectionMemberships).toEqual([{ collectionName: "Custom" }]);
-		}),
-	testTimeout,
+			expect(step).toBeLessThan(30);
+		}
+		expect(new Set(calls).size).toBe(calls.length);
+		expect(calls.filter((call) => call.includes("/history:"))).toEqual([
+			"/users/alice/history:1",
+			"/users/alice/history:2",
+		]);
+		expect(records.flatMap((record) => record.group?.events ?? [])).toHaveLength(26);
+		expect(
+			records.find((record) => record.itemIndex === 25)?.group?.events[0]?.attribution,
+		).toEqual({ sourceIdentifier: "1", sourceLabel: "Record 50", recordId: '["media-source",25]' });
+		expect(records.at(-1)?.group?.collectionMemberships).toEqual([{ collectionName: "Custom" }]);
+	}),
 );
 it.live(
 	"collects more than 50 podcast episode details with one request per durable source step",
@@ -128,7 +120,6 @@ it.live(
 				true,
 			);
 		}),
-	testTimeout,
 );
 
 it.live(
@@ -255,54 +246,50 @@ it.live(
 				})),
 			);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"attributes a failed API task to its original source and advances one source record",
-	() =>
-		Effect.gen(function* () {
-			const fs = mediaFilesystem({
-				carry: new TextEncoder().encode(
-					yield* Schema.encodeEffect(Schema.fromJsonString(MediaApiState))({
-						credentials: {},
-						tasks: [
-							{
-								page: 2,
-								context: {},
-								kind: "rating",
-								name: "ratings-movies.json",
-								path: "/users/alice/ratings/movies",
-							},
-							{
-								page: 1,
-								context: {},
-								kind: "collection",
-								name: "collection-movies.json",
-								path: "/users/alice/collection/movies",
-							},
-						],
-					}),
-				),
-			});
-			const result = yield* recoverMediaApiTask(
-				mediaStageInput({
-					itemIndex: 42,
-					ingestionArtifacts: { runId: "run", captures: { carry: "carry" } },
+it.live("attributes a failed API task to its original source and advances one source record", () =>
+	Effect.gen(function* () {
+		const fs = mediaFilesystem({
+			carry: new TextEncoder().encode(
+				yield* Schema.encodeEffect(Schema.fromJsonString(MediaApiState))({
+					credentials: {},
+					tasks: [
+						{
+							page: 2,
+							context: {},
+							kind: "rating",
+							name: "ratings-movies.json",
+							path: "/users/alice/ratings/movies",
+						},
+						{
+							page: 1,
+							context: {},
+							kind: "collection",
+							name: "collection-movies.json",
+							path: "/users/alice/collection/movies",
+						},
+					],
 				}),
-				new Error("upstream"),
-				"Trakt",
-			);
-			expect(result.itemIndex).toBe(43);
-			expect(result.done).toBe(false);
-			expect((yield* fs.records())[0]?.failure).toEqual({
+			),
+		});
+		const result = yield* recoverMediaApiTask(
+			mediaStageInput({
 				itemIndex: 42,
-				stage: "source_fetch",
-				sourceLabel: "ratings-movies.json",
-				operationId: '["media-source",42,0,0]',
-				sourceIdentifier: "/users/alice/ratings/movies",
-				detail: catalogMessage("import-failure.fetch-failed"),
-			});
-		}),
-	testTimeout,
+				ingestionArtifacts: { runId: "run", captures: { carry: "carry" } },
+			}),
+			new Error("upstream"),
+			"Trakt",
+		);
+		expect(result.itemIndex).toBe(43);
+		expect(result.done).toBe(false);
+		expect((yield* fs.records())[0]?.failure).toEqual({
+			itemIndex: 42,
+			stage: "source_fetch",
+			sourceLabel: "ratings-movies.json",
+			operationId: '["media-source",42,0,0]',
+			sourceIdentifier: "/users/alice/ratings/movies",
+			detail: catalogMessage("import-failure.fetch-failed"),
+		});
+	}),
 );

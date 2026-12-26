@@ -3,9 +3,8 @@ import { afterEach, describe, expect } from "bun:test";
 import { disposePluginBridges } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { EntityId } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import type { WorkoutEditorDraft } from "../../shared/workout-editor-draft";
@@ -136,95 +135,88 @@ describe("workout editor overlays", () => {
 				expect(result.occurrences[0]?.clientId).toBe("press");
 				expect(result.occurrences[0]?.sets).toEqual([]);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"confirms superset deletion without removing its exercises or sets",
-		() =>
-			Effect.gen(function* () {
-				const { draft, names } = workout();
-				const currentDraft: WorkoutEditorDraft = {
-					...draft,
-					supersets: [
-						{ color: "teal", clientId: "superset-stable-id", occurrenceIds: ["squat", "press"] },
-					],
-				};
-				const changes: string[] = [];
-				const closes: string[] = [];
-				let result = currentDraft;
-				yield* mountDialogInPluginPage(() => (
-					<SupersetOverlay
-						names={names}
-						draft={currentDraft}
-						initialOccurrenceId="squat"
-						onClose={() => closes.push("close")}
-						onChange={(transform) => {
-							result = transform(result);
-							changes.push("change");
-						}}
-					/>
-				));
+	it.effect("confirms superset deletion without removing its exercises or sets", () =>
+		Effect.gen(function* () {
+			const { draft, names } = workout();
+			const currentDraft: WorkoutEditorDraft = {
+				...draft,
+				supersets: [
+					{ color: "teal", clientId: "superset-stable-id", occurrenceIds: ["squat", "press"] },
+				],
+			};
+			const changes: string[] = [];
+			const closes: string[] = [];
+			let result = currentDraft;
+			yield* mountDialogInPluginPage(() => (
+				<SupersetOverlay
+					names={names}
+					draft={currentDraft}
+					initialOccurrenceId="squat"
+					onClose={() => closes.push("close")}
+					onChange={(transform) => {
+						result = transform(result);
+						changes.push("change");
+					}}
+				/>
+			));
 
-				expect(screen.getByText("Editing Superset A")).toBeTruthy();
-				expect(screen.getByRole("radio", { name: "Teal", checked: true })).toBeTruthy();
-				click(screen.getByRole("button", { name: "Delete Superset A" }));
-				const confirmation = screen.getByRole("alertdialog", { name: "Delete Superset A?" });
-				expect(
-					within(confirmation).getByText(
-						"The superset will be removed. Its exercises and sets will remain in the workout.",
-					),
-				).toBeTruthy();
-				click(within(confirmation).getByRole("button", { name: "Cancel" }));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)),
-				);
-				expect(changes).toEqual([]);
-				expect(closes).toEqual([]);
+			expect(screen.getByText("Editing Superset A")).toBeTruthy();
+			expect(screen.getByRole("radio", { name: "Teal", checked: true })).toBeTruthy();
+			click(screen.getByRole("button", { name: "Delete Superset A" }));
+			const confirmation = screen.getByRole("alertdialog", { name: "Delete Superset A?" });
+			expect(
+				within(confirmation).getByText(
+					"The superset will be removed. Its exercises and sets will remain in the workout.",
+				),
+			).toBeTruthy();
+			click(within(confirmation).getByRole("button", { name: "Cancel" }));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)),
+			);
+			expect(changes).toEqual([]);
+			expect(closes).toEqual([]);
 
-				click(screen.getByRole("button", { name: "Delete Superset A" }));
-				click(screen.getByRole("button", { name: "Delete superset" }));
+			click(screen.getByRole("button", { name: "Delete Superset A" }));
+			click(screen.getByRole("button", { name: "Delete superset" }));
 
-				expect(changes).toEqual(["change"]);
-				expect(result.supersets).toEqual([]);
-				expect(result.occurrences).toEqual(currentDraft.occurrences);
-			}),
-		testTimeout,
+			expect(changes).toEqual(["change"]);
+			expect(result.supersets).toEqual([]);
+			expect(result.occurrences).toEqual(currentDraft.occurrences);
+		}),
 	);
 
-	it.effect(
-		"reorders exercises by keyboard and reports the moved occurrence",
-		() =>
-			Effect.gen(function* () {
-				const { draft, names } = workout();
-				const events: string[] = [];
-				let result: WorkoutEditorDraft = draft;
-				yield* mountDialogInPluginPage(() => (
-					<ReorderOverlay
-						open
-						draft={draft}
-						names={names}
-						onDrop={() => {}}
-						onClose={() => {}}
-						onClosed={() => {}}
-						onPickUp={() => {}}
-						onMoved={(id) => events.push(`moved:${id}`)}
-						onChange={(transform) => {
-							result = transform(result);
-							events.push("change");
-						}}
-					/>
-				));
+	it.effect("reorders exercises by keyboard and reports the moved occurrence", () =>
+		Effect.gen(function* () {
+			const { draft, names } = workout();
+			const events: string[] = [];
+			let result: WorkoutEditorDraft = draft;
+			yield* mountDialogInPluginPage(() => (
+				<ReorderOverlay
+					open
+					draft={draft}
+					names={names}
+					onDrop={() => {}}
+					onClose={() => {}}
+					onClosed={() => {}}
+					onPickUp={() => {}}
+					onMoved={(id) => events.push(`moved:${id}`)}
+					onChange={(transform) => {
+						result = transform(result);
+						events.push("change");
+					}}
+				/>
+			));
 
-				void act(() =>
-					fireEvent.keyDown(screen.getByRole("button", { name: "Reorder Squat" }), {
-						key: "ArrowDown",
-					}),
-				);
+			void act(() =>
+				fireEvent.keyDown(screen.getByRole("button", { name: "Reorder Squat" }), {
+					key: "ArrowDown",
+				}),
+			);
 
-				expect(result.occurrences.map(({ clientId }) => clientId)).toEqual(["press", "squat"]);
-				expect(events).toEqual(["change", "moved:squat"]);
-			}),
-		testTimeout,
+			expect(result.occurrences.map(({ clientId }) => clientId)).toEqual(["press", "squat"]);
+			expect(events).toEqual(["change", "moved:squat"]);
+		}),
 	);
 });

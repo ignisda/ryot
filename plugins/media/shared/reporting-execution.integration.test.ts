@@ -30,7 +30,7 @@ import {
 	reportingWindow,
 } from "@ryot-io/ryotql-recipes/reporting-parameters";
 import { parameters, reportingTimeZone } from "@ryot-io/ryotql/authoring";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 

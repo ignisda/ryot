@@ -4,8 +4,7 @@ import type { AutomationPopulationContext } from "@ryot-io/contract/modules/auto
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { EntityId } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	automationContext,
@@ -305,31 +304,28 @@ it("reports each episode of a batch and refreshes their show once", () =>
 		Effect.runPromise,
 	));
 
-it.effect(
-	"refreshes the show of an episode updated without population context",
-	() =>
-		execute(
-			automationContext({
-				category: "change",
-				resource: "entity",
-				operation: "batch",
-				items: [
-					{
-						category: "change",
-						resource: "entity",
-						operation: "update",
-						changedProperties: ["publishDate"],
-						after: entityRecord({ id: "episode-1", entitySchemaSlug: "show-episode" }),
-						before: entityRecord({ id: "episode-1", entitySchemaSlug: "show-episode" }),
-					},
-				],
-			}),
-			{ "season-1": "show-1", "episode-1": "season-1" },
-		).pipe(
-			Effect.map(({ folds, signals }) => {
-				expect(folds).toEqual({ scope: "all-users", entityIds: [EntityId.make("show-1")] });
-				expect(signals).toEqual([]);
-			}),
-		),
-	testTimeout,
+it.effect("refreshes the show of an episode updated without population context", () =>
+	execute(
+		automationContext({
+			category: "change",
+			resource: "entity",
+			operation: "batch",
+			items: [
+				{
+					category: "change",
+					resource: "entity",
+					operation: "update",
+					changedProperties: ["publishDate"],
+					after: entityRecord({ id: "episode-1", entitySchemaSlug: "show-episode" }),
+					before: entityRecord({ id: "episode-1", entitySchemaSlug: "show-episode" }),
+				},
+			],
+		}),
+		{ "season-1": "show-1", "episode-1": "season-1" },
+	).pipe(
+		Effect.map(({ folds, signals }) => {
+			expect(folds).toEqual({ scope: "all-users", entityIds: [EntityId.make("show-1")] });
+			expect(signals).toEqual([]);
+		}),
+	),
 );

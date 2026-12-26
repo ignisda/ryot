@@ -8,9 +8,8 @@ import {
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { buildMetricRows } from "../../shared/measurement-metrics";
 import type { MeasurementSummary } from "../../shared/measurement-recipes";
@@ -70,33 +69,30 @@ function Overview() {
 }
 
 describe("measurement overview source labels", () => {
-	it.live(
-		"labels averages and uses source reading counts rather than bucket counts",
-		() =>
-			Effect.gen(function* () {
-				mountPluginPage(Overview, {
-					catalogs: fitnessCatalogs,
-					location: routeLocation("/v/all-measurements"),
-					page: fitnessSavedViewPage({
-						settings: {},
-						rendererName: "measurements",
-						savedViewId: "all-measurements",
-						view: { icon: "ruler", name: "Measurements" },
-					}),
-				});
-				const body = within(document.body);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(body.getByRole("region", { name: "Metric chart" })).toBeTruthy()),
-				);
-				expect(body.getByRole("group", { name: "Pinned metrics" }).textContent).toContain(
-					"5 readings in 30 days",
-				);
-				const chart = body.getByRole("region", { name: "Metric chart" });
-				expect(chart.textContent).toContain("The line is smoothed");
-				expect(chart.textContent).toContain("Dots show averages");
-				expect(chart.textContent).not.toContain("dots are readings");
-				expect(chart.textContent).toContain("mg/dL");
-			}),
-		testTimeout,
+	it.live("labels averages and uses source reading counts rather than bucket counts", () =>
+		Effect.gen(function* () {
+			mountPluginPage(Overview, {
+				catalogs: fitnessCatalogs,
+				location: routeLocation("/v/all-measurements"),
+				page: fitnessSavedViewPage({
+					settings: {},
+					rendererName: "measurements",
+					savedViewId: "all-measurements",
+					view: { icon: "ruler", name: "Measurements" },
+				}),
+			});
+			const body = within(document.body);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(body.getByRole("region", { name: "Metric chart" })).toBeTruthy()),
+			);
+			expect(body.getByRole("group", { name: "Pinned metrics" }).textContent).toContain(
+				"5 readings in 30 days",
+			);
+			const chart = body.getByRole("region", { name: "Metric chart" });
+			expect(chart.textContent).toContain("The line is smoothed");
+			expect(chart.textContent).toContain("Dots show averages");
+			expect(chart.textContent).not.toContain("dots are readings");
+			expect(chart.textContent).toContain("mg/dL");
+		}),
 	);
 });

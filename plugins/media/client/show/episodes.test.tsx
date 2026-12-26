@@ -10,9 +10,8 @@ import {
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { findByRole, fireEvent, getByRole, queryByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { mediaActivityProfiles } from "../../shared/media-activity-profiles";
@@ -260,48 +259,36 @@ afterEach(() => {
 });
 
 describe("show season browser", () => {
-	it.live(
-		"opens a season's own gallery from its poster and its button",
-		() =>
-			Effect.gen(function* () {
-				const documents: RyotQLDocument[] = [];
-				const view = renderTab(
-					showAdapter({
-						documents,
-						seasons: [
-							{ ...showSeasonRow, assetStatus: { state: "idle", availability: "partial" } },
-						],
-					}),
-				);
-				for (const name of ["Season 1 images", "Images"]) {
-					const trigger = yield* Effect.promise(() =>
-						findByRole(view.container, "button", { name }),
-					);
-					yield* Effect.promise(() => click(trigger));
-					const gallery = getByRole(document.body, "dialog", { name: "Season 1 images" });
-					yield* Effect.promise(() => findByRole(gallery, "button", { name: "View image 1" }));
-					yield* Effect.promise(() =>
-						click(getByRole(gallery, "button", { name: "Close images" })),
-					);
-					yield* Effect.promise(() => waitFor(() => expect(document.activeElement).toBe(trigger)));
-				}
-				const galleries = documents.filter((sent) => readsTableAlias(sent, "galleryArtwork"));
-				expect(galleries.every((sent) => holdsLiteral(sent, "season-1"))).toBe(true);
-				view.unmount();
-			}),
-		testTimeout,
+	it.live("opens a season's own gallery from its poster and its button", () =>
+		Effect.gen(function* () {
+			const documents: RyotQLDocument[] = [];
+			const view = renderTab(
+				showAdapter({
+					documents,
+					seasons: [{ ...showSeasonRow, assetStatus: { state: "idle", availability: "partial" } }],
+				}),
+			);
+			for (const name of ["Season 1 images", "Images"]) {
+				const trigger = yield* Effect.promise(() => findByRole(view.container, "button", { name }));
+				yield* Effect.promise(() => click(trigger));
+				const gallery = getByRole(document.body, "dialog", { name: "Season 1 images" });
+				yield* Effect.promise(() => findByRole(gallery, "button", { name: "View image 1" }));
+				yield* Effect.promise(() => click(getByRole(gallery, "button", { name: "Close images" })));
+				yield* Effect.promise(() => waitFor(() => expect(document.activeElement).toBe(trigger)));
+			}
+			const galleries = documents.filter((sent) => readsTableAlias(sent, "galleryArtwork"));
+			expect(galleries.every((sent) => holdsLiteral(sent, "season-1"))).toBe(true);
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"offers no gallery for a season whose provider lists no images",
-		() =>
-			Effect.gen(function* () {
-				const view = renderTab(showAdapter({}));
-				yield* Effect.promise(() => findByRole(view.container, "button", { name: /review/i }));
-				expect(queryByRole(view.container, "button", { name: /images/i })).toBeNull();
-				view.unmount();
-			}),
-		testTimeout,
+	it.live("offers no gallery for a season whose provider lists no images", () =>
+		Effect.gen(function* () {
+			const view = renderTab(showAdapter({}));
+			yield* Effect.promise(() => findByRole(view.container, "button", { name: /review/i }));
+			expect(queryByRole(view.container, "button", { name: /images/i })).toBeNull();
+			view.unmount();
+		}),
 	);
 
 	it.live(
@@ -349,371 +336,335 @@ describe("show season browser", () => {
 				).toHaveLength(0);
 				view.unmount();
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"uses a two-line plain season preview without exposing spoilers or markup",
-		() =>
-			Effect.gen(function* () {
-				const view = renderTab(
-					showAdapter({
-						seasons: [
-							{
-								...showSeasonRow,
-								description:
-									"**Season** *preview* [source](https://example.test). :spoiler[Hidden ending]\n\n:::spoiler\nHidden block\n:::\n\n<div>raw tags</div>",
-							},
-						],
-					}),
-				);
-				try {
-					yield* Effect.promise(() => flushRyotClient());
-					yield* Effect.promise(() =>
-						waitFor(() =>
-							expect(view.container.querySelector(".line-clamp-2")?.textContent).toBe(
-								"Season preview source.",
-							),
-						),
-					);
-					expect(
-						view.container.querySelector(".line-clamp-2")?.classList.contains("text-label"),
-					).toBe(true);
-					expect(view.container.textContent).not.toContain("Hidden ending");
-					expect(view.container.textContent).not.toContain("Hidden block");
-					expect(view.container.textContent).not.toContain("raw tags");
-					expect(view.container.querySelector("details")).toBeNull();
-				} finally {
-					view.unmount();
-				}
-			}),
-		testTimeout,
-	);
-	it.live(
-		"heads the season with the counts the season query reports, not the loaded page",
-		() =>
-			Effect.gen(function* () {
-				const view = renderTab(
-					showAdapter({
-						seasons: [{ ...showSeasonRow, episodeTotal: 6, watchedTotal: 2, upcomingTotal: 3 }],
-					}),
-				);
-				yield* Effect.promise(() => flushRyotClient());
-
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Season 1")),
-				);
-				expect(textOf(view.container, "Released Mar 13, 2025")).not.toBeUndefined();
-				expect(textOf(view.container, "2 of 6 complete, 3 upcoming")).not.toBeUndefined();
-				expect(view.container.textContent).toContain("The complete limited series.");
-				expect(view.container.textContent).toContain("Episode 1: The Arrest");
-				view.unmount();
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"marks a part-watched season as one entry and leaves a finished one alone",
-		() =>
-			Effect.gen(function* () {
-				const background = createTestBackgroundSubmissions();
-				const view = renderTab({
-					...showAdapter({ seasons: [{ ...showSeasonRow, episodeTotal: 6, watchedTotal: 2 }] }),
-					...background.adapter,
-				});
-				yield* Effect.promise(() => flushRyotClient());
-				yield* Effect.promise(() =>
-					click(getByRole(view.container, "button", { name: "Mark all of Season 1 watched" })),
-				);
-				yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(1)));
-				expect(background.requests[0]).toMatchObject({
-					slug: "media-activity-log",
-					input: {
-						entry: { kind: "season", parentEntityId: "show-1", seasonEntityId: "season-1" },
-					},
-				});
-				view.unmount();
-				const finished = renderTab(
-					showAdapter({ seasons: [{ ...showSeasonRow, episodeTotal: 6, watchedTotal: 6 }] }),
-				);
-				yield* Effect.promise(() => flushRyotClient());
-				expect(
-					getByRole<HTMLButtonElement>(finished.container, "button", { name: "Season 1 watched" })
-						.disabled,
-				).toBe(true);
-				finished.unmount();
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"selects seasons from the season list and keeps specials last",
-		() =>
-			Effect.gen(function* () {
-				const view = renderTab(
-					showAdapter({
-						seasons: [specialsSeason, showSeasonRow, secondSeason],
-						episodes: (seasonId) =>
-							seasonId === "season-2"
-								? [{ ...showEpisodeRow, id: "episode-3", name: "Episode 1: Aftermath" }]
-								: [showEpisodeRow],
-					}),
-				);
-				yield* Effect.promise(() => flushRyotClient());
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Episode 1: The Arrest")),
-				);
-
-				expect(
-					Array.from(view.container.querySelectorAll('[role="radio"]')).map(
-						(element) => element.textContent,
-					),
-				).toEqual(["Season 1", "Season 2", "Specials"]);
-				expect(radio(view.container, "Season 1")?.getAttribute("aria-checked")).toBe("true");
-
-				const seasonTwo = radio(view.container, "Season 2");
-				if (seasonTwo === undefined) {
-					throw new Error("Expected the Season 2 radio");
-				}
-				fireEvent.click(seasonTwo);
-				yield* Effect.promise(() => flushRyotClient());
-
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Episode 1: Aftermath")),
-				);
-				expect(radio(view.container, "Season 2")?.getAttribute("aria-checked")).toBe("true");
-				expect(view.container.textContent).not.toContain("Episode 1: The Arrest");
-				view.unmount();
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"opens on the season of the next episode and stays there once it is finished",
-		() =>
-			Effect.gen(function* () {
-				const [nextUp] = decodeShowSeasonEpisodesResult({
-					episodes: [{ ...secondEpisode, seasonNumber: 2 }],
-				}).items;
-				assert(nextUp !== undefined);
-				const view = renderTab(
-					showAdapter({ episodes: () => [showEpisodeRow], seasons: [showSeasonRow, secondSeason] }),
-					nextUp,
-				);
+	it.live("uses a two-line plain season preview without exposing spoilers or markup", () =>
+		Effect.gen(function* () {
+			const view = renderTab(
+				showAdapter({
+					seasons: [
+						{
+							...showSeasonRow,
+							description:
+								"**Season** *preview* [source](https://example.test). :spoiler[Hidden ending]\n\n:::spoiler\nHidden block\n:::\n\n<div>raw tags</div>",
+						},
+					],
+				}),
+			);
+			try {
 				yield* Effect.promise(() => flushRyotClient());
 				yield* Effect.promise(() =>
 					waitFor(() =>
-						expect(radio(view.container, "Season 2")?.getAttribute("aria-checked")).toBe("true"),
+						expect(view.container.querySelector(".line-clamp-2")?.textContent).toBe(
+							"Season preview source.",
+						),
 					),
 				);
-				view.rerender(episodesTab({ ...nextUp, seasonNumber: 1 }));
-				expect(radio(view.container, "Season 2")?.getAttribute("aria-checked")).toBe("true");
+				expect(
+					view.container.querySelector(".line-clamp-2")?.classList.contains("text-label"),
+				).toBe(true);
+				expect(view.container.textContent).not.toContain("Hidden ending");
+				expect(view.container.textContent).not.toContain("Hidden block");
+				expect(view.container.textContent).not.toContain("raw tags");
+				expect(view.container.querySelector("details")).toBeNull();
+			} finally {
 				view.unmount();
-			}),
-		testTimeout,
+			}
+		}),
+	);
+	it.live("heads the season with the counts the season query reports, not the loaded page", () =>
+		Effect.gen(function* () {
+			const view = renderTab(
+				showAdapter({
+					seasons: [{ ...showSeasonRow, episodeTotal: 6, watchedTotal: 2, upcomingTotal: 3 }],
+				}),
+			);
+			yield* Effect.promise(() => flushRyotClient());
+
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Season 1")),
+			);
+			expect(textOf(view.container, "Released Mar 13, 2025")).not.toBeUndefined();
+			expect(textOf(view.container, "2 of 6 complete, 3 upcoming")).not.toBeUndefined();
+			expect(view.container.textContent).toContain("The complete limited series.");
+			expect(view.container.textContent).toContain("Episode 1: The Arrest");
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"leads only the season that holds the summary's next up with it",
-		() =>
-			Effect.gen(function* () {
-				const view = renderTab(
-					showAdapter({
-						seasons: [specialsSeason, showSeasonRow],
-						episodes: (seasonId) =>
-							seasonId === "season-0"
-								? [{ ...showEpisodeRow, id: "special-1", seasonNumber: 0, state: "untracked" }]
-								: [showEpisodeRow],
-					}),
-					summaryNextUp,
-				);
-				yield* Effect.promise(() => flushRyotClient());
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Next up")),
-				);
-
-				expect(textOf(view.container, "S1 · E2")).not.toBeUndefined();
-
-				const specials = radio(view.container, "Specials");
-				if (specials === undefined) {
-					throw new Error("Expected the Specials radio");
-				}
-				fireEvent.click(specials);
-				yield* Effect.promise(() => flushRyotClient());
-
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).not.toContain("Next up")),
-				);
-				expect(view.container.textContent).not.toContain("Released");
-				view.unmount();
-			}),
-		testTimeout,
+	it.live("marks a part-watched season as one entry and leaves a finished one alone", () =>
+		Effect.gen(function* () {
+			const background = createTestBackgroundSubmissions();
+			const view = renderTab({
+				...showAdapter({ seasons: [{ ...showSeasonRow, episodeTotal: 6, watchedTotal: 2 }] }),
+				...background.adapter,
+			});
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				click(getByRole(view.container, "button", { name: "Mark all of Season 1 watched" })),
+			);
+			yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(1)));
+			expect(background.requests[0]).toMatchObject({
+				slug: "media-activity-log",
+				input: { entry: { kind: "season", parentEntityId: "show-1", seasonEntityId: "season-1" } },
+			});
+			view.unmount();
+			const finished = renderTab(
+				showAdapter({ seasons: [{ ...showSeasonRow, episodeTotal: 6, watchedTotal: 6 }] }),
+			);
+			yield* Effect.promise(() => flushRyotClient());
+			expect(
+				getByRole<HTMLButtonElement>(finished.container, "button", { name: "Season 1 watched" })
+					.disabled,
+			).toBe(true);
+			finished.unmount();
+		}),
 	);
 
-	it.live(
-		"keeps a show with only specials readable and without a selector",
-		() =>
-			Effect.gen(function* () {
-				const view = renderTab(
-					showAdapter({
-						seasons: [specialsSeason],
-						episodes: () => [{ ...showEpisodeRow, id: "special-1", seasonNumber: 0 }],
-					}),
-				);
-				yield* Effect.promise(() => flushRyotClient());
+	it.live("selects seasons from the season list and keeps specials last", () =>
+		Effect.gen(function* () {
+			const view = renderTab(
+				showAdapter({
+					seasons: [specialsSeason, showSeasonRow, secondSeason],
+					episodes: (seasonId) =>
+						seasonId === "season-2"
+							? [{ ...showEpisodeRow, id: "episode-3", name: "Episode 1: Aftermath" }]
+							: [showEpisodeRow],
+				}),
+			);
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Episode 1: The Arrest")),
+			);
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Specials")),
-				);
-				expect(view.container.querySelector('[role="radio"]')).toBeNull();
-				view.unmount();
-			}),
-		testTimeout,
+			expect(
+				Array.from(view.container.querySelectorAll('[role="radio"]')).map(
+					(element) => element.textContent,
+				),
+			).toEqual(["Season 1", "Season 2", "Specials"]);
+			expect(radio(view.container, "Season 1")?.getAttribute("aria-checked")).toBe("true");
+
+			const seasonTwo = radio(view.container, "Season 2");
+			if (seasonTwo === undefined) {
+				throw new Error("Expected the Season 2 radio");
+			}
+			fireEvent.click(seasonTwo);
+			yield* Effect.promise(() => flushRyotClient());
+
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Episode 1: Aftermath")),
+			);
+			expect(radio(view.container, "Season 2")?.getAttribute("aria-checked")).toBe("true");
+			expect(view.container.textContent).not.toContain("Episode 1: The Arrest");
+			view.unmount();
+		}),
+	);
+
+	it.live("opens on the season of the next episode and stays there once it is finished", () =>
+		Effect.gen(function* () {
+			const [nextUp] = decodeShowSeasonEpisodesResult({
+				episodes: [{ ...secondEpisode, seasonNumber: 2 }],
+			}).items;
+			assert(nextUp !== undefined);
+			const view = renderTab(
+				showAdapter({ episodes: () => [showEpisodeRow], seasons: [showSeasonRow, secondSeason] }),
+				nextUp,
+			);
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(radio(view.container, "Season 2")?.getAttribute("aria-checked")).toBe("true"),
+				),
+			);
+			view.rerender(episodesTab({ ...nextUp, seasonNumber: 1 }));
+			expect(radio(view.container, "Season 2")?.getAttribute("aria-checked")).toBe("true");
+			view.unmount();
+		}),
+	);
+
+	it.live("leads only the season that holds the summary's next up with it", () =>
+		Effect.gen(function* () {
+			const view = renderTab(
+				showAdapter({
+					seasons: [specialsSeason, showSeasonRow],
+					episodes: (seasonId) =>
+						seasonId === "season-0"
+							? [{ ...showEpisodeRow, id: "special-1", seasonNumber: 0, state: "untracked" }]
+							: [showEpisodeRow],
+				}),
+				summaryNextUp,
+			);
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Next up")),
+			);
+
+			expect(textOf(view.container, "S1 · E2")).not.toBeUndefined();
+
+			const specials = radio(view.container, "Specials");
+			if (specials === undefined) {
+				throw new Error("Expected the Specials radio");
+			}
+			fireEvent.click(specials);
+			yield* Effect.promise(() => flushRyotClient());
+
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).not.toContain("Next up")),
+			);
+			expect(view.container.textContent).not.toContain("Released");
+			view.unmount();
+		}),
+	);
+
+	it.live("keeps a show with only specials readable and without a selector", () =>
+		Effect.gen(function* () {
+			const view = renderTab(
+				showAdapter({
+					seasons: [specialsSeason],
+					episodes: () => [{ ...showEpisodeRow, id: "special-1", seasonNumber: 0 }],
+				}),
+			);
+			yield* Effect.promise(() => flushRyotClient());
+
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Specials")),
+			);
+			expect(view.container.querySelector('[role="radio"]')).toBeNull();
+			view.unmount();
+		}),
 	);
 });
 
 describe("show episode orders", () => {
-	it.live(
-		"restores the stored order before querying the seasons",
-		() =>
-			Effect.gen(function* () {
-				const storage = createTestDeviceStorage([[STORAGE_ENTRY, "order-dvd"]]);
-				const pending: (() => void)[] = [];
-				const documents: RyotQLDocument[] = [];
-				const view = renderTab({
-					...showAdapter({ documents, episodeOrders: [dvdOrder] }),
-					accessDeviceStorage: (request) =>
-						Effect.callback<unknown, RyotClientError>((resume) => {
-							pending.push(() => resume(storage.accessDeviceStorage(request)));
-						}),
-				});
-				yield* Effect.promise(() => flushRyotClient());
+	it.live("restores the stored order before querying the seasons", () =>
+		Effect.gen(function* () {
+			const storage = createTestDeviceStorage([[STORAGE_ENTRY, "order-dvd"]]);
+			const pending: (() => void)[] = [];
+			const documents: RyotQLDocument[] = [];
+			const view = renderTab({
+				...showAdapter({ documents, episodeOrders: [dvdOrder] }),
+				accessDeviceStorage: (request) =>
+					Effect.callback<unknown, RyotClientError>((resume) => {
+						pending.push(() => resume(storage.accessDeviceStorage(request)));
+					}),
+			});
+			yield* Effect.promise(() => flushRyotClient());
 
-				expect(view.container.textContent).toContain("Loading episodes…");
-				expect(documents).toEqual([]);
+			expect(view.container.textContent).toContain("Loading episodes…");
+			expect(documents).toEqual([]);
 
-				pending.forEach((resume) => resume());
-				yield* Effect.promise(() => flushRyotClient());
+			pending.forEach((resume) => resume());
+			yield* Effect.promise(() => flushRyotClient());
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Episode 1")),
-				);
-				expect(orderTrigger(view.container).getAttribute("aria-label")).toBe(
-					"Episode order: DVD Order",
-				);
-				expect(radioLabels(view.container, "Episode group")).toEqual(["Volume 1", "Volume 2"]);
-				view.unmount();
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Episode 1")),
+			);
+			expect(orderTrigger(view.container).getAttribute("aria-label")).toBe(
+				"Episode order: DVD Order",
+			);
+			expect(radioLabels(view.container, "Episode group")).toEqual(["Volume 1", "Volume 2"]);
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"shows the picked order's groups with episodes in the group's order",
-		() =>
-			Effect.gen(function* () {
-				const storage = createTestDeviceStorage();
-				const view = renderTab({
-					...showAdapter({ episodeOrders: [dvdOrder, absoluteOrder] }),
+	it.live("shows the picked order's groups with episodes in the group's order", () =>
+		Effect.gen(function* () {
+			const storage = createTestDeviceStorage();
+			const view = renderTab({
+				...showAdapter({ episodeOrders: [dvdOrder, absoluteOrder] }),
+				accessDeviceStorage: storage.accessDeviceStorage,
+			});
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Episode 1: The Arrest")),
+			);
+
+			expect(yield* orderChoices(view.container)).toEqual([
+				"Aired order",
+				"DVD Order",
+				"Absolute Order",
+			]);
+			expect(orderTrigger(view.container).getAttribute("aria-label")).toBe(
+				"Episode order: Aired order",
+			);
+
+			yield* selectOrder(view.container, "DVD Order");
+
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(episodeNames(view.container)).toEqual(["Open Episode 3", "Open Episode 1"]),
+				),
+			);
+			expect(storage.entries.get(STORAGE_ENTRY)).toBe("order-dvd");
+			expect(view.container.querySelector('[aria-label="Season"]')).toBeNull();
+			expect(textOf(view.container, "Volume 1")).not.toBeUndefined();
+			expect(textOf(view.container, "S2 · E3")).not.toBeUndefined();
+			expect(textOf(view.container, "1 of 2 complete")).not.toBeUndefined();
+
+			yield* Effect.promise(() => click(radio(view.container, "Volume 2")));
+
+			yield* Effect.promise(() =>
+				waitFor(() => expect(episodeNames(view.container)).toEqual(["Open Episode 2"])),
+			);
+			view.unmount();
+		}),
+	);
+
+	it.live("leaves next up to aired order and forgets the order when aired order is picked", () =>
+		Effect.gen(function* () {
+			const storage = createTestDeviceStorage([[STORAGE_ENTRY, "order-dvd"]]);
+			const view = renderTab(
+				{
+					...showAdapter({ episodeOrders: [dvdOrder] }),
 					accessDeviceStorage: storage.accessDeviceStorage,
-				});
-				yield* Effect.promise(() => flushRyotClient());
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Episode 1: The Arrest")),
-				);
+				},
+				summaryNextUp,
+			);
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Episode 3")),
+			);
 
-				expect(yield* orderChoices(view.container)).toEqual([
-					"Aired order",
-					"DVD Order",
-					"Absolute Order",
-				]);
-				expect(orderTrigger(view.container).getAttribute("aria-label")).toBe(
-					"Episode order: Aired order",
-				);
+			expect(view.container.textContent).not.toContain("Next up");
 
-				yield* selectOrder(view.container, "DVD Order");
+			yield* selectOrder(view.container, "Aired order");
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(episodeNames(view.container)).toEqual(["Open Episode 3", "Open Episode 1"]),
-					),
-				);
-				expect(storage.entries.get(STORAGE_ENTRY)).toBe("order-dvd");
-				expect(view.container.querySelector('[aria-label="Season"]')).toBeNull();
-				expect(textOf(view.container, "Volume 1")).not.toBeUndefined();
-				expect(textOf(view.container, "S2 · E3")).not.toBeUndefined();
-				expect(textOf(view.container, "1 of 2 complete")).not.toBeUndefined();
-
-				yield* Effect.promise(() => click(radio(view.container, "Volume 2")));
-
-				yield* Effect.promise(() =>
-					waitFor(() => expect(episodeNames(view.container)).toEqual(["Open Episode 2"])),
-				);
-				view.unmount();
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Next up")),
+			);
+			expect(storage.entries.has(STORAGE_ENTRY)).toBe(false);
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"leaves next up to aired order and forgets the order when aired order is picked",
-		() =>
-			Effect.gen(function* () {
-				const storage = createTestDeviceStorage([[STORAGE_ENTRY, "order-dvd"]]);
-				const view = renderTab(
-					{
-						...showAdapter({ episodeOrders: [dvdOrder] }),
-						accessDeviceStorage: storage.accessDeviceStorage,
-					},
-					summaryNextUp,
-				);
-				yield* Effect.promise(() => flushRyotClient());
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Episode 3")),
-				);
+	it.live("loads more of a group past one page of episode ids", () =>
+		Effect.gen(function* () {
+			const storage = createTestDeviceStorage([[STORAGE_ENTRY, "order-absolute"]]);
+			const view = renderTab({
+				...showAdapter({ episodeOrders: [absoluteOrder] }),
+				accessDeviceStorage: storage.accessDeviceStorage,
+			});
+			yield* Effect.promise(() => flushRyotClient());
 
-				expect(view.container.textContent).not.toContain("Next up");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(episodeNames(view.container)).toHaveLength(60)),
+			);
+			expect(view.container.textContent).not.toContain("Episode 61");
 
-				yield* selectOrder(view.container, "Aired order");
-
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Next up")),
-				);
-				expect(storage.entries.has(STORAGE_ENTRY)).toBe(false);
-				view.unmount();
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"loads more of a group past one page of episode ids",
-		() =>
-			Effect.gen(function* () {
-				const storage = createTestDeviceStorage([[STORAGE_ENTRY, "order-absolute"]]);
-				const view = renderTab({
-					...showAdapter({ episodeOrders: [absoluteOrder] }),
-					accessDeviceStorage: storage.accessDeviceStorage,
-				});
-				yield* Effect.promise(() => flushRyotClient());
-
-				yield* Effect.promise(() =>
-					waitFor(() => expect(episodeNames(view.container)).toHaveLength(60)),
-				);
-				expect(view.container.textContent).not.toContain("Episode 61");
-
-				yield* Effect.promise(() =>
-					click(
-						Array.from(view.container.querySelectorAll("button")).find(
-							(button) => button.textContent === "Load more",
-						),
+			yield* Effect.promise(() =>
+				click(
+					Array.from(view.container.querySelectorAll("button")).find(
+						(button) => button.textContent === "Load more",
 					),
-				);
+				),
+			);
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(episodeNames(view.container)).toHaveLength(61)),
-				);
-				expect(episodeNames(view.container).at(-1)).toBe("Open Episode 61");
-				view.unmount();
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(episodeNames(view.container)).toHaveLength(61)),
+			);
+			expect(episodeNames(view.container).at(-1)).toBe("Open Episode 61");
+			view.unmount();
+		}),
 	);
 });
 
@@ -734,46 +685,43 @@ const loggingActivity = (overrides: Partial<ActivityLogFake> = {}): ActivityLogF
 });
 
 describe("show episode logging", () => {
-	it.live(
-		"opens the log sheet on the season of a custom-order episode",
-		() =>
-			Effect.gen(function* () {
-				const storage = createTestDeviceStorage([[STORAGE_ENTRY, "order-dvd"]]);
-				const view = renderTab({
-					...showAdapter({
-						episodeOrders: [dvdOrder],
-						seasons: [showSeasonRow, secondSeason],
-						activity: loggingActivity({
-							seasons: { 2: [[{ ...choiceRow(2, 3), id: "episode-3" }]] },
-						}),
+	it.live("opens the log sheet on the season of a custom-order episode", () =>
+		Effect.gen(function* () {
+			const storage = createTestDeviceStorage([[STORAGE_ENTRY, "order-dvd"]]);
+			const view = renderTab({
+				...showAdapter({
+					episodeOrders: [dvdOrder],
+					seasons: [showSeasonRow, secondSeason],
+					activity: loggingActivity({
+						seasons: { 2: [[{ ...choiceRow(2, 3), id: "episode-3" }]] },
 					}),
-					accessDeviceStorage: storage.accessDeviceStorage,
-				});
-				yield* Effect.promise(() => view.setTime(NOW));
-				yield* Effect.promise(() => flushRyotClient());
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						fireEvent.click(getByRole(view.container, "button", { name: "Open Episode 3" })),
+				}),
+				accessDeviceStorage: storage.accessDeviceStorage,
+			});
+			yield* Effect.promise(() => view.setTime(NOW));
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					fireEvent.click(getByRole(view.container, "button", { name: "Open Episode 3" })),
+				),
+			);
+			const details = getByRole(document.body, "dialog", { name: "Episode 3" });
+			fireEvent.click(getByRole(details, "button", { name: "Log with details…" }));
+			const sheet = yield* Effect.promise(() =>
+				waitFor(() => {
+					const found = getByRole(document.body, "dialog", { name: "Log activity" });
+					getByRole(found, "combobox", { name: "Season: Season 2" });
+					return found;
+				}),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(getByRole(sheet, "radio", { name: "S2 · E3" }).getAttribute("aria-checked")).toBe(
+						"true",
 					),
-				);
-				const details = getByRole(document.body, "dialog", { name: "Episode 3" });
-				fireEvent.click(getByRole(details, "button", { name: "Log with details…" }));
-				const sheet = yield* Effect.promise(() =>
-					waitFor(() => {
-						const found = getByRole(document.body, "dialog", { name: "Log activity" });
-						getByRole(found, "combobox", { name: "Season: Season 2" });
-						return found;
-					}),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							getByRole(sheet, "radio", { name: "S2 · E3" }).getAttribute("aria-checked"),
-						).toBe("true"),
-					),
-				);
-				view.unmount();
-			}),
-		testTimeout,
+				),
+			);
+			view.unmount();
+		}),
 	);
 });

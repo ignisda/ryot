@@ -3,9 +3,8 @@ import { afterEach, describe, expect } from "bun:test";
 import { RyotClientError } from "@ryot-io/plugin-client-sdk";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { getAllByRole, getByRole, queryByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import {
 	flatCollectionAddedEventRow,
@@ -132,6 +131,5 @@ describe("complete activity history", () => {
 				yield* Effect.promise(() => waitFor(() => expect(document.activeElement).toBe(trigger)));
 				view.unmount();
 			}),
-		testTimeout,
 	);
 });

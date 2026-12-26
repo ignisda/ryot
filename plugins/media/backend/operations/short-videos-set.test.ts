@@ -4,8 +4,7 @@ import { RyotQLDocument } from "@ryot-io/contract/modules/ryotql/language";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { execution } from "../../tests/backend/automations/automation-test-utils";
 import definition from "./short-videos-set.sandbox";
@@ -37,46 +36,40 @@ const set = (count: number, date: string, recorded: readonly string[]) =>
 		{ ...execution, startedAt: "2026-05-02T09:00:00.000Z" },
 	).pipe(Effect.map(({ changes }) => changes?.events));
 
-it.live(
-	"replaces every record of an app's day with one count, or with none for zero",
-	() =>
-		Effect.gen(function* () {
-			expect(yield* set(12, "2026-05-01", ["synced", "logged"])).toMatchObject({
-				changes: [
-					{ kind: "delete", eventId: "logged" },
-					{
-						kind: "update",
-						item: { eventId: "synced", patch: { properties: { set: { count: 12 } } } },
-					},
-				],
-			});
-			expect(yield* set(0, "2026-05-01", ["synced", "logged"])).toMatchObject({
-				changes: [
-					{ kind: "delete", eventId: "synced" },
-					{ kind: "delete", eventId: "logged" },
-				],
-			});
-		}),
-	testTimeout,
+it.live("replaces every record of an app's day with one count, or with none for zero", () =>
+	Effect.gen(function* () {
+		expect(yield* set(12, "2026-05-01", ["synced", "logged"])).toMatchObject({
+			changes: [
+				{ kind: "delete", eventId: "logged" },
+				{
+					kind: "update",
+					item: { eventId: "synced", patch: { properties: { set: { count: 12 } } } },
+				},
+			],
+		});
+		expect(yield* set(0, "2026-05-01", ["synced", "logged"])).toMatchObject({
+			changes: [
+				{ kind: "delete", eventId: "synced" },
+				{ kind: "delete", eventId: "logged" },
+			],
+		});
+	}),
 );
 
-it.live(
-	"records a new day at noon and today no later than now",
-	() =>
-		Effect.gen(function* () {
-			expect(yield* set(12, "2026-05-01", [])).toMatchObject({
-				changes: [
-					{
-						kind: "create",
-						occurredAt: "2026-05-01T12:00:00.000Z",
-						entity: { kind: "existing", entityId: "library" },
-						properties: { count: 12, app: "TikTok", calendarDate: "2026-05-01" },
-					},
-				],
-			});
-			expect(yield* set(12, "2026-05-02", [])).toMatchObject({
-				changes: [{ kind: "create", occurredAt: "2026-05-02T09:00:00.000Z" }],
-			});
-		}),
-	testTimeout,
+it.live("records a new day at noon and today no later than now", () =>
+	Effect.gen(function* () {
+		expect(yield* set(12, "2026-05-01", [])).toMatchObject({
+			changes: [
+				{
+					kind: "create",
+					occurredAt: "2026-05-01T12:00:00.000Z",
+					entity: { kind: "existing", entityId: "library" },
+					properties: { count: 12, app: "TikTok", calendarDate: "2026-05-01" },
+				},
+			],
+		});
+		expect(yield* set(12, "2026-05-02", [])).toMatchObject({
+			changes: [{ kind: "create", occurredAt: "2026-05-02T09:00:00.000Z" }],
+		});
+	}),
 );

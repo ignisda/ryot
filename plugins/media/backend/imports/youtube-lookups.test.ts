@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { configureApprovedDependencyRuntime } from "@ryot-io/plugin-backend-sdk/dependency-runtime";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import youtubeFormats from "./youtube-formats.sandbox";
 import youtubeResolution from "./youtube-resolution.sandbox";
@@ -43,28 +42,25 @@ const saved = (musicVideoType?: string) => ({
 	videoDetails: { title: "Title", ...(musicVideoType ? { musicVideoType } : {}) },
 });
 
-it.live(
-	"returns duration and Shorts eligibility, distinguishing live and missing videos",
-	() =>
-		Effect.gen(function* () {
-			const { output } = yield* youtubeFormats.run(
-				{ externalIds: ["short", "video", "gone", "live"] },
-				defineSandboxTestHost(youtubeFormats.manifest, {
-					httpCall: answering({
-						"WEB:live": video(0),
-						"WEB:video": video(600),
-						"WEB:short": video(30, true),
-					}),
+it.live("returns duration and Shorts eligibility, distinguishing live and missing videos", () =>
+	Effect.gen(function* () {
+		const { output } = yield* youtubeFormats.run(
+			{ externalIds: ["short", "video", "gone", "live"] },
+			defineSandboxTestHost(youtubeFormats.manifest, {
+				httpCall: answering({
+					"WEB:live": video(0),
+					"WEB:video": video(600),
+					"WEB:short": video(30, true),
 				}),
-			);
-			expect(output.formats).toEqual([
-				["short", { duration: 30, isShort: true }],
-				["video", { duration: 600, isShort: false }],
-				["gone", null],
-				["live", { duration: null, isShort: false }],
-			]);
-		}),
-	testTimeout,
+			}),
+		);
+		expect(output.formats).toEqual([
+			["short", { duration: 30, isShort: true }],
+			["video", { duration: 600, isShort: false }],
+			["gone", null],
+			["live", { duration: null, isShort: false }],
+		]);
+	}),
 );
 
 it.live.each(["video-or-music", "video"])(
@@ -96,5 +92,4 @@ it.live.each(["video-or-music", "video"])(
 				undefined,
 			]);
 		}),
-	testTimeout,
 );

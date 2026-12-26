@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test";
 
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { unplayed } from "../../../tests/client/activity-log/draft-fixture";
 import { defaultSeasonNumber, selectedEpisode } from "./episodes";

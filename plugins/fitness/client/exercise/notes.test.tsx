@@ -11,9 +11,8 @@ import {
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
 import { fitnessCatalogs } from "../../tests/client/test-text";
@@ -103,69 +102,63 @@ describe("exercise notes", () => {
 					),
 				);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"keeps the edit open when the shell refuses it and closes after acceptance",
-		() =>
-			Effect.gen(function* () {
-				const page = openNotes();
-				fireEvent.click(
-					yield* Effect.promise(() =>
-						waitFor(() => screen.getByRole("button", { name: "Edit note" })),
-					),
-				);
-				fireEvent.change(
-					yield* Effect.promise(() =>
-						waitFor(() => screen.getByRole("textbox", { name: "Edit note" })),
-					),
-					{ target: { value: "Brace harder" } },
-				);
-				fireEvent.click(screen.getByRole("button", { name: "Save" }));
-				const first = yield* Effect.promise(() =>
-					waitFor(() => {
-						const [sent] = backgroundRequests(page);
-						assert(sent?.type === "background-operation-request");
-						return sent;
-					}),
-				);
-				expect(first).toMatchObject({
-					operationSlug: "exercise-note-update",
-					label: { key: "client.exercise.notes.updated" },
-					input: { rating: null, noteId: "note-1", text: "Brace harder" },
-				});
-				page.send({
-					outcome: "failure",
-					reason: "operation-failed",
-					requestId: first.requestId,
-					type: "background-operation-accepted",
-				});
+	it.live("keeps the edit open when the shell refuses it and closes after acceptance", () =>
+		Effect.gen(function* () {
+			const page = openNotes();
+			fireEvent.click(
 				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.getByRole("alert").textContent).toBe(
-							"Couldn't save the note. Try again.",
-						),
-					),
-				);
-				fireEvent.click(screen.getByRole("button", { name: "Save" }));
-				const second = yield* Effect.promise(() =>
-					waitFor(() => {
-						const sent = backgroundRequests(page)[1];
-						assert(sent?.type === "background-operation-request");
-						return sent;
-					}),
-				);
-				page.send({
-					outcome: "success",
-					value: "submission-2",
-					requestId: second.requestId,
-					type: "background-operation-accepted",
-				});
+					waitFor(() => screen.getByRole("button", { name: "Edit note" })),
+				),
+			);
+			fireEvent.change(
 				yield* Effect.promise(() =>
-					waitFor(() => expect(screen.queryByRole("textbox", { name: "Edit note" })).toBeNull()),
-				);
-			}),
-		testTimeout,
+					waitFor(() => screen.getByRole("textbox", { name: "Edit note" })),
+				),
+				{ target: { value: "Brace harder" } },
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Save" }));
+			const first = yield* Effect.promise(() =>
+				waitFor(() => {
+					const [sent] = backgroundRequests(page);
+					assert(sent?.type === "background-operation-request");
+					return sent;
+				}),
+			);
+			expect(first).toMatchObject({
+				operationSlug: "exercise-note-update",
+				label: { key: "client.exercise.notes.updated" },
+				input: { rating: null, noteId: "note-1", text: "Brace harder" },
+			});
+			page.send({
+				outcome: "failure",
+				reason: "operation-failed",
+				requestId: first.requestId,
+				type: "background-operation-accepted",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.getByRole("alert").textContent).toBe("Couldn't save the note. Try again."),
+				),
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Save" }));
+			const second = yield* Effect.promise(() =>
+				waitFor(() => {
+					const sent = backgroundRequests(page)[1];
+					assert(sent?.type === "background-operation-request");
+					return sent;
+				}),
+			);
+			page.send({
+				outcome: "success",
+				value: "submission-2",
+				requestId: second.requestId,
+				type: "background-operation-accepted",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(screen.queryByRole("textbox", { name: "Edit note" })).toBeNull()),
+			);
+		}),
 	);
 });

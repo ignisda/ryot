@@ -7,8 +7,7 @@ import {
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	policyAutomationContext,
@@ -52,175 +51,158 @@ const pagesRead = (position: number) => ({
 });
 
 describe("consumption policy", () => {
-	it.effect(
-		"retains independent numbered items without reading current metadata",
-		() =>
-			Effect.gen(function* () {
-				const test = harness({ episodes: 999, chapters: 999 });
-				const inputs: Parameters<typeof policyAutomationContext>[0][] = [
-					{
-						entitySchemaSlug: "anime",
-						properties: {
-							sourceRun: "seen:a",
-							position: { position: 12, unit: "episodes" },
-							consumptionBasis: { unit: "episodes", property: "episodes" },
-						},
+	it.effect("retains independent numbered items without reading current metadata", () =>
+		Effect.gen(function* () {
+			const test = harness({ episodes: 999, chapters: 999 });
+			const inputs: Parameters<typeof policyAutomationContext>[0][] = [
+				{
+					entitySchemaSlug: "anime",
+					properties: {
+						sourceRun: "seen:a",
+						position: { position: 12, unit: "episodes" },
+						consumptionBasis: { unit: "episodes", property: "episodes" },
 					},
-					{
-						entitySchemaSlug: "anime",
-						properties: {
-							sourceRun: "seen:b",
-							position: { position: 12, unit: "episodes" },
-							consumptionBasis: { unit: "episodes", property: "episodes" },
-						},
+				},
+				{
+					entitySchemaSlug: "anime",
+					properties: {
+						sourceRun: "seen:b",
+						position: { position: 12, unit: "episodes" },
+						consumptionBasis: { unit: "episodes", property: "episodes" },
 					},
-					{
-						entitySchemaSlug: "manga",
-						properties: {
-							position: { volume: 7, position: 42.5, unit: "chapters" },
-							consumptionBasis: { unit: "chapters", property: "chapters" },
-						},
+				},
+				{
+					entitySchemaSlug: "manga",
+					properties: {
+						position: { volume: 7, position: 42.5, unit: "chapters" },
+						consumptionBasis: { unit: "chapters", property: "chapters" },
 					},
-					{
-						entitySchemaSlug: "manga",
-						properties: {
-							position: { position: 8, unit: "volumes" },
-							consumptionBasis: { unit: "chapters", property: "chapters" },
-						},
+				},
+				{
+					entitySchemaSlug: "manga",
+					properties: {
+						position: { position: 8, unit: "volumes" },
+						consumptionBasis: { unit: "chapters", property: "chapters" },
 					},
-				];
-				for (const input of inputs) {
-					expect(
-						yield* test.run(
-							yield* policyAutomationContext({ ...input, eventSchemaSlug: "item-complete" }),
-						),
-					).toEqual({ action: "allow" });
-				}
-				expect(test.reads()).toBe(0);
-			}),
-		testTimeout,
-	);
-	it.effect(
-		"rejects volume context on volumes and items with cumulative progress",
-		() =>
-			Effect.gen(function* () {
-				const test = harness();
-				const inputs: Parameters<typeof policyAutomationContext>[0][] = [
-					{
-						entitySchemaSlug: "manga",
-						properties: { position: { volume: 1, position: 1, unit: "volumes" } },
-					},
-					{
-						entitySchemaSlug: "anime",
-						properties: { progressPercent: 50, position: { position: 1, unit: "episodes" } },
-					},
-					{
-						entitySchemaSlug: "manga",
-						properties: {
-							sourceProgress: { volume: 1, percent: 50, position: 1, unit: "volumes" },
-						},
-					},
-				];
-				for (const input of inputs) {
-					expect(
-						yield* test.run(
-							yield* policyAutomationContext({ ...input, eventSchemaSlug: "item-complete" }),
-						),
-					).toMatchObject({ action: "reject" });
-				}
-				expect(test.reads()).toBe(0);
-			}),
-		testTimeout,
-	);
-	it.effect(
-		"writes a platform under its catalog name alongside the captured basis",
-		() =>
-			Effect.gen(function* () {
-				const test = harness();
-				const consumptionBasis = { unit: "minutes" };
-				expect(yield* test.run(yield* gameProgress({ platform: "Switch" }))).toMatchObject({
-					action: "transform",
-					patch: {
-						draft: { properties: { set: { consumptionBasis, platform: "Nintendo Switch" } } },
-					},
-				});
-				expect(
-					yield* test.run(yield* gameProgress({ consumptionBasis, platform: "Switch" })),
-				).toMatchObject({
-					patch: { draft: { properties: { set: { platform: "Nintendo Switch" } } } },
-				});
-				expect(
-					yield* test.run(yield* gameProgress({ consumptionBasis, platform: "Nintendo Switch" })),
-				).toEqual({ action: "allow" });
-			}),
-		testTimeout,
-	);
-	it.effect(
-		"captures exact page evidence and a frozen metadata basis",
-		() =>
-			Effect.gen(function* () {
-				const test = harness({ pages: 123 });
+				},
+			];
+			for (const input of inputs) {
 				expect(
 					yield* test.run(
-						yield* policyAutomationContext({
-							entitySchemaSlug: "book",
-							eventSchemaSlug: "progress",
-							properties: { calendarDate: "2025-12-31", position: { position: 40, unit: "pages" } },
-						}),
+						yield* policyAutomationContext({ ...input, eventSchemaSlug: "item-complete" }),
 					),
-				).toEqual({
-					action: "transform",
-					patch: {
-						resource: "event",
-						draft: {
-							properties: {
-								remove: [],
-								set: { consumptionBasis: { total: 123, unit: "pages", property: "pages" } },
-							},
-						},
-					},
-				});
-				expect(test.reads()).toBe(1);
-			}),
-		testTimeout,
+				).toEqual({ action: "allow" });
+			}
+			expect(test.reads()).toBe(0);
+		}),
 	);
-	it.effect(
-		"preserves snapshots through unrelated edits and attempts to recapture",
-		() =>
-			Effect.gen(function* () {
-				const test = harness({ runtime: 999 });
-				const context = yield* policyAutomationContext({
-					eventSchemaSlug: "complete",
-					properties: { consumptionBasis: { total: 90, unit: "minutes", property: "runtime" } },
-				});
-				const payload = context.automation.payload;
-				if (payload.resource !== "event" || payload.operation !== "create") {
-					throw new Error("Expected event create");
-				}
-				const update = yield* Schema.decodeEffect(automationPolicyInputSchema)({
-					automation: {
-						...context.automation,
-						payload: {
-							...payload,
-							operation: "update",
-							changedProperties: ["consumedOn", "consumptionBasis"],
-							draft: { ...payload.draft, properties: { consumedOn: ["Changed"] } },
-							before: {
-								...payload.draft,
-								id: "source",
-								createdAt: payload.draft.occurredAt,
-								updatedAt: payload.draft.occurredAt,
-							},
+	it.effect("rejects volume context on volumes and items with cumulative progress", () =>
+		Effect.gen(function* () {
+			const test = harness();
+			const inputs: Parameters<typeof policyAutomationContext>[0][] = [
+				{
+					entitySchemaSlug: "manga",
+					properties: { position: { volume: 1, position: 1, unit: "volumes" } },
+				},
+				{
+					entitySchemaSlug: "anime",
+					properties: { progressPercent: 50, position: { position: 1, unit: "episodes" } },
+				},
+				{
+					entitySchemaSlug: "manga",
+					properties: { sourceProgress: { volume: 1, percent: 50, position: 1, unit: "volumes" } },
+				},
+			];
+			for (const input of inputs) {
+				expect(
+					yield* test.run(
+						yield* policyAutomationContext({ ...input, eventSchemaSlug: "item-complete" }),
+					),
+				).toMatchObject({ action: "reject" });
+			}
+			expect(test.reads()).toBe(0);
+		}),
+	);
+	it.effect("writes a platform under its catalog name alongside the captured basis", () =>
+		Effect.gen(function* () {
+			const test = harness();
+			const consumptionBasis = { unit: "minutes" };
+			expect(yield* test.run(yield* gameProgress({ platform: "Switch" }))).toMatchObject({
+				action: "transform",
+				patch: {
+					draft: { properties: { set: { consumptionBasis, platform: "Nintendo Switch" } } },
+				},
+			});
+			expect(
+				yield* test.run(yield* gameProgress({ consumptionBasis, platform: "Switch" })),
+			).toMatchObject({
+				patch: { draft: { properties: { set: { platform: "Nintendo Switch" } } } },
+			});
+			expect(
+				yield* test.run(yield* gameProgress({ consumptionBasis, platform: "Nintendo Switch" })),
+			).toEqual({ action: "allow" });
+		}),
+	);
+	it.effect("captures exact page evidence and a frozen metadata basis", () =>
+		Effect.gen(function* () {
+			const test = harness({ pages: 123 });
+			expect(
+				yield* test.run(
+					yield* policyAutomationContext({
+						entitySchemaSlug: "book",
+						eventSchemaSlug: "progress",
+						properties: { calendarDate: "2025-12-31", position: { position: 40, unit: "pages" } },
+					}),
+				),
+			).toEqual({
+				action: "transform",
+				patch: {
+					resource: "event",
+					draft: {
+						properties: {
+							remove: [],
+							set: { consumptionBasis: { total: 123, unit: "pages", property: "pages" } },
 						},
 					},
-				});
-				expect(yield* test.run(update)).toMatchObject({
-					action: "transform",
-					patch: { draft: { properties: { set: { consumptionBasis: { total: 90 } } } } },
-				});
-				expect(test.reads()).toBe(0);
-			}),
-		testTimeout,
+				},
+			});
+			expect(test.reads()).toBe(1);
+		}),
+	);
+	it.effect("preserves snapshots through unrelated edits and attempts to recapture", () =>
+		Effect.gen(function* () {
+			const test = harness({ runtime: 999 });
+			const context = yield* policyAutomationContext({
+				eventSchemaSlug: "complete",
+				properties: { consumptionBasis: { total: 90, unit: "minutes", property: "runtime" } },
+			});
+			const payload = context.automation.payload;
+			if (payload.resource !== "event" || payload.operation !== "create") {
+				throw new Error("Expected event create");
+			}
+			const update = yield* Schema.decodeEffect(automationPolicyInputSchema)({
+				automation: {
+					...context.automation,
+					payload: {
+						...payload,
+						operation: "update",
+						changedProperties: ["consumedOn", "consumptionBasis"],
+						draft: { ...payload.draft, properties: { consumedOn: ["Changed"] } },
+						before: {
+							...payload.draft,
+							id: "source",
+							createdAt: payload.draft.occurredAt,
+							updatedAt: payload.draft.occurredAt,
+						},
+					},
+				},
+			});
+			expect(yield* test.run(update)).toMatchObject({
+				action: "transform",
+				patch: { draft: { properties: { set: { consumptionBasis: { total: 90 } } } } },
+			});
+			expect(test.reads()).toBe(0);
+		}),
 	);
 	it.effect(
 		"measures a volume run against the volume total and recaptures when an edit switches units",
@@ -283,43 +265,39 @@ describe("consumption policy", () => {
 					},
 				});
 			}),
-		testTimeout,
 	);
-	it.effect(
-		"accepts a volume basis only where a manga volume run can carry it",
-		() =>
-			Effect.gen(function* () {
-				const test = harness();
-				const volumes = { total: 12, unit: "volumes", property: "volumes" };
-				expect(
-					yield* test.run(
-						yield* policyAutomationContext({
-							entitySchemaSlug: "manga",
-							eventSchemaSlug: "complete",
-							properties: { consumptionBasis: volumes, completionKey: "progress:a" },
-						}),
-					),
-				).toEqual({ action: "allow" });
-				const inputs: Parameters<typeof policyAutomationContext>[0][] = [
-					{
+	it.effect("accepts a volume basis only where a manga volume run can carry it", () =>
+		Effect.gen(function* () {
+			const test = harness();
+			const volumes = { total: 12, unit: "volumes", property: "volumes" };
+			expect(
+				yield* test.run(
+					yield* policyAutomationContext({
 						entitySchemaSlug: "manga",
-						eventSchemaSlug: "progress",
-						properties: { consumptionBasis: volumes, position: { position: 3, unit: "chapters" } },
-					},
-					{
-						entitySchemaSlug: "book",
 						eventSchemaSlug: "complete",
-						properties: { consumptionBasis: volumes },
-					},
-				];
-				for (const input of inputs) {
-					expect(yield* test.run(yield* policyAutomationContext(input))).toMatchObject({
-						action: "reject",
-					});
-				}
-				expect(test.reads()).toBe(0);
-			}),
-		testTimeout,
+						properties: { consumptionBasis: volumes, completionKey: "progress:a" },
+					}),
+				),
+			).toEqual({ action: "allow" });
+			const inputs: Parameters<typeof policyAutomationContext>[0][] = [
+				{
+					entitySchemaSlug: "manga",
+					eventSchemaSlug: "progress",
+					properties: { consumptionBasis: volumes, position: { position: 3, unit: "chapters" } },
+				},
+				{
+					entitySchemaSlug: "book",
+					eventSchemaSlug: "complete",
+					properties: { consumptionBasis: volumes },
+				},
+			];
+			for (const input of inputs) {
+				expect(yield* test.run(yield* policyAutomationContext(input))).toMatchObject({
+					action: "reject",
+				});
+			}
+			expect(test.reads()).toBe(0);
+		}),
 	);
 	it.effect(
 		"rejects duplicate amount forms, contradictory or distant date evidence and game estimates",
@@ -347,7 +325,6 @@ describe("consumption policy", () => {
 				}
 				expect(test.reads()).toBe(0);
 			}),
-		testTimeout,
 	);
 
 	const day = { calendarDate: "2025-12-30" };
@@ -363,16 +340,13 @@ describe("consumption policy", () => {
 			name: "progress that reaches the end on a day",
 			input: { ...book, occurredAt: midnight, properties: { ...day, ...pagesRead(100) } },
 		},
-	] as const)(
-		"places $name at the end of that day",
-		({ input }) =>
-			Effect.gen(function* () {
-				expect(yield* harness().run(yield* policyAutomationContext(input))).toMatchObject({
-					action: "transform",
-					patch: { draft: { occurredAt: endOfDay } },
-				});
-			}),
-		testTimeout,
+	] as const)("places $name at the end of that day", ({ input }) =>
+		Effect.gen(function* () {
+			expect(yield* harness().run(yield* policyAutomationContext(input))).toMatchObject({
+				action: "transform",
+				patch: { draft: { occurredAt: endOfDay } },
+			});
+		}),
 	);
 	it.effect(
 		"never places a finish after the write, and keeps a time or unfinished progress as written",
@@ -410,6 +384,5 @@ describe("consumption policy", () => {
 					}),
 				).toBeUndefined();
 			}),
-		testTimeout,
 	);
 });

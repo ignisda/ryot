@@ -2,8 +2,7 @@ import { afterEach, expect } from "bun:test";
 
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { execution } from "../../tests/backend/automations/automation-test-utils";
 import anilist from "./anilist.sandbox";
@@ -26,20 +25,17 @@ it.live.each([
 		Uint8Array.of(0x54, 0xe9, 10),
 		"unreadable-file",
 	],
-] as const)(
-	"says what is wrong with %s",
-	([, script, contents, reason]) =>
-		Effect.gen(function* () {
-			mediaFilesystem({ uploadToken: contents });
-			const error = yield* Effect.flip(
-				runSandboxTestScript(
-					script,
-					mediaStageInput({}),
-					defineSandboxTestHost(script.manifest, {}),
-					execution,
-				),
-			);
-			expect(error).toMatchObject({ reason: { key: `import-failure.${reason}` } });
-		}),
-	testTimeout,
+] as const)("says what is wrong with %s", ([, script, contents, reason]) =>
+	Effect.gen(function* () {
+		mediaFilesystem({ uploadToken: contents });
+		const error = yield* Effect.flip(
+			runSandboxTestScript(
+				script,
+				mediaStageInput({}),
+				defineSandboxTestHost(script.manifest, {}),
+				execution,
+			),
+		);
+		expect(error).toMatchObject({ reason: { key: `import-failure.${reason}` } });
+	}),
 );

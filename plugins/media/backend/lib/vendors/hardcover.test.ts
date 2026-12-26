@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { BunFileSystem } from "@effect/platform-bun";
 import { validateGraphqlQueries } from "@ryot-io/plugin-backend-sdk/graphql-schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, FileSystem } from "effect";
 
 import { hardcoverQueries } from "./hardcover";
@@ -23,19 +22,16 @@ const HARDCOVER_FORBIDDEN_INPUT_FIELDS = [
 ];
 
 layer(BunFileSystem.layer)("Hardcover queries", (it) => {
-	it.effect(
-		"match the Hardcover schema snapshot",
-		() =>
-			Effect.gen(function* () {
-				const sdl = yield* (yield* FileSystem.FileSystem).readFileString(
-					new URL("./hardcover.graphql", import.meta.url).pathname,
-				);
-				expect(
-					validateGraphqlQueries(sdl, Object.values(hardcoverQueries), {
-						forbiddenInputFields: HARDCOVER_FORBIDDEN_INPUT_FIELDS,
-					}),
-				).toEqual([]);
-			}),
-		testTimeout,
+	it.effect("match the Hardcover schema snapshot", () =>
+		Effect.gen(function* () {
+			const sdl = yield* (yield* FileSystem.FileSystem).readFileString(
+				new URL("./hardcover.graphql", import.meta.url).pathname,
+			);
+			expect(
+				validateGraphqlQueries(sdl, Object.values(hardcoverQueries), {
+					forbiddenInputFields: HARDCOVER_FORBIDDEN_INPUT_FIELDS,
+				}),
+			).toEqual([]);
+		}),
 	);
 });

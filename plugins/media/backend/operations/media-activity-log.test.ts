@@ -5,8 +5,7 @@ import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-bac
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { inMemoryRyotql } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { MediaActivityEntry } from "../../shared/media-activity-operations";
 import { execution } from "../../tests/backend/automations/automation-test-utils";
@@ -260,84 +259,77 @@ describe("media activity log", () => {
 					},
 				});
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"records details on a dropped game and refuses details its record does not declare",
-		() =>
-			Effect.gen(function* () {
-				const game = recordingHost({
-					schemaSlug: "video-game",
-					settings: { platformsVideoGame: [] },
-				});
-				expect(
-					yield* creates(
-						{
-							entry: {
-								kind: "status",
-								status: "dropped",
-								entityId: "video-game-1",
-								details: { timeSpent: 90, platform: "PC" },
-							},
-						},
-						game.host,
-					),
-				).toEqual<unknown>([created("video-game-1", "dropped", { timeSpent: 90, platform: "PC" })]);
-				yield* rejects(
-					"OperationRejectedError",
+	it.live("records details on a dropped game and refuses details its record does not declare", () =>
+		Effect.gen(function* () {
+			const game = recordingHost({
+				schemaSlug: "video-game",
+				settings: { platformsVideoGame: [] },
+			});
+			expect(
+				yield* creates(
 					{
-						kind: "status",
-						status: "dropped",
-						entityId: "video-game-1",
-						details: { completionExtent: "mainStory" },
+						entry: {
+							kind: "status",
+							status: "dropped",
+							entityId: "video-game-1",
+							details: { timeSpent: 90, platform: "PC" },
+						},
 					},
 					game.host,
-				);
-				yield* rejects(
-					"OperationRejectedError",
-					{
-						kind: "complete",
-						entityId: "movie-1",
-						when: { kind: "now" },
-						details: { platform: "PC" },
-					},
-					recordingHost({ schemaSlug: "movie" }).host,
-				);
-			}),
-		testTimeout,
+				),
+			).toEqual<unknown>([created("video-game-1", "dropped", { timeSpent: 90, platform: "PC" })]);
+			yield* rejects(
+				"OperationRejectedError",
+				{
+					kind: "status",
+					status: "dropped",
+					entityId: "video-game-1",
+					details: { completionExtent: "mainStory" },
+				},
+				game.host,
+			);
+			yield* rejects(
+				"OperationRejectedError",
+				{
+					kind: "complete",
+					entityId: "movie-1",
+					when: { kind: "now" },
+					details: { platform: "PC" },
+				},
+				recordingHost({ schemaSlug: "movie" }).host,
+			);
+		}),
 	);
 
-	it.live(
-		"returns picked dates as the occurrence and the start",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ schemaSlug: "book" });
-				expect(
-					yield* creates(
-						{
-							entry: {
-								kind: "complete",
-								entityId: "book-1",
-								when: {
-									kind: "time",
-									startedOn: "2026-02-01T12:00:00.000Z",
-									finishedOn: "2026-02-20T12:00:00.000Z",
-								},
+	it.live("returns picked dates as the occurrence and the start", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ schemaSlug: "book" });
+			expect(
+				yield* creates(
+					{
+						entry: {
+							kind: "complete",
+							entityId: "book-1",
+							when: {
+								kind: "time",
+								startedOn: "2026-02-01T12:00:00.000Z",
+								finishedOn: "2026-02-20T12:00:00.000Z",
 							},
 						},
-						host,
-					),
-				).toEqual<unknown>([
-					created(
-						"book-1",
-						"complete",
-						{ startedOn: "2026-02-01T12:00:00.000Z" },
-						"2026-02-20T12:00:00.000Z",
-					),
-				]);
-			}),
-		testTimeout,
+					},
+					host,
+				),
+			).toEqual<unknown>([
+				created(
+					"book-1",
+					"complete",
+					{ startedOn: "2026-02-01T12:00:00.000Z" },
+					"2026-02-20T12:00:00.000Z",
+				),
+			]);
+		}),
 	);
 
 	it.live.each([
@@ -385,7 +377,6 @@ describe("media activity log", () => {
 					},
 				});
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -412,298 +403,265 @@ describe("media activity log", () => {
 					),
 				).toHaveLength(1);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"accepts today at any time of day and rejects out-of-order dates",
-		() =>
-			Effect.gen(function* () {
-				const accepted = recordingHost({ schemaSlug: "movie" });
-				expect(
-					yield* creates(
-						{
-							entry: {
-								kind: "complete",
-								entityId: "movie-1",
-								when: { kind: "day", startedOn: "2026-03-10", finishedOn: "2026-03-10" },
-							},
-						},
-						accepted.host,
-					),
-				).toEqual<unknown>([
-					created(
-						"movie-1",
-						"complete",
-						{ calendarDate: "2026-03-10", startedOn: "2026-03-10T04:00:00.000Z" },
-						submittedAt,
-					),
-				]);
-
-				const rejected = recordingHost({ schemaSlug: "movie" });
-				yield* rejects(
-					"SchemaError",
-					{
-						kind: "complete",
-						entityId: "movie-1",
-						when: { kind: "time", finishedOn: "2026-03-10T09:00:00.001Z" },
-					},
-					rejected.host,
-				);
-				yield* rejects(
-					"SchemaError",
-					{
-						kind: "complete",
-						entityId: "movie-1",
-						when: {
-							kind: "time",
-							startedOn: "2026-03-02T12:00:00.000Z",
-							finishedOn: "2026-03-01T12:00:00.000Z",
-						},
-					},
-					rejected.host,
-				);
-				yield* rejects(
-					"SchemaError",
-					{
-						kind: "episodes",
-						parentEntityId: "show-1",
-						episodeEntityIds: ["episode-1"],
-						when: { kind: "day", finishedOn: "2026-03-12" },
-					},
-					rejected.host,
-				);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"returns a percent progress event, or none for just started",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ schemaSlug: "book" });
-				expect(
-					yield* creates(
-						{
-							entry: {
-								kind: "progress",
-								entityId: "book-1",
-								progressPercent: 40,
-								details: { consumedOn: ["Kindle"] },
-							},
-						},
-						host,
-					),
-				).toEqual<unknown>([
-					created(
-						"book-1",
-						"progress",
-						{ progressPercent: 40, consumedOn: ["Kindle"] },
-						submittedAt,
-					),
-				]);
-				expect(
-					yield* creates({ entry: { kind: "progress", entityId: "book-1" } }, host),
-				).toEqual<unknown>([created("book-1", "progress", {}, submittedAt)]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"returns anime and manga positions without a percent",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* creates(
-						{
-							entry: {
-								kind: "progress",
-								entityId: "anime-1",
-								position: { position: 7, unit: "episodes" },
-							},
-						},
-						recordingHost({ schemaSlug: "anime" }).host,
-					),
-				).toEqual<unknown>([
-					created(
-						"anime-1",
-						"progress",
-						{ position: { position: 7, unit: "episodes" } },
-						submittedAt,
-					),
-				]);
-				const manga = recordingHost({ schemaSlug: "manga" });
-				expect(
-					yield* creates(
-						{
-							entry: {
-								kind: "progress",
-								entityId: "manga-1",
-								position: { position: 113.5, unit: "chapters" },
-							},
-						},
-						manga.host,
-					),
-				).toEqual<unknown>([
-					created(
-						"manga-1",
-						"progress",
-						{ position: { position: 113.5, unit: "chapters" } },
-						submittedAt,
-					),
-				]);
-				expect(
-					yield* creates(
-						{
-							entry: {
-								kind: "progress",
-								entityId: "manga-1",
-								position: { position: 2, unit: "volumes" },
-								when: { kind: "day", startedOn: "2026-03-09", finishedOn: "2026-03-09" },
-							},
-						},
-						manga.host,
-					),
-				).toEqual<unknown>([
-					created(
-						"manga-1",
-						"progress",
-						{
-							calendarDate: "2026-03-09",
-							startedOn: "2026-03-09T00:00:00.000Z",
-							position: { position: 2, unit: "volumes" },
-						},
-						"2026-03-09T00:00:00.000Z",
-					),
-				]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"rejects progress shapes the schema does not carry",
-		() =>
-			Effect.gen(function* () {
-				const anime = recordingHost({ schemaSlug: "anime" });
-				yield* rejects(
-					"OperationRejectedError",
-					{ kind: "progress", entityId: "anime-1" },
-					anime.host,
-				);
-				yield* rejects(
-					"OperationRejectedError",
-					{ kind: "progress", entityId: "anime-1", position: { position: 2.5, unit: "episodes" } },
-					anime.host,
-				);
-				const show = recordingHost({ schemaSlug: "show" });
-				yield* rejects(
-					"OperationRejectedError",
-					{ kind: "progress", entityId: "show-1", progressPercent: 50 },
-					show.host,
-				);
-				yield* rejects(
-					"OperationRejectedError",
-					{ kind: "complete", entityId: "show-1", when: { kind: "now" } },
-					show.host,
-				);
-				const missing = recordingHost({});
-				yield* rejects(
-					"OperationRejectedError",
-					{ kind: "progress", entityId: "gone", progressPercent: 50 },
-					missing.host,
-				);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"returns a status event without properties, including on a show parent",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ schemaSlug: "show" });
-				expect(
-					yield* creates(
-						{ entry: { kind: "status", status: "on_hold", entityId: "show-1" } },
-						host,
-					),
-				).toEqual<unknown>([created("show-1", "on_hold", {})]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"returns all episode events in one change set in submission order",
-		() =>
-			Effect.gen(function* () {
-				const ids = Array.from({ length: 250 }, (_, index) => episodeId(249 - index));
-				const { host } = recordingHost({ schemaSlug: "podcast" });
-				const result = yield* run(
+	it.live("accepts today at any time of day and rejects out-of-order dates", () =>
+		Effect.gen(function* () {
+			const accepted = recordingHost({ schemaSlug: "movie" });
+			expect(
+				yield* creates(
 					{
 						entry: {
-							kind: "episodes",
-							episodeEntityIds: ids,
-							when: { kind: "unknown" },
-							parentEntityId: "podcast-1",
-							details: { consumedOn: ["Disney+"] },
+							kind: "complete",
+							entityId: "movie-1",
+							when: { kind: "day", startedOn: "2026-03-10", finishedOn: "2026-03-10" },
+						},
+					},
+					accepted.host,
+				),
+			).toEqual<unknown>([
+				created(
+					"movie-1",
+					"complete",
+					{ calendarDate: "2026-03-10", startedOn: "2026-03-10T04:00:00.000Z" },
+					submittedAt,
+				),
+			]);
+
+			const rejected = recordingHost({ schemaSlug: "movie" });
+			yield* rejects(
+				"SchemaError",
+				{
+					kind: "complete",
+					entityId: "movie-1",
+					when: { kind: "time", finishedOn: "2026-03-10T09:00:00.001Z" },
+				},
+				rejected.host,
+			);
+			yield* rejects(
+				"SchemaError",
+				{
+					kind: "complete",
+					entityId: "movie-1",
+					when: {
+						kind: "time",
+						startedOn: "2026-03-02T12:00:00.000Z",
+						finishedOn: "2026-03-01T12:00:00.000Z",
+					},
+				},
+				rejected.host,
+			);
+			yield* rejects(
+				"SchemaError",
+				{
+					kind: "episodes",
+					parentEntityId: "show-1",
+					episodeEntityIds: ["episode-1"],
+					when: { kind: "day", finishedOn: "2026-03-12" },
+				},
+				rejected.host,
+			);
+		}),
+	);
+
+	it.live("returns a percent progress event, or none for just started", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ schemaSlug: "book" });
+			expect(
+				yield* creates(
+					{
+						entry: {
+							kind: "progress",
+							entityId: "book-1",
+							progressPercent: 40,
+							details: { consumedOn: ["Kindle"] },
 						},
 					},
 					host,
-				);
-				expect(result.output.count).toBe(250);
-				expect(result.changes?.events?.changes).toEqual<unknown>(
-					ids.map((id) =>
-						created(id, "complete", { dateUnknown: true, consumedOn: ["Disney+"] }, submittedAt),
-					),
-				);
-			}),
-		testTimeout,
+				),
+			).toEqual<unknown>([
+				created("book-1", "progress", { progressPercent: 40, consumedOn: ["Kindle"] }, submittedAt),
+			]);
+			expect(
+				yield* creates({ entry: { kind: "progress", entityId: "book-1" } }, host),
+			).toEqual<unknown>([created("book-1", "progress", {}, submittedAt)]);
+		}),
+	);
+
+	it.live("returns anime and manga positions without a percent", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* creates(
+					{
+						entry: {
+							kind: "progress",
+							entityId: "anime-1",
+							position: { position: 7, unit: "episodes" },
+						},
+					},
+					recordingHost({ schemaSlug: "anime" }).host,
+				),
+			).toEqual<unknown>([
+				created(
+					"anime-1",
+					"progress",
+					{ position: { position: 7, unit: "episodes" } },
+					submittedAt,
+				),
+			]);
+			const manga = recordingHost({ schemaSlug: "manga" });
+			expect(
+				yield* creates(
+					{
+						entry: {
+							kind: "progress",
+							entityId: "manga-1",
+							position: { position: 113.5, unit: "chapters" },
+						},
+					},
+					manga.host,
+				),
+			).toEqual<unknown>([
+				created(
+					"manga-1",
+					"progress",
+					{ position: { position: 113.5, unit: "chapters" } },
+					submittedAt,
+				),
+			]);
+			expect(
+				yield* creates(
+					{
+						entry: {
+							kind: "progress",
+							entityId: "manga-1",
+							position: { position: 2, unit: "volumes" },
+							when: { kind: "day", startedOn: "2026-03-09", finishedOn: "2026-03-09" },
+						},
+					},
+					manga.host,
+				),
+			).toEqual<unknown>([
+				created(
+					"manga-1",
+					"progress",
+					{
+						calendarDate: "2026-03-09",
+						startedOn: "2026-03-09T00:00:00.000Z",
+						position: { position: 2, unit: "volumes" },
+					},
+					"2026-03-09T00:00:00.000Z",
+				),
+			]);
+		}),
+	);
+
+	it.live("rejects progress shapes the schema does not carry", () =>
+		Effect.gen(function* () {
+			const anime = recordingHost({ schemaSlug: "anime" });
+			yield* rejects(
+				"OperationRejectedError",
+				{ kind: "progress", entityId: "anime-1" },
+				anime.host,
+			);
+			yield* rejects(
+				"OperationRejectedError",
+				{ kind: "progress", entityId: "anime-1", position: { position: 2.5, unit: "episodes" } },
+				anime.host,
+			);
+			const show = recordingHost({ schemaSlug: "show" });
+			yield* rejects(
+				"OperationRejectedError",
+				{ kind: "progress", entityId: "show-1", progressPercent: 50 },
+				show.host,
+			);
+			yield* rejects(
+				"OperationRejectedError",
+				{ kind: "complete", entityId: "show-1", when: { kind: "now" } },
+				show.host,
+			);
+			const missing = recordingHost({});
+			yield* rejects(
+				"OperationRejectedError",
+				{ kind: "progress", entityId: "gone", progressPercent: 50 },
+				missing.host,
+			);
+		}),
+	);
+
+	it.live("returns a status event without properties, including on a show parent", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ schemaSlug: "show" });
+			expect(
+				yield* creates({ entry: { kind: "status", status: "on_hold", entityId: "show-1" } }, host),
+			).toEqual<unknown>([created("show-1", "on_hold", {})]);
+		}),
+	);
+
+	it.live("returns all episode events in one change set in submission order", () =>
+		Effect.gen(function* () {
+			const ids = Array.from({ length: 250 }, (_, index) => episodeId(249 - index));
+			const { host } = recordingHost({ schemaSlug: "podcast" });
+			const result = yield* run(
+				{
+					entry: {
+						kind: "episodes",
+						episodeEntityIds: ids,
+						when: { kind: "unknown" },
+						parentEntityId: "podcast-1",
+						details: { consumedOn: ["Disney+"] },
+					},
+				},
+				host,
+			);
+			expect(result.output.count).toBe(250);
+			expect(result.changes?.events?.changes).toEqual<unknown>(
+				ids.map((id) =>
+					created(id, "complete", { dateUnknown: true, consumedOn: ["Disney+"] }, submittedAt),
+				),
+			);
+		}),
 	);
 
 	for (const { count, queries } of [
 		{ count: 101, queries: [100, 1] },
 		{ count: 490, queries: [100, 100, 100, 100, 90] },
 	]) {
-		it.live(
-			`validates ${count} episodes in membership queries of at most 100 ids`,
-			() =>
-				Effect.gen(function* () {
-					const { host, memberQueries } = recordingHost({ schemaSlug: "show" });
-					expect(
-						yield* creates(
-							{
-								entry: {
-									kind: "episodes",
-									when: { kind: "now" },
-									parentEntityId: "show-1",
-									episodeEntityIds: episodeIds(count),
-								},
+		it.live(`validates ${count} episodes in membership queries of at most 100 ids`, () =>
+			Effect.gen(function* () {
+				const { host, memberQueries } = recordingHost({ schemaSlug: "show" });
+				expect(
+					yield* creates(
+						{
+							entry: {
+								kind: "episodes",
+								when: { kind: "now" },
+								parentEntityId: "show-1",
+								episodeEntityIds: episodeIds(count),
 							},
-							host,
-						),
-					).toHaveLength(count);
-					expect(memberQueries).toEqual<unknown>(queries);
-				}),
-			testTimeout,
+						},
+						host,
+					),
+				).toHaveLength(count);
+				expect(memberQueries).toEqual<unknown>(queries);
+			}),
 		);
 	}
 
-	it.live(
-		"rejects a foreign episode that falls in a later membership chunk",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ schemaSlug: "show", foreignEpisodeIds: [episodeId(150)] });
-				yield* rejects(
-					"OperationRejectedError",
-					{
-						kind: "episodes",
-						when: { kind: "now" },
-						parentEntityId: "show-1",
-						episodeEntityIds: episodeIds(250),
-					},
-					host,
-				);
-			}),
-		testTimeout,
+	it.live("rejects a foreign episode that falls in a later membership chunk", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ schemaSlug: "show", foreignEpisodeIds: [episodeId(150)] });
+			yield* rejects(
+				"OperationRejectedError",
+				{
+					kind: "episodes",
+					when: { kind: "now" },
+					parentEntityId: "show-1",
+					episodeEntityIds: episodeIds(250),
+				},
+				host,
+			);
+		}),
 	);
 
 	it.live(
@@ -742,117 +700,104 @@ describe("media activity log", () => {
 					foreign.host,
 				);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"appends each new source in order, skipping known ones, however long the list is",
-		() =>
-			Effect.gen(function* () {
-				const entry = { kind: "complete", entityId: "movie-1", when: { kind: "now" } } as const;
-				expect(
-					yield* settingsPatch(
-						{ entry: { ...entry, details: { consumedOn: ["Criterion", "netflix", "Mubi"] } } },
-						recordingHost({ schemaSlug: "movie", settings: { consumedOnMovie: ["Netflix"] } }).host,
-					),
-				).toEqual<unknown>({ consumedOnMovie: ["Netflix", "Criterion", "Mubi"] });
-				const long = Array.from({ length: 40 }, (_, index) => `Source ${index}`);
-				expect(
-					yield* settingsPatch(
-						{ entry: { ...entry, details: { consumedOn: ["Criterion", "Mubi"] } } },
-						recordingHost({ schemaSlug: "movie", settings: { consumedOnMovie: long } }).host,
-					),
-				).toEqual<unknown>({ consumedOnMovie: [...long, "Criterion", "Mubi"] });
-			}),
-		testTimeout,
+	it.live("appends each new source in order, skipping known ones, however long the list is", () =>
+		Effect.gen(function* () {
+			const entry = { kind: "complete", entityId: "movie-1", when: { kind: "now" } } as const;
+			expect(
+				yield* settingsPatch(
+					{ entry: { ...entry, details: { consumedOn: ["Criterion", "netflix", "Mubi"] } } },
+					recordingHost({ schemaSlug: "movie", settings: { consumedOnMovie: ["Netflix"] } }).host,
+				),
+			).toEqual<unknown>({ consumedOnMovie: ["Netflix", "Criterion", "Mubi"] });
+			const long = Array.from({ length: 40 }, (_, index) => `Source ${index}`);
+			expect(
+				yield* settingsPatch(
+					{ entry: { ...entry, details: { consumedOn: ["Criterion", "Mubi"] } } },
+					recordingHost({ schemaSlug: "movie", settings: { consumedOnMovie: long } }).host,
+				),
+			).toEqual<unknown>({ consumedOnMovie: [...long, "Criterion", "Mubi"] });
+		}),
 	);
 
-	it.live(
-		"adds sources from progress entries, and from episodes under the parent's type",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* settingsPatch(
-						{
-							entry: {
-								kind: "progress",
-								entityId: "anime-1",
-								details: { consumedOn: ["Crunchyroll"] },
-								position: { position: 3, unit: "episodes" },
-							},
+	it.live("adds sources from progress entries, and from episodes under the parent's type", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* settingsPatch(
+					{
+						entry: {
+							kind: "progress",
+							entityId: "anime-1",
+							details: { consumedOn: ["Crunchyroll"] },
+							position: { position: 3, unit: "episodes" },
 						},
-						recordingHost({ schemaSlug: "anime", settings: { consumedOnAnime: [] } }).host,
-					),
-				).toEqual<unknown>({ consumedOnAnime: ["Crunchyroll"] });
-				expect(
-					yield* settingsPatch(
-						{
-							entry: {
-								kind: "episodes",
-								when: { kind: "now" },
-								parentEntityId: "podcast-1",
-								episodeEntityIds: episodeIds(2),
-								details: { consumedOn: ["Overcast"] },
-							},
+					},
+					recordingHost({ schemaSlug: "anime", settings: { consumedOnAnime: [] } }).host,
+				),
+			).toEqual<unknown>({ consumedOnAnime: ["Crunchyroll"] });
+			expect(
+				yield* settingsPatch(
+					{
+						entry: {
+							kind: "episodes",
+							when: { kind: "now" },
+							parentEntityId: "podcast-1",
+							episodeEntityIds: episodeIds(2),
+							details: { consumedOn: ["Overcast"] },
 						},
-						recordingHost({ schemaSlug: "podcast", settings: { consumedOnPodcast: ["Spotify"] } })
-							.host,
-					),
-				).toEqual<unknown>({ consumedOnPodcast: ["Spotify", "Overcast"] });
-			}),
-		testTimeout,
+					},
+					recordingHost({ schemaSlug: "podcast", settings: { consumedOnPodcast: ["Spotify"] } })
+						.host,
+				),
+			).toEqual<unknown>({ consumedOnPodcast: ["Spotify", "Overcast"] });
+		}),
 	);
 
-	it.live(
-		"patches no settings for duplicates, no source, or a status entry",
-		() =>
-			Effect.gen(function* () {
-				const duplicate = recordingHost({
-					schemaSlug: "movie",
-					settings: { consumedOnMovie: ["Netflix"] },
-				});
-				const bare = recordingHost({ schemaSlug: "movie", settings: { consumedOnMovie: [] } });
-				const entry = { kind: "complete", entityId: "movie-1", when: { kind: "now" } } as const;
-				expect([
-					yield* settingsPatch(
-						{ entry: { ...entry, details: { consumedOn: ["nETflix"] } } },
-						duplicate.host,
-					),
-					yield* settingsPatch({ entry }, bare.host),
-					yield* settingsPatch(
-						{ entry: { kind: "status", status: "backlog", entityId: "movie-1" } },
-						bare.host,
-					),
-				]).toEqual<unknown>([undefined, undefined, undefined]);
-				expect(duplicate.logs).toEqual<unknown>([]);
-			}),
-		testTimeout,
+	it.live("patches no settings for duplicates, no source, or a status entry", () =>
+		Effect.gen(function* () {
+			const duplicate = recordingHost({
+				schemaSlug: "movie",
+				settings: { consumedOnMovie: ["Netflix"] },
+			});
+			const bare = recordingHost({ schemaSlug: "movie", settings: { consumedOnMovie: [] } });
+			const entry = { kind: "complete", entityId: "movie-1", when: { kind: "now" } } as const;
+			expect([
+				yield* settingsPatch(
+					{ entry: { ...entry, details: { consumedOn: ["nETflix"] } } },
+					duplicate.host,
+				),
+				yield* settingsPatch({ entry }, bare.host),
+				yield* settingsPatch(
+					{ entry: { kind: "status", status: "backlog", entityId: "movie-1" } },
+					bare.host,
+				),
+			]).toEqual<unknown>([undefined, undefined, undefined]);
+			expect(duplicate.logs).toEqual<unknown>([]);
+		}),
 	);
 
-	it.live(
-		"logs an unreadable or malformed settings list and still returns the events",
-		() =>
-			Effect.gen(function* () {
-				const entry = {
-					kind: "complete",
-					entityId: "movie-1",
-					when: { kind: "now" },
-					details: { consumedOn: ["Criterion"] },
-				} as const;
-				for (const host of [
-					recordingHost({ failSettings: true, schemaSlug: "movie" }),
-					recordingHost({ schemaSlug: "movie", settings: { consumedOnMovie: "x" } }),
-				]) {
-					const result = yield* run({ entry }, host.host);
-					expect(result.output.count).toBe(1);
-					expect(result.changes?.settings).toBeUndefined();
-					expect(result.changes?.events?.changes).toHaveLength(1);
-					expect(host.logs).toMatchObject([
-						{ level: "warning", attributes: { schemaSlug: "movie" } },
-					]);
-				}
-			}),
-		testTimeout,
+	it.live("logs an unreadable or malformed settings list and still returns the events", () =>
+		Effect.gen(function* () {
+			const entry = {
+				kind: "complete",
+				entityId: "movie-1",
+				when: { kind: "now" },
+				details: { consumedOn: ["Criterion"] },
+			} as const;
+			for (const host of [
+				recordingHost({ failSettings: true, schemaSlug: "movie" }),
+				recordingHost({ schemaSlug: "movie", settings: { consumedOnMovie: "x" } }),
+			]) {
+				const result = yield* run({ entry }, host.host);
+				expect(result.output.count).toBe(1);
+				expect(result.changes?.settings).toBeUndefined();
+				expect(result.changes?.events?.changes).toHaveLength(1);
+				expect(host.logs).toMatchObject([
+					{ level: "warning", attributes: { schemaSlug: "movie" } },
+				]);
+			}
+		}),
 	);
 
 	it.live(
@@ -894,104 +839,91 @@ describe("media activity log", () => {
 					context: { rateEntityId: "show-1" },
 				});
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"offers another date for a season only while its progress fits in the same save",
-		() =>
-			Effect.gen(function* () {
-				expect(yield* logStartedSeason(100)).toMatchObject({ date: true });
-				expect(yield* logStartedSeason(200)).not.toHaveProperty("date");
-			}),
-		testTimeout,
+	it.live("offers another date for a season only while its progress fits in the same save", () =>
+		Effect.gen(function* () {
+			expect(yield* logStartedSeason(100)).toMatchObject({ date: true });
+			expect(yield* logStartedSeason(200)).not.toHaveProperty("date");
+		}),
 	);
 
-	it.live(
-		"logs only the unwatched episodes of a season and offers to rate it",
-		() =>
-			Effect.gen(function* () {
-				const unnumbered = ["episode-1", "foreign"];
-				const { host } = recordingHost({
+	it.live("logs only the unwatched episodes of a season and offers to rate it", () =>
+		Effect.gen(function* () {
+			const unnumbered = ["episode-1", "foreign"];
+			const { host } = recordingHost({
+				schemaSlug: "show",
+				completedEpisodeIds: [...episodeIds(299).slice(1), ...unnumbered],
+			});
+			const season = {
+				kind: "season",
+				when: { kind: "now" },
+				parentEntityId: "show-1",
+				seasonEntityId: "season-1",
+			} as const;
+			const result = yield* run({ entry: season }, host);
+			expect(result.changes?.events?.changes).toMatchObject([
+				{ entity: { entityId: episodeId(0) } },
+				{ entity: { entityId: episodeId(299) } },
+			]);
+			expect(result.output.followUps).toMatchObject({
+				undo: true,
+				rate: true,
+				context: { rateEntityId: "season-1" },
+			});
+			yield* rejects(
+				"OperationRejectedError",
+				season,
+				recordingHost({
 					schemaSlug: "show",
-					completedEpisodeIds: [...episodeIds(299).slice(1), ...unnumbered],
-				});
-				const season = {
-					kind: "season",
-					when: { kind: "now" },
-					parentEntityId: "show-1",
-					seasonEntityId: "season-1",
-				} as const;
-				const result = yield* run({ entry: season }, host);
-				expect(result.changes?.events?.changes).toMatchObject([
-					{ entity: { entityId: episodeId(0) } },
-					{ entity: { entityId: episodeId(299) } },
-				]);
-				expect(result.output.followUps).toMatchObject({
-					undo: true,
-					rate: true,
-					context: { rateEntityId: "season-1" },
-				});
-				yield* rejects(
-					"OperationRejectedError",
-					season,
-					recordingHost({
-						schemaSlug: "show",
-						completedEpisodeIds: [...episodeIds(300), ...unnumbered],
-					}).host,
-				);
-			}),
-		testTimeout,
+					completedEpisodeIds: [...episodeIds(300), ...unnumbered],
+				}).host,
+			);
+		}),
 	);
 
-	it.live(
-		"offers nothing after one part of a larger choice, and no date when one was chosen",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ schemaSlug: "show" });
-				const part = yield* run(
-					{
-						entry: {
-							partial: true,
-							kind: "episodes",
-							when: { kind: "now" },
-							parentEntityId: "show-1",
-							episodeEntityIds: episodeIds(490),
-						},
+	it.live("offers nothing after one part of a larger choice, and no date when one was chosen", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ schemaSlug: "show" });
+			const part = yield* run(
+				{
+					entry: {
+						partial: true,
+						kind: "episodes",
+						when: { kind: "now" },
+						parentEntityId: "show-1",
+						episodeEntityIds: episodeIds(490),
 					},
-					host,
-				);
-				expect(part.output).toEqual({ count: 490 });
-				const dated = yield* run(
-					{ entry: { kind: "complete", entityId: "movie-1", when: { kind: "unknown" } } },
-					recordingHost({ schemaSlug: "movie" }).host,
-				);
-				expect(dated.output.followUps).not.toHaveProperty("date");
-			}),
-		testTimeout,
+				},
+				host,
+			);
+			expect(part.output).toEqual({ count: 490 });
+			const dated = yield* run(
+				{ entry: { kind: "complete", entityId: "movie-1", when: { kind: "unknown" } } },
+				recordingHost({ schemaSlug: "movie" }).host,
+			);
+			expect(dated.output.followUps).not.toHaveProperty("date");
+		}),
 	);
 
-	it.live(
-		"saves how far into an episode someone is, only under its own show",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ schemaSlug: "show" });
-				const progress = {
-					kind: "progress",
-					when: { kind: "now" },
-					entityId: "episode-1",
-					parentEntityId: "show-1",
-					position: { position: 24, unit: "minutes" },
-				} as const;
-				expect(yield* creates({ entry: progress }, host)).toMatchObject([
-					{
-						eventSchemaSlug: "progress",
-						entity: { entityId: "episode-1" },
-						properties: { position: { position: 24, unit: "minutes" } },
-					},
-				]);
-				yield* rejects("OperationRejectedError", { ...progress, entityId: "elsewhere" }, host);
-			}),
-		testTimeout,
+	it.live("saves how far into an episode someone is, only under its own show", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ schemaSlug: "show" });
+			const progress = {
+				kind: "progress",
+				when: { kind: "now" },
+				entityId: "episode-1",
+				parentEntityId: "show-1",
+				position: { position: 24, unit: "minutes" },
+			} as const;
+			expect(yield* creates({ entry: progress }, host)).toMatchObject([
+				{
+					eventSchemaSlug: "progress",
+					entity: { entityId: "episode-1" },
+					properties: { position: { position: 24, unit: "minutes" } },
+				},
+			]);
+			yield* rejects("OperationRejectedError", { ...progress, entityId: "elsewhere" }, host);
+		}),
 	);
 });

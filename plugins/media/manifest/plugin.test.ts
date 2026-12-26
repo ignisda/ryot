@@ -4,10 +4,9 @@ import { BunFileSystem } from "@effect/platform-bun";
 import { httpOriginAllows } from "@ryot-io/contract/modules/plugins/http-origins";
 import { pluginNetworkAccess } from "@ryot-io/contract/modules/plugins/manifest/network-access";
 import { assert } from "@ryot-io/testing/assert";
+import { it, layer } from "@ryot-io/testing/effect-test";
 import { arrayContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
-import { it, layer } from "@voila.dev/effect-bun-test";
 import { Effect, FileSystem } from "effect";
 
 import { consumptionRollup } from "../shared/consumption-rollup";
@@ -20,42 +19,35 @@ import { declaredManifest } from "../tests/declared-manifest";
 import { mediaPlugin } from "./plugin";
 
 layer(BunFileSystem.layer)((test) => {
-	test.effect(
-		"declares descriptive metadata for each discovered provider",
-		() =>
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem;
-				const entries = yield* fs.glob("backend/providers/**/*.sandbox.ts", {
-					root: process.cwd(),
-				});
-				const filesByProvider = new Map<string, string[]>();
-				for (const entry of entries) {
-					const segments = entry.slice("backend/providers/".length).split("/");
-					const file = segments.at(-1);
-					assert(file && segments.length > 1);
-					const providerSlug = segments.slice(0, -1).join(".");
-					filesByProvider.set(providerSlug, [
-						...(filesByProvider.get(providerSlug) ?? []),
-						file.replace(".sandbox.ts", ""),
-					]);
-				}
+	test.effect("declares descriptive metadata for each discovered provider", () =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const entries = yield* fs.glob("backend/providers/**/*.sandbox.ts", { root: process.cwd() });
+			const filesByProvider = new Map<string, string[]>();
+			for (const entry of entries) {
+				const segments = entry.slice("backend/providers/".length).split("/");
+				const file = segments.at(-1);
+				assert(file && segments.length > 1);
+				const providerSlug = segments.slice(0, -1).join(".");
+				filesByProvider.set(providerSlug, [
+					...(filesByProvider.get(providerSlug) ?? []),
+					file.replace(".sandbox.ts", ""),
+				]);
+			}
 
-				expect(sortBy([...filesByProvider.keys()])).toEqual(
-					sortBy(declaredManifest.providers.map(({ slug }) => slug)),
+			expect(sortBy([...filesByProvider.keys()])).toEqual(
+				sortBy(declaredManifest.providers.map(({ slug }) => slug)),
+			);
+			const associatedScripts: string[] = [];
+			for (const provider of declaredManifest.providers) {
+				const files = filesByProvider.get(provider.slug) ?? [];
+				expect(files).toContain("provider");
+				associatedScripts.push(
+					...files.filter((file) => file !== "provider").map((file) => `${provider.slug}.${file}`),
 				);
-				const associatedScripts: string[] = [];
-				for (const provider of declaredManifest.providers) {
-					const files = filesByProvider.get(provider.slug) ?? [];
-					expect(files).toContain("provider");
-					associatedScripts.push(
-						...files
-							.filter((file) => file !== "provider")
-							.map((file) => `${provider.slug}.${file}`),
-					);
-				}
-				expect(sortBy(associatedScripts)).toEqual(["movie.tmdb.trending", "show.tmdb.trending"]);
-			}),
-		testTimeout,
+			}
+			expect(sortBy(associatedScripts)).toEqual(["movie.tmdb.trending", "show.tmdb.trending"]);
+		}),
 	);
 });
 

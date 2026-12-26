@@ -17,9 +17,8 @@ import {
 } from "@ryot-io/plugin-client-sdk/testing";
 import { DateTime, Effect, Result, Schema } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest, requireInlineDocument } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import type { ComponentType } from "react";
 
 import type { MediaImage } from "../shared/media-image";
@@ -306,295 +305,272 @@ afterEach(() => {
 });
 
 describe("ShowScreen", () => {
-	it.live(
-		"opens an episode's show at its season with the episode's sheet on top",
-		() =>
-			Effect.gen(function* () {
-				const { port, messages, container } = openShow(undefined, {
-					Page: ShowEpisodePage,
-					entityId: "episode-7",
-					entitySchemaSlug: "show-episode",
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "opened")).toHaveLength(1)),
-				);
-				reply(port, queryRequestFor(messages, "opened").requestId, {
-					outcome: "success",
-					response: {
-						data: {
-							opened: rows([
-								{
-									...showEpisodeRow,
-									isCustom: false,
-									seasonNumber: 2,
-									id: "episode-7",
-									episodeNumber: 7,
-									name: "The Return",
-									parentId: "show-1",
-									containerId: "season-2",
-								},
-							]),
-						},
+	it.live("opens an episode's show at its season with the episode's sheet on top", () =>
+		Effect.gen(function* () {
+			const { port, messages, container } = openShow(undefined, {
+				Page: ShowEpisodePage,
+				entityId: "episode-7",
+				entitySchemaSlug: "show-episode",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "opened")).toHaveLength(1)),
+			);
+			reply(port, queryRequestFor(messages, "opened").requestId, {
+				outcome: "success",
+				response: {
+					data: {
+						opened: rows([
+							{
+								...showEpisodeRow,
+								isCustom: false,
+								seasonNumber: 2,
+								id: "episode-7",
+								episodeNumber: 7,
+								name: "The Return",
+								parentId: "show-1",
+								containerId: "season-2",
+							},
+						]),
 					},
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
-				);
-				expect(
-					ryotqlDocumentNodes(bindTestRequest(queryRequestsFor(messages, "summary")[0]?.request)),
-				).toContain("show-1");
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(document.querySelector('[role="dialog"]')?.textContent).toContain("The Return"),
-					),
-				);
-				reply(port, queryRequestFor(messages, "summary").requestId, {
-					outcome: "success",
-					response: readyResponse,
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "seasons")).toHaveLength(1)),
-				);
-				reply(port, queryRequestFor(messages, "seasons").requestId, {
-					outcome: "success",
-					response: {
-						data: {
-							seasons: rows([showSeasonRow, { ...showSeasonRow, id: "season-2", seasonNumber: 2 }]),
-							show: rows([
-								{
-									id: "show-1",
-									seasonTotal: 2,
-									restriction: null,
-									schemaSlug: "show",
-									name: "Tracer Show",
-									episodeOrders: null,
-									lastSeasonNumber: 2,
-									translationStatus: { state: "idle", availability: "none" },
-									populationStatus: { state: "succeeded", availability: "complete" },
-									relatedPopulationStatus: { state: "succeeded", availability: "complete" },
-								},
-							]),
-						},
+				},
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
+			);
+			expect(
+				ryotqlDocumentNodes(bindTestRequest(queryRequestsFor(messages, "summary")[0]?.request)),
+			).toContain("show-1");
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(document.querySelector('[role="dialog"]')?.textContent).toContain("The Return"),
+				),
+			);
+			reply(port, queryRequestFor(messages, "summary").requestId, {
+				outcome: "success",
+				response: readyResponse,
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "seasons")).toHaveLength(1)),
+			);
+			reply(port, queryRequestFor(messages, "seasons").requestId, {
+				outcome: "success",
+				response: {
+					data: {
+						seasons: rows([showSeasonRow, { ...showSeasonRow, id: "season-2", seasonNumber: 2 }]),
+						show: rows([
+							{
+								id: "show-1",
+								seasonTotal: 2,
+								restriction: null,
+								schemaSlug: "show",
+								name: "Tracer Show",
+								episodeOrders: null,
+								lastSeasonNumber: 2,
+								translationStatus: { state: "idle", availability: "none" },
+								populationStatus: { state: "succeeded", availability: "complete" },
+								relatedPopulationStatus: { state: "succeeded", availability: "complete" },
+							},
+						]),
 					},
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "episodes")).toHaveLength(1)),
-				);
-				expect(
-					ryotqlDocumentNodes(bindTestRequest(queryRequestsFor(messages, "episodes")[0]?.request)),
-				).toContain("season-2");
-				expect(container?.textContent).toContain("Tracer Show");
-			}),
-		testTimeout,
+				},
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "episodes")).toHaveLength(1)),
+			);
+			expect(
+				ryotqlDocumentNodes(bindTestRequest(queryRequestsFor(messages, "episodes")[0]?.request)),
+			).toContain("season-2");
+			expect(container?.textContent).toContain("Tracer Show");
+		}),
 	);
 
-	it.live(
-		"queries the live entity after same-document entity navigation",
-		() =>
-			Effect.gen(function* () {
-				const { port, messages } = openShow();
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
-				);
-				port.postMessage({
-					index: 1,
-					key: "show-2",
-					compact: false,
-					edgeBack: true,
-					leading: "back",
-					type: "location",
-					location: { search: "", kind: "entity", entityId: "show-2", entitySchemaSlug: "show" },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(2)),
-				);
-				expect(
-					ryotqlDocumentNodes(bindTestRequest(queryRequestsFor(messages, "summary")[1]?.request)),
-				).toContain("show-2");
-			}),
-		testTimeout,
+	it.live("queries the live entity after same-document entity navigation", () =>
+		Effect.gen(function* () {
+			const { port, messages } = openShow();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
+			);
+			port.postMessage({
+				index: 1,
+				key: "show-2",
+				compact: false,
+				edgeBack: true,
+				leading: "back",
+				type: "location",
+				location: { search: "", kind: "entity", entityId: "show-2", entitySchemaSlug: "show" },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(2)),
+			);
+			expect(
+				ryotqlDocumentNodes(bindTestRequest(queryRequestsFor(messages, "summary")[1]?.request)),
+			).toContain("show-2");
+		}),
 	);
 
-	it.live(
-		"renders an error and retries through the query result",
-		() =>
-			Effect.gen(function* () {
-				const { port, messages, container } = openShow();
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
-				);
-				reply(port, queryRequestFor(messages, "summary").requestId, {
-					outcome: "failure",
-					reason: "query-failed",
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container?.textContent).toContain("Couldn't load these details")),
-				);
+	it.live("renders an error and retries through the query result", () =>
+		Effect.gen(function* () {
+			const { port, messages, container } = openShow();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
+			);
+			reply(port, queryRequestFor(messages, "summary").requestId, {
+				outcome: "failure",
+				reason: "query-failed",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container?.textContent).toContain("Couldn't load these details")),
+			);
 
-				const retry = Array.from(container?.querySelectorAll("button") ?? []).find(
-					(button) => button.textContent === "Try again",
-				);
-				if (retry === undefined) {
-					throw new Error("Expected the Show retry button");
-				}
-				fireEvent.click(retry);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(2)),
-				);
-				reply(port, queryRequestFor(messages, "summary", 1).requestId, {
-					outcome: "success",
-					response: readyResponse,
-				});
+			const retry = Array.from(container?.querySelectorAll("button") ?? []).find(
+				(button) => button.textContent === "Try again",
+			);
+			if (retry === undefined) {
+				throw new Error("Expected the Show retry button");
+			}
+			fireEvent.click(retry);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(2)),
+			);
+			reply(port, queryRequestFor(messages, "summary", 1).requestId, {
+				outcome: "success",
+				response: readyResponse,
+			});
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container?.textContent).toContain("Tracer Show")),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container?.textContent).toContain("Tracer Show")),
+			);
+		}),
 	);
 
-	it.live(
-		"renders the missing state",
-		() =>
-			Effect.gen(function* () {
-				const missing = openShow();
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(missing.messages, "summary")).toHaveLength(1)),
-				);
-				reply(missing.port, queryRequestFor(missing.messages, "summary").requestId, {
-					outcome: "success",
-					response: { data: { summary: rows([]), requested: rows([]) } },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(missing.container?.textContent).toContain("This title no longer exists."),
-					),
-				);
-			}),
-		testTimeout,
+	it.live("renders the missing state", () =>
+		Effect.gen(function* () {
+			const missing = openShow();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(missing.messages, "summary")).toHaveLength(1)),
+			);
+			reply(missing.port, queryRequestFor(missing.messages, "summary").requestId, {
+				outcome: "success",
+				response: { data: { summary: rows([]), requested: rows([]) } },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(missing.container?.textContent).toContain("This title no longer exists."),
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"renders seeded summary fields and publishes the Show title",
-		() =>
-			Effect.gen(function* () {
-				const { port, messages, container } = openShow();
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
-				);
-				reply(port, queryRequestFor(messages, "summary").requestId, {
-					outcome: "success",
-					response: readyResponse,
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "people")).toHaveLength(1)),
-				);
-				replyOverview(port, messages);
+	it.live("renders seeded summary fields and publishes the Show title", () =>
+		Effect.gen(function* () {
+			const { port, messages, container } = openShow();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
+			);
+			reply(port, queryRequestFor(messages, "summary").requestId, {
+				outcome: "success",
+				response: readyResponse,
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "people")).toHaveLength(1)),
+			);
+			replyOverview(port, messages);
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container?.textContent).toContain("Tracer Show")),
-				);
-				expect(container?.textContent).toContain("TMDB");
-				expect(container?.textContent).toContain("Drama");
-				expect(container?.textContent).toContain("Returning Series");
-				expect(container?.textContent).toContain("2 seasons");
-				expect(container?.textContent).toContain("A deterministic show description.");
-				expect(
-					Array.from(container?.querySelectorAll("img") ?? []).map((image) =>
-						image.getAttribute("src"),
-					),
-				).toEqual([
-					"https://images.test/cover.jpg",
-					"https://images.test/backdrop.jpg",
-					"https://images.test/cover.jpg",
-				]);
-				expect(assetRequests(messages)).toHaveLength(0);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(messages).toContainEqual({
-							index: 0,
-							key: "show-1",
-							type: "header",
-							header: { title: "Tracer Show" },
-						}),
-					),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(container?.textContent).toContain("Tracer Show")),
+			);
+			expect(container?.textContent).toContain("TMDB");
+			expect(container?.textContent).toContain("Drama");
+			expect(container?.textContent).toContain("Returning Series");
+			expect(container?.textContent).toContain("2 seasons");
+			expect(container?.textContent).toContain("A deterministic show description.");
+			expect(
+				Array.from(container?.querySelectorAll("img") ?? []).map((image) =>
+					image.getAttribute("src"),
+				),
+			).toEqual([
+				"https://images.test/cover.jpg",
+				"https://images.test/backdrop.jpg",
+				"https://images.test/cover.jpg",
+			]);
+			expect(assetRequests(messages)).toHaveLength(0);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(messages).toContainEqual({
+						index: 0,
+						key: "show-1",
+						type: "header",
+						header: { title: "Tracer Show" },
+					}),
+				),
+			);
+		}),
 	);
 
-	it.live(
-		"renders a managed cover placeholder before resolving its signed URL",
-		() =>
-			Effect.gen(function* () {
-				const { port, messages, container } = openShow();
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
-				);
-				reply(port, queryRequestFor(messages, "summary").requestId, {
-					outcome: "success",
-					response: responseWithImages([
-						{ type: "remote", purpose: "backdrop", url: "https://images.test/backdrop.jpg" },
-						{ type: "local", purpose: "cover", key: "managed-cover" },
-					]),
-				});
+	it.live("renders a managed cover placeholder before resolving its signed URL", () =>
+		Effect.gen(function* () {
+			const { port, messages, container } = openShow();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
+			);
+			reply(port, queryRequestFor(messages, "summary").requestId, {
+				outcome: "success",
+				response: responseWithImages([
+					{ type: "remote", purpose: "backdrop", url: "https://images.test/backdrop.jpg" },
+					{ type: "local", purpose: "cover", key: "managed-cover" },
+				]),
+			});
 
-				yield* Effect.promise(() => waitFor(() => expect(assetRequests(messages)).toHaveLength(1)));
-				expect(assetRequestAt(messages, 0).assets).toEqual([
-					{ type: "local", key: "managed-cover" },
-				]);
-				expect(managedCoverImage(container)).toBeUndefined();
+			yield* Effect.promise(() => waitFor(() => expect(assetRequests(messages)).toHaveLength(1)));
+			expect(assetRequestAt(messages, 0).assets).toEqual([{ type: "local", key: "managed-cover" }]);
+			expect(managedCoverImage(container)).toBeUndefined();
 
-				const signedUrl = "https://assets.test/managed-cover-v1?signature=one";
-				const now = yield* DateTime.now;
-				assetReply(port, assetRequestAt(messages, 0).requestId, {
-					outcome: "success",
-					resolutions: [
-						{
-							url: signedUrl,
-							asset: { type: "local", key: "managed-cover" },
-							expiresAt: DateTime.formatIso(DateTime.add(now, { minutes: 10 })),
-						},
-					],
-				});
+			const signedUrl = "https://assets.test/managed-cover-v1?signature=one";
+			const now = yield* DateTime.now;
+			assetReply(port, assetRequestAt(messages, 0).requestId, {
+				outcome: "success",
+				resolutions: [
+					{
+						url: signedUrl,
+						asset: { type: "local", key: "managed-cover" },
+						expiresAt: DateTime.formatIso(DateTime.add(now, { minutes: 10 })),
+					},
+				],
+			});
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(managedCoverImage(container)?.getAttribute("src")).toBe(signedUrl)),
-				);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(managedCoverImage(container)?.getAttribute("src")).toBe(signedUrl)),
+			);
+		}),
 	);
 
-	it.live(
-		"cancels a managed cover request when its screen unmounts",
-		() =>
-			Effect.gen(function* () {
-				const { port, messages } = openShow();
-				yield* Effect.promise(() =>
-					waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
-				);
-				reply(port, queryRequestFor(messages, "summary").requestId, {
-					outcome: "success",
-					response: responseWithImages([{ type: "local", purpose: "cover", key: "managed-cover" }]),
-				});
-				yield* Effect.promise(() => waitFor(() => expect(assetRequests(messages)).toHaveLength(1)));
+	it.live("cancels a managed cover request when its screen unmounts", () =>
+		Effect.gen(function* () {
+			const { port, messages } = openShow();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryRequestsFor(messages, "summary")).toHaveLength(1)),
+			);
+			reply(port, queryRequestFor(messages, "summary").requestId, {
+				outcome: "success",
+				response: responseWithImages([{ type: "local", purpose: "cover", key: "managed-cover" }]),
+			});
+			yield* Effect.promise(() => waitFor(() => expect(assetRequests(messages)).toHaveLength(1)));
 
-				port.postMessage({
-					index: 2,
-					compact: false,
-					edgeBack: false,
-					leading: "none",
-					type: "location",
-					key: "replacement",
-					location: { search: "", kind: "route", path: "/replacement" },
-				});
+			port.postMessage({
+				index: 2,
+				compact: false,
+				edgeBack: false,
+				leading: "none",
+				type: "location",
+				key: "replacement",
+				location: { search: "", kind: "route", path: "/replacement" },
+			});
 
-				yield* Effect.promise(() => waitFor(() => expect(assetCancels(messages)).toHaveLength(1)));
-				expect(assetCancels(messages)[0]).toEqual({
-					type: "asset-cancel",
-					requestId: assetRequestAt(messages, 0).requestId,
-				});
-			}),
-		testTimeout,
+			yield* Effect.promise(() => waitFor(() => expect(assetCancels(messages)).toHaveLength(1)));
+			expect(assetCancels(messages)[0]).toEqual({
+				type: "asset-cancel",
+				requestId: assetRequestAt(messages, 0).requestId,
+			});
+		}),
 	);
 });

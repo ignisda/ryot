@@ -7,9 +7,8 @@ import {
 	routeLocation,
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import type { MeasurementEntry } from "../../shared/measurement-reading-operations";
@@ -70,56 +69,50 @@ const saveEnabled = Effect.promise(() =>
 	),
 );
 
-it.live(
-	"preserves the second repeated hour when editing a measurement",
-	() =>
-		Effect.gen(function* () {
-			const { input, submitted } = yield* open("2026-11-01T06:30:37.456Z");
-			act(() => {
-				fireEvent.change(input, { target: { value: "2026-11-01T01:45" } });
-			});
-			act(() => {
-				fireEvent.click(screen.getByRole("button", { name: "Save reading" }));
-			});
-			yield* Effect.promise(() => waitFor(() => expect(submitted).toHaveLength(1)));
-			expect(submitted[0]?.occurredAt).toBe("2026-11-01T06:45:00.000Z");
-		}),
-	testTimeout,
+it.live("preserves the second repeated hour when editing a measurement", () =>
+	Effect.gen(function* () {
+		const { input, submitted } = yield* open("2026-11-01T06:30:37.456Z");
+		act(() => {
+			fireEvent.change(input, { target: { value: "2026-11-01T01:45" } });
+		});
+		act(() => {
+			fireEvent.click(screen.getByRole("button", { name: "Save reading" }));
+		});
+		yield* Effect.promise(() => waitFor(() => expect(submitted).toHaveLength(1)));
+		expect(submitted[0]?.occurredAt).toBe("2026-11-01T06:45:00.000Z");
+	}),
 );
 
-it.live(
-	"requires an occurrence choice when a measurement moves to another repeated date",
-	() =>
-		Effect.gen(function* () {
-			const { input, submitted } = yield* open("2026-10-31T06:30:00.000Z");
-			act(() => {
-				fireEvent.change(input, { target: { value: "2026-11-01T01:30" } });
-				fireEvent.focusOut(input);
-			});
-			yield* Effect.promise(() =>
-				waitFor(() =>
-					expect(
-						screen.getByText("This local time occurs twice. Choose an occurrence."),
-					).toBeTruthy(),
-				),
+it.live("requires an occurrence choice when a measurement moves to another repeated date", () =>
+	Effect.gen(function* () {
+		const { input, submitted } = yield* open("2026-10-31T06:30:00.000Z");
+		act(() => {
+			fireEvent.change(input, { target: { value: "2026-11-01T01:30" } });
+			fireEvent.focusOut(input);
+		});
+		yield* Effect.promise(() =>
+			waitFor(() =>
+				expect(
+					screen.getByText("This local time occurs twice. Choose an occurrence."),
+				).toBeTruthy(),
+			),
+		);
+		expect(screen.getByRole("button", { name: "Save reading" })).toHaveProperty("disabled", true);
+		act(() => {
+			fireEvent.click(
+				screen.getByRole("combobox", { name: "Date and time occurrence: Choose an occurrence" }),
 			);
-			expect(screen.getByRole("button", { name: "Save reading" })).toHaveProperty("disabled", true);
-			act(() => {
-				fireEvent.click(
-					screen.getByRole("combobox", { name: "Date and time occurrence: Choose an occurrence" }),
-				);
-			});
-			act(() => {
-				const second = screen.getByRole("option", { name: "Second occurrence (UTC-05:00)" });
-				fireEvent.pointerDown(second, { pointerType: "mouse" });
-				fireEvent.click(second);
-			});
-			yield* saveEnabled;
-			act(() => {
-				fireEvent.click(screen.getByRole("button", { name: "Save reading" }));
-			});
-			yield* Effect.promise(() => waitFor(() => expect(submitted).toHaveLength(1)));
-			expect(submitted[0]?.occurredAt).toBe("2026-11-01T06:30:00.000Z");
-		}),
-	testTimeout,
+		});
+		act(() => {
+			const second = screen.getByRole("option", { name: "Second occurrence (UTC-05:00)" });
+			fireEvent.pointerDown(second, { pointerType: "mouse" });
+			fireEvent.click(second);
+		});
+		yield* saveEnabled;
+		act(() => {
+			fireEvent.click(screen.getByRole("button", { name: "Save reading" }));
+		});
+		yield* Effect.promise(() => waitFor(() => expect(submitted).toHaveLength(1)));
+		expect(submitted[0]?.occurredAt).toBe("2026-11-01T06:30:00.000Z");
+	}),
 );

@@ -3,10 +3,9 @@ import { expect } from "bun:test";
 import { createRyotQuery, useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
 import { createTestBackgroundSubmissions } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 import { anyOf } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { fireEvent, getByRole, queryByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import {
 	decodeFlatSummary,
@@ -50,81 +49,75 @@ const monitoringRequest = (enable: boolean) => ({
 	slug: enable ? "media-monitoring-enable" : "media-monitoring-disable",
 });
 
-it.live(
-	"enables and disables monitoring optimistically from the More menu",
-	() =>
-		Effect.gen(function* () {
-			let monitored = false;
-			const background = createTestBackgroundSubmissions();
-			const query = createRyotQuery(() =>
-				Effect.sync(() =>
-					decodeFlatSummary(fixtureSummaryRecipe, { schemaSlug: "movie", isMonitored: monitored }),
-				),
-			);
-			function View() {
-				const result = useRyotQuery(query);
-				return result.data === undefined ? null : <Header media={result.data} />;
-			}
-			const mounted = mountRyotClient(background.adapter, <View />, { compact: false });
-			const commit = (attempt: number, enable: boolean) =>
-				Effect.gen(function* () {
-					monitored = enable;
-					background.settle(`submission-${attempt}`, { status: "succeeded" });
-					yield* mounted.client.mutationCompleted.refresh;
-				});
-			try {
-				yield* Effect.promise(() => mounted.advance(0));
-				clickRyotElement(menuItem(mounted.container, "Monitor"));
-				yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(1)));
-				expect(background.requests).toEqual<unknown>([monitoringRequest(true)]);
-				expect(menuItem(mounted.container, "Stop monitoring")).toBeDefined();
-				closeMenu();
-				yield* commit(1, true);
-				expect(menuItem(mounted.container, "Stop monitoring")).toBeDefined();
+it.live("enables and disables monitoring optimistically from the More menu", () =>
+	Effect.gen(function* () {
+		let monitored = false;
+		const background = createTestBackgroundSubmissions();
+		const query = createRyotQuery(() =>
+			Effect.sync(() =>
+				decodeFlatSummary(fixtureSummaryRecipe, { schemaSlug: "movie", isMonitored: monitored }),
+			),
+		);
+		function View() {
+			const result = useRyotQuery(query);
+			return result.data === undefined ? null : <Header media={result.data} />;
+		}
+		const mounted = mountRyotClient(background.adapter, <View />, { compact: false });
+		const commit = (attempt: number, enable: boolean) =>
+			Effect.gen(function* () {
+				monitored = enable;
+				background.settle(`submission-${attempt}`, { status: "succeeded" });
+				yield* mounted.client.mutationCompleted.refresh;
+			});
+		try {
+			yield* Effect.promise(() => mounted.advance(0));
+			clickRyotElement(menuItem(mounted.container, "Monitor"));
+			yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(1)));
+			expect(background.requests).toEqual<unknown>([monitoringRequest(true)]);
+			expect(menuItem(mounted.container, "Stop monitoring")).toBeDefined();
+			closeMenu();
+			yield* commit(1, true);
+			expect(menuItem(mounted.container, "Stop monitoring")).toBeDefined();
 
-				clickRyotElement(getByRole(document.body, "menuitem", { name: "Stop monitoring" }));
-				yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(2)));
-				expect(background.requests[1]).toEqual<unknown>(monitoringRequest(false));
-				expect(menuItem(mounted.container, "Monitor")).toBeDefined();
-				closeMenu();
-				yield* commit(2, false);
-				expect(menuItem(mounted.container, "Monitor")).toBeDefined();
-			} finally {
-				mounted.unmount();
-			}
-		}),
-	testTimeout,
+			clickRyotElement(getByRole(document.body, "menuitem", { name: "Stop monitoring" }));
+			yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(2)));
+			expect(background.requests[1]).toEqual<unknown>(monitoringRequest(false));
+			expect(menuItem(mounted.container, "Monitor")).toBeDefined();
+			closeMenu();
+			yield* commit(2, false);
+			expect(menuItem(mounted.container, "Monitor")).toBeDefined();
+		} finally {
+			mounted.unmount();
+		}
+	}),
 );
 
-it.live(
-	"rolls monitoring back visibly when the shell reports a failure",
-	() =>
-		Effect.gen(function* () {
-			const background = createTestBackgroundSubmissions();
-			const mounted = mountRyotClient(
-				background.adapter,
-				<Header media={decodeFlatSummary(fixtureSummaryRecipe, { schemaSlug: "movie" })} />,
-				{ compact: false },
+it.live("rolls monitoring back visibly when the shell reports a failure", () =>
+	Effect.gen(function* () {
+		const background = createTestBackgroundSubmissions();
+		const mounted = mountRyotClient(
+			background.adapter,
+			<Header media={decodeFlatSummary(fixtureSummaryRecipe, { schemaSlug: "movie" })} />,
+			{ compact: false },
+		);
+		try {
+			clickRyotElement(menuItem(mounted.container, "Monitor"));
+			yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(1)));
+			expect(menuItem(mounted.container, "Stop monitoring")).toBeDefined();
+			closeMenu();
+			background.settle("submission-1", {
+				status: "failed",
+				reason: "operation-rejected",
+				message: { namespace: "media", key: "monitoring.provider-required" },
+			});
+			expect(getByRole(mounted.container, "alert").textContent).toBe(
+				"Couldn't change monitoring. Try again.",
 			);
-			try {
-				clickRyotElement(menuItem(mounted.container, "Monitor"));
-				yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(1)));
-				expect(menuItem(mounted.container, "Stop monitoring")).toBeDefined();
-				closeMenu();
-				background.settle("submission-1", {
-					status: "failed",
-					reason: "operation-rejected",
-					message: { namespace: "media", key: "monitoring.provider-required" },
-				});
-				expect(getByRole(mounted.container, "alert").textContent).toBe(
-					"Couldn't change monitoring. Try again.",
-				);
-				clickRyotElement(menuItem(mounted.container, "Monitor"));
-				yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(2)));
-				expect(queryByRole(mounted.container, "alert")).toBeNull();
-			} finally {
-				mounted.unmount();
-			}
-		}),
-	testTimeout,
+			clickRyotElement(menuItem(mounted.container, "Monitor"));
+			yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(2)));
+			expect(queryByRole(mounted.container, "alert")).toBeNull();
+		} finally {
+			mounted.unmount();
+		}
+	}),
 );

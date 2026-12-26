@@ -39,8 +39,7 @@ import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { JsonValue } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
@@ -318,5 +317,4 @@ it.effect.each(["spotify", "youtube"] as const)(
 				expect(next[0]?.group?.events[0]?.properties["progressPercent"]).toBe(100);
 			}
 		}),
-	testTimeout,
 );

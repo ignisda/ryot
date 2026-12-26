@@ -6,9 +6,8 @@ import { createTestRyotClock, disposePluginBridges } from "@ryot-io/plugin-clien
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import type { ReportingSelection } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { mountAnalyticsPage } from "../../tests/client/analytics-page";
 import { analyticsSummaryQuery } from "./queries";
@@ -74,33 +73,28 @@ const mountSummary = (
 };
 
 describe("fitness analytics section queries", () => {
-	it.live(
-		"omits the comparison query for all-time and disabled comparisons",
-		() =>
-			Effect.gen(function* () {
-				for (const selection of [
-					{ grouping: "auto", range: { kind: "all-time" }, comparison: "previous-period" },
-					{ grouping: "day", comparison: "none", range: { days: 7, kind: "rolling" } },
-				] as const) {
-					const clock = createTestRyotClock();
-					const page = mountSummary(clock, selection);
-					try {
-						yield* Effect.promise(() =>
-							waitFor(() => expect(page.queryRequests()).toHaveLength(1)),
-						);
-						for (const request of page.queryRequests()) {
-							page.replyQuery(request.requestId, { value: response, outcome: "success" });
-						}
-						yield* Effect.promise(() =>
-							waitFor(() => expect(screen.getByText("No comparison")).toBeDefined()),
-						);
-						expect(page.queryRequests()).toHaveLength(1);
-					} finally {
-						page.dispose();
-						yield* Effect.promise(() => clock.dispose());
+	it.live("omits the comparison query for all-time and disabled comparisons", () =>
+		Effect.gen(function* () {
+			for (const selection of [
+				{ grouping: "auto", range: { kind: "all-time" }, comparison: "previous-period" },
+				{ grouping: "day", comparison: "none", range: { days: 7, kind: "rolling" } },
+			] as const) {
+				const clock = createTestRyotClock();
+				const page = mountSummary(clock, selection);
+				try {
+					yield* Effect.promise(() => waitFor(() => expect(page.queryRequests()).toHaveLength(1)));
+					for (const request of page.queryRequests()) {
+						page.replyQuery(request.requestId, { value: response, outcome: "success" });
 					}
+					yield* Effect.promise(() =>
+						waitFor(() => expect(screen.getByText("No comparison")).toBeDefined()),
+					);
+					expect(page.queryRequests()).toHaveLength(1);
+				} finally {
+					page.dispose();
+					yield* Effect.promise(() => clock.dispose());
 				}
-			}),
-		testTimeout,
+			}
+		}),
 	);
 });

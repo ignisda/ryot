@@ -1,8 +1,7 @@
 import { afterEach, expect } from "bun:test";
 
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../shared/messages.generated";
 import { compareMediaRecords, normalizeMediaRecords, serializeMediaRecords } from "./collection";
@@ -176,7 +175,6 @@ it.live(
 			expect(yield* fs.records()).toEqual(records);
 			expect(fs.reads.every((read) => read.length <= 256 * 1024)).toBe(true);
 		}),
-	testTimeout,
 );
 
 it("preserves decoded history, provider priority, missing identifiers, and failure precedence", () => {
@@ -249,20 +247,17 @@ it("keeps filename classification at the ZIP boundary and ignores aggregate watc
 	expect(classifyTraktExportName("ratings-movies-02.json")).toBeUndefined();
 });
 
-it.live(
-	"rejects malformed captured list metadata before committing a normalization window",
-	() =>
-		Effect.gen(function* () {
-			yield* captureFiles([["lists-lists.json", [{ name: "Broken", ids: { trakt: "bad" } }]]]);
-			const result = yield* trakt
-				.run(
-					mediaStageInput({
-						action: "normalize",
-						ingestionArtifacts: { runId: "run", captures: { records: "records" } },
-					}),
-				)
-				.pipe(Effect.exit);
-			expect(result._tag).toBe("Failure");
-		}),
-	testTimeout,
+it.live("rejects malformed captured list metadata before committing a normalization window", () =>
+	Effect.gen(function* () {
+		yield* captureFiles([["lists-lists.json", [{ name: "Broken", ids: { trakt: "bad" } }]]]);
+		const result = yield* trakt
+			.run(
+				mediaStageInput({
+					action: "normalize",
+					ingestionArtifacts: { runId: "run", captures: { records: "records" } },
+				}),
+			)
+			.pipe(Effect.exit);
+		expect(result._tag).toBe("Failure");
+	}),
 );

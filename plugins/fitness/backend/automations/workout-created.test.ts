@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { automationInputSchema } from "@ryot-io/plugin-backend-sdk/automation";
 import type { changesOutputSchema } from "@ryot-io/plugin-backend-sdk/core";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import definition from "./workout-created.sandbox";
 
@@ -52,36 +51,33 @@ const input = (payload: unknown) =>
 const eventCreateInput = (event: ReturnType<typeof workoutCompletedEvent>) =>
 	input({ after: event, resource: "event", category: "change", operation: "create" });
 
-it.effect(
-	"emits a workout.created signal from a workout completion event",
-	() =>
-		Effect.gen(function* () {
-			const result: changesOutputSchema = yield* definition.run(
-				yield* eventCreateInput(workoutCompletedEvent()),
-			);
-			expect(result.changes?.signals).toEqual([
+it.effect("emits a workout.created signal from a workout completion event", () =>
+	Effect.gen(function* () {
+		const result: changesOutputSchema = yield* definition.run(
+			yield* eventCreateInput(workoutCompletedEvent()),
+		);
+		expect(result.changes?.signals).toEqual([
+			{
+				discriminator: "workout-1",
+				schemaSlug: "workout.created",
+				properties: { workoutId: "workout-1", workoutName: "Morning Run" },
+			},
+		]);
+		expect(definition.trigger).toMatchObject({
+			causationSources: ["api"],
+			targets: [
 				{
-					discriminator: "workout-1",
-					schemaSlug: "workout.created",
-					properties: { workoutId: "workout-1", workoutName: "Morning Run" },
+					resource: "event",
+					operation: "create",
+					owner: { kind: "self" },
+					entitySchemaSlug: "workout",
+					eventSchemaSlug: "workout-completed",
 				},
-			]);
-			expect(definition.trigger).toMatchObject({
-				causationSources: ["api"],
-				targets: [
-					{
-						resource: "event",
-						operation: "create",
-						owner: { kind: "self" },
-						entitySchemaSlug: "workout",
-						eventSchemaSlug: "workout-completed",
-					},
-				],
-			});
-			expect(manifest.inputProjection.event).toEqual({
-				compareProperties: [],
-				properties: ["workoutName"],
-			});
-		}),
-	testTimeout,
+			],
+		});
+		expect(manifest.inputProjection.event).toEqual({
+			compareProperties: [],
+			properties: ["workoutName"],
+		});
+	}),
 );

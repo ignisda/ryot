@@ -2,7 +2,7 @@ import { afterEach, describe, expect } from "bun:test";
 
 import { createTestBackgroundSubmissions } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import {
 	findByRole,
 	fireEvent,
@@ -12,7 +12,6 @@ import {
 	queryByRole,
 	waitFor,
 } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { mediaActivityPatchableKeys } from "../../shared/media-activity-fields";
@@ -100,295 +99,267 @@ const snapshot = (row: { readonly occurredAt: string }, properties: Record<strin
 });
 
 describe("activity row menu", () => {
-	it.live(
-		"offers a menu only on rows that map to stored activity records",
-		() =>
-			Effect.gen(function* () {
-				const { view } = mount([
-					flatLibraryEventRow,
-					flatBacklogEventRow,
-					flatCompletionEventRow,
-					flatReviewEventRow,
-				]);
-				expect(menus(view.container)).toHaveLength(3);
-				yield* Effect.void;
-			}),
-		testTimeout,
+	it.live("offers a menu only on rows that map to stored activity records", () =>
+		Effect.gen(function* () {
+			const { view } = mount([
+				flatLibraryEventRow,
+				flatBacklogEventRow,
+				flatCompletionEventRow,
+				flatReviewEventRow,
+			]);
+			expect(menus(view.container)).toHaveLength(3);
+			yield* Effect.void;
+		}),
 	);
 
-	it.live(
-		"deletes every record a folded row stands for under one idempotency key",
-		() =>
-			Effect.gen(function* () {
-				const { view, background } = mount([
-					sameDayProgress("progress-early", 10),
-					sameDayProgress("progress-late", 11),
-					flatCompletionEventRow,
-				]);
-				const [menu] = menus(view.container);
-				if (menu === undefined) {
-					throw new Error("Expected a completion row menu");
-				}
-				expect(menuItems(menu)).toEqual(["Edit", "Delete"]);
-				choose(menu, "Delete");
-				const dialog = getByRole(document.body, "alertdialog", { name: "Delete 3 entries?" });
-				clickRyotElement(getByRole(dialog, "button", { name: "Delete 3 entries" }));
-				yield* eventually(() => expect(background.requests).toHaveLength(1));
-				const [request] = background.requests;
-				expect(request).toMatchObject({
-					packageId: "ryot/media",
-					slug: "media-activity-delete",
-					label: { params: { count: 3 }, key: "record.deleted" },
-					input: { eventIds: ["media-complete", "progress-late", "progress-early"] },
-				});
-				expect(request?.input).not.toHaveProperty("expected");
-				expect(request?.input).toMatchObject({ submissionId: request?.idempotencyKey });
-				yield* eventually(() =>
-					expect(
-						queryByRole(document.body, "alertdialog", { name: "Delete 3 entries?" }),
-					).toBeNull(),
-				);
-				background.settle("submission-1", { status: "failed", reason: "transport" });
-				expect(queryByRole(document.body, "dialog")).toBeNull();
-			}),
-		testTimeout,
+	it.live("deletes every record a folded row stands for under one idempotency key", () =>
+		Effect.gen(function* () {
+			const { view, background } = mount([
+				sameDayProgress("progress-early", 10),
+				sameDayProgress("progress-late", 11),
+				flatCompletionEventRow,
+			]);
+			const [menu] = menus(view.container);
+			if (menu === undefined) {
+				throw new Error("Expected a completion row menu");
+			}
+			expect(menuItems(menu)).toEqual(["Edit", "Delete"]);
+			choose(menu, "Delete");
+			const dialog = getByRole(document.body, "alertdialog", { name: "Delete 3 entries?" });
+			clickRyotElement(getByRole(dialog, "button", { name: "Delete 3 entries" }));
+			yield* eventually(() => expect(background.requests).toHaveLength(1));
+			const [request] = background.requests;
+			expect(request).toMatchObject({
+				packageId: "ryot/media",
+				slug: "media-activity-delete",
+				label: { params: { count: 3 }, key: "record.deleted" },
+				input: { eventIds: ["media-complete", "progress-late", "progress-early"] },
+			});
+			expect(request?.input).not.toHaveProperty("expected");
+			expect(request?.input).toMatchObject({ submissionId: request?.idempotencyKey });
+			yield* eventually(() =>
+				expect(queryByRole(document.body, "alertdialog", { name: "Delete 3 entries?" })).toBeNull(),
+			);
+			background.settle("submission-1", { status: "failed", reason: "transport" });
+			expect(queryByRole(document.body, "dialog")).toBeNull();
+		}),
 	);
 
-	it.live(
-		"deletes a single record under its snapshot precondition",
-		() =>
-			Effect.gen(function* () {
-				const { view, background } = mount([flatBacklogEventRow]);
-				const [menu] = menus(view.container);
-				if (menu === undefined) {
-					throw new Error("Expected a backlog row menu");
-				}
-				expect(menuItems(menu)).toEqual(["Delete"]);
-				choose(menu, "Delete");
-				clickRyotElement(
-					getByRole(
-						getByRole(document.body, "alertdialog", { name: "Delete this entry?" }),
-						"button",
-						{ name: "Delete entry" },
-					),
-				);
-				yield* eventually(() => expect(background.requests).toHaveLength(1));
-				expect(background.requests[0]?.input).toMatchObject({
-					eventIds: ["media-backlog"],
-					expected: snapshot(flatBacklogEventRow, {}),
-				});
-			}),
-		testTimeout,
+	it.live("deletes a single record under its snapshot precondition", () =>
+		Effect.gen(function* () {
+			const { view, background } = mount([flatBacklogEventRow]);
+			const [menu] = menus(view.container);
+			if (menu === undefined) {
+				throw new Error("Expected a backlog row menu");
+			}
+			expect(menuItems(menu)).toEqual(["Delete"]);
+			choose(menu, "Delete");
+			clickRyotElement(
+				getByRole(
+					getByRole(document.body, "alertdialog", { name: "Delete this entry?" }),
+					"button",
+					{ name: "Delete entry" },
+				),
+			);
+			yield* eventually(() => expect(background.requests).toHaveLength(1));
+			expect(background.requests[0]?.input).toMatchObject({
+				eventIds: ["media-backlog"],
+				expected: snapshot(flatBacklogEventRow, {}),
+			});
+		}),
 	);
 
-	it.live(
-		"says which entry a delete is about and takes its rating along only when asked",
-		() =>
-			Effect.gen(function* () {
-				const { view, background } = mount([flatCompletionEventRow], {
-					reviews: [
-						{
-							...flatReviewEventRow,
-							text: null,
-							position: null,
-							consumptionEventId: "media-complete",
-							createdAt: "2025-11-04T12:00:00.000Z",
-							occurredAt: "2025-11-04T12:00:00.000Z",
-						},
-					],
-					occurrences: [
-						{
-							position: null,
-							dateUnknown: null,
-							id: "media-complete",
-							calendarDate: "2025-11-04",
-							eventSchemaSlug: "complete",
-							createdAt: "2025-11-04T12:00:00.000Z",
-							occurredAt: "2025-11-04T12:00:00.000Z",
-						},
-					],
-				});
-				const [menu] = menus(view.container);
-				if (menu === undefined) {
-					throw new Error("Expected a completion row menu");
-				}
-				choose(menu, "Delete");
-				const rating = yield* Effect.promise(() =>
-					findByRole(document.body, "checkbox", { name: "Delete its rating too" }),
-				);
-				const dialog = getByRole(document.body, "alertdialog", { name: "Delete this entry?" });
-				expect(dialog.textContent).toContain("Nov 4");
-				clickRyotElement(rating);
-				clickRyotElement(getByRole(dialog, "button", { name: "Delete entry" }));
-				yield* eventually(() => expect(background.requests).toHaveLength(1));
-				expect(background.requests[0]?.input).toMatchObject({
-					withReviews: true,
-					eventIds: ["media-complete"],
-				});
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"edits only the completion a folded row stands for",
-		() =>
-			Effect.gen(function* () {
-				const properties = { timeSpent: 169 };
-				const { view, background } = mount([
-					sameDayProgress("progress-early", 10),
-					{ ...flatCompletionEventRow, properties },
-				]);
-				yield* Effect.promise(() => view.setTime(Date.parse("2026-10-20T09:00:00.000Z")));
-				const [menu] = menus(view.container);
-				if (menu === undefined) {
-					throw new Error("Expected a completion row menu");
-				}
-				choose(menu, "Edit");
-				yield* eventually(() =>
-					expect(queryByRole(document.body, "dialog", { name: "Edit activity" })).not.toBeNull(),
-				);
-				const dialog = getByRole(document.body, "dialog", { name: "Edit activity" });
-				act(() => {
-					fireEvent.change(getByLabelText(dialog, /Where did you watch it\?/), {
-						target: { value: "Plex" },
-					});
-					fireEvent.keyDown(getByLabelText(dialog, /Where did you watch it\?/), { key: "Enter" });
-				});
-				clickRyotElement(getByRole(dialog, "button", { name: "Save changes" }));
-				yield* eventually(() => expect(background.requests).toHaveLength(1));
-				expect(background.requests[0]?.input).toMatchObject({
-					eventId: "media-complete",
-					patch: { details: { consumedOn: ["Plex"] } },
-					expected: snapshot(flatCompletionEventRow, properties),
-				});
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"edits a review in the review composer under its snapshot precondition",
-		() =>
-			Effect.gen(function* () {
-				const properties = { rating: 91, isSpoiler: false, text: "The twist still lands." };
-				const { view, background } = mount([{ ...flatReviewEventRow, properties }]);
-				const [menu] = menus(view.container);
-				if (menu === undefined) {
-					throw new Error("Expected a review row menu");
-				}
-				choose(menu, "Edit");
-				const dialog = yield* Effect.promise(() =>
-					waitFor(() => getByRole(document.body, "dialog", { name: "Edit review" })),
-				);
-				const text = getByLabelText(dialog, "Review (optional)");
-				expect(text).toHaveProperty("value", "The twist still lands.");
-				act(() => {
-					fireEvent.change(text, { target: { value: "Even better twice." } });
-				});
-				clickRyotElement(getByRole(dialog, "button", { name: "Save review" }));
-				yield* eventually(() => expect(background.requests).toHaveLength(1));
-				expect(background.requests[0]).toMatchObject({
-					slug: "media-review-update",
-					input: {
-						rating: 91,
-						isSpoiler: false,
-						eventId: "media-review",
-						consumptionEventId: null,
-						text: "Even better twice.",
-						expected: {
-							properties,
-							entityId: "entity-1",
-							sessionEntityId: null,
-							absentProperties: ["consumptionEventId"],
-							occurredAt: flatReviewEventRow.occurredAt,
-						},
-					},
-				});
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"edits an imported rating-only review without adding text",
-		() =>
-			Effect.gen(function* () {
-				const properties = { rating: 60 };
-				const { view, background } = mount([
-					{ ...flatReviewEventRow, properties, rating: 60, text: null, isSpoiler: null },
-				]);
-				expect(view.container.textContent).toContain("60 / 100");
-				const [menu] = menus(view.container);
-				if (menu === undefined) {
-					throw new Error("Expected a review row menu");
-				}
-				choose(menu, "Edit");
-				const dialog = yield* Effect.promise(() =>
-					waitFor(() => getByRole(document.body, "dialog", { name: "Edit review" })),
-				);
-				expect(getByLabelText(dialog, "Review (optional)")).toHaveProperty("value", "");
-				expect(queryByRole(dialog, "switch", { name: "Contains spoilers" })).toBeNull();
-				act(() => {
-					fireEvent.change(getByLabelText(dialog, "Rating (out of 100, optional)"), {
-						target: { value: "0" },
-					});
-				});
-				clickRyotElement(getByRole(dialog, "button", { name: "Save review" }));
-				yield* eventually(() => expect(background.requests).toHaveLength(1));
-				expect(background.requests[0]).toMatchObject({
-					slug: "media-review-update",
-					input: {
-						rating: 0,
+	it.live("says which entry a delete is about and takes its rating along only when asked", () =>
+		Effect.gen(function* () {
+			const { view, background } = mount([flatCompletionEventRow], {
+				reviews: [
+					{
+						...flatReviewEventRow,
 						text: null,
-						isSpoiler: false,
-						eventId: "media-review",
-						consumptionEventId: null,
-						expected: { properties, absentProperties: ["text", "isSpoiler", "consumptionEventId"] },
+						position: null,
+						consumptionEventId: "media-complete",
+						createdAt: "2025-11-04T12:00:00.000Z",
+						occurredAt: "2025-11-04T12:00:00.000Z",
 					},
-				});
-			}),
-		testTimeout,
+				],
+				occurrences: [
+					{
+						position: null,
+						dateUnknown: null,
+						id: "media-complete",
+						calendarDate: "2025-11-04",
+						eventSchemaSlug: "complete",
+						createdAt: "2025-11-04T12:00:00.000Z",
+						occurredAt: "2025-11-04T12:00:00.000Z",
+					},
+				],
+			});
+			const [menu] = menus(view.container);
+			if (menu === undefined) {
+				throw new Error("Expected a completion row menu");
+			}
+			choose(menu, "Delete");
+			const rating = yield* Effect.promise(() =>
+				findByRole(document.body, "checkbox", { name: "Delete its rating too" }),
+			);
+			const dialog = getByRole(document.body, "alertdialog", { name: "Delete this entry?" });
+			expect(dialog.textContent).toContain("Nov 4");
+			clickRyotElement(rating);
+			clickRyotElement(getByRole(dialog, "button", { name: "Delete entry" }));
+			yield* eventually(() => expect(background.requests).toHaveLength(1));
+			expect(background.requests[0]?.input).toMatchObject({
+				withReviews: true,
+				eventIds: ["media-complete"],
+			});
+		}),
 	);
 
-	it.live(
-		"requires content when clearing a review and allows keeping only its rating",
-		() =>
-			Effect.gen(function* () {
-				const { view, background } = mount([flatReviewEventRow]);
-				const [menu] = menus(view.container);
-				if (menu === undefined) {
-					throw new Error("Expected a review row menu");
-				}
-				choose(menu, "Edit");
-				const dialog = yield* Effect.promise(() =>
-					waitFor(() => getByRole(document.body, "dialog", { name: "Edit review" })),
-				);
-				act(() => {
-					fireEvent.change(getByLabelText(dialog, "Review (optional)"), {
-						target: { value: "  " },
-					});
-					fireEvent.change(getByLabelText(dialog, "Rating (out of 100, optional)"), {
-						target: { value: "" },
-					});
+	it.live("edits only the completion a folded row stands for", () =>
+		Effect.gen(function* () {
+			const properties = { timeSpent: 169 };
+			const { view, background } = mount([
+				sameDayProgress("progress-early", 10),
+				{ ...flatCompletionEventRow, properties },
+			]);
+			yield* Effect.promise(() => view.setTime(Date.parse("2026-10-20T09:00:00.000Z")));
+			const [menu] = menus(view.container);
+			if (menu === undefined) {
+				throw new Error("Expected a completion row menu");
+			}
+			choose(menu, "Edit");
+			yield* eventually(() =>
+				expect(queryByRole(document.body, "dialog", { name: "Edit activity" })).not.toBeNull(),
+			);
+			const dialog = getByRole(document.body, "dialog", { name: "Edit activity" });
+			act(() => {
+				fireEvent.change(getByLabelText(dialog, /Where did you watch it\?/), {
+					target: { value: "Plex" },
 				});
-				const save = getByRole(dialog, "button", { name: "Save review" });
-				expect(save.hasAttribute("disabled")).toBe(true);
-				expect(getByRole(dialog, "alert").textContent).toBe(
-					"Keep a rating or review text, or delete this review.",
-				);
-				expect(background.requests).toEqual([]);
-				act(() => {
-					fireEvent.change(getByLabelText(dialog, "Rating (out of 100, optional)"), {
-						target: { value: "91" },
-					});
-				});
-				expect(queryByRole(dialog, "alert")).toBeNull();
-				clickRyotElement(save);
-				yield* eventually(() => expect(background.requests).toHaveLength(1));
-				expect(background.requests[0]?.input).toMatchObject({
-					text: null,
+				fireEvent.keyDown(getByLabelText(dialog, /Where did you watch it\?/), { key: "Enter" });
+			});
+			clickRyotElement(getByRole(dialog, "button", { name: "Save changes" }));
+			yield* eventually(() => expect(background.requests).toHaveLength(1));
+			expect(background.requests[0]?.input).toMatchObject({
+				eventId: "media-complete",
+				patch: { details: { consumedOn: ["Plex"] } },
+				expected: snapshot(flatCompletionEventRow, properties),
+			});
+		}),
+	);
+
+	it.live("edits a review in the review composer under its snapshot precondition", () =>
+		Effect.gen(function* () {
+			const properties = { rating: 91, isSpoiler: false, text: "The twist still lands." };
+			const { view, background } = mount([{ ...flatReviewEventRow, properties }]);
+			const [menu] = menus(view.container);
+			if (menu === undefined) {
+				throw new Error("Expected a review row menu");
+			}
+			choose(menu, "Edit");
+			const dialog = yield* Effect.promise(() =>
+				waitFor(() => getByRole(document.body, "dialog", { name: "Edit review" })),
+			);
+			const text = getByLabelText(dialog, "Review (optional)");
+			expect(text).toHaveProperty("value", "The twist still lands.");
+			act(() => {
+				fireEvent.change(text, { target: { value: "Even better twice." } });
+			});
+			clickRyotElement(getByRole(dialog, "button", { name: "Save review" }));
+			yield* eventually(() => expect(background.requests).toHaveLength(1));
+			expect(background.requests[0]).toMatchObject({
+				slug: "media-review-update",
+				input: {
 					rating: 91,
 					isSpoiler: false,
+					eventId: "media-review",
+					consumptionEventId: null,
+					text: "Even better twice.",
+					expected: {
+						properties,
+						entityId: "entity-1",
+						sessionEntityId: null,
+						absentProperties: ["consumptionEventId"],
+						occurredAt: flatReviewEventRow.occurredAt,
+					},
+				},
+			});
+		}),
+	);
+
+	it.live("edits an imported rating-only review without adding text", () =>
+		Effect.gen(function* () {
+			const properties = { rating: 60 };
+			const { view, background } = mount([
+				{ ...flatReviewEventRow, properties, rating: 60, text: null, isSpoiler: null },
+			]);
+			expect(view.container.textContent).toContain("60 / 100");
+			const [menu] = menus(view.container);
+			if (menu === undefined) {
+				throw new Error("Expected a review row menu");
+			}
+			choose(menu, "Edit");
+			const dialog = yield* Effect.promise(() =>
+				waitFor(() => getByRole(document.body, "dialog", { name: "Edit review" })),
+			);
+			expect(getByLabelText(dialog, "Review (optional)")).toHaveProperty("value", "");
+			expect(queryByRole(dialog, "switch", { name: "Contains spoilers" })).toBeNull();
+			act(() => {
+				fireEvent.change(getByLabelText(dialog, "Rating (out of 100, optional)"), {
+					target: { value: "0" },
 				});
-			}),
-		testTimeout,
+			});
+			clickRyotElement(getByRole(dialog, "button", { name: "Save review" }));
+			yield* eventually(() => expect(background.requests).toHaveLength(1));
+			expect(background.requests[0]).toMatchObject({
+				slug: "media-review-update",
+				input: {
+					rating: 0,
+					text: null,
+					isSpoiler: false,
+					eventId: "media-review",
+					consumptionEventId: null,
+					expected: { properties, absentProperties: ["text", "isSpoiler", "consumptionEventId"] },
+				},
+			});
+		}),
+	);
+
+	it.live("requires content when clearing a review and allows keeping only its rating", () =>
+		Effect.gen(function* () {
+			const { view, background } = mount([flatReviewEventRow]);
+			const [menu] = menus(view.container);
+			if (menu === undefined) {
+				throw new Error("Expected a review row menu");
+			}
+			choose(menu, "Edit");
+			const dialog = yield* Effect.promise(() =>
+				waitFor(() => getByRole(document.body, "dialog", { name: "Edit review" })),
+			);
+			act(() => {
+				fireEvent.change(getByLabelText(dialog, "Review (optional)"), { target: { value: "  " } });
+				fireEvent.change(getByLabelText(dialog, "Rating (out of 100, optional)"), {
+					target: { value: "" },
+				});
+			});
+			const save = getByRole(dialog, "button", { name: "Save review" });
+			expect(save.hasAttribute("disabled")).toBe(true);
+			expect(getByRole(dialog, "alert").textContent).toBe(
+				"Keep a rating or review text, or delete this review.",
+			);
+			expect(background.requests).toEqual([]);
+			act(() => {
+				fireEvent.change(getByLabelText(dialog, "Rating (out of 100, optional)"), {
+					target: { value: "91" },
+				});
+			});
+			expect(queryByRole(dialog, "alert")).toBeNull();
+			clickRyotElement(save);
+			yield* eventually(() => expect(background.requests).toHaveLength(1));
+			expect(background.requests[0]?.input).toMatchObject({
+				text: null,
+				rating: 91,
+				isSpoiler: false,
+			});
+		}),
 	);
 });

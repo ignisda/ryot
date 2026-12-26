@@ -6,8 +6,7 @@ import { defineWorkflow } from "@ryot-io/plugin-backend-sdk/workflow";
 import type { WorkflowReplayJournalEntry } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { createMediaImportChunk } from "./chunks";
 import { compareMediaRecords, normalizeMediaRecords, serializeMediaRecords } from "./collection";
@@ -73,56 +72,50 @@ const summary = ({ unsorted, occurredAt, calendarDate }: MediaImportShortVideos)
 	occurredAt,
 ];
 
-it.live(
-	"reads a day's videos as one count and never splits a day between batches",
-	() =>
-		Effect.gen(function* () {
-			const records = yield* captured([
-				...ids("a", 150).map((id) => day("2026-01-01", 0, [id])),
-				day("2026-01-01", 0, ["a0"], "22:00"),
-				...ids("b", 120).map((id) => day("2026-01-02", 0, [id])),
-				day("2026-01-03", 0, ["c0"]),
-			]);
-			const fs = mediaFilesystem({ records });
-			const first = (yield* read(0, { openDay: null, lastPage: true })).output;
-			expect(first.done).toBe(false);
-			expect(first.batch.shortVideos.map(summary)).toEqual([
-				["2026-01-01", 150, "2026-01-01T22:00:00.000Z"],
-				["2026-01-02", 120, "2026-01-02T10:00:00.000Z"],
-			]);
-			const second = (yield* read(first.offset, { lastPage: true, openDay: first.openDay })).output;
-			expect(second.done).toBe(true);
-			expect(second.batch.shortVideos.map(summary)).toEqual([
-				["2026-01-03", 1, "2026-01-03T10:00:00.000Z"],
-			]);
-			expect(fs.scratch.has("batch.json")).toBe(true);
-		}),
-	testTimeout,
+it.live("reads a day's videos as one count and never splits a day between batches", () =>
+	Effect.gen(function* () {
+		const records = yield* captured([
+			...ids("a", 150).map((id) => day("2026-01-01", 0, [id])),
+			day("2026-01-01", 0, ["a0"], "22:00"),
+			...ids("b", 120).map((id) => day("2026-01-02", 0, [id])),
+			day("2026-01-03", 0, ["c0"]),
+		]);
+		const fs = mediaFilesystem({ records });
+		const first = (yield* read(0, { openDay: null, lastPage: true })).output;
+		expect(first.done).toBe(false);
+		expect(first.batch.shortVideos.map(summary)).toEqual([
+			["2026-01-01", 150, "2026-01-01T22:00:00.000Z"],
+			["2026-01-02", 120, "2026-01-02T10:00:00.000Z"],
+		]);
+		const second = (yield* read(first.offset, { lastPage: true, openDay: first.openDay })).output;
+		expect(second.done).toBe(true);
+		expect(second.batch.shortVideos.map(summary)).toEqual([
+			["2026-01-03", 1, "2026-01-03T10:00:00.000Z"],
+		]);
+		expect(fs.scratch.has("batch.json")).toBe(true);
+	}),
 );
 
-it.live(
-	"counts a day whose videos continue on the next captured page once, with all of them",
-	() =>
-		Effect.gen(function* () {
-			mediaFilesystem({
-				records: yield* captured([
-					day("2026-01-01", 0, ["a0"]),
-					...ids("b", 3).map((id) => day("2026-01-02", 0, [id])),
-				]),
-			});
-			const first = (yield* read(0, { openDay: null, lastPage: false })).output;
-			expect(first.done).toBe(true);
-			expect(first.batch.shortVideos.map(summary)).toEqual([
-				["2026-01-01", 1, "2026-01-01T10:00:00.000Z"],
-			]);
-			mediaFilesystem({ records: yield* captured([day("2026-01-02", 0, ["b3"], "23:00")]) });
-			const second = (yield* read(0, { lastPage: true, openDay: first.openDay })).output;
-			expect(second.batch.shortVideos.map(summary)).toEqual([
-				["2026-01-02", 4, "2026-01-02T23:00:00.000Z"],
-			]);
-			expect(second.openDay).toBeNull();
-		}),
-	testTimeout,
+it.live("counts a day whose videos continue on the next captured page once, with all of them", () =>
+	Effect.gen(function* () {
+		mediaFilesystem({
+			records: yield* captured([
+				day("2026-01-01", 0, ["a0"]),
+				...ids("b", 3).map((id) => day("2026-01-02", 0, [id])),
+			]),
+		});
+		const first = (yield* read(0, { openDay: null, lastPage: false })).output;
+		expect(first.done).toBe(true);
+		expect(first.batch.shortVideos.map(summary)).toEqual([
+			["2026-01-01", 1, "2026-01-01T10:00:00.000Z"],
+		]);
+		mediaFilesystem({ records: yield* captured([day("2026-01-02", 0, ["b3"], "23:00")]) });
+		const second = (yield* read(0, { lastPage: true, openDay: first.openDay })).output;
+		expect(second.batch.shortVideos.map(summary)).toEqual([
+			["2026-01-02", 4, "2026-01-02T23:00:00.000Z"],
+		]);
+		expect(second.openDay).toBeNull();
+	}),
 );
 
 const ShortVideoDays = Schema.Array(
@@ -183,61 +176,57 @@ it.live(
 			}
 			expect(asked).toEqual([40, 6]);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"adds only what a day is missing and leaves alone the days that already have as many",
-	() =>
-		Effect.gen(function* () {
-			const days = yield* unrecordedShortVideos(
-				[
-					{ ...day("2026-01-01", 12), itemIndex: 0 },
-					{ ...day("2026-01-02", 5), itemIndex: 1 },
-					{ ...day("2026-01-03", 4), itemIndex: 2 },
-					{ ...day("2026-01-04", 0), itemIndex: 3 },
-				],
-				{
-					executeRyotql: () =>
-						Effect.succeed({
-							data: {
-								days: {
-									type: "aggregate",
-									pageInfo: { limit: 50, hasMore: false, nextCursor: null },
-									items: [
-										{ count: 30, app: "TikTok", date: "2026-01-03" },
-										{ count: 7, app: "YouTube", date: "2026-01-02" },
-										{ count: 9, app: "YouTube", date: "2026-01-01" },
-									],
-								},
+it.live("adds only what a day is missing and leaves alone the days that already have as many", () =>
+	Effect.gen(function* () {
+		const days = yield* unrecordedShortVideos(
+			[
+				{ ...day("2026-01-01", 12), itemIndex: 0 },
+				{ ...day("2026-01-02", 5), itemIndex: 1 },
+				{ ...day("2026-01-03", 4), itemIndex: 2 },
+				{ ...day("2026-01-04", 0), itemIndex: 3 },
+			],
+			{
+				executeRyotql: () =>
+					Effect.succeed({
+						data: {
+							days: {
+								type: "aggregate",
+								pageInfo: { limit: 50, hasMore: false, nextCursor: null },
+								items: [
+									{ count: 30, app: "TikTok", date: "2026-01-03" },
+									{ count: 7, app: "YouTube", date: "2026-01-02" },
+									{ count: 9, app: "YouTube", date: "2026-01-01" },
+								],
 							},
-						}),
-				},
-			);
-			const { items } = yield* Schema.decodeEffect(genericImportChunkSchema)(
-				createMediaImportChunk({
-					failures: [],
-					entityGroups: [],
-					shortVideos: days,
-					recordedCopies: [],
-					populationResults: [],
-				}),
-			);
-			expect(
-				items.map(({ events, subjectEntityAlias }) => [
-					subjectEntityAlias,
-					events.map(({ properties, entityAlias }) => [entityAlias, properties]),
-				]),
-			).toEqual([
-				[
-					"media-library",
-					[["media-library", { count: 3, app: "YouTube", calendarDate: "2026-01-01" }]],
-				],
-				[
-					"media-library",
-					[["media-library", { count: 4, app: "YouTube", calendarDate: "2026-01-03" }]],
-				],
-			]);
-		}),
-	testTimeout,
+						},
+					}),
+			},
+		);
+		const { items } = yield* Schema.decodeEffect(genericImportChunkSchema)(
+			createMediaImportChunk({
+				failures: [],
+				entityGroups: [],
+				shortVideos: days,
+				recordedCopies: [],
+				populationResults: [],
+			}),
+		);
+		expect(
+			items.map(({ events, subjectEntityAlias }) => [
+				subjectEntityAlias,
+				events.map(({ properties, entityAlias }) => [entityAlias, properties]),
+			]),
+		).toEqual([
+			[
+				"media-library",
+				[["media-library", { count: 3, app: "YouTube", calendarDate: "2026-01-01" }]],
+			],
+			[
+				"media-library",
+				[["media-library", { count: 4, app: "YouTube", calendarDate: "2026-01-03" }]],
+			],
+		]);
+	}),
 );

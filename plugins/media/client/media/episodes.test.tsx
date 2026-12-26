@@ -4,9 +4,8 @@ import { testText } from "@ryot-io/kernel-messages/testing";
 import type { RyotClientAdapter } from "@ryot-io/plugin-client-sdk";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, getAllByRole, queryByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import {
 	decodeEpisodicEpisodePage,
@@ -85,51 +84,43 @@ afterEach(() => {
 });
 
 describe("media episode pages", () => {
-	it.live(
-		"leads the first page with the summary's next up even when no loaded page holds it",
-		() =>
-			Effect.gen(function* () {
-				const { adapter, documents } = pagingAdapter();
-				const view = mountRyotClient(adapter, <Pages nextUp={SUMMARY_NEXT_UP} />, {
-					safeAreaTop: 12,
-				});
-				yield* Effect.promise(() => flushRyotClient());
+	it.live("leads the first page with the summary's next up even when no loaded page holds it", () =>
+		Effect.gen(function* () {
+			const { adapter, documents } = pagingAdapter();
+			const view = mountRyotClient(adapter, <Pages nextUp={SUMMARY_NEXT_UP} />, {
+				safeAreaTop: 12,
+			});
+			yield* Effect.promise(() => flushRyotClient());
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Nine")),
-				);
-				expect(view.container.textContent).toContain("Eight");
-				expect(view.container.textContent).toContain("Next up");
-				expect(view.container.textContent).toContain("Seven");
-				expect(documents).toHaveLength(1);
-				expect(loadMore(view.container)).not.toBeUndefined();
-				view.unmount();
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Nine")),
+			);
+			expect(view.container.textContent).toContain("Eight");
+			expect(view.container.textContent).toContain("Next up");
+			expect(view.container.textContent).toContain("Seven");
+			expect(documents).toHaveLength(1);
+			expect(loadMore(view.container)).not.toBeUndefined();
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"keeps an opened episode's dialog on it when next up moves on",
-		() =>
-			Effect.gen(function* () {
-				const { adapter } = pagingAdapter();
-				const view = mountRyotClient(adapter, <Pages nextUp={FIRST_NEXT_UP} />, {
-					safeAreaTop: 12,
-				});
-				yield* Effect.promise(() => flushRyotClient());
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Next up")),
-				);
+	it.live("keeps an opened episode's dialog on it when next up moves on", () =>
+		Effect.gen(function* () {
+			const { adapter } = pagingAdapter();
+			const view = mountRyotClient(adapter, <Pages nextUp={FIRST_NEXT_UP} />, { safeAreaTop: 12 });
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Next up")),
+			);
 
-				const [nextUp] = getAllByRole(view.container, "button", { name: "Open Nine" });
-				expect(nextUp).toBeDefined();
-				fireEvent.click(nextUp ?? view.container);
-				for (const next of [SUMMARY_NEXT_UP, null]) {
-					view.rerender(<Pages nextUp={next} />);
-					expect(queryByRole(document.body, "dialog", { name: "Nine" })).not.toBeNull();
-				}
-				view.unmount();
-			}),
-		testTimeout,
+			const [nextUp] = getAllByRole(view.container, "button", { name: "Open Nine" });
+			expect(nextUp).toBeDefined();
+			fireEvent.click(nextUp ?? view.container);
+			for (const next of [SUMMARY_NEXT_UP, null]) {
+				view.rerender(<Pages nextUp={next} />);
+				expect(queryByRole(document.body, "dialog", { name: "Nine" })).not.toBeNull();
+			}
+			view.unmount();
+		}),
 	);
 });

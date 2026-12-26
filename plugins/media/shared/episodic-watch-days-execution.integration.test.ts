@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import { DatabaseSession } from "@ryot-io/kernel-backend/platform/db/session";
 import * as tables from "@ryot-io/kernel-backend/schema/tables/combined";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {

@@ -11,7 +11,7 @@ import { seedPluginRevision } from "@ryot-io/kernel-backend/testing/plugin-revis
 import { readAllPages } from "@ryot-io/plugin-kit/ryotql";
 import { entityPickerMaterializedRecipe } from "@ryot-io/ryotql-recipes/entity-picker";
 import { providerEntityLinksRecipe } from "@ryot-io/ryotql-recipes/provider-entity-links";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Result } from "effect";
 
 const plugins = ["plugin", "other"];

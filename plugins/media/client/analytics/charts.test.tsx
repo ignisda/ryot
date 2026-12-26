@@ -13,9 +13,8 @@ import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act, type ComponentType } from "react";
 
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
@@ -162,66 +161,61 @@ const openExactValues = (index: number) =>
 	});
 
 describe("Media analytics charts UI", () => {
-	it.live(
-		"keeps the selected media type in trend and hourly drills",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				yield* Effect.promise(() => clock.setTime(now));
-				const input = inputFor({
-					grouping: "day",
-					comparison: "none",
-					range: { kind: "custom", endDate: "2026-03-03", startDate: "2026-03-02" },
+	it.live("keeps the selected media type in trend and hourly drills", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			yield* Effect.promise(() => clock.setTime(now));
+			const input = inputFor({
+				grouping: "day",
+				comparison: "none",
+				range: { kind: "custom", endDate: "2026-03-03", startDate: "2026-03-02" },
+			});
+			const requests: Parameters<SummaryChartsProps["onDrill"]>[0][] = [];
+			const page = mountCharts(clock, chartProps(input, requests));
+			const replied = new Set<string>();
+			try {
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests().length).toBeGreaterThanOrEqual(3)),
+				);
+				replyRequests(page, replied, { includeTrendRow: true });
+				yield* Effect.promise(() => waitFor(() => expect(tableToggles()).toHaveLength(3)));
+				yield* choose("Show", "Activity entries", "Pages");
+				yield* choose("Type", "All", "Book");
+				yield* Effect.promise(() =>
+					waitFor(() => expect(requestsNotReplied(page, replied).length).toBe(2)),
+				);
+				expect(
+					yield* documentText(
+						bindTestRequest(requestsNotReplied(page, replied, "current")[0]?.request),
+					),
+				).toContain('"book"');
+				replyRequests(page, replied, { includeTrendRow: true });
+				yield* Effect.promise(() => waitFor(() => expect(tableToggles()).toHaveLength(3)));
+				yield* choose("Show", "Pages", "Times completed");
+				yield* openExactValues(0);
+				fireEvent.click(
+					screen.getByRole("button", { name: "View records: Mar 2, 2026 · 1 time completed" }),
+				);
+				expect(requests.at(-1)).toMatchObject({
+					mediaType: { slug: "book", label: "Book" },
+					selection: {
+						comparison: "none",
+						range: { kind: "custom", endDate: "2026-03-02", startDate: "2026-03-02" },
+					},
 				});
-				const requests: Parameters<SummaryChartsProps["onDrill"]>[0][] = [];
-				const page = mountCharts(clock, chartProps(input, requests));
-				const replied = new Set<string>();
-				try {
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests().length).toBeGreaterThanOrEqual(3)),
-					);
-					replyRequests(page, replied, { includeTrendRow: true });
-					yield* Effect.promise(() => waitFor(() => expect(tableToggles()).toHaveLength(3)));
-					yield* choose("Show", "Activity entries", "Pages");
-					yield* choose("Type", "All", "Book");
-					yield* Effect.promise(() =>
-						waitFor(() => expect(requestsNotReplied(page, replied).length).toBe(2)),
-					);
-					expect(
-						yield* documentText(
-							bindTestRequest(requestsNotReplied(page, replied, "current")[0]?.request),
-						),
-					).toContain('"book"');
-					replyRequests(page, replied, { includeTrendRow: true });
-					yield* Effect.promise(() => waitFor(() => expect(tableToggles()).toHaveLength(3)));
-					yield* choose("Show", "Pages", "Times completed");
-					yield* openExactValues(0);
-					fireEvent.click(
-						screen.getByRole("button", { name: "View records: Mar 2, 2026 · 1 time completed" }),
-					);
-					expect(requests.at(-1)).toMatchObject({
-						mediaType: { slug: "book", label: "Book" },
-						selection: {
-							comparison: "none",
-							range: { kind: "custom", endDate: "2026-03-02", startDate: "2026-03-02" },
-						},
-					});
-					yield* openExactValues(1);
-					fireEvent.click(screen.getByRole("button", { name: /View records: 08:00–09:00/ }));
-					expect(requests.at(-1)).toMatchObject({
-						hour: 8,
-						title: "Times completed at 8 AM",
-						mediaType: { slug: "book", label: "Book" },
-						selection: {
-							range: { kind: "custom", endDate: "2026-03-03", startDate: "2026-03-02" },
-						},
-					});
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+				yield* openExactValues(1);
+				fireEvent.click(screen.getByRole("button", { name: /View records: 08:00–09:00/ }));
+				expect(requests.at(-1)).toMatchObject({
+					hour: 8,
+					title: "Times completed at 8 AM",
+					mediaType: { slug: "book", label: "Book" },
+					selection: { range: { kind: "custom", endDate: "2026-03-03", startDate: "2026-03-02" } },
+				});
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
 	it.live(
@@ -258,7 +252,6 @@ describe("Media analytics charts UI", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -333,6 +326,5 @@ describe("Media analytics charts UI", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 });

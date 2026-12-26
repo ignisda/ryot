@@ -11,9 +11,8 @@ import {
 import { DateTime, Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
 import { servedEventName, servedTypeName } from "../../tests/client/served-names";
@@ -174,7 +173,6 @@ describe("Media analytics records drill", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -236,6 +234,5 @@ describe("Media analytics records drill", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 });

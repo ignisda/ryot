@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 import { SANDBOX_LIMITS, sandboxContextError } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { encodeWorkoutEditorDraft, WorkoutEditorDraftSchema } from "./workout-editor-draft";
@@ -310,5 +309,4 @@ it.effect(
 				SANDBOX_LIMITS.execution.contextBytes,
 			);
 		}),
-	testTimeout,
 );

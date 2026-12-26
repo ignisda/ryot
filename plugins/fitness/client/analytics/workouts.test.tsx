@@ -5,9 +5,8 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { analyticsTrendResponse } from "../../tests/client/analytics-fixtures";
 import { documentText, mountAnalyticsPage } from "../../tests/client/analytics-page";
@@ -152,7 +151,6 @@ describe("Fitness analytics workout charts", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -209,7 +207,6 @@ describe("Fitness analytics workout charts", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 
 	it.live(
@@ -274,6 +271,5 @@ describe("Fitness analytics workout charts", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 });

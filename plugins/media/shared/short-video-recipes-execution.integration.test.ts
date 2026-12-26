@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 
 import type { ReportingSelection } from "@ryot-io/contract/modules/analytics/reporting";
 import { reportingArguments } from "@ryot-io/ryotql-recipes/reporting-parameters";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {

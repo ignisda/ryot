@@ -1,9 +1,8 @@
 import { afterEach, describe, expect } from "bun:test";
 
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, getByRole } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import type { ReactNode } from "react";
 
 import { catalogMessage } from "../../shared/messages.generated";
@@ -160,61 +159,52 @@ describe("MediaOverview", () => {
 		unmount();
 	});
 
-	it.effect(
-		"filters the providers, link and attribution by the saved viewing country",
-		() =>
-			Effect.gen(function* () {
-				const { unmount, container } = mountRyotClient(
-					{ ...noopAdapter, readUserSettings: () => Effect.succeed({ viewingRegion: "GB" }) },
-					overviewScreen({ overview: { status: "ready", overview: readyOverview } }),
-				);
+	it.effect("filters the providers, link and attribution by the saved viewing country", () =>
+		Effect.gen(function* () {
+			const { unmount, container } = mountRyotClient(
+				{ ...noopAdapter, readUserSettings: () => Effect.succeed({ viewingRegion: "GB" }) },
+				overviewScreen({ overview: { status: "ready", overview: readyOverview } }),
+			);
 
-				yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() => flushRyotClient());
 
-				expect(container.textContent).toContain("Where to watch");
-				expect(container.textContent).toContain("Netflix");
-				expect(container.textContent).not.toContain("Apple TV");
-				expect(container.textContent).toContain("Availability in United Kingdom, from JustWatch.");
-				expect(container.textContent).not.toContain("View all options");
-				unmount();
-			}),
-		testTimeout,
+			expect(container.textContent).toContain("Where to watch");
+			expect(container.textContent).toContain("Netflix");
+			expect(container.textContent).not.toContain("Apple TV");
+			expect(container.textContent).toContain("Availability in United Kingdom, from JustWatch.");
+			expect(container.textContent).not.toContain("View all options");
+			unmount();
+		}),
 	);
 
-	it.effect(
-		"uses the watch link for the saved country",
-		() =>
-			Effect.gen(function* () {
-				const { unmount, container } = mountRyotClient(
-					{ ...noopAdapter, readUserSettings: () => Effect.succeed({ viewingRegion: "US" }) },
-					overviewScreen({ overview: { status: "ready", overview: readyOverview } }),
-				);
-				yield* Effect.promise(() => flushRyotClient());
+	it.effect("uses the watch link for the saved country", () =>
+		Effect.gen(function* () {
+			const { unmount, container } = mountRyotClient(
+				{ ...noopAdapter, readUserSettings: () => Effect.succeed({ viewingRegion: "US" }) },
+				overviewScreen({ overview: { status: "ready", overview: readyOverview } }),
+			);
+			yield* Effect.promise(() => flushRyotClient());
 
-				expect(container.textContent).toContain("Apple TV");
-				expect(container.textContent).toContain("Availability in United States, from JustWatch.");
-				expect(
-					container.querySelector('a[href="https://www.themoviedb.org/tv/1/watch?locale=US"]'),
-				).not.toBeNull();
-				unmount();
-			}),
-		testTimeout,
+			expect(container.textContent).toContain("Apple TV");
+			expect(container.textContent).toContain("Availability in United States, from JustWatch.");
+			expect(
+				container.querySelector('a[href="https://www.themoviedb.org/tv/1/watch?locale=US"]'),
+			).not.toBeNull();
+			unmount();
+		}),
 	);
 
-	it.effect(
-		"hides unavailable countries rather than showing another country's providers",
-		() =>
-			Effect.gen(function* () {
-				const { unmount, container } = mountRyotClient(
-					{ ...noopAdapter, readUserSettings: () => Effect.succeed({ viewingRegion: "FR" }) },
-					overviewScreen({ overview: { status: "ready", overview: readyOverview } }),
-				);
-				yield* Effect.promise(() => flushRyotClient());
+	it.effect("hides unavailable countries rather than showing another country's providers", () =>
+		Effect.gen(function* () {
+			const { unmount, container } = mountRyotClient(
+				{ ...noopAdapter, readUserSettings: () => Effect.succeed({ viewingRegion: "FR" }) },
+				overviewScreen({ overview: { status: "ready", overview: readyOverview } }),
+			);
+			yield* Effect.promise(() => flushRyotClient());
 
-				expect(container.textContent).not.toContain("Where to watch");
-				expect(container.textContent).not.toContain("JustWatch");
-				unmount();
-			}),
-		testTimeout,
+			expect(container.textContent).not.toContain("Where to watch");
+			expect(container.textContent).not.toContain("JustWatch");
+			unmount();
+		}),
 	);
 });

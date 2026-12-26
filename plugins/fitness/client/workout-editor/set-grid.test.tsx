@@ -8,8 +8,8 @@ import {
 } from "@ryot-io/plugin-client-sdk/testing";
 import { EntityId, PluginId } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 

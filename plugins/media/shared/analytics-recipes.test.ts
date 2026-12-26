@@ -5,7 +5,7 @@ import type { ReportingSelection } from "@ryot-io/plugin-kit/schema";
 import { reportingArguments } from "@ryot-io/ryotql-recipes/reporting-parameters";
 import { bindRecipe, recipeResponse } from "@ryot-io/ryotql-recipes/test-utils";
 import { validateRyotQLDocument } from "@ryot-io/ryotql/validator";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { reportingSelectionResponse } from "../tests/client/analytics-fixture";
 import { mediaAnalyticsRankingRecipe, mediaAnalyticsSummaryRecipe } from "./analytics-recipes";

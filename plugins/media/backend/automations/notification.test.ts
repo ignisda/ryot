@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { CHANGE_SET_LIMITS } from "@ryot-io/plugin-backend-sdk/core";
 import { englishRenderer, signalAutomationInput } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { englishCatalog } from "../../tests/english-catalog";
 import definition from "./notification.sandbox";
@@ -122,7 +121,6 @@ it.effect.each(cases)(
 		Effect.gen(function* () {
 			expect(yield* notify(slug, properties)).toEqual([expected]);
 		}),
-	testTimeout,
 );
 
 const associations = (count: number) =>
@@ -132,37 +130,31 @@ const associations = (count: number) =>
 		associatedEntityId: `title-${index + 1}`,
 	}));
 
-it.effect(
-	"notifies once per association a subject gained",
-	() =>
-		Effect.gen(function* () {
-			expect(
-				yield* notify("person.media.associated", {
-					subjectName: "Greta Gerwig",
-					associations: [
-						...associations(1),
-						{ roleCode: "author", associatedName: "Title 2", associatedEntityId: "title-2" },
-					],
-				}),
-			).toEqual([
-				"Greta Gerwig is credited on Title 1 as Director",
-				"Greta Gerwig is credited on Title 2 as an author",
-			]);
-		}),
-	testTimeout,
+it.effect("notifies once per association a subject gained", () =>
+	Effect.gen(function* () {
+		expect(
+			yield* notify("person.media.associated", {
+				subjectName: "Greta Gerwig",
+				associations: [
+					...associations(1),
+					{ roleCode: "author", associatedName: "Title 2", associatedEntityId: "title-2" },
+				],
+			}),
+		).toEqual([
+			"Greta Gerwig is credited on Title 1 as Director",
+			"Greta Gerwig is credited on Title 2 as an author",
+		]);
+	}),
 );
 
-it.effect(
-	"counts the associations past the notification limit in its last message",
-	() =>
-		Effect.gen(function* () {
-			const messages = yield* notify("person.media.associated", {
-				subjectName: "Greta Gerwig",
-				associations: associations(25),
-			});
-			expect(messages).toHaveLength(CHANGE_SET_LIMITS.notifications);
-			expect(messages.at(-2)).toBe("Greta Gerwig is credited on Title 19 as Director");
-			expect(messages.at(-1)).toBe("Greta Gerwig has 6 more new credits");
-		}),
-	testTimeout,
+it.effect("counts the associations past the notification limit in its last message", () =>
+	Effect.gen(function* () {
+		const messages = yield* notify("person.media.associated", {
+			subjectName: "Greta Gerwig",
+			associations: associations(25),
+		});
+		expect(messages).toHaveLength(CHANGE_SET_LIMITS.notifications);
+		expect(messages.at(-2)).toBe("Greta Gerwig is credited on Title 19 as Director");
+		expect(messages.at(-1)).toBe("Greta Gerwig has 6 more new credits");
+	}),
 );

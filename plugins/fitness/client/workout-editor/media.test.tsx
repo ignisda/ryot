@@ -7,9 +7,8 @@ import {
 	routeLocation,
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { WorkoutEditorDraftSchema } from "../../shared/workout-editor-draft";
@@ -117,5 +116,4 @@ it.live(
 			expect(uploads[1]).toEqual({ file: video, kind: "videos" });
 			page.dispose();
 		}),
-	testTimeout,
 );

@@ -13,7 +13,7 @@ import {
 	selectedRows,
 	table,
 } from "@ryot-io/plugin-kit/ryotql";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import {

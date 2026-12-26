@@ -2,9 +2,8 @@ import { expect } from "bun:test";
 
 import { RyotClientError } from "@ryot-io/plugin-client-sdk";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, getAllByRole, getByRole, queryByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { fixtureLogger } from "../../tests/client/flat-media/schema-fixture";
 import {
@@ -74,7 +73,6 @@ it.live(
 				mounted.unmount();
 			}
 		}),
-	testTimeout,
 );
 
 it.live("withholds the canonical poster while localized artwork is pending", () =>
@@ -138,7 +136,6 @@ it.live(
 				mounted.unmount();
 			}
 		}),
-	testTimeout,
 );
 
 const menuLabels = (container: HTMLElement) => {
@@ -185,5 +182,4 @@ it.live.each([
 				mounted.unmount();
 			}
 		}),
-	testTimeout,
 );

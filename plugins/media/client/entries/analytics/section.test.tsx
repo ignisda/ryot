@@ -14,9 +14,8 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, PluginPackageId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act, useState } from "react";
 
 import { PLUGIN_PACKAGE_ID } from "../../../shared/plugin-identity";
@@ -132,223 +131,203 @@ const replyReport = (page: ReturnType<typeof mountSection>, requestId: string, p
 	page.replyQuery(requestId, { outcome: "success", value: summaryResponse(pending) });
 
 describe("media analytics section", () => {
-	it.live(
-		"charts short videos only once an app has some",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountSection(clock);
-				try {
-					const report = yield* Effect.promise(() => waitForRequest(() => reportRequests(page)));
-					replyReport(page, report.requestId);
-					const apps = yield* Effect.promise(() =>
-						waitForRequest(() => page.queryRequests("apps")),
-					);
-					expect(screen.queryByRole("heading", { name: "Short videos" })).toBeNull();
-					page.replyQuery(apps.requestId, {
-						outcome: "success",
-						value: { data: { apps: aggregate([{ count: 3, app: "TikTok" }]) } },
-					});
-					yield* Effect.promise(() => screen.findByRole("heading", { name: "Short videos" }));
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+	it.live("charts short videos only once an app has some", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountSection(clock);
+			try {
+				const report = yield* Effect.promise(() => waitForRequest(() => reportRequests(page)));
+				replyReport(page, report.requestId);
+				const apps = yield* Effect.promise(() => waitForRequest(() => page.queryRequests("apps")));
+				expect(screen.queryByRole("heading", { name: "Short videos" })).toBeNull();
+				page.replyQuery(apps.requestId, {
+					outcome: "success",
+					value: { data: { apps: aggregate([{ count: 3, app: "TikTok" }]) } },
+				});
+				yield* Effect.promise(() => screen.findByRole("heading", { name: "Short videos" }));
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
-	it.live(
-		"retries the primary report and mounts accessible tabs lazily",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountSection(clock);
-				try {
-					const first = yield* Effect.promise(() => waitForRequest(() => reportRequests(page)));
-					expect(screen.getByRole("status").textContent).toContain("Loading…");
-					page.replyQuery(first.requestId, { outcome: "failure", reason: "query-failed" });
-					yield* Effect.promise(() =>
-						waitFor(() =>
-							expect(screen.getByRole("alert").textContent).toContain(
-								"Couldn't load this content.",
-							),
-						),
-					);
+	it.live("retries the primary report and mounts accessible tabs lazily", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountSection(clock);
+			try {
+				const first = yield* Effect.promise(() => waitForRequest(() => reportRequests(page)));
+				expect(screen.getByRole("status").textContent).toContain("Loading…");
+				page.replyQuery(first.requestId, { outcome: "failure", reason: "query-failed" });
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(screen.getByRole("alert").textContent).toContain("Couldn't load this content."),
+					),
+				);
 
-					act(() => {
-						fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-					});
-					const retry = yield* Effect.promise(() =>
-						waitFor(() => {
-							const request = reportRequests(page)[1];
-							assert(request);
-							return request;
-						}),
-					);
-					replyReport(page, retry.requestId);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByRole("tablist")).toBeDefined()),
-					);
-					expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-					expect(screen.getByRole("tab", { name: "Charts" }).getAttribute("aria-selected")).toBe(
-						"true",
-					);
-					const panel = screen.getByRole("tabpanel");
-					expect(panel.getAttribute("aria-labelledby")).toBe(
-						screen.getByRole("tab", { name: "Charts" }).id,
-					);
-					expect(page.queryRequests("ranking")).toHaveLength(0);
+				act(() => {
+					fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+				});
+				const retry = yield* Effect.promise(() =>
+					waitFor(() => {
+						const request = reportRequests(page)[1];
+						assert(request);
+						return request;
+					}),
+				);
+				replyReport(page, retry.requestId);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByRole("tablist")).toBeDefined()),
+				);
+				expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+				expect(screen.getByRole("tab", { name: "Charts" }).getAttribute("aria-selected")).toBe(
+					"true",
+				);
+				const panel = screen.getByRole("tabpanel");
+				expect(panel.getAttribute("aria-labelledby")).toBe(
+					screen.getByRole("tab", { name: "Charts" }).id,
+				);
+				expect(page.queryRequests("ranking")).toHaveLength(0);
 
-					act(() => {
-						fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowRight" });
-					});
-					yield* Effect.promise(() =>
-						waitFor(() =>
-							expect(
-								screen.getByRole("tab", { name: "Rankings" }).getAttribute("aria-selected"),
-							).toBe("true"),
-						),
-					);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("ranking").length).toBeGreaterThan(0)),
-					);
-					expect(page.queryRequests("records")).toHaveLength(0);
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+				act(() => {
+					fireEvent.keyDown(screen.getByRole("tablist"), { key: "ArrowRight" });
+				});
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(
+							screen.getByRole("tab", { name: "Rankings" }).getAttribute("aria-selected"),
+						).toBe("true"),
+					),
+				);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("ranking").length).toBeGreaterThan(0)),
+				);
+				expect(page.queryRequests("records")).toHaveLength(0);
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
-	it.live(
-		"refreshes a pending summary on a page refresh without polling",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				yield* Effect.promise(() => clock.setTime(Date.parse("2026-11-01T18:00:00Z")));
-				const page = mountSection(clock);
-				try {
-					const first = yield* Effect.promise(() => waitForRequest(() => reportRequests(page)));
-					replyReport(page, first.requestId, 1);
-					yield* Effect.promise(() =>
-						waitFor(() =>
-							expect(screen.getByText("Totals are updating and may change.")).toBeDefined(),
-						),
-					);
-					yield* Effect.promise(() => clock.advance(5000));
-					expect(reportRequests(page)).toHaveLength(1);
-					page.send({ type: "page-refresh" });
-					yield* Effect.promise(() => clock.advance(0));
-					yield* Effect.promise(() => clock.advance(250));
-					const ready = yield* Effect.promise(() =>
-						waitFor(() => {
-							const request = reportRequests(page)[1];
-							assert(request);
-							return request;
-						}),
-					);
-					expect(queryText(ready)).toBe(queryText(first));
-					replyReport(page, ready.requestId);
-					yield* Effect.promise(() =>
-						waitFor(() =>
-							expect(screen.queryByText("Totals are updating and may change.")).toBeNull(),
-						),
-					);
-					yield* Effect.promise(() => clock.advance(5000));
-					expect(reportRequests(page)).toHaveLength(2);
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+	it.live("refreshes a pending summary on a page refresh without polling", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			yield* Effect.promise(() => clock.setTime(Date.parse("2026-11-01T18:00:00Z")));
+			const page = mountSection(clock);
+			try {
+				const first = yield* Effect.promise(() => waitForRequest(() => reportRequests(page)));
+				replyReport(page, first.requestId, 1);
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(screen.getByText("Totals are updating and may change.")).toBeDefined(),
+					),
+				);
+				yield* Effect.promise(() => clock.advance(5000));
+				expect(reportRequests(page)).toHaveLength(1);
+				page.send({ type: "page-refresh" });
+				yield* Effect.promise(() => clock.advance(0));
+				yield* Effect.promise(() => clock.advance(250));
+				const ready = yield* Effect.promise(() =>
+					waitFor(() => {
+						const request = reportRequests(page)[1];
+						assert(request);
+						return request;
+					}),
+				);
+				expect(queryText(ready)).toBe(queryText(first));
+				replyReport(page, ready.requestId);
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(screen.queryByText("Totals are updating and may change.")).toBeNull(),
+					),
+				);
+				yield* Effect.promise(() => clock.advance(5000));
+				expect(reportRequests(page)).toHaveLength(2);
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
-	it.live(
-		"closes records on an owner change and ignores the late old-owner response",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				yield* Effect.promise(() => clock.setTime(Date.parse("2026-11-01T18:00:00Z")));
-				const page = mountSection(clock);
-				try {
-					const firstReport = yield* Effect.promise(() =>
-						waitForRequest(() => reportRequests(page)),
-					);
-					replyReport(page, firstReport.requestId);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByRole("tablist")).toBeDefined()),
-					);
-					const change = screen.getByRole("button", { name: "Change owner" });
-					act(() => {
-						fireEvent.click(screen.getByRole("button", { name: "View all records" }));
-					});
-					const records = yield* Effect.promise(() =>
-						waitFor(() => {
-							const request = page.queryRequests("records")[0];
-							assert(request);
-							return request;
-						}),
-					);
-					expect(screen.getByRole("dialog")).toBeDefined();
+	it.live("closes records on an owner change and ignores the late old-owner response", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			yield* Effect.promise(() => clock.setTime(Date.parse("2026-11-01T18:00:00Z")));
+			const page = mountSection(clock);
+			try {
+				const firstReport = yield* Effect.promise(() => waitForRequest(() => reportRequests(page)));
+				replyReport(page, firstReport.requestId);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByRole("tablist")).toBeDefined()),
+				);
+				const change = screen.getByRole("button", { name: "Change owner" });
+				act(() => {
+					fireEvent.click(screen.getByRole("button", { name: "View all records" }));
+				});
+				const records = yield* Effect.promise(() =>
+					waitFor(() => {
+						const request = page.queryRequests("records")[0];
+						assert(request);
+						return request;
+					}),
+				);
+				expect(screen.getByRole("dialog")).toBeDefined();
 
-					act(() => {
-						fireEvent.click(change);
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()),
-					);
-					const nextReport = yield* Effect.promise(() =>
-						waitFor(() => {
-							const request = reportRequests(page)[1];
-							assert(request);
-							return request;
-						}),
-					);
-					expect(queryText(nextReport)).toContain("media-other");
-					replyReport(page, nextReport.requestId);
-					page.replyQuery(records.requestId, {
-						outcome: "success",
-						value: {
-							data: {
-								records: {
-									type: "rows",
-									pageInfo: { limit: 100, hasMore: false, nextCursor: null },
-									items: [
-										{
-											facts: {},
-											id: "late-record",
-											mediaType: "music",
-											entityId: "old-title",
-											eventType: "complete",
-											orderKey: "late-record",
-											name: "Late old-owner record",
-											occurredAt: "2026-10-29T12:00:00Z",
-											orderCreatedAt: "2026-10-29T12:00:00Z",
-											eventLabel: servedEventName("complete"),
-											contribution: {
-												titleCompletions: 1,
-												episodeCompletions: 0,
-												activeObservation: true,
-												attribution: { kind: "instant", value: "2026-10-29T12:00:00Z" },
-											},
+				act(() => {
+					fireEvent.click(change);
+				});
+				yield* Effect.promise(() => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()));
+				const nextReport = yield* Effect.promise(() =>
+					waitFor(() => {
+						const request = reportRequests(page)[1];
+						assert(request);
+						return request;
+					}),
+				);
+				expect(queryText(nextReport)).toContain("media-other");
+				replyReport(page, nextReport.requestId);
+				page.replyQuery(records.requestId, {
+					outcome: "success",
+					value: {
+						data: {
+							records: {
+								type: "rows",
+								pageInfo: { limit: 100, hasMore: false, nextCursor: null },
+								items: [
+									{
+										facts: {},
+										id: "late-record",
+										mediaType: "music",
+										entityId: "old-title",
+										eventType: "complete",
+										orderKey: "late-record",
+										name: "Late old-owner record",
+										occurredAt: "2026-10-29T12:00:00Z",
+										orderCreatedAt: "2026-10-29T12:00:00Z",
+										eventLabel: servedEventName("complete"),
+										contribution: {
+											titleCompletions: 1,
+											episodeCompletions: 0,
+											activeObservation: true,
+											attribution: { kind: "instant", value: "2026-10-29T12:00:00Z" },
 										},
-									],
-								},
+									},
+								],
 							},
 						},
-					});
-					yield* waitForMessagePortMacrotask;
-					expect(screen.queryByRole("dialog")).toBeNull();
-					expect(screen.queryByText("Late old-owner record")).toBeNull();
-					expect(page.queryRequests("records")).toHaveLength(1);
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+					},
+				});
+				yield* waitForMessagePortMacrotask;
+				expect(screen.queryByRole("dialog")).toBeNull();
+				expect(screen.queryByText("Late old-owner record")).toBeNull();
+				expect(page.queryRequests("records")).toHaveLength(1);
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 });

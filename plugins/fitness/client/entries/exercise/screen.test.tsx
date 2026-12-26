@@ -11,9 +11,8 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { exerciseOverrideUpdateContract } from "../../../shared/operation-contracts";
@@ -109,82 +108,76 @@ const draftWith = (mode: Record<string, unknown>, exerciseId: string) =>
 	});
 
 describe("exercise details view", () => {
-	it.live(
-		"renders historical sets using their own tracking kind",
-		() =>
-			Effect.gen(function* () {
-				const container = yield* mounted(
-					exerciseDetails({
-						totals: { ...emptyTotals, sets: 2, sessions: 1 },
-						sessions: [
-							{
-								endedAt: null,
-								id: "workout-1",
-								name: "Push day",
-								startedAt: "2026-10-05T09:00:00.000Z",
-								sets: {
-									pageInfo: { limit: 100, hasMore: false },
-									items: [
-										{
-											id: "s1",
-											reps: 10,
-											weight: 40,
-											setOrder: 0,
-											duration: null,
-											distance: null,
-											setLot: "warm_up",
-											exerciseKind: "reps_and_weight",
-										},
-										{
-											reps: 3,
-											id: "s2",
-											weight: 80,
-											setOrder: 1,
-											duration: null,
-											distance: null,
-											setLot: "failure",
-											exerciseKind: "reps",
-										},
-									],
-								},
+	it.live("renders historical sets using their own tracking kind", () =>
+		Effect.gen(function* () {
+			const container = yield* mounted(
+				exerciseDetails({
+					totals: { ...emptyTotals, sets: 2, sessions: 1 },
+					sessions: [
+						{
+							endedAt: null,
+							id: "workout-1",
+							name: "Push day",
+							startedAt: "2026-10-05T09:00:00.000Z",
+							sets: {
+								pageInfo: { limit: 100, hasMore: false },
+								items: [
+									{
+										id: "s1",
+										reps: 10,
+										weight: 40,
+										setOrder: 0,
+										duration: null,
+										distance: null,
+										setLot: "warm_up",
+										exerciseKind: "reps_and_weight",
+									},
+									{
+										reps: 3,
+										id: "s2",
+										weight: 80,
+										setOrder: 1,
+										duration: null,
+										distance: null,
+										setLot: "failure",
+										exerciseKind: "reps",
+									},
+								],
 							},
-						],
-					}),
-				);
-				const repsOnlySet = container?.querySelector('[data-set-lot="failure"]')?.textContent;
-				expect(repsOnlySet).toContain("3 reps");
-				expect(repsOnlySet).not.toContain("80");
-			}),
-		testTimeout,
+						},
+					],
+				}),
+			);
+			const repsOnlySet = container?.querySelector('[data-set-lot="failure"]')?.textContent;
+			expect(repsOnlySet).toContain("3 reps");
+			expect(repsOnlySet).not.toContain("80");
+		}),
 	);
 
-	it.live(
-		"labels the add button by the active draft mode and ignores finished drafts",
-		() =>
-			Effect.gen(function* () {
-				const labelled = [
-					[{}, "Add to current workout"],
-					[{ mode: { kind: "template-create" } }, "Add to current template"],
-					[
-						{ mode: { kind: "historical", entityId: "workout-1", conflictToken: "token" } },
-						"Add to workout",
-					],
-				] as const;
-				for (const [overrides, label] of labelled) {
-					yield* mounted(exerciseDetails(), yield* storedEditorDraft(overrides));
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByRole("button", { name: label })).toBeTruthy()),
-					);
-					disposePluginBridges();
-				}
-				yield* mounted(
-					exerciseDetails(),
-					yield* storedEditorDraft({ endedAt: "2026-10-12T10:00:00.000Z" }),
+	it.live("labels the add button by the active draft mode and ignores finished drafts", () =>
+		Effect.gen(function* () {
+			const labelled = [
+				[{}, "Add to current workout"],
+				[{ mode: { kind: "template-create" } }, "Add to current template"],
+				[
+					{ mode: { kind: "historical", entityId: "workout-1", conflictToken: "token" } },
+					"Add to workout",
+				],
+			] as const;
+			for (const [overrides, label] of labelled) {
+				yield* mounted(exerciseDetails(), yield* storedEditorDraft(overrides));
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByRole("button", { name: label })).toBeTruthy()),
 				);
-				yield* Effect.sleep("20 millis");
-				expect(screen.queryByRole("button", { name: /^Add to (current|workout)/ })).toBeNull();
-			}),
-		testTimeout,
+				disposePluginBridges();
+			}
+			yield* mounted(
+				exerciseDetails(),
+				yield* storedEditorDraft({ endedAt: "2026-10-12T10:00:00.000Z" }),
+			);
+			yield* Effect.sleep("20 millis");
+			expect(screen.queryByRole("button", { name: /^Add to (current|workout)/ })).toBeNull();
+		}),
 	);
 
 	it.live(
@@ -251,48 +244,42 @@ describe("exercise details view", () => {
 					"30",
 				);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"disables merge with the reason when the active draft contains the exercise",
-		() =>
-			Effect.gen(function* () {
-				const custom = exerciseDetails({ exercise: exerciseRecord({ ownership: "own" }) });
-				for (const [mode, addLabel, reason] of [
-					[
-						{ kind: "live" },
-						"Add to current workout",
-						"Not available while this exercise is in your current workout",
-					],
-					[
-						{ kind: "template-create" },
-						"Add to current template",
-						"Not available while this exercise is in your current template",
-					],
-				] as const) {
-					yield* mounted(custom, yield* draftWith(mode, "exercise-1"));
-					yield* Effect.promise(() =>
-						waitFor(() => screen.getByRole("button", { name: addLabel })),
-					);
-					openMenu();
-					const item = screen.getByRole("menuitem", { name: "Merge into…" });
-					expect(item.getAttribute("aria-disabled")).toBe("true");
-					expect(screen.getByText(reason)).toBeTruthy();
-					disposePluginBridges();
-				}
-
-				yield* mounted(custom, yield* draftWith({ kind: "live" }, "another-exercise"));
-				yield* Effect.promise(() =>
-					waitFor(() => screen.getByRole("button", { name: "Add to current workout" })),
-				);
+	it.live("disables merge with the reason when the active draft contains the exercise", () =>
+		Effect.gen(function* () {
+			const custom = exerciseDetails({ exercise: exerciseRecord({ ownership: "own" }) });
+			for (const [mode, addLabel, reason] of [
+				[
+					{ kind: "live" },
+					"Add to current workout",
+					"Not available while this exercise is in your current workout",
+				],
+				[
+					{ kind: "template-create" },
+					"Add to current template",
+					"Not available while this exercise is in your current template",
+				],
+			] as const) {
+				yield* mounted(custom, yield* draftWith(mode, "exercise-1"));
+				yield* Effect.promise(() => waitFor(() => screen.getByRole("button", { name: addLabel })));
 				openMenu();
-				expect(
-					screen.getByRole("menuitem", { name: "Merge into…" }).getAttribute("aria-disabled"),
-				).toBeNull();
-				expect(screen.queryByText(/Not available while/)).toBeNull();
-			}),
-		testTimeout,
+				const item = screen.getByRole("menuitem", { name: "Merge into…" });
+				expect(item.getAttribute("aria-disabled")).toBe("true");
+				expect(screen.getByText(reason)).toBeTruthy();
+				disposePluginBridges();
+			}
+
+			yield* mounted(custom, yield* draftWith({ kind: "live" }, "another-exercise"));
+			yield* Effect.promise(() =>
+				waitFor(() => screen.getByRole("button", { name: "Add to current workout" })),
+			);
+			openMenu();
+			expect(
+				screen.getByRole("menuitem", { name: "Merge into…" }).getAttribute("aria-disabled"),
+			).toBeNull();
+			expect(screen.queryByText(/Not available while/)).toBeNull();
+		}),
 	);
 });
 
@@ -407,33 +394,28 @@ const confirmMerge = (setup: ReturnType<typeof mountCustomExercise>) =>
 	});
 
 describe("exercise merge", () => {
-	it.live(
-		"shows a status message and stays on the exercise when the merge is refused",
-		() =>
-			Effect.gen(function* () {
-				const setup = mountCustomExercise();
-				const request = yield* confirmMerge(setup);
-				act(() => {
-					setup.page.send({
-						outcome: "failure",
-						type: "operation-result",
-						reason: "operation-rejected",
-						requestId: request.requestId,
-						message: { namespace: "fitness", key: "rejection.exercise-merge.kind-mismatch" },
-					});
+	it.live("shows a status message and stays on the exercise when the merge is refused", () =>
+		Effect.gen(function* () {
+			const setup = mountCustomExercise();
+			const request = yield* confirmMerge(setup);
+			act(() => {
+				setup.page.send({
+					outcome: "failure",
+					type: "operation-result",
+					reason: "operation-rejected",
+					requestId: request.requestId,
+					message: { namespace: "fitness", key: "rejection.exercise-merge.kind-mismatch" },
 				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							screen.getByText(
-								"Exercises can only be merged into an exercise tracked the same way.",
-							),
-						).toBeTruthy(),
-					),
-				);
-				expect(screen.queryByRole("alertdialog", { name: "Merge exercise?" })).toBeNull();
-				expect(setup.page.clientMessages().some(({ type }) => type === "navigate")).toBe(false);
-			}),
-		testTimeout,
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						screen.getByText("Exercises can only be merged into an exercise tracked the same way."),
+					).toBeTruthy(),
+				),
+			);
+			expect(screen.queryByRole("alertdialog", { name: "Merge exercise?" })).toBeNull();
+			expect(setup.page.clientMessages().some(({ type }) => type === "navigate")).toBe(false);
+		}),
 	);
 });

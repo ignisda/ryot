@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import type { AutomationPolicyInput } from "@ryot-io/plugin-backend-sdk/automation";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../shared/messages.generated";
 import {
@@ -42,25 +41,22 @@ const run = (context: AutomationPolicyInput, parents: readonly Record<string, un
 		.pipe(Effect.map((result) => result.items[0]?.decision));
 
 describe("episodic session policy", () => {
-	it.live(
-		"returns only the session patch",
-		() =>
-			Effect.gen(function* () {
-				const input = yield* policyAutomationContext({
-					entityId: "episode-1",
-					eventSchemaSlug: "progress",
-					sessionEntityId: "wrong-show",
-					entitySchemaSlug: "show-episode",
-					occurredAt: "2026-02-01T00:00:00.000Z",
-					properties: { consumedOn: ["Plex"], progressPercent: 42.125 },
-				});
-				const result = yield* run(input, [{ seasonNumber: 1, parentEntityId: "show-1" }]);
-				expect(result).toEqual<unknown>({
-					action: "transform",
-					patch: { resource: "event", draft: { sessionEntityId: "show-1" } },
-				});
-			}),
-		testTimeout,
+	it.live("returns only the session patch", () =>
+		Effect.gen(function* () {
+			const input = yield* policyAutomationContext({
+				entityId: "episode-1",
+				eventSchemaSlug: "progress",
+				sessionEntityId: "wrong-show",
+				entitySchemaSlug: "show-episode",
+				occurredAt: "2026-02-01T00:00:00.000Z",
+				properties: { consumedOn: ["Plex"], progressPercent: 42.125 },
+			});
+			const result = yield* run(input, [{ seasonNumber: 1, parentEntityId: "show-1" }]);
+			expect(result).toEqual<unknown>({
+				action: "transform",
+				patch: { resource: "event", draft: { sessionEntityId: "show-1" } },
+			});
+		}),
 	);
 	it.effect.each(["show", "podcast"] as const)(
 		"assigns a %s parent to itself",
@@ -81,79 +77,69 @@ describe("episodic session policy", () => {
 					}),
 				);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"retains distinct identities and decisions for each batch item",
-		() =>
-			Effect.gen(function* () {
-				yield* definition
-					.run(
-						batch(
+	it.effect("retains distinct identities and decisions for each batch item", () =>
+		Effect.gen(function* () {
+			yield* definition
+				.run(
+					batch(
+						{
+							itemIdentity: "parent-event",
+							context: yield* policyAutomationContext({
+								entityId: "show-1",
+								entitySchemaSlug: "show",
+							}),
+						},
+						{
+							itemIdentity: "episode-event",
+							context: yield* policyAutomationContext({
+								entityId: "episode-1",
+								entitySchemaSlug: "show-episode",
+							}),
+						},
+					),
+					defineSandboxTestHost(manifest, {
+						executeRyotql: () =>
+							hostSuccess(ryotqlRows("parents", [{ seasonNumber: 1, parentEntityId: "show-1" }])),
+					}),
+				)
+				.pipe(
+					Effect.map(({ items }) => {
+						expect(items).toEqual<unknown>([
 							{
 								itemIdentity: "parent-event",
-								context: yield* policyAutomationContext({
-									entityId: "show-1",
-									entitySchemaSlug: "show",
-								}),
+								decision: {
+									action: "transform",
+									patch: { resource: "event", draft: { sessionEntityId: "show-1" } },
+								},
 							},
 							{
 								itemIdentity: "episode-event",
-								context: yield* policyAutomationContext({
-									entityId: "episode-1",
-									entitySchemaSlug: "show-episode",
-								}),
+								decision: {
+									action: "transform",
+									patch: { resource: "event", draft: { sessionEntityId: "show-1" } },
+								},
 							},
-						),
-						defineSandboxTestHost(manifest, {
-							executeRyotql: () =>
-								hostSuccess(ryotqlRows("parents", [{ seasonNumber: 1, parentEntityId: "show-1" }])),
-						}),
-					)
-					.pipe(
-						Effect.map(({ items }) => {
-							expect(items).toEqual<unknown>([
-								{
-									itemIdentity: "parent-event",
-									decision: {
-										action: "transform",
-										patch: { resource: "event", draft: { sessionEntityId: "show-1" } },
-									},
-								},
-								{
-									itemIdentity: "episode-event",
-									decision: {
-										action: "transform",
-										patch: { resource: "event", draft: { sessionEntityId: "show-1" } },
-									},
-								},
-							]);
-						}),
-					);
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"rejects an episode without one deterministic parent",
-		() =>
-			Effect.gen(function* () {
-				yield* run(
-					yield* policyAutomationContext({
-						entityId: "episode-1",
-						entitySchemaSlug: "show-episode",
-					}),
-				).pipe(
-					Effect.map((result) => {
-						expect(result).toEqual({
-							action: "reject",
-							reason: catalogMessage("rejection.episode.parent-not-found"),
-						});
+						]);
 					}),
 				);
-			}),
-		testTimeout,
+		}),
+	);
+
+	it.effect("rejects an episode without one deterministic parent", () =>
+		Effect.gen(function* () {
+			yield* run(
+				yield* policyAutomationContext({ entityId: "episode-1", entitySchemaSlug: "show-episode" }),
+			).pipe(
+				Effect.map((result) => {
+					expect(result).toEqual({
+						action: "reject",
+						reason: catalogMessage("rejection.episode.parent-not-found"),
+					});
+				}),
+			);
+		}),
 	);
 
 	it.effect.each([
@@ -173,72 +159,60 @@ describe("episodic session policy", () => {
 				patch: { resource: "event", draft: { sessionEntityId: null } },
 			},
 		},
-	])(
-		"recomputes the session when an update moves $name",
-		({ parents, expected }) =>
-			Effect.gen(function* () {
-				const result = yield* run(
-					yield* updatePolicyAutomationContext(
-						{ entityId: "episode-1", sessionEntityId: "show-1", entitySchemaSlug: "show-episode" },
-						{ entityId: "episode-2", sessionEntityId: "show-1", entitySchemaSlug: "show-episode" },
-					),
-					parents,
-				);
-				expect(result).toEqual<unknown>(expected);
-			}),
-		testTimeout,
+	])("recomputes the session when an update moves $name", ({ parents, expected }) =>
+		Effect.gen(function* () {
+			const result = yield* run(
+				yield* updatePolicyAutomationContext(
+					{ entityId: "episode-1", sessionEntityId: "show-1", entitySchemaSlug: "show-episode" },
+					{ entityId: "episode-2", sessionEntityId: "show-1", entitySchemaSlug: "show-episode" },
+				),
+				parents,
+			);
+			expect(result).toEqual<unknown>(expected);
+		}),
 	);
 
-	it.effect(
-		"gives a special moved to a regular episode the show session",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* run(
-					yield* updatePolicyAutomationContext(
-						{ entityId: "special-1", sessionEntityId: null, entitySchemaSlug: "show-episode" },
-						{ entityId: "episode-1", sessionEntityId: null, entitySchemaSlug: "show-episode" },
-					),
-					[{ seasonNumber: 1, parentEntityId: "show-1" }],
-				);
-				expect(result).toEqual<unknown>({
-					action: "transform",
-					patch: { resource: "event", draft: { sessionEntityId: "show-1" } },
-				});
-			}),
-		testTimeout,
+	it.effect("gives a special moved to a regular episode the show session", () =>
+		Effect.gen(function* () {
+			const result = yield* run(
+				yield* updatePolicyAutomationContext(
+					{ entityId: "special-1", sessionEntityId: null, entitySchemaSlug: "show-episode" },
+					{ entityId: "episode-1", sessionEntityId: null, entitySchemaSlug: "show-episode" },
+				),
+				[{ seasonNumber: 1, parentEntityId: "show-1" }],
+			);
+			expect(result).toEqual<unknown>({
+				action: "transform",
+				patch: { resource: "event", draft: { sessionEntityId: "show-1" } },
+			});
+		}),
 	);
 
-	it.effect(
-		"assigns a moved podcast episode to its podcast",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* run(
-					yield* updatePolicyAutomationContext(
-						{ entityId: "episode-1", entitySchemaSlug: "podcast-episode" },
-						{ entityId: "episode-2", entitySchemaSlug: "podcast-episode" },
-					),
-					[{ parentEntityId: "podcast-1" }],
-				);
-				expect(result).toEqual<unknown>({
-					action: "transform",
-					patch: { resource: "event", draft: { sessionEntityId: "podcast-1" } },
-				});
-			}),
-		testTimeout,
+	it.effect("assigns a moved podcast episode to its podcast", () =>
+		Effect.gen(function* () {
+			const result = yield* run(
+				yield* updatePolicyAutomationContext(
+					{ entityId: "episode-1", entitySchemaSlug: "podcast-episode" },
+					{ entityId: "episode-2", entitySchemaSlug: "podcast-episode" },
+				),
+				[{ parentEntityId: "podcast-1" }],
+			);
+			expect(result).toEqual<unknown>({
+				action: "transform",
+				patch: { resource: "event", draft: { sessionEntityId: "podcast-1" } },
+			});
+		}),
 	);
 
-	it.effect(
-		"allows an update that keeps its episode without looking up a parent",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* run(
-					yield* updatePolicyAutomationContext(
-						{ entityId: "episode-1", entitySchemaSlug: "show-episode" },
-						{ entityId: "episode-1", entitySchemaSlug: "show-episode" },
-					),
-				);
-				expect(result).toEqual<unknown>({ action: "allow" });
-			}),
-		testTimeout,
+	it.effect("allows an update that keeps its episode without looking up a parent", () =>
+		Effect.gen(function* () {
+			const result = yield* run(
+				yield* updatePolicyAutomationContext(
+					{ entityId: "episode-1", entitySchemaSlug: "show-episode" },
+					{ entityId: "episode-1", entitySchemaSlug: "show-episode" },
+				),
+			);
+			expect(result).toEqual<unknown>({ action: "allow" });
+		}),
 	);
 });

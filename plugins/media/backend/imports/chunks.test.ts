@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { genericImportChunkSchema } from "@ryot-io/plugin-backend-sdk/imports";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../shared/messages.generated";
 import { createMediaImportChunk } from "./chunks";
@@ -138,37 +137,34 @@ it("turns missing and failed population results into staged failures without wri
 	]);
 });
 
-it.effect(
-	"gives each failed event of an unresolved group its own operation identity",
-	() =>
-		Effect.gen(function* () {
-			const chunk = createMediaImportChunk({
-				failures: [],
-				shortVideos: [],
-				recordedCopies: [],
-				populationResults: [],
-				entityGroups: [
-					{
-						itemIndex: 5,
-						entityRef: showRef,
-						collectionMemberships: [],
-						events: ["complete", "review"].map((eventSchemaSlug) => ({
-							properties: {},
-							eventSchemaSlug,
-							occurredAt: "2026-01-01T00:00:00.000Z",
-							operationId: `source-${eventSchemaSlug}`,
-						})),
-					},
-				],
-			});
+it.effect("gives each failed event of an unresolved group its own operation identity", () =>
+	Effect.gen(function* () {
+		const chunk = createMediaImportChunk({
+			failures: [],
+			shortVideos: [],
+			recordedCopies: [],
+			populationResults: [],
+			entityGroups: [
+				{
+					itemIndex: 5,
+					entityRef: showRef,
+					collectionMemberships: [],
+					events: ["complete", "review"].map((eventSchemaSlug) => ({
+						properties: {},
+						eventSchemaSlug,
+						occurredAt: "2026-01-01T00:00:00.000Z",
+						operationId: `source-${eventSchemaSlug}`,
+					})),
+				},
+			],
+		});
 
-			expect(chunk.failures.map(({ operationId }) => operationId)).toEqual([
-				"source-complete",
-				"source-review",
-			]);
-			yield* Schema.decodeEffect(genericImportChunkSchema)(chunk);
-		}),
-	testTimeout,
+		expect(chunk.failures.map(({ operationId }) => operationId)).toEqual([
+			"source-complete",
+			"source-review",
+		]);
+		yield* Schema.decodeEffect(genericImportChunkSchema)(chunk);
+	}),
 );
 
 it("emits library membership and ownership as a generic relationship mutation", () => {

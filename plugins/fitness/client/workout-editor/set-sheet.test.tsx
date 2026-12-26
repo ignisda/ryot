@@ -3,9 +3,8 @@ import { afterEach, describe, expect } from "bun:test";
 import { disposePluginBridges } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { EntityId } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act, useEffect, useState } from "react";
 
 import type {
@@ -135,6 +134,5 @@ describe("SetSheet", () => {
 
 				expect(deleted).toEqual(["current"]);
 			}),
-		testTimeout,
 	);
 });

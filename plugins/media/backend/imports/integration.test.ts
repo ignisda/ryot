@@ -7,8 +7,7 @@ import type {
 } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
 import type { JsonValue } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { mediaImportTestCommand } from "./ingestion.test-support";
@@ -133,54 +132,47 @@ it.live.each([
 				),
 			).toBe(reconciles);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"reports a collector-wide parse failure without assigning it to a record",
-	() =>
-		Effect.gen(function* () {
-			const input = {
-				runId: "run",
-				source: "kodi",
-				sourcePayloadHandle: "settings",
-				command: mediaImportTestCommand("provider"),
-				plan: {
-					operation: "integration",
-					selection: { "integration-adapter": "integration.kodi" },
-				},
-			};
-			const values: JsonValue[] = [
+it.live("reports a collector-wide parse failure without assigning it to a record", () =>
+	Effect.gen(function* () {
+		const input = {
+			runId: "run",
+			source: "kodi",
+			sourcePayloadHandle: "settings",
+			command: mediaImportTestCommand("provider"),
+			plan: { operation: "integration", selection: { "integration-adapter": "integration.kodi" } },
+		};
+		const values: JsonValue[] = [
+			{
+				page: 1,
+				run: null,
+				done: true,
+				carry: null,
+				ordinal: 65,
+				sourceFailure: "input-transformation-failed",
+			},
+			{ summary: [], sealed: true },
+		];
+		let next = 0;
+		const envelope = yield* driveWorkflowReplay(workflow.run, input, () => {
+			const value = values[next++];
+			assert(value !== undefined);
+			return value;
+		});
+		assert(envelope.state === "completed");
+		expect(envelope.output).toEqual({
+			summary: [],
+			issues: [
 				{
-					page: 1,
-					run: null,
-					done: true,
-					carry: null,
-					ordinal: 65,
-					sourceFailure: "input-transformation-failed",
+					severity: "error",
+					attribution: null,
+					operationId: null,
+					recordKind: "source",
+					id: "integration-source-failure:0",
+					reason: { key: null, code: "input-transformation-failed" },
 				},
-				{ summary: [], sealed: true },
-			];
-			let next = 0;
-			const envelope = yield* driveWorkflowReplay(workflow.run, input, () => {
-				const value = values[next++];
-				assert(value !== undefined);
-				return value;
-			});
-			assert(envelope.state === "completed");
-			expect(envelope.output).toEqual({
-				summary: [],
-				issues: [
-					{
-						severity: "error",
-						attribution: null,
-						operationId: null,
-						recordKind: "source",
-						id: "integration-source-failure:0",
-						reason: { key: null, code: "input-transformation-failed" },
-					},
-				],
-			});
-		}),
-	testTimeout,
+			],
+		});
+	}),
 );

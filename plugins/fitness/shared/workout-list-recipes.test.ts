@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { Result, Schema } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindRecipe } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { bindWorkoutRecipe } from "../tests/workout-recipes.test-support";
@@ -86,72 +85,63 @@ const documentText = (recipe: { readonly document: unknown }) => serialize(recip
 describe("workout filter predicates", () => {
 	const filter = { field: "template", operator: "anyOf", values: ["marker-workout"] } as const;
 	const reference = { kind: "local", pluginId: PluginId.make("fitness-owner") } as const;
-	it.effect(
-		"reaches the ids query and decodes its page of workout ids",
-		() =>
-			Effect.gen(function* () {
-				const recipe = bindWorkoutRecipe(
-					workoutIdsRecipe({ reference: reference }),
-					{ limit: 2, search: "legs" },
-					filter,
-				);
-				const text = yield* documentText(recipe);
-				expect(text).toContain("marker-workout");
-				expect(text).toContain("legs");
-				const pageInfo = { limit: 2, hasMore: true, nextCursor: "next" };
-				expect(
-					Result.getOrThrow(
-						recipe.decode({
-							data: {
-								workoutIds: {
-									pageInfo,
-									type: "rows",
-									items: [{ entityId: "w1" }, { entityId: "w2" }],
-								},
+	it.effect("reaches the ids query and decodes its page of workout ids", () =>
+		Effect.gen(function* () {
+			const recipe = bindWorkoutRecipe(
+				workoutIdsRecipe({ reference: reference }),
+				{ limit: 2, search: "legs" },
+				filter,
+			);
+			const text = yield* documentText(recipe);
+			expect(text).toContain("marker-workout");
+			expect(text).toContain("legs");
+			const pageInfo = { limit: 2, hasMore: true, nextCursor: "next" };
+			expect(
+				Result.getOrThrow(
+					recipe.decode({
+						data: {
+							workoutIds: {
+								pageInfo,
+								type: "rows",
+								items: [{ entityId: "w1" }, { entityId: "w2" }],
 							},
-						}),
-					),
-				).toEqual({ pageInfo, items: ["w1", "w2"] });
-			}),
-		testTimeout,
+						},
+					}),
+				),
+			).toEqual({ pageInfo, items: ["w1", "w2"] });
+		}),
 	);
 
-	it.effect(
-		"reaches the cards and count queries",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* documentText(
-						bindWorkoutRecipe(workoutCardsRecipe({ reference }), { search: "" }, filter),
-					),
-				).toContain("marker-workout");
-				expect(
-					yield* documentText(
-						bindWorkoutRecipe(workoutCountRecipe({ reference }), { search: "" }, filter),
-					),
-				).toContain("marker-workout");
-				expect(
-					yield* documentText(
-						bindRecipe(workoutCountRecipe({ reference: reference }), { search: "" }),
-					),
-				).not.toContain("marker-workout");
-			}),
-		testTimeout,
+	it.effect("reaches the cards and count queries", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* documentText(
+					bindWorkoutRecipe(workoutCardsRecipe({ reference }), { search: "" }, filter),
+				),
+			).toContain("marker-workout");
+			expect(
+				yield* documentText(
+					bindWorkoutRecipe(workoutCountRecipe({ reference }), { search: "" }, filter),
+				),
+			).toContain("marker-workout");
+			expect(
+				yield* documentText(
+					bindRecipe(workoutCountRecipe({ reference: reference }), { search: "" }),
+				),
+			).not.toContain("marker-workout");
+		}),
 	);
 
-	it.effect(
-		"narrows both the workout and set queries of the week totals",
-		() =>
-			Effect.gen(function* () {
-				const recipe = bindWorkoutRecipe(
-					workoutWeeksRecipe({ reference }),
-					{ ...range, search: "" },
-					filter,
-				);
-				for (const name of ["workouts", "sets"]) {
-					expect(yield* serialize(recipe.document.queries[name])).toContain("marker-workout");
-				}
-			}),
-		testTimeout,
+	it.effect("narrows both the workout and set queries of the week totals", () =>
+		Effect.gen(function* () {
+			const recipe = bindWorkoutRecipe(
+				workoutWeeksRecipe({ reference }),
+				{ ...range, search: "" },
+				filter,
+			);
+			for (const name of ["workouts", "sets"]) {
+				expect(yield* serialize(recipe.document.queries[name])).toContain("marker-workout");
+			}
+		}),
 	);
 });

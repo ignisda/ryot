@@ -5,8 +5,7 @@ import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import type { JsonValue } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	eventRecord,
@@ -107,19 +106,16 @@ const createHost = (
 	return { host, logs, calls, queries };
 };
 
-it.live(
-	"leaves ordinary imports and reviews untouched without admission calls",
-	() =>
-		Effect.gen(function* () {
-			const { host, logs, calls } = createHost();
-			const ordinary = { ...input(), integration: undefined };
-			expect(yield* admitIntegrationProgress(ordinary, host)).toEqual(ordinary);
-			const nonProgress = input({}, { eventSchemaSlug: "review" });
-			expect(yield* admitIntegrationProgress(nonProgress, host)).toEqual(nonProgress);
-			expect(calls).toEqual([]);
-			expect(logs).toEqual([]);
-		}),
-	testTimeout,
+it.live("leaves ordinary imports and reviews untouched without admission calls", () =>
+	Effect.gen(function* () {
+		const { host, logs, calls } = createHost();
+		const ordinary = { ...input(), integration: undefined };
+		expect(yield* admitIntegrationProgress(ordinary, host)).toEqual(ordinary);
+		const nonProgress = input({}, { eventSchemaSlug: "review" });
+		expect(yield* admitIntegrationProgress(nonProgress, host)).toEqual(nonProgress);
+		expect(calls).toEqual([]);
+		expect(logs).toEqual([]);
+	}),
 );
 
 it.live(
@@ -148,23 +144,19 @@ it.live(
 				[],
 			);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"keeps YouTube Music distinct on a named YouTube connection",
-	() =>
-		Effect.gen(function* () {
-			const { host } = createHost({ name: "Desk", provider: "youtube" });
-			const result = yield* admitIntegrationProgress(
-				input({ progressPercent: 35, consumedOn: ["YouTube Music"] }),
-				host,
-			);
-			expect(result.entityGroups[0]?.events[0]?.properties).toMatchObject({
-				consumedOn: ["YouTube Music"],
-			});
-		}),
-	testTimeout,
+it.live("keeps YouTube Music distinct on a named YouTube connection", () =>
+	Effect.gen(function* () {
+		const { host } = createHost({ name: "Desk", provider: "youtube" });
+		const result = yield* admitIntegrationProgress(
+			input({ progressPercent: 35, consumedOn: ["YouTube Music"] }),
+			host,
+		);
+		expect(result.entityGroups[0]?.events[0]?.properties).toMatchObject({
+			consumedOn: ["YouTube Music"],
+		});
+	}),
 );
 
 it.live.each(["not-a-number", "", 3])(
@@ -184,7 +176,6 @@ it.live.each(["not-a-number", "", 3])(
 				reason: progressPercent === 3 ? "below_minimum_progress" : "invalid_progress",
 			});
 		}),
-	testTimeout,
 );
 
 it.live(
@@ -217,51 +208,47 @@ it.live(
 				{ concurrency: "unbounded" },
 			);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"keeps website sources separate and suppresses duplicates within a produced batch",
-	() =>
-		Effect.gen(function* () {
-			const { host } = createHost({
-				name: "My browser",
-				provider: "streaming_websites",
-				events: [
-					eventRecord({
-						occurredAt: "2026-01-01T00:00:00.000Z",
-						properties: { progressPercent: 35, integrationSourceKey, consumedOn: ["Plex"] },
-					}),
-					eventRecord({
-						occurredAt: "2026-01-02T00:00:00.000Z",
-						properties: { progressPercent: 50, integrationSourceKey, consumedOn: ["Other"] },
-					}),
-				],
-			});
-			const duplicate = yield* admitIntegrationProgress(
-				input({ consumedOn: ["Plex"], progressPercent: "35" }),
-				host,
-			);
-			expect(duplicate.entityGroups[0]?.events).toEqual([]);
-			const distinctProperties: Readonly<Record<string, JsonValue>>[] = [
-				{ progressPercent: 35, consumedOn: ["Other"] },
-				{ progressPercent: 36, consumedOn: ["Plex"] },
-			];
-			yield* Effect.forEach(
-				distinctProperties,
-				(properties) => {
-					const original = input(properties, { occurredAt: "2026-01-03T00:00:00.000Z" });
-					const repeated = repeatEvents(original);
-					return admitIntegrationProgress(repeated, host).pipe(
-						Effect.map((admitted) =>
-							expect(admitted.entityGroups[0]?.events).toMatchObject([{ properties }]),
-						),
-					);
-				},
-				{ concurrency: "unbounded" },
-			);
-		}),
-	testTimeout,
+it.live("keeps website sources separate and suppresses duplicates within a produced batch", () =>
+	Effect.gen(function* () {
+		const { host } = createHost({
+			name: "My browser",
+			provider: "streaming_websites",
+			events: [
+				eventRecord({
+					occurredAt: "2026-01-01T00:00:00.000Z",
+					properties: { progressPercent: 35, integrationSourceKey, consumedOn: ["Plex"] },
+				}),
+				eventRecord({
+					occurredAt: "2026-01-02T00:00:00.000Z",
+					properties: { progressPercent: 50, integrationSourceKey, consumedOn: ["Other"] },
+				}),
+			],
+		});
+		const duplicate = yield* admitIntegrationProgress(
+			input({ consumedOn: ["Plex"], progressPercent: "35" }),
+			host,
+		);
+		expect(duplicate.entityGroups[0]?.events).toEqual([]);
+		const distinctProperties: Readonly<Record<string, JsonValue>>[] = [
+			{ progressPercent: 35, consumedOn: ["Other"] },
+			{ progressPercent: 36, consumedOn: ["Plex"] },
+		];
+		yield* Effect.forEach(
+			distinctProperties,
+			(properties) => {
+				const original = input(properties, { occurredAt: "2026-01-03T00:00:00.000Z" });
+				const repeated = repeatEvents(original);
+				return admitIntegrationProgress(repeated, host).pipe(
+					Effect.map((admitted) =>
+						expect(admitted.entityGroups[0]?.events).toMatchObject([{ properties }]),
+					),
+				);
+			},
+			{ concurrency: "unbounded" },
+		);
+	}),
 );
 
 it.live.each([
@@ -292,34 +279,30 @@ it.live.each([
 			);
 			expect(result.entityGroups[0]?.events).toHaveLength(admitted);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"lets a title be finished again soon after midnight when only the new day counts",
-	() =>
-		Effect.gen(function* () {
-			const now = DateTime.toEpochMillis(yield* DateTime.now);
-			const minutesAgo = (minutes: number) =>
-				DateTime.formatIso(DateTime.makeUnsafe(now - minutes * 60_000));
-			const finished = { progressPercent: 100, consumedOn: ["YouTube"] };
-			const { host } = createHost({
-				events: [
-					eventRecord({
-						occurredAt: minutesAgo(40),
-						properties: { ...finished, integrationSourceKey },
-					}),
-				],
-			});
-			const again = (progressSince: string) =>
-				admitIntegrationProgress(
-					input(finished, { progressSince, occurredAt: minutesAgo(0) }),
-					host,
-				).pipe(Effect.map(({ entityGroups }) => entityGroups[0]?.events.length));
-			expect(yield* again(minutesAgo(10))).toBe(1);
-			expect(yield* again(minutesAgo(60))).toBe(0);
-		}),
-	testTimeout,
+it.live("lets a title be finished again soon after midnight when only the new day counts", () =>
+	Effect.gen(function* () {
+		const now = DateTime.toEpochMillis(yield* DateTime.now);
+		const minutesAgo = (minutes: number) =>
+			DateTime.formatIso(DateTime.makeUnsafe(now - minutes * 60_000));
+		const finished = { progressPercent: 100, consumedOn: ["YouTube"] };
+		const { host } = createHost({
+			events: [
+				eventRecord({
+					occurredAt: minutesAgo(40),
+					properties: { ...finished, integrationSourceKey },
+				}),
+			],
+		});
+		const again = (progressSince: string) =>
+			admitIntegrationProgress(
+				input(finished, { progressSince, occurredAt: minutesAgo(0) }),
+				host,
+			).pipe(Effect.map(({ entityGroups }) => entityGroups[0]?.events.length));
+		expect(yield* again(minutesAgo(10))).toBe(1);
+		expect(yield* again(minutesAgo(60))).toBe(0);
+	}),
 );
 
 it.live(
@@ -362,30 +345,26 @@ it.live(
 			expect(duplicate.entityGroups[0]?.events).toEqual([]);
 			expect(unchanged.logs[0]?.attributes).toMatchObject({ reason: "duplicate_progress" });
 		}),
-	testTimeout,
 );
 
-it.live(
-	"rejects progress carrying neither a percent nor a position for its schema",
-	() =>
-		Effect.gen(function* () {
-			const { host, logs } = createHost();
-			const empty = yield* admitIntegrationProgress(
-				input({ consumedOn: ["Komga"] }, {}, manga),
-				host,
-			);
-			const wrongSchema = yield* admitIntegrationProgress(
-				input({ consumedOn: ["Komga"], position: { position: 3, unit: "chapters" } }),
-				host,
-			);
-			expect(empty.entityGroups[0]?.events).toEqual([]);
-			expect(wrongSchema.entityGroups[0]?.events).toEqual([]);
-			expect(logs.map((log) => log.attributes?.["reason"])).toEqual([
-				"invalid_progress",
-				"invalid_progress",
-			]);
-		}),
-	testTimeout,
+it.live("rejects progress carrying neither a percent nor a position for its schema", () =>
+	Effect.gen(function* () {
+		const { host, logs } = createHost();
+		const empty = yield* admitIntegrationProgress(
+			input({ consumedOn: ["Komga"] }, {}, manga),
+			host,
+		);
+		const wrongSchema = yield* admitIntegrationProgress(
+			input({ consumedOn: ["Komga"], position: { position: 3, unit: "chapters" } }),
+			host,
+		);
+		expect(empty.entityGroups[0]?.events).toEqual([]);
+		expect(wrongSchema.entityGroups[0]?.events).toEqual([]);
+		expect(logs.map((log) => log.attributes?.["reason"])).toEqual([
+			"invalid_progress",
+			"invalid_progress",
+		]);
+	}),
 );
 
 it.live.each([
@@ -418,7 +397,6 @@ it.live.each([
 			);
 			expect(result.entityGroups[0]?.events).toHaveLength(suppressed ? 0 : 1);
 		}),
-	testTimeout,
 );
 
 it.live(
@@ -457,5 +435,4 @@ it.live(
 				"run-3",
 			]);
 		}),
-	testTimeout,
 );

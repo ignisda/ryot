@@ -4,8 +4,7 @@ import { genericImportChunkSchema } from "@ryot-io/plugin-backend-sdk/imports";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { DateTime, Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { TestClock } from "effect/testing";
 
 import {
@@ -181,7 +180,6 @@ it.effect(
 			yield* runSandboxTestScript(spotify, {}, host, execution);
 			expect(yield* fs.records()).toHaveLength(2);
 		}),
-	testTimeout,
 );
 
 it.effect(
@@ -304,5 +302,4 @@ it.effect(
 				),
 			).toEqual([35, 35]);
 		}),
-	testTimeout,
 );

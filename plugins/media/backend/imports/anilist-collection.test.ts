@@ -1,8 +1,7 @@
 import { afterEach, expect } from "bun:test";
 
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import anilist from "./anilist.sandbox";
 import { compareMediaRecords, serializeMediaRecords } from "./collection";
@@ -106,6 +105,5 @@ for (const { volumes, chapters } of [
 					{ collectionName: "Reading Club" },
 				]);
 			}),
-		testTimeout,
 	);
 }

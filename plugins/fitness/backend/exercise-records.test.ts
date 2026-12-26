@@ -6,8 +6,7 @@ import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { EventId } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { ExerciseKind } from "../shared/exercise-kinds";
 import type { WorkoutRecordRange, WorkoutRecordSet } from "../shared/workout-record-recipes";
@@ -49,63 +48,60 @@ const page = <Item>(items: ReadonlyArray<Item>, nextCursor: null | string) => ({
 	pageInfo: { nextCursor, limit: 100, hasMore: nextCursor !== null },
 });
 
-it.effect(
-	"replays every page of an exercise's sets when the kernel asks for a full replay",
-	() =>
-		Effect.gen(function* () {
-			const calls: RyotQLDocument[] = [];
-			const pages = [
-				page(
-					[
-						routed(workoutRecord("set-1", 25, "2026-01-01T00:00:00.000Z")),
-						routed(workoutRecord("set-2", 20, "2026-01-02T00:00:00.000Z")),
-					],
-					"next",
-				),
-				page([routed(workoutRecord("set-3", 30, "2026-01-03T00:00:00.000Z"))], null),
-			];
-			const host = defineSandboxTestHost(manifest, {
-				executeRyotql: (document) =>
-					Effect.sync(() => {
-						if (
-							document.source.kind === "inline" &&
-							"exercises" in document.source.document.queries
-						) {
-							return { data: { exercises: page([{ count: 3, id: "exercise-1" }], null) } };
-						}
-						const records = pages[calls.length];
-						calls.push(bindTestRequest(document));
-						return { data: { records } };
-					}),
-			});
-			const input = yield* Schema.decodeEffect(FoldInput)({
-				subjects: [{ value: null, absorbed: [], changes: null, subjectEntityId: "exercise-1" }],
-			});
-			const output = yield* Schema.decodeEffect(FoldOutput)(yield* definition.run(input, host));
-			expect(output.subjects.map(({ subjectEntityId }) => subjectEntityId)).toEqual<unknown>([
-				"exercise-1",
-			]);
-			expect(output.subjects[0]?.events).toEqual<unknown>([
-				{
-					eventId: "set-1",
-					properties: {
-						volume: 250,
-						oneRm: 33.333333,
-						personalBests: ["reps", "one_rm", "volume", "weight"],
-					},
+it.effect("replays every page of an exercise's sets when the kernel asks for a full replay", () =>
+	Effect.gen(function* () {
+		const calls: RyotQLDocument[] = [];
+		const pages = [
+			page(
+				[
+					routed(workoutRecord("set-1", 25, "2026-01-01T00:00:00.000Z")),
+					routed(workoutRecord("set-2", 20, "2026-01-02T00:00:00.000Z")),
+				],
+				"next",
+			),
+			page([routed(workoutRecord("set-3", 30, "2026-01-03T00:00:00.000Z"))], null),
+		];
+		const host = defineSandboxTestHost(manifest, {
+			executeRyotql: (document) =>
+				Effect.sync(() => {
+					if (
+						document.source.kind === "inline" &&
+						"exercises" in document.source.document.queries
+					) {
+						return { data: { exercises: page([{ count: 3, id: "exercise-1" }], null) } };
+					}
+					const records = pages[calls.length];
+					calls.push(bindTestRequest(document));
+					return { data: { records } };
+				}),
+		});
+		const input = yield* Schema.decodeEffect(FoldInput)({
+			subjects: [{ value: null, absorbed: [], changes: null, subjectEntityId: "exercise-1" }],
+		});
+		const output = yield* Schema.decodeEffect(FoldOutput)(yield* definition.run(input, host));
+		expect(output.subjects.map(({ subjectEntityId }) => subjectEntityId)).toEqual<unknown>([
+			"exercise-1",
+		]);
+		expect(output.subjects[0]?.events).toEqual<unknown>([
+			{
+				eventId: "set-1",
+				properties: {
+					volume: 250,
+					oneRm: 33.333333,
+					personalBests: ["reps", "one_rm", "volume", "weight"],
 				},
-				{ eventId: "set-2", properties: { volume: 200, oneRm: 26.666667, personalBests: [] } },
-				{
-					eventId: "set-3",
-					properties: { oneRm: 40, volume: 300, personalBests: ["one_rm", "volume", "weight"] },
-				},
-			]);
-			expect(calls.map((document) => document.queries["records"]?.output)).toMatchObject([
-				{ pagination: { limit: 100 } },
-				{ pagination: { limit: 100, after: "next" } },
-			]);
-		}),
-	testTimeout,
+			},
+			{ eventId: "set-2", properties: { volume: 200, oneRm: 26.666667, personalBests: [] } },
+			{
+				eventId: "set-3",
+				properties: { oneRm: 40, volume: 300, personalBests: ["one_rm", "volume", "weight"] },
+			},
+		]);
+		expect(calls.map((document) => document.queries["records"]?.output)).toMatchObject([
+			{ pagination: { limit: 100 } },
+			{ pagination: { limit: 100, after: "next" } },
+		]);
+	}),
 );
 
 const exerciseIds = Array.from({ length: 25 }, (_, index) => `exercise-${index}`);
@@ -184,7 +180,6 @@ for (const { size, records } of [
 				expect(shared.output.subjects[3]?.events).toHaveLength(size);
 				expect(shared.calls).toEqual({ records, counts: 1 });
 			}),
-		testTimeout,
 	);
 }
 
@@ -351,39 +346,35 @@ describe("incremental fold input", () => {
 				expect(workoutReads).toEqual([undefined, "100"]);
 				expect(derived(output)).toEqual(yield* replayedOutput(added.map(({ set }) => set)));
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"replays the exercise when an added set's workout cannot be read",
-		() =>
-			Effect.gen(function* () {
-				const { set, change } = addedSet(1);
-				const stored = workoutRecord("set-stored", 40, "2025-12-01T00:00:00.000Z");
-				const host = foldHost({ workouts: [], workoutReads: [], records: [stored, set] });
-				const input = yield* Schema.decodeEffect(FoldInput)({
-					subjects: [
-						{
-							absorbed: [],
-							changes: [change],
-							subjectEntityId: "exercise-1",
-							value: {
-								records: [
-									{
-										value: 1000,
-										type: "weight",
-										kind: "reps_and_weight",
-										position: ["2025-01-01T00:00:00.000Z", null, "workout-old", 0, 0, "set-old"],
-									},
-								],
-							},
+	it.effect("replays the exercise when an added set's workout cannot be read", () =>
+		Effect.gen(function* () {
+			const { set, change } = addedSet(1);
+			const stored = workoutRecord("set-stored", 40, "2025-12-01T00:00:00.000Z");
+			const host = foldHost({ workouts: [], workoutReads: [], records: [stored, set] });
+			const input = yield* Schema.decodeEffect(FoldInput)({
+				subjects: [
+					{
+						absorbed: [],
+						changes: [change],
+						subjectEntityId: "exercise-1",
+						value: {
+							records: [
+								{
+									value: 1000,
+									type: "weight",
+									kind: "reps_and_weight",
+									position: ["2025-01-01T00:00:00.000Z", null, "workout-old", 0, 0, "set-old"],
+								},
+							],
 						},
-					],
-				});
-				const output = yield* Schema.decodeEffect(FoldOutput)(yield* definition.run(input, host));
-				expect(derived(output)).toEqual(yield* replayedOutput([stored, set]));
-			}),
-		testTimeout,
+					},
+				],
+			});
+			const output = yield* Schema.decodeEffect(FoldOutput)(yield* definition.run(input, host));
+			expect(derived(output)).toEqual(yield* replayedOutput([stored, set]));
+		}),
 	);
 });
 
@@ -534,42 +525,38 @@ describe("incremental exercise records", () => {
 					personalBests: ["one_rm", "volume", "weight"],
 				});
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"matches a full replay over random appends, edits, deletes and moves",
-		() =>
-			Effect.gen(function* () {
-				for (const seed of [1, 7, 42, 99, 1234, 2026]) {
-					const next = random(seed);
-					const history: Array<HistorySet> = [];
-					const stores = new Map<string, Stored>();
-					for (let index = 0; index < 120; index += 1) {
-						const existing = history[next(Math.max(history.length, 1))];
-						const operation = existing === undefined ? 0 : next(5);
-						const exerciseId = exercises[next(2)] ?? "bench";
-						if (operation <= 1 || existing === undefined) {
-							yield* step(history, stores, {
-								before: null,
-								after: setOf(next, `set-${seed}-${index}`, exerciseId),
-							});
-						} else if (operation === 2) {
-							yield* step(history, stores, { after: null, before: existing });
-						} else if (operation === 3) {
-							yield* step(history, stores, {
-								before: existing,
-								after: { ...setOf(next, existing.id, existing.exerciseId) },
-							});
-						} else {
-							yield* step(history, stores, {
-								before: existing,
-								after: setOf(next, existing.id, exerciseId),
-							});
-						}
+	it.effect("matches a full replay over random appends, edits, deletes and moves", () =>
+		Effect.gen(function* () {
+			for (const seed of [1, 7, 42, 99, 1234, 2026]) {
+				const next = random(seed);
+				const history: Array<HistorySet> = [];
+				const stores = new Map<string, Stored>();
+				for (let index = 0; index < 120; index += 1) {
+					const existing = history[next(Math.max(history.length, 1))];
+					const operation = existing === undefined ? 0 : next(5);
+					const exerciseId = exercises[next(2)] ?? "bench";
+					if (operation <= 1 || existing === undefined) {
+						yield* step(history, stores, {
+							before: null,
+							after: setOf(next, `set-${seed}-${index}`, exerciseId),
+						});
+					} else if (operation === 2) {
+						yield* step(history, stores, { after: null, before: existing });
+					} else if (operation === 3) {
+						yield* step(history, stores, {
+							before: existing,
+							after: { ...setOf(next, existing.id, existing.exerciseId) },
+						});
+					} else {
+						yield* step(history, stores, {
+							before: existing,
+							after: setOf(next, existing.id, exerciseId),
+						});
 					}
 				}
-			}),
-		testTimeout,
+			}
+		}),
 	);
 });

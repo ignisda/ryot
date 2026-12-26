@@ -3,8 +3,7 @@ import { afterEach, describe, expect } from "bun:test";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import type { JsonValue } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { TestClock } from "effect/testing";
 
 import {
@@ -167,7 +166,6 @@ describe("YouTube yank", () => {
 					["music:v2", 100],
 				]);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -194,7 +192,6 @@ describe("YouTube yank", () => {
 				]);
 				expect(progress(yield* collect("2026-01-01T06:05:00Z"))).toEqual([]);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -245,38 +242,34 @@ describe("YouTube yank", () => {
 				]);
 				expect((yield* collect("2026-01-02T18:00:00Z")).events).toEqual([]);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"follows a long day onto the next page and stops at the first older day",
-		() =>
-			Effect.gen(function* () {
-				const { collect, history, continuations } = setup({ settings: { syncMusic: false } });
-				history.videos = videoHistoryResponse([
-					videoHistoryDay("Today", [{ percent: 50, title: "One", videoId: "one" }]),
-					nextVideoHistoryPage("second"),
-				]);
-				history.nextVideos = {
-					onResponseReceivedActions: [
-						{
-							appendContinuationItemsAction: {
-								continuationItems: [
-									videoHistoryDay("Today", [{ percent: 50, title: "Two", videoId: "two" }]),
-									videoHistoryDay("Sunday", [{ percent: 50, title: "Old", videoId: "old" }]),
-									nextVideoHistoryPage("third"),
-								],
-							},
+	it.effect("follows a long day onto the next page and stops at the first older day", () =>
+		Effect.gen(function* () {
+			const { collect, history, continuations } = setup({ settings: { syncMusic: false } });
+			history.videos = videoHistoryResponse([
+				videoHistoryDay("Today", [{ percent: 50, title: "One", videoId: "one" }]),
+				nextVideoHistoryPage("second"),
+			]);
+			history.nextVideos = {
+				onResponseReceivedActions: [
+					{
+						appendContinuationItemsAction: {
+							continuationItems: [
+								videoHistoryDay("Today", [{ percent: 50, title: "Two", videoId: "two" }]),
+								videoHistoryDay("Sunday", [{ percent: 50, title: "Old", videoId: "old" }]),
+								nextVideoHistoryPage("third"),
+							],
 						},
-					],
-				};
-				expect(progress(yield* collect("2026-01-01T06:00:00Z"))).toEqual([
-					["video:one", 50],
-					["video:two", 50],
-				]);
-				expect(continuations).toEqual([undefined, "second"]);
-			}),
-		testTimeout,
+					},
+				],
+			};
+			expect(progress(yield* collect("2026-01-01T06:00:00Z"))).toEqual([
+				["video:one", 50],
+				["video:two", 50],
+			]);
+			expect(continuations).toEqual([undefined, "second"]);
+		}),
 	);
 
 	it.effect(
@@ -299,43 +292,39 @@ describe("YouTube yank", () => {
 				expect(progress(result)).toEqual([["video:one", 50]]);
 				expect(result.sourceFailure).toBe("source-fetch-failed");
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"counts the different Shorts of today and yesterday, also when videos are off",
-		() =>
-			Effect.gen(function* () {
-				const { collect, history } = setup({
-					settings: { syncVideos: false },
-					lastFinishedAt: "2026-01-01T06:00:00Z",
-				});
-				history.videos = videoHistoryResponse([
-					videoHistoryDay("Today", [{ percent: 50, title: "One", videoId: "one" }], ["a", "b"]),
-					videoHistoryDay("Today", [], ["b", "c"]),
-					videoHistoryDay("Yesterday", [], ["a"]),
-				]);
-				const result = yield* collect("2026-01-01T18:40:00Z");
-				expect(result.events).toEqual([]);
-				expect(result.shorts).toEqual([
-					{
-						count: 1,
-						app: "YouTube",
-						calendarDate: "2026-01-01",
-						occurredAt: "2026-01-01T18:29:59.999Z",
-					},
-					{
-						count: 3,
-						app: "YouTube",
-						calendarDate: "2026-01-02",
-						occurredAt: "2026-01-01T18:40:00Z",
-					},
-				]);
-				const off = setup({ settings: { countShorts: false } });
-				off.history.videos = history.videos;
-				expect((yield* off.collect("2026-01-01T18:40:00Z")).shorts).toEqual([]);
-			}),
-		testTimeout,
+	it.effect("counts the different Shorts of today and yesterday, also when videos are off", () =>
+		Effect.gen(function* () {
+			const { collect, history } = setup({
+				settings: { syncVideos: false },
+				lastFinishedAt: "2026-01-01T06:00:00Z",
+			});
+			history.videos = videoHistoryResponse([
+				videoHistoryDay("Today", [{ percent: 50, title: "One", videoId: "one" }], ["a", "b"]),
+				videoHistoryDay("Today", [], ["b", "c"]),
+				videoHistoryDay("Yesterday", [], ["a"]),
+			]);
+			const result = yield* collect("2026-01-01T18:40:00Z");
+			expect(result.events).toEqual([]);
+			expect(result.shorts).toEqual([
+				{
+					count: 1,
+					app: "YouTube",
+					calendarDate: "2026-01-01",
+					occurredAt: "2026-01-01T18:29:59.999Z",
+				},
+				{
+					count: 3,
+					app: "YouTube",
+					calendarDate: "2026-01-02",
+					occurredAt: "2026-01-01T18:40:00Z",
+				},
+			]);
+			const off = setup({ settings: { countShorts: false } });
+			off.history.videos = history.videos;
+			expect((yield* off.collect("2026-01-01T18:40:00Z")).shorts).toEqual([]);
+		}),
 	);
 
 	it.effect(
@@ -349,43 +338,36 @@ describe("YouTube yank", () => {
 				expect(progress(result)).toEqual([["music:v1", 35]]);
 				expect(result.sourceFailure).toBe("source-fetch-failed");
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"leaves videos to a later sync when the songs among them cannot be told apart",
-		() =>
-			Effect.gen(function* () {
-				const { collect, history } = setup({});
-				history.music = signedOut;
-				history.videos = videoHistoryResponse([
-					videoHistoryDay("Today", [
-						{ percent: 100, title: "Song", videoId: "song" },
-						{ percent: 40, title: "Half", videoId: "half" },
-					]),
-				]);
-				const result = yield* collect("2026-01-01T06:00:00Z");
-				expect(progress(result)).toEqual([]);
-				expect(result.sourceFailure).toBe("source-fetch-failed");
-				history.music = musicHistoryResponse("Today", [{ title: "Song", videoId: "song" }]);
-				expect(progress(yield* collect("2026-01-01T06:05:00Z"))).toEqual([
-					["music:song", 35],
-					["video:half", 40],
-				]);
-			}),
-		testTimeout,
+	it.effect("leaves videos to a later sync when the songs among them cannot be told apart", () =>
+		Effect.gen(function* () {
+			const { collect, history } = setup({});
+			history.music = signedOut;
+			history.videos = videoHistoryResponse([
+				videoHistoryDay("Today", [
+					{ percent: 100, title: "Song", videoId: "song" },
+					{ percent: 40, title: "Half", videoId: "half" },
+				]),
+			]);
+			const result = yield* collect("2026-01-01T06:00:00Z");
+			expect(progress(result)).toEqual([]);
+			expect(result.sourceFailure).toBe("source-fetch-failed");
+			history.music = musicHistoryResponse("Today", [{ title: "Song", videoId: "song" }]);
+			expect(progress(yield* collect("2026-01-01T06:05:00Z"))).toEqual([
+				["music:song", 35],
+				["video:half", 40],
+			]);
+		}),
 	);
 
-	it.effect(
-		"fails when neither history can be read",
-		() =>
-			Effect.gen(function* () {
-				const { client, collect, history } = setup({});
-				history.videos = signedOut;
-				client.getMusicHistory = () => Effect.succeed({});
-				const error = yield* Effect.flip(collect("2026-01-01T06:00:00Z"));
-				expect(error).toMatchObject({ reason: { key: "service-failure.refused-cookie" } });
-			}),
-		testTimeout,
+	it.effect("fails when neither history can be read", () =>
+		Effect.gen(function* () {
+			const { client, collect, history } = setup({});
+			history.videos = signedOut;
+			client.getMusicHistory = () => Effect.succeed({});
+			const error = yield* Effect.flip(collect("2026-01-01T06:00:00Z"));
+			expect(error).toMatchObject({ reason: { key: "service-failure.refused-cookie" } });
+		}),
 	);
 });

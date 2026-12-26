@@ -4,7 +4,7 @@ import { RyotQLDocument } from "@ryot-io/contract/modules/ryotql/language";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { MediaCopyRow } from "../../shared/media-copy-recipes";
 import { execution } from "../../tests/backend/automations/automation-test-utils";

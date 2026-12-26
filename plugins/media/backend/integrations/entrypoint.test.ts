@@ -19,8 +19,7 @@ import type {
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { JsonValue } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { TestClock } from "effect/testing";
 
 import {
@@ -275,5 +274,4 @@ it.effect(
 			expect(fetched).toBe(1);
 			expect(writes).toBe(2);
 		}),
-	testTimeout,
 );

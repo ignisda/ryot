@@ -9,81 +9,77 @@ import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
 import { loadPluginSandboxScripts } from "@ryot-io/kernel-backend/modules/plugins/source.test-support";
 import { pluginLoadLayer } from "@ryot-io/kernel-backend/modules/scripts/plugin-load.test-support";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { declaredManifest } from "../tests/declared-manifest";
 
 layer(pluginLoadLayer, { excludeTestServices: true })((test) => {
-	test.effect(
-		"keeps source and integration executable closures and accepted plans separate",
-		() =>
-			Effect.gen(function* () {
-				const compiled = yield* loadPluginSandboxScripts(new URL("..", import.meta.url).pathname);
-				const scripts = compiled.map(({ script }) => script);
-				const manifest = { ...declaredManifest, scripts };
-				expect(hasValidExecutableDependencies(manifest)).toBe(true);
-				const bySlug = new Map(scripts.map((script) => [script.slug, script]));
-				const workflows = new Map<string, string>(
-					declaredManifest.workflows.map((workflow) => [workflow.slug, workflow.scriptSlug]),
-				);
-				const closure = (root: string) => {
-					const visited = new Set<string>();
-					const pending = [root];
-					const selectors = new Set<string>();
-					while (pending.length) {
-						const slug = pending.pop();
-						assert(slug);
-						if (visited.has(slug)) {
-							continue;
-						}
-						visited.add(slug);
-						const script = bySlug.get(slug);
-						assert(script);
-						for (const dependency of script.executableDependencies) {
-							if (dependency.selection?.stage === "settings") {
-								selectors.add(dependency.selection.id);
-							}
-							if (dependency.kind === "operation") {
-								pending.push(dependency.slug);
-							} else if (!dependency.slug.startsWith("kernel:")) {
-								const target = workflows.get(dependency.slug);
-								assert(target);
-								pending.push(target);
-							}
-						}
-					}
-					return { scripts: [...visited], selectors: [...selectors].sort() };
-				};
-				const manual = closure("import");
-				const integration = closure("integration");
-				expect(manual.selectors).toEqual(["source-parser"]);
-				expect(manual.scripts.filter((slug) => slug.startsWith("integration."))).toEqual([]);
-				expect(integration.selectors).toEqual(["integration-adapter"]);
-				for (const collector of [
-					"import.spotify",
-					"import.netflix",
-					"import.trakt",
-					"import.trakt-export",
-					"import.media-history",
-				]) {
-					expect(integration.scripts).not.toContain(collector);
-				}
-				for (const provider of declaredManifest.integrationProviders) {
-					if (provider.lot === "push") {
+	test.effect("keeps source and integration executable closures and accepted plans separate", () =>
+		Effect.gen(function* () {
+			const compiled = yield* loadPluginSandboxScripts(new URL("..", import.meta.url).pathname);
+			const scripts = compiled.map(({ script }) => script);
+			const manifest = { ...declaredManifest, scripts };
+			expect(hasValidExecutableDependencies(manifest)).toBe(true);
+			const bySlug = new Map(scripts.map((script) => [script.slug, script]));
+			const workflows = new Map<string, string>(
+				declaredManifest.workflows.map((workflow) => [workflow.slug, workflow.scriptSlug]),
+			);
+			const closure = (root: string) => {
+				const visited = new Set<string>();
+				const pending = [root];
+				const selectors = new Set<string>();
+				while (pending.length) {
+					const slug = pending.pop();
+					assert(slug);
+					if (visited.has(slug)) {
 						continue;
 					}
-					const selection = provider.plan?.selections["integration-adapter"];
-					assert(selection);
-					for (const adapter of "value" in selection
-						? [selection.value]
-						: Object.values(selection.cases)) {
-						expect(integration.scripts).toContain(adapter);
+					visited.add(slug);
+					const script = bySlug.get(slug);
+					assert(script);
+					for (const dependency of script.executableDependencies) {
+						if (dependency.selection?.stage === "settings") {
+							selectors.add(dependency.selection.id);
+						}
+						if (dependency.kind === "operation") {
+							pending.push(dependency.slug);
+						} else if (!dependency.slug.startsWith("kernel:")) {
+							const target = workflows.get(dependency.slug);
+							assert(target);
+							pending.push(target);
+						}
 					}
 				}
-			}),
-		testTimeout,
+				return { scripts: [...visited], selectors: [...selectors].sort() };
+			};
+			const manual = closure("import");
+			const integration = closure("integration");
+			expect(manual.selectors).toEqual(["source-parser"]);
+			expect(manual.scripts.filter((slug) => slug.startsWith("integration."))).toEqual([]);
+			expect(integration.selectors).toEqual(["integration-adapter"]);
+			for (const collector of [
+				"import.spotify",
+				"import.netflix",
+				"import.trakt",
+				"import.trakt-export",
+				"import.media-history",
+			]) {
+				expect(integration.scripts).not.toContain(collector);
+			}
+			for (const provider of declaredManifest.integrationProviders) {
+				if (provider.lot === "push") {
+					continue;
+				}
+				const selection = provider.plan?.selections["integration-adapter"];
+				assert(selection);
+				for (const adapter of "value" in selection
+					? [selection.value]
+					: Object.values(selection.cases)) {
+					expect(integration.scripts).toContain(adapter);
+				}
+			}
+		}),
 	);
 
 	test.effect(
@@ -189,6 +185,5 @@ layer(pluginLoadLayer, { excludeTestServices: true })((test) => {
 					spotify: ["spotifyClientId", "spotifyClientSecret"],
 				});
 			}),
-		testTimeout,
 	);
 });

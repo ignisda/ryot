@@ -16,9 +16,8 @@ import {
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { PLUGIN_PACKAGE_ID } from "../../../shared/plugin-identity";
 import { preferenceSettings } from "../../../tests/client/draft-fixtures";
@@ -305,78 +304,75 @@ const settle = (assert: () => void) =>
 	);
 
 describe("fitness home", () => {
-	it.live(
-		"keeps loaded panels visible while foreground refresh uses current rolling windows",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const now = DateTime.toEpochMillis(yield* DateTime.now);
-				yield* Effect.promise(() => clock.setTime(now));
-				yield* Effect.gen(function* () {
-					const { page, answerPending } = openHome(
-						{ goal: 5, workouts: true, metrics: [pinnedMetric] },
-						clock,
-					);
-					answerCurrent = answerPending;
-					yield* settle(() => {
-						expect(body.getByText("3 sets with personal bests in the last 30 days")).toBeTruthy();
-						expect(
-							within(body.getByRole("region", { name: "Weekly goal" })).getByText("of 5 workouts"),
-						).toBeTruthy();
-						expect(
-							body.getByText(
-								"From logged sets. A set counts 1 toward primary muscles and ½ toward secondary; stabilizers excluded.",
-							),
-						).toBeTruthy();
-					});
-					const count = page.queryRequests().length;
-					const previous = page
-						.queryRequests()
-						.findLast((request) => "activity" in bindTestRequest(request.request).queries);
-					yield* Effect.promise(() => clock.advance(24 * HOUR_MS));
-					page.send({ type: "page-refresh" });
-					yield* Effect.promise(() => clock.advance(0));
-					yield* Effect.promise(() => clock.advance(250));
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests().length).toBeGreaterThan(count)),
-					);
-					expect(
-						body.queryByText(/Loading (weekly goal|muscle activity|personal bests|measurements)/),
-					).toBeNull();
+	it.live("keeps loaded panels visible while foreground refresh uses current rolling windows", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const now = DateTime.toEpochMillis(yield* DateTime.now);
+			yield* Effect.promise(() => clock.setTime(now));
+			yield* Effect.gen(function* () {
+				const { page, answerPending } = openHome(
+					{ goal: 5, workouts: true, metrics: [pinnedMetric] },
+					clock,
+				);
+				answerCurrent = answerPending;
+				yield* settle(() => {
 					expect(body.getByText("3 sets with personal bests in the last 30 days")).toBeTruthy();
 					expect(
 						within(body.getByRole("region", { name: "Weekly goal" })).getByText("of 5 workouts"),
 					).toBeTruthy();
-					const refreshed = page
-						.queryRequests()
-						.slice(count)
-						.filter((request) => "activity" in bindTestRequest(request.request).queries);
-					expect(refreshed).toHaveLength(1);
 					expect(
-						bindTestRequest(refreshed[0]?.request, {
-							reportingTimeZone: "UTC",
-							now: DateTime.toDateUtc(DateTime.makeUnsafe(now + 24 * HOUR_MS)),
-						}),
-					).not.toEqual(
-						bindTestRequest(previous?.request, {
-							reportingTimeZone: "UTC",
-							now: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
-						}),
-					);
-					answerPending();
-					yield* settle(() =>
-						expect(body.getByText("3 sets with personal bests in the last 30 days")).toBeTruthy(),
-					);
-				}).pipe(
-					Effect.ensuring(
-						Effect.promise(() => {
-							disposePluginBridges();
-							return clock.dispose();
-						}),
-					),
+						body.getByText(
+							"From logged sets. A set counts 1 toward primary muscles and ½ toward secondary; stabilizers excluded.",
+						),
+					).toBeTruthy();
+				});
+				const count = page.queryRequests().length;
+				const previous = page
+					.queryRequests()
+					.findLast((request) => "activity" in bindTestRequest(request.request).queries);
+				yield* Effect.promise(() => clock.advance(24 * HOUR_MS));
+				page.send({ type: "page-refresh" });
+				yield* Effect.promise(() => clock.advance(0));
+				yield* Effect.promise(() => clock.advance(250));
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests().length).toBeGreaterThan(count)),
 				);
-			}),
-		testTimeout,
+				expect(
+					body.queryByText(/Loading (weekly goal|muscle activity|personal bests|measurements)/),
+				).toBeNull();
+				expect(body.getByText("3 sets with personal bests in the last 30 days")).toBeTruthy();
+				expect(
+					within(body.getByRole("region", { name: "Weekly goal" })).getByText("of 5 workouts"),
+				).toBeTruthy();
+				const refreshed = page
+					.queryRequests()
+					.slice(count)
+					.filter((request) => "activity" in bindTestRequest(request.request).queries);
+				expect(refreshed).toHaveLength(1);
+				expect(
+					bindTestRequest(refreshed[0]?.request, {
+						reportingTimeZone: "UTC",
+						now: DateTime.toDateUtc(DateTime.makeUnsafe(now + 24 * HOUR_MS)),
+					}),
+				).not.toEqual(
+					bindTestRequest(previous?.request, {
+						reportingTimeZone: "UTC",
+						now: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+					}),
+				);
+				answerPending();
+				yield* settle(() =>
+					expect(body.getByText("3 sets with personal bests in the last 30 days")).toBeTruthy(),
+				);
+			}).pipe(
+				Effect.ensuring(
+					Effect.promise(() => {
+						disposePluginBridges();
+						return clock.dispose();
+					}),
+				),
+			);
+		}),
 	);
 
 	it.live.each([{ pro: false }, { pro: true }])(
@@ -404,35 +400,31 @@ describe("fitness home", () => {
 					expect(request.request.arguments).toMatchObject({ range: "rolling-30" });
 				}
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"offers Resume for a device draft and navigates to the editor",
-		() =>
-			Effect.gen(function* () {
-				const { page, answerPending } = openHome({
-					workouts: true,
-					storedDraft: yield* storedEditorDraft({ name: "Push", startedAt: hoursAgo(1) }),
-				});
-				answerCurrent = answerPending;
-				yield* settle(() => {
-					const banner = body.getByRole("region", { name: "Workout in progress" });
-					expect(within(banner).getByText("Push")).toBeTruthy();
-				});
-				expect(body.queryByRole("button", { name: "Start empty workout" })).toBeNull();
-				fireEvent.click(
-					within(body.getByRole("region", { name: "Workout in progress" })).getByRole("button", {
-						name: "Resume workout",
-					}),
-				);
-				yield* settle(() =>
-					expect(
-						page.clientMessages().filter((message) => message.type === "navigate"),
-					).toHaveLength(1),
-				);
-			}),
-		testTimeout,
+	it.live("offers Resume for a device draft and navigates to the editor", () =>
+		Effect.gen(function* () {
+			const { page, answerPending } = openHome({
+				workouts: true,
+				storedDraft: yield* storedEditorDraft({ name: "Push", startedAt: hoursAgo(1) }),
+			});
+			answerCurrent = answerPending;
+			yield* settle(() => {
+				const banner = body.getByRole("region", { name: "Workout in progress" });
+				expect(within(banner).getByText("Push")).toBeTruthy();
+			});
+			expect(body.queryByRole("button", { name: "Start empty workout" })).toBeNull();
+			fireEvent.click(
+				within(body.getByRole("region", { name: "Workout in progress" })).getByRole("button", {
+					name: "Resume workout",
+				}),
+			);
+			yield* settle(() =>
+				expect(page.clientMessages().filter((message) => message.type === "navigate")).toHaveLength(
+					1,
+				),
+			);
+		}),
 	);
 });
 
@@ -442,39 +434,33 @@ const openSection = (scenario: Scenario) => {
 };
 
 describe("start workout section", () => {
-	it.live(
-		"offers Resume instead while a workout is in progress",
-		() =>
-			Effect.gen(function* () {
-				openSection({
-					workouts: true,
-					storedDraft: yield* storedEditorDraft({ name: "Legs", startedAt: hoursAgo(1) }),
-				});
-				yield* settle(() =>
-					expect(
-						within(body.getByRole("region", { name: "Workout in progress" })).getByText("Legs"),
-					).toBeTruthy(),
-				);
-				expect(body.queryByRole("link", { name: /Blank workout/ })).toBeNull();
-			}),
-		testTimeout,
+	it.live("offers Resume instead while a workout is in progress", () =>
+		Effect.gen(function* () {
+			openSection({
+				workouts: true,
+				storedDraft: yield* storedEditorDraft({ name: "Legs", startedAt: hoursAgo(1) }),
+			});
+			yield* settle(() =>
+				expect(
+					within(body.getByRole("region", { name: "Workout in progress" })).getByText("Legs"),
+				).toBeTruthy(),
+			);
+			expect(body.queryByRole("link", { name: /Blank workout/ })).toBeNull();
+		}),
 	);
 
-	it.live(
-		"lists the latest templates, the latest workout without one, and a blank start",
-		() =>
-			Effect.gen(function* () {
-				openSection({ workouts: true });
-				yield* settle(() =>
-					expect(body.getAllByRole("link").map((link) => link.textContent)).toEqual([
-						"Push9 exercises",
-						"Pull9 exercises",
-						"Arms9 exercises",
-						"LegsRepeat · Last done 2 days ago",
-						"Blank workoutAdd exercises as you go",
-					]),
-				);
-			}),
-		testTimeout,
+	it.live("lists the latest templates, the latest workout without one, and a blank start", () =>
+		Effect.gen(function* () {
+			openSection({ workouts: true });
+			yield* settle(() =>
+				expect(body.getAllByRole("link").map((link) => link.textContent)).toEqual([
+					"Push9 exercises",
+					"Pull9 exercises",
+					"Arms9 exercises",
+					"LegsRepeat · Last done 2 days ago",
+					"Blank workoutAdd exercises as you go",
+				]),
+			);
+		}),
 	);
 });

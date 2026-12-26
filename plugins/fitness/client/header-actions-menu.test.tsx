@@ -6,9 +6,8 @@ import { RyotProvider } from "@ryot-io/plugin-client-sdk/react";
 import { createTestRyotClock, TestI18nProvider } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { getByRole, queryByRole, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { Deferred } from "effect";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -43,71 +42,64 @@ const mount = (adapter: Partial<RyotClientAdapter>, children: ReactNode) => {
 
 const menu = (name: string) => within(getByRole(document.body, "menu", { name }));
 
-it.live(
-	"opens reminders from the menu and disables only that item while pending",
-	() =>
-		Effect.gen(function* () {
-			const release = yield* Deferred.make<void>();
-			const requests: unknown[] = [];
-			const mounted = mount(
-				{
-					manageReminders: (request) =>
-						Effect.gen(function* () {
-							requests.push(request);
-							yield* Deferred.await(release);
-							return { kind: "cancelled" };
-						}),
-				},
-				<HeaderActionsMenu
-					entityId="exercise-1"
-					label={testText("More exercise actions")}
-					items={[{ key: "other", onSelect: () => undefined, label: testText("Other action") }]}
-				/>,
-			);
+it.live("opens reminders from the menu and disables only that item while pending", () =>
+	Effect.gen(function* () {
+		const release = yield* Deferred.make<void>();
+		const requests: unknown[] = [];
+		const mounted = mount(
+			{
+				manageReminders: (request) =>
+					Effect.gen(function* () {
+						requests.push(request);
+						yield* Deferred.await(release);
+						return { kind: "cancelled" };
+					}),
+			},
+			<HeaderActionsMenu
+				entityId="exercise-1"
+				label={testText("More exercise actions")}
+				items={[{ key: "other", onSelect: () => undefined, label: testText("Other action") }]}
+			/>,
+		);
 
-			try {
-				expect(queryByRole(mounted.container, "button", { name: "Reminders" })).toBeNull();
-				const trigger = getByRole(mounted.container, "button", { name: "More exercise actions" });
-				act(() => trigger.click());
-				act(() =>
-					menu("More exercise actions").getByRole("menuitem", { name: "Reminders" }).click(),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							queryByRole(document.body, "menu", { name: "More exercise actions" }),
-						).toBeNull(),
-					),
-				);
-				act(() => trigger.click());
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							menu("More exercise actions")
-								.getByRole("menuitem", { name: "Reminders" })
-								.getAttribute("aria-disabled"),
-						).toBe("true"),
-					),
-				);
-				expect(
-					menu("More exercise actions")
-						.getByRole("menuitem", { name: "Other action" })
-						.getAttribute("aria-disabled"),
-				).toBeNull();
-				expect(requests).toEqual([{ entityId: "exercise-1" }]);
-				yield* Deferred.succeed(release, undefined);
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							menu("More exercise actions")
-								.getByRole("menuitem", { name: "Reminders" })
-								.getAttribute("aria-disabled"),
-						).toBeNull(),
-					),
-				);
-			} finally {
-				mounted.unmount();
-			}
-		}),
-	testTimeout,
+		try {
+			expect(queryByRole(mounted.container, "button", { name: "Reminders" })).toBeNull();
+			const trigger = getByRole(mounted.container, "button", { name: "More exercise actions" });
+			act(() => trigger.click());
+			act(() => menu("More exercise actions").getByRole("menuitem", { name: "Reminders" }).click());
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(queryByRole(document.body, "menu", { name: "More exercise actions" })).toBeNull(),
+				),
+			);
+			act(() => trigger.click());
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						menu("More exercise actions")
+							.getByRole("menuitem", { name: "Reminders" })
+							.getAttribute("aria-disabled"),
+					).toBe("true"),
+				),
+			);
+			expect(
+				menu("More exercise actions")
+					.getByRole("menuitem", { name: "Other action" })
+					.getAttribute("aria-disabled"),
+			).toBeNull();
+			expect(requests).toEqual([{ entityId: "exercise-1" }]);
+			yield* Deferred.succeed(release, undefined);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						menu("More exercise actions")
+							.getByRole("menuitem", { name: "Reminders" })
+							.getAttribute("aria-disabled"),
+					).toBeNull(),
+				),
+			);
+		} finally {
+			mounted.unmount();
+		}
+	}),
 );

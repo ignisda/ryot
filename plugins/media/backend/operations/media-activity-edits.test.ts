@@ -13,8 +13,7 @@ import type { LocalMessage } from "@ryot-io/plugin-kit/messages";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type {
 	MediaActivityPatch,
@@ -217,219 +216,189 @@ describe("media activity update", () => {
 					updateItem(yield* update({ episodeEntityId: "episode-2" }, host, episodeSnapshot)).patch,
 				).toEqual<unknown>({ entityId: "episode-2" });
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"clears the episode link of reviews naming a record in the same write as it moves",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					scopeRevision: 7,
-					events: [episodeCompletion],
-					namingReviews: ["review-1", "review-2"],
-					episodeParents: { "episode-1": "show-1", "episode-2": "show-1" },
-				});
-				const result = yield* update({ episodeEntityId: "episode-2" }, host, episodeSnapshot);
-				expect(result.output).toEqual({ count: 1 });
-				expect(result.changes?.events?.baselines).toEqual<unknown>([
-					{ revision: 7, entityId: "episode-1" },
-				]);
-				expect(eventChanges(result).map((change) => change.itemIdentity)).toEqual([
-					"update:event-1",
-					"update:review-1",
-					"update:review-2",
-				]);
-				expect(updateItem(result, 0).expected).toEqual<unknown>({
-					...episodeSnapshot,
-					kind: "fields",
-				});
-				expect(updateItem(result, 1)).toEqual<unknown>({
-					eventId: "review-1",
-					patch: { properties: { set: {}, remove: ["consumptionEventId"] } },
-				});
-				expect(updateItem(result, 2)).toEqual<unknown>({
-					eventId: "review-2",
-					patch: { properties: { set: {}, remove: ["consumptionEventId"] } },
-				});
-			}),
-		testTimeout,
+	it.live("clears the episode link of reviews naming a record in the same write as it moves", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				scopeRevision: 7,
+				events: [episodeCompletion],
+				namingReviews: ["review-1", "review-2"],
+				episodeParents: { "episode-1": "show-1", "episode-2": "show-1" },
+			});
+			const result = yield* update({ episodeEntityId: "episode-2" }, host, episodeSnapshot);
+			expect(result.output).toEqual({ count: 1 });
+			expect(result.changes?.events?.baselines).toEqual<unknown>([
+				{ revision: 7, entityId: "episode-1" },
+			]);
+			expect(eventChanges(result).map((change) => change.itemIdentity)).toEqual([
+				"update:event-1",
+				"update:review-1",
+				"update:review-2",
+			]);
+			expect(updateItem(result, 0).expected).toEqual<unknown>({
+				...episodeSnapshot,
+				kind: "fields",
+			});
+			expect(updateItem(result, 1)).toEqual<unknown>({
+				eventId: "review-1",
+				patch: { properties: { set: {}, remove: ["consumptionEventId"] } },
+			});
+			expect(updateItem(result, 2)).toEqual<unknown>({
+				eventId: "review-2",
+				patch: { properties: { set: {}, remove: ["consumptionEventId"] } },
+			});
+		}),
 	);
 
-	it.live(
-		"leaves reviews linked when the record stays on its episode",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					events: [episodeCompletion],
-					namingReviews: ["review-1"],
-					episodeParents: { "episode-1": "show-1" },
-				});
-				const result = yield* update(
-					{ details: { timeSpent: 20 }, episodeEntityId: "episode-1" },
-					host,
-					episodeSnapshot,
-				);
-				expect(eventChanges(result)).toHaveLength(1);
-				expect(result.changes?.events?.baselines).toBeUndefined();
-			}),
-		testTimeout,
+	it.live("leaves reviews linked when the record stays on its episode", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				events: [episodeCompletion],
+				namingReviews: ["review-1"],
+				episodeParents: { "episode-1": "show-1" },
+			});
+			const result = yield* update(
+				{ details: { timeSpent: 20 }, episodeEntityId: "episode-1" },
+				host,
+				episodeSnapshot,
+			);
+			expect(eventChanges(result)).toHaveLength(1);
+			expect(result.changes?.events?.baselines).toBeUndefined();
+		}),
 	);
 
-	it.live(
-		"moves a show record to an episode of another season of the same show",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					events: [{ ...episodeCompletion, eventSchemaSlug: "progress" }],
-					episodeParents: { "episode-1": "show-1", "special-1": "show-1" },
-				});
-				expect(
-					updateItem(
-						yield* update(
-							{ progressPercent: 40, episodeEntityId: "special-1" },
-							host,
-							episodeSnapshot,
-						),
-					).patch,
-				).toEqual<unknown>({
-					entityId: "special-1",
-					properties: { remove: ["position"], set: { progressPercent: 40 } },
-				});
-			}),
-		testTimeout,
+	it.live("moves a show record to an episode of another season of the same show", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				events: [{ ...episodeCompletion, eventSchemaSlug: "progress" }],
+				episodeParents: { "episode-1": "show-1", "special-1": "show-1" },
+			});
+			expect(
+				updateItem(
+					yield* update(
+						{ progressPercent: 40, episodeEntityId: "special-1" },
+						host,
+						episodeSnapshot,
+					),
+				).patch,
+			).toEqual<unknown>({
+				entityId: "special-1",
+				properties: { remove: ["position"], set: { progressPercent: 40 } },
+			});
+		}),
 	);
 
-	it.live(
-		"rejects a move to an episode of another parent",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					events: [episodeCompletion],
-					episodeParents: { "episode-1": "show-1", "episode-9": "show-2" },
-				});
-				expect(
-					yield* rejection(update({ episodeEntityId: "episode-9" }, host, episodeSnapshot)),
-				).toEqual(
-					catalogMessage("rejection.activity.episode-move-other-parent", { parent: "show" }),
-				);
-			}),
-		testTimeout,
+	it.live("rejects a move to an episode of another parent", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				events: [episodeCompletion],
+				episodeParents: { "episode-1": "show-1", "episode-9": "show-2" },
+			});
+			expect(
+				yield* rejection(update({ episodeEntityId: "episode-9" }, host, episodeSnapshot)),
+			).toEqual(catalogMessage("rejection.activity.episode-move-other-parent", { parent: "show" }));
+		}),
 	);
 
-	it.live(
-		"rejects a move to an episode that is not visible or of another kind",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					events: [episodeCompletion],
-					episodeParents: { "episode-1": "show-1" },
-				});
-				expect(
-					yield* rejection(update({ episodeEntityId: "hidden-1" }, host, episodeSnapshot)),
-				).toEqual(catalogMessage("rejection.activity.episode-unavailable"));
-			}),
-		testTimeout,
+	it.live("rejects a move to an episode that is not visible or of another kind", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				events: [episodeCompletion],
+				episodeParents: { "episode-1": "show-1" },
+			});
+			expect(
+				yield* rejection(update({ episodeEntityId: "hidden-1" }, host, episodeSnapshot)),
+			).toEqual(catalogMessage("rejection.activity.episode-unavailable"));
+		}),
 	);
 
 	it.live.each([
 		{ event: movieCompletion, name: "a movie completion" },
 		{ name: "an anime completion", event: { ...movieCompletion, entitySchemaSlug: "anime" } },
-	])(
-		"rejects an episode move on $name",
-		({ event }) =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					events: [event],
-					episodeParents: { "episode-1": "show-1", "episode-2": "show-1" },
-				});
-				yield* rejection(update({ episodeEntityId: "episode-2" }, host, episodeSnapshot));
-			}),
-		testTimeout,
+	])("rejects an episode move on $name", ({ event }) =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				events: [event],
+				episodeParents: { "episode-1": "show-1", "episode-2": "show-1" },
+			});
+			yield* rejection(update({ episodeEntityId: "episode-2" }, host, episodeSnapshot));
+		}),
 	);
 
-	it.effect(
-		"edits an independent item without changing its retained source facts",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					events: [
-						{
-							id: "event-1",
-							entitySchemaSlug: "manga",
-							eventSchemaSlug: "item-complete",
-							properties: {
-								sourceRun: "original",
-								position: { position: 12.5, unit: "chapters" },
-								consumptionBasis: { unit: "chapters", property: "chapters" },
-							},
+	it.effect("edits an independent item without changing its retained source facts", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				events: [
+					{
+						id: "event-1",
+						entitySchemaSlug: "manga",
+						eventSchemaSlug: "item-complete",
+						properties: {
+							sourceRun: "original",
+							position: { position: 12.5, unit: "chapters" },
+							consumptionBasis: { unit: "chapters", property: "chapters" },
 						},
-					],
-				});
-				expect(
-					updateItem(yield* update({ position: { position: 3.5, unit: "volumes" } }, host)).patch,
-				).toEqual({
-					properties: { remove: [], set: { position: { position: 3.5, unit: "volumes" } } },
-				});
-			}),
-		testTimeout,
+					},
+				],
+			});
+			expect(
+				updateItem(yield* update({ position: { position: 3.5, unit: "volumes" } }, host)).patch,
+			).toEqual({
+				properties: { remove: [], set: { position: { position: 3.5, unit: "volumes" } } },
+			});
+		}),
 	);
-	it.live(
-		"patches dates, source, and time spent under the full precondition",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ events: [movieCompletion] });
-				expect(
-					yield* update(
-						{
-							details: { timeSpent: 95, consumedOn: null },
-							when: {
-								kind: "time",
-								startedOn: "2026-03-04T12:00:00.000Z",
-								finishedOn: "2026-03-05T12:00:00.000Z",
-							},
+	it.live("patches dates, source, and time spent under the full precondition", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ events: [movieCompletion] });
+			expect(
+				yield* update(
+					{
+						details: { timeSpent: 95, consumedOn: null },
+						when: {
+							kind: "time",
+							startedOn: "2026-03-04T12:00:00.000Z",
+							finishedOn: "2026-03-05T12:00:00.000Z",
 						},
-						host,
-					),
-				).toEqual<unknown>({
-					output: { count: 1 },
-					changes: {
-						events: {
-							changes: [
-								{
-									kind: "update",
-									itemIdentity: "update:event-1",
-									item: {
-										eventId: "event-1",
-										expected: { ...expected, kind: "fields" },
-										patch: {
-											occurredAt: "2026-03-05T12:00:00.000Z",
-											properties: {
-												remove: ["calendarDate", "dateUnknown", "consumedOn"],
-												set: { timeSpent: 95, startedOn: "2026-03-04T12:00:00.000Z" },
-											},
+					},
+					host,
+				),
+			).toEqual<unknown>({
+				output: { count: 1 },
+				changes: {
+					events: {
+						changes: [
+							{
+								kind: "update",
+								itemIdentity: "update:event-1",
+								item: {
+									eventId: "event-1",
+									expected: { ...expected, kind: "fields" },
+									patch: {
+										occurredAt: "2026-03-05T12:00:00.000Z",
+										properties: {
+											remove: ["calendarDate", "dateUnknown", "consumedOn"],
+											set: { timeSpent: 95, startedOn: "2026-03-04T12:00:00.000Z" },
 										},
 									},
 								},
-							],
-						},
+							},
+						],
 					},
-				});
-			}),
-		testTimeout,
+				},
+			});
+		}),
 	);
 
-	it.live(
-		"moves a backlog entry to the finish it now comes after",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ backlog: ["backlog-1"], events: [movieCompletion] });
-				const finishedOn = "2026-03-05T12:00:00.000Z";
-				expect(
-					updateItem(yield* update({ when: { finishedOn, kind: "time" } }, host), 1),
-				).toMatchObject({ eventId: "backlog-1", patch: { occurredAt: finishedOn } });
-			}),
-		testTimeout,
+	it.live("moves a backlog entry to the finish it now comes after", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ backlog: ["backlog-1"], events: [movieCompletion] });
+			const finishedOn = "2026-03-05T12:00:00.000Z";
+			expect(
+				updateItem(yield* update({ when: { finishedOn, kind: "time" } }, host), 1),
+			).toMatchObject({ eventId: "backlog-1", patch: { occurredAt: finishedOn } });
+		}),
 	);
 
 	it.live(
@@ -455,77 +424,56 @@ describe("media activity update", () => {
 					properties: { remove: ["dateUnknown"], set: { startedOn, calendarDate: "2026-03-01" } },
 				});
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"marks the date unknown without moving the recorded time",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ events: [movieCompletion] });
-				expect(updateItem(yield* update({ when: { kind: "unknown" } }, host)).patch).toEqual({
-					properties: { set: { dateUnknown: true }, remove: ["calendarDate", "startedOn"] },
-				});
-			}),
-		testTimeout,
+	it.live("marks the date unknown without moving the recorded time", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ events: [movieCompletion] });
+			expect(updateItem(yield* update({ when: { kind: "unknown" } }, host)).patch).toEqual({
+				properties: { set: { dateUnknown: true }, remove: ["calendarDate", "startedOn"] },
+			});
+		}),
 	);
 
-	it.live(
-		"writes a cumulative position on positional media",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					events: [
-						{
-							id: "event-1",
-							properties: {},
-							entitySchemaSlug: "manga",
-							eventSchemaSlug: "progress",
-						},
-					],
-				});
-				expect(
-					updateItem(
-						yield* update({ position: { volume: 2, position: 12.5, unit: "chapters" } }, host),
-					).patch,
-				).toEqual({
-					properties: {
-						remove: [],
-						set: { position: { volume: 2, position: 12.5, unit: "chapters" } },
-					},
-				});
-			}),
-		testTimeout,
+	it.live("writes a cumulative position on positional media", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				events: [
+					{ id: "event-1", properties: {}, entitySchemaSlug: "manga", eventSchemaSlug: "progress" },
+				],
+			});
+			expect(
+				updateItem(
+					yield* update({ position: { volume: 2, position: 12.5, unit: "chapters" } }, host),
+				).patch,
+			).toEqual({
+				properties: {
+					remove: [],
+					set: { position: { volume: 2, position: 12.5, unit: "chapters" } },
+				},
+			});
+		}),
 	);
 
-	it.live(
-		"allows only plugin-owned lifecycle events on media and episode schemas",
-		() =>
-			Effect.gen(function* () {
-				const { host, documents } = recordingHost({ events: [movieCompletion] });
-				yield* update({ details: { consumedOn: ["Plex"] } }, host);
-				const nodes = ryotqlDocumentNodes(
-					documents.find(({ queries }) => queries["allowed"] !== undefined)?.queries["allowed"],
-				);
-				for (const slug of ["complete", "progress", "dropped", "on_hold", "backlog"]) {
-					expect(nodes).toContainEqual({ value: slug, type: "literal" });
-				}
-				for (const slug of ["show-episode", "podcast-episode", "movie", "anime"]) {
-					expect(nodes).toContainEqual({ value: slug, type: "literal" });
-				}
-				for (const slug of [
-					"list-state",
-					"add-to-media-library",
-					"review",
-					"collection",
-					"genre",
-				]) {
-					expect(nodes).not.toContainEqual({ value: slug, type: "literal" });
-				}
-				expect(nodes).toContainEqual({ type: "pluginId", reference: { kind: "self" } });
-				expect(nodes).not.toContainEqual({ type: "pluginId", reference: { kind: "kernel" } });
-			}),
-		testTimeout,
+	it.live("allows only plugin-owned lifecycle events on media and episode schemas", () =>
+		Effect.gen(function* () {
+			const { host, documents } = recordingHost({ events: [movieCompletion] });
+			yield* update({ details: { consumedOn: ["Plex"] } }, host);
+			const nodes = ryotqlDocumentNodes(
+				documents.find(({ queries }) => queries["allowed"] !== undefined)?.queries["allowed"],
+			);
+			for (const slug of ["complete", "progress", "dropped", "on_hold", "backlog"]) {
+				expect(nodes).toContainEqual({ value: slug, type: "literal" });
+			}
+			for (const slug of ["show-episode", "podcast-episode", "movie", "anime"]) {
+				expect(nodes).toContainEqual({ value: slug, type: "literal" });
+			}
+			for (const slug of ["list-state", "add-to-media-library", "review", "collection", "genre"]) {
+				expect(nodes).not.toContainEqual({ value: slug, type: "literal" });
+			}
+			expect(nodes).toContainEqual({ type: "pluginId", reference: { kind: "self" } });
+			expect(nodes).not.toContainEqual({ type: "pluginId", reference: { kind: "kernel" } });
+		}),
 	);
 
 	it.live.each([
@@ -570,94 +518,76 @@ describe("media activity update", () => {
 		readonly reason: LocalMessage;
 		readonly patch: MediaActivityPatch;
 		readonly event: Omit<StoredEvent, "id" | "properties">;
-	}[])(
-		"refuses $name as a typed rejection",
-		({ event, patch, reason }) =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ events: [{ ...event, id: "event-1", properties: {} }] });
-				expect(yield* rejection(update(patch, host))).toEqual(reason);
-			}),
-		testTimeout,
+	}[])("refuses $name as a typed rejection", ({ event, patch, reason }) =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ events: [{ ...event, id: "event-1", properties: {} }] });
+			expect(yield* rejection(update(patch, host))).toEqual(reason);
+		}),
 	);
 
-	it.live(
-		"refuses a stored record carrying keys its schema no longer declares",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({
-					events: [{ ...movieCompletion, properties: { legacyRating: 3 } }],
-				});
-				expect(yield* rejection(update({ details: { consumedOn: ["Plex"] } }, host))).toEqual(
-					catalogMessage("rejection.record.uneditable"),
-				);
-			}),
-		testTimeout,
+	it.live("refuses a stored record carrying keys its schema no longer declares", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({
+				events: [{ ...movieCompletion, properties: { legacyRating: 3 } }],
+			});
+			expect(yield* rejection(update({ details: { consumedOn: ["Plex"] } }, host))).toEqual(
+				catalogMessage("rejection.record.uneditable"),
+			);
+		}),
 	);
 });
 
 describe("media activity delete", () => {
-	it.live(
-		"reads every chunk of ids, then deletes them all in one change set",
-		() =>
-			Effect.gen(function* () {
-				const ids = eventIds(250);
-				const { host, documents } = recordingHost({ events: movieCompletions(ids) });
-				const result = yield* remove({ eventIds: ids }, host);
-				expect(result.output).toEqual({ count: 250 });
-				expect(deletedIds(result)).toEqual<unknown>(ids);
-				expect(eventChanges(result).map((change) => change.itemIdentity)).toEqual(
-					ids.map((id) => `delete:${id}`),
-				);
-				expect(documents).toHaveLength(6);
-			}),
-		testTimeout,
+	it.live("reads every chunk of ids, then deletes them all in one change set", () =>
+		Effect.gen(function* () {
+			const ids = eventIds(250);
+			const { host, documents } = recordingHost({ events: movieCompletions(ids) });
+			const result = yield* remove({ eventIds: ids }, host);
+			expect(result.output).toEqual({ count: 250 });
+			expect(deletedIds(result)).toEqual<unknown>(ids);
+			expect(eventChanges(result).map((change) => change.itemIdentity)).toEqual(
+				ids.map((id) => `delete:${id}`),
+			);
+			expect(documents).toHaveLength(6);
+		}),
 	);
 
-	it.live(
-		"refuses the whole request when any chunk holds a disallowed record",
-		() =>
-			Effect.gen(function* () {
-				const ids = eventIds(150);
-				const { host } = recordingHost({
-					disallowed: ["event-140"],
-					events: movieCompletions(ids),
-				});
-				expect(yield* rejection(remove({ eventIds: ids }, host))).toEqual(
-					catalogMessage("rejection.record.activity-only-delete"),
-				);
-			}),
-		testTimeout,
+	it.live("refuses the whole request when any chunk holds a disallowed record", () =>
+		Effect.gen(function* () {
+			const ids = eventIds(150);
+			const { host } = recordingHost({ disallowed: ["event-140"], events: movieCompletions(ids) });
+			expect(yield* rejection(remove({ eventIds: ids }, host))).toEqual(
+				catalogMessage("rejection.record.activity-only-delete"),
+			);
+		}),
 	);
 
-	it.live(
-		"deletes only the records that resolve",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ events: [movieCompletion] });
-				const result = yield* remove({ eventIds: ["event-1", "gone"] }, host);
-				expect(result.output).toEqual<unknown>({
-					count: 1,
-					followUps: {
-						undo: true,
-						operationSlug: "media-activity-follow-up",
-						context: {
-							kind: "deleted",
-							events: [
-								{
-									entityId: "movie-1",
-									eventSchemaSlug: "complete",
-									occurredAt: "2026-03-01T12:00:00.000Z",
-									properties: { consumedOn: ["Netflix"] },
-								},
-							],
-						},
+	it.live("deletes only the records that resolve", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ events: [movieCompletion] });
+			const result = yield* remove({ eventIds: ["event-1", "gone"] }, host);
+			expect(result.output).toEqual<unknown>({
+				count: 1,
+				followUps: {
+					undo: true,
+					operationSlug: "media-activity-follow-up",
+					context: {
+						kind: "deleted",
+						events: [
+							{
+								entityId: "movie-1",
+								eventSchemaSlug: "complete",
+								occurredAt: "2026-03-01T12:00:00.000Z",
+								properties: { consumedOn: ["Netflix"] },
+							},
+						],
 					},
-				});
-				expect(deletedIds(result)).toEqual<unknown>(["event-1"]);
-				const nothing = yield* remove({ eventIds: ["gone"] }, host);
-				expect(nothing).toEqual({ output: { count: 0 } });
-			}),
-		testTimeout,
+				},
+			});
+			expect(deletedIds(result)).toEqual<unknown>(["event-1"]);
+			const nothing = yield* remove({ eventIds: ["gone"] }, host);
+			expect(nothing).toEqual({ output: { count: 0 } });
+		}),
 	);
 
 	it.live(
@@ -689,56 +619,49 @@ describe("media activity delete", () => {
 					occurredAt: storedEventDefaults.occurredAt,
 				});
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"carries the precondition of a single-record delete and refuses it for a batch",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ events: [movieCompletion] });
-				const withPrecondition = yield* runSandboxTestScript(
+	it.live("carries the precondition of a single-record delete and refuses it for a batch", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ events: [movieCompletion] });
+			const withPrecondition = yield* runSandboxTestScript(
+				deleteDefinition,
+				{ expected, submittedAt, eventIds: ["event-1"], submissionId: "submission" },
+				host,
+				execution,
+			);
+			expect(eventChanges(withPrecondition)).toEqual<unknown>([
+				{
+					kind: "delete",
+					eventId: "event-1",
+					itemIdentity: "delete:event-1",
+					expected: { ...expected, kind: "fields" },
+				},
+			]);
+			const batch = yield* Effect.result(
+				runSandboxTestScript(
+					deleteDefinition,
+					{ expected, submittedAt, submissionId: "submission", eventIds: ["event-1", "event-2"] },
+					host,
+					execution,
+				),
+			);
+			expect(batch).toMatchObject({ _tag: "Failure", failure: { _tag: "SchemaError" } });
+		}),
+	);
+
+	it.live("fails a single-record delete whose record vanished as a stale baseline", () =>
+		Effect.gen(function* () {
+			const { host } = recordingHost({ events: [] });
+			const result = yield* Effect.flip(
+				runSandboxTestScript(
 					deleteDefinition,
 					{ expected, submittedAt, eventIds: ["event-1"], submissionId: "submission" },
 					host,
 					execution,
-				);
-				expect(eventChanges(withPrecondition)).toEqual<unknown>([
-					{
-						kind: "delete",
-						eventId: "event-1",
-						itemIdentity: "delete:event-1",
-						expected: { ...expected, kind: "fields" },
-					},
-				]);
-				const batch = yield* Effect.result(
-					runSandboxTestScript(
-						deleteDefinition,
-						{ expected, submittedAt, submissionId: "submission", eventIds: ["event-1", "event-2"] },
-						host,
-						execution,
-					),
-				);
-				expect(batch).toMatchObject({ _tag: "Failure", failure: { _tag: "SchemaError" } });
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"fails a single-record delete whose record vanished as a stale baseline",
-		() =>
-			Effect.gen(function* () {
-				const { host } = recordingHost({ events: [] });
-				const result = yield* Effect.flip(
-					runSandboxTestScript(
-						deleteDefinition,
-						{ expected, submittedAt, eventIds: ["event-1"], submissionId: "submission" },
-						host,
-						execution,
-					),
-				);
-				expect(result).toEqual(new StaleBaselineError({ conflict: "event-not-found" }));
-			}),
-		testTimeout,
+				),
+			);
+			expect(result).toEqual(new StaleBaselineError({ conflict: "event-not-found" }));
+		}),
 	);
 });

@@ -7,9 +7,8 @@ import {
 	routeLocation,
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { fixtureCatalogs } from "../../tests/client/catalog";
 import { fixtureRoutePageContext } from "../../tests/client/page-context";
@@ -52,69 +51,66 @@ const collectionRequests = (page: ReturnType<typeof mountPluginPage>) =>
 describe("PokemonPicker", () => {
 	afterEach(disposePluginBridges);
 
-	it.live(
-		"cancels a locally pushed choice without writing and pops host history",
-		() =>
-			Effect.gen(function* () {
-				const page = mountPluginPage(PokemonPicker, {
-					catalogs: fixtureCatalogs,
-					page: fixtureRoutePageContext(),
-					location: routeLocation("/", "keep=1"),
-				});
-				yield* replyChoices(page, 0);
+	it.live("cancels a locally pushed choice without writing and pops host history", () =>
+		Effect.gen(function* () {
+			const page = mountPluginPage(PokemonPicker, {
+				catalogs: fixtureCatalogs,
+				page: fixtureRoutePageContext(),
+				location: routeLocation("/", "keep=1"),
+			});
+			yield* replyChoices(page, 0);
 
-				fireEvent.click(
-					yield* Effect.promise(() =>
-						screen.findByRole("button", { name: "Add Charmander to collection" }),
-					),
-				);
+			fireEvent.click(
 				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(page.clientMessages()).toContainEqual({
-							mode: "push",
-							type: "page-search",
-							update: { entityId: "pokemon-2", dialog: "add-to-collection" },
-						}),
-					),
-				);
-				page.navigate(routeLocation("/", "keep=1&dialog=add-to-collection&entityId=pokemon-2"), {
-					index: 1,
-					key: "k1",
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.getByRole("dialog", { name: "Choose a collection" })).toBeTruthy(),
-					),
-				);
-				expect(
-					page.clientMessages().filter((message) => message.type === "overlay-state"),
-				).toHaveLength(0);
-				fireEvent.click(screen.getByRole("radio", { name: "Favorites" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							screen.getByRole("radio", { name: "Favorites" }).getAttribute("aria-checked"),
-						).toBe("true"),
-					),
-				);
-				fireEvent.click(screen.getByRole("button", { name: "Review" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.getByRole("heading", { name: "Review collection change" })).toBeTruthy(),
-					),
-				);
-				fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+					screen.findByRole("button", { name: "Add Charmander to collection" }),
+				),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(page.clientMessages()).toContainEqual({
+						mode: "push",
+						type: "page-search",
+						update: { entityId: "pokemon-2", dialog: "add-to-collection" },
+					}),
+				),
+			);
+			page.navigate(routeLocation("/", "keep=1&dialog=add-to-collection&entityId=pokemon-2"), {
+				index: 1,
+				key: "k1",
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.getByRole("dialog", { name: "Choose a collection" })).toBeTruthy(),
+				),
+			);
+			expect(
+				page.clientMessages().filter((message) => message.type === "overlay-state"),
+			).toHaveLength(0);
+			fireEvent.click(screen.getByRole("radio", { name: "Favorites" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						screen.getByRole("radio", { name: "Favorites" }).getAttribute("aria-checked"),
+					).toBe("true"),
+				),
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Review" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.getByRole("heading", { name: "Review collection change" })).toBeTruthy(),
+				),
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							page.clientMessages().filter((message) => message.type === "navigate-back"),
-						).toHaveLength(1),
-					),
-				);
-				expect(collectionRequests(page)).toHaveLength(0);
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						page.clientMessages().filter((message) => message.type === "navigate-back"),
+					).toHaveLength(1),
+				),
+			);
+			expect(collectionRequests(page)).toHaveLength(0);
+		}),
 	);
 
 	it.live(
@@ -204,6 +200,5 @@ describe("PokemonPicker", () => {
 					page.clientMessages().filter((message) => message.type === "navigate-back"),
 				).toHaveLength(0);
 			}),
-		testTimeout,
 	);
 });

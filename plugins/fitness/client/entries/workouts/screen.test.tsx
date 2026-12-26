@@ -18,10 +18,9 @@ import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import { encodeFilterParam } from "@ryot-io/ryotql-recipes/filters";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { chooseMenuItem } from "@ryot-io/testing/menus";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { PLUGIN_PACKAGE_ID } from "../../../shared/plugin-identity";
 import { preferenceSettings } from "../../../tests/client/draft-fixtures";
@@ -226,42 +225,36 @@ const changeMembersRequest = (page: ReturnType<typeof openPage>["page"]) =>
 	);
 
 describe("all workouts page", () => {
-	it.live(
-		"shows workout values while that workout's projections are pending",
-		() =>
-			Effect.gen(function* () {
-				answerCurrent = openPage({ projectionPending: true }).answerPending;
-				yield* settle(() => {
-					const card = body.getByRole("article", { name: "Legs" });
-					expect(card.textContent).toContain("100 kg × 5");
-					expect(card.textContent).toContain("1,000 kg");
-					expect(card.textContent).toContain("1 PR");
-				});
-			}),
-		testTimeout,
+	it.live("shows workout values while that workout's projections are pending", () =>
+		Effect.gen(function* () {
+			answerCurrent = openPage({ projectionPending: true }).answerPending;
+			yield* settle(() => {
+				const card = body.getByRole("article", { name: "Legs" });
+				expect(card.textContent).toContain("100 kg × 5");
+				expect(card.textContent).toContain("1,000 kg");
+				expect(card.textContent).toContain("1 PR");
+			});
+		}),
 	);
-	it.live(
-		"shows one processing note and keeps values while workout processing is pending",
-		() =>
-			Effect.gen(function* () {
-				answerCurrent = openPage({ processingPending: true }).answerPending;
-				const note = "Totals are updating and may change.";
+	it.live("shows one processing note and keeps values while workout processing is pending", () =>
+		Effect.gen(function* () {
+			answerCurrent = openPage({ processingPending: true }).answerPending;
+			const note = "Totals are updating and may change.";
+			yield* settle(() => {
+				const card = body.getByRole("article", { name: "Legs" });
+				expect(card.textContent).not.toContain(note);
+				expect(card.textContent).toContain("1 PR");
+				expect(card.textContent).toContain("1,000 kg");
+				expect(body.getAllByText(note)).toHaveLength(1);
+			});
+			for (const label of ["List view", "Table view"]) {
+				fireEvent.click(body.getByRole("radio", { name: label }));
 				yield* settle(() => {
-					const card = body.getByRole("article", { name: "Legs" });
-					expect(card.textContent).not.toContain(note);
-					expect(card.textContent).toContain("1 PR");
-					expect(card.textContent).toContain("1,000 kg");
 					expect(body.getAllByText(note)).toHaveLength(1);
+					expect(body.getAllByText(/1,000 kg/).length).toBeGreaterThan(0);
 				});
-				for (const label of ["List view", "Table view"]) {
-					fireEvent.click(body.getByRole("radio", { name: label }));
-					yield* settle(() => {
-						expect(body.getAllByText(note)).toHaveLength(1);
-						expect(body.getAllByText(/1,000 kg/).length).toBeGreaterThan(0);
-					});
-				}
-			}),
-		testTimeout,
+			}
+		}),
 	);
 
 	it.live.each([
@@ -283,70 +276,64 @@ describe("all workouts page", () => {
 				{ name: "1Y", disabled: false },
 			],
 		},
-	] as const)(
-		"offers summary periods by entitlement when Pro is $pro",
-		({ pro, periods }) =>
-			Effect.gen(function* () {
-				const { page, answerPending } = openPage({ pro });
-				answerCurrent = answerPending;
-				const summary = () => within(body.getByRole("region", { name: "Summary" }));
-				const period = () => summary().getByRole("radiogroup", { name: "Summary period" });
-				yield* settle(() => expect(summary().getByText("Workouts")).toBeTruthy());
+	] as const)("offers summary periods by entitlement when Pro is $pro", ({ pro, periods }) =>
+		Effect.gen(function* () {
+			const { page, answerPending } = openPage({ pro });
+			answerCurrent = answerPending;
+			const summary = () => within(body.getByRole("region", { name: "Summary" }));
+			const period = () => summary().getByRole("radiogroup", { name: "Summary period" });
+			yield* settle(() => expect(summary().getByText("Workouts")).toBeTruthy());
+			expect(
+				within(period())
+					.getAllByRole("radio")
+					.map((radio) => ({
+						name: radio.getAttribute("aria-label"),
+						disabled: radio.hasAttribute("disabled"),
+					})),
+			).toEqual<unknown>(periods);
+			fireEvent.click(within(period()).getByRole("radio", { name: pro ? "1Y" : "1Y · Pro" }));
+			yield* settle(() =>
 				expect(
-					within(period())
-						.getAllByRole("radio")
-						.map((radio) => ({
-							name: radio.getAttribute("aria-label"),
-							disabled: radio.hasAttribute("disabled"),
-						})),
-				).toEqual<unknown>(periods);
-				fireEvent.click(within(period()).getByRole("radio", { name: pro ? "1Y" : "1Y · Pro" }));
-				yield* settle(() =>
-					expect(
-						within(period()).getByRole("radio", { checked: true }).getAttribute("aria-label"),
-					).toBe(pro ? "1Y" : "1M"),
-				);
-				expect(body.queryByText(/Couldn't load/)).toBeNull();
-				expect(
-					page
-						.queryRequests()
-						.some((request) => request.request.arguments?.["range"] === "rolling-365"),
-				).toBe(pro);
-			}),
-		testTimeout,
+					within(period()).getByRole("radio", { checked: true }).getAttribute("aria-label"),
+				).toBe(pro ? "1Y" : "1M"),
+			);
+			expect(body.queryByText(/Couldn't load/)).toBeNull();
+			expect(
+				page
+					.queryRequests()
+					.some((request) => request.request.arguments?.["range"] === "rolling-365"),
+			).toBe(pro);
+		}),
 	);
 
-	it.live(
-		"shows the table layout and expands list rows into every exercise",
-		() =>
-			Effect.gen(function* () {
-				answerCurrent = openPage({}, "?layout=table").answerPending;
-				yield* settle(() =>
-					expect(body.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual([
-						"Date",
-						"Workout",
-						"Muscles",
-						"Duration",
-						"Exercises",
-						"Sets",
-						"Volume",
-						"PRs",
-					]),
-				);
-				disposePluginBridges();
-				answerCurrent = openPage({}, "?layout=list").answerPending;
-				yield* settle(() => expect(body.getByRole("button", { name: "Expand Legs" })).toBeTruthy());
-				fireEvent.click(body.getByRole("button", { name: "Expand Legs" }));
-				yield* settle(() =>
-					expect(body.getAllByRole("row").map(({ textContent }) => textContent)).toEqual([
-						"ExerciseSetsBest set",
-						"Back Squat1100 kg × 5",
-						"Leg Press1100 kg × 5",
-						`Repeated from ${formatDate(testFormatters, "dayMonth", hoursAgo(24 * 7), TimeZone.make("UTC"))}↑ 25% volume`,
-					]),
-				);
-			}),
-		testTimeout,
+	it.live("shows the table layout and expands list rows into every exercise", () =>
+		Effect.gen(function* () {
+			answerCurrent = openPage({}, "?layout=table").answerPending;
+			yield* settle(() =>
+				expect(body.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual([
+					"Date",
+					"Workout",
+					"Muscles",
+					"Duration",
+					"Exercises",
+					"Sets",
+					"Volume",
+					"PRs",
+				]),
+			);
+			disposePluginBridges();
+			answerCurrent = openPage({}, "?layout=list").answerPending;
+			yield* settle(() => expect(body.getByRole("button", { name: "Expand Legs" })).toBeTruthy());
+			fireEvent.click(body.getByRole("button", { name: "Expand Legs" }));
+			yield* settle(() =>
+				expect(body.getAllByRole("row").map(({ textContent }) => textContent)).toEqual([
+					"ExerciseSetsBest set",
+					"Back Squat1100 kg × 5",
+					"Leg Press1100 kg × 5",
+					`Repeated from ${formatDate(testFormatters, "dayMonth", hoursAgo(24 * 7), TimeZone.make("UTC"))}↑ 25% volume`,
+				]),
+			);
+		}),
 	);
 
 	it.live(
@@ -378,49 +365,37 @@ describe("all workouts page", () => {
 				expect((yield* queried("workouts")).some(Boolean)).toBe(true);
 				expect((yield* queried("sets")).every(Boolean)).toBe(true);
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"resolves every matching workout except excluded ones through the ids query",
-		() =>
-			Effect.gen(function* () {
-				const cursors: Array<string | undefined> = [];
-				const { page, answerPending } = openPage({
-					total: 3,
-					list: (after) =>
-						after === undefined
-							? rows([listWorkout("w1", "Legs", hoursAgo(1))], "older")
-							: rows([]),
-					ids: (after) => {
-						cursors.push(after);
-						return after === undefined
-							? rows([{ entityId: "w1" }, { entityId: "w2" }], "more")
-							: rows([{ entityId: "w3" }]);
-					},
-				});
-				answerCurrent = answerPending;
-				yield* settle(() =>
-					expect(body.getByRole("button", { name: "More actions" })).toBeTruthy(),
-				);
-				yield* chooseMenuItem("More actions", "Select");
-				fireEvent.click(body.getByRole("button", { name: "Select all matching" }));
-				yield* settle(() =>
-					expect(body.getByRole("region", { name: "Selection" }).textContent).toContain(
-						"3 selected",
-					),
-				);
-				fireEvent.click(body.getByRole("checkbox", { name: "Select Legs" }));
-				yield* settle(() =>
-					expect(body.getByRole("region", { name: "Selection" }).textContent).toContain(
-						"2 selected",
-					),
-				);
-				fireEvent.click(body.getByRole("button", { name: "Add to collection" }));
-				const change = yield* changeMembersRequest(page);
-				expect(change).toMatchObject({ kind: "add", entityIds: ["w2", "w3"] });
-				expect(cursors).toEqual([undefined, "more"]);
-			}),
-		testTimeout,
+	it.live("resolves every matching workout except excluded ones through the ids query", () =>
+		Effect.gen(function* () {
+			const cursors: Array<string | undefined> = [];
+			const { page, answerPending } = openPage({
+				total: 3,
+				list: (after) =>
+					after === undefined ? rows([listWorkout("w1", "Legs", hoursAgo(1))], "older") : rows([]),
+				ids: (after) => {
+					cursors.push(after);
+					return after === undefined
+						? rows([{ entityId: "w1" }, { entityId: "w2" }], "more")
+						: rows([{ entityId: "w3" }]);
+				},
+			});
+			answerCurrent = answerPending;
+			yield* settle(() => expect(body.getByRole("button", { name: "More actions" })).toBeTruthy());
+			yield* chooseMenuItem("More actions", "Select");
+			fireEvent.click(body.getByRole("button", { name: "Select all matching" }));
+			yield* settle(() =>
+				expect(body.getByRole("region", { name: "Selection" }).textContent).toContain("3 selected"),
+			);
+			fireEvent.click(body.getByRole("checkbox", { name: "Select Legs" }));
+			yield* settle(() =>
+				expect(body.getByRole("region", { name: "Selection" }).textContent).toContain("2 selected"),
+			);
+			fireEvent.click(body.getByRole("button", { name: "Add to collection" }));
+			const change = yield* changeMembersRequest(page);
+			expect(change).toMatchObject({ kind: "add", entityIds: ["w2", "w3"] });
+			expect(cursors).toEqual([undefined, "more"]);
+		}),
 	);
 });

@@ -3,9 +3,8 @@ import { afterEach, describe, expect } from "bun:test";
 import { createTestBackgroundSubmissions } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { findByRole, getAllByRole, getByRole, queryByText, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import {
@@ -100,36 +99,33 @@ const mountWatchDays = (stored: readonly Record<string, unknown>[]) => {
 };
 
 describe("grouped watch records", () => {
-	it.live(
-		"deletes one episode's watch of that day and leaves its other days alone",
-		() =>
-			Effect.gen(function* () {
-				const { day } = episodicFirstWatchDayRow;
-				const { container, background } = mountWatchDays([
-					watchRecordRow({ id: "later", entityId: "episode-2", day: "2025-12-01T00:00:00.000Z" }),
-					watchRecordRow({ day, id: "that-day", entityId: "episode-2" }),
-					watchRecordRow({
-						day: null,
-						id: "progress",
-						entityId: "episode-2",
-						eventSchemaSlug: "progress",
-					}),
-				]);
-				const [, , second] = getAllByRole(container, "button", { name: "Record actions" });
-				if (second === undefined) {
-					throw new Error("Expected a menu for the group and for each episode");
-				}
-				clickRyotElement(second);
-				clickRyotElement(getByRole(document.body, "menuitem", { name: "Delete" }));
-				const dialog = yield* Effect.promise(() => findByRole(document.body, "alertdialog"));
-				clickRyotElement(getByRole(dialog, "button", { name: /^Delete/ }));
-				yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(1)));
-				expect(background.requests[0]).toMatchObject({
-					slug: "media-activity-delete",
-					input: { eventIds: ["that-day"] },
-				});
-			}),
-		testTimeout,
+	it.live("deletes one episode's watch of that day and leaves its other days alone", () =>
+		Effect.gen(function* () {
+			const { day } = episodicFirstWatchDayRow;
+			const { container, background } = mountWatchDays([
+				watchRecordRow({ id: "later", entityId: "episode-2", day: "2025-12-01T00:00:00.000Z" }),
+				watchRecordRow({ day, id: "that-day", entityId: "episode-2" }),
+				watchRecordRow({
+					day: null,
+					id: "progress",
+					entityId: "episode-2",
+					eventSchemaSlug: "progress",
+				}),
+			]);
+			const [, , second] = getAllByRole(container, "button", { name: "Record actions" });
+			if (second === undefined) {
+				throw new Error("Expected a menu for the group and for each episode");
+			}
+			clickRyotElement(second);
+			clickRyotElement(getByRole(document.body, "menuitem", { name: "Delete" }));
+			const dialog = yield* Effect.promise(() => findByRole(document.body, "alertdialog"));
+			clickRyotElement(getByRole(dialog, "button", { name: /^Delete/ }));
+			yield* Effect.promise(() => waitFor(() => expect(background.requests).toHaveLength(1)));
+			expect(background.requests[0]).toMatchObject({
+				slug: "media-activity-delete",
+				input: { eventIds: ["that-day"] },
+			});
+		}),
 	);
 });
 

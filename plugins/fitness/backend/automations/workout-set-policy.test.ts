@@ -2,8 +2,7 @@ import { expect } from "bun:test";
 
 import { automationPolicyInputSchema } from "@ryot-io/plugin-backend-sdk/automation";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../shared/messages.generated";
 import definition from "./workout-set-policy.sandbox";
@@ -94,88 +93,76 @@ const run = (properties: Record<string, unknown>, options?: Parameters<typeof in
 		Effect.map(({ items }) => items[0]?.decision),
 	);
 
-it.effect(
-	"records the exercise kind without writing computed fields",
-	() =>
-		Effect.gen(function* () {
-			expect(yield* run({ reps: 10, weight: 20 })).toEqual({
-				action: "transform",
-				patch: {
-					resource: "event",
-					draft: { properties: { remove: [], set: { exerciseKind: "reps_and_weight" } } },
+it.effect("records the exercise kind without writing computed fields", () =>
+	Effect.gen(function* () {
+		expect(yield* run({ reps: 10, weight: 20 })).toEqual({
+			action: "transform",
+			patch: {
+				resource: "event",
+				draft: { properties: { remove: [], set: { exerciseKind: "reps_and_weight" } } },
+			},
+		});
+	}),
+);
+
+it.effect("keeps each set's recorded kind instead of replacing it from the exercise", () =>
+	Effect.gen(function* () {
+		expect(yield* run({ reps: 0, exerciseKind: "reps" })).toEqual({ action: "allow" });
+		expect(
+			yield* run(
+				{ reps: 12, weight: 20, exerciseKind: "reps_and_weight" },
+				{ operation: "update" },
+			),
+		).toEqual({ action: "allow" });
+	}),
+);
+
+it.effect("uses confirmation time for event ordering without requiring it", () =>
+	Effect.gen(function* () {
+		const confirmedAt = "2026-06-02T10:05:00.000Z";
+		expect(yield* run({ reps: 10, confirmedAt, exerciseKind: "reps" })).toEqual({
+			action: "transform",
+			patch: { resource: "event", draft: { occurredAt: confirmedAt } },
+		});
+		expect(yield* run({ reps: 10, confirmedAt: now, exerciseKind: "reps" })).toEqual({
+			action: "allow",
+		});
+		expect(yield* run({ reps: 10, exerciseKind: "reps" })).toEqual({ action: "allow" });
+		expect(yield* run({ reps: 10, confirmedAt: "invalid" })).toEqual({
+			action: "reject",
+			reason: catalogMessage("rejection.workout-set.confirmed-at-invalid"),
+		});
+	}),
+);
+
+it.effect("rejects missing, malformed, or foreign workout context", () =>
+	Effect.gen(function* () {
+		for (const options of [
+			{ sessionEntityId: null },
+			{ references: {} },
+			{
+				references: {
+					...references,
+					workout: { ...references.workout, entitySchemaPluginId: "foreign" },
 				},
-			});
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"keeps each set's recorded kind instead of replacing it from the exercise",
-	() =>
-		Effect.gen(function* () {
-			expect(yield* run({ reps: 0, exerciseKind: "reps" })).toEqual({ action: "allow" });
-			expect(
-				yield* run(
-					{ reps: 12, weight: 20, exerciseKind: "reps_and_weight" },
-					{ operation: "update" },
-				),
-			).toEqual({ action: "allow" });
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"uses confirmation time for event ordering without requiring it",
-	() =>
-		Effect.gen(function* () {
-			const confirmedAt = "2026-06-02T10:05:00.000Z";
-			expect(yield* run({ reps: 10, confirmedAt, exerciseKind: "reps" })).toEqual({
-				action: "transform",
-				patch: { resource: "event", draft: { occurredAt: confirmedAt } },
-			});
-			expect(yield* run({ reps: 10, confirmedAt: now, exerciseKind: "reps" })).toEqual({
-				action: "allow",
-			});
-			expect(yield* run({ reps: 10, exerciseKind: "reps" })).toEqual({ action: "allow" });
-			expect(yield* run({ reps: 10, confirmedAt: "invalid" })).toEqual({
+			},
+			{
+				references: {
+					...references,
+					exercise: { ...references.exercise, entitySchemaPluginId: "foreign" },
+				},
+			},
+			{
+				references: {
+					...references,
+					workout: { ...references.workout, properties: { startedAt: "invalid" } },
+				},
+			},
+		]) {
+			expect(yield* run({ reps: 10 }, options)).toEqual({
 				action: "reject",
-				reason: catalogMessage("rejection.workout-set.confirmed-at-invalid"),
+				reason: catalogMessage("rejection.workout-set.context-missing"),
 			});
-		}),
-	testTimeout,
-);
-
-it.effect(
-	"rejects missing, malformed, or foreign workout context",
-	() =>
-		Effect.gen(function* () {
-			for (const options of [
-				{ sessionEntityId: null },
-				{ references: {} },
-				{
-					references: {
-						...references,
-						workout: { ...references.workout, entitySchemaPluginId: "foreign" },
-					},
-				},
-				{
-					references: {
-						...references,
-						exercise: { ...references.exercise, entitySchemaPluginId: "foreign" },
-					},
-				},
-				{
-					references: {
-						...references,
-						workout: { ...references.workout, properties: { startedAt: "invalid" } },
-					},
-				},
-			]) {
-				expect(yield* run({ reps: 10 }, options)).toEqual({
-					action: "reject",
-					reason: catalogMessage("rejection.workout-set.context-missing"),
-				});
-			}
-		}),
-	testTimeout,
+		}
+	}),
 );

@@ -2,8 +2,7 @@ import { describe, expect } from "bun:test";
 
 import { configureApprovedDependencyRuntime } from "@ryot-io/plugin-backend-sdk/dependency-runtime";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { recordedYoutubeClient } from "../../../../tests/backend/recorded-youtube-client";
 import { buildVideoDetails, buildVideoSearch, linkedVideoId } from "./shared";
@@ -97,151 +96,131 @@ describe("video.youtube sandbox script", () => {
 		expect(linkedVideoId(text)).toBe(videoId);
 	});
 
-	it.live(
-		"reads a video's facts although YouTube refuses to play it",
-		() =>
-			Effect.gen(function* () {
-				const { client } = yield* recordedYoutubeClient("player", [playerResponse()]);
-				const details = yield* buildVideoDetails(client, { level: "base", externalId: VIDEO_ID });
-				expect(details).toMatchObject({
-					name: "Me at the zoo",
-					properties: {
-						duration: 19,
-						chapters: [],
-						publishYear: 2005,
-						creatorName: "jawed",
-						likeCount: 19_000_000,
-						viewCount: 400_000_000,
-						publishDate: "2005-04-23",
-						tags: ["zoo", "elephants"],
-						description: "Elephants have \\*long\\* trunks",
-						images: [{ url: thumbnail("large", 480, 360).url }],
-						sourceUrl: `https://www.youtube.com/watch?v=${VIDEO_ID}`,
-					},
-				});
-				expect(details.relatedEntityGroups).toMatchObject([
-					{
-						direction: "incoming",
-						relationshipSchemaSlug: "person-to-video",
-						entities: [
-							{
-								name: "jawed",
-								providerSlug: "person.youtube",
-								externalId: "UC4QobU6STFB0P71PMvOGN5A",
-								relationshipProperties: { roleCodes: ["creator"] },
-							},
-						],
-					},
-					{ entities: [{ name: "Education" }] },
-				]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"reads the chapters a description lists",
-		() =>
-			Effect.gen(function* () {
-				const listing =
-					"Recorded at 10:30\n0:00 - Gate\n[00:08] Trunks\n0:30 - 1:45 Why clocks show 9:41\n(1:02:15) Way out – part 2";
-				const response = playerResponse();
-				const { client } = yield* recordedYoutubeClient("player", [
-					{ ...response, videoDetails: { ...response.videoDetails, shortDescription: listing } },
-				]);
-				const details = yield* buildVideoDetails(client, { level: "base", externalId: VIDEO_ID });
-				const url = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
-				expect(details.properties.chapters).toEqual([
-					{ name: "Gate", startSeconds: 0, url: `${url}&t=0s` },
-					{ name: "Trunks", startSeconds: 8, url: `${url}&t=8s` },
-					{ startSeconds: 30, url: `${url}&t=30s`, name: "Why clocks show 9:41" },
-					{ startSeconds: 3735, url: `${url}&t=3735s`, name: "Way out – part 2" },
-				]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"suggests the related videos, without the playlists between them",
-		() =>
-			Effect.gen(function* () {
-				const results = [
-					lockup("aaaaaaaaaaa", "LOCKUP_CONTENT_TYPE_VIDEO", "Elephants"),
-					lockup("PLzoo", "LOCKUP_CONTENT_TYPE_PLAYLIST", "Zoo trips"),
-					{ continuationItemRenderer: {} },
-				];
-				const { client } = yield* recordedYoutubeClient(
-					["player", "next"],
-					[
-						playerResponse(),
+	it.live("reads a video's facts although YouTube refuses to play it", () =>
+		Effect.gen(function* () {
+			const { client } = yield* recordedYoutubeClient("player", [playerResponse()]);
+			const details = yield* buildVideoDetails(client, { level: "base", externalId: VIDEO_ID });
+			expect(details).toMatchObject({
+				name: "Me at the zoo",
+				properties: {
+					duration: 19,
+					chapters: [],
+					publishYear: 2005,
+					creatorName: "jawed",
+					likeCount: 19_000_000,
+					viewCount: 400_000_000,
+					publishDate: "2005-04-23",
+					tags: ["zoo", "elephants"],
+					description: "Elephants have \\*long\\* trunks",
+					images: [{ url: thumbnail("large", 480, 360).url }],
+					sourceUrl: `https://www.youtube.com/watch?v=${VIDEO_ID}`,
+				},
+			});
+			expect(details.relatedEntityGroups).toMatchObject([
+				{
+					direction: "incoming",
+					relationshipSchemaSlug: "person-to-video",
+					entities: [
 						{
-							contents: {
-								twoColumnWatchNextResults: { secondaryResults: { secondaryResults: { results } } },
-							},
+							name: "jawed",
+							providerSlug: "person.youtube",
+							externalId: "UC4QobU6STFB0P71PMvOGN5A",
+							relationshipProperties: { roleCodes: ["creator"] },
 						},
 					],
-				);
-				const details = yield* buildVideoDetails(client, { level: "full", externalId: VIDEO_ID });
-				expect(details.relatedEntityGroups).toContainEqual({
-					direction: "outgoing",
-					coverage: { status: "complete" },
-					synchronization: "authoritative",
-					relationshipSchemaSlug: "media-suggestion",
-					entities: [
-						{ name: "Elephants", externalId: "aaaaaaaaaaa", providerSlug: "video.youtube" },
-					],
-				});
-			}),
-		testTimeout,
+				},
+				{ entities: [{ name: "Education" }] },
+			]);
+		}),
 	);
 
-	it.live(
-		"leaves out the length of a stream that is still running",
-		() =>
-			Effect.gen(function* () {
-				const { client } = yield* recordedYoutubeClient("player", [
-					playerResponse({ liveBroadcastDetails: { isLiveNow: true } }),
-				]);
-				const details = yield* buildVideoDetails(client, { level: "base", externalId: VIDEO_ID });
-				expect(details.properties.duration).toBeNull();
-			}),
-		testTimeout,
+	it.live("reads the chapters a description lists", () =>
+		Effect.gen(function* () {
+			const listing =
+				"Recorded at 10:30\n0:00 - Gate\n[00:08] Trunks\n0:30 - 1:45 Why clocks show 9:41\n(1:02:15) Way out – part 2";
+			const response = playerResponse();
+			const { client } = yield* recordedYoutubeClient("player", [
+				{ ...response, videoDetails: { ...response.videoDetails, shortDescription: listing } },
+			]);
+			const details = yield* buildVideoDetails(client, { level: "base", externalId: VIDEO_ID });
+			const url = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
+			expect(details.properties.chapters).toEqual([
+				{ name: "Gate", startSeconds: 0, url: `${url}&t=0s` },
+				{ name: "Trunks", startSeconds: 8, url: `${url}&t=8s` },
+				{ startSeconds: 30, url: `${url}&t=30s`, name: "Why clocks show 9:41" },
+				{ startSeconds: 3735, url: `${url}&t=3735s`, name: "Way out – part 2" },
+			]);
+		}),
 	);
 
-	it.live(
-		"fails for a removed video",
-		() =>
-			Effect.gen(function* () {
-				const { client } = yield* recordedYoutubeClient("player", [missingResponse]);
-				const error = yield* Effect.flip(
-					buildVideoDetails(client, { level: "base", externalId: VIDEO_ID }),
-				);
-				expect(error.message).toContain("not found");
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"lists search results with their channel and length",
-		() =>
-			Effect.gen(function* () {
-				const { client } = yield* recordedYoutubeClient("search", [searchResponse]);
-				const result = yield* buildVideoSearch(client, { page: 1, pageSize: 20, query: "pasta" });
-				expect(result.items).toEqual([
+	it.live("suggests the related videos, without the playlists between them", () =>
+		Effect.gen(function* () {
+			const results = [
+				lockup("aaaaaaaaaaa", "LOCKUP_CONTENT_TYPE_VIDEO", "Elephants"),
+				lockup("PLzoo", "LOCKUP_CONTENT_TYPE_PLAYLIST", "Zoo trips"),
+				{ continuationItemRenderer: {} },
+			];
+			const { client } = yield* recordedYoutubeClient(
+				["player", "next"],
+				[
+					playerResponse(),
 					{
-						title: "First",
-						externalId: "aaaaaaaaaaa",
-						metadata: ["Channel", "1:32"],
-						imageUrl: thumbnail("aaaaaaaaaaa", 360, 202).url,
+						contents: {
+							twoColumnWatchNextResults: { secondaryResults: { secondaryResults: { results } } },
+						},
 					},
-					{
-						title: "Live now",
-						metadata: ["Channel"],
-						externalId: "bbbbbbbbbbb",
-						imageUrl: thumbnail("bbbbbbbbbbb", 360, 202).url,
-					},
-				]);
-			}),
-		testTimeout,
+				],
+			);
+			const details = yield* buildVideoDetails(client, { level: "full", externalId: VIDEO_ID });
+			expect(details.relatedEntityGroups).toContainEqual({
+				direction: "outgoing",
+				coverage: { status: "complete" },
+				synchronization: "authoritative",
+				relationshipSchemaSlug: "media-suggestion",
+				entities: [{ name: "Elephants", externalId: "aaaaaaaaaaa", providerSlug: "video.youtube" }],
+			});
+		}),
+	);
+
+	it.live("leaves out the length of a stream that is still running", () =>
+		Effect.gen(function* () {
+			const { client } = yield* recordedYoutubeClient("player", [
+				playerResponse({ liveBroadcastDetails: { isLiveNow: true } }),
+			]);
+			const details = yield* buildVideoDetails(client, { level: "base", externalId: VIDEO_ID });
+			expect(details.properties.duration).toBeNull();
+		}),
+	);
+
+	it.live("fails for a removed video", () =>
+		Effect.gen(function* () {
+			const { client } = yield* recordedYoutubeClient("player", [missingResponse]);
+			const error = yield* Effect.flip(
+				buildVideoDetails(client, { level: "base", externalId: VIDEO_ID }),
+			);
+			expect(error.message).toContain("not found");
+		}),
+	);
+
+	it.live("lists search results with their channel and length", () =>
+		Effect.gen(function* () {
+			const { client } = yield* recordedYoutubeClient("search", [searchResponse]);
+			const result = yield* buildVideoSearch(client, { page: 1, pageSize: 20, query: "pasta" });
+			expect(result.items).toEqual([
+				{
+					title: "First",
+					externalId: "aaaaaaaaaaa",
+					metadata: ["Channel", "1:32"],
+					imageUrl: thumbnail("aaaaaaaaaaa", 360, 202).url,
+				},
+				{
+					title: "Live now",
+					metadata: ["Channel"],
+					externalId: "bbbbbbbbbbb",
+					imageUrl: thumbnail("bbbbbbbbbbb", 360, 202).url,
+				},
+			]);
+		}),
 	);
 
 	it.live.each([

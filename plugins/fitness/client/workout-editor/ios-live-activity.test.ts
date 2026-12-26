@@ -5,8 +5,7 @@ import type { HttpClient, PluginIosLiveActivityRequest } from "@ryot-io/plugin-c
 import { testHttpClientLayer } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect, SecureRandom } from "@ryot-io/plugin-kit/effect";
 import { PluginId } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Deferred, Layer } from "effect";
 
 import { controllerHarness } from "../../tests/client/controller-harness";
@@ -248,41 +247,37 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, testHttpClientLayer))(
 					state.controller.dispose();
 					expect(native.activities.get(workoutIosActivityKey(liveDraft()))?.state).toBe("active");
 				}),
-			testTimeout,
 		);
 
-		it.effect(
-			"reattaches after recovery and never recreates dismissed or over-age sessions",
-			() =>
-				Effect.gen(function* () {
-					const key = workoutIosActivityKey(liveDraft());
-					for (const activityState of ["active", "stale", "dismissed", "ended"] as const) {
-						const native = iosLiveActivityHarness({ activities: [{ key, state: activityState }] });
-						const sync = createWorkoutIosActivitySynchronizer(testFormatters, {
-							t: testKernelText,
-							text: testFitnessText,
-							now: Effect.succeed(now),
-							iosLiveActivities: native.api,
-							pluginId: PluginId.make("fitness"),
-						});
-						yield* sync.synchronize(liveDraft(), names);
-						expect(native.requests.filter(({ action }) => action === "start")).toEqual([]);
-						expect(native.requests.filter(({ action }) => action === "update")).toHaveLength(
-							activityState === "active" || activityState === "stale" ? 1 : 0,
-						);
-					}
-					const native = iosLiveActivityHarness();
-					const old = createWorkoutIosActivitySynchronizer(testFormatters, {
+		it.effect("reattaches after recovery and never recreates dismissed or over-age sessions", () =>
+			Effect.gen(function* () {
+				const key = workoutIosActivityKey(liveDraft());
+				for (const activityState of ["active", "stale", "dismissed", "ended"] as const) {
+					const native = iosLiveActivityHarness({ activities: [{ key, state: activityState }] });
+					const sync = createWorkoutIosActivitySynchronizer(testFormatters, {
 						t: testKernelText,
 						text: testFitnessText,
+						now: Effect.succeed(now),
 						iosLiveActivities: native.api,
 						pluginId: PluginId.make("fitness"),
-						now: Effect.succeed(now + 8 * 60 * 60 * 1000),
 					});
-					yield* old.synchronize(liveDraft(), names);
+					yield* sync.synchronize(liveDraft(), names);
 					expect(native.requests.filter(({ action }) => action === "start")).toEqual([]);
-				}),
-			testTimeout,
+					expect(native.requests.filter(({ action }) => action === "update")).toHaveLength(
+						activityState === "active" || activityState === "stale" ? 1 : 0,
+					);
+				}
+				const native = iosLiveActivityHarness();
+				const old = createWorkoutIosActivitySynchronizer(testFormatters, {
+					t: testKernelText,
+					text: testFitnessText,
+					iosLiveActivities: native.api,
+					pluginId: PluginId.make("fitness"),
+					now: Effect.succeed(now + 8 * 60 * 60 * 1000),
+				});
+				yield* old.synchronize(liveDraft(), names);
+				expect(native.requests.filter(({ action }) => action === "start")).toEqual([]);
+			}),
 		);
 
 		it.effect(
@@ -339,7 +334,6 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, testHttpClientLayer))(
 						]);
 					}
 				}),
-			testTimeout,
 		);
 
 		it.effect(
@@ -371,7 +365,6 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, testHttpClientLayer))(
 						expect(unsupported.requests.map(({ action }) => action)).toEqual(["list"]);
 					}
 				}),
-			testTimeout,
 		);
 
 		it.effect(
@@ -425,7 +418,6 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, testHttpClientLayer))(
 						kind: "duration",
 					});
 				}),
-			testTimeout,
 		);
 
 		it.effect(
@@ -461,7 +453,6 @@ layer(Layer.merge(SecureRandom.layerWebCrypto, testHttpClientLayer))(
 					yield* Deferred.await(ended);
 					expect(native.requests.at(-1)?.action).toBe("end");
 				}),
-			testTimeout,
 		);
 	},
 );

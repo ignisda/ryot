@@ -8,9 +8,8 @@ import {
 	savedViewPageContext,
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import type { ReactNode } from "react";
 
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
@@ -120,44 +119,36 @@ const Workout = ({ recordStatus }: { readonly recordStatus?: "ready" | "failed" 
 
 describe("calculated display readiness", () => {
 	for (const status of ["pending", "failed"] as const) {
-		it.live(
-			`keeps workout projections and taxonomy when processing becomes ${status}`,
-			() =>
-				Effect.gen(function* () {
-					const { page, settle } = mountProcessing(<Workout />);
-					const body = within(document.body);
-					yield* settle("ready", () => {
-						expect(document.body.textContent).toContain("1,000 kg");
-					});
-					page.send({ type: "page-refresh" });
-					yield* settle(status, () => {
-						expect(document.body.textContent).toContain("1,000 kg");
-						expect(document.body.textContent).toContain("+500 kg");
-						expect(body.getByRole("heading", { name: "Muscles worked" })).toBeTruthy();
-						expect(body.getByRole("columnheader", { name: "Est. 1RM" })).toBeTruthy();
-					});
-				}),
-			testTimeout,
+		it.live(`keeps workout projections and taxonomy when processing becomes ${status}`, () =>
+			Effect.gen(function* () {
+				const { page, settle } = mountProcessing(<Workout />);
+				const body = within(document.body);
+				yield* settle("ready", () => {
+					expect(document.body.textContent).toContain("1,000 kg");
+				});
+				page.send({ type: "page-refresh" });
+				yield* settle(status, () => {
+					expect(document.body.textContent).toContain("1,000 kg");
+					expect(document.body.textContent).toContain("+500 kg");
+					expect(body.getByRole("heading", { name: "Muscles worked" })).toBeTruthy();
+					expect(body.getByRole("columnheader", { name: "Est. 1RM" })).toBeTruthy();
+				});
+			}),
 		);
 	}
 
-	it.live(
-		"keeps pending workout rows masked while the processing poll is ready",
-		() =>
-			Effect.gen(function* () {
-				const { settle } = mountProcessing(<Workout recordStatus="pending" />);
-				yield* settle("ready", () => {
-					const text = document.body.textContent;
-					expect(text).toContain("Sets1");
-					expect(text).toContain("100 kg × 10");
-					expect(text).toContain("Updating personal bests…");
-					expect(text).not.toContain("Retained biceps");
-					expect(text).not.toContain("Retained dumbbell");
-					expect(
-						within(document.body).queryByRole("columnheader", { name: "Est. 1RM" }),
-					).toBeNull();
-				});
-			}),
-		testTimeout,
+	it.live("keeps pending workout rows masked while the processing poll is ready", () =>
+		Effect.gen(function* () {
+			const { settle } = mountProcessing(<Workout recordStatus="pending" />);
+			yield* settle("ready", () => {
+				const text = document.body.textContent;
+				expect(text).toContain("Sets1");
+				expect(text).toContain("100 kg × 10");
+				expect(text).toContain("Updating personal bests…");
+				expect(text).not.toContain("Retained biceps");
+				expect(text).not.toContain("Retained dumbbell");
+				expect(within(document.body).queryByRole("columnheader", { name: "Est. 1RM" })).toBeNull();
+			});
+		}),
 	);
 });

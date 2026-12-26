@@ -3,8 +3,7 @@ import { expect } from "bun:test";
 import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { parseRegistryImportSourceInput } from "@ryot-io/kernel-backend/modules/imports/runtime/source-metadata";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import { mediaImportSources } from "../backend/imports/sources";
@@ -26,13 +25,10 @@ it.effect.each<Record<string, JsonValue>>([
 	{ mode: "export", exportUploadToken: uploadToken },
 	{ mode: "user", username: "alice" },
 	{ mode: "list", collection: "Favorites", url: "https://trakt.tv/users/alice/lists/favorites" },
-] as const)(
-	"admits Trakt $mode input",
-	(properties) =>
-		Effect.gen(function* () {
-			expect(yield* admit("trakt", properties)).toEqual(properties);
-		}),
-	testTimeout,
+] as const)("admits Trakt $mode input", (properties) =>
+	Effect.gen(function* () {
+		expect(yield* admit("trakt", properties)).toEqual(properties);
+	}),
 );
 
 it.effect.each([
@@ -66,15 +62,12 @@ it.effect.each([
 		},
 	],
 	["url", { mode: "list", url: "not-a-url", collection: "Favorites" }],
-] as const)(
-	"rejects invalid Trakt input %j %#",
-	([field, properties]) =>
-		Effect.gen(function* () {
-			const error = yield* Effect.flip(admit("trakt", properties));
-			expect(error).toContain("Import source input is invalid:");
-			expect(error).toContain(field);
-		}),
-	testTimeout,
+] as const)("rejects invalid Trakt input %j %#", ([field, properties]) =>
+	Effect.gen(function* () {
+		const error = yield* Effect.flip(admit("trakt", properties));
+		expect(error).toContain("Import source input is invalid:");
+		expect(error).toContain(field);
+	}),
 );
 
 it.effect.each<Record<string, JsonValue>>([
@@ -83,13 +76,10 @@ it.effect.each<Record<string, JsonValue>>([
 	{ animeUploadToken: uploadToken, mangaUploadToken: uploadToken },
 	{ mangaUploadToken: null, animeUploadToken: uploadToken },
 	{ animeUploadToken: null, mangaUploadToken: uploadToken },
-] as const)(
-	"admits MyAnimeList export alternatives %#",
-	(properties) =>
-		Effect.gen(function* () {
-			expect(yield* admit("myanimelist", properties)).toEqual(properties);
-		}),
-	testTimeout,
+] as const)("admits MyAnimeList export alternatives %#", (properties) =>
+	Effect.gen(function* () {
+		expect(yield* admit("myanimelist", properties)).toEqual(properties);
+	}),
 );
 
 it.effect.each<Record<string, JsonValue>>([
@@ -97,15 +87,12 @@ it.effect.each<Record<string, JsonValue>>([
 	{ animeUploadToken: null, mangaUploadToken: null },
 	{ animeUploadToken: "" },
 	{ mangaUploadToken: "" },
-] as const)(
-	"rejects MyAnimeList input without a usable export %#",
-	(properties) =>
-		Effect.gen(function* () {
-			const error = yield* Effect.flip(admit("myanimelist", properties));
-			expect(error).toContain("Import source input is invalid:");
-			expect(error).toContain("UploadToken");
-		}),
-	testTimeout,
+] as const)("rejects MyAnimeList input without a usable export %#", (properties) =>
+	Effect.gen(function* () {
+		const error = yield* Effect.flip(admit("myanimelist", properties));
+		expect(error).toContain("Import source input is invalid:");
+		expect(error).toContain("UploadToken");
+	}),
 );
 
 it.effect.each<Record<string, JsonValue>>([
@@ -113,13 +100,10 @@ it.effect.each<Record<string, JsonValue>>([
 	{ timezone: null },
 	{ timezone: "" },
 	{ timezone: "not-a-timezone" },
-])(
-	"rejects missing or invalid AniList timezone %#",
-	(properties) =>
-		Effect.gen(function* () {
-			const error = yield* Effect.flip(admit("anilist", { uploadToken, ...properties }));
-			expect(error).toContain("Import source input is invalid:");
-			expect(error).toContain("timezone");
-		}),
-	testTimeout,
+])("rejects missing or invalid AniList timezone %#", (properties) =>
+	Effect.gen(function* () {
+		const error = yield* Effect.flip(admit("anilist", { uploadToken, ...properties }));
+		expect(error).toContain("Import source input is invalid:");
+		expect(error).toContain("timezone");
+	}),
 );

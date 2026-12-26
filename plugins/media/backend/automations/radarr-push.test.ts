@@ -4,8 +4,7 @@ import type { LogEntry, ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { UTC } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	entityRecord,
@@ -193,32 +192,26 @@ describe("radarr-push sandbox script", () => {
 		);
 	});
 
-	it.effect(
-		"treats an expected Radarr HTTP failure as non-fatal",
-		() =>
-			Effect.gen(function* () {
-				const warnings: (readonly LogEntry[])[] = [];
-				const host = createHost({
-					entity: movieEntity,
-					log: createLog(warnings),
-					integrations: [radarrIntegration],
-					httpCall: () => httpFailure("already exists"),
-				});
-				const result = yield* runAutomation(host, {
-					entityId: "movie-1",
-					entitySchemaSlug: "movie",
-				});
-				expect(result).toEqual({});
-				expect(warnings).toEqual([
-					[
-						{
-							level: "warning",
-							message: "Radarr push failed",
-							attributes: { error: "already exists" },
-						},
-					],
-				]);
-			}),
-		testTimeout,
+	it.effect("treats an expected Radarr HTTP failure as non-fatal", () =>
+		Effect.gen(function* () {
+			const warnings: (readonly LogEntry[])[] = [];
+			const host = createHost({
+				entity: movieEntity,
+				log: createLog(warnings),
+				integrations: [radarrIntegration],
+				httpCall: () => httpFailure("already exists"),
+			});
+			const result = yield* runAutomation(host, { entityId: "movie-1", entitySchemaSlug: "movie" });
+			expect(result).toEqual({});
+			expect(warnings).toEqual([
+				[
+					{
+						level: "warning",
+						message: "Radarr push failed",
+						attributes: { error: "already exists" },
+					},
+				],
+			]);
+		}),
 	);
 });

@@ -1,8 +1,8 @@
 import { expect } from "bun:test";
 
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, getByLabelText, getByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act, useRef } from "react";
 
 import { clickRyotElement, mountRyotClient } from "../../tests/client/test-support";

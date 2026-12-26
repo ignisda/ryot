@@ -14,10 +14,9 @@ import {
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { EntityId, PluginId } from "@ryot-io/plugin-kit/schema";
+import { it } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import * as Deferred from "effect/Deferred";
 import { act, type ComponentType, useEffect, useRef, useState } from "react";
 
@@ -117,7 +116,6 @@ it.live(
 				yield* Effect.promise(() => clock.dispose());
 			}
 		}),
-	testTimeout,
 );
 
 const saveProbeTarget = {
@@ -355,140 +353,133 @@ const saveProbeHarness = Effect.fnUntraced(function* (
 });
 
 for (const stage of ["persistence", "invocation", "cleanup"] as const) {
-	it.live(
-		`keeps an interrupted save active across all-consumer teardown during ${stage}`,
-		() =>
-			Effect.gen(function* () {
-				const entered = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<void>();
-				const clock = createTestRyotClock();
-				const harness = yield* saveProbeHarness(clock, { gate: { stage, entered, release } });
-				const { page, respond } = harness;
-				harness.setRemoval("success");
-				try {
-					yield* Effect.promise(() =>
-						waitFor(() => {
-							respond();
-							expect(screen.getByText("First: ready, idle, unsaved")).toBeTruthy();
-							expect(screen.getByText("Second: ready, idle, unsaved")).toBeTruthy();
-						}),
-					);
-					act(() => screen.getByRole("button", { name: "Save First" }).click());
-					yield* Effect.promise(() =>
-						waitFor(() => {
-							respond();
-							expect(clock.runtime.runSync(Deferred.isDone(entered))).toBe(true);
-						}),
-					);
-					yield* Deferred.await(entered);
-					const acknowledged = stage === "cleanup" ? "saved-workout" : "unsaved";
-					expect(screen.getByText(`First: ready, busy, ${acknowledged}`)).toBeTruthy();
-					expect(screen.getByText(`Second: ready, busy, ${acknowledged}`)).toBeTruthy();
-					act(() => screen.getByRole("button", { name: "Interrupt First" }).click());
-					act(() => screen.getByRole("button", { name: "Toggle consumers" }).click());
-					expect(screen.queryByRole("button", { name: "Save First" })).toBeNull();
-					expect(screen.queryByRole("button", { name: "Save Second" })).toBeNull();
-					yield* waitForMessagePortMacrotask;
-					act(() => screen.getByRole("button", { name: "Toggle consumers" }).click());
-					yield* Effect.promise(() =>
-						waitFor(() => {
-							respond();
-							expect(screen.getByText(`First: ready, busy, ${acknowledged}`)).toBeTruthy();
-							expect(screen.getByText(`Second: ready, busy, ${acknowledged}`)).toBeTruthy();
-						}),
-					);
-					act(() => screen.getByRole("button", { name: "Save Second" }).click());
-					act(() => screen.getByRole("button", { name: "Toggle consumers" }).click());
-					expect(screen.queryByRole("button", { name: "Save First" })).toBeNull();
-					expect(screen.queryByRole("button", { name: "Save Second" })).toBeNull();
-					yield* Deferred.succeed(release, undefined);
-					yield* Effect.promise(() =>
-						waitFor(() => {
-							respond();
-							expect(harness.stored).toBeNull();
-						}),
-					);
-					act(() => screen.getByRole("button", { name: "Toggle consumers" }).click());
-					yield* Effect.promise(() =>
-						waitFor(() => {
-							respond();
-							expect(screen.getByText("First: empty, idle, saved-workout")).toBeTruthy();
-							expect(screen.getByText("Second: empty, idle, saved-workout")).toBeTruthy();
-						}),
-					);
-					expect(harness.stored).toBeNull();
-					expect(
-						page
-							.clientMessages()
-							.filter(
-								(request) =>
-									request.type === "operation-request" &&
-									request.operationSlug === workoutEditorSaveContract.operationSlug,
-							),
-					).toHaveLength(1);
-					expect(
-						page
-							.clientMessages()
-							.filter(
-								(request) =>
-									request.type === "device-storage-request" && request.action === "remove",
-							),
-					).toHaveLength(1);
-					expect(
-						page
-							.clientMessages()
-							.filter(
-								(request) => request.type === "device-storage-request" && request.action === "get",
-							),
-					).toHaveLength(1);
-				} finally {
-					yield* Deferred.succeed(release, undefined);
-					disposePluginBridges();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
-	);
-}
-
-it.live(
-	"starts a fresh editor request after the shared controller has completed a save",
-	() =>
+	it.live(`keeps an interrupted save active across all-consumer teardown during ${stage}`, () =>
 		Effect.gen(function* () {
+			const entered = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
 			const clock = createTestRyotClock();
-			const harness = yield* saveProbeHarness(clock);
+			const harness = yield* saveProbeHarness(clock, { gate: { stage, entered, release } });
+			const { page, respond } = harness;
 			harness.setRemoval("success");
 			try {
 				yield* Effect.promise(() =>
 					waitFor(() => {
-						harness.respond();
+						respond();
 						expect(screen.getByText("First: ready, idle, unsaved")).toBeTruthy();
+						expect(screen.getByText("Second: ready, idle, unsaved")).toBeTruthy();
 					}),
 				);
 				act(() => screen.getByRole("button", { name: "Save First" }).click());
 				yield* Effect.promise(() =>
 					waitFor(() => {
-						harness.respond();
-						expect(screen.getByText("First: empty, idle, saved-workout")).toBeTruthy();
+						respond();
+						expect(clock.runtime.runSync(Deferred.isDone(entered))).toBe(true);
 					}),
 				);
-				act(() => screen.getByRole("button", { name: "Open next edit" }).click());
+				yield* Deferred.await(entered);
+				const acknowledged = stage === "cleanup" ? "saved-workout" : "unsaved";
+				expect(screen.getByText(`First: ready, busy, ${acknowledged}`)).toBeTruthy();
+				expect(screen.getByText(`Second: ready, busy, ${acknowledged}`)).toBeTruthy();
+				act(() => screen.getByRole("button", { name: "Interrupt First" }).click());
+				act(() => screen.getByRole("button", { name: "Toggle consumers" }).click());
+				expect(screen.queryByRole("button", { name: "Save First" })).toBeNull();
+				expect(screen.queryByRole("button", { name: "Save Second" })).toBeNull();
+				yield* waitForMessagePortMacrotask;
+				act(() => screen.getByRole("button", { name: "Toggle consumers" }).click());
 				yield* Effect.promise(() =>
 					waitFor(() => {
-						harness.respond();
-						expect(screen.getByText("Next edit, started, unsaved")).toBeTruthy();
+						respond();
+						expect(screen.getByText(`First: ready, busy, ${acknowledged}`)).toBeTruthy();
+						expect(screen.getByText(`Second: ready, busy, ${acknowledged}`)).toBeTruthy();
 					}),
 				);
-				const stored = decodeWorkoutEditorDraft(harness.stored);
-				expect(stored._tag).toBe("Success");
-				if (stored._tag === "Success") {
-					expect(stored.success.draftId).toBe("next-edit");
-					expect(stored.success.submission).toBeUndefined();
-				}
+				act(() => screen.getByRole("button", { name: "Save Second" }).click());
+				act(() => screen.getByRole("button", { name: "Toggle consumers" }).click());
+				expect(screen.queryByRole("button", { name: "Save First" })).toBeNull();
+				expect(screen.queryByRole("button", { name: "Save Second" })).toBeNull();
+				yield* Deferred.succeed(release, undefined);
+				yield* Effect.promise(() =>
+					waitFor(() => {
+						respond();
+						expect(harness.stored).toBeNull();
+					}),
+				);
+				act(() => screen.getByRole("button", { name: "Toggle consumers" }).click());
+				yield* Effect.promise(() =>
+					waitFor(() => {
+						respond();
+						expect(screen.getByText("First: empty, idle, saved-workout")).toBeTruthy();
+						expect(screen.getByText("Second: empty, idle, saved-workout")).toBeTruthy();
+					}),
+				);
+				expect(harness.stored).toBeNull();
+				expect(
+					page
+						.clientMessages()
+						.filter(
+							(request) =>
+								request.type === "operation-request" &&
+								request.operationSlug === workoutEditorSaveContract.operationSlug,
+						),
+				).toHaveLength(1);
+				expect(
+					page
+						.clientMessages()
+						.filter(
+							(request) => request.type === "device-storage-request" && request.action === "remove",
+						),
+				).toHaveLength(1);
+				expect(
+					page
+						.clientMessages()
+						.filter(
+							(request) => request.type === "device-storage-request" && request.action === "get",
+						),
+				).toHaveLength(1);
 			} finally {
+				yield* Deferred.succeed(release, undefined);
 				disposePluginBridges();
 				yield* Effect.promise(() => clock.dispose());
 			}
 		}),
-	testTimeout,
+	);
+}
+
+it.live("starts a fresh editor request after the shared controller has completed a save", () =>
+	Effect.gen(function* () {
+		const clock = createTestRyotClock();
+		const harness = yield* saveProbeHarness(clock);
+		harness.setRemoval("success");
+		try {
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					harness.respond();
+					expect(screen.getByText("First: ready, idle, unsaved")).toBeTruthy();
+				}),
+			);
+			act(() => screen.getByRole("button", { name: "Save First" }).click());
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					harness.respond();
+					expect(screen.getByText("First: empty, idle, saved-workout")).toBeTruthy();
+				}),
+			);
+			act(() => screen.getByRole("button", { name: "Open next edit" }).click());
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					harness.respond();
+					expect(screen.getByText("Next edit, started, unsaved")).toBeTruthy();
+				}),
+			);
+			const stored = decodeWorkoutEditorDraft(harness.stored);
+			expect(stored._tag).toBe("Success");
+			if (stored._tag === "Success") {
+				expect(stored.success.draftId).toBe("next-edit");
+				expect(stored.success.submission).toBeUndefined();
+			}
+		} finally {
+			disposePluginBridges();
+			yield* Effect.promise(() => clock.dispose());
+		}
+	}),
 );

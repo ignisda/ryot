@@ -9,9 +9,8 @@ import {
 import { usePageRefreshRequest } from "@ryot-io/plugin-client-sdk/react";
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import { requireInlineDocument } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { getByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { flatRow, mediaIdentity, rows } from "../../../tests/client/home/fixtures";
@@ -257,132 +256,116 @@ describe("home gate", () => {
 					expect(view.container.querySelector('[role="alert"]')).toBeNull();
 					view.unmount();
 				}),
-			testTimeout,
 		);
 	}
 
-	it.live(
-		"shows first run after a failed count recovers to zero with empty eager subsets",
-		() =>
-			Effect.gen(function* () {
-				globalThis.IntersectionObserver = RecordingIntersectionObserver;
-				const home = homeAdapter({ gate: "error" });
-				const view = mountHome(home.adapter);
-				yield* Effect.promise(() => flushRyotClient());
-				expect(observers).toHaveLength(3);
-				expect(view.container.textContent).not.toContain("Start your media library");
+	it.live("shows first run after a failed count recovers to zero with empty eager subsets", () =>
+		Effect.gen(function* () {
+			globalThis.IntersectionObserver = RecordingIntersectionObserver;
+			const home = homeAdapter({ gate: "error" });
+			const view = mountHome(home.adapter);
+			yield* Effect.promise(() => flushRyotClient());
+			expect(observers).toHaveLength(3);
+			expect(view.container.textContent).not.toContain("Start your media library");
 
-				home.setGate(0);
-				clickRyotElement(getByRole(view.container, "button", { name: "Refresh home" }));
-				yield* Effect.promise(() => view.advance(250));
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Start your media library")),
-				);
-				expect(observers.every(({ targets }) => targets.size === 0)).toBe(true);
-				view.unmount();
-			}),
-		testTimeout,
+			home.setGate(0);
+			clickRyotElement(getByRole(view.container, "button", { name: "Refresh home" }));
+			yield* Effect.promise(() => view.advance(250));
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Start your media library")),
+			);
+			expect(observers.every(({ targets }) => targets.size === 0)).toBe(true);
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"keeps populated rails when a previously nonzero count fails to refresh",
-		() =>
-			Effect.gen(function* () {
-				const home = homeAdapter({ gate: 1, responses: { flat: rows([inProgressMovie]) } });
-				const view = mountHome(home.adapter);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("Heat")),
-				);
+	it.live("keeps populated rails when a previously nonzero count fails to refresh", () =>
+		Effect.gen(function* () {
+			const home = homeAdapter({ gate: 1, responses: { flat: rows([inProgressMovie]) } });
+			const view = mountHome(home.adapter);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("Heat")),
+			);
 
-				home.setGate("error");
-				clickRyotElement(getByRole(view.container, "button", { name: "Refresh home" }));
-				yield* Effect.promise(() => view.advance(250));
-				yield* Effect.promise(() => flushRyotClient());
-				expect(home.requested.filter((names) => names.includes("library"))).toHaveLength(2);
-				expect(view.container.textContent).toContain("Heat");
-				expect(view.container.textContent).not.toContain("Start your media library");
-				expect(view.container.querySelector('[aria-label="Loading your media…"]')).toBeNull();
-				view.unmount();
-			}),
-		testTimeout,
+			home.setGate("error");
+			clickRyotElement(getByRole(view.container, "button", { name: "Refresh home" }));
+			yield* Effect.promise(() => view.advance(250));
+			yield* Effect.promise(() => flushRyotClient());
+			expect(home.requested.filter((names) => names.includes("library"))).toHaveLength(2);
+			expect(view.container.textContent).toContain("Heat");
+			expect(view.container.textContent).not.toContain("Start your media library");
+			expect(view.container.querySelector('[aria-label="Loading your media…"]')).toBeNull();
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"keeps populated rails available when another eager rail fails",
-		() =>
-			Effect.gen(function* () {
-				globalThis.IntersectionObserver = RecordingIntersectionObserver;
-				const home = homeAdapter({ gate: 1, responses: { flat: rows([inProgressMovie]) } });
-				const view = mountHome({
-					...home.adapter,
-					query: (document) =>
-						requestQueryNames(document).includes("anime")
-							? Effect.fail(new RyotClientError({ reason: "transport" }))
-							: home.adapter.query(document),
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						expect(view.container.textContent).toContain("Heat");
-						expect(getByRole(view.container, "alert")).toBeDefined();
-					}),
-				);
-				expect(view.container.textContent).not.toContain("Start your media library");
-				view.unmount();
-			}),
-		testTimeout,
+	it.live("keeps populated rails available when another eager rail fails", () =>
+		Effect.gen(function* () {
+			globalThis.IntersectionObserver = RecordingIntersectionObserver;
+			const home = homeAdapter({ gate: 1, responses: { flat: rows([inProgressMovie]) } });
+			const view = mountHome({
+				...home.adapter,
+				query: (document) =>
+					requestQueryNames(document).includes("anime")
+						? Effect.fail(new RyotClientError({ reason: "transport" }))
+						: home.adapter.query(document),
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					expect(view.container.textContent).toContain("Heat");
+					expect(getByRole(view.container, "alert")).toBeDefined();
+				}),
+			);
+			expect(view.container.textContent).not.toContain("Start your media library");
+			view.unmount();
+		}),
 	);
 });
 
 describe("home sections", () => {
-	it.live(
-		"windows Upcoming by the saved days-ahead setting",
-		() =>
-			Effect.gen(function* () {
-				const home = homeAdapter({ gate: 1, settings: { upcomingDaysAhead: 3 } });
-				const view = mountRyotClient(home.adapter, null);
-				yield* Effect.promise(() =>
-					view.setTime(
-						DateTime.toEpochMillis(localDateTime({ day: 25, hour: 9, month: 9, year: 2026 })),
-					),
-				);
-				view.rerender(<HomeBody scrollRootRef={{ current: null }} />);
-				yield* Effect.promise(() => flushRyotClient());
-				const upcoming = home.requests.find(
-					(request) => "anime" in requireInlineDocument(request).queries,
-				);
-				expect(upcoming?.arguments).toMatchObject({ daysAhead: 3 });
-				expect(upcoming?.arguments).not.toHaveProperty("today");
-				view.unmount();
-			}),
-		testTimeout,
+	it.live("windows Upcoming by the saved days-ahead setting", () =>
+		Effect.gen(function* () {
+			const home = homeAdapter({ gate: 1, settings: { upcomingDaysAhead: 3 } });
+			const view = mountRyotClient(home.adapter, null);
+			yield* Effect.promise(() =>
+				view.setTime(
+					DateTime.toEpochMillis(localDateTime({ day: 25, hour: 9, month: 9, year: 2026 })),
+				),
+			);
+			view.rerender(<HomeBody scrollRootRef={{ current: null }} />);
+			yield* Effect.promise(() => flushRyotClient());
+			const upcoming = home.requests.find(
+				(request) => "anime" in requireInlineDocument(request).queries,
+			);
+			expect(upcoming?.arguments).toMatchObject({ daysAhead: 3 });
+			expect(upcoming?.arguments).not.toHaveProperty("today");
+			view.unmount();
+		}),
 	);
 
-	it.live(
-		"refreshes every section at local midnight",
-		() =>
-			Effect.gen(function* () {
-				const home = homeAdapter({ gate: 1 });
-				const view = mountRyotClient(home.adapter, null);
-				yield* Effect.promise(() =>
-					view.setTime(
-						DateTime.toEpochMillis(
-							localDateTime({ day: 25, hour: 23, month: 9, minute: 30, year: 2026 }),
-						),
+	it.live("refreshes every section at local midnight", () =>
+		Effect.gen(function* () {
+			const home = homeAdapter({ gate: 1 });
+			const view = mountRyotClient(home.adapter, null);
+			yield* Effect.promise(() =>
+				view.setTime(
+					DateTime.toEpochMillis(
+						localDateTime({ day: 25, hour: 23, month: 9, minute: 30, year: 2026 }),
 					),
-				);
-				view.rerender(<HomeBody scrollRootRef={{ current: null }} />);
-				yield* Effect.promise(() => flushRyotClient());
-				const continueRequests = () =>
-					home.requested.filter((names) => names.includes("flat") && names.includes("show")).length;
-				const beforeMidnight = continueRequests();
+				),
+			);
+			view.rerender(<HomeBody scrollRootRef={{ current: null }} />);
+			yield* Effect.promise(() => flushRyotClient());
+			const continueRequests = () =>
+				home.requested.filter((names) => names.includes("flat") && names.includes("show")).length;
+			const beforeMidnight = continueRequests();
 
-				yield* Effect.promise(() => view.advance("31 minutes"));
-				yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() => view.advance("31 minutes"));
+			yield* Effect.promise(() => flushRyotClient());
 
-				expect(continueRequests()).toBeGreaterThan(beforeMidnight);
-				view.unmount();
-			}),
-		testTimeout,
+			expect(continueRequests()).toBeGreaterThan(beforeMidnight);
+			view.unmount();
+		}),
 	);
 });
 

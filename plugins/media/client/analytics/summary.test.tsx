@@ -10,9 +10,8 @@ import {
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
 import {
@@ -103,56 +102,50 @@ const mountSummary = (clock: ReturnType<typeof createTestRyotClock>, props: Summ
 	});
 
 describe("Media analytics summary UI", () => {
-	it.live(
-		"lists only known amounts per unit and every active media type",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const props = summaryProps();
-				const page = mountSummary(clock, props);
-				try {
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByRole("heading", { name: "Amounts" })).toBeDefined()),
-					);
-					expect(screen.getByRole("img", { name: /^Pages sources/ })).toBeDefined();
-					expect(screen.getByRole("img", { name: /^Time spent sources/ })).toBeDefined();
-					expect(screen.queryByRole("img", { name: /^Episodes sources/ })).toBeNull();
-					expect(screen.queryByRole("img", { name: /^Chapters sources/ })).toBeNull();
-					expect(screen.queryByRole("img", { name: /^Volumes sources/ })).toBeNull();
-					expect(screen.getAllByText("0 pages").length).toBeGreaterThan(0);
-					const rows = screen.getAllByRole("rowheader").map((row) => row.textContent);
-					expect(rows).toEqual(["Book", "Show", "Show episode", "Person", "Show episode"]);
-					expect(screen.getByText("Not counted in any period: 3 undated entries.")).toBeDefined();
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+	it.live("lists only known amounts per unit and every active media type", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const props = summaryProps();
+			const page = mountSummary(clock, props);
+			try {
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByRole("heading", { name: "Amounts" })).toBeDefined()),
+				);
+				expect(screen.getByRole("img", { name: /^Pages sources/ })).toBeDefined();
+				expect(screen.getByRole("img", { name: /^Time spent sources/ })).toBeDefined();
+				expect(screen.queryByRole("img", { name: /^Episodes sources/ })).toBeNull();
+				expect(screen.queryByRole("img", { name: /^Chapters sources/ })).toBeNull();
+				expect(screen.queryByRole("img", { name: /^Volumes sources/ })).toBeNull();
+				expect(screen.getAllByText("0 pages").length).toBeGreaterThan(0);
+				const rows = screen.getAllByRole("rowheader").map((row) => row.textContent);
+				expect(rows).toEqual(["Book", "Show", "Show episode", "Person", "Show episode"]);
+				expect(screen.getByText("Not counted in any period: 3 undated entries.")).toBeDefined();
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
-	it.live(
-		"keeps consumption and review values visible while processing is pending",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountSummary(
-					clock,
-					summaryProps("pending", { pagesRecorded: 70.125, pagesEstimated: 29.875 }),
+	it.live("keeps consumption and review values visible while processing is pending", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountSummary(
+				clock,
+				summaryProps("pending", { pagesRecorded: 70.125, pagesEstimated: 29.875 }),
+			);
+			try {
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getAllByText("100 pages").length).toBeGreaterThan(0)),
 				);
-				try {
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getAllByText("100 pages").length).toBeGreaterThan(0)),
-					);
-					expect(screen.getByText("Average rating", { selector: "dt" })).toBeDefined();
-					yield* Effect.promise(() => waitFor(() => expect(screen.getByText("4.0")).toBeDefined()));
-					expect(screen.getByText("0.0 / 10")).toBeDefined();
-					expect(screen.getByText("8.0 / 10")).toBeDefined();
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+				expect(screen.getByText("Average rating", { selector: "dt" })).toBeDefined();
+				yield* Effect.promise(() => waitFor(() => expect(screen.getByText("4.0")).toBeDefined()));
+				expect(screen.getByText("0.0 / 10")).toBeDefined();
+				expect(screen.getByText("8.0 / 10")).toBeDefined();
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 });

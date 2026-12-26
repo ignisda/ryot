@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { TestClock } from "effect/testing";
 
 import {
@@ -124,151 +123,133 @@ const playTimes = (result: MediaIntegrationAdapterResult) =>
 	);
 
 describe("Spotify yank", () => {
-	it.effect(
-		"records each new play as a complete event grouped by track in play order",
-		() =>
-			Effect.gen(function* () {
-				const { run } = setup();
-				const result = yield* run({
-					status: 200,
-					items: [
-						play("track-a", "2026-01-01T12:10:00.000Z", "Song A", 185123),
-						play("track-b", "2026-01-01T12:05:00.000Z", "Song B", 60000),
-						play("track-a", "2026-01-01T12:00:00.000Z", "Song A", 185123),
-					],
-				});
-				expect(result.failures).toEqual([]);
-				expect(playTimes(result)).toEqual([
-					"Song A@2026-01-01T12:00:00.000Z",
-					"Song A@2026-01-01T12:10:00.000Z",
-					"Song B@2026-01-01T12:05:00.000Z",
-				]);
-				expect(result.entityGroups.map(({ entityRef }) => entityRef)).toMatchObject([
-					{ externalId: "track-a" },
-					{ externalId: "track-b" },
-				]);
-				const songADuration = { unit: "minutes", property: "duration", total: 185123 / 60000 };
-				expect(
-					result.entityGroups.map(({ events }) =>
-						events.map(({ properties, eventSchemaSlug }) => [
-							eventSchemaSlug,
-							properties["consumptionBasis"],
-							properties["consumedOn"],
-						]),
-					),
-				).toEqual([
-					[
-						["complete", songADuration, ["Spotify"]],
-						["complete", songADuration, ["Spotify"]],
-					],
-					[["complete", { total: 1, unit: "minutes", property: "duration" }, ["Spotify"]]],
-				]);
-			}),
-		testTimeout,
+	it.effect("records each new play as a complete event grouped by track in play order", () =>
+		Effect.gen(function* () {
+			const { run } = setup();
+			const result = yield* run({
+				status: 200,
+				items: [
+					play("track-a", "2026-01-01T12:10:00.000Z", "Song A", 185123),
+					play("track-b", "2026-01-01T12:05:00.000Z", "Song B", 60000),
+					play("track-a", "2026-01-01T12:00:00.000Z", "Song A", 185123),
+				],
+			});
+			expect(result.failures).toEqual([]);
+			expect(playTimes(result)).toEqual([
+				"Song A@2026-01-01T12:00:00.000Z",
+				"Song A@2026-01-01T12:10:00.000Z",
+				"Song B@2026-01-01T12:05:00.000Z",
+			]);
+			expect(result.entityGroups.map(({ entityRef }) => entityRef)).toMatchObject([
+				{ externalId: "track-a" },
+				{ externalId: "track-b" },
+			]);
+			const songADuration = { unit: "minutes", property: "duration", total: 185123 / 60000 };
+			expect(
+				result.entityGroups.map(({ events }) =>
+					events.map(({ properties, eventSchemaSlug }) => [
+						eventSchemaSlug,
+						properties["consumptionBasis"],
+						properties["consumedOn"],
+					]),
+				),
+			).toEqual([
+				[
+					["complete", songADuration, ["Spotify"]],
+					["complete", songADuration, ["Spotify"]],
+				],
+				[["complete", { total: 1, unit: "minutes", property: "duration" }, ["Spotify"]]],
+			]);
+		}),
 	);
 
-	it.effect(
-		"records only the new plays when a sync mixes new and already recorded plays",
-		() =>
-			Effect.gen(function* () {
-				const { run } = setup();
-				yield* run({ status: 200, items: [play("track-a", "2026-01-01T12:00:00.000Z")] });
-				const result = yield* run({
-					status: 200,
-					items: [
-						play("track-a", "2026-01-01T12:20:00.000Z"),
-						play("track-b", "2026-01-01T12:10:00.000Z"),
-						play("track-a", "2026-01-01T12:00:00.000Z"),
-					],
-				});
-				expect(playTimes(result)).toEqual([
-					"track-b@2026-01-01T12:10:00.000Z",
-					"track-a@2026-01-01T12:20:00.000Z",
-				]);
-			}),
-		testTimeout,
+	it.effect("records only the new plays when a sync mixes new and already recorded plays", () =>
+		Effect.gen(function* () {
+			const { run } = setup();
+			yield* run({ status: 200, items: [play("track-a", "2026-01-01T12:00:00.000Z")] });
+			const result = yield* run({
+				status: 200,
+				items: [
+					play("track-a", "2026-01-01T12:20:00.000Z"),
+					play("track-b", "2026-01-01T12:10:00.000Z"),
+					play("track-a", "2026-01-01T12:00:00.000Z"),
+				],
+			});
+			expect(playTimes(result)).toEqual([
+				"track-b@2026-01-01T12:10:00.000Z",
+				"track-a@2026-01-01T12:20:00.000Z",
+			]);
+		}),
 	);
 
-	it.effect(
-		"skips plays without a track id and logs them",
-		() =>
-			Effect.gen(function* () {
-				const { run, logs } = setup();
-				const result = yield* run({
-					status: 200,
-					items: [
-						play(null, "2026-01-01T12:00:00.000Z"),
-						{ track: null, played_at: "2026-01-01T12:05:00.000Z" },
-						play("track-a", "2026-01-01T12:10:00.000Z"),
-					],
-				});
-				expect(playTimes(result)).toEqual(["track-a@2026-01-01T12:10:00.000Z"]);
-				expect(logs).toEqual(["Skipped Spotify plays without a track id or valid play time"]);
-			}),
-		testTimeout,
+	it.effect("skips plays without a track id and logs them", () =>
+		Effect.gen(function* () {
+			const { run, logs } = setup();
+			const result = yield* run({
+				status: 200,
+				items: [
+					play(null, "2026-01-01T12:00:00.000Z"),
+					{ track: null, played_at: "2026-01-01T12:05:00.000Z" },
+					play("track-a", "2026-01-01T12:10:00.000Z"),
+				],
+			});
+			expect(playTimes(result)).toEqual(["track-a@2026-01-01T12:10:00.000Z"]);
+			expect(logs).toEqual(["Skipped Spotify plays without a track id or valid play time"]);
+		}),
 	);
 
-	it.effect.each([401, 500])(
-		"fails with only the status when Spotify returns %i",
-		(status) =>
-			Effect.gen(function* () {
-				const { run } = setup();
-				const error = yield* Effect.flip(run({ status, items: [] }));
-				expect(error).toStrictEqual(accountServiceFailure("Spotify", status));
-			}),
-		testTimeout,
+	it.effect.each([401, 500])("fails with only the status when Spotify returns %i", (status) =>
+		Effect.gen(function* () {
+			const { run } = setup();
+			const error = yield* Effect.flip(run({ status, items: [] }));
+			expect(error).toStrictEqual(accountServiceFailure("Spotify", status));
+		}),
 	);
 
-	it.effect(
-		"sends the account token only as a bearer header and backfills the first sync",
-		() =>
-			Effect.gen(function* () {
-				const { run, requests, tokenRequests } = setup();
-				const result = yield* run({
-					status: 200,
-					items: [
-						play("track-a", "2020-01-01T12:00:00.000Z"),
-						play("track-b", "2025-12-31T23:30:00.000Z"),
-					],
-				});
-				expect(playTimes(result)).toEqual([
-					"track-a@2020-01-01T12:00:00.000Z",
-					"track-b@2025-12-31T23:30:00.000Z",
-				]);
-				expect(tokenRequests).toEqual([{ field: "account" }]);
-				expect(requests).toEqual([
-					{
-						url: "https://api.spotify.com/v1/me/player/recently-played?limit=50",
-						headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
-					},
-				]);
-				expect(requests[0]?.url).not.toContain(accessToken);
-			}),
-		testTimeout,
+	it.effect("sends the account token only as a bearer header and backfills the first sync", () =>
+		Effect.gen(function* () {
+			const { run, requests, tokenRequests } = setup();
+			const result = yield* run({
+				status: 200,
+				items: [
+					play("track-a", "2020-01-01T12:00:00.000Z"),
+					play("track-b", "2025-12-31T23:30:00.000Z"),
+				],
+			});
+			expect(playTimes(result)).toEqual([
+				"track-a@2020-01-01T12:00:00.000Z",
+				"track-b@2025-12-31T23:30:00.000Z",
+			]);
+			expect(tokenRequests).toEqual([{ field: "account" }]);
+			expect(requests).toEqual([
+				{
+					url: "https://api.spotify.com/v1/me/player/recently-played?limit=50",
+					headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
+				},
+			]);
+			expect(requests[0]?.url).not.toContain(accessToken);
+		}),
 	);
 
-	it.effect(
-		"records only plays after the last finished sync minus one hour",
-		() =>
-			Effect.gen(function* () {
-				const { run, requests } = setup("2026-01-01T12:00:00.000Z");
-				const result = yield* run({
-					status: 200,
-					items: [
-						play("track-a", "2026-01-01T12:30:00.000Z"),
-						play("track-b", "2026-01-01T11:00:00.001Z"),
-						play("track-c", "2026-01-01T11:00:00.000Z"),
-						play("track-d", "2026-01-01T10:00:00.000Z"),
-					],
-				});
-				expect(playTimes(result)).toEqual([
-					"track-b@2026-01-01T11:00:00.001Z",
-					"track-a@2026-01-01T12:30:00.000Z",
-				]);
-				expect(new URL(requests[0]?.url ?? "").searchParams.get("after")).toBe(
-					String(Date.parse("2026-01-01T11:00:00.000Z")),
-				);
-			}),
-		testTimeout,
+	it.effect("records only plays after the last finished sync minus one hour", () =>
+		Effect.gen(function* () {
+			const { run, requests } = setup("2026-01-01T12:00:00.000Z");
+			const result = yield* run({
+				status: 200,
+				items: [
+					play("track-a", "2026-01-01T12:30:00.000Z"),
+					play("track-b", "2026-01-01T11:00:00.001Z"),
+					play("track-c", "2026-01-01T11:00:00.000Z"),
+					play("track-d", "2026-01-01T10:00:00.000Z"),
+				],
+			});
+			expect(playTimes(result)).toEqual([
+				"track-b@2026-01-01T11:00:00.001Z",
+				"track-a@2026-01-01T12:30:00.000Z",
+			]);
+			expect(new URL(requests[0]?.url ?? "").searchParams.get("after")).toBe(
+				String(Date.parse("2026-01-01T11:00:00.000Z")),
+			);
+		}),
 	);
 });

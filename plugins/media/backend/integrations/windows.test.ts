@@ -3,8 +3,7 @@ import { afterEach, expect } from "bun:test";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { TestClock } from "effect/testing";
 
 import {
@@ -94,7 +93,6 @@ it.effect(
 			expect(settingsReads).toBe(1);
 			expect(fetched).toBe(1);
 		}),
-	testTimeout,
 );
 it.live(
 	"captures a library larger than the activity scratch budget through bounded durable windows without refetching its listing",
@@ -157,5 +155,4 @@ it.live(
 				"https://plex.test/library/sections/movies/all?includeGuids=1",
 			]);
 		}),
-	testTimeout,
 );

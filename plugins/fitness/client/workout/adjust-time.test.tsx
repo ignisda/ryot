@@ -11,9 +11,8 @@ import {
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
@@ -169,108 +168,99 @@ it.live(
 			});
 			yield* Effect.promise(() => waitFor(() => expect(closed).toBe(1)));
 		}),
-	testTimeout,
 );
 
-it.live(
-	"reports a workout changed elsewhere as a conflict",
-	() =>
+it.live("reports a workout changed elsewhere as a conflict", () =>
+	Effect.gen(function* () {
+		const page = yield* openWorkout(
+			{ endedAt: "2026-10-16T11:00:38.789Z", startedAt: "2026-10-16T10:00:37.456Z" },
+			() => undefined,
+		);
+		yield* Effect.promise(() =>
+			waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeTruthy()),
+		);
+		act(() => {
+			fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		});
+		const request = yield* Effect.promise(() =>
+			waitFor(() => {
+				const operation = page.clientMessages().find(({ type }) => type === "operation-request");
+				assert(operation?.type === "operation-request");
+				return operation;
+			}),
+		);
+		page.send({
+			outcome: "failure",
+			type: "operation-result",
+			conflict: "entity-stale",
+			reason: "changes-conflict",
+			requestId: request.requestId,
+		});
+		yield* Effect.promise(() =>
+			waitFor(() =>
+				expect(
+					screen.getByText(
+						"This workout changed. Close and reopen Adjust time to load the saved version.",
+					),
+				).toBeTruthy(),
+			),
+		);
+		const save = screen.getByRole("button", { name: "Save" });
+		expect(save).toHaveProperty("disabled", true);
+		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+		expect(screen.getByLabelText("Start time").closest("fieldset")?.disabled).toBe(true);
+	}),
+);
+
+describe("DST workout time corrections", () => {
+	it.live("requires an occurrence choice for a repeated local time", () =>
 		Effect.gen(function* () {
 			const page = yield* openWorkout(
-				{ endedAt: "2026-10-16T11:00:38.789Z", startedAt: "2026-10-16T10:00:37.456Z" },
+				{ endedAt: "2026-11-01T07:30:00.000Z", startedAt: "2026-10-31T05:30:00.000Z" },
 				() => undefined,
 			);
-			yield* Effect.promise(() =>
-				waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeTruthy()),
+			const startTime = yield* Effect.promise(() =>
+				waitFor(() => screen.getByLabelText("Start time")),
 			);
 			act(() => {
-				fireEvent.click(screen.getByRole("button", { name: "Save" }));
-			});
-			const request = yield* Effect.promise(() =>
-				waitFor(() => {
-					const operation = page.clientMessages().find(({ type }) => type === "operation-request");
-					assert(operation?.type === "operation-request");
-					return operation;
-				}),
-			);
-			page.send({
-				outcome: "failure",
-				type: "operation-result",
-				conflict: "entity-stale",
-				reason: "changes-conflict",
-				requestId: request.requestId,
+				fireEvent.change(startTime, { target: { value: "2026-11-01T01:30" } });
+				fireEvent.focusOut(startTime);
 			});
 			yield* Effect.promise(() =>
 				waitFor(() =>
 					expect(
-						screen.getByText(
-							"This workout changed. Close and reopen Adjust time to load the saved version.",
-						),
+						screen.getByText("This local time occurs twice. Choose an occurrence."),
 					).toBeTruthy(),
 				),
 			);
-			const save = screen.getByRole("button", { name: "Save" });
-			expect(save).toHaveProperty("disabled", true);
-			expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-			expect(screen.getByLabelText("Start time").closest("fieldset")?.disabled).toBe(true);
+			expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+			expect(page.clientMessages().filter(({ type }) => type === "operation-request")).toEqual([]);
+			act(() => {
+				fireEvent.click(
+					screen.getByRole("combobox", { name: "Start time occurrence: Choose an occurrence" }),
+				);
+			});
+			act(() => {
+				const second = screen.getByRole("option", { name: "Second occurrence (UTC-05:00)" });
+				fireEvent.pointerDown(second, { pointerType: "mouse" });
+				fireEvent.click(second);
+			});
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
+				),
+			);
+			act(() => {
+				fireEvent.click(screen.getByRole("button", { name: "Save" }));
+			});
+			const operation = yield* Effect.promise(() =>
+				waitFor(() => {
+					const request = page.clientMessages().find(({ type }) => type === "operation-request");
+					assert(request?.type === "operation-request");
+					return request;
+				}),
+			);
+			expect(operation.input).toMatchObject({ startedAt: "2026-11-01T06:30:00.000Z" });
 		}),
-	testTimeout,
-);
-
-describe("DST workout time corrections", () => {
-	it.live(
-		"requires an occurrence choice for a repeated local time",
-		() =>
-			Effect.gen(function* () {
-				const page = yield* openWorkout(
-					{ endedAt: "2026-11-01T07:30:00.000Z", startedAt: "2026-10-31T05:30:00.000Z" },
-					() => undefined,
-				);
-				const startTime = yield* Effect.promise(() =>
-					waitFor(() => screen.getByLabelText("Start time")),
-				);
-				act(() => {
-					fireEvent.change(startTime, { target: { value: "2026-11-01T01:30" } });
-					fireEvent.focusOut(startTime);
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							screen.getByText("This local time occurs twice. Choose an occurrence."),
-						).toBeTruthy(),
-					),
-				);
-				expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
-				expect(page.clientMessages().filter(({ type }) => type === "operation-request")).toEqual(
-					[],
-				);
-				act(() => {
-					fireEvent.click(
-						screen.getByRole("combobox", { name: "Start time occurrence: Choose an occurrence" }),
-					);
-				});
-				act(() => {
-					const second = screen.getByRole("option", { name: "Second occurrence (UTC-05:00)" });
-					fireEvent.pointerDown(second, { pointerType: "mouse" });
-					fireEvent.click(second);
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false),
-					),
-				);
-				act(() => {
-					fireEvent.click(screen.getByRole("button", { name: "Save" }));
-				});
-				const operation = yield* Effect.promise(() =>
-					waitFor(() => {
-						const request = page.clientMessages().find(({ type }) => type === "operation-request");
-						assert(request?.type === "operation-request");
-						return request;
-					}),
-				);
-				expect(operation.input).toMatchObject({ startedAt: "2026-11-01T06:30:00.000Z" });
-			}),
-		testTimeout,
 	);
 });

@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { inMemoryRyotql } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import updateDefinition from "./measurement-reading-update.sandbox";
 import { executeMeasurementRyotql, measurementTables } from "./measurement-ryotql.test-support";
@@ -48,152 +47,143 @@ const entryUpdate = (entryId: string, properties: Record<string, string>) => ({
 });
 
 describe("measurement reading update operation", () => {
-	it.live(
-		"loads all 205 imported children before editing in one change set",
-		() =>
-			Effect.gen(function* () {
-				const metrics = Array.from({ length: 206 }, (_, index) => ({
-					id: `metric-${index}`,
-					entitySchemaPluginId: "fitness-owner",
-					entitySchemaSlug: "measurement-metric",
+	it.live("loads all 205 imported children before editing in one change set", () =>
+		Effect.gen(function* () {
+			const metrics = Array.from({ length: 206 }, (_, index) => ({
+				id: `metric-${index}`,
+				entitySchemaPluginId: "fitness-owner",
+				entitySchemaSlug: "measurement-metric",
+			}));
+			const children = metrics
+				.slice(0, 205)
+				.map(({ id }, index) => ({
+					entityId: id,
+					id: `child-${index}`,
+					sessionEntityId: "entry-1",
+					properties: { value: index },
+					eventSchemaPluginId: "fitness-owner",
+					eventSchemaSlug: "measurement-reading",
 				}));
-				const children = metrics
-					.slice(0, 205)
-					.map(({ id }, index) => ({
-						entityId: id,
-						id: `child-${index}`,
-						sessionEntityId: "entry-1",
-						properties: { value: index },
-						eventSchemaPluginId: "fitness-owner",
-						eventSchemaSlug: "measurement-reading",
-					}));
-				const host = defineSandboxTestHost(manifest, {
-					executeRyotql: inMemoryRyotql({
-						pluginId: "fitness-owner",
-						tables: { event: children, entity: [...(measurementTables.entity ?? []), ...metrics] },
-					}),
-				});
-				const values = [...metrics.slice(0, 204), ...metrics.slice(205)].map(({ id }) => ({
-					value: 0,
-					metricId: id,
-				}));
-				const result = yield* runSandboxTestScript(
+			const host = defineSandboxTestHost(manifest, {
+				executeRyotql: inMemoryRyotql({
+					pluginId: "fitness-owner",
+					tables: { event: children, entity: [...(measurementTables.entity ?? []), ...metrics] },
+				}),
+			});
+			const values = [...metrics.slice(0, 204), ...metrics.slice(205)].map(({ id }) => ({
+				value: 0,
+				metricId: id,
+			}));
+			const result = yield* runSandboxTestScript(
+				updateDefinition,
+				{ values, occurredAt, entryId: "entry-1", comment: "After run" },
+				host,
+				execution,
+			);
+			expect(result.output).toEqual({ count: 206 });
+			const events = result.changes?.events;
+			expect(events?.changes.filter(({ kind }) => kind === "update")).toHaveLength(204);
+			expect(events?.changes.filter(({ kind }) => kind === "delete")).toEqual<unknown>([
+				{ kind: "delete", eventId: "child-204", itemIdentity: "delete:child-204" },
+			]);
+			expect(events?.changes.filter(({ kind }) => kind === "create")).toEqual<unknown>([
+				readingCreate("metric-205", 0),
+			]);
+			expect(events?.baselines).toEqual<unknown>([{ revision: 0, entityId: "entry-1" }]);
+			expect(result.changes?.entity).toEqual<unknown>(
+				entryUpdate("entry-1", { occurredAt, comment: "After run" }),
+			);
+		}),
+	);
+
+	it.live("updates kept values and time, removes cleared values, and adds new metrics", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* runSandboxTestScript(
 					updateDefinition,
-					{ values, occurredAt, entryId: "entry-1", comment: "After run" },
-					host,
+					{
+						occurredAt,
+						comment: "Fasted",
+						entryId: "entry-1",
+						values: [{ value: 0, metricId: "weight" }],
+					},
+					defaultHost,
 					execution,
-				);
-				expect(result.output).toEqual({ count: 206 });
-				const events = result.changes?.events;
-				expect(events?.changes.filter(({ kind }) => kind === "update")).toHaveLength(204);
-				expect(events?.changes.filter(({ kind }) => kind === "delete")).toEqual<unknown>([
-					{ kind: "delete", eventId: "child-204", itemIdentity: "delete:child-204" },
-				]);
-				expect(events?.changes.filter(({ kind }) => kind === "create")).toEqual<unknown>([
-					readingCreate("metric-205", 0),
-				]);
-				expect(events?.baselines).toEqual<unknown>([{ revision: 0, entityId: "entry-1" }]);
-				expect(result.changes?.entity).toEqual<unknown>(
-					entryUpdate("entry-1", { occurredAt, comment: "After run" }),
-				);
-			}),
-		testTimeout,
+				),
+			).toEqual<unknown>({
+				output: { count: 2 },
+				changes: {
+					entity: entryUpdate("entry-1", { occurredAt, comment: "Fasted" }),
+					events: {
+						baselines: [{ revision: 4, entityId: "entry-1" }],
+						changes: [
+							readingUpdate("reading-1", 0),
+							{ kind: "delete", eventId: "reading-2", itemIdentity: "delete:reading-2" },
+						],
+					},
+				},
+			});
+
+			expect(
+				yield* runSandboxTestScript(
+					updateDefinition,
+					{
+						occurredAt,
+						entryId: "entry-2",
+						values: [
+							{ value: 71, metricId: "weight" },
+							{ value: 80, metricId: "waist" },
+						],
+					},
+					defaultHost,
+					execution,
+				),
+			).toEqual<unknown>({
+				output: { count: 2 },
+				changes: {
+					entity: entryUpdate("entry-2", { occurredAt }),
+					events: {
+						baselines: [{ revision: 0, entityId: "entry-2" }],
+						changes: [readingCreate("waist", 80), readingUpdate("reading-3", 71)],
+					},
+				},
+			});
+		}),
 	);
 
-	it.live(
-		"updates kept values and time, removes cleared values, and adds new metrics",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* runSandboxTestScript(
-						updateDefinition,
-						{
-							occurredAt,
-							comment: "Fasted",
-							entryId: "entry-1",
-							values: [{ value: 0, metricId: "weight" }],
-						},
-						defaultHost,
-						execution,
-					),
-				).toEqual<unknown>({
-					output: { count: 2 },
-					changes: {
-						entity: entryUpdate("entry-1", { occurredAt, comment: "Fasted" }),
-						events: {
-							baselines: [{ revision: 4, entityId: "entry-1" }],
-							changes: [
-								readingUpdate("reading-1", 0),
-								{ kind: "delete", eventId: "reading-2", itemIdentity: "delete:reading-2" },
-							],
-						},
+	it.live("rejects foreign readings or metrics", () =>
+		Effect.gen(function* () {
+			const foreignReading = yield* Effect.flip(
+				runSandboxTestScript(
+					updateDefinition,
+					{ occurredAt, entryId: "fake-reading", values: [{ value: 70, metricId: "weight" }] },
+					defaultHost,
+					execution,
+				),
+			);
+			expect(foreignReading).toMatchObject({
+				_tag: "OperationRejectedError",
+				reason: { key: "rejection.measurement-entry.missing" },
+			});
+			const foreignMetric = yield* Effect.flip(
+				runSandboxTestScript(
+					updateDefinition,
+					{
+						occurredAt,
+						entryId: "entry-1",
+						values: [
+							{ value: 70, metricId: "weight" },
+							{ value: 1, metricId: "exercise-1" },
+						],
 					},
-				});
-
-				expect(
-					yield* runSandboxTestScript(
-						updateDefinition,
-						{
-							occurredAt,
-							entryId: "entry-2",
-							values: [
-								{ value: 71, metricId: "weight" },
-								{ value: 80, metricId: "waist" },
-							],
-						},
-						defaultHost,
-						execution,
-					),
-				).toEqual<unknown>({
-					output: { count: 2 },
-					changes: {
-						entity: entryUpdate("entry-2", { occurredAt }),
-						events: {
-							baselines: [{ revision: 0, entityId: "entry-2" }],
-							changes: [readingCreate("waist", 80), readingUpdate("reading-3", 71)],
-						},
-					},
-				});
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"rejects foreign readings or metrics",
-		() =>
-			Effect.gen(function* () {
-				const foreignReading = yield* Effect.flip(
-					runSandboxTestScript(
-						updateDefinition,
-						{ occurredAt, entryId: "fake-reading", values: [{ value: 70, metricId: "weight" }] },
-						defaultHost,
-						execution,
-					),
-				);
-				expect(foreignReading).toMatchObject({
-					_tag: "OperationRejectedError",
-					reason: { key: "rejection.measurement-entry.missing" },
-				});
-				const foreignMetric = yield* Effect.flip(
-					runSandboxTestScript(
-						updateDefinition,
-						{
-							occurredAt,
-							entryId: "entry-1",
-							values: [
-								{ value: 70, metricId: "weight" },
-								{ value: 1, metricId: "exercise-1" },
-							],
-						},
-						defaultHost,
-						execution,
-					),
-				);
-				expect(foreignMetric).toMatchObject({
-					_tag: "OperationRejectedError",
-					reason: { key: "rejection.measurement-metric.missing" },
-				});
-			}),
-		testTimeout,
+					defaultHost,
+					execution,
+				),
+			);
+			expect(foreignMetric).toMatchObject({
+				_tag: "OperationRejectedError",
+				reason: { key: "rejection.measurement-metric.missing" },
+			});
+		}),
 	);
 });

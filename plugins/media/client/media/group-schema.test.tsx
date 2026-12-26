@@ -3,9 +3,8 @@ import { afterEach, describe, expect } from "bun:test";
 import type { RyotClientAdapter } from "@ryot-io/plugin-client-sdk";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import {
 	decodeGroupSummary,
@@ -88,25 +87,22 @@ describe("group detail screen", () => {
 });
 
 describe("group members tab", () => {
-	it.live(
-		"numbers each member by its position in the group",
-		() =>
-			Effect.gen(function* () {
-				const { adapter } = pagingAdapter();
-				const view = mountRyotClient(adapter, <groupFixtureSchema.MembersTab entityId="group-1" />);
-				yield* Effect.promise(() => flushRyotClient());
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.container.textContent).toContain("The Matrix")),
-				);
+	it.live("numbers each member by its position in the group", () =>
+		Effect.gen(function* () {
+			const { adapter } = pagingAdapter();
+			const view = mountRyotClient(adapter, <groupFixtureSchema.MembersTab entityId="group-1" />);
+			yield* Effect.promise(() => flushRyotClient());
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.container.textContent).toContain("The Matrix")),
+			);
 
-				const articles = Array.from(view.container.querySelectorAll("article"));
-				expect(
-					articles.map((article) => article.querySelector(":scope > span")?.textContent ?? null),
-				).toEqual(["1", null]);
-				expect(articles[0]?.querySelector('[aria-label="In your library"]')).not.toBeNull();
-				expect(articles[1]?.querySelector('[aria-label="In your library"]')).toBeNull();
-				view.unmount();
-			}),
-		testTimeout,
+			const articles = Array.from(view.container.querySelectorAll("article"));
+			expect(
+				articles.map((article) => article.querySelector(":scope > span")?.textContent ?? null),
+			).toEqual(["1", null]);
+			expect(articles[0]?.querySelector('[aria-label="In your library"]')).not.toBeNull();
+			expect(articles[1]?.querySelector('[aria-label="In your library"]')).toBeNull();
+			view.unmount();
+		}),
 	);
 });

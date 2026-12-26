@@ -5,9 +5,8 @@ import { createTestRyotClock, disposePluginBridges } from "@ryot-io/plugin-clien
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { useState } from "react";
 
 import { documentText, mountAnalyticsPage } from "../../tests/client/analytics-page";
@@ -163,249 +162,227 @@ const dispose = (
 	});
 
 describe("Fitness analytics measurements", () => {
-	it.live(
-		"does not query until the picker opens and selection starts owner-scoped data",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountMeasurements(clock);
-				try {
-					expect(page.queryRequests()).toHaveLength(0);
-					yield* openPicker(page);
-					const metricRequest = page.queryRequests("metrics")[0];
-					expect(yield* documentText(bindTestRequest(metricRequest?.request))).toContain(
-						"fitness-owner",
-					);
-					replyMetrics(page, [metric("custom-metric", "Custom measure", "stone")]);
-					const metricOption = yield* Effect.promise(() =>
-						screen.findByRole("button", { name: metricOptionName("Custom measure") }),
-					);
-					fireEvent.click(metricOption);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("trend")).toHaveLength(1)),
-					);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("readings")).toHaveLength(1)),
-					);
-					for (const request of [
-						...page.queryRequests("trend"),
-						...page.queryRequests("readings"),
-					]) {
-						expect(yield* documentText(bindTestRequest(request.request))).toContain(
-							"fitness-owner",
-						);
-						expect(yield* documentText(bindTestRequest(request.request))).toContain(
-							"custom-metric",
-						);
-					}
-				} finally {
-					yield* dispose(page, clock);
+	it.live("does not query until the picker opens and selection starts owner-scoped data", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountMeasurements(clock);
+			try {
+				expect(page.queryRequests()).toHaveLength(0);
+				yield* openPicker(page);
+				const metricRequest = page.queryRequests("metrics")[0];
+				expect(yield* documentText(bindTestRequest(metricRequest?.request))).toContain(
+					"fitness-owner",
+				);
+				replyMetrics(page, [metric("custom-metric", "Custom measure", "stone")]);
+				const metricOption = yield* Effect.promise(() =>
+					screen.findByRole("button", { name: metricOptionName("Custom measure") }),
+				);
+				fireEvent.click(metricOption);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("trend")).toHaveLength(1)),
+				);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("readings")).toHaveLength(1)),
+				);
+				for (const request of [...page.queryRequests("trend"), ...page.queryRequests("readings")]) {
+					expect(yield* documentText(bindTestRequest(request.request))).toContain("fitness-owner");
+					expect(yield* documentText(bindTestRequest(request.request))).toContain("custom-metric");
 				}
-			}),
-		testTimeout,
+			} finally {
+				yield* dispose(page, clock);
+			}
+		}),
 	);
 
-	it.live(
-		"pages beyond 100 metrics and retains the selected metric's custom unit and zero",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountMeasurements(clock);
-				try {
-					yield* openPicker(page);
-					const firstPage = Array.from({ length: 100 }, (_, index) =>
-						metric(`metric-${index}`, `Metric ${index}`, index === 99 ? "stone" : "unit"),
-					);
-					replyMetrics(page, firstPage, "metrics-cursor");
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("Metric 99")).toBeDefined()),
-					);
-					expect(screen.queryByText("Metric 100")).toBeNull();
-					expect(page.queryRequests("metrics")).toHaveLength(1);
-					fireEvent.click(screen.getByRole("button", { name: "Load more metrics" }));
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("metrics")).toHaveLength(2)),
-					);
-					expect(
-						yield* documentText(bindTestRequest(page.queryRequests("metrics")[1]?.request)),
-					).toContain("metrics-cursor");
-					replyMetrics(page, [metric("metric-100", "Metric 100", "stone")]);
-					const metricOption = yield* Effect.promise(() =>
-						screen.findByRole("button", { name: metricOptionName("Metric 100") }),
-					);
-					fireEvent.click(metricOption);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("trend")).toHaveLength(1)),
-					);
-					replyRequest(page, "trend", 0, {
-						outcome: "success",
-						value: trendResponse([
-							trendPoint("2026-03-01T05:00:00.000Z", 0, 2, "stone"),
-							trendPoint("2026-03-03T05:00:00.000Z", 4, 1, "stone"),
-						]),
-					});
-					replyRequest(page, "readings", 0, {
-						outcome: "success",
-						value: pageResponse("readings", []),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByLabelText("Metric 100 averages")).toBeDefined()),
-					);
-					fireEvent.click(screen.getByRole("radio", { name: "Table" }));
-					yield* Effect.promise(() => screen.findByText("0 stone"));
-					expect(screen.getAllByText("No readings")).toHaveLength(5);
-				} finally {
-					yield* dispose(page, clock);
-				}
-			}),
-		testTimeout,
+	it.live("pages beyond 100 metrics and retains the selected metric's custom unit and zero", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountMeasurements(clock);
+			try {
+				yield* openPicker(page);
+				const firstPage = Array.from({ length: 100 }, (_, index) =>
+					metric(`metric-${index}`, `Metric ${index}`, index === 99 ? "stone" : "unit"),
+				);
+				replyMetrics(page, firstPage, "metrics-cursor");
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("Metric 99")).toBeDefined()),
+				);
+				expect(screen.queryByText("Metric 100")).toBeNull();
+				expect(page.queryRequests("metrics")).toHaveLength(1);
+				fireEvent.click(screen.getByRole("button", { name: "Load more metrics" }));
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("metrics")).toHaveLength(2)),
+				);
+				expect(
+					yield* documentText(bindTestRequest(page.queryRequests("metrics")[1]?.request)),
+				).toContain("metrics-cursor");
+				replyMetrics(page, [metric("metric-100", "Metric 100", "stone")]);
+				const metricOption = yield* Effect.promise(() =>
+					screen.findByRole("button", { name: metricOptionName("Metric 100") }),
+				);
+				fireEvent.click(metricOption);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("trend")).toHaveLength(1)),
+				);
+				replyRequest(page, "trend", 0, {
+					outcome: "success",
+					value: trendResponse([
+						trendPoint("2026-03-01T05:00:00.000Z", 0, 2, "stone"),
+						trendPoint("2026-03-03T05:00:00.000Z", 4, 1, "stone"),
+					]),
+				});
+				replyRequest(page, "readings", 0, {
+					outcome: "success",
+					value: pageResponse("readings", []),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByLabelText("Metric 100 averages")).toBeDefined()),
+				);
+				fireEvent.click(screen.getByRole("radio", { name: "Table" }));
+				yield* Effect.promise(() => screen.findByText("0 stone"));
+				expect(screen.getAllByText("No readings")).toHaveLength(5);
+			} finally {
+				yield* dispose(page, clock);
+			}
+		}),
 	);
 
-	it.live(
-		"warns when trends mix units instead of drawing a misleading axis",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountMeasurements(clock);
-				try {
-					yield* chooseMetric(page, "Weight", metric("weight", "Weight", "kg"));
-					replyRequest(page, "trend", 0, {
-						outcome: "success",
-						value: trendResponse([
-							trendPoint("2026-03-01T05:00:00.000Z", 8, 2, "kg"),
-							trendPoint("2026-03-02T05:00:00.000Z", 16, 1, "lb"),
-						]),
-					});
-					replyRequest(page, "readings", 0, {
-						outcome: "success",
-						value: pageResponse("readings", []),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("Mixed units")).toBeDefined()),
-					);
-					expect(screen.queryByLabelText("Weight averages")).toBeNull();
-				} finally {
-					yield* dispose(page, clock);
-				}
-			}),
-		testTimeout,
+	it.live("warns when trends mix units instead of drawing a misleading axis", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountMeasurements(clock);
+			try {
+				yield* chooseMetric(page, "Weight", metric("weight", "Weight", "kg"));
+				replyRequest(page, "trend", 0, {
+					outcome: "success",
+					value: trendResponse([
+						trendPoint("2026-03-01T05:00:00.000Z", 8, 2, "kg"),
+						trendPoint("2026-03-02T05:00:00.000Z", 16, 1, "lb"),
+					]),
+				});
+				replyRequest(page, "readings", 0, {
+					outcome: "success",
+					value: pageResponse("readings", []),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("Mixed units")).toBeDefined()),
+				);
+				expect(screen.queryByLabelText("Weight averages")).toBeNull();
+			} finally {
+				yield* dispose(page, clock);
+			}
+		}),
 	);
 
-	it.live(
-		"retains loaded rows after append failure and retry without claiming a full count",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountMeasurements(clock);
-				try {
-					yield* chooseMetric(page, "Weight", metric("weight", "Weight", "kg"));
-					replyRequest(page, "trend", 0, { outcome: "success", value: trendResponse([]) });
-					replyRequest(page, "readings", 0, {
-						outcome: "success",
-						value: pageResponse(
-							"readings",
-							[
-								reading({
-									value: 0,
-									unit: "kg",
-									id: "row-1",
-									entryId: "entry-one",
-									occurredAt: "2026-03-03T15:30:00.000Z",
-								}),
-							],
-							"readings-cursor",
-						),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("1 reading")).toBeDefined()),
-					);
-					fireEvent.click(screen.getByRole("button", { name: "Load more readings" }));
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("readings")).toHaveLength(2)),
-					);
-					replyRequest(page, "readings", 1, { outcome: "failure", reason: "query-failed" });
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText(/Couldn't refresh/)).toBeDefined()),
-					);
-					expect(screen.getByText("Readings")).toBeDefined();
-					expect(screen.getByText("1 reading")).toBeDefined();
-					fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("readings")).toHaveLength(3)),
-					);
-					expect(
-						yield* documentText(bindTestRequest(page.queryRequests("readings")[2]?.request)),
-					).toContain("readings-cursor");
-					replyRequest(page, "readings", 2, {
-						outcome: "success",
-						value: pageResponse("readings", [
+	it.live("retains loaded rows after append failure and retry without claiming a full count", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountMeasurements(clock);
+			try {
+				yield* chooseMetric(page, "Weight", metric("weight", "Weight", "kg"));
+				replyRequest(page, "trend", 0, { outcome: "success", value: trendResponse([]) });
+				replyRequest(page, "readings", 0, {
+					outcome: "success",
+					value: pageResponse(
+						"readings",
+						[
 							reading({
-								value: 6.5,
+								value: 0,
 								unit: "kg",
-								id: "row-2",
-								entryId: "entry-two",
-								occurredAt: "2026-03-02T15:30:00.000Z",
+								id: "row-1",
+								entryId: "entry-one",
+								occurredAt: "2026-03-03T15:30:00.000Z",
 							}),
-						]),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("2 readings")).toBeDefined()),
-					);
-					expect(screen.queryByText(/of \d+ readings/)).toBeNull();
-				} finally {
-					yield* dispose(page, clock);
-				}
-			}),
-		testTimeout,
+						],
+						"readings-cursor",
+					),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("1 reading")).toBeDefined()),
+				);
+				fireEvent.click(screen.getByRole("button", { name: "Load more readings" }));
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("readings")).toHaveLength(2)),
+				);
+				replyRequest(page, "readings", 1, { outcome: "failure", reason: "query-failed" });
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText(/Couldn't refresh/)).toBeDefined()),
+				);
+				expect(screen.getByText("Readings")).toBeDefined();
+				expect(screen.getByText("1 reading")).toBeDefined();
+				fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("readings")).toHaveLength(3)),
+				);
+				expect(
+					yield* documentText(bindTestRequest(page.queryRequests("readings")[2]?.request)),
+				).toContain("readings-cursor");
+				replyRequest(page, "readings", 2, {
+					outcome: "success",
+					value: pageResponse("readings", [
+						reading({
+							value: 6.5,
+							unit: "kg",
+							id: "row-2",
+							entryId: "entry-two",
+							occurredAt: "2026-03-02T15:30:00.000Z",
+						}),
+					]),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("2 readings")).toBeDefined()),
+				);
+				expect(screen.queryByText(/of \d+ readings/)).toBeNull();
+			} finally {
+				yield* dispose(page, clock);
+			}
+		}),
 	);
 
-	it.live(
-		"clears owner selection and ignores a late picker page from the prior owner",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountOwnerSwitch(clock);
-				try {
-					const switchOwner = yield* Effect.promise(() =>
-						screen.findByRole("button", { name: "Switch owner" }),
-					);
-					yield* openPicker(page);
-					const firstRequest = page.queryRequests("metrics")[0];
-					if (firstRequest === undefined) {
-						return;
-					}
-					fireEvent.click(switchOwner);
-					yield* Effect.promise(() => screen.findByRole("button", { name: "Choose a metric" }));
-					page.replyQuery(firstRequest.requestId, {
-						outcome: "success",
-						value: pageResponse("metrics", [metric("old", "Old owner metric", "kg")]),
-					});
-					yield* openPicker(page);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("metrics")).toHaveLength(2)),
-					);
-					expect(
-						yield* documentText(bindTestRequest(page.queryRequests("metrics")[1]?.request)),
-					).toContain("fitness-other");
-					expect(screen.queryByText("Old owner metric")).toBeNull();
-					replyMetrics(page, [metric("new", "New owner metric", "kg")]);
-					const metricOption = yield* Effect.promise(() =>
-						screen.findByRole("button", { name: metricOptionName("New owner metric") }),
-					);
-					fireEvent.click(metricOption);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("trend")).toHaveLength(1)),
-					);
-					expect(
-						yield* documentText(bindTestRequest(page.queryRequests("trend")[0]?.request)),
-					).toContain("fitness-other");
-					expect(
-						yield* documentText(bindTestRequest(page.queryRequests("trend")[0]?.request)),
-					).not.toContain("fitness-owner");
-				} finally {
-					yield* dispose(page, clock);
+	it.live("clears owner selection and ignores a late picker page from the prior owner", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountOwnerSwitch(clock);
+			try {
+				const switchOwner = yield* Effect.promise(() =>
+					screen.findByRole("button", { name: "Switch owner" }),
+				);
+				yield* openPicker(page);
+				const firstRequest = page.queryRequests("metrics")[0];
+				if (firstRequest === undefined) {
+					return;
 				}
-			}),
-		testTimeout,
+				fireEvent.click(switchOwner);
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Choose a metric" }));
+				page.replyQuery(firstRequest.requestId, {
+					outcome: "success",
+					value: pageResponse("metrics", [metric("old", "Old owner metric", "kg")]),
+				});
+				yield* openPicker(page);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("metrics")).toHaveLength(2)),
+				);
+				expect(
+					yield* documentText(bindTestRequest(page.queryRequests("metrics")[1]?.request)),
+				).toContain("fitness-other");
+				expect(screen.queryByText("Old owner metric")).toBeNull();
+				replyMetrics(page, [metric("new", "New owner metric", "kg")]);
+				const metricOption = yield* Effect.promise(() =>
+					screen.findByRole("button", { name: metricOptionName("New owner metric") }),
+				);
+				fireEvent.click(metricOption);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("trend")).toHaveLength(1)),
+				);
+				expect(
+					yield* documentText(bindTestRequest(page.queryRequests("trend")[0]?.request)),
+				).toContain("fitness-other");
+				expect(
+					yield* documentText(bindTestRequest(page.queryRequests("trend")[0]?.request)),
+				).not.toContain("fitness-owner");
+			} finally {
+				yield* dispose(page, clock);
+			}
+		}),
 	);
 });

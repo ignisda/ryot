@@ -5,8 +5,7 @@ import { AutomationExecutionId, ImportRunId, UserId } from "@ryot-io/contract/sc
 import { driveWorkflowReplay, makeWorkflowReplayHost } from "@ryot-io/plugin-backend-sdk/testing";
 import type { WorkflowReplayEnvelope } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import populationWorkflow from "./media-import-population.sandbox";
@@ -34,62 +33,54 @@ const completedOutput = (envelope: WorkflowReplayEnvelope) => {
 	return envelope.output;
 };
 
-it.live(
-	"keeps 205 resolution results aligned during in-process replay",
-	() =>
-		Effect.gen(function* () {
-			const items = Array.from({ length: 205 }, (_, index) => ({
-				index,
-				identifierType: "isbn",
-				value: `value-${index}`,
-				candidates: [
-					{
-						providerSlug: "book.openlibrary",
-						operationSlug: "media-import-resolve.book.openlibrary",
-					},
-				],
-			}));
-			const output = yield* driveWorkflowReplay(resolutionWorkflow.run, { items }, (request) => ({
-				status: "completed",
-				externalId: `resolved-${request.index}`,
-			})).pipe(Effect.map(completedOutput));
-
-			expect(output).toEqual({
-				results: items.map(({ index }) => ({
-					index,
-					status: "resolved",
-					externalId: `resolved-${index}`,
+it.live("keeps 205 resolution results aligned during in-process replay", () =>
+	Effect.gen(function* () {
+		const items = Array.from({ length: 205 }, (_, index) => ({
+			index,
+			identifierType: "isbn",
+			value: `value-${index}`,
+			candidates: [
+				{
 					providerSlug: "book.openlibrary",
-				})),
-			});
-		}),
-	testTimeout,
+					operationSlug: "media-import-resolve.book.openlibrary",
+				},
+			],
+		}));
+		const output = yield* driveWorkflowReplay(resolutionWorkflow.run, { items }, (request) => ({
+			status: "completed",
+			externalId: `resolved-${request.index}`,
+		})).pipe(Effect.map(completedOutput));
+
+		expect(output).toEqual({
+			results: items.map(({ index }) => ({
+				index,
+				status: "resolved",
+				externalId: `resolved-${index}`,
+				providerSlug: "book.openlibrary",
+			})),
+		});
+	}),
 );
 
-it.live(
-	"emits population children as one deterministic batch",
-	() =>
-		Effect.gen(function* () {
-			const items = Array.from({ length: 10 }, (_, index) => ({
-				index,
-				userId: "user-1",
-				entitySchemaSlug: "book",
-				externalId: `external-${index}`,
-				command: importCommand("run-1"),
-				providerId: "provider-openlibrary",
-			}));
-			const envelope = yield* populationWorkflow.run({ items }, makeWorkflowReplayHost([]), {
-				metadata: {},
-				sandboxScriptId: "workflow-test",
-			});
+it.live("emits population children as one deterministic batch", () =>
+	Effect.gen(function* () {
+		const items = Array.from({ length: 10 }, (_, index) => ({
+			index,
+			userId: "user-1",
+			entitySchemaSlug: "book",
+			externalId: `external-${index}`,
+			command: importCommand("run-1"),
+			providerId: "provider-openlibrary",
+		}));
+		const envelope = yield* populationWorkflow.run({ items }, makeWorkflowReplayHost([]), {
+			metadata: {},
+			sandboxScriptId: "workflow-test",
+		});
 
-			assert(envelope.state === "pending");
-			expect(envelope.requests.map((request) => request.name)).toEqual(
-				items.map(({ index }) => `import-${index}`),
-			);
-			expect(envelope.requests[0]).toMatchObject({
-				args: { input: { command: items[0]?.command } },
-			});
-		}),
-	testTimeout,
+		assert(envelope.state === "pending");
+		expect(envelope.requests.map((request) => request.name)).toEqual(
+			items.map(({ index }) => `import-${index}`),
+		);
+		expect(envelope.requests[0]).toMatchObject({ args: { input: { command: items[0]?.command } } });
+	}),
 );

@@ -5,8 +5,7 @@ import type { LogEntry, ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { UTC } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	entityRecord,
@@ -170,34 +169,31 @@ describe("jellyfin-push sandbox script", () => {
 		);
 	});
 
-	it.effect(
-		"treats a played-item HTTP failure as non-fatal",
-		() =>
-			Effect.gen(function* () {
-				const calls: HttpCall[] = [];
-				const warnings: (readonly LogEntry[])[] = [];
-				const host = createHost({
-					entity: movieEntity,
-					log: createLog(warnings),
-					integrations: [jellyfinIntegration],
-					httpCall: createHttpCall(
-						calls,
-						[{ Id: "jf-item-1", Name: "The Matrix", ProviderIds: { Tmdb: "603" } }],
-						true,
-					),
-				});
-				const result = yield* runAutomation(host);
-				expect(result).toEqual({});
-				expect(warnings).toEqual([
-					[
-						{
-							level: "warning",
-							message: "Jellyfin push failed",
-							attributes: { error: "already played" },
-						},
-					],
-				]);
-			}),
-		testTimeout,
+	it.effect("treats a played-item HTTP failure as non-fatal", () =>
+		Effect.gen(function* () {
+			const calls: HttpCall[] = [];
+			const warnings: (readonly LogEntry[])[] = [];
+			const host = createHost({
+				entity: movieEntity,
+				log: createLog(warnings),
+				integrations: [jellyfinIntegration],
+				httpCall: createHttpCall(
+					calls,
+					[{ Id: "jf-item-1", Name: "The Matrix", ProviderIds: { Tmdb: "603" } }],
+					true,
+				),
+			});
+			const result = yield* runAutomation(host);
+			expect(result).toEqual({});
+			expect(warnings).toEqual([
+				[
+					{
+						level: "warning",
+						message: "Jellyfin push failed",
+						attributes: { error: "already played" },
+					},
+				],
+			]);
+		}),
 	);
 });

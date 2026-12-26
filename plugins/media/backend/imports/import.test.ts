@@ -8,8 +8,7 @@ import type {
 } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
 import type { JsonValue } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import workflow from "./import.sandbox";
@@ -141,5 +140,4 @@ it.live(
 				),
 			).toHaveLength(1);
 		}),
-	testTimeout,
 );

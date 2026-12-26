@@ -4,8 +4,7 @@ import type { AutomationPopulationContext } from "@ryot-io/contract/modules/auto
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { EntityId } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	automationContext,
@@ -215,38 +214,35 @@ it("refreshes library summaries of the population root when links are created, i
 		),
 	));
 
-it.effect(
-	"refreshes the show of an episode linked without population context",
-	() =>
-		execute(
-			automationContext({
-				category: "change",
-				operation: "batch",
-				resource: "relationship",
-				items: [
-					{
-						category: "change",
-						operation: "create",
-						resource: "relationship",
-						after: {
-							properties: {},
-							id: "relationship-1",
-							sourceEntityId: "season-1",
-							targetEntityId: "episode-1",
-							createdAt: "2026-07-20T10:00:00.000Z",
-							updatedAt: "2026-07-20T10:00:00.000Z",
-							relationshipSchemaPluginId: "media-owner",
-							relationshipSchemaSlug: "show-season-to-show-episode",
-						},
+it.effect("refreshes the show of an episode linked without population context", () =>
+	execute(
+		automationContext({
+			category: "change",
+			operation: "batch",
+			resource: "relationship",
+			items: [
+				{
+					category: "change",
+					operation: "create",
+					resource: "relationship",
+					after: {
+						properties: {},
+						id: "relationship-1",
+						sourceEntityId: "season-1",
+						targetEntityId: "episode-1",
+						createdAt: "2026-07-20T10:00:00.000Z",
+						updatedAt: "2026-07-20T10:00:00.000Z",
+						relationshipSchemaPluginId: "media-owner",
+						relationshipSchemaSlug: "show-season-to-show-episode",
 					},
-				],
-			}),
-			{ "season-1": "show-1", "episode-1": "season-1" },
-		).pipe(
-			Effect.map(({ folds, signals }) => {
-				expect(folds).toEqual({ scope: "all-users", entityIds: [EntityId.make("show-1")] });
-				expect(signals).toEqual([]);
-			}),
-		),
-	testTimeout,
+				},
+			],
+		}),
+		{ "season-1": "show-1", "episode-1": "season-1" },
+	).pipe(
+		Effect.map(({ folds, signals }) => {
+			expect(folds).toEqual({ scope: "all-users", entityIds: [EntityId.make("show-1")] });
+			expect(signals).toEqual([]);
+		}),
+	),
 );

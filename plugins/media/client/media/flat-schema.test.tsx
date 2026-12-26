@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { type RyotClientAdapter, RyotClientError } from "@ryot-io/plugin-client-sdk";
 import { ManagedAssetProvider } from "@ryot-io/plugin-client-sdk/react";
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import {
 	fireEvent,
 	getAllByRole,
@@ -12,7 +12,6 @@ import {
 	queryByRole,
 	waitFor,
 } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import {
 	decodeFlatActivity,
@@ -184,7 +183,6 @@ describe("flat media detail screen", () => {
 				expect(requests[1]).toEqual(requests[0]);
 				unmount();
 			}),
-		testTimeout,
 	);
 
 	it("shows queued, running and retrying work as one refreshing state without hiding saved data", () => {
@@ -199,82 +197,76 @@ describe("flat media detail screen", () => {
 		}
 	});
 
-	it.live(
-		"reports a failed population and asks the kernel to retry it",
-		() =>
-			Effect.gen(function* () {
-				const retries: unknown[] = [];
-				const { unmount, container } = renderBody(
-					readyState({ populationStatus: { state: "failed", availability: "missing" } }),
-					{
-						adapter: {
-							...noopAdapter,
-							requestEnrichment: (request) =>
-								Effect.sync(() => {
-									retries.push(request);
-									return { enrichmentRequestId: "enrichment-job" };
-								}),
-						},
+	it.live("reports a failed population and asks the kernel to retry it", () =>
+		Effect.gen(function* () {
+			const retries: unknown[] = [];
+			const { unmount, container } = renderBody(
+				readyState({ populationStatus: { state: "failed", availability: "missing" } }),
+				{
+					adapter: {
+						...noopAdapter,
+						requestEnrichment: (request) =>
+							Effect.sync(() => {
+								retries.push(request);
+								return { enrichmentRequestId: "enrichment-job" };
+							}),
 					},
-				);
+				},
+			);
 
-				expect(getByText(container, "Couldn't load details from TMDB.")).toBeDefined();
-				clickRyotElement(getByRole(container, "button", { name: "Try again" }));
+			expect(getByText(container, "Couldn't load details from TMDB.")).toBeDefined();
+			clickRyotElement(getByRole(container, "button", { name: "Try again" }));
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(retries).toEqual([
-							{
-								action: "retry",
-								entityId: "media-1",
-								pluginId: "media-owner",
-								operation: "population",
-							},
-						]),
-					),
-				);
-				unmount();
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(retries).toEqual([
+						{
+							action: "retry",
+							entityId: "media-1",
+							pluginId: "media-owner",
+							operation: "population",
+						},
+					]),
+				),
+			);
+			unmount();
+		}),
 	);
 
-	it.live(
-		"keeps canonical text on translation failure and forwards a translation retry",
-		() =>
-			Effect.gen(function* () {
-				const retries: unknown[] = [];
-				const { unmount, container } = renderBody(
-					readyState({ translationStatus: { state: "failed", availability: "missing" } }),
-					{
-						adapter: {
-							...noopAdapter,
-							requestEnrichment: (request) =>
-								Effect.sync(() => {
-									retries.push(request);
-									return { enrichmentRequestId: "enrichment-job" };
-								}),
-						},
+	it.live("keeps canonical text on translation failure and forwards a translation retry", () =>
+		Effect.gen(function* () {
+			const retries: unknown[] = [];
+			const { unmount, container } = renderBody(
+				readyState({ translationStatus: { state: "failed", availability: "missing" } }),
+				{
+					adapter: {
+						...noopAdapter,
+						requestEnrichment: (request) =>
+							Effect.sync(() => {
+								retries.push(request);
+								return { enrichmentRequestId: "enrichment-job" };
+							}),
 					},
-				);
-				expect(container.textContent).toContain("Translation failed. Showing available text.");
-				expect(container.textContent).toContain(flatSummaryRow.name);
-				expect(container.textContent).not.toContain("Translating…");
-				clickRyotElement(getByRole(container, "button", { name: "Try again" }));
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(retries).toEqual([
-							{
-								action: "retry",
-								entityId: "media-1",
-								pluginId: "media-owner",
-								operation: "translation",
-							},
-						]),
-					),
-				);
-				unmount();
-			}),
-		testTimeout,
+				},
+			);
+			expect(container.textContent).toContain("Translation failed. Showing available text.");
+			expect(container.textContent).toContain(flatSummaryRow.name);
+			expect(container.textContent).not.toContain("Translating…");
+			clickRyotElement(getByRole(container, "button", { name: "Try again" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(retries).toEqual([
+						{
+							action: "retry",
+							entityId: "media-1",
+							pluginId: "media-owner",
+							operation: "translation",
+						},
+					]),
+				),
+			);
+			unmount();
+		}),
 	);
 });
 
@@ -313,45 +305,42 @@ describe("flat media overview", () => {
 		failedBase.unmount();
 	});
 
-	it.live(
-		"reports a failed related level and retries it through the kernel",
-		() =>
-			Effect.gen(function* () {
-				const retries: unknown[] = [];
-				const { unmount, container } = renderBody(
-					readyState({ relatedPopulationStatus: { state: "failed", availability: "partial" } }),
-					{
-						adapter: {
-							...noopAdapter,
-							requestEnrichment: (request) =>
-								Effect.sync(() => {
-									retries.push(request);
-									return { enrichmentRequestId: "enrichment-job" };
-								}),
-						},
+	it.live("reports a failed related level and retries it through the kernel", () =>
+		Effect.gen(function* () {
+			const retries: unknown[] = [];
+			const { unmount, container } = renderBody(
+				readyState({ relatedPopulationStatus: { state: "failed", availability: "partial" } }),
+				{
+					adapter: {
+						...noopAdapter,
+						requestEnrichment: (request) =>
+							Effect.sync(() => {
+								retries.push(request);
+								return { enrichmentRequestId: "enrichment-job" };
+							}),
 					},
-				);
+				},
+			);
 
-				expect(container.textContent).toContain("Couldn't load");
-				expect(container.textContent).toContain(flatPersonRow.name);
-				expect(container.textContent).not.toContain("Couldn't load details from");
-				clickRyotElement(getByRole(container, "button", { name: "Try again" }));
+			expect(container.textContent).toContain("Couldn't load");
+			expect(container.textContent).toContain(flatPersonRow.name);
+			expect(container.textContent).not.toContain("Couldn't load details from");
+			clickRyotElement(getByRole(container, "button", { name: "Try again" }));
 
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(retries).toEqual([
-							{
-								action: "retry",
-								entityId: "media-1",
-								pluginId: "media-owner",
-								operation: "population",
-							},
-						]),
-					),
-				);
-				unmount();
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(retries).toEqual([
+						{
+							action: "retry",
+							entityId: "media-1",
+							pluginId: "media-owner",
+							operation: "population",
+						},
+					]),
+				),
+			);
+			unmount();
+		}),
 	);
 
 	it("shows every group the item belongs to", () => {
@@ -408,33 +397,30 @@ describe("flat media overview", () => {
 		unmount();
 	});
 
-	it.live(
-		"resolves the group tiles through the overview's managed asset provider",
-		() =>
-			Effect.gen(function* () {
-				const overview = overviewOf();
-				const { unmount, container } = mountRyotClient(
-					resolvingAdapter,
-					<ManagedAssetProvider assets={fixtureSchema.overviewManagedAssets(overview)}>
-						<fixtureSchema.ScreenBody
-							state={readyState()}
-							refresh={() => undefined}
-							panels={{ activity: null }}
-							refreshOverview={() => undefined}
-							overview={mapMediaOverview(readyQueryResult(overview))}
-						/>
-					</ManagedAssetProvider>,
-				);
+	it.live("resolves the group tiles through the overview's managed asset provider", () =>
+		Effect.gen(function* () {
+			const overview = overviewOf();
+			const { unmount, container } = mountRyotClient(
+				resolvingAdapter,
+				<ManagedAssetProvider assets={fixtureSchema.overviewManagedAssets(overview)}>
+					<fixtureSchema.ScreenBody
+						state={readyState()}
+						refresh={() => undefined}
+						panels={{ activity: null }}
+						refreshOverview={() => undefined}
+						overview={mapMediaOverview(readyQueryResult(overview))}
+					/>
+				</ManagedAssetProvider>,
+			);
 
-				const tile = () =>
-					container.querySelector(`a[href="/e/${flatGroupMemberRow.id}"] img`)?.getAttribute("src");
+			const tile = () =>
+				container.querySelector(`a[href="/e/${flatGroupMemberRow.id}"] img`)?.getAttribute("src");
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(tile()).toBe("https://cdn.test/s3-fc2-cover")),
-				);
-				unmount();
-			}),
-		testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(tile()).toBe("https://cdn.test/s3-fc2-cover")),
+			);
+			unmount();
+		}),
 	);
 });
 

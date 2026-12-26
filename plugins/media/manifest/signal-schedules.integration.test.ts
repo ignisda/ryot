@@ -7,7 +7,7 @@ import { RyotQLService } from "@ryot-io/kernel-backend/modules/ryotql/service";
 import { table } from "@ryot-io/ryotql";
 import { signalScheduleRecipe } from "@ryot-io/ryotql-recipes/signal-schedules";
 import { assert } from "@ryot-io/testing/assert";
-import { layer } from "@voila.dev/effect-bun-test";
+import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Result } from "effect";
 
 import { libraryLinkExists } from "../shared/entity-selections";

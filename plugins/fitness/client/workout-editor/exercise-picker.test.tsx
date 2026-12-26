@@ -12,9 +12,8 @@ import {
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act, useState } from "react";
 
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
@@ -193,221 +192,204 @@ afterEach(() => {
 });
 
 describe("ExercisePicker", () => {
-	it.live(
-		"keeps selection order across pages and searches, then applies once",
-		() =>
-			Effect.gen(function* () {
-				const applied: Array<readonly PickerExercise[]> = [];
-				const page = createPage({ onApply: (items) => applied.push(items) });
-				const answerRequests = createRequestAnswerer();
-				const exerciseCheckbox = Effect.fnUntraced(function* (name: string) {
-					for (;;) {
-						answerRequests(page, { exercisePage: orderedExercisePage });
-						const checkbox = screen.queryByRole("checkbox", { name });
-						if (checkbox !== null) {
-							return checkbox;
-						}
-						yield* waitForMessagePortMacrotask;
+	it.live("keeps selection order across pages and searches, then applies once", () =>
+		Effect.gen(function* () {
+			const applied: Array<readonly PickerExercise[]> = [];
+			const page = createPage({ onApply: (items) => applied.push(items) });
+			const answerRequests = createRequestAnswerer();
+			const exerciseCheckbox = Effect.fnUntraced(function* (name: string) {
+				for (;;) {
+					answerRequests(page, { exercisePage: orderedExercisePage });
+					const checkbox = screen.queryByRole("checkbox", { name });
+					if (checkbox !== null) {
+						return checkbox;
 					}
-				});
+					yield* waitForMessagePortMacrotask;
+				}
+			});
 
-				click(yield* exerciseCheckbox("Bench press"));
-				click(screen.getByRole("button", { name: "Show more" }));
-				click(yield* exerciseCheckbox("Deadlift"));
-				change(screen.getByRole("searchbox", { name: "Search exercises" }), "Cable");
-				yield* exerciseCheckbox("Cable row");
-				click(screen.getByRole("button", { name: "Add 2 exercises" }));
+			click(yield* exerciseCheckbox("Bench press"));
+			click(screen.getByRole("button", { name: "Show more" }));
+			click(yield* exerciseCheckbox("Deadlift"));
+			change(screen.getByRole("searchbox", { name: "Search exercises" }), "Cable");
+			yield* exerciseCheckbox("Cable row");
+			click(screen.getByRole("button", { name: "Add 2 exercises" }));
 
-				expect(applied).toHaveLength(1);
-				expect(applied[0]?.map(({ id }) => id)).toEqual<unknown>(["exercise-1", "exercise-2"]);
-				expect(screen.getByText("Picker closed")).toBeTruthy();
-			}),
-		testTimeout,
+			expect(applied).toHaveLength(1);
+			expect(applied[0]?.map(({ id }) => id)).toEqual<unknown>(["exercise-1", "exercise-2"]);
+			expect(screen.getByText("Picker closed")).toBeTruthy();
+		}),
 	);
 
-	it.live(
-		"reloads and checks a provider addition hidden by the active search",
-		() =>
-			Effect.gen(function* () {
-				const applied: Array<readonly PickerExercise[]> = [];
-				const page = createPage({ onApply: (items) => applied.push(items) });
-				const answerRequests = createRequestAnswerer();
-				const added = exercise("exercise-added", "Newly added exercise", "reps");
-				const pickerPage = (index: number) => rows(index === 2 ? [added] : []);
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						answerRequests(page, { exercisePage: (index) => pickerPage(index) });
-						expect(screen.getByText("No exercises yet")).toBeTruthy();
-					}),
-				);
+	it.live("reloads and checks a provider addition hidden by the active search", () =>
+		Effect.gen(function* () {
+			const applied: Array<readonly PickerExercise[]> = [];
+			const page = createPage({ onApply: (items) => applied.push(items) });
+			const answerRequests = createRequestAnswerer();
+			const added = exercise("exercise-added", "Newly added exercise", "reps");
+			const pickerPage = (index: number) => rows(index === 2 ? [added] : []);
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					answerRequests(page, { exercisePage: (index) => pickerPage(index) });
+					expect(screen.getByText("No exercises yet")).toBeTruthy();
+				}),
+			);
 
-				change(screen.getByRole("searchbox", { name: "Search exercises" }), "hidden by search");
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						answerRequests(page, { exercisePage: (index) => pickerPage(index) });
-						expect(page.queryRequests("exercises").length).toBe(2);
-						expect(screen.getByText("No exercises match “hidden by search”")).toBeTruthy();
-					}),
-				);
-				click(screen.getByRole("button", { name: "Search online" }));
-				const request = yield* Effect.promise(() =>
-					waitFor(() => {
-						const current = requireProviderRequest(page);
-						expect(current.type).toBe("pick-entity-screen");
-						return current;
-					}),
-				);
-				expect(request.schema).toEqual<unknown>({
-					slug: "exercise",
-					owner: { kind: "plugin", pluginId: "fitness-owner" },
-				});
-				expect(request.initialQuery).toBe("hidden by search");
-				replyProviderSearch(page, request.requestId, {
-					kind: "selected",
-					entityIds: [EntityId.make("exercise-added")],
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						answerRequests(page, { exercisePage: (index) => pickerPage(index) });
-						expect(page.queryRequests("exercises").length).toBe(4);
-						expect(
-							screen.getByRole("button", { name: "Remove Newly added exercise" }),
-						).toBeTruthy();
-						expect(screen.getByRole("button", { name: "Search online" })).toBeTruthy();
-					}),
-				);
+			change(screen.getByRole("searchbox", { name: "Search exercises" }), "hidden by search");
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					answerRequests(page, { exercisePage: (index) => pickerPage(index) });
+					expect(page.queryRequests("exercises").length).toBe(2);
+					expect(screen.getByText("No exercises match “hidden by search”")).toBeTruthy();
+				}),
+			);
+			click(screen.getByRole("button", { name: "Search online" }));
+			const request = yield* Effect.promise(() =>
+				waitFor(() => {
+					const current = requireProviderRequest(page);
+					expect(current.type).toBe("pick-entity-screen");
+					return current;
+				}),
+			);
+			expect(request.schema).toEqual<unknown>({
+				slug: "exercise",
+				owner: { kind: "plugin", pluginId: "fitness-owner" },
+			});
+			expect(request.initialQuery).toBe("hidden by search");
+			replyProviderSearch(page, request.requestId, {
+				kind: "selected",
+				entityIds: [EntityId.make("exercise-added")],
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					answerRequests(page, { exercisePage: (index) => pickerPage(index) });
+					expect(page.queryRequests("exercises").length).toBe(4);
+					expect(screen.getByRole("button", { name: "Remove Newly added exercise" })).toBeTruthy();
+					expect(screen.getByRole("button", { name: "Search online" })).toBeTruthy();
+				}),
+			);
 
-				expect(page.queryRequests("exercises")).toHaveLength(4);
-				expect(screen.queryByRole("checkbox", { name: "Newly added exercise" })).toBeNull();
-				expect(applied).toHaveLength(0);
-				click(screen.getByRole("button", { name: "Add 1 exercise" }));
-				expect(applied[0]?.map(({ id }) => id)).toEqual<unknown>(["exercise-added"]);
-			}),
-		testTimeout,
+			expect(page.queryRequests("exercises")).toHaveLength(4);
+			expect(screen.queryByRole("checkbox", { name: "Newly added exercise" })).toBeNull();
+			expect(applied).toHaveLength(0);
+			click(screen.getByRole("button", { name: "Add 1 exercise" }));
+			expect(applied[0]?.map(({ id }) => id)).toEqual<unknown>(["exercise-added"]);
+		}),
 	);
 
-	it.live(
-		"does not select an incompatible provider addition during replacement",
-		() =>
-			Effect.gen(function* () {
-				const applied: Array<readonly PickerExercise[]> = [];
-				const page = createPage({
-					onApply: (items) => applied.push(items),
-					replacement: { kind: "duration", name: "Current exercise" },
-				});
-				const answerRequests = createRequestAnswerer();
-				const duration = exercise("exercise-duration", "Timed exercise", "duration");
-				const providerReps = exercise("exercise-reps", "Rep exercise", "reps");
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						answerRequests(page, {
-							exercisePage: (index) => rows(index === 1 ? [providerReps] : [duration]),
-						});
-						expect(screen.getByRole("radio", { name: "Timed exercise" })).toBeTruthy();
-					}),
-				);
+	it.live("does not select an incompatible provider addition during replacement", () =>
+		Effect.gen(function* () {
+			const applied: Array<readonly PickerExercise[]> = [];
+			const page = createPage({
+				onApply: (items) => applied.push(items),
+				replacement: { kind: "duration", name: "Current exercise" },
+			});
+			const answerRequests = createRequestAnswerer();
+			const duration = exercise("exercise-duration", "Timed exercise", "duration");
+			const providerReps = exercise("exercise-reps", "Rep exercise", "reps");
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					answerRequests(page, {
+						exercisePage: (index) => rows(index === 1 ? [providerReps] : [duration]),
+					});
+					expect(screen.getByRole("radio", { name: "Timed exercise" })).toBeTruthy();
+				}),
+			);
 
-				click(screen.getByRole("radio", { name: "Timed exercise" }));
-				click(screen.getByRole("button", { name: "Search online" }));
-				const request = yield* Effect.promise(() =>
-					waitFor(() => {
-						const current = requireProviderRequest(page);
-						expect(current.type).toBe("pick-entity-screen");
-						return current;
-					}),
-				);
-				replyProviderSearch(page, request.requestId, {
-					kind: "selected",
-					entityIds: [EntityId.make("exercise-reps")],
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						answerRequests(page, {
-							exercisePage: (index) => rows(index === 1 ? [providerReps] : [duration]),
-						});
-						expect(
-							screen.getByText(
-								"Added to your library, but it's tracked differently and can't be used here.",
-							),
-						).toBeTruthy();
-						expect(screen.getByRole("button", { name: "Search online" })).toBeTruthy();
-					}),
-				);
-
-				expect(screen.getByRole("button", { name: "Remove Timed exercise" })).toBeTruthy();
-				expect(screen.queryByRole("button", { name: "Remove Rep exercise" })).toBeNull();
-				expect(applied).toHaveLength(0);
-				click(screen.getByRole("button", { name: "Replace exercise" }));
-				expect(applied[0]?.map(({ id }) => id)).toEqual<unknown>(["exercise-duration"]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"replacement mode fixes the kind and only applies one matching exercise",
-		() =>
-			Effect.gen(function* () {
-				const applied: Array<readonly PickerExercise[]> = [];
-				const answerRequests = createRequestAnswerer();
-				const page = createPage({
-					onApply: (items) => applied.push(items),
-					replacement: { kind: "duration", name: "Current exercise" },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						answerRequests(page, {
-							exercisePage: () =>
-								rows([
-									exercise("exercise-reps", "Rep exercise", "reps"),
-									exercise("exercise-duration", "Timed exercise", "duration"),
-								]),
-						});
-						expect(screen.getByRole("radio", { name: "Timed exercise" })).toBeTruthy();
-					}),
-				);
-
-				expect(screen.getByRole("heading", { name: "Replace Current exercise" })).toBeTruthy();
-				expect(screen.getByRole("radio", { name: "Rep exercise" }).hasAttribute("disabled")).toBe(
-					true,
-				);
-				click(screen.getByRole("radio", { name: "Timed exercise" }));
-				click(screen.getByRole("button", { name: "Replace exercise" }));
-
-				expect(applied[0]?.map(({ id }) => id)).toEqual<unknown>(["exercise-duration"]);
-			}),
-		testTimeout,
-	);
-
-	it.live(
-		"does not overwrite malformed saved presets and offers a read retry",
-		() =>
-			Effect.gen(function* () {
-				const page = createPage({ onApply: () => undefined });
-				const answerRequests = createRequestAnswerer();
-				yield* Effect.promise(() =>
-					waitFor(() => {
-						answerRequests(page, {
-							exercisePage: () => rows([]),
-							storedPresets: { malformed: true },
-						});
-						expect(screen.getByText("Couldn't load saved presets.")).toBeTruthy();
-					}),
-				);
-
-				click(screen.getByRole("button", { name: "Presets" }));
-				expect(
-					screen
-						.getByRole("menuitem", { name: "Save current filters…" })
-						.getAttribute("aria-disabled"),
-				).toBe("true");
-				expect(
-					page
-						.clientMessages()
-						.filter(
-							(message) => message.type === "device-storage-request" && message.action === "set",
+			click(screen.getByRole("radio", { name: "Timed exercise" }));
+			click(screen.getByRole("button", { name: "Search online" }));
+			const request = yield* Effect.promise(() =>
+				waitFor(() => {
+					const current = requireProviderRequest(page);
+					expect(current.type).toBe("pick-entity-screen");
+					return current;
+				}),
+			);
+			replyProviderSearch(page, request.requestId, {
+				kind: "selected",
+				entityIds: [EntityId.make("exercise-reps")],
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					answerRequests(page, {
+						exercisePage: (index) => rows(index === 1 ? [providerReps] : [duration]),
+					});
+					expect(
+						screen.getByText(
+							"Added to your library, but it's tracked differently and can't be used here.",
 						),
-				).toHaveLength(0);
-			}),
-		testTimeout,
+					).toBeTruthy();
+					expect(screen.getByRole("button", { name: "Search online" })).toBeTruthy();
+				}),
+			);
+
+			expect(screen.getByRole("button", { name: "Remove Timed exercise" })).toBeTruthy();
+			expect(screen.queryByRole("button", { name: "Remove Rep exercise" })).toBeNull();
+			expect(applied).toHaveLength(0);
+			click(screen.getByRole("button", { name: "Replace exercise" }));
+			expect(applied[0]?.map(({ id }) => id)).toEqual<unknown>(["exercise-duration"]);
+		}),
+	);
+
+	it.live("replacement mode fixes the kind and only applies one matching exercise", () =>
+		Effect.gen(function* () {
+			const applied: Array<readonly PickerExercise[]> = [];
+			const answerRequests = createRequestAnswerer();
+			const page = createPage({
+				onApply: (items) => applied.push(items),
+				replacement: { kind: "duration", name: "Current exercise" },
+			});
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					answerRequests(page, {
+						exercisePage: () =>
+							rows([
+								exercise("exercise-reps", "Rep exercise", "reps"),
+								exercise("exercise-duration", "Timed exercise", "duration"),
+							]),
+					});
+					expect(screen.getByRole("radio", { name: "Timed exercise" })).toBeTruthy();
+				}),
+			);
+
+			expect(screen.getByRole("heading", { name: "Replace Current exercise" })).toBeTruthy();
+			expect(screen.getByRole("radio", { name: "Rep exercise" }).hasAttribute("disabled")).toBe(
+				true,
+			);
+			click(screen.getByRole("radio", { name: "Timed exercise" }));
+			click(screen.getByRole("button", { name: "Replace exercise" }));
+
+			expect(applied[0]?.map(({ id }) => id)).toEqual<unknown>(["exercise-duration"]);
+		}),
+	);
+
+	it.live("does not overwrite malformed saved presets and offers a read retry", () =>
+		Effect.gen(function* () {
+			const page = createPage({ onApply: () => undefined });
+			const answerRequests = createRequestAnswerer();
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					answerRequests(page, {
+						exercisePage: () => rows([]),
+						storedPresets: { malformed: true },
+					});
+					expect(screen.getByText("Couldn't load saved presets.")).toBeTruthy();
+				}),
+			);
+
+			click(screen.getByRole("button", { name: "Presets" }));
+			expect(
+				screen
+					.getByRole("menuitem", { name: "Save current filters…" })
+					.getAttribute("aria-disabled"),
+			).toBe("true");
+			expect(
+				page
+					.clientMessages()
+					.filter(
+						(message) => message.type === "device-storage-request" && message.action === "set",
+					),
+			).toHaveLength(0);
+		}),
 	);
 });

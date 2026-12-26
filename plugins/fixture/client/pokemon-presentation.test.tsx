@@ -8,9 +8,8 @@ import {
 	mountPluginPage,
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect, Result } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { useState } from "react";
 
 import { fixtureCatalogs } from "../tests/client/catalog";
@@ -150,96 +149,88 @@ describe("Pokemon presentations", () => {
 		}
 	});
 
-	it.live(
-		"keeps expansion local to each item across viewport changes",
-		() =>
-			Effect.gen(function* () {
-				const page = mountPluginPage(ExpansionPage, {
-					catalogs: fixtureCatalogs,
-					location: entityLocation("pokemon-1", "pokemon"),
-					page: fixturePageContext(
-						entityPageContext({
-							pluginId: "fixture",
-							entityId: "pokemon-1",
-							exportName: "pokemon-card",
-							entitySchemaSlug: "pokemon",
-						}),
-					),
-				});
+	it.live("keeps expansion local to each item across viewport changes", () =>
+		Effect.gen(function* () {
+			const page = mountPluginPage(ExpansionPage, {
+				catalogs: fixtureCatalogs,
+				location: entityLocation("pokemon-1", "pokemon"),
+				page: fixturePageContext(
+					entityPageContext({
+						pluginId: "fixture",
+						entityId: "pokemon-1",
+						exportName: "pokemon-card",
+						entitySchemaSlug: "pokemon",
+					}),
+				),
+			});
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(page.container?.querySelectorAll("button")).toHaveLength(2)),
-				);
-				const buttons = page.container?.querySelectorAll("button");
-				const cardButton = buttons?.item(0);
-				const rowButton = buttons?.item(1);
-				if (!rowButton) {
-					throw new Error("Pokemon row expansion control was not rendered");
-				}
-				expect(cardButton?.getAttribute("aria-expanded")).toBe("false");
-				expect(rowButton.getAttribute("aria-expanded")).toBe("false");
+			yield* Effect.promise(() =>
+				waitFor(() => expect(page.container?.querySelectorAll("button")).toHaveLength(2)),
+			);
+			const buttons = page.container?.querySelectorAll("button");
+			const cardButton = buttons?.item(0);
+			const rowButton = buttons?.item(1);
+			if (!rowButton) {
+				throw new Error("Pokemon row expansion control was not rendered");
+			}
+			expect(cardButton?.getAttribute("aria-expanded")).toBe("false");
+			expect(rowButton.getAttribute("aria-expanded")).toBe("false");
 
-				fireEvent.click(rowButton);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(rowButton.getAttribute("aria-expanded")).toBe("true")),
-				);
-				expect(cardButton?.getAttribute("aria-expanded")).toBe("false");
+			fireEvent.click(rowButton);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(rowButton.getAttribute("aria-expanded")).toBe("true")),
+			);
+			expect(cardButton?.getAttribute("aria-expanded")).toBe("false");
 
-				page.navigate(entityLocation("pokemon-1", "pokemon"), { compact: true });
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(
-							page.container?.querySelector('[data-layout="row"]')?.getAttribute("data-compact"),
-						).toBe("true"),
-					),
-				);
-				expect(rowButton.getAttribute("aria-expanded")).toBe("true");
-			}),
-		testTimeout,
+			page.navigate(entityLocation("pokemon-1", "pokemon"), { compact: true });
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(
+						page.container?.querySelector('[data-layout="row"]')?.getAttribute("data-compact"),
+					).toBe("true"),
+				),
+			);
+			expect(rowButton.getAttribute("aria-expanded")).toBe("true");
+		}),
 	);
 
-	it.live(
-		"keeps details expanded when replacement data has the same entity identity",
-		() =>
-			Effect.gen(function* () {
-				const page = mountPluginPage(ReplacementPage, {
-					catalogs: fixtureCatalogs,
-					location: entityLocation("pokemon-1", "pokemon"),
-					page: fixturePageContext(
-						entityPageContext({
-							pluginId: "fixture",
-							entityId: "pokemon-1",
-							exportName: "pokemon-row",
-							entitySchemaSlug: "pokemon",
-						}),
-					),
-				});
+	it.live("keeps details expanded when replacement data has the same entity identity", () =>
+		Effect.gen(function* () {
+			const page = mountPluginPage(ReplacementPage, {
+				catalogs: fixtureCatalogs,
+				location: entityLocation("pokemon-1", "pokemon"),
+				page: fixturePageContext(
+					entityPageContext({
+						pluginId: "fixture",
+						entityId: "pokemon-1",
+						exportName: "pokemon-row",
+						entitySchemaSlug: "pokemon",
+					}),
+				),
+			});
 
-				yield* Effect.promise(() =>
-					waitFor(() => expect(page.container?.querySelectorAll("button")).toHaveLength(2)),
-				);
-				const buttons = page.container?.querySelectorAll("button");
-				const replaceButton = buttons?.item(0);
-				const detailsButton = buttons?.item(1);
-				if (!replaceButton || !detailsButton) {
-					throw new Error("Pokemon replacement controls were not rendered");
-				}
-				fireEvent.click(detailsButton);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(detailsButton.getAttribute("aria-expanded")).toBe("true")),
-				);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(page.container?.querySelectorAll("button")).toHaveLength(2)),
+			);
+			const buttons = page.container?.querySelectorAll("button");
+			const replaceButton = buttons?.item(0);
+			const detailsButton = buttons?.item(1);
+			if (!replaceButton || !detailsButton) {
+				throw new Error("Pokemon replacement controls were not rendered");
+			}
+			fireEvent.click(detailsButton);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(detailsButton.getAttribute("aria-expanded")).toBe("true")),
+			);
 
-				fireEvent.click(replaceButton);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(page.container?.textContent).toContain("Bulbasaur updated")),
-				);
-				expect(
-					page.container
-						?.querySelector('[data-layout="row"] button')
-						?.getAttribute("aria-expanded"),
-				).toBe("true");
-				expect(page.container?.textContent).toContain("Overgrow");
-			}),
-		testTimeout,
+			fireEvent.click(replaceButton);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(page.container?.textContent).toContain("Bulbasaur updated")),
+			);
+			expect(
+				page.container?.querySelector('[data-layout="row"] button')?.getAttribute("aria-expanded"),
+			).toBe("true");
+			expect(page.container?.textContent).toContain("Overgrow");
+		}),
 	);
 });

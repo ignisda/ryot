@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { type FoldEventChange, FoldResult } from "@ryot-io/plugin-backend-sdk/folds";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { type FoldEvent, type HistoryEvent, ProgressCompletion } from "./events";
 import { compareHistory, type MediaFoldValue } from "./history";
@@ -448,7 +447,6 @@ describe("incremental media history", () => {
 		"settles and matches a full replay of $kind over random appends, past edits, deletes and overrides",
 		(input) =>
 			Effect.forEach(seeds, (seed) => compare({ ...input, seed, steps: 60 }), { discard: true }),
-		testTimeout,
 	);
 
 	it.effect(
@@ -486,7 +484,6 @@ describe("incremental media history", () => {
 				expect(incremental.contributions).toEqual(full.contributions);
 				expect(incremental.rollups).toEqual(full.rollups);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -535,7 +532,6 @@ describe("incremental media history", () => {
 				expect(yield* remove(150)).toBeGreaterThan(300);
 				expect(full.value.occurrences).toMatchObject([{ status: "inactive" }]);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -565,7 +561,6 @@ describe("incremental media history", () => {
 				).toHaveLength(460);
 				expect(bytes(store.value)).toBeLessThan(512);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -597,7 +592,6 @@ describe("incremental media history", () => {
 					incremental.value.occurrences.filter(({ rule }) => rule === "coverage"),
 				).toMatchObject([{ covered: 10, sourceEventId: storedId("event", 9) }]);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -628,7 +622,6 @@ describe("incremental media history", () => {
 				expect(incremental.value).toEqual(full.value);
 				expect(full.value.occurrences).toMatchObject([{ covered: 3, rule: "coverage" }]);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -697,7 +690,6 @@ describe("incremental media history", () => {
 				]);
 				expect(restored.incremental.value).not.toHaveProperty("waiting");
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -762,7 +754,6 @@ describe("incremental media history", () => {
 				]);
 				expect(edited.contributions.get(progress.id)).not.toHaveProperty("completion");
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -788,7 +779,6 @@ describe("incremental media history", () => {
 					{ status: "suppressed", sourceEventId: history[0]?.id },
 				]);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -829,6 +819,5 @@ describe("incremental media history", () => {
 					{ properties: { completionKey: `progress:${progress.id}` } },
 				]);
 			}),
-		testTimeout,
 	);
 });

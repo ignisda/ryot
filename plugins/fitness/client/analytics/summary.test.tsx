@@ -3,9 +3,8 @@ import { afterEach, describe, expect } from "bun:test";
 import { createTestRyotClock, disposePluginBridges } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { mountAnalyticsPage } from "../../tests/client/analytics-page";
 import type { AnalyticsDisplayPreferences, AnalyticsScope } from "./reporting-model";
@@ -115,54 +114,51 @@ const mountSummary = (
 };
 
 describe("Fitness analytics summary UI", () => {
-	it.live(
-		"notes failed processing and preserves entered readings",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountSummary(clock, selection);
-				try {
-					yield* Effect.promise(() => waitFor(() => expect(page.queryRequests()).toHaveLength(1)));
-					expect(screen.getByText("Loading…")).toBeDefined();
-					page.replyQuery(page.queryRequests()[0]?.requestId ?? "", {
-						outcome: "failure",
-						reason: "query-failed",
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeDefined()),
-					);
-					fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-					yield* Effect.promise(() => waitFor(() => expect(page.queryRequests()).toHaveLength(2)));
-					page.replyQuery(page.queryRequests()[1]?.requestId ?? "", {
-						outcome: "success",
-						value: totals({
-							sets: 4,
-							failed: 1,
-							workouts: 1,
-							activeDays: 0,
-							calories: null,
-							activeDuration: null,
-							measurementEntries: 2,
-							measurementReadings: 5,
-						}),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() =>
-							expect(metricText("Measurement readings")).toBe("Measurement readings5readings"),
-						),
-					);
-					expect(metricText("Active days")).toBe("Active days0days");
-					expect(metricText("Measurements")).toBe("Measurements2measurements");
-					expect(metricText("Active time")).toBe("Active time—0 of 1 workout timed");
-					expect(metricText("Energy")).toBe("Energy—0 of 1 workout with energy");
-					expect(screen.queryByText("Distance", { selector: "dt" })).toBeNull();
-					expect(screen.getAllByText("May be incomplete").length).toBeGreaterThan(0);
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+	it.live("notes failed processing and preserves entered readings", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountSummary(clock, selection);
+			try {
+				yield* Effect.promise(() => waitFor(() => expect(page.queryRequests()).toHaveLength(1)));
+				expect(screen.getByText("Loading…")).toBeDefined();
+				page.replyQuery(page.queryRequests()[0]?.requestId ?? "", {
+					outcome: "failure",
+					reason: "query-failed",
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeDefined()),
+				);
+				fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+				yield* Effect.promise(() => waitFor(() => expect(page.queryRequests()).toHaveLength(2)));
+				page.replyQuery(page.queryRequests()[1]?.requestId ?? "", {
+					outcome: "success",
+					value: totals({
+						sets: 4,
+						failed: 1,
+						workouts: 1,
+						activeDays: 0,
+						calories: null,
+						activeDuration: null,
+						measurementEntries: 2,
+						measurementReadings: 5,
+					}),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(metricText("Measurement readings")).toBe("Measurement readings5readings"),
+					),
+				);
+				expect(metricText("Active days")).toBe("Active days0days");
+				expect(metricText("Measurements")).toBe("Measurements2measurements");
+				expect(metricText("Active time")).toBe("Active time—0 of 1 workout timed");
+				expect(metricText("Energy")).toBe("Energy—0 of 1 workout with energy");
+				expect(screen.queryByText("Distance", { selector: "dt" })).toBeNull();
+				expect(screen.getAllByText("May be incomplete").length).toBeGreaterThan(0);
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
 	it.live(
@@ -232,6 +228,5 @@ describe("Fitness analytics summary UI", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 });

@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 
 import { Effect } from "@ryot-io/plugin-kit/effect";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	httpSuccess,

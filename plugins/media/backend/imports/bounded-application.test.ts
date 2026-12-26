@@ -3,8 +3,7 @@ import { afterEach, expect } from "bun:test";
 import { genericImportChunkSchema } from "@ryot-io/plugin-backend-sdk/imports";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { mediaImportedCopyKey } from "../../shared/media-copy";
 import { catalogMessage } from "../../shared/messages.generated";
@@ -110,7 +109,6 @@ it.live(
 			});
 			expect(chunk.items[0]?.collectionMemberships?.[0]?.collectionName).toBe("Imported");
 		}),
-	testTimeout,
 );
 
 const jellyfinCopy = (sourceId: string) => ({
@@ -243,5 +241,4 @@ it.live(
 				],
 			});
 		}),
-	testTimeout,
 );

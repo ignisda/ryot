@@ -14,9 +14,8 @@ import { Effect, Result, Schema } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { recipeResponse, rowsResult } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import { measurementSeriesRecipe } from "../../shared/measurement-recipes";
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
@@ -116,5 +115,4 @@ it.live(
 				yield* Effect.promise(() => clock.dispose());
 			}
 		}),
-	testTimeout,
 );

@@ -11,9 +11,8 @@ import {
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { PLUGIN_PACKAGE_ID } from "../shared/plugin-identity";
@@ -55,99 +54,16 @@ for (const { kind, operationSlug, savedViewSlug } of [
 		operationSlug: "workout-template-delete",
 	},
 ] as const) {
-	it.live(
-		`retries the same ${kind} deletion and replaces the route with its saved view`,
-		() =>
-			Effect.gen(function* () {
-				const page = mountDeleteEntity(kind, () => {});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(screen.getByRole("alertdialog", { name: `Delete ${kind}?` })).toBeTruthy(),
-					),
-				);
-				act(() => {
-					fireEvent.click(screen.getByRole("button", { name: `Delete ${kind}` }));
-				});
-				const first = yield* Effect.promise(() =>
-					waitFor(() => {
-						const operation = page
-							.clientMessages()
-							.find(({ type }) => type === "operation-request");
-						assert(operation?.type === "operation-request");
-						return operation;
-					}),
-				);
-				expect(first.operationSlug).toBe(operationSlug);
-				expect(first.packageId).toBe(PLUGIN_PACKAGE_ID);
-				expect(first.input).toMatchObject({ entityId: "entity" });
-				assert(typeof first.input === "object" && first.input !== null);
-				assert("submissionId" in first.input && typeof first.input.submissionId === "string");
-				assert("submittedAt" in first.input && typeof first.input.submittedAt === "string");
-				expect(first.input.submissionId.length).toBeGreaterThan(0);
-				expect(Date.parse(first.input.submittedAt)).not.toBeNaN();
-
-				page.send({
-					outcome: "failure",
-					reason: "transport",
-					type: "operation-result",
-					requestId: first.requestId,
-				});
-				yield* Effect.promise(() =>
-					waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()),
-				);
-				expect(screen.getByText("Couldn't confirm the deletion. Try again.")).toBeTruthy();
-				act(() => {
-					fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-				});
-				const retry = yield* Effect.promise(() =>
-					waitFor(() => {
-						const operation = page
-							.clientMessages()
-							.filter(({ type }) => type === "operation-request")[1];
-						assert(operation?.type === "operation-request");
-						return operation;
-					}),
-				);
-				expect(retry.input).toEqual(first.input);
-				page.send({
-					outcome: "success",
-					type: "operation-result",
-					requestId: retry.requestId,
-					value: { committed: { events: [] }, value: { entityId: "entity" } },
-				});
-				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(page.clientMessages()).toContainEqual({
-							mode: "replace",
-							type: "navigate",
-							target: {
-								kind: "saved-view",
-								reference: {
-									kind: "plugin",
-									slug: savedViewSlug,
-									pluginId: PluginId.make("fitness"),
-								},
-							},
-						}),
-					),
-				);
-			}),
-		testTimeout,
-	);
-}
-
-it.live(
-	"shows a rejection message and the normal action after a definite failure",
-	() =>
+	it.live(`retries the same ${kind} deletion and replaces the route with its saved view`, () =>
 		Effect.gen(function* () {
-			const page = mountDeleteEntity("workout", () => {});
+			const page = mountDeleteEntity(kind, () => {});
 			yield* Effect.promise(() =>
 				waitFor(() =>
-					expect(screen.getByRole("alertdialog", { name: "Delete workout?" })).toBeTruthy(),
+					expect(screen.getByRole("alertdialog", { name: `Delete ${kind}?` })).toBeTruthy(),
 				),
 			);
 			act(() => {
-				fireEvent.click(screen.getByRole("button", { name: "Delete workout" }));
+				fireEvent.click(screen.getByRole("button", { name: `Delete ${kind}` }));
 			});
 			const first = yield* Effect.promise(() =>
 				waitFor(() => {
@@ -156,24 +72,29 @@ it.live(
 					return operation;
 				}),
 			);
+			expect(first.operationSlug).toBe(operationSlug);
+			expect(first.packageId).toBe(PLUGIN_PACKAGE_ID);
+			expect(first.input).toMatchObject({ entityId: "entity" });
+			assert(typeof first.input === "object" && first.input !== null);
+			assert("submissionId" in first.input && typeof first.input.submissionId === "string");
+			assert("submittedAt" in first.input && typeof first.input.submittedAt === "string");
+			expect(first.input.submissionId.length).toBeGreaterThan(0);
+			expect(Date.parse(first.input.submittedAt)).not.toBeNaN();
+
 			page.send({
 				outcome: "failure",
+				reason: "transport",
 				type: "operation-result",
 				requestId: first.requestId,
-				reason: "operation-rejected",
-				message: { namespace: "kernel", key: "client.demo-protection.unavailable" },
 			});
 			yield* Effect.promise(() =>
-				waitFor(() =>
-					expect(screen.getByText("This action isn't available in the demo.")).toBeTruthy(),
-				),
+				waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()),
 			);
-			expect(screen.getByRole("button", { name: "Delete workout" })).toBeTruthy();
-			expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+			expect(screen.getByText("Couldn't confirm the deletion. Try again.")).toBeTruthy();
 			act(() => {
-				fireEvent.click(screen.getByRole("button", { name: "Delete workout" }));
+				fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 			});
-			const second = yield* Effect.promise(() =>
+			const retry = yield* Effect.promise(() =>
 				waitFor(() => {
 					const operation = page
 						.clientMessages()
@@ -182,20 +103,90 @@ it.live(
 					return operation;
 				}),
 			);
-			assert(typeof first.input === "object" && first.input !== null);
-			assert(typeof second.input === "object" && second.input !== null);
-			assert("submissionId" in first.input && "submissionId" in second.input);
-			expect(second.input.submissionId).not.toBe(first.input.submissionId);
+			expect(retry.input).toEqual(first.input);
 			page.send({
-				outcome: "failure",
+				outcome: "success",
 				type: "operation-result",
-				reason: "operation-failed",
-				requestId: second.requestId,
+				requestId: retry.requestId,
+				value: { committed: { events: [] }, value: { entityId: "entity" } },
 			});
 			yield* Effect.promise(() =>
-				waitFor(() => expect(screen.getByText("Couldn't delete it. Try again.")).toBeTruthy()),
+				waitFor(() =>
+					expect(page.clientMessages()).toContainEqual({
+						mode: "replace",
+						type: "navigate",
+						target: {
+							kind: "saved-view",
+							reference: {
+								kind: "plugin",
+								slug: savedViewSlug,
+								pluginId: PluginId.make("fitness"),
+							},
+						},
+					}),
+				),
 			);
-			expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 		}),
-	testTimeout,
+	);
+}
+
+it.live("shows a rejection message and the normal action after a definite failure", () =>
+	Effect.gen(function* () {
+		const page = mountDeleteEntity("workout", () => {});
+		yield* Effect.promise(() =>
+			waitFor(() =>
+				expect(screen.getByRole("alertdialog", { name: "Delete workout?" })).toBeTruthy(),
+			),
+		);
+		act(() => {
+			fireEvent.click(screen.getByRole("button", { name: "Delete workout" }));
+		});
+		const first = yield* Effect.promise(() =>
+			waitFor(() => {
+				const operation = page.clientMessages().find(({ type }) => type === "operation-request");
+				assert(operation?.type === "operation-request");
+				return operation;
+			}),
+		);
+		page.send({
+			outcome: "failure",
+			type: "operation-result",
+			requestId: first.requestId,
+			reason: "operation-rejected",
+			message: { namespace: "kernel", key: "client.demo-protection.unavailable" },
+		});
+		yield* Effect.promise(() =>
+			waitFor(() =>
+				expect(screen.getByText("This action isn't available in the demo.")).toBeTruthy(),
+			),
+		);
+		expect(screen.getByRole("button", { name: "Delete workout" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+		act(() => {
+			fireEvent.click(screen.getByRole("button", { name: "Delete workout" }));
+		});
+		const second = yield* Effect.promise(() =>
+			waitFor(() => {
+				const operation = page
+					.clientMessages()
+					.filter(({ type }) => type === "operation-request")[1];
+				assert(operation?.type === "operation-request");
+				return operation;
+			}),
+		);
+		assert(typeof first.input === "object" && first.input !== null);
+		assert(typeof second.input === "object" && second.input !== null);
+		assert("submissionId" in first.input && "submissionId" in second.input);
+		expect(second.input.submissionId).not.toBe(first.input.submissionId);
+		page.send({
+			outcome: "failure",
+			type: "operation-result",
+			reason: "operation-failed",
+			requestId: second.requestId,
+		});
+		yield* Effect.promise(() =>
+			waitFor(() => expect(screen.getByText("Couldn't delete it. Try again.")).toBeTruthy()),
+		);
+		expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+	}),
 );

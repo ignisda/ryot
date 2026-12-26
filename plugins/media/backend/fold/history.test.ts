@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { FoldResult } from "@ryot-io/plugin-backend-sdk/folds";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { FoldEvent, ProgressCompletion } from "./events";
 import { absorbFoldValues, deriveHistory, type MediaFoldValue } from "./history";
@@ -147,46 +146,42 @@ describe("media history fold", () => {
 				);
 				expect(completions(mismatched.events)).toEqual([]);
 			}),
-		testTimeout,
 	);
-	it.effect(
-		"completes progress that reaches its total and repairs it when the source moves",
-		() =>
-			Effect.gen(function* () {
-				const progress = event("progress-1", {
-					eventSchemaSlug: "progress",
+	it.effect("completes progress that reaches its total and repairs it when the source moves", () =>
+		Effect.gen(function* () {
+			const progress = event("progress-1", {
+				eventSchemaSlug: "progress",
+				properties: {
+					progressPercent: 100,
+					consumptionBasis: basis,
+					consumedOn: ["Netflix", "Plex"],
+				},
+			});
+			const first = yield* fold([progress]);
+			expect(completions(first.events)).toMatchObject([
+				{
+					entityId: "movie",
+					orderKey: "progress-1~complete",
+					occurredAt: progress.occurredAt,
 					properties: {
-						progressPercent: 100,
 						consumptionBasis: basis,
+						completionSilent: false,
 						consumedOn: ["Netflix", "Plex"],
+						completionKey: "progress:progress-1",
 					},
-				});
-				const first = yield* fold([progress]);
-				expect(completions(first.events)).toMatchObject([
-					{
-						entityId: "movie",
-						orderKey: "progress-1~complete",
-						occurredAt: progress.occurredAt,
-						properties: {
-							consumptionBasis: basis,
-							completionSilent: false,
-							consumedOn: ["Netflix", "Plex"],
-							completionKey: "progress:progress-1",
-						},
-					},
-				]);
-				const moved = first.events.map((value) =>
-					value.id === progress.id
-						? { ...value, revision: 1, occurredAt: "2026-01-02T12:00:00.000Z" }
-						: value,
-				);
-				const second = yield* fold(moved, first);
-				expect(second.changes.map(({ kind }) => kind)).toEqual(["update"]);
-				expect(completions(second.events)).toMatchObject([
-					{ occurredAt: "2026-01-02T12:00:00.000Z" },
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+			const moved = first.events.map((value) =>
+				value.id === progress.id
+					? { ...value, revision: 1, occurredAt: "2026-01-02T12:00:00.000Z" }
+					: value,
+			);
+			const second = yield* fold(moved, first);
+			expect(second.changes.map(({ kind }) => kind)).toEqual(["update"]);
+			expect(completions(second.events)).toMatchObject([
+				{ occurredAt: "2026-01-02T12:00:00.000Z" },
+			]);
+		}),
 	);
 
 	it.effect(
@@ -207,7 +202,6 @@ describe("media history fold", () => {
 				expect(completion?.properties).toMatchObject({ timeSpent: 600, platform: "Steam Deck" });
 				expect(completion?.properties).not.toHaveProperty("completionExtent");
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -223,7 +217,6 @@ describe("media history fold", () => {
 				]);
 				expect(settled.changes).toEqual([]);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -280,7 +273,6 @@ describe("media history fold", () => {
 				);
 				expect(completions(removed.events).map(({ entityId }) => entityId)).toEqual(["episode-2"]);
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -312,23 +304,19 @@ describe("media history fold", () => {
 					completions(unsourced.events).find(({ entityId }) => entityId === "show")?.properties,
 				).not.toHaveProperty("consumedOn");
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"keeps an automatic completion merged in from another title",
-		() =>
-			Effect.gen(function* () {
-				const settled = yield* fold([
-					event("merged-completion", {
-						eventSchemaSlug: "complete",
-						properties: { consumptionBasis: basis, completionKey: "coverage:elsewhere" },
-					}),
-				]);
-				expect(settled.changes).toEqual([]);
-				expect(completions(settled.events)).toMatchObject([{ id: "merged-completion" }]);
-			}),
-		testTimeout,
+	it.effect("keeps an automatic completion merged in from another title", () =>
+		Effect.gen(function* () {
+			const settled = yield* fold([
+				event("merged-completion", {
+					eventSchemaSlug: "complete",
+					properties: { consumptionBasis: basis, completionKey: "coverage:elsewhere" },
+				}),
+			]);
+			expect(settled.changes).toEqual([]);
+			expect(completions(settled.events)).toMatchObject([{ id: "merged-completion" }]);
+		}),
 	);
 
 	it.effect(
@@ -355,7 +343,6 @@ describe("media history fold", () => {
 				const ended = yield* fold(caughtUp.events, caughtUp, show, ["episode-1"]);
 				expect(completions(ended.events).map(({ entityId }) => entityId)).toContain("show");
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -399,37 +386,33 @@ describe("media history fold", () => {
 					occurredAt: "2026-01-03T12:00:00.000Z",
 				});
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"moves an automatic completion to the episode its progress moves to",
-		() =>
-			Effect.gen(function* () {
-				const airing = { ...show, terminal: false };
-				const inventory = ["episode-1", "episode-2"];
-				const watched = yield* fold(
-					[episode("episode-1", "progress", "2026-01-01T12:00:00.000Z")],
-					undefined,
-					airing,
-					inventory,
-				);
-				const moved = yield* fold(
-					watched.events.map((value) =>
-						value.id === "progress-episode-1"
-							? { ...value, revision: 1, entityId: "episode-2" }
-							: value,
-					),
-					watched,
-					airing,
-					inventory,
-				);
-				expect(moved.changes).toMatchObject([
-					{ kind: "update", item: { patch: { entityId: "episode-2" } } },
-				]);
-				expect(completions(moved.events).map(({ entityId }) => entityId)).toEqual(["episode-2"]);
-			}),
-		testTimeout,
+	it.effect("moves an automatic completion to the episode its progress moves to", () =>
+		Effect.gen(function* () {
+			const airing = { ...show, terminal: false };
+			const inventory = ["episode-1", "episode-2"];
+			const watched = yield* fold(
+				[episode("episode-1", "progress", "2026-01-01T12:00:00.000Z")],
+				undefined,
+				airing,
+				inventory,
+			);
+			const moved = yield* fold(
+				watched.events.map((value) =>
+					value.id === "progress-episode-1"
+						? { ...value, revision: 1, entityId: "episode-2" }
+						: value,
+				),
+				watched,
+				airing,
+				inventory,
+			);
+			expect(moved.changes).toMatchObject([
+				{ kind: "update", item: { patch: { entityId: "episode-2" } } },
+			]);
+			expect(completions(moved.events).map(({ entityId }) => entityId)).toEqual(["episode-2"]);
+		}),
 	);
 
 	it.effect(
@@ -461,7 +444,6 @@ describe("media history fold", () => {
 					occurredAt: "2026-01-04T12:00:00.000Z",
 				});
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -501,7 +483,6 @@ describe("media history fold", () => {
 					key: parent.properties["completionKey"],
 				});
 			}),
-		testTimeout,
 	);
 
 	it.effect(
@@ -537,7 +518,6 @@ describe("media history fold", () => {
 					{ entityId: "show", orderKey: "progress-episode-2~complete~parent" },
 				]);
 			}),
-		testTimeout,
 	);
 });
 

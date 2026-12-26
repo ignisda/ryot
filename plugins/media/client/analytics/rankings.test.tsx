@@ -11,9 +11,8 @@ import {
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, PluginPackageId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act, type ComponentType } from "react";
 
 import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
@@ -126,99 +125,93 @@ const asText = (value: unknown) => JSON.stringify(value);
 const getCurrentRankingTable = () => screen.getByRole("list", { name: "Title rankings" });
 
 describe("Media analytics rankings", () => {
-	it.live(
-		"loads every cursor page, preserves returned tie order, and lists every loaded row",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountRankings(clock, makeInput());
-				try {
-					yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(1)));
-					const firstPage = itemAt(rankingRequests(page), 0);
-					const tieNames = new Map([
-						[0, "Zulu tie"],
-						[1, "Alpha tie"],
-					]);
-					const firstRows = Array.from({ length: 100 }, (_, index) =>
-						rankingRow(
-							`entity-${String(index + 1).padStart(3, "0")}`,
-							tieNames.get(index) ?? `Entity ${index + 1}`,
-							index < 2 ? 10 : 100 - index,
-							index === 2 ? "show-episode" : "book",
-							{ titleCompletions: index === 2 ? 0 : 1, episodeCompletions: index === 2 ? 2 : 0 },
-						),
-					);
-					page.replyQuery(firstPage.requestId, {
-						outcome: "success",
-						value: rankingResponse("opaque-ranked-page/cursor?keep=this", firstRows),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("100+ titles")).toBeDefined()),
-					);
-					const rankingTable = screen.getByRole("list", { name: "Title rankings" });
-					const firstTwo = within(rankingTable)
-						.getAllByRole("listitem")
-						.map((row) => row.textContent)
-						.filter((text) => text.includes(" tie"));
-					expect(firstTwo).toHaveLength(2);
-					expect(firstTwo[0]).toContain("Zulu tie");
-					expect(firstTwo[1]).toContain("Alpha tie");
-					expect(within(rankingTable).getByText("Show episode · 2 episodes")).toBeDefined();
-					act(() => {
-						fireEvent.click(screen.getByRole("button", { name: "Show more rankings" }));
-					});
-					yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(2)));
-					const continuation = itemAt(rankingRequests(page), 1);
-					expect(asText(bindTestRequest(continuation.request))).toContain(
-						"opaque-ranked-page/cursor?keep=this",
-					);
-					page.replyQuery(continuation.requestId, {
-						outcome: "success",
-						value: rankingResponse(null, [rankingRow("entity-101", "Entity 101", 0)]),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("101 titles")).toBeDefined()),
-					);
-					expect(within(rankingTable).getAllByRole("listitem")).toHaveLength(101);
-					expect(within(rankingTable).getByText("Entity 101")).toBeDefined();
-					expect(within(rankingTable).getByText("0 entries")).toBeDefined();
-					expect(page.queryRequests("ranking")).toHaveLength(2);
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+	it.live("loads every cursor page, preserves returned tie order, and lists every loaded row", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountRankings(clock, makeInput());
+			try {
+				yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(1)));
+				const firstPage = itemAt(rankingRequests(page), 0);
+				const tieNames = new Map([
+					[0, "Zulu tie"],
+					[1, "Alpha tie"],
+				]);
+				const firstRows = Array.from({ length: 100 }, (_, index) =>
+					rankingRow(
+						`entity-${String(index + 1).padStart(3, "0")}`,
+						tieNames.get(index) ?? `Entity ${index + 1}`,
+						index < 2 ? 10 : 100 - index,
+						index === 2 ? "show-episode" : "book",
+						{ titleCompletions: index === 2 ? 0 : 1, episodeCompletions: index === 2 ? 2 : 0 },
+					),
+				);
+				page.replyQuery(firstPage.requestId, {
+					outcome: "success",
+					value: rankingResponse("opaque-ranked-page/cursor?keep=this", firstRows),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("100+ titles")).toBeDefined()),
+				);
+				const rankingTable = screen.getByRole("list", { name: "Title rankings" });
+				const firstTwo = within(rankingTable)
+					.getAllByRole("listitem")
+					.map((row) => row.textContent)
+					.filter((text) => text.includes(" tie"));
+				expect(firstTwo).toHaveLength(2);
+				expect(firstTwo[0]).toContain("Zulu tie");
+				expect(firstTwo[1]).toContain("Alpha tie");
+				expect(within(rankingTable).getByText("Show episode · 2 episodes")).toBeDefined();
+				act(() => {
+					fireEvent.click(screen.getByRole("button", { name: "Show more rankings" }));
+				});
+				yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(2)));
+				const continuation = itemAt(rankingRequests(page), 1);
+				expect(asText(bindTestRequest(continuation.request))).toContain(
+					"opaque-ranked-page/cursor?keep=this",
+				);
+				page.replyQuery(continuation.requestId, {
+					outcome: "success",
+					value: rankingResponse(null, [rankingRow("entity-101", "Entity 101", 0)]),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("101 titles")).toBeDefined()),
+				);
+				expect(within(rankingTable).getAllByRole("listitem")).toHaveLength(101);
+				expect(within(rankingTable).getByText("Entity 101")).toBeDefined();
+				expect(within(rankingTable).getByText("0 entries")).toBeDefined();
+				expect(page.queryRequests("ranking")).toHaveLength(2);
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
-	it.live(
-		"shows a title whose entity no longer exists as unavailable",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountRankings(clock, makeInput());
-				try {
-					yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(1)));
-					page.replyQuery(itemAt(rankingRequests(page), 0).requestId, {
-						outcome: "success",
-						value: rankingResponse(null, [
-							rankingRow("removed-title", null, 4),
-							rankingRow("kept-title", "Kept title", 2),
-						]),
-					});
-					const table = yield* Effect.promise(() =>
-						waitFor(() => screen.getByRole("list", { name: "Title rankings" })),
-					);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(within(table).getByText("Kept title")).toBeDefined()),
-					);
-					expect(within(table).getByRole("button", { name: /^Unavailable/ })).toBeDefined();
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+	it.live("shows a title whose entity no longer exists as unavailable", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountRankings(clock, makeInput());
+			try {
+				yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(1)));
+				page.replyQuery(itemAt(rankingRequests(page), 0).requestId, {
+					outcome: "success",
+					value: rankingResponse(null, [
+						rankingRow("removed-title", null, 4),
+						rankingRow("kept-title", "Kept title", 2),
+					]),
+				});
+				const table = yield* Effect.promise(() =>
+					waitFor(() => screen.getByRole("list", { name: "Title rankings" })),
+				);
+				yield* Effect.promise(() =>
+					waitFor(() => expect(within(table).getByText("Kept title")).toBeDefined()),
+				);
+				expect(within(table).getByRole("button", { name: /^Unavailable/ })).toBeDefined();
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
 	it.live(
@@ -270,65 +263,61 @@ describe("Media analytics rankings", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"opens exact entity and all-record drills from the first-page captured period",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				yield* Effect.promise(() => clock.setTime(Date.parse("2026-11-01T18:00:00Z")));
-				const opened: RecordsDrillRequest[] = [];
-				const input = makeInput();
-				const page = mountRankings(clock, input, analyticsSummary(input), (request) =>
-					opened.push(request),
+	it.live("opens exact entity and all-record drills from the first-page captured period", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			yield* Effect.promise(() => clock.setTime(Date.parse("2026-11-01T18:00:00Z")));
+			const opened: RecordsDrillRequest[] = [];
+			const input = makeInput();
+			const page = mountRankings(clock, input, analyticsSummary(input), (request) =>
+				opened.push(request),
+			);
+			try {
+				yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(1)));
+				const firstRequest = itemAt(rankingRequests(page), 0);
+				expect(asText(bindTestRequest(firstRequest.request))).toContain("media-owner");
+				page.replyQuery(firstRequest.requestId, {
+					outcome: "success",
+					value: rankingResponse(null, [
+						rankingRow("title/exact", "Title to inspect", 4, "book", { titleCompletions: 1 }),
+					]),
+				});
+				const rowAction = /^Title to inspect/;
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByRole("button", { name: rowAction })).toBeDefined()),
 				);
-				try {
-					yield* Effect.promise(() => waitFor(() => expect(rankingRequests(page)).toHaveLength(1)));
-					const firstRequest = itemAt(rankingRequests(page), 0);
-					expect(asText(bindTestRequest(firstRequest.request))).toContain("media-owner");
-					page.replyQuery(firstRequest.requestId, {
-						outcome: "success",
-						value: rankingResponse(null, [
-							rankingRow("title/exact", "Title to inspect", 4, "book", { titleCompletions: 1 }),
-						]),
-					});
-					const rowAction = /^Title to inspect/;
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByRole("button", { name: rowAction })).toBeDefined()),
-					);
-					act(() => {
-						fireEvent.click(screen.getByRole("button", { name: rowAction }));
-					});
-					const captured = itemAt(opened, 0);
-					expect(captured).toEqual({
-						activeOnly: true,
-						entityId: "title/exact",
-						title: "Title to inspect",
-						periodCaption: "Oct 26 – Nov 1, 2026",
-						mediaType: { slug: "book", label: "Book" },
-						selection: {
-							grouping: "day",
-							comparison: "none",
-							range: { kind: "custom", endDate: "2026-11-01", startDate: "2026-10-26" },
-						},
-					});
-					act(() => {
-						fireEvent.click(screen.getByRole("button", { name: "View all records" }));
-					});
-					expect(itemAt(opened, 1)).toEqual({
-						activeOnly: false,
-						title: "All records",
-						selection: captured.selection,
-						periodCaption: captured.periodCaption,
-					});
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+				act(() => {
+					fireEvent.click(screen.getByRole("button", { name: rowAction }));
+				});
+				const captured = itemAt(opened, 0);
+				expect(captured).toEqual({
+					activeOnly: true,
+					entityId: "title/exact",
+					title: "Title to inspect",
+					periodCaption: "Oct 26 – Nov 1, 2026",
+					mediaType: { slug: "book", label: "Book" },
+					selection: {
+						grouping: "day",
+						comparison: "none",
+						range: { kind: "custom", endDate: "2026-11-01", startDate: "2026-10-26" },
+					},
+				});
+				act(() => {
+					fireEvent.click(screen.getByRole("button", { name: "View all records" }));
+				});
+				expect(itemAt(opened, 1)).toEqual({
+					activeOnly: false,
+					title: "All records",
+					selection: captured.selection,
+					periodCaption: captured.periodCaption,
+				});
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 
 	it.live(
@@ -429,6 +418,5 @@ describe("Media analytics rankings", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 });

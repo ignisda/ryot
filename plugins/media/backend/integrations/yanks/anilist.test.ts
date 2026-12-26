@@ -6,8 +6,7 @@ import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-bac
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest, rowsResult } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 import { TestClock } from "effect/testing";
 
 import type { ListStateProperties } from "../../../shared/list-state";
@@ -319,34 +318,30 @@ describe("AniList yank", () => {
 				});
 				expect(state.requests[0]?.headers?.Authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"deduplicates entries repeated across list groups",
-		() =>
-			Effect.gen(function* () {
-				const duplicate = entry(8, 108, "CURRENT", { mediaTitle: null });
-				const state = setup({
-					settings: { syncManga: false },
-					responses: [
-						viewerResponse(),
-						{
-							data: {
-								MediaListCollection: {
-									hasNextChunk: false,
-									lists: [{ entries: [duplicate] }, { entries: [duplicate] }],
-								},
+	it.effect("deduplicates entries repeated across list groups", () =>
+		Effect.gen(function* () {
+			const duplicate = entry(8, 108, "CURRENT", { mediaTitle: null });
+			const state = setup({
+				settings: { syncManga: false },
+				responses: [
+					viewerResponse(),
+					{
+						data: {
+							MediaListCollection: {
+								hasNextChunk: false,
+								lists: [{ entries: [duplicate] }, { entries: [duplicate] }],
 							},
 						},
-					],
-				});
-				const result = yield* runWindows(state);
-				expect(groups(result.records)).toHaveLength(1);
-				expect(groups(result.records)[0]?.entityRef).toMatchObject({ sourceLabel: "8" });
-				expect(events(result.records)).toHaveLength(1);
-			}),
-		testTimeout,
+					},
+				],
+			});
+			const result = yield* runWindows(state);
+			expect(groups(result.records)).toHaveLength(1);
+			expect(groups(result.records)[0]?.entityRef).toMatchObject({ sourceLabel: "8" });
+			expect(events(result.records)).toHaveLength(1);
+		}),
 	);
 
 	it.effect(
@@ -418,126 +413,108 @@ describe("AniList yank", () => {
 				expect(state.requests.filter(({ body }) => body.includes("Viewer"))).toHaveLength(1);
 				expect(state.tokenRequests).toHaveLength(3);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"rejects a continuation when its OAuth account connection changed",
-		() =>
-			Effect.gen(function* () {
-				const state = setup({
-					responses: [viewerResponse(), collectionResponse([entry(12, 112, "CURRENT")], true)],
-				});
-				const fs = mediaFilesystem({});
-				yield* TestClock.setTime(Date.parse(execution.startedAt));
-				const { output: first } = yield* runSandboxTestScript(
+	it.effect("rejects a continuation when its OAuth account connection changed", () =>
+		Effect.gen(function* () {
+			const state = setup({
+				responses: [viewerResponse(), collectionResponse([entry(12, 112, "CURRENT")], true)],
+			});
+			const fs = mediaFilesystem({});
+			yield* TestClock.setTime(Date.parse(execution.startedAt));
+			const { output: first } = yield* runSandboxTestScript(definition, {}, state.host, execution);
+			assert(first.carryFile);
+			const carry = fs.scratch.get(first.carryFile);
+			assert(carry);
+			fs.files.set("carry", carry.slice());
+			state.setConnectionId("connection-2");
+			const error = yield* Effect.flip(
+				runSandboxTestScript(
 					definition,
-					{},
+					{ ingestionArtifacts: { runId: "run", captures: { carry: "durable-carry" } } },
 					state.host,
 					execution,
-				);
-				assert(first.carryFile);
-				const carry = fs.scratch.get(first.carryFile);
-				assert(carry);
-				fs.files.set("carry", carry.slice());
-				state.setConnectionId("connection-2");
-				const error = yield* Effect.flip(
-					runSandboxTestScript(
-						definition,
-						{ ingestionArtifacts: { runId: "run", captures: { carry: "durable-carry" } } },
-						state.host,
-						execution,
+				),
+			);
+			expect(error).toMatchObject({ reason: { key: "service-failure.signed-out" } });
+			expect(state.requests).toHaveLength(2);
+			expect(state.tokenRequests).toHaveLength(2);
+		}),
+	);
+
+	it.effect("emits a new list-state snapshot when progress moves backwards", () =>
+		Effect.gen(function* () {
+			const state = setup({
+				settings: { syncManga: false },
+				snapshotPages: [
+					snapshotPage([snapshot("21", { position: { position: 10, unit: "episodes" } })]),
+				],
+				responses: [
+					viewerResponse(),
+					collectionResponse([entry(21, 121, "CURRENT", { progress: 5 })]),
+				],
+			});
+			const result = yield* runWindows(state);
+			expect(events(result.records)).toHaveLength(1);
+			expect(events(result.records)[0]?.properties).toMatchObject({
+				sourceEntryId: "21",
+				state: "in_progress",
+				position: { position: 5, unit: "episodes" },
+			});
+		}),
+	);
+
+	it.effect("drains snapshot pages until it finds a latest state for every entry", () =>
+		Effect.gen(function* () {
+			const state = setup({
+				settings: { syncManga: false },
+				responses: [
+					viewerResponse(),
+					collectionResponse([entry(30, 130, "CURRENT"), entry(31, 131, "CURRENT")]),
+				],
+				snapshotPages: [
+					snapshotPage(
+						[
+							snapshot("30", { position: { position: 0, unit: "episodes" } }),
+							snapshot("30", {
+								position: { position: 1, unit: "episodes" },
+								sourceUpdatedAt: "2025-12-30T12:00:00.000Z",
+							}),
+						],
+						{ limit: 100, hasMore: true, nextCursor: "snapshot-page-2" },
 					),
-				);
-				expect(error).toMatchObject({ reason: { key: "service-failure.signed-out" } });
-				expect(state.requests).toHaveLength(2);
-				expect(state.tokenRequests).toHaveLength(2);
-			}),
-		testTimeout,
+					snapshotPage([snapshot("31", { position: { position: 0, unit: "episodes" } })]),
+				],
+			});
+			const result = yield* runWindows(state);
+			expect(events(result.records)).toEqual([]);
+			expect(state.documents).toHaveLength(2);
+			expect(state.documents[1]).toMatchObject({
+				queries: { snapshots: { output: { pagination: { after: "snapshot-page-2" } } } },
+			});
+		}),
 	);
 
-	it.effect(
-		"emits a new list-state snapshot when progress moves backwards",
-		() =>
-			Effect.gen(function* () {
-				const state = setup({
-					settings: { syncManga: false },
-					snapshotPages: [
-						snapshotPage([snapshot("21", { position: { position: 10, unit: "episodes" } })]),
-					],
-					responses: [
-						viewerResponse(),
-						collectionResponse([entry(21, 121, "CURRENT", { progress: 5 })]),
-					],
-				});
-				const result = yield* runWindows(state);
-				expect(events(result.records)).toHaveLength(1);
-				expect(events(result.records)[0]?.properties).toMatchObject({
-					sourceEntryId: "21",
-					state: "in_progress",
-					position: { position: 5, unit: "episodes" },
-				});
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"drains snapshot pages until it finds a latest state for every entry",
-		() =>
-			Effect.gen(function* () {
-				const state = setup({
-					settings: { syncManga: false },
-					responses: [
-						viewerResponse(),
-						collectionResponse([entry(30, 130, "CURRENT"), entry(31, 131, "CURRENT")]),
-					],
-					snapshotPages: [
-						snapshotPage(
-							[
-								snapshot("30", { position: { position: 0, unit: "episodes" } }),
-								snapshot("30", {
-									position: { position: 1, unit: "episodes" },
-									sourceUpdatedAt: "2025-12-30T12:00:00.000Z",
-								}),
-							],
-							{ limit: 100, hasMore: true, nextCursor: "snapshot-page-2" },
-						),
-						snapshotPage([snapshot("31", { position: { position: 0, unit: "episodes" } })]),
-					],
-				});
-				const result = yield* runWindows(state);
-				expect(events(result.records)).toEqual([]);
-				expect(state.documents).toHaveLength(2);
-				expect(state.documents[1]).toMatchObject({
-					queries: { snapshots: { output: { pagination: { after: "snapshot-page-2" } } } },
-				});
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"keeps malformed entries attributed to their source entry",
-		() =>
-			Effect.gen(function* () {
-				const state = setup({
-					settings: { syncManga: false },
-					responses: [
-						viewerResponse(),
-						collectionResponse([{ ...entry(40, 140, "CURRENT"), status: null, updatedAt: null }]),
-					],
-				});
-				const result = yield* runWindows(state);
-				const failure = result.records.find(({ failure: sourceFailure }) => sourceFailure)?.failure;
-				expect(failure).toMatchObject({
-					sourceIdentifier: "40",
-					sourceLabel: "Title 40",
-					entitySchemaSlug: "anime",
-					stage: "input_transformation",
-					detail: catalogMessage("import-failure.malformed-item"),
-				});
-				expect(failure?.operationId).toBeTruthy();
-			}),
-		testTimeout,
+	it.effect("keeps malformed entries attributed to their source entry", () =>
+		Effect.gen(function* () {
+			const state = setup({
+				settings: { syncManga: false },
+				responses: [
+					viewerResponse(),
+					collectionResponse([{ ...entry(40, 140, "CURRENT"), status: null, updatedAt: null }]),
+				],
+			});
+			const result = yield* runWindows(state);
+			const failure = result.records.find(({ failure: sourceFailure }) => sourceFailure)?.failure;
+			expect(failure).toMatchObject({
+				sourceIdentifier: "40",
+				sourceLabel: "Title 40",
+				entitySchemaSlug: "anime",
+				stage: "input_transformation",
+				detail: catalogMessage("import-failure.malformed-item"),
+			});
+			expect(failure?.operationId).toBeTruthy();
+		}),
 	);
 
 	it.effect(
@@ -551,89 +528,71 @@ describe("AniList yank", () => {
 				expect(error).toStrictEqual(accountServiceFailure("AniList", undefined));
 				expect(state.documents).toEqual([]);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"fails GraphQL partial data and invalidates the account token for GraphQL 401",
-		() =>
-			Effect.gen(function* () {
-				const state = setup({
-					responses: [{ errors: [{ status: 401 }], data: { Viewer: { id: 42 } } }],
-				});
-				const error = yield* Effect.flip(runWindows(state));
-				expect(error).toStrictEqual(signedOutFailure("AniList"));
-				expect(state.invalidations).toEqual([{ field: "account", accessToken: ACCESS_TOKEN }]);
-				expect(state.requests).toHaveLength(1);
-			}),
-		testTimeout,
+	it.effect("fails GraphQL partial data and invalidates the account token for GraphQL 401", () =>
+		Effect.gen(function* () {
+			const state = setup({
+				responses: [{ errors: [{ status: 401 }], data: { Viewer: { id: 42 } } }],
+			});
+			const error = yield* Effect.flip(runWindows(state));
+			expect(error).toStrictEqual(signedOutFailure("AniList"));
+			expect(state.invalidations).toEqual([{ field: "account", accessToken: ACCESS_TOKEN }]);
+			expect(state.requests).toHaveLength(1);
+		}),
 	);
 
-	it.effect(
-		"invalidates the OAuth access token for an HTTP 401 only",
-		() =>
-			Effect.gen(function* () {
-				const state = setup({ httpFailures: [401] });
-				const error = yield* Effect.flip(runWindows(state));
-				expect(error).toStrictEqual(signedOutFailure("AniList"));
-				expect(state.invalidations).toEqual([{ field: "account", accessToken: ACCESS_TOKEN }]);
-			}),
-		testTimeout,
+	it.effect("invalidates the OAuth access token for an HTTP 401 only", () =>
+		Effect.gen(function* () {
+			const state = setup({ httpFailures: [401] });
+			const error = yield* Effect.flip(runWindows(state));
+			expect(error).toStrictEqual(signedOutFailure("AniList"));
+			expect(state.invalidations).toEqual([{ field: "account", accessToken: ACCESS_TOKEN }]);
+		}),
 	);
 
-	it.effect.each([403, 429, 503])(
-		"does not invalidate tokens for GraphQL status %i",
-		(status) =>
-			Effect.gen(function* () {
-				const state = setup({
-					responses: [{ errors: [{ status }], data: { Viewer: { id: 42 } } }],
-				});
-				const error = yield* Effect.flip(runWindows(state));
-				expect(error).toStrictEqual(accountServiceFailure("AniList", status));
-				expect(state.invalidations).toEqual([]);
-			}),
-		testTimeout,
+	it.effect.each([403, 429, 503])("does not invalidate tokens for GraphQL status %i", (status) =>
+		Effect.gen(function* () {
+			const state = setup({ responses: [{ errors: [{ status }], data: { Viewer: { id: 42 } } }] });
+			const error = yield* Effect.flip(runWindows(state));
+			expect(error).toStrictEqual(accountServiceFailure("AniList", status));
+			expect(state.invalidations).toEqual([]);
+		}),
 	);
 
-	it.effect.each([403, 429, 503])(
-		"does not invalidate tokens for HTTP status %i",
-		(status) =>
-			Effect.gen(function* () {
-				const state = setup({ httpFailures: [status] });
-				const error = yield* Effect.flip(runWindows(state));
-				expect(error).toStrictEqual(accountServiceFailure("AniList", status));
-				expect(state.invalidations).toEqual([]);
-			}),
-		testTimeout,
+	it.effect.each([403, 429, 503])("does not invalidate tokens for HTTP status %i", (status) =>
+		Effect.gen(function* () {
+			const state = setup({ httpFailures: [status] });
+			const error = yield* Effect.flip(runWindows(state));
+			expect(error).toStrictEqual(accountServiceFailure("AniList", status));
+			expect(state.invalidations).toEqual([]);
+		}),
 	);
 
-	it.effect(
-		"returns no network or state work for confirmation replay",
-		() =>
-			Effect.gen(function* () {
-				const state = setup();
-				const { output } = yield* runSandboxTestScript(
-					definition,
-					{
-						ingestionConfirmation: {
-							part: 0,
-							final: true,
-							runId: "run",
-							confirmed: [],
-							batchId: "batch",
-							inputFingerprint: "fingerprint",
-						},
+	it.effect("returns no network or state work for confirmation replay", () =>
+		Effect.gen(function* () {
+			const state = setup();
+			const { output } = yield* runSandboxTestScript(
+				definition,
+				{
+					ingestionConfirmation: {
+						part: 0,
+						final: true,
+						runId: "run",
+						confirmed: [],
+						batchId: "batch",
+						inputFingerprint: "fingerprint",
 					},
-					state.host,
-					execution,
-				);
-				expect(output).toEqual({ chunkFiles: [], carryFile: null });
-				expect(state.integrationReads()).toBe(0);
-				expect(state.tokenRequests).toEqual([]);
-				expect(state.requests).toEqual([]);
-				expect(state.documents).toEqual([]);
-			}),
-		testTimeout,
+				},
+				state.host,
+				execution,
+			);
+			expect(output).toEqual({ chunkFiles: [], carryFile: null });
+			expect(state.integrationReads()).toBe(0);
+			expect(state.tokenRequests).toEqual([]);
+			expect(state.requests).toEqual([]);
+			expect(state.documents).toEqual([]);
+		}),
 	);
 
 	it.effect(
@@ -660,6 +619,5 @@ describe("AniList yank", () => {
 				expect(disabled.tokenRequests).toEqual([]);
 				expect(disabled.documents).toEqual([]);
 			}),
-		testTimeout,
 	);
 });

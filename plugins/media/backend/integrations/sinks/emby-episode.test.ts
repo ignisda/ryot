@@ -4,8 +4,7 @@ import type { JsonValue } from "@ryot-io/contract/schema/json";
 import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../../shared/messages.generated";
 import { hostSuccess, httpSuccess } from "../../../tests/backend/automations/automation-test-utils";
@@ -76,67 +75,61 @@ const parseEmby = (payload: unknown, host: LookupHost = lookupHost()) =>
 	);
 
 describe("Emby episode show resolution", () => {
-	it.effect(
-		"never emits the nested episode TMDB ID as a show ID",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* parseEmby(
-					episode,
-					lookupHost({
-						"/3/search/tv?query=Show": { results: [{ id: 101 }] },
-						"/3/tv/101/season/1": { episodes: [{ id: 42, name: "Episode", episode_number: 2 }] },
+	it.effect("never emits the nested episode TMDB ID as a show ID", () =>
+		Effect.gen(function* () {
+			const result = yield* parseEmby(
+				episode,
+				lookupHost({
+					"/3/search/tv?query=Show": { results: [{ id: 101 }] },
+					"/3/tv/101/season/1": { episodes: [{ id: 42, name: "Episode", episode_number: 2 }] },
+				}),
+			);
+			expect(result.entityGroups).toEqual([]);
+			expect(result.failures).toEqual([
+				{
+					itemIndex: 0,
+					stage: "provider_resolution",
+					detail: catalogMessage("integration.webhook.lookup-failed", {
+						provider: "Emby",
+						database: "TMDB",
 					}),
-				);
-				expect(result.entityGroups).toEqual([]);
-				expect(result.failures).toEqual([
-					{
-						itemIndex: 0,
-						stage: "provider_resolution",
-						detail: catalogMessage("integration.webhook.lookup-failed", {
-							provider: "Emby",
-							database: "TMDB",
-						}),
-					},
-				]);
-			}),
-		testTimeout,
+				},
+			]);
+		}),
 	);
 
-	it.effect(
-		"resolves a title search only after verifying the TMDB episode ID",
-		() =>
-			Effect.gen(function* () {
-				const requests: string[] = [];
-				const result = yield* parseEmby(
-					{ ...episode, Item: { ...episode.Item, ProviderIds: { Tmdb: "42" } } },
-					lookupHost(
-						{
-							"/3/tv/101/season/1": { episodes: [{ id: 42 }] },
-							"/3/tv/100/season/1": { episodes: [{ id: 999 }] },
-							"/3/search/tv?query=Show": { results: [{ id: 100 }, { id: 101 }] },
-						},
-						undefined,
-						requests,
-					),
-				);
-				expect(result.failures).toEqual([]);
-				expect(result.entityGroups[0]).toMatchObject({
-					entityRef: { externalId: "101", entitySchemaSlug: "show", providerSlug: "show.tmdb" },
-					events: [
-						{
-							occurredAt,
-							properties: { progressPercent: 50, consumedOn: ["Emby"] },
-							unresolvedEpisode: { type: "show", seasonNumber: 1, episodeNumber: 2 },
-						},
-					],
-				});
-				expect(requests).toEqual([
-					"/3/search/tv?query=Show",
-					"/3/tv/100/season/1",
-					"/3/tv/101/season/1",
-				]);
-			}),
-		testTimeout,
+	it.effect("resolves a title search only after verifying the TMDB episode ID", () =>
+		Effect.gen(function* () {
+			const requests: string[] = [];
+			const result = yield* parseEmby(
+				{ ...episode, Item: { ...episode.Item, ProviderIds: { Tmdb: "42" } } },
+				lookupHost(
+					{
+						"/3/tv/101/season/1": { episodes: [{ id: 42 }] },
+						"/3/tv/100/season/1": { episodes: [{ id: 999 }] },
+						"/3/search/tv?query=Show": { results: [{ id: 100 }, { id: 101 }] },
+					},
+					undefined,
+					requests,
+				),
+			);
+			expect(result.failures).toEqual([]);
+			expect(result.entityGroups[0]).toMatchObject({
+				entityRef: { externalId: "101", entitySchemaSlug: "show", providerSlug: "show.tmdb" },
+				events: [
+					{
+						occurredAt,
+						properties: { progressPercent: 50, consumedOn: ["Emby"] },
+						unresolvedEpisode: { type: "show", seasonNumber: 1, episodeNumber: 2 },
+					},
+				],
+			});
+			expect(requests).toEqual([
+				"/3/search/tv?query=Show",
+				"/3/tv/100/season/1",
+				"/3/tv/101/season/1",
+			]);
+		}),
 	);
 
 	it.effect.each([
@@ -144,30 +137,27 @@ describe("Emby episode show resolution", () => {
 		{ SeriesProvider_tmdb: "101" },
 		{ SeriesProvidertmdb: "101" },
 		{ SeriesProviderIds: { Tmdb: "101" } },
-	])(
-		"uses explicit series IDs without any host calls (%j)",
-		(series) =>
-			Effect.gen(function* () {
-				const calls: string[] = [];
-				const fail = (method: string) => {
-					calls.push(method);
-					return Effect.fail({ message: "Unexpected host call" });
-				};
-				const result = yield* parseEmby(
-					{ ...episode, ...series },
-					{
-						log: () => fail("log"),
-						httpCall: () => fail("httpCall"),
-						getCachedValue: () => fail("getCachedValue"),
-						setCachedValue: () => fail("setCachedValue"),
-						getPluginConfig: () => fail("getPluginConfig"),
-					},
-				);
-				expect(result.failures).toEqual([]);
-				expect(result.entityGroups[0]?.entityRef).toMatchObject({ externalId: "101" });
-				expect(calls).toEqual([]);
-			}),
-		testTimeout,
+	])("uses explicit series IDs without any host calls (%j)", (series) =>
+		Effect.gen(function* () {
+			const calls: string[] = [];
+			const fail = (method: string) => {
+				calls.push(method);
+				return Effect.fail({ message: "Unexpected host call" });
+			};
+			const result = yield* parseEmby(
+				{ ...episode, ...series },
+				{
+					log: () => fail("log"),
+					httpCall: () => fail("httpCall"),
+					getCachedValue: () => fail("getCachedValue"),
+					setCachedValue: () => fail("setCachedValue"),
+					getPluginConfig: () => fail("getPluginConfig"),
+				},
+			);
+			expect(result.failures).toEqual([]);
+			expect(result.entityGroups[0]?.entityRef).toMatchObject({ externalId: "101" });
+			expect(calls).toEqual([]);
+		}),
 	);
 
 	it.effect.each([
@@ -202,43 +192,39 @@ describe("Emby episode show resolution", () => {
 				expect(requests).toEqual([]);
 				expect(cache.size).toBe(1);
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"retries external-only misses and keeps IMDb and TVDB cache identities separate",
-		() =>
-			Effect.gen(function* () {
-				const cache = new Map<string, JsonValue>();
-				const payload = {
-					...episode,
-					Item: { ...episode.Item, SeriesName: "", ProviderIds: { Imdb: "42" } },
-				};
-				const missing = yield* parseEmby(
-					payload,
-					lookupHost({ "/3/find/42?external_source=imdb_id": { tv_episode_results: [] } }, cache),
-				);
-				expect(missing.entityGroups).toEqual([]);
-				expect(missing.failures[0]?.stage).toBe("provider_resolution");
-				expect(cache.size).toBe(0);
-				const found = yield* parseEmby(
-					payload,
-					lookupHost(
-						{ "/3/find/42?external_source=imdb_id": { tv_episode_results: [{ show_id: 101 }] } },
-						cache,
-					),
-				);
-				expect(found.entityGroups[0]?.entityRef).toMatchObject({ externalId: "101" });
-				const other = yield* parseEmby(
-					{ ...payload, Item: { ...payload.Item, ProviderIds: { Tvdb: "42" } } },
-					lookupHost(
-						{ "/3/find/42?external_source=tvdb_id": { tv_episode_results: [{ show_id: 102 }] } },
-						cache,
-					),
-				);
-				expect(other.entityGroups[0]?.entityRef).toMatchObject({ externalId: "102" });
-			}),
-		testTimeout,
+	it.effect("retries external-only misses and keeps IMDb and TVDB cache identities separate", () =>
+		Effect.gen(function* () {
+			const cache = new Map<string, JsonValue>();
+			const payload = {
+				...episode,
+				Item: { ...episode.Item, SeriesName: "", ProviderIds: { Imdb: "42" } },
+			};
+			const missing = yield* parseEmby(
+				payload,
+				lookupHost({ "/3/find/42?external_source=imdb_id": { tv_episode_results: [] } }, cache),
+			);
+			expect(missing.entityGroups).toEqual([]);
+			expect(missing.failures[0]?.stage).toBe("provider_resolution");
+			expect(cache.size).toBe(0);
+			const found = yield* parseEmby(
+				payload,
+				lookupHost(
+					{ "/3/find/42?external_source=imdb_id": { tv_episode_results: [{ show_id: 101 }] } },
+					cache,
+				),
+			);
+			expect(found.entityGroups[0]?.entityRef).toMatchObject({ externalId: "101" });
+			const other = yield* parseEmby(
+				{ ...payload, Item: { ...payload.Item, ProviderIds: { Tvdb: "42" } } },
+				lookupHost(
+					{ "/3/find/42?external_source=tvdb_id": { tv_episode_results: [{ show_id: 102 }] } },
+					cache,
+				),
+			);
+			expect(other.entityGroups[0]?.entityRef).toMatchObject({ externalId: "102" });
+		}),
 	);
 
 	it.effect.each(["unique", "ambiguous", "mismatch", "wrong-series", "paginated"])(
@@ -273,65 +259,58 @@ describe("Emby episode show resolution", () => {
 					expect(result.failures[0]?.stage).toBe("provider_resolution");
 				}
 			}),
-		testTimeout,
 	);
 
-	it.effect(
-		"scopes name-only cache entries by episode identity",
-		() =>
-			Effect.gen(function* () {
-				const cache = new Map<string, JsonValue>();
-				const payload = { ...episode, Item: { ...episode.Item, ProviderIds: {} } };
-				const found = yield* parseEmby(
-					payload,
-					lookupHost(
-						{
-							"/3/search/tv?query=Show": { results: [{ id: 101, name: "Show" }] },
-							"/3/tv/101/season/1": { episodes: [{ name: "Episode", episode_number: 2 }] },
-						},
-						cache,
-					),
-				);
-				expect(found.failures).toEqual([]);
-				const missing = yield* parseEmby(
-					{ ...payload, Item: { ...payload.Item, Name: "Other", IndexNumber: 3 } },
-					lookupHost({ "/3/search/tv?query=Show": { results: [] } }, cache),
-				);
-				expect(missing.entityGroups).toEqual([]);
-				expect(missing.failures[0]?.stage).toBe("provider_resolution");
-			}),
-		testTimeout,
-	);
-
-	it.effect(
-		"preserves Emby movie IDs and rejects unresolved Jellyfin episode IDs",
-		() =>
-			Effect.gen(function* () {
-				const requests: string[] = [];
-				const host = lookupHost({}, undefined, requests);
-				const movie = yield* parseEmby(
-					{ ...episode, Item: { ...episode.Item, Type: "Movie", ProviderIds: { Tmdb: "42" } } },
-					host,
-				);
-				const jellyfin = yield* parseMediaServer(
+	it.effect("scopes name-only cache entries by episode identity", () =>
+		Effect.gen(function* () {
+			const cache = new Map<string, JsonValue>();
+			const payload = { ...episode, Item: { ...episode.Item, ProviderIds: {} } };
+			const found = yield* parseEmby(
+				payload,
+				lookupHost(
 					{
-						database: "tmdb",
-						provider: "Jellyfin",
-						findShow: (value) => findJellyfinTmdbShow(value, host),
+						"/3/search/tv?query=Show": { results: [{ id: 101, name: "Show" }] },
+						"/3/tv/101/season/1": { episodes: [{ name: "Episode", episode_number: 2 }] },
 					},
-					yield* encodeJson(episode),
-					{},
-					occurredAt,
-				);
-				expect(movie.failures).toEqual([]);
-				expect(movie.entityGroups[0]?.entityRef).toMatchObject({
-					externalId: "42",
-					providerSlug: "movie.tmdb",
-				});
-				expect(jellyfin.entityGroups).toEqual([]);
-				expect(jellyfin.failures[0]?.stage).toBe("provider_resolution");
-				expect(requests.length).toBeGreaterThan(0);
-			}),
-		testTimeout,
+					cache,
+				),
+			);
+			expect(found.failures).toEqual([]);
+			const missing = yield* parseEmby(
+				{ ...payload, Item: { ...payload.Item, Name: "Other", IndexNumber: 3 } },
+				lookupHost({ "/3/search/tv?query=Show": { results: [] } }, cache),
+			);
+			expect(missing.entityGroups).toEqual([]);
+			expect(missing.failures[0]?.stage).toBe("provider_resolution");
+		}),
+	);
+
+	it.effect("preserves Emby movie IDs and rejects unresolved Jellyfin episode IDs", () =>
+		Effect.gen(function* () {
+			const requests: string[] = [];
+			const host = lookupHost({}, undefined, requests);
+			const movie = yield* parseEmby(
+				{ ...episode, Item: { ...episode.Item, Type: "Movie", ProviderIds: { Tmdb: "42" } } },
+				host,
+			);
+			const jellyfin = yield* parseMediaServer(
+				{
+					database: "tmdb",
+					provider: "Jellyfin",
+					findShow: (value) => findJellyfinTmdbShow(value, host),
+				},
+				yield* encodeJson(episode),
+				{},
+				occurredAt,
+			);
+			expect(movie.failures).toEqual([]);
+			expect(movie.entityGroups[0]?.entityRef).toMatchObject({
+				externalId: "42",
+				providerSlug: "movie.tmdb",
+			});
+			expect(jellyfin.entityGroups).toEqual([]);
+			expect(jellyfin.failures[0]?.stage).toBe("provider_resolution");
+			expect(requests.length).toBeGreaterThan(0);
+		}),
 	);
 });

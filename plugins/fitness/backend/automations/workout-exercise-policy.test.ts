@@ -5,8 +5,7 @@ import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import definition from "./workout-exercise-policy.sandbox";
 
@@ -116,105 +115,96 @@ const host = (hasMore = false, reads: Array<unknown> = []) =>
 		},
 	});
 
-it.effect(
-	"captures identities and roles for every occurrence from one taxonomy read",
-	() =>
-		Effect.gen(function* () {
-			const reads: Array<unknown> = [];
-			const single = yield* input("create", { exerciseKind: "duration" });
-			const [item] = single.items;
-			assert(item);
-			const result = yield* definition.run(
-				{ ...single, items: [item, { ...item, itemIdentity: "second" }] },
-				host(false, reads),
-			);
-			expect(reads).toHaveLength(1);
-			expect(result.items[1]?.decision).toEqual(result.items[0]?.decision);
-			expect(result.items[0]?.decision).toEqual({
-				action: "transform",
-				patch: {
-					resource: "event",
-					draft: {
-						properties: {
-							remove: [],
-							set: {
-								exerciseKind: "reps",
-								equipment: ["barbell"],
-								targets: [{ entityId: "chest", role: "secondary" }],
-							},
+it.effect("captures identities and roles for every occurrence from one taxonomy read", () =>
+	Effect.gen(function* () {
+		const reads: Array<unknown> = [];
+		const single = yield* input("create", { exerciseKind: "duration" });
+		const [item] = single.items;
+		assert(item);
+		const result = yield* definition.run(
+			{ ...single, items: [item, { ...item, itemIdentity: "second" }] },
+			host(false, reads),
+		);
+		expect(reads).toHaveLength(1);
+		expect(result.items[1]?.decision).toEqual(result.items[0]?.decision);
+		expect(result.items[0]?.decision).toEqual({
+			action: "transform",
+			patch: {
+				resource: "event",
+				draft: {
+					properties: {
+						remove: [],
+						set: {
+							exerciseKind: "reps",
+							equipment: ["barbell"],
+							targets: [{ entityId: "chest", role: "secondary" }],
 						},
 					},
 				},
-			});
-		}),
-	testTimeout,
+			},
+		});
+	}),
 );
 
-it.effect(
-	"allows occurrence updates without reading taxonomy",
-	() =>
-		Effect.gen(function* () {
-			expect(
-				(yield* definition.run(
-					yield* input("update", { exerciseOrder: 2 }),
-					defineSandboxTestHost(manifest, {}),
-				)).items[0]?.decision,
-			).toEqual({ action: "allow" });
-		}),
-	testTimeout,
+it.effect("allows occurrence updates without reading taxonomy", () =>
+	Effect.gen(function* () {
+		expect(
+			(yield* definition.run(
+				yield* input("update", { exerciseOrder: 2 }),
+				defineSandboxTestHost(manifest, {}),
+			)).items[0]?.decision,
+		).toEqual({ action: "allow" });
+	}),
 );
 
-it.effect(
-	"freezes every link of an exercise whose inline read was cut, in entity order",
-	() =>
-		Effect.gen(function* () {
-			const pages = [
-				[{ id: "chest", name: "Chest", role: "primary", relationshipId: "r1" }],
-				[{ id: "back", role: null, name: "Back", relationshipId: "r2" }],
-				[{ id: "rack", role: null, name: "Rack", relationshipId: "r3" }],
-				[{ role: null, id: "barbell", name: "Barbell", relationshipId: "r4" }],
-			];
-			let read = 0;
-			const paged = defineSandboxTestHost(manifest, {
-				executeRyotql: (document) => {
-					const [key = ""] = Object.keys(bindTestRequest(document).queries);
-					if (key !== "links") {
-						return host(true).executeRyotql(document);
-					}
-					const items = pages[read] ?? [];
-					read += 1;
-					return Effect.succeed({
-						data: {
-							links: {
-								items,
-								type: "rows",
-								pageInfo: { limit: 100, nextCursor: null, hasMore: read % 2 === 1 },
-							},
+it.effect("freezes every link of an exercise whose inline read was cut, in entity order", () =>
+	Effect.gen(function* () {
+		const pages = [
+			[{ id: "chest", name: "Chest", role: "primary", relationshipId: "r1" }],
+			[{ id: "back", role: null, name: "Back", relationshipId: "r2" }],
+			[{ id: "rack", role: null, name: "Rack", relationshipId: "r3" }],
+			[{ role: null, id: "barbell", name: "Barbell", relationshipId: "r4" }],
+		];
+		let read = 0;
+		const paged = defineSandboxTestHost(manifest, {
+			executeRyotql: (document) => {
+				const [key = ""] = Object.keys(bindTestRequest(document).queries);
+				if (key !== "links") {
+					return host(true).executeRyotql(document);
+				}
+				const items = pages[read] ?? [];
+				read += 1;
+				return Effect.succeed({
+					data: {
+						links: {
+							items,
+							type: "rows",
+							pageInfo: { limit: 100, nextCursor: null, hasMore: read % 2 === 1 },
 						},
-					});
-				},
-			});
-			expect((yield* definition.run(yield* input("create"), paged)).items[0]?.decision).toEqual({
-				action: "transform",
-				patch: {
-					resource: "event",
-					draft: {
-						properties: {
-							remove: [],
-							set: {
-								exerciseKind: "reps",
-								equipment: ["barbell", "rack"],
-								targets: [
-									{ role: null, entityId: "back" },
-									{ role: "primary", entityId: "chest" },
-								],
-							},
+					},
+				});
+			},
+		});
+		expect((yield* definition.run(yield* input("create"), paged)).items[0]?.decision).toEqual({
+			action: "transform",
+			patch: {
+				resource: "event",
+				draft: {
+					properties: {
+						remove: [],
+						set: {
+							exerciseKind: "reps",
+							equipment: ["barbell", "rack"],
+							targets: [
+								{ role: null, entityId: "back" },
+								{ role: "primary", entityId: "chest" },
+							],
 						},
 					},
 				},
-			});
-		}),
-	testTimeout,
+			},
+		});
+	}),
 );
 
 const emptyTaxonomy = defineSandboxTestHost(manifest, {
@@ -229,32 +219,26 @@ const emptyTaxonomy = defineSandboxTestHost(manifest, {
 		}),
 });
 
-it.effect(
-	"freezes no links for an exercise the same change creates",
-	() =>
-		Effect.gen(function* () {
-			expect(
-				(yield* definition.run(yield* input("create", {}, true), emptyTaxonomy)).items[0]?.decision,
-			).toEqual({
-				action: "transform",
-				patch: {
-					resource: "event",
-					draft: {
-						properties: { remove: [], set: { targets: [], equipment: [], exerciseKind: "reps" } },
-					},
+it.effect("freezes no links for an exercise the same change creates", () =>
+	Effect.gen(function* () {
+		expect(
+			(yield* definition.run(yield* input("create", {}, true), emptyTaxonomy)).items[0]?.decision,
+		).toEqual({
+			action: "transform",
+			patch: {
+				resource: "event",
+				draft: {
+					properties: { remove: [], set: { targets: [], equipment: [], exerciseKind: "reps" } },
 				},
-			});
-		}),
-	testTimeout,
+			},
+		});
+	}),
 );
 
-it.effect(
-	"rejects a stored exercise whose taxonomy it cannot read",
-	() =>
-		Effect.gen(function* () {
-			expect(
-				(yield* definition.run(yield* input("create"), emptyTaxonomy)).items[0]?.decision,
-			).toMatchObject({ action: "reject" });
-		}),
-	testTimeout,
+it.effect("rejects a stored exercise whose taxonomy it cannot read", () =>
+	Effect.gen(function* () {
+		expect(
+			(yield* definition.run(yield* input("create"), emptyTaxonomy)).items[0]?.decision,
+		).toMatchObject({ action: "reject" });
+	}),
 );

@@ -4,9 +4,8 @@ import { createTestRyotClock, disposePluginBridges } from "@ryot-io/plugin-clien
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { PluginId, TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
+import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 import { act } from "react";
 
 import { documentText, itemAt, mountAnalyticsPage } from "../../tests/client/analytics-page";
@@ -106,71 +105,67 @@ describe("Fitness analytics workout drill", () => {
 					yield* Effect.promise(() => clock.dispose());
 				}
 			}),
-		testTimeout,
 	);
 
-	it.live(
-		"retries a failed append without dropping the loaded workout rows",
-		() =>
-			Effect.gen(function* () {
-				const clock = createTestRyotClock();
-				const page = mountAnalyticsPage(clock, () => (
-					<AnalyticsWorkoutDrill
-						scope={scope}
-						request={request}
-						onClose={() => {}}
-						preferences={preferences}
-					/>
-				));
-				try {
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("workouts")).toHaveLength(1)),
-					);
-					page.replyQuery(itemAt(page.queryRequests("workouts"), 0).requestId, {
-						outcome: "success",
-						value: workoutsResponse("workout-cursor", [
-							workoutRow("workout-kept", "Kept workout", "2026-09-02T01:30:00.000Z", 600),
-						]),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("Kept workout")).toBeDefined()),
-					);
-					act(() => {
-						fireEvent.click(screen.getByRole("button", { name: "Show more workouts" }));
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("workouts")).toHaveLength(2)),
-					);
-					const append = itemAt(page.queryRequests("workouts"), 1);
-					expect(yield* documentText(bindTestRequest(append.request))).toContain("workout-cursor");
-					page.replyQuery(append.requestId, { outcome: "failure", reason: "query-failed" });
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("Couldn't load more workouts.")).toBeDefined()),
-					);
-					expect(screen.getByText("Kept workout")).toBeDefined();
-					act(() => {
-						fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(page.queryRequests("workouts")).toHaveLength(3)),
-					);
-					const retry = itemAt(page.queryRequests("workouts"), 2);
-					expect(yield* documentText(bindTestRequest(retry.request))).toContain("workout-cursor");
-					page.replyQuery(retry.requestId, {
-						outcome: "success",
-						value: workoutsResponse(null, [
-							workoutRow("workout-next", "Next workout", "2026-09-03T01:30:00.000Z", 0),
-						]),
-					});
-					yield* Effect.promise(() =>
-						waitFor(() => expect(screen.getByText("Next workout")).toBeDefined()),
-					);
-					expect(screen.getByText("Kept workout")).toBeDefined();
-				} finally {
-					page.dispose();
-					yield* Effect.promise(() => clock.dispose());
-				}
-			}),
-		testTimeout,
+	it.live("retries a failed append without dropping the loaded workout rows", () =>
+		Effect.gen(function* () {
+			const clock = createTestRyotClock();
+			const page = mountAnalyticsPage(clock, () => (
+				<AnalyticsWorkoutDrill
+					scope={scope}
+					request={request}
+					onClose={() => {}}
+					preferences={preferences}
+				/>
+			));
+			try {
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("workouts")).toHaveLength(1)),
+				);
+				page.replyQuery(itemAt(page.queryRequests("workouts"), 0).requestId, {
+					outcome: "success",
+					value: workoutsResponse("workout-cursor", [
+						workoutRow("workout-kept", "Kept workout", "2026-09-02T01:30:00.000Z", 600),
+					]),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("Kept workout")).toBeDefined()),
+				);
+				act(() => {
+					fireEvent.click(screen.getByRole("button", { name: "Show more workouts" }));
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("workouts")).toHaveLength(2)),
+				);
+				const append = itemAt(page.queryRequests("workouts"), 1);
+				expect(yield* documentText(bindTestRequest(append.request))).toContain("workout-cursor");
+				page.replyQuery(append.requestId, { outcome: "failure", reason: "query-failed" });
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("Couldn't load more workouts.")).toBeDefined()),
+				);
+				expect(screen.getByText("Kept workout")).toBeDefined();
+				act(() => {
+					fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(page.queryRequests("workouts")).toHaveLength(3)),
+				);
+				const retry = itemAt(page.queryRequests("workouts"), 2);
+				expect(yield* documentText(bindTestRequest(retry.request))).toContain("workout-cursor");
+				page.replyQuery(retry.requestId, {
+					outcome: "success",
+					value: workoutsResponse(null, [
+						workoutRow("workout-next", "Next workout", "2026-09-03T01:30:00.000Z", 0),
+					]),
+				});
+				yield* Effect.promise(() =>
+					waitFor(() => expect(screen.getByText("Next workout")).toBeDefined()),
+				);
+				expect(screen.getByText("Kept workout")).toBeDefined();
+			} finally {
+				page.dispose();
+				yield* Effect.promise(() => clock.dispose());
+			}
+		}),
 	);
 });

@@ -3,7 +3,7 @@ import { describe, expect } from "bun:test";
 import type { Schema } from "@ryot-io/plugin-kit/effect";
 import { EntityId, EventId } from "@ryot-io/plugin-kit/schema";
 import { toDateTimeInput } from "@ryot-io/plugin-ui-sdk/datetime";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { MediaActivityProfile } from "../../../shared/media-activity-profiles";
 import {

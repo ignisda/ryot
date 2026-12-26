@@ -3,8 +3,7 @@ import { describe, expect } from "bun:test";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { MediaUserDataAction } from "../../shared/media-user-data-operations";
 import { catalogMessage } from "../../shared/messages.generated";
@@ -47,46 +46,38 @@ const run = (
 	);
 
 describe("media user data operation", () => {
-	it.live(
-		"merges one media graph",
-		() =>
-			Effect.gen(function* () {
-				expect(
-					yield* run({
-						action: "merge",
-						mergeFrom: "source-1",
-						mergeInto: "target-1",
-						entitySchemaSlug: "show",
-					}),
-				).toEqual<unknown>({
-					output: {},
-					changes: {
-						entities: {
-							merges: [{ mergeFrom: "source-1", mergeInto: "target-1", entitySchemaSlug: "show" }],
-						},
+	it.live("merges one media graph", () =>
+		Effect.gen(function* () {
+			expect(
+				yield* run({
+					action: "merge",
+					mergeFrom: "source-1",
+					mergeInto: "target-1",
+					entitySchemaSlug: "show",
+				}),
+			).toEqual<unknown>({
+				output: {},
+				changes: {
+					entities: {
+						merges: [{ mergeFrom: "source-1", mergeInto: "target-1", entitySchemaSlug: "show" }],
 					},
-				});
-			}),
-		testTimeout,
+				},
+			});
+		}),
 	);
 
-	it.live(
-		"deletes a show together with its seasons and episodes",
-		() =>
-			Effect.gen(function* () {
-				const season = { entityId: "season-1", entitySchemaSlug: "show-season" };
-				const episode = { entityId: "episode-1", entitySchemaSlug: "show-episode" };
-				const result = yield* run(
-					{ action: "delete", entityId: "show-1", entitySchemaSlug: "show" },
-					{ "show-1": [season], "season-1": [episode] },
-				);
-				expect(result.changes).toEqual<unknown>({
-					entities: {
-						deletes: [{ entityId: "show-1", entitySchemaSlug: "show" }, season, episode],
-					},
-				});
-			}),
-		testTimeout,
+	it.live("deletes a show together with its seasons and episodes", () =>
+		Effect.gen(function* () {
+			const season = { entityId: "season-1", entitySchemaSlug: "show-season" };
+			const episode = { entityId: "episode-1", entitySchemaSlug: "show-episode" };
+			const result = yield* run(
+				{ action: "delete", entityId: "show-1", entitySchemaSlug: "show" },
+				{ "show-1": [season], "season-1": [episode] },
+			);
+			expect(result.changes).toEqual<unknown>({
+				entities: { deletes: [{ entityId: "show-1", entitySchemaSlug: "show" }, season, episode] },
+			});
+		}),
 	);
 
 	it.live(
@@ -109,6 +100,5 @@ describe("media user data operation", () => {
 					failure: { reason: catalogMessage("rejection.title.too-many-parts") },
 				});
 			}),
-		testTimeout,
 	);
 });

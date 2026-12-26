@@ -1,8 +1,7 @@
 import { afterEach, expect } from "bun:test";
 
 import { Effect, Result, Schema } from "@ryot-io/plugin-kit/effect";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
-import { it } from "@voila.dev/effect-bun-test";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { catalogMessage } from "../../shared/messages.generated";
 import {
@@ -148,23 +147,19 @@ it.live(
 				startsAt: Date.parse("2026-02-28T18:30:00Z"),
 			});
 		}),
-	testTimeout,
 );
 
-it.live(
-	"leaves songs out of the history when music is off",
-	() =>
-		Effect.gen(function* () {
-			const { groups } = yield* history(
-				[
-					played("songPlayed1", "2026-03-01T10:20:00Z"),
-					opened("someVideo11", "2026-03-01T10:00:00Z"),
-				],
-				{ importMusic: false },
-			);
-			expect(plays(groups).map(({ id }) => id)).toEqual(["someVideo11"]);
-		}),
-	testTimeout,
+it.live("leaves songs out of the history when music is off", () =>
+	Effect.gen(function* () {
+		const { groups } = yield* history(
+			[
+				played("songPlayed1", "2026-03-01T10:20:00Z"),
+				opened("someVideo11", "2026-03-01T10:00:00Z"),
+			],
+			{ importMusic: false },
+		);
+		expect(plays(groups).map(({ id }) => id)).toEqual(["someVideo11"]);
+	}),
 );
 
 it.live(
@@ -192,65 +187,55 @@ it.live(
 			expect(shorts.every(({ app, count }) => app === "YouTube" && count === 0)).toBe(true);
 			expect((yield* history(rows)).shorts).toEqual([]);
 		}),
-	testTimeout,
 );
 
-it.live(
-	"files playlist entries under the playlist's name",
-	() =>
-		Effect.gen(function* () {
-			const { groups } = yield* collect(
-				"playlists/Road trip-videos.csv",
-				"Video ID,Playlist Video Creation Timestamp\nsavedVideo1,2024-01-02T03:04:05+00:00\n\n\n",
-			);
-			expect(groups).toMatchObject([
-				{
-					events: [],
-					collectionMemberships: [{ collectionName: "Road trip" }],
-					entityRef: { kind: "unresolved", identifierValue: "savedVideo1" },
-				},
-			]);
-		}),
-	testTimeout,
+it.live("files playlist entries under the playlist's name", () =>
+	Effect.gen(function* () {
+		const { groups } = yield* collect(
+			"playlists/Road trip-videos.csv",
+			"Video ID,Playlist Video Creation Timestamp\nsavedVideo1,2024-01-02T03:04:05+00:00\n\n\n",
+		);
+		expect(groups).toMatchObject([
+			{
+				events: [],
+				collectionMemberships: [{ collectionName: "Road trip" }],
+				entityRef: { kind: "unresolved", identifierValue: "savedVideo1" },
+			},
+		]);
+	}),
 );
 
-it.live.each([true, false])(
-	"follows subscribed channels only when asked: %s",
-	(monitorChannels) =>
-		Effect.gen(function* () {
-			const { groups } = yield* collect(
-				"subscriptions/subscriptions.csv",
-				"Channel Id,Channel Url,Channel Title\nUC1,http://www.youtube.com/channel/UC1,A channel\n",
-				{ monitorChannels },
-			);
-			expect(groups.map(({ monitored, entityRef }) => [monitored, entityRef])).toEqual(
-				monitorChannels
-					? [
-							[
-								true,
-								{
-									kind: "resolved",
-									externalId: "UC1",
-									sourceLabel: "A channel",
-									entitySchemaSlug: "person",
-									providerSlug: "person.youtube",
-								},
-							],
-						]
-					: [],
-			);
-		}),
-	testTimeout,
+it.live.each([true, false])("follows subscribed channels only when asked: %s", (monitorChannels) =>
+	Effect.gen(function* () {
+		const { groups } = yield* collect(
+			"subscriptions/subscriptions.csv",
+			"Channel Id,Channel Url,Channel Title\nUC1,http://www.youtube.com/channel/UC1,A channel\n",
+			{ monitorChannels },
+		);
+		expect(groups.map(({ monitored, entityRef }) => [monitored, entityRef])).toEqual(
+			monitorChannels
+				? [
+						[
+							true,
+							{
+								kind: "resolved",
+								externalId: "UC1",
+								sourceLabel: "A channel",
+								entitySchemaSlug: "person",
+								providerSlug: "person.youtube",
+							},
+						],
+					]
+				: [],
+		);
+	}),
 );
 
-it.live(
-	"asks for JSON when the history was exported as HTML",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* Effect.result(collect("history/watch-history.html", "<html></html>"));
-			expect(Result.isFailure(result) && result.failure).toMatchObject({
-				reason: catalogMessage("import-failure.youtube-html"),
-			});
-		}),
-	testTimeout,
+it.live("asks for JSON when the history was exported as HTML", () =>
+	Effect.gen(function* () {
+		const result = yield* Effect.result(collect("history/watch-history.html", "<html></html>"));
+		expect(Result.isFailure(result) && result.failure).toMatchObject({
+			reason: catalogMessage("import-failure.youtube-html"),
+		});
+	}),
 );

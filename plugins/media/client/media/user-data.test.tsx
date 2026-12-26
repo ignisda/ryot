@@ -3,10 +3,9 @@ import { expect } from "bun:test";
 import { ChangesConflict, OperationRejected, RyotClientError } from "@ryot-io/plugin-client-sdk";
 import { createTestBackgroundSubmissions } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 import { anyOf, objectContaining } from "@ryot-io/testing/matchers";
-import { testTimeout } from "@ryot-io/testing/test-timeout";
 import { getByRole, queryByRole, waitFor } from "@testing-library/dom";
-import { it } from "@voila.dev/effect-bun-test";
 
 import {
 	decodeFlatSummary,
@@ -60,38 +59,33 @@ const entityQuery = () =>
 		},
 	});
 
-it.live(
-	"offers removal without library membership and lets the user cancel",
-	() =>
-		Effect.gen(function* () {
-			const calls: unknown[] = [];
-			const mounted = mountRyotClient(
-				{
-					invokeOperation: (request) =>
-						Effect.sync(() => {
-							calls.push(request);
-							return { value: {}, committed: { events: [] } };
-						}),
-				},
-				<MediaUserDataControl media={summary("movie", false)} />,
+it.live("offers removal without library membership and lets the user cancel", () =>
+	Effect.gen(function* () {
+		const calls: unknown[] = [];
+		const mounted = mountRyotClient(
+			{
+				invokeOperation: (request) =>
+					Effect.sync(() => {
+						calls.push(request);
+						return { value: {}, committed: { events: [] } };
+					}),
+			},
+			<MediaUserDataControl media={summary("movie", false)} />,
+		);
+		try {
+			clickRyotElement(yield* Effect.promise(() => chooseRemove(mounted.container)));
+			expect(getByRole(document.body, "alertdialog").textContent).toContain("Source Film");
+			expect(getByRole(document.body, "alertdialog").textContent).toContain("permanently deletes");
+			expect(getByRole(document.body, "alertdialog").textContent).toContain(
+				"Title details aren't affected",
 			);
-			try {
-				clickRyotElement(yield* Effect.promise(() => chooseRemove(mounted.container)));
-				expect(getByRole(document.body, "alertdialog").textContent).toContain("Source Film");
-				expect(getByRole(document.body, "alertdialog").textContent).toContain(
-					"permanently deletes",
-				);
-				expect(getByRole(document.body, "alertdialog").textContent).toContain(
-					"Title details aren't affected",
-				);
-				clickRyotElement(getByRole(document.body, "button", { name: "Cancel" }));
-				expect(queryByRole(document.body, "alertdialog")).toBeNull();
-				expect(calls).toEqual([]);
-			} finally {
-				mounted.unmount();
-			}
-		}),
-	testTimeout,
+			clickRyotElement(getByRole(document.body, "button", { name: "Cancel" }));
+			expect(queryByRole(document.body, "alertdialog")).toBeNull();
+			expect(calls).toEqual([]);
+		} finally {
+			mounted.unmount();
+		}
+	}),
 );
 
 it.live.each([
@@ -262,43 +256,39 @@ it.live(
 				mounted.unmount();
 			}
 		}),
-	testTimeout,
 );
 
 it.live.each([
 	{ entityIds: ["media-1"], message: "Choose a different title to merge into." },
 	{ entityIds: ["target-1", "target-2"], message: "Choose one title to merge into." },
 	{ entityIds: [], message: "Choose one title to merge into." },
-])(
-	"rejects an invalid destination selection: $message",
-	({ message, entityIds }) =>
-		Effect.gen(function* () {
-			const operations: unknown[] = [];
-			const mounted = mountRyotClient(
-				{
-					pickEntity: () => Effect.succeed({ entityIds, kind: "selected" }),
-					invokeOperation: (request) =>
-						Effect.sync(() => {
-							operations.push(request);
-							return { value: {}, committed: { events: [] } };
-						}),
-				},
-				<MediaUserDataControl media={summary()} />,
+])("rejects an invalid destination selection: $message", ({ message, entityIds }) =>
+	Effect.gen(function* () {
+		const operations: unknown[] = [];
+		const mounted = mountRyotClient(
+			{
+				pickEntity: () => Effect.succeed({ entityIds, kind: "selected" }),
+				invokeOperation: (request) =>
+					Effect.sync(() => {
+						operations.push(request);
+						return { value: {}, committed: { events: [] } };
+					}),
+			},
+			<MediaUserDataControl media={summary()} />,
+		);
+		try {
+			clickRyotElement(
+				yield* Effect.promise(() => chooseMenuItem(mounted.container, "Merge your data into…")),
 			);
-			try {
-				clickRyotElement(
-					yield* Effect.promise(() => chooseMenuItem(mounted.container, "Merge your data into…")),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(getByRole(mounted.container, "alert").textContent).toBe(message)),
-				);
-				expect(queryByRole(document.body, "alertdialog")).toBeNull();
-				expect(operations).toEqual([]);
-			} finally {
-				mounted.unmount();
-			}
-		}),
-	testTimeout,
+			yield* Effect.promise(() =>
+				waitFor(() => expect(getByRole(mounted.container, "alert").textContent).toBe(message)),
+			);
+			expect(queryByRole(document.body, "alertdialog")).toBeNull();
+			expect(operations).toEqual([]);
+		} finally {
+			mounted.unmount();
+		}
+	}),
 );
 
 const conflictError = (conflict: ChangesConflict["conflict"]) => new ChangesConflict({ conflict });
@@ -333,56 +323,13 @@ for (const [failure, error, message] of [
 		"Couldn't finish this change.",
 	],
 ] as const) {
-	it.live(
-		`keeps the confirmation open and explains ${failure} while merging`,
-		() =>
-			Effect.gen(function* () {
-				const mounted = mountRyotClient(
-					{
-						query: () => entityQuery(),
-						invokeOperation: () => Effect.fail(error),
-						pickEntity: () => Effect.succeed({ kind: "selected", entityIds: ["target-1"] }),
-					},
-					<MediaUserDataControl media={summary()} />,
-				);
-				try {
-					clickRyotElement(
-						yield* Effect.promise(() => chooseMenuItem(mounted.container, "Merge your data into…")),
-					);
-					yield* Effect.promise(() =>
-						waitFor(() => expect(queryByRole(document.body, "alertdialog")).not.toBeNull()),
-					);
-					clickRyotElement(getByRole(document.body, "button", { name: "Merge data" }));
-					yield* Effect.promise(() =>
-						waitFor(() => expect(getByRole(document.body, "alert").textContent).toBe(message)),
-					);
-					expect(queryByRole(document.body, "alertdialog")).not.toBeNull();
-					expect(getByRole(document.body, "button", { name: "Merge data" })).toBeTruthy();
-				} finally {
-					mounted.unmount();
-				}
-			}),
-		testTimeout,
-	);
-}
-
-it.live(
-	"retries the same immutable operation after a transport failure",
-	() =>
+	it.live(`keeps the confirmation open and explains ${failure} while merging`, () =>
 		Effect.gen(function* () {
-			const requests: unknown[] = [];
 			const mounted = mountRyotClient(
 				{
-					navigate: () => undefined,
 					query: () => entityQuery(),
+					invokeOperation: () => Effect.fail(error),
 					pickEntity: () => Effect.succeed({ kind: "selected", entityIds: ["target-1"] }),
-					invokeOperation: (request) =>
-						Effect.suspend(() => {
-							requests.push(request);
-							return requests.length === 1
-								? Effect.fail(new RyotClientError({ reason: "transport" }))
-								: Effect.succeed({ value: {}, committed: { events: [] } });
-						}),
 				},
 				<MediaUserDataControl media={summary()} />,
 			);
@@ -395,18 +342,55 @@ it.live(
 				);
 				clickRyotElement(getByRole(document.body, "button", { name: "Merge data" }));
 				yield* Effect.promise(() =>
-					waitFor(() =>
-						expect(getByRole(document.body, "alert").textContent).toBe(
-							"Couldn't connect. Try again.",
-						),
-					),
+					waitFor(() => expect(getByRole(document.body, "alert").textContent).toBe(message)),
 				);
-				clickRyotElement(getByRole(document.body, "button", { name: "Try again" }));
-				yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(2)));
-				expect(requests[1]).toEqual(requests[0]);
+				expect(queryByRole(document.body, "alertdialog")).not.toBeNull();
+				expect(getByRole(document.body, "button", { name: "Merge data" })).toBeTruthy();
 			} finally {
 				mounted.unmount();
 			}
 		}),
-	testTimeout,
+	);
+}
+
+it.live("retries the same immutable operation after a transport failure", () =>
+	Effect.gen(function* () {
+		const requests: unknown[] = [];
+		const mounted = mountRyotClient(
+			{
+				navigate: () => undefined,
+				query: () => entityQuery(),
+				pickEntity: () => Effect.succeed({ kind: "selected", entityIds: ["target-1"] }),
+				invokeOperation: (request) =>
+					Effect.suspend(() => {
+						requests.push(request);
+						return requests.length === 1
+							? Effect.fail(new RyotClientError({ reason: "transport" }))
+							: Effect.succeed({ value: {}, committed: { events: [] } });
+					}),
+			},
+			<MediaUserDataControl media={summary()} />,
+		);
+		try {
+			clickRyotElement(
+				yield* Effect.promise(() => chooseMenuItem(mounted.container, "Merge your data into…")),
+			);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(queryByRole(document.body, "alertdialog")).not.toBeNull()),
+			);
+			clickRyotElement(getByRole(document.body, "button", { name: "Merge data" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(getByRole(document.body, "alert").textContent).toBe(
+						"Couldn't connect. Try again.",
+					),
+				),
+			);
+			clickRyotElement(getByRole(document.body, "button", { name: "Try again" }));
+			yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(2)));
+			expect(requests[1]).toEqual(requests[0]);
+		} finally {
+			mounted.unmount();
+		}
+	}),
 );
