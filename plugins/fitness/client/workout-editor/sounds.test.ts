@@ -1,5 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
+import { it } from "@ryot-io/testing/effect-test";
 import { Deferred, Effect, Fiber } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -114,115 +115,108 @@ const createRecordedSounds = (createContext: CreateContext, loadedSources: strin
 	});
 
 describe("workout editor sounds", () => {
-	it("suspends the context once the last sound ends and resumes it for the next one", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const fake = createFakeContext();
-				const sounds = createRecordedSounds(() => fake.context, []);
+	it.live("suspends the context once the last sound ends and resumes it for the next one", () =>
+		Effect.gen(function* () {
+			const fake = createFakeContext();
+			const sounds = createRecordedSounds(() => fake.context, []);
 
-				expect(yield* sounds.play("check", false)).toBe(true);
-				expect(yield* sounds.play("add-set", false)).toBe(true);
-				fake.record.endings[0]?.dispatchEvent(new Event("ended"));
-				expect(fake.record.suspendCalls).toBe(0);
-				fake.record.endings[1]?.dispatchEvent(new Event("ended"));
-				yield* Effect.yieldNow;
-				expect(fake.record.suspendCalls).toBe(1);
+			expect(yield* sounds.play("check", false)).toBe(true);
+			expect(yield* sounds.play("add-set", false)).toBe(true);
+			fake.record.endings[0]?.dispatchEvent(new Event("ended"));
+			expect(fake.record.suspendCalls).toBe(0);
+			fake.record.endings[1]?.dispatchEvent(new Event("ended"));
+			yield* Effect.yieldNow;
+			expect(fake.record.suspendCalls).toBe(1);
 
-				expect(yield* sounds.play("check", false)).toBe(true);
-				expect(fake.record.resumeCalls).toBe(1);
-				expect(fake.record.startCalls).toBe(3);
-			}),
-		));
+			expect(yield* sounds.play("check", false)).toBe(true);
+			expect(fake.record.resumeCalls).toBe(1);
+			expect(fake.record.startCalls).toBe(3);
+		}),
+	);
 
-	it("caches loading and decoding while creating a new source for each play", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const fake = createFakeContext();
-				const loadedSources: string[] = [];
-				const sounds = createRecordedSounds(() => fake.context, loadedSources);
+	it.live("caches loading and decoding while creating a new source for each play", () =>
+		Effect.gen(function* () {
+			const fake = createFakeContext();
+			const loadedSources: string[] = [];
+			const sounds = createRecordedSounds(() => fake.context, loadedSources);
 
-				expect(yield* sounds.play("delete-set", true)).toBe(false);
-				expect(loadedSources).toHaveLength(0);
-				expect(yield* sounds.play("delete-set", false)).toBe(true);
-				expect(yield* sounds.play("delete-set", false)).toBe(true);
-				expect(loadedSources).toHaveLength(1);
-				expect(fake.record.decodeCalls).toBe(1);
-				expect(fake.record.sources).toHaveLength(2);
-				expect(new Set(fake.record.sources).size).toBe(2);
-				expect(fake.record.startCalls).toBe(2);
-			}),
-		));
+			expect(yield* sounds.play("delete-set", true)).toBe(false);
+			expect(loadedSources).toHaveLength(0);
+			expect(yield* sounds.play("delete-set", false)).toBe(true);
+			expect(yield* sounds.play("delete-set", false)).toBe(true);
+			expect(loadedSources).toHaveLength(1);
+			expect(fake.record.decodeCalls).toBe(1);
+			expect(fake.record.sources).toHaveLength(2);
+			expect(new Set(fake.record.sources).size).toBe(2);
+			expect(fake.record.startCalls).toBe(2);
+		}),
+	);
 
-	it("returns false after a resume failure and plays after a successful retry", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const fake = createFakeContext("suspended", (setRunning, calls) => {
-					if (calls === 1) {
-						return Promise.reject(new Error("resume failed"));
-					}
-					setRunning();
-					return Promise.resolve();
-				});
-				const loadedSources: string[] = [];
-				const sounds = createRecordedSounds(() => fake.context, loadedSources);
+	it.live("returns false after a resume failure and plays after a successful retry", () =>
+		Effect.gen(function* () {
+			const fake = createFakeContext("suspended", (setRunning, calls) => {
+				if (calls === 1) {
+					return Promise.reject(new Error("resume failed"));
+				}
+				setRunning();
+				return Promise.resolve();
+			});
+			const loadedSources: string[] = [];
+			const sounds = createRecordedSounds(() => fake.context, loadedSources);
 
-				expect(yield* sounds.play("check", false)).toBe(false);
-				expect(yield* sounds.play("check", false)).toBe(true);
-				expect(fake.record.resumeCalls).toBe(2);
-				expect(loadedSources).toHaveLength(1);
-				expect(fake.record.startCalls).toBe(1);
-			}),
-		));
+			expect(yield* sounds.play("check", false)).toBe(false);
+			expect(yield* sounds.play("check", false)).toBe(true);
+			expect(fake.record.resumeCalls).toBe(2);
+			expect(loadedSources).toHaveLength(1);
+			expect(fake.record.startCalls).toBe(1);
+		}),
+	);
 
-	it("stops active sources and closes the context on dispose", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const fake = createFakeContext();
-				const loadedSources: string[] = [];
-				let contextCreations = 0;
-				const sounds = createRecordedSounds(() => {
-					contextCreations += 1;
-					return fake.context;
-				}, loadedSources);
+	it.live("stops active sources and closes the context on dispose", () =>
+		Effect.gen(function* () {
+			const fake = createFakeContext();
+			const loadedSources: string[] = [];
+			let contextCreations = 0;
+			const sounds = createRecordedSounds(() => {
+				contextCreations += 1;
+				return fake.context;
+			}, loadedSources);
 
-				expect(yield* sounds.play("timer-completed", false)).toBe(true);
-				yield* sounds.dispose();
+			expect(yield* sounds.play("timer-completed", false)).toBe(true);
+			yield* sounds.dispose();
+			expect(fake.record.stopCalls).toBe(1);
+			expect(fake.record.disconnectCalls).toBe(1);
+			expect(fake.record.closeCalls).toBe(1);
+			expect(yield* sounds.play("timer-completed", false)).toBe(false);
+			expect(contextCreations).toBe(1);
+			expect(loadedSources).toHaveLength(1);
+			expect(fake.record.startCalls).toBe(1);
+		}),
+	);
 
-				expect(fake.record.stopCalls).toBe(1);
-				expect(fake.record.disconnectCalls).toBe(1);
-				expect(fake.record.closeCalls).toBe(1);
-				expect(yield* sounds.play("timer-completed", false)).toBe(false);
-				expect(contextCreations).toBe(1);
-				expect(loadedSources).toHaveLength(1);
-				expect(fake.record.startCalls).toBe(1);
-			}),
-		));
+	it.live("does not start a source when loading completes after dispose", () =>
+		Effect.gen(function* () {
+			const started = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<ArrayBuffer>();
+			const fake = createFakeContext();
+			const sounds = createSounds(
+				() => fake.context,
+				() =>
+					Effect.gen(function* () {
+						yield* Deferred.succeed(started, undefined);
+						return new Response(yield* Deferred.await(release));
+					}),
+			);
+			const playing = yield* Effect.forkChild(sounds.play("check", false), {
+				startImmediately: true,
+			});
 
-	it("does not start a source when loading completes after dispose", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const started = yield* Deferred.make<void>();
-				const release = yield* Deferred.make<ArrayBuffer>();
-				const fake = createFakeContext();
-				const sounds = createSounds(
-					() => fake.context,
-					() =>
-						Effect.gen(function* () {
-							yield* Deferred.succeed(started, undefined);
-							return new Response(yield* Deferred.await(release));
-						}),
-				);
-				const playing = yield* Effect.forkChild(sounds.play("check", false), {
-					startImmediately: true,
-				});
-
-				yield* Deferred.await(started);
-				yield* sounds.dispose();
-				yield* Deferred.succeed(release, new ArrayBuffer(1));
-
-				expect(yield* Fiber.join(playing)).toBe(false);
-				expect(fake.record.sources).toHaveLength(0);
-				expect(fake.record.startCalls).toBe(0);
-			}),
-		));
+			yield* Deferred.await(started);
+			yield* sounds.dispose();
+			yield* Deferred.succeed(release, new ArrayBuffer(1));
+			expect(yield* Fiber.join(playing)).toBe(false);
+			expect(fake.record.sources).toHaveLength(0);
+			expect(fake.record.startCalls).toBe(0);
+		}),
+	);
 });

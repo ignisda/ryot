@@ -1,8 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	httpSuccess,
@@ -16,155 +17,144 @@ import { details } from "./shared";
 const makeHost = makeSpotifyTestHost(provider.manifest);
 
 describe("music-group.spotify sandbox script", () => {
-	it("maps album search hits and drops entries missing an id or name", () => {
-		const host = makeHost([
-			{
-				match: (url) => url.includes("/search"),
-				body: {
-					albums: {
-						total: 3,
-						items: [
-							{
-								id: "al1",
-								total_tracks: 12,
-								name: "Album One",
-								images: [
-									{ width: 64, height: 64, url: "https://img/small.jpg" },
-									{ width: 640, height: 640, url: "https://img/big.jpg" },
-								],
-							},
-							{ name: "", id: "al2" },
-							{ name: "No Id" },
-						],
+	it.effect("maps album search hits and drops entries missing an id or name", () =>
+		Effect.gen(function* () {
+			const host = makeHost([
+				{
+					match: (url) => url.includes("/search"),
+					body: {
+						albums: {
+							total: 3,
+							items: [
+								{
+									id: "al1",
+									total_tracks: 12,
+									name: "Album One",
+									images: [
+										{ width: 64, height: 64, url: "https://img/small.jpg" },
+										{ width: 640, height: 640, url: "https://img/big.jpg" },
+									],
+								},
+								{ name: "", id: "al2" },
+								{ name: "No Id" },
+							],
+						},
 					},
 				},
-			},
-		]);
+			]);
 
-		return Effect.runPromise(
-			runProviderTest(
+			const result = yield* runProviderTest(
 				"search",
 				provider.operations.search,
 				{ page: 1, pageSize: 20, query: "album" },
 				host,
-			).pipe(
-				Effect.map((result) => {
-					expect(result.items).toEqual([
-						{
-							metadata: [12],
-							externalId: "al1",
-							title: "Album One",
-							imageUrl: "https://img/big.jpg",
-						},
-					]);
-					expect(result.details).toEqual({ totalItems: 3, nextPage: null });
-				}),
-			),
-		);
-	});
+			);
+			expect(result.items).toEqual([
+				{ metadata: [12], externalId: "al1", title: "Album One", imageUrl: "https://img/big.jpg" },
+			]);
+			expect(result.details).toEqual({ totalItems: 3, nextPage: null });
+		}),
+	);
 
-	it("maps album tracks into an ordered outgoing group with a loading placeholder", () => {
-		const host = makeHost([
-			{
-				match: (url) => url.includes("/albums/"),
-				body: {
-					id: "al1",
-					total_tracks: 2,
-					name: "The Album",
-					tracks: {
-						total: 2,
-						offset: 0,
-						next: null,
-						items: [{ id: "t1", name: "First Track" }, { id: "t2" }],
+	it.effect("maps album tracks into an ordered outgoing group with a loading placeholder", () =>
+		Effect.gen(function* () {
+			const host = makeHost([
+				{
+					match: (url) => url.includes("/albums/"),
+					body: {
+						id: "al1",
+						total_tracks: 2,
+						name: "The Album",
+						tracks: {
+							total: 2,
+							offset: 0,
+							next: null,
+							items: [{ id: "t1", name: "First Track" }, { id: "t2" }],
+						},
 					},
 				},
-			},
-		]);
+			]);
 
-		return Effect.runPromise(
-			runProviderTest("details", details, { externalId: "al1" }, host).pipe(
-				Effect.map((result) => {
-					expect(result.name).toBe("The Album");
-					const tracks = result.relatedEntityGroups?.find(
-						({ relationshipSchemaSlug }) => relationshipSchemaSlug === "music-group-to-music",
-					);
-					expect(tracks).toMatchObject({
-						direction: "outgoing",
-						synchronization: "authoritative",
-						coverage: { status: "complete" },
-					});
-					expect(
-						tracks?.entities.map(({ name, externalId, relationshipProperties }) => [
-							externalId,
-							name,
-							asRecord(relationshipProperties)?.["order"],
-						]),
-					).toEqual([
-						["t1", "First Track", 1],
-						["t2", "Loading...", 2],
-					]);
-					expect(result.properties).toMatchObject({ parts: 2 });
-				}),
-			),
-		);
-	});
+			const result = yield* runProviderTest("details", details, { externalId: "al1" }, host);
+			expect(result.name).toBe("The Album");
+			const tracks = result.relatedEntityGroups?.find(
+				({ relationshipSchemaSlug }) => relationshipSchemaSlug === "music-group-to-music",
+			);
+			expect(tracks).toMatchObject({
+				direction: "outgoing",
+				synchronization: "authoritative",
+				coverage: { status: "complete" },
+			});
+			expect(
+				tracks?.entities.map(({ name, externalId, relationshipProperties }) => [
+					externalId,
+					name,
+					asRecord(relationshipProperties)?.["order"],
+				]),
+			).toEqual([
+				["t1", "First Track", 1],
+				["t2", "Loading...", 2],
+			]);
+			expect(result.properties).toMatchObject({ parts: 2 });
+		}),
+	);
 
-	it("keeps appeared-on album artist credits additive when they name someone else", () => {
-		const host = makeHost([
-			{
-				match: (url) => url.includes("/albums/al0"),
-				body: {
-					id: "al0",
-					total_tracks: 0,
-					name: "Featured Appearance",
-					tracks: { total: 0, offset: 0, items: [] },
-					artists: [{ id: "a2", name: "Someone Else" }],
+	it.effect("keeps appeared-on album artist credits additive when they name someone else", () =>
+		Effect.gen(function* () {
+			const host = makeHost([
+				{
+					match: (url) => url.includes("/albums/al0"),
+					body: {
+						id: "al0",
+						total_tracks: 0,
+						name: "Featured Appearance",
+						tracks: { total: 0, offset: 0, items: [] },
+						artists: [{ id: "a2", name: "Someone Else" }],
+					},
 				},
-			},
-		]);
+			]);
 
-		return Effect.runPromise(
-			runProviderTest("details", details, { externalId: "al0" }, host).pipe(
-				Effect.map((result) => {
-					const artistCredits = result.relatedEntityGroups?.[1];
-					expect(artistCredits).toMatchObject({
-						direction: "incoming",
-						synchronization: "additive",
-						coverage: { status: "complete" },
-						relationshipSchemaSlug: "person-to-music-group",
-						entities: [{ externalId: "a2", name: "Someone Else", providerSlug: "person.spotify" }],
-					});
-				}),
-			),
-		);
-	});
+			const result = yield* runProviderTest("details", details, { externalId: "al0" }, host);
 
-	it("pages every album track in order through three pages without fetching track details", () => {
-		const offsets: number[] = [];
-		const host = makeHost([], {
-			httpCall: (_method, url) => {
-				const request = new URL(url);
-				if (request.pathname === "/v1/albums/al1") {
-					return httpSuccess({
-						artists: [],
-						name: "Album",
-						total_tracks: 5,
-						tracks: { total: 5, offset: 0, items: [{ id: "t0", name: "First" }] },
-					});
-				}
-				expect(request.pathname).toBe("/v1/albums/al1/tracks");
-				expect(request.searchParams.get("limit")).toBe("50");
-				const offset = Number(request.searchParams.get("offset"));
-				offsets.push(offset);
-				return httpSuccess({
-					offset,
-					total: 5,
-					items: offset === 1 ? [{ id: "t1" }, { id: "t1" }] : [{ id: "t3" }, { id: "t4" }],
-				});
-			},
-		});
-		return Effect.runPromise(
+			const artistCredits = result.relatedEntityGroups?.[1];
+			expect(artistCredits).toMatchObject({
+				direction: "incoming",
+				synchronization: "additive",
+				coverage: { status: "complete" },
+				relationshipSchemaSlug: "person-to-music-group",
+				entities: [{ externalId: "a2", name: "Someone Else", providerSlug: "person.spotify" }],
+			});
+		}),
+	);
+
+	it.effect(
+		"pages every album track in order through three pages without fetching track details",
+		() =>
 			Effect.gen(function* () {
+				const offsets: number[] = [];
+				const host = makeHost([], {
+					httpCall: (_method, url) => {
+						const request = new URL(url);
+						if (request.pathname === "/v1/albums/al1") {
+							return httpSuccess({
+								artists: [],
+								name: "Album",
+								total_tracks: 5,
+								tracks: { total: 5, offset: 0, items: [{ id: "t0", name: "First" }] },
+							});
+						}
+						expect(request.pathname).toBe("/v1/albums/al1/tracks");
+						expect(request.searchParams.get("limit")).toBe("50");
+						const offset = Number(request.searchParams.get("offset"));
+						offsets.push(offset);
+						return httpSuccess({
+							offset,
+							total: 5,
+							items: offset === 1 ? [{ id: "t1" }, { id: "t1" }] : [{ id: "t3" }, { id: "t4" }],
+						});
+					},
+				});
+
 				const root = yield* runProviderTest("details", details, { externalId: "al1" }, host);
 				const group = root.relatedEntityGroups?.[0];
 				assert(group?.coverage.status === "more");
@@ -206,83 +196,81 @@ describe("music-group.spotify sandbox script", () => {
 					},
 				]);
 			}),
-		);
-	});
+	);
 
-	it("keeps track offsets durable when paging needs another execution", () => {
-		const offsets: number[] = [];
-		const host = makeHost([], {
-			httpCall: (_method, url) => {
-				const request = new URL(url);
-				expect(request.pathname).toBe("/v1/albums/al1/tracks");
-				const offset = Number(request.searchParams.get("offset"));
-				offsets.push(offset);
-				return httpSuccess({ offset, total: 43, items: [{ id: `t${offset}` }] });
-			},
-		});
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const first = yield* runProviderTest(
-					"related",
-					provider.operations.related,
-					{
-						properties: {},
-						externalId: "al1",
-						direction: "outgoing",
-						entitySchemaSlug: "music-group",
-						continuation: { offset: 1, total: 43 },
-						relationshipSchemaSlug: "music-group-to-music",
-					},
-					host,
-				);
-				assert(first.coverage.status === "more");
-				expect(offsets).toHaveLength(40);
-				expect(first.entities).toHaveLength(40);
-				expect(first.coverage.continuation).toEqual({ total: 43, offset: 41 });
-				const last = yield* runProviderTest(
-					"related",
-					provider.operations.related,
-					{
-						properties: {},
-						externalId: "al1",
-						direction: "outgoing",
-						entitySchemaSlug: "music-group",
-						continuation: first.coverage.continuation,
-						relationshipSchemaSlug: "music-group-to-music",
-					},
-					host,
-				);
-				expect(last).toEqual({
-					coverage: { status: "complete" },
-					entities: [
-						{
-							externalId: "t41",
-							name: "Loading...",
-							providerSlug: "music.spotify",
-							relationshipProperties: { order: 42 },
-						},
-						{
-							externalId: "t42",
-							name: "Loading...",
-							providerSlug: "music.spotify",
-							relationshipProperties: { order: 43 },
-						},
-					],
-				});
-			}),
-		);
-	});
+	it.effect("keeps track offsets durable when paging needs another execution", () =>
+		Effect.gen(function* () {
+			const offsets: number[] = [];
+			const host = makeHost([], {
+				httpCall: (_method, url) => {
+					const request = new URL(url);
+					expect(request.pathname).toBe("/v1/albums/al1/tracks");
+					const offset = Number(request.searchParams.get("offset"));
+					offsets.push(offset);
+					return httpSuccess({ offset, total: 43, items: [{ id: `t${offset}` }] });
+				},
+			});
 
-	it.each([
+			const first = yield* runProviderTest(
+				"related",
+				provider.operations.related,
+				{
+					properties: {},
+					externalId: "al1",
+					direction: "outgoing",
+					entitySchemaSlug: "music-group",
+					continuation: { offset: 1, total: 43 },
+					relationshipSchemaSlug: "music-group-to-music",
+				},
+				host,
+			);
+			assert(first.coverage.status === "more");
+			expect(offsets).toHaveLength(40);
+			expect(first.entities).toHaveLength(40);
+			expect(first.coverage.continuation).toEqual({ total: 43, offset: 41 });
+			const last = yield* runProviderTest(
+				"related",
+				provider.operations.related,
+				{
+					properties: {},
+					externalId: "al1",
+					direction: "outgoing",
+					entitySchemaSlug: "music-group",
+					continuation: first.coverage.continuation,
+					relationshipSchemaSlug: "music-group-to-music",
+				},
+				host,
+			);
+			expect(last).toEqual({
+				coverage: { status: "complete" },
+				entities: [
+					{
+						externalId: "t41",
+						name: "Loading...",
+						providerSlug: "music.spotify",
+						relationshipProperties: { order: 42 },
+					},
+					{
+						externalId: "t42",
+						name: "Loading...",
+						providerSlug: "music.spotify",
+						relationshipProperties: { order: 43 },
+					},
+				],
+			});
+		}),
+	);
+
+	it.effect.each([
 		{},
 		{ total: 3, items: [] },
 		{ total: 4, items: [{ id: "t1" }] },
 		{ total: 3, next: null, items: [{ id: "t1" }] },
 		{ total: 3, items: [{ name: "Missing ID" }] },
-	])("rejects malformed or inconsistent track pages instead of completing", (body) => {
-		const host = makeHost([], { httpCall: () => httpSuccess(body) });
-		return Effect.runPromise(
-			runProviderTest(
+	])("rejects malformed or inconsistent track pages instead of completing", (body) =>
+		Effect.gen(function* () {
+			const host = makeHost([], { httpCall: () => httpSuccess(body) });
+			const error = yield* runProviderTest(
 				"related",
 				provider.operations.related,
 				{
@@ -294,28 +282,24 @@ describe("music-group.spotify sandbox script", () => {
 					relationshipSchemaSlug: "music-group-to-music",
 				},
 				host,
-			).pipe(
-				Effect.flip,
-				Effect.map((error) => {
-					expect(mediaFailureMessage(error)).toContain("Spotify");
-				}),
-			),
-		);
-	});
+			).pipe(Effect.flip);
+			expect(mediaFailureMessage(error)).toContain("Spotify");
+		}),
+	);
 
-	it("does not complete an album if its middle track page fails", () => {
-		const offsets: number[] = [];
-		const host = makeHost([], {
-			httpCall: (_method, url) => {
-				const offset = Number(new URL(url).searchParams.get("offset"));
-				offsets.push(offset);
-				return offset === 2
-					? Effect.fail({ message: "track page unavailable" })
-					: httpSuccess({ offset, total: 4, items: [{ id: `t${offset}` }] });
-			},
-		});
-		return Effect.runPromise(
-			runProviderTest(
+	it.effect("does not complete an album if its middle track page fails", () =>
+		Effect.gen(function* () {
+			const offsets: number[] = [];
+			const host = makeHost([], {
+				httpCall: (_method, url) => {
+					const offset = Number(new URL(url).searchParams.get("offset"));
+					offsets.push(offset);
+					return offset === 2
+						? Effect.fail({ message: "track page unavailable" })
+						: httpSuccess({ offset, total: 4, items: [{ id: `t${offset}` }] });
+				},
+			});
+			const error = yield* runProviderTest(
 				"related",
 				provider.operations.related,
 				{
@@ -327,45 +311,43 @@ describe("music-group.spotify sandbox script", () => {
 					relationshipSchemaSlug: "music-group-to-music",
 				},
 				host,
-			).pipe(
-				Effect.flip,
-				Effect.map((error) => {
-					expect(mediaFailureMessage(error)).toContain("track page unavailable");
-					expect(offsets).toEqual([0, 1, 2]);
-				}),
-			),
-		);
-	});
+			).pipe(Effect.flip);
+			expect(mediaFailureMessage(error)).toContain("track page unavailable");
+			expect(offsets).toEqual([0, 1, 2]);
+		}),
+	);
 
-	it("reports forbidden tracks as source-limited instead of a complete empty membership", () => {
-		const host = makeHost([], {
-			httpCall: () =>
-				Effect.fail({ message: "HTTP 403", data: { status: 403, headers: {}, body: "Forbidden" } }),
-		});
-		return Effect.runPromise(
-			runProviderTest(
-				"related",
-				provider.operations.related,
-				{
-					properties: {},
-					externalId: "al1",
-					direction: "outgoing",
-					entitySchemaSlug: "music-group",
-					continuation: { total: 3, offset: 1 },
-					relationshipSchemaSlug: "music-group-to-music",
-				},
-				host,
-			).pipe(
-				Effect.map((result) => {
-					expect(result).toEqual({
-						entities: [],
-						coverage: {
-							status: "source-limited",
-							reason: "Spotify denied access to this album's track inventory (HTTP 403)",
-						},
-					});
-				}),
-			),
-		);
-	});
+	it.effect(
+		"reports forbidden tracks as source-limited instead of a complete empty membership",
+		() =>
+			Effect.gen(function* () {
+				const host = makeHost([], {
+					httpCall: () =>
+						Effect.fail({
+							message: "HTTP 403",
+							data: { status: 403, headers: {}, body: "Forbidden" },
+						}),
+				});
+				const result = yield* runProviderTest(
+					"related",
+					provider.operations.related,
+					{
+						properties: {},
+						externalId: "al1",
+						direction: "outgoing",
+						entitySchemaSlug: "music-group",
+						continuation: { total: 3, offset: 1 },
+						relationshipSchemaSlug: "music-group-to-music",
+					},
+					host,
+				);
+				expect(result).toEqual({
+					entities: [],
+					coverage: {
+						status: "source-limited",
+						reason: "Spotify denied access to this album's track inventory (HTTP 403)",
+					},
+				});
+			}),
+	);
 });

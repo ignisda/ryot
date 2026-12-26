@@ -1,4 +1,4 @@
-import { expect, it } from "bun:test";
+import { expect } from "bun:test";
 
 import type { RyotQLDocument } from "@ryot-io/contract/modules/ryotql/language";
 import { CHANGE_SET_LIMITS } from "@ryot-io/plugin-backend-sdk/core";
@@ -6,6 +6,7 @@ import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { EntityId } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
+import { it } from "@ryot-io/testing/effect-test";
 
 import definition from "./exercise-merge.sandbox";
 
@@ -61,30 +62,30 @@ const template = (id: string, exerciseIds: ReadonlyArray<string>) => ({
 
 const subjects = [subject(mergeFrom), subject(mergeInto)];
 
-it("rejects each invalid merge", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const cases = [
-				[{ mergeFrom, mergeInto: mergeFrom }, {}, "same"],
-				[{ mergeFrom, mergeInto }, { exercises: [subject(mergeInto)] }, "missing"],
-				[{ mergeFrom, mergeInto }, { exercises: [subject(mergeFrom)] }, "missing"],
-				[
-					{ mergeFrom, mergeInto },
-					{ exercises: [subject(mergeFrom), subject(mergeInto, "duration")] },
-					"kind-mismatch",
-				],
-			] as const;
-			for (const [input, tables, code] of cases) {
-				expect(yield* Effect.flip(run(tables, input))).toMatchObject({
-					_tag: "OperationRejectedError",
-					reason: { key: `rejection.exercise-merge.${code}` },
-				});
-			}
-		}),
-	));
+it.effect("rejects each invalid merge", () =>
+	Effect.gen(function* () {
+		const cases = [
+			[{ mergeFrom, mergeInto: mergeFrom }, {}, "same"],
+			[{ mergeFrom, mergeInto }, { exercises: [subject(mergeInto)] }, "missing"],
+			[{ mergeFrom, mergeInto }, { exercises: [subject(mergeFrom)] }, "missing"],
+			[
+				{ mergeFrom, mergeInto },
+				{ exercises: [subject(mergeFrom), subject(mergeInto, "duration")] },
+				"kind-mismatch",
+			],
+		] as const;
+		for (const [input, tables, code] of cases) {
+			expect(yield* Effect.flip(run(tables, input))).toMatchObject({
+				_tag: "OperationRejectedError",
+				reason: { key: `rejection.exercise-merge.${code}` },
+			});
+		}
+	}),
+);
 
-it("detaches the source, merges its data, and swaps template references in one change set", () =>
-	Effect.runPromise(
+it.effect(
+	"detaches the source, merges its data, and swaps template references in one change set",
+	() =>
 		Effect.gen(function* () {
 			const matching = template("template-1", ["other", mergeFrom, mergeFrom]);
 			const result = yield* run({
@@ -96,7 +97,6 @@ it("detaches the source, merges its data, and swaps template references in one c
 					{ targetEntityId: "barbell", slug: "exercise-uses-equipment" },
 				],
 			});
-
 			expect(result).toEqual<unknown>({
 				output: { mergeInto },
 				changes: {
@@ -136,19 +136,18 @@ it("detaches the source, merges its data, and swaps template references in one c
 				},
 			});
 		}),
-	));
+);
 
-it("rejects a merge whose templates exceed one change set's entity updates", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const templates = Array.from({ length: CHANGE_SET_LIMITS.entityUpdates + 1 }, (_, index) =>
-				template(`template-${index}`, [mergeFrom]),
-			);
-			expect(yield* Effect.flip(run({ templates, links: [], exercises: subjects }))).toMatchObject({
-				_tag: "OperationRejectedError",
-				reason: { key: "rejection.exercise-merge.too-many-templates" },
-			});
-			const allowed = yield* run({ links: [], exercises: subjects, templates: templates.slice(1) });
-			expect(allowed.changes.entities.updates).toHaveLength(CHANGE_SET_LIMITS.entityUpdates);
-		}),
-	));
+it.effect("rejects a merge whose templates exceed one change set's entity updates", () =>
+	Effect.gen(function* () {
+		const templates = Array.from({ length: CHANGE_SET_LIMITS.entityUpdates + 1 }, (_, index) =>
+			template(`template-${index}`, [mergeFrom]),
+		);
+		expect(yield* Effect.flip(run({ templates, links: [], exercises: subjects }))).toMatchObject({
+			_tag: "OperationRejectedError",
+			reason: { key: "rejection.exercise-merge.too-many-templates" },
+		});
+		const allowed = yield* run({ links: [], exercises: subjects, templates: templates.slice(1) });
+		expect(allowed.changes.entities.updates).toHaveLength(CHANGE_SET_LIMITS.entityUpdates);
+	}),
+);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { EntitlementRequiredError } from "@ryot-io/plugin-backend-sdk/core";
 import { StaleBaselineError } from "@ryot-io/plugin-backend-sdk/operation";
@@ -7,6 +7,7 @@ import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { EntityId, EventId } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
 
 import { WorkoutEditorSaveInputSchema } from "../../shared/workout-editor-operations";
@@ -211,32 +212,32 @@ const harness = (
 };
 
 describe("workout editor save", () => {
-	it("fails occurrence evidence that disagrees with its sets as a stale baseline", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const occurrence: WorkoutEditorEvent = {
-					...original,
-					id: EventId.make("occurrence-0"),
-					properties: {
-						targets: [],
-						equipment: [],
-						exerciseOrder: 0,
-						occurrenceKey: 0,
-						exerciseKind: "reps_and_weight",
-					},
-				};
-				const { host } = harness({
-					baseline,
-					occurrences: [{ ...occurrence, entityId: EntityId.make("different-exercise") }],
-				});
-				expect(yield* Effect.flip(save(yield* input(true), host))).toEqual(
-					new StaleBaselineError({ conflict: "event-stale" }),
-				);
-			}),
-		));
+	it.effect("fails occurrence evidence that disagrees with its sets as a stale baseline", () =>
+		Effect.gen(function* () {
+			const occurrence: WorkoutEditorEvent = {
+				...original,
+				id: EventId.make("occurrence-0"),
+				properties: {
+					targets: [],
+					equipment: [],
+					exerciseOrder: 0,
+					occurrenceKey: 0,
+					exerciseKind: "reps_and_weight",
+				},
+			};
+			const { host } = harness({
+				baseline,
+				occurrences: [{ ...occurrence, entityId: EntityId.make("different-exercise") }],
+			});
+			expect(yield* Effect.flip(save(yield* input(true), host))).toEqual(
+				new StaleBaselineError({ conflict: "event-stale" }),
+			);
+		}),
+	);
 
-	it("swaps repeated exercises with distinct snapshots without rebinding retained sets", () =>
-		Effect.runPromise(
+	it.effect(
+		"swaps repeated exercises with distinct snapshots without rebinding retained sets",
+		() =>
 			Effect.gen(function* () {
 				const source = yield* input(true);
 				assert(source.data.kind === "workout");
@@ -319,60 +320,57 @@ describe("workout editor save", () => {
 					expect(change.item.expected).toMatchObject({ properties, sessionEntityId: entityId });
 				}
 			}),
-		));
+	);
 
-	it("replaces the last set atomically while retaining its occurrence anchor", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const source = yield* input(true);
-				assert(source.data.kind === "workout");
-				const { host } = harness({ baseline });
-				const result = yield* run(
-					{
-						...source,
-						data: {
-							...source.data,
-							occurrences: source.data.occurrences.map((occurrence) =>
-								Object.assign({}, occurrence, {
-									sets: occurrence.sets.map((set) =>
-										Object.assign({}, set, {
-											note: undefined,
-											eventId: undefined,
-											confirmedAt: setTime,
-											clientId: "replacement",
-										}),
-									),
-								}),
-							),
-						},
-					},
-					host,
-				);
-				expect(result.output).toEqual({});
-				expect(result.changes).toEqual<unknown>(
-					objectContaining({
-						events: objectContaining({
-							baselines: [objectContaining({ entityId, revision: 7 })],
-							changes: [
-								objectContaining({
-									eventSchemaSlug: "workout-set",
-									itemIdentity: "set:replacement",
-									session: objectContaining({ kind: "root" }),
-									properties: objectContaining({
-										occurrenceKey: 0,
-										exerciseKind: "reps_and_weight",
+	it.effect("replaces the last set atomically while retaining its occurrence anchor", () =>
+		Effect.gen(function* () {
+			const source = yield* input(true);
+			assert(source.data.kind === "workout");
+			const { host } = harness({ baseline });
+			const result = yield* run(
+				{
+					...source,
+					data: {
+						...source.data,
+						occurrences: source.data.occurrences.map((occurrence) =>
+							Object.assign({}, occurrence, {
+								sets: occurrence.sets.map((set) =>
+									Object.assign({}, set, {
+										note: undefined,
+										eventId: undefined,
+										confirmedAt: setTime,
+										clientId: "replacement",
 									}),
-								}),
-								objectContaining({ kind: "delete", eventId: original.id }),
-							],
-						}),
+								),
+							}),
+						),
+					},
+				},
+				host,
+			);
+			expect(result.output).toEqual({});
+			expect(result.changes).toEqual<unknown>(
+				objectContaining({
+					events: objectContaining({
+						baselines: [objectContaining({ entityId, revision: 7 })],
+						changes: [
+							objectContaining({
+								eventSchemaSlug: "workout-set",
+								itemIdentity: "set:replacement",
+								session: objectContaining({ kind: "root" }),
+								properties: objectContaining({ occurrenceKey: 0, exerciseKind: "reps_and_weight" }),
+							}),
+							objectContaining({ kind: "delete", eventId: original.id }),
+						],
 					}),
-				);
-			}),
-		));
+				}),
+			);
+		}),
+	);
 
-	it("creates a past workout completed at its end, with unconfirmed sets at their supplied time", () =>
-		Effect.runPromise(
+	it.effect(
+		"creates a past workout completed at its end, with unconfirmed sets at their supplied time",
+		() =>
 			Effect.gen(function* () {
 				const source = yield* input();
 				assert(source.data.kind === "workout");
@@ -414,136 +412,134 @@ describe("workout editor save", () => {
 					}),
 				);
 			}),
-		));
-	it("verifies both media kinds attached to workout occurrences", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const source = yield* input();
-				assert(source.data.kind === "workout");
-				const image = { type: "s3", key: "new-exercise.jpg" } as const;
-				const video = { type: "local", key: "permanent/new-exercise.mp4" } as const;
-				const data = {
-					...source.data,
-					occurrences: source.data.occurrences.map((occurrence) => ({
-						...occurrence,
-						images: [image],
-						videos: [video],
-					})),
-				};
-				const { host, calls } = harness();
-				expect(yield* save({ ...source, data }, host)).toMatchObject({});
-				expect(calls.find(({ method }) => method === "assets")?.args[0]).toEqual([image, video]);
-			}),
-		));
-	it("refuses a forbidden managed asset", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const source = yield* input();
-				assert(source.data.kind === "workout");
-				const { host } = harness({ pro: true, assetForbidden: true });
-				expect(
-					yield* Effect.flip(
-						run(
-							{ ...source, data: { ...source.data, images: [{ type: "s3", key: "other.jpg" }] } },
-							host,
-						),
+	);
+	it.effect("verifies both media kinds attached to workout occurrences", () =>
+		Effect.gen(function* () {
+			const source = yield* input();
+			assert(source.data.kind === "workout");
+			const image = { type: "s3", key: "new-exercise.jpg" } as const;
+			const video = { type: "local", key: "permanent/new-exercise.mp4" } as const;
+			const data = {
+				...source.data,
+				occurrences: source.data.occurrences.map((occurrence) => ({
+					...occurrence,
+					images: [image],
+					videos: [video],
+				})),
+			};
+			const { host, calls } = harness();
+			expect(yield* save({ ...source, data }, host)).toMatchObject({});
+			expect(calls.find(({ method }) => method === "assets")?.args[0]).toEqual([image, video]);
+		}),
+	);
+	it.effect("refuses a forbidden managed asset", () =>
+		Effect.gen(function* () {
+			const source = yield* input();
+			assert(source.data.kind === "workout");
+			const { host } = harness({ pro: true, assetForbidden: true });
+			expect(
+				yield* Effect.flip(
+					run(
+						{ ...source, data: { ...source.data, images: [{ type: "s3", key: "other.jpg" }] } },
+						host,
 					),
-				).toMatchObject(rejected("media-forbidden"));
-			}),
-		));
-	it("allows protected removals but rejects changed notes before any writes", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const source = yield* input(true);
-				assert(source.data.kind === "workout");
-				const data = {
-					...source.data,
-					images: [],
-					occurrences: source.data.occurrences.map((occurrence) =>
-						Object.assign({}, occurrence, {
-							images: [],
-							videos: [],
-							sets: occurrence.sets.map((set) => ({ ...set, note: undefined })),
-						}),
-					),
-				};
-				const allowed = yield* run({ ...source, data }, harness({ baseline }).host);
-				expect(allowed.output).toEqual({});
-				expect(allowed.changes).toEqual<unknown>(
-					objectContaining({
-						events: objectContaining({
-							changes: [
-								objectContaining({
-									kind: "update",
-									item: objectContaining({
-										eventId: "set-1",
-										patch: objectContaining({
-											properties: objectContaining({ remove: arrayContaining(["note"]) }),
-										}),
+				),
+			).toMatchObject(rejected("media-forbidden"));
+		}),
+	);
+	it.effect("allows protected removals but rejects changed notes before any writes", () =>
+		Effect.gen(function* () {
+			const source = yield* input(true);
+			assert(source.data.kind === "workout");
+			const data = {
+				...source.data,
+				images: [],
+				occurrences: source.data.occurrences.map((occurrence) =>
+					Object.assign({}, occurrence, {
+						images: [],
+						videos: [],
+						sets: occurrence.sets.map((set) => ({ ...set, note: undefined })),
+					}),
+				),
+			};
+			const allowed = yield* run({ ...source, data }, harness({ baseline }).host);
+			expect(allowed.output).toEqual({});
+			expect(allowed.changes).toEqual<unknown>(
+				objectContaining({
+					events: objectContaining({
+						changes: [
+							objectContaining({
+								kind: "update",
+								item: objectContaining({
+									eventId: "set-1",
+									patch: objectContaining({
+										properties: objectContaining({ remove: arrayContaining(["note"]) }),
 									}),
 								}),
-							],
-						}),
+							}),
+						],
 					}),
-				);
-				const removalData = {
-					...data,
-					occurrences: data.occurrences.map((occurrence) => ({ ...occurrence, sets: [] })),
-				};
-				expect(
-					yield* run({ ...source, data: removalData }, harness({ baseline }).host),
-				).toMatchObject({
-					output: {},
-					changes: {
-						events: {
-							changes: [
-								{ kind: "delete", eventId: "occurrence-0", itemIdentity: "delete:occurrence-0" },
-								{ kind: "delete", eventId: "set-1", itemIdentity: "delete:set-1" },
-							],
-						},
+				}),
+			);
+			const removalData = {
+				...data,
+				occurrences: data.occurrences.map((occurrence) => ({ ...occurrence, sets: [] })),
+			};
+			expect(
+				yield* run({ ...source, data: removalData }, harness({ baseline }).host),
+			).toMatchObject({
+				output: {},
+				changes: {
+					events: {
+						changes: [
+							{ kind: "delete", eventId: "occurrence-0", itemIdentity: "delete:occurrence-0" },
+							{ kind: "delete", eventId: "set-1", itemIdentity: "delete:set-1" },
+						],
 					},
-				});
-				const denied = harness({ baseline });
-				const changed = {
-					...data,
-					occurrences: data.occurrences.map((occurrence) =>
-						Object.assign({}, occurrence, {
-							sets: occurrence.sets.map((set) => ({ ...set, note: "Changed" })),
-						}),
-					),
-				};
-				expect(yield* Effect.flip(save({ ...source, data: changed }, denied.host))).toEqual(
-					new EntitlementRequiredError({ entitlement: "pro" }),
-				);
-				expect(denied.calls).toEqual([]);
-			}),
-		));
-	it("fails an edit of an occurrence the workout no longer records as a stale baseline", () =>
-		Effect.runPromise(
+				},
+			});
+			const denied = harness({ baseline });
+			const changed = {
+				...data,
+				occurrences: data.occurrences.map((occurrence) =>
+					Object.assign({}, occurrence, {
+						sets: occurrence.sets.map((set) => ({ ...set, note: "Changed" })),
+					}),
+				),
+			};
+			expect(yield* Effect.flip(save({ ...source, data: changed }, denied.host))).toEqual(
+				new EntitlementRequiredError({ entitlement: "pro" }),
+			);
+			expect(denied.calls).toEqual([]);
+		}),
+	);
+	it.effect(
+		"fails an edit of an occurrence the workout no longer records as a stale baseline",
+		() =>
 			Effect.gen(function* () {
 				const { host } = harness({ baseline, occurrences: [] });
 				expect(yield* Effect.flip(run(yield* input(true), host))).toEqual(
 					new StaleBaselineError({ conflict: "event-not-found" }),
 				);
 			}),
-		));
-	it("leaves a kept set that vanished to the commit's baseline checks", () =>
-		Effect.runPromise(
-			Effect.gen(function* () {
-				const { host } = harness({ baseline, identities: [] });
-				expect(yield* run(yield* input(true), host)).toMatchObject({
-					changes: {
-						entity: { target: { kind: "update", entityId: baseline.entity.id } },
-						events: {
-							baselines: [{ entityId: baseline.entity.id }],
-							expected: { eventIds: baseline.sets.map(({ id }) => id) },
-						},
+	);
+	it.effect("leaves a kept set that vanished to the commit's baseline checks", () =>
+		Effect.gen(function* () {
+			const { host } = harness({ baseline, identities: [] });
+			expect(yield* run(yield* input(true), host)).toMatchObject({
+				changes: {
+					entity: { target: { kind: "update", entityId: baseline.entity.id } },
+					events: {
+						baselines: [{ entityId: baseline.entity.id }],
+						expected: { eventIds: baseline.sets.map(({ id }) => id) },
 					},
-				});
-			}),
-		));
-	it("recaptures occurrence taxonomy and recreates kept sets at their original time when replacing with a same-kind exercise", () =>
-		Effect.runPromise(
+				},
+			});
+		}),
+	);
+	it.effect(
+		"recaptures occurrence taxonomy and recreates kept sets at their original time when replacing with a same-kind exercise",
+		() =>
 			Effect.gen(function* () {
 				const source = yield* input(true);
 				assert(source.data.kind === "workout");
@@ -619,9 +615,10 @@ describe("workout editor save", () => {
 				);
 				expect(wrongKind.calls).toEqual([]);
 			}),
-		));
-	it("saves exercise-only templates and partial plans, omitting rows that contain only a set type", () =>
-		Effect.runPromise(
+	);
+	it.effect(
+		"saves exercise-only templates and partial plans, omitting rows that contain only a set type",
+		() =>
 			Effect.gen(function* () {
 				const submitted = yield* Schema.decodeEffect(WorkoutEditorSaveInputSchema)({
 					submittedAt: time,
@@ -683,5 +680,5 @@ describe("workout editor save", () => {
 					},
 				});
 			}),
-		));
+	);
 });

@@ -71,61 +71,57 @@ const expectDistinctChunkFailureIds = Effect.fnUntraced(function* (
 });
 
 const runPlex = (routes: Record<string, Route>, syncCopies = false) =>
-	Effect.runPromise(
-		runIntegrationTestScript(
-			plexDefinition,
-			{},
-			defineSandboxTestHost(plexManifest, {
-				httpCall: httpCall(routes),
-				getCurrentIntegration: () =>
-					hostSuccess(
-						integrationRecord({
-							provider: "plex_yank",
-							providerSpecifics: {
-								token: "token",
-								syncCopies: syncCopies,
-								baseUrl: "http://plex.test:32400",
-							},
-						}),
-					),
-			}),
-			execution,
-		),
+	runIntegrationTestScript(
+		plexDefinition,
+		{},
+		defineSandboxTestHost(plexManifest, {
+			httpCall: httpCall(routes),
+			getCurrentIntegration: () =>
+				hostSuccess(
+					integrationRecord({
+						provider: "plex_yank",
+						providerSpecifics: {
+							token: "token",
+							syncCopies: syncCopies,
+							baseUrl: "http://plex.test:32400",
+						},
+					}),
+				),
+		}),
+		execution,
 	);
 
 describe("Plex yank", () => {
 	it.live("maps watched movies and per-episode show coverage by guid", () =>
 		Effect.gen(function* () {
-			const result = yield* Effect.promise(() =>
-				runPlex({
-					"/library/metadata/555/allLeaves": metadata([
-						{ index: 3, key: "/e/1", title: "Ep1", parentIndex: 1, lastViewedAt: 1700000100 },
-					]),
-					"/library/sections": libraries([
-						{ key: "1", type: "movie", title: "Movies" },
-						{ key: "2", type: "show", title: "Shows" },
-					]),
-					"/library/sections/1/all?includeGuids=1": metadata([
-						{
-							key: "/m/1",
-							type: "movie",
-							title: "Arrival",
-							lastViewedAt: 1700000000,
-							Guid: [{ id: "tmdb://329865" }],
-						},
-					]),
-					"/library/sections/2/all?includeGuids=1": metadata([
-						{
-							key: "/s/1",
-							type: "show",
-							ratingKey: "555",
-							title: "Severance",
-							lastViewedAt: 1700000000,
-							Guid: [{ id: "tmdb://95396" }],
-						},
-					]),
-				}),
-			);
+			const result = yield* runPlex({
+				"/library/sections": libraries([
+					{ key: "1", type: "movie", title: "Movies" },
+					{ key: "2", type: "show", title: "Shows" },
+				]),
+				"/library/metadata/555/allLeaves": metadata([
+					{ index: 3, key: "/e/1", title: "Ep1", parentIndex: 1, lastViewedAt: 1700000100 },
+				]),
+				"/library/sections/1/all?includeGuids=1": metadata([
+					{
+						key: "/m/1",
+						type: "movie",
+						title: "Arrival",
+						lastViewedAt: 1700000000,
+						Guid: [{ id: "tmdb://329865" }],
+					},
+				]),
+				"/library/sections/2/all?includeGuids=1": metadata([
+					{
+						key: "/s/1",
+						type: "show",
+						ratingKey: "555",
+						title: "Severance",
+						lastViewedAt: 1700000000,
+						Guid: [{ id: "tmdb://95396" }],
+					},
+				]),
+			});
 			expect(result.failures).toEqual([]);
 			expect(result.entityGroups).toHaveLength(2);
 			expect(result.entityGroups[0]).toMatchObject({
@@ -149,18 +145,16 @@ describe("Plex yank", () => {
 		"gives consecutive failing library fetches and the next library's first item distinct rows",
 		() =>
 			Effect.gen(function* () {
-				const result = yield* Effect.promise(() =>
-					runPlex({
-						"/library/sections/3/all?includeGuids=1": metadata([
-							{ key: "/m/9", type: "movie", title: "No Ids", lastViewedAt: 1700000000 },
-						]),
-						"/library/sections": libraries([
-							{ key: "1", type: "movie", title: "Movies" },
-							{ key: "2", type: "movie", title: "Films" },
-							{ key: "3", type: "movie", title: "Clips" },
-						]),
-					}),
-				);
+				const result = yield* runPlex({
+					"/library/sections/3/all?includeGuids=1": metadata([
+						{ key: "/m/9", type: "movie", title: "No Ids", lastViewedAt: 1700000000 },
+					]),
+					"/library/sections": libraries([
+						{ key: "1", type: "movie", title: "Movies" },
+						{ key: "2", type: "movie", title: "Films" },
+						{ key: "3", type: "movie", title: "Clips" },
+					]),
+				});
 				expect(result.failures.map(({ itemIndex }) => itemIndex)).toEqual([0, 1, 2]);
 				yield* expectDistinctChunkFailureIds(result.failures);
 			}),
@@ -168,43 +162,41 @@ describe("Plex yank", () => {
 
 	it.live("returns owned movies and shows regardless of watch state", () =>
 		Effect.gen(function* () {
-			const result = yield* Effect.promise(() =>
-				runPlex(
-					{
-						"/library/metadata/e1": metadata([
-							{ title: "Pilot", Media: [{ id: "v1", width: 1920 }] },
-						]),
-						"/library/metadata/m1": metadata([
-							{ title: "Movie", Media: [{ id: "v1" }, { id: "v2" }] },
-						]),
-						"/library/metadata/s1/allLeaves": metadata([
-							{ index: 1, title: "Pilot", parentIndex: 1, ratingKey: "e1" },
-						]),
-						"/library/sections": libraries([
-							{ key: "1", type: "movie", title: "Movies" },
-							{ key: "2", type: "show", title: "Shows" },
-						]),
-						"/library/sections/1/all?includeGuids=1": metadata([
-							{
-								key: "/m/1",
-								type: "movie",
-								ratingKey: "m1",
-								title: "Arrival",
-								Guid: [{ id: "tmdb://329865" }],
-							},
-						]),
-						"/library/sections/2/all?includeGuids=1": metadata([
-							{
-								key: "/s/1",
-								type: "show",
-								ratingKey: "s1",
-								title: "Severance",
-								Guid: [{ id: "tmdb://95396" }],
-							},
-						]),
-					},
-					true,
-				),
+			const result = yield* runPlex(
+				{
+					"/library/metadata/e1": metadata([
+						{ title: "Pilot", Media: [{ id: "v1", width: 1920 }] },
+					]),
+					"/library/metadata/m1": metadata([
+						{ title: "Movie", Media: [{ id: "v1" }, { id: "v2" }] },
+					]),
+					"/library/metadata/s1/allLeaves": metadata([
+						{ index: 1, title: "Pilot", parentIndex: 1, ratingKey: "e1" },
+					]),
+					"/library/sections": libraries([
+						{ key: "1", type: "movie", title: "Movies" },
+						{ key: "2", type: "show", title: "Shows" },
+					]),
+					"/library/sections/1/all?includeGuids=1": metadata([
+						{
+							key: "/m/1",
+							type: "movie",
+							ratingKey: "m1",
+							title: "Arrival",
+							Guid: [{ id: "tmdb://329865" }],
+						},
+					]),
+					"/library/sections/2/all?includeGuids=1": metadata([
+						{
+							key: "/s/1",
+							type: "show",
+							ratingKey: "s1",
+							title: "Severance",
+							Guid: [{ id: "tmdb://95396" }],
+						},
+					]),
+				},
+				true,
 			);
 			const owned = result.entityGroups.filter((group: EntityGroup) => group.copies?.length);
 			expect(owned).toHaveLength(2);
@@ -217,20 +209,18 @@ describe("Plex yank", () => {
 
 	it.live("falls back to an unresolved IMDb ref", () =>
 		Effect.gen(function* () {
-			const result = yield* Effect.promise(() =>
-				runPlex({
-					"/library/sections": libraries([{ key: "1", type: "movie", title: "Movies" }]),
-					"/library/sections/1/all?includeGuids=1": metadata([
-						{
-							key: "/m/1",
-							type: "movie",
-							title: "Primer",
-							lastViewedAt: 1700000000,
-							Guid: [{ id: "imdb://tt0390384" }, { id: "tvdb://123" }],
-						},
-					]),
-				}),
-			);
+			const result = yield* runPlex({
+				"/library/sections": libraries([{ key: "1", type: "movie", title: "Movies" }]),
+				"/library/sections/1/all?includeGuids=1": metadata([
+					{
+						key: "/m/1",
+						type: "movie",
+						title: "Primer",
+						lastViewedAt: 1700000000,
+						Guid: [{ id: "imdb://tt0390384" }, { id: "tvdb://123" }],
+					},
+				]),
+			});
 			expect(result.entityGroups[0]?.entityRef).toEqual({
 				kind: "unresolved",
 				sourceLabel: "Primer",

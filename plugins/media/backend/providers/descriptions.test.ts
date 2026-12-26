@@ -1,7 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { graphqlTestResponse } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	httpSuccess,
@@ -36,151 +37,143 @@ const makeHost = makeProviderTestHost(showTmdb.manifest, {
 });
 
 describe("plain provider descriptions", () => {
-	it.each([
+	for (const [provider, entitySchemaSlug] of [
 		[tmdbMovieTranslate, "movie"],
 		[tmdbGroupTranslate, "movie-group"],
 		[tmdbPersonTranslate, "person"],
 		[tmdbShowTranslate, "show"],
 		[tmdbShowTranslate, "show-season"],
 		[tmdbShowTranslate, "show-episode"],
-	] as const)("escapes %s translated %s prose", (provider, entitySchemaSlug) => {
-		const host = makeHost((_method, url) =>
-			httpSuccess(
-				url.includes("/translations")
-					? {
-							translations: [
-								{
-									iso_639_1: "fr",
-									iso_3166_1: "FR",
-									data: {
-										name: "Name",
-										title: "Title",
-										overview: "*literal*",
-										biography: "*literal*",
-									},
-								},
-							],
-						}
-					: {},
-			),
+	] as const) {
+		it.effect(`escapes TMDB translated ${entitySchemaSlug} prose`, () =>
+			Effect.gen(function* () {
+				const host = makeHost((_method, url) =>
+					httpSuccess(
+						url.includes("/translations")
+							? {
+									translations: [
+										{
+											iso_639_1: "fr",
+											iso_3166_1: "FR",
+											data: {
+												name: "Name",
+												title: "Title",
+												overview: "*literal*",
+												biography: "*literal*",
+											},
+										},
+									],
+								}
+							: {},
+					),
+				);
+				const result = yield* runProviderTest(
+					"translate",
+					provider,
+					{
+						externalId: "1",
+						entitySchemaSlug,
+						language: "fr-FR",
+						name: "Canonical record",
+						properties: { seasonNumber: 1, episodeNumber: 1, parentShowExternalId: "1" },
+					},
+					host,
+				);
+				expect(result.properties?.["description"]).toBe("\\*literal\\*");
+			}),
 		);
-		return Effect.runPromise(
-			runProviderTest(
-				"translate",
-				provider,
-				{
-					externalId: "1",
-					entitySchemaSlug,
-					language: "fr-FR",
-					name: "Canonical record",
-					properties: { seasonNumber: 1, episodeNumber: 1, parentShowExternalId: "1" },
-				},
-				host,
-			).pipe(
-				Effect.map((result) => {
-					expect(result.properties?.["description"]).toBe("\\*literal\\*");
-				}),
-			),
-		);
-	});
+	}
 
-	it.each([
+	for (const [provider, entitySchemaSlug] of [
 		[tvdbMovieTranslate, "movie"],
 		[tvdbGroupTranslate, "movie-group"],
 		[tvdbPersonTranslate, "person"],
 		[tvdbShowTranslate, "show"],
 		[tvdbShowTranslate, "show-season"],
 		[tvdbShowTranslate, "show-episode"],
-	] as const)("escapes %s translated %s prose", (provider, entitySchemaSlug) => {
-		const host = makeHost((_method, url) =>
-			httpSuccess({
-				data: url.includes("/translations/") ? { name: "Name", overview: "*literal*" } : {},
+	] as const) {
+		it.effect(`escapes TVDB translated ${entitySchemaSlug} prose`, () =>
+			Effect.gen(function* () {
+				const host = makeHost((_method, url) =>
+					httpSuccess({
+						data: url.includes("/translations/") ? { name: "Name", overview: "*literal*" } : {},
+					}),
+				);
+				const result = yield* runProviderTest(
+					"translate",
+					provider,
+					{
+						externalId: "1",
+						entitySchemaSlug,
+						language: "fr-FR",
+						name: "Canonical record",
+						properties: { parentShowExternalId: "1" },
+					},
+					host,
+				);
+				expect(result.properties?.["description"]).toBe("\\*literal\\*");
 			}),
 		);
-		return Effect.runPromise(
-			runProviderTest(
-				"translate",
-				provider,
-				{
-					externalId: "1",
-					entitySchemaSlug,
-					language: "fr-FR",
-					name: "Canonical record",
-					properties: { parentShowExternalId: "1" },
-				},
-				host,
-			).pipe(
-				Effect.map((result) => {
-					expect(result.properties?.["description"]).toBe("\\*literal\\*");
-				}),
-			),
-		);
-	});
+	}
 
-	it("escapes TMDB show, season, and episode prose during population", () => {
-		const host = makeHost((_method, url) => {
-			const { pathname } = new URL(url);
-			if (pathname === "/3/tv/1") {
-				return httpSuccess({
-					name: "Show",
-					overview: "*Show*",
-					seasons: [{ id: 2, season_number: 1 }],
-					"season/1": {
-						name: "Season",
-						overview: "*Season*",
-						episodes: [{ id: 3, name: "Episode", episode_number: 1, overview: "*Episode*" }],
-					},
-				});
-			}
-			return httpSuccess({});
-		});
-		return Effect.runPromise(
-			runProviderTest("details", tmdbShowDetails, { externalId: "1" }, host).pipe(
-				Effect.map((result) => {
-					expect(result.properties).toMatchObject({ description: "\\*Show\\*" });
-					expect(result.childEntities).toMatchObject([
-						{
-							properties: { description: "\\*Season\\*" },
-							childEntities: [{ properties: { description: "\\*Episode\\*" } }],
+	it.effect("escapes TMDB show, season, and episode prose during population", () =>
+		Effect.gen(function* () {
+			const host = makeHost((_method, url) => {
+				const { pathname } = new URL(url);
+				if (pathname === "/3/tv/1") {
+					return httpSuccess({
+						name: "Show",
+						overview: "*Show*",
+						seasons: [{ id: 2, season_number: 1 }],
+						"season/1": {
+							name: "Season",
+							overview: "*Season*",
+							episodes: [{ id: 3, name: "Episode", episode_number: 1, overview: "*Episode*" }],
 						},
-					]);
-				}),
-			),
-		);
-	});
+					});
+				}
+				return httpSuccess({});
+			});
+			const result = yield* runProviderTest("details", tmdbShowDetails, { externalId: "1" }, host);
+			expect(result.properties).toMatchObject({ description: "\\*Show\\*" });
+			expect(result.childEntities).toMatchObject([
+				{
+					properties: { description: "\\*Season\\*" },
+					childEntities: [{ properties: { description: "\\*Episode\\*" } }],
+				},
+			]);
+		}),
+	);
 
-	it("escapes TVDB translated show and raw episode prose during population", () => {
-		const host = makeHost((_method, url) => {
-			const { pathname } = new URL(url);
-			if (pathname === "/v4/series/1/extended") {
-				return httpSuccess({ data: { name: "Show", seasons: [{ id: 2, number: 1 }] } });
-			}
-			if (pathname.includes("/translations/")) {
-				return httpSuccess({ data: { name: "Show", overview: "*Show*" } });
-			}
-			if (pathname === "/v4/seasons/2/extended") {
-				return httpSuccess({
-					data: {
-						id: 2,
-						number: 1,
-						type: { type: "official" },
-						episodes: [{ id: 3, number: 1, name: "Episode", overview: "*Episode*" }],
-					},
-				});
-			}
-			return httpSuccess({ data: [] });
-		});
-		return Effect.runPromise(
-			runProviderTest("details", tvdbShowDetails, { externalId: "1" }, host).pipe(
-				Effect.map((result) => {
-					expect(result.properties).toMatchObject({ description: "\\*Show\\*" });
-					expect(result.childEntities).toMatchObject([
-						{ childEntities: [{ properties: { description: "\\*Episode\\*" } }] },
-					]);
-				}),
-			),
-		);
-	});
+	it.effect("escapes TVDB translated show and raw episode prose during population", () =>
+		Effect.gen(function* () {
+			const host = makeHost((_method, url) => {
+				const { pathname } = new URL(url);
+				if (pathname === "/v4/series/1/extended") {
+					return httpSuccess({ data: { name: "Show", seasons: [{ id: 2, number: 1 }] } });
+				}
+				if (pathname.includes("/translations/")) {
+					return httpSuccess({ data: { name: "Show", overview: "*Show*" } });
+				}
+				if (pathname === "/v4/seasons/2/extended") {
+					return httpSuccess({
+						data: {
+							id: 2,
+							number: 1,
+							type: { type: "official" },
+							episodes: [{ id: 3, number: 1, name: "Episode", overview: "*Episode*" }],
+						},
+					});
+				}
+				return httpSuccess({ data: [] });
+			});
+			const result = yield* runProviderTest("details", tvdbShowDetails, { externalId: "1" }, host);
+			expect(result.properties).toMatchObject({ description: "\\*Show\\*" });
+			expect(result.childEntities).toMatchObject([
+				{ childEntities: [{ properties: { description: "\\*Episode\\*" } }] },
+			]);
+		}),
+	);
 });
 
 describe("rich provider descriptions", () => {
@@ -207,38 +200,36 @@ describe("rich provider descriptions", () => {
 			anilistStaff({ description: anilistDescription }),
 		],
 	] as const) {
-		it(`${label} requests HTML and preserves formatted spoilers`, () => {
-			const host = makeHost((_method, _url, options) => {
-				expect(options?.body).toContain("description(asHtml: true)");
-				return response;
-			});
-			return Effect.runPromise(
-				runProviderTest("details", provider, { externalId: "1" }, host).pipe(
-					Effect.map((result) => {
-						expect(result.properties).toMatchObject({
-							description:
-								"**Story**\n\n:spoiler[*ending*]\n\n:spoiler[Secret]\n\n:spoiler[**raw**]",
-						});
-					}),
-				),
-			);
-		});
-	}
-
-	it("person.vndb converts biography BBCode without exposing spoilers", () => {
-		const host = makeHost(() =>
-			httpSuccess({
-				results: [{ name: "Developer", description: "[b]Biography[/b] [spoiler]hidden[/spoiler]" }],
+		it.effect(`${label} requests HTML and preserves formatted spoilers`, () =>
+			Effect.gen(function* () {
+				const host = makeHost((_method, _url, options) => {
+					expect(options?.body).toContain("description(asHtml: true)");
+					return response;
+				});
+				const result = yield* runProviderTest("details", provider, { externalId: "1" }, host);
+				expect(result.properties).toMatchObject({
+					description: "**Story**\n\n:spoiler[*ending*]\n\n:spoiler[Secret]\n\n:spoiler[**raw**]",
+				});
 			}),
 		);
-		return Effect.runPromise(
-			runProviderTest("details", vndbPersonDetails, { externalId: "p1" }, host).pipe(
-				Effect.map((result) => {
-					expect(result.properties).toMatchObject({
-						description: "**Biography** :spoiler[hidden]",
-					});
+	}
+
+	it.effect("person.vndb converts biography BBCode without exposing spoilers", () =>
+		Effect.gen(function* () {
+			const host = makeHost(() =>
+				httpSuccess({
+					results: [
+						{ name: "Developer", description: "[b]Biography[/b] [spoiler]hidden[/spoiler]" },
+					],
 				}),
-			),
-		);
-	});
+			);
+			const result = yield* runProviderTest(
+				"details",
+				vndbPersonDetails,
+				{ externalId: "p1" },
+				host,
+			);
+			expect(result.properties).toMatchObject({ description: "**Biography** :spoiler[hidden]" });
+		}),
+	);
 });

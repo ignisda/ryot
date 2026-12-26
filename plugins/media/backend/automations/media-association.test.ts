@@ -1,9 +1,10 @@
-import { expect, it } from "bun:test";
+import { expect } from "bun:test";
 
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { EntityId } from "@ryot-io/plugin-kit/schema";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	automationContext,
@@ -133,91 +134,88 @@ const barbie = { associatedName: "Barbie", associatedEntityId: "associated-1" };
 const associationsOf = (signals: ReadonlyArray<{ readonly properties: object }>) =>
 	signals.map(({ properties }) => ("associations" in properties ? properties.associations : null));
 
-it.each([
+for (const [subjectKind, targetKind, schemaSlug] of [
 	["person", "movie", "person.media.associated"],
 	["company", "movie", "company.media.associated"],
 	["person", "music-group", "person.media-group.associated"],
 	["company", "music-group", "company.media-group.associated"],
-] as const)("maps a %s credit to a %s signal", (subjectKind, targetKind, schemaSlug) =>
-	Effect.runPromise(
-		run(input({ targetKind, subjectKind })).pipe(
-			Effect.map((signals) => {
-				expect(signals).toEqual([
-					{
-						schemaSlug,
-						discriminator: "subject-1:run-1",
-						subjectEntityId: EntityId.make("subject-1"),
-						properties: {
-							subjectName: "Greta Gerwig",
-							associations: [{ ...barbie, role: "Director" }],
-						},
+] as const) {
+	it.effect(`maps a ${subjectKind} credit to a ${targetKind} signal`, () =>
+		Effect.gen(function* () {
+			const signals = yield* run(input({ targetKind, subjectKind }));
+			expect(signals).toEqual([
+				{
+					schemaSlug,
+					discriminator: "subject-1:run-1",
+					subjectEntityId: EntityId.make("subject-1"),
+					properties: {
+						subjectName: "Greta Gerwig",
+						associations: [{ ...barbie, role: "Director" }],
 					},
-				]);
-				return undefined;
-			}),
-		),
-	),
-);
+				},
+			]);
+		}),
+	);
+}
 
-it("suppresses only the credited subject's own first population", () =>
-	Effect.runPromise(
-		Effect.all(
+it.effect("suppresses only the credited subject's own first population", () =>
+	Effect.gen(function* () {
+		const [subjectRoot, mediaRoot] = yield* Effect.all(
 			[
 				run(input({ rootEntityId: "subject-1", rootPreviouslyPopulated: false })),
 				run(input({ rootEntityId: "associated-1", rootPreviouslyPopulated: false })),
 			],
 			{ concurrency: "unbounded" },
-		).pipe(
-			Effect.map(([subjectRoot, mediaRoot]) => {
-				expect(subjectRoot).toEqual([]);
-				expect(mediaRoot).toHaveLength(1);
-				return undefined;
-			}),
-		),
-	));
+		);
+		expect(subjectRoot).toEqual([]);
+		expect(mediaRoot).toHaveLength(1);
+	}),
+);
 
-it("carries each newly added role once and ignores unchanged, removed, and deleted roles", () =>
-	Effect.runPromise(
-		Effect.all(
-			[
-				run(input({ operation: "update", afterRoles: ["Actor", "Director", "Director"] })),
-				run(
-					input({ operation: "update", afterRoles: ["Actor"], beforeRoles: ["Actor", "Director"] }),
-				),
-				run(input({ operation: "delete" })),
-			],
-			{ concurrency: "unbounded" },
-		).pipe(
-			Effect.map(([added, removed, deleted]) => {
-				expect(associationsOf(added)).toEqual([[{ ...barbie, role: "Director" }]]);
-				expect(removed).toEqual([]);
-				expect(deleted).toEqual([]);
-				return undefined;
-			}),
-		),
-	));
+it.effect(
+	"carries each newly added role once and ignores unchanged, removed, and deleted roles",
+	() =>
+		Effect.gen(function* () {
+			const [added, removed, deleted] = yield* Effect.all(
+				[
+					run(input({ operation: "update", afterRoles: ["Actor", "Director", "Director"] })),
+					run(
+						input({
+							operation: "update",
+							afterRoles: ["Actor"],
+							beforeRoles: ["Actor", "Director"],
+						}),
+					),
+					run(input({ operation: "delete" })),
+				],
+				{ concurrency: "unbounded" },
+			);
+			expect(associationsOf(added)).toEqual([[{ ...barbie, role: "Director" }]]);
+			expect(removed).toEqual([]);
+			expect(deleted).toEqual([]);
+		}),
+);
 
-it("carries newly added standard role codes apart from named roles", () =>
-	Effect.runPromise(
-		run(
+it.effect("carries newly added standard role codes apart from named roles", () =>
+	Effect.gen(function* () {
+		const signals = yield* run(
 			input({
 				operation: "update",
 				afterRoles: ["Actor"],
 				beforeRoleCodes: ["creator"],
 				afterRoleCodes: ["creator", "author", "unknown"],
 			}),
-		).pipe(
-			Effect.map((signals) => {
-				expect(associationsOf(signals)).toEqual([[{ ...barbie, roleCode: "author" }]]);
-				return undefined;
-			}),
-		),
-	));
+		);
+		expect(associationsOf(signals)).toEqual([[{ ...barbie, roleCode: "author" }]]);
+	}),
+);
 
-it("reads every credited entity in the batch with one query and returns one signal per subject", () => {
-	let reads = 0;
-	return Effect.runPromise(
+it.effect(
+	"reads every credited entity in the batch with one query and returns one signal per subject",
+	() =>
 		Effect.gen(function* () {
+			let reads = 0;
+
 			const result = yield* definition.run(
 				yield* automationContext({
 					category: "change",
@@ -247,50 +245,48 @@ it("reads every credited entity in the batch with one query and returns one sign
 				(returnedChanges(result).signals ?? []).map(({ discriminator }) => discriminator),
 			).toEqual(["subject-1:run-1", "subject-2:run-1"]);
 		}),
-	);
-});
+);
 
-it("gathers a subject's credits on several titles into one signal", () =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const sequel = credit("subject-1", "Director");
-			const result = yield* definition.run(
-				yield* automationContext({
-					category: "change",
-					operation: "batch",
-					resource: "relationship",
-					items: [
-						credit("subject-1", "Director"),
-						{
-							...sequel,
-							after: { ...sequel.after, id: "relationship-sequel", targetEntityId: "associated-2" },
-						},
-					],
-				}),
-				defineSandboxTestHost(manifest, {
-					executeRyotql: () =>
-						hostSuccess(
-							ryotqlRows("entities", [
-								entityRecord({ name: "Barbie", id: "associated-1", entitySchemaSlug: "movie" }),
-								entityRecord({ name: "Barbie 2", id: "associated-2", entitySchemaSlug: "movie" }),
-								entityRecord({ id: "subject-1", name: "Greta Gerwig", entitySchemaSlug: "person" }),
-							]),
-						),
-				}),
-			);
-			expect(returnedChanges(result).signals).toEqual([
-				{
-					discriminator: "subject-1:run-1",
-					schemaSlug: "person.media.associated",
-					subjectEntityId: EntityId.make("subject-1"),
-					properties: {
-						subjectName: "Greta Gerwig",
-						associations: [
-							{ ...barbie, role: "Director" },
-							{ role: "Director", associatedName: "Barbie 2", associatedEntityId: "associated-2" },
-						],
+it.effect("gathers a subject's credits on several titles into one signal", () =>
+	Effect.gen(function* () {
+		const sequel = credit("subject-1", "Director");
+		const result = yield* definition.run(
+			yield* automationContext({
+				category: "change",
+				operation: "batch",
+				resource: "relationship",
+				items: [
+					credit("subject-1", "Director"),
+					{
+						...sequel,
+						after: { ...sequel.after, id: "relationship-sequel", targetEntityId: "associated-2" },
 					},
+				],
+			}),
+			defineSandboxTestHost(manifest, {
+				executeRyotql: () =>
+					hostSuccess(
+						ryotqlRows("entities", [
+							entityRecord({ name: "Barbie", id: "associated-1", entitySchemaSlug: "movie" }),
+							entityRecord({ name: "Barbie 2", id: "associated-2", entitySchemaSlug: "movie" }),
+							entityRecord({ id: "subject-1", name: "Greta Gerwig", entitySchemaSlug: "person" }),
+						]),
+					),
+			}),
+		);
+		expect(returnedChanges(result).signals).toEqual([
+			{
+				discriminator: "subject-1:run-1",
+				schemaSlug: "person.media.associated",
+				subjectEntityId: EntityId.make("subject-1"),
+				properties: {
+					subjectName: "Greta Gerwig",
+					associations: [
+						{ ...barbie, role: "Director" },
+						{ role: "Director", associatedName: "Barbie 2", associatedEntityId: "associated-2" },
+					],
 				},
-			]);
-		}),
-	));
+			},
+		]);
+	}),
+);

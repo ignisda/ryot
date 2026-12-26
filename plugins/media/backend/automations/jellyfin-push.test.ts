@@ -101,73 +101,66 @@ const createHost = (options: {
 	});
 
 describe("jellyfin-push sandbox script", () => {
-	it("does not contact Jellyfin for a completion created by history correction", () => {
+	it.effect("does not contact Jellyfin for a completion created by history correction", () => {
 		const calls: HttpCall[] = [];
 		const host = createHost({
 			entity: movieEntity,
 			integrations: [jellyfinIntegration],
 			httpCall: createHttpCall(calls, []),
 		});
-		return Effect.runPromise(
-			runAutomation(host, { properties: { completionSilent: true } }).pipe(
-				Effect.tap(() => Effect.sync(() => expect(calls).toEqual([]))),
-			),
+		return runAutomation(host, { properties: { completionSilent: true } }).pipe(
+			Effect.tap(() => Effect.sync(() => expect(calls).toEqual([]))),
 		);
 	});
 
-	it("authenticates and marks the matching item as played", () => {
-		const calls: HttpCall[] = [];
-		const host = createHost({
-			entity: movieEntity,
-			integrations: [jellyfinIntegration],
-			httpCall: createHttpCall(calls, [
-				{ Id: "jf-item-1", Name: "The Matrix", ProviderIds: { Tmdb: "603" } },
-			]),
-		});
-		return Effect.runPromise(
-			runAutomation(host).pipe(
-				Effect.map(() => {
-					const markCall = calls.find((call) => call.url.includes("/PlayedItems/"));
-					expect(markCall?.method).toBe("POST");
-					expect(markCall?.url).toBe("http://jellyfin.local/Users/jf-user/PlayedItems/jf-item-1");
-					expect(markCall?.options["headers"]).toEqual({ "X-Emby-Token": "jf-token" });
-					return undefined;
-				}),
-			),
-		);
-	});
+	it.effect("authenticates and marks the matching item as played", () =>
+		Effect.gen(function* () {
+			const calls: HttpCall[] = [];
+			const host = createHost({
+				entity: movieEntity,
+				integrations: [jellyfinIntegration],
+				httpCall: createHttpCall(calls, [
+					{ Id: "jf-item-1", Name: "The Matrix", ProviderIds: { Tmdb: "603" } },
+				]),
+			});
+			yield* runAutomation(host);
 
-	it("no-ops when the item is absent, the entity is unsupported, or integrations are disabled", () => {
-		const calls: HttpCall[] = [];
-		const httpCall = createHttpCall(calls, []);
-		return Effect.runPromise(
-			Effect.all(
-				[
-					runAutomation(
-						createHost({ httpCall, entity: movieEntity, integrations: [jellyfinIntegration] }),
-					),
-					runAutomation(
-						createHost({ httpCall, entity: movieEntity, integrations: [jellyfinIntegration] }),
-						{ entityId: "book-1", entitySchemaSlug: "book" },
-					),
-					runAutomation(
-						createHost({
-							httpCall,
-							entity: movieEntity,
-							disableIntegrations: true,
-							integrations: [jellyfinIntegration],
-						}),
-					),
-				],
-				{ concurrency: "unbounded" },
-			).pipe(
-				Effect.map(() => {
-					expect(calls.some((call) => call.url.includes("/PlayedItems/"))).toBe(false);
-					return undefined;
-				}),
-			),
-		);
-	});
+			const markCall = calls.find((call) => call.url.includes("/PlayedItems/"));
+			expect(markCall?.method).toBe("POST");
+			expect(markCall?.url).toBe("http://jellyfin.local/Users/jf-user/PlayedItems/jf-item-1");
+			expect(markCall?.options["headers"]).toEqual({ "X-Emby-Token": "jf-token" });
+		}),
+	);
+
+	it.effect(
+		"no-ops when the item is absent, the entity is unsupported, or integrations are disabled",
+		() =>
+			Effect.gen(function* () {
+				const calls: HttpCall[] = [];
+				const httpCall = createHttpCall(calls, []);
+				yield* Effect.all(
+					[
+						runAutomation(
+							createHost({ httpCall, entity: movieEntity, integrations: [jellyfinIntegration] }),
+						),
+						runAutomation(
+							createHost({ httpCall, entity: movieEntity, integrations: [jellyfinIntegration] }),
+							{ entityId: "book-1", entitySchemaSlug: "book" },
+						),
+						runAutomation(
+							createHost({
+								httpCall,
+								entity: movieEntity,
+								disableIntegrations: true,
+								integrations: [jellyfinIntegration],
+							}),
+						),
+					],
+					{ concurrency: "unbounded" },
+				);
+				expect(calls.some((call) => call.url.includes("/PlayedItems/"))).toBe(false);
+			}),
+	);
 
 	it.effect("treats a played-item HTTP failure as non-fatal", () =>
 		Effect.gen(function* () {

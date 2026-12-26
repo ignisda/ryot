@@ -82,20 +82,22 @@ const execute = (
 const run = (value: ReturnType<typeof input>) =>
 	execute(value).pipe(Effect.map(({ signals }) => signals));
 
-it("emits independent status, publish-year, and anime-count signals for a populated root", () =>
-	run(
-		input({
-			after: {
-				entitySchemaSlug: "anime",
-				properties: { episodes: 13, publishYear: 2026, productionStatus: "Ended" },
-			},
-			before: {
-				entitySchemaSlug: "anime",
-				properties: { episodes: 12, publishYear: 2025, productionStatus: "Airing" },
-			},
-		}),
-	).pipe(
-		Effect.map((signals) => {
+it.effect(
+	"emits independent status, publish-year, and anime-count signals for a populated root",
+	() =>
+		Effect.gen(function* () {
+			const signals = yield* run(
+				input({
+					after: {
+						entitySchemaSlug: "anime",
+						properties: { episodes: 13, publishYear: 2026, productionStatus: "Ended" },
+					},
+					before: {
+						entitySchemaSlug: "anime",
+						properties: { episodes: 12, publishYear: 2025, productionStatus: "Airing" },
+					},
+				}),
+			);
 			expect(signals).toMatchObject([
 				{ subjectEntityId: "show-1", schemaSlug: "media.status.changed" },
 				{ subjectEntityId: "show-1", schemaSlug: "media.release-date.changed" },
@@ -113,62 +115,58 @@ it("emits independent status, publish-year, and anime-count signals for a popula
 				entityName: "Severance",
 				contentType: "episodes",
 			});
-			return undefined;
 		}),
-		Effect.runPromise,
-	));
+);
 
-it("uses the parent show and season context for episode facts", () =>
-	run(
-		input({
-			changedProperties: ["primaryArtworkSourceId"],
-			parentEntity: {
-				name: "Season 1",
-				properties: { seasonNumber: 1 },
-				entitySchemaSlug: "show-season",
-				entitySchemaPluginId: "media-owner",
-			},
-			before: {
-				name: "Pilot",
-				entitySchemaSlug: "show-episode",
-				properties: {
-					episodeNumber: 1,
-					publishDate: "2026-01-01",
-					images: [{ url: "old", type: "remote", purpose: "still" }],
+it.effect("uses the parent show and season context for episode facts", () =>
+	Effect.gen(function* () {
+		const signals = yield* run(
+			input({
+				changedProperties: ["primaryArtworkSourceId"],
+				parentEntity: {
+					name: "Season 1",
+					properties: { seasonNumber: 1 },
+					entitySchemaSlug: "show-season",
+					entitySchemaPluginId: "media-owner",
 				},
-			},
-			after: {
-				name: "Premiere",
-				entitySchemaSlug: "show-episode",
-				properties: {
-					episodeNumber: 1,
-					publishDate: "2026-02-01",
-					images: [{ url: "new", type: "remote", purpose: "still" }],
+				before: {
+					name: "Pilot",
+					entitySchemaSlug: "show-episode",
+					properties: {
+						episodeNumber: 1,
+						publishDate: "2026-01-01",
+						images: [{ url: "old", type: "remote", purpose: "still" }],
+					},
 				},
-			},
-		}),
-	).pipe(
-		Effect.map((signals) => {
-			expect(signals.map(({ schemaSlug }) => schemaSlug)).toEqual([
-				"media.episode.name.changed",
-				"media.episode.images.changed",
-				"media.release-date.changed",
-			]);
-			expect(signals[0]?.["properties"]).toEqual({
-				seasonNumber: 1,
-				episodeNumber: 1,
-				oldName: "Pilot",
-				newName: "Premiere",
-				entityName: "Severance",
-			});
-			return undefined;
-		}),
-		Effect.runPromise,
-	));
+				after: {
+					name: "Premiere",
+					entitySchemaSlug: "show-episode",
+					properties: {
+						episodeNumber: 1,
+						publishDate: "2026-02-01",
+						images: [{ url: "new", type: "remote", purpose: "still" }],
+					},
+				},
+			}),
+		);
+		expect(signals.map(({ schemaSlug }) => schemaSlug)).toEqual([
+			"media.episode.name.changed",
+			"media.episode.images.changed",
+			"media.release-date.changed",
+		]);
+		expect(signals[0]?.["properties"]).toEqual({
+			seasonNumber: 1,
+			episodeNumber: 1,
+			oldName: "Pilot",
+			newName: "Premiere",
+			entityName: "Severance",
+		});
+	}),
+);
 
-it("stays silent for initial population and special seasons", () =>
-	Effect.runPromise(
-		Effect.all(
+it.effect("stays silent for initial population and special seasons", () =>
+	Effect.gen(function* () {
+		const [initial, zero, namedSpecial] = yield* Effect.all(
 			[
 				run(input({ rootPreviouslyPopulated: false })),
 				run(
@@ -213,96 +211,92 @@ it("stays silent for initial population and special seasons", () =>
 				),
 			],
 			{ concurrency: "unbounded" },
-		).pipe(
-			Effect.map(([initial, zero, namedSpecial]) => {
-				expect(initial).toEqual([]);
-				expect(zero).toEqual([]);
-				expect(namedSpecial).toEqual([]);
-				return undefined;
-			}),
-		),
-	));
+		);
+		expect(initial).toEqual([]);
+		expect(zero).toEqual([]);
+		expect(namedSpecial).toEqual([]);
+	}),
+);
 
-it("refreshes library summaries of an episode's title when a property they read changes, including on first population", () =>
-	Effect.runPromise(
-		Effect.all([
-			...["airingAt", "publishDate", "episodeNumber"].map((property) =>
+it.effect(
+	"refreshes library summaries of an episode's title when a property they read changes, including on first population",
+	() =>
+		Effect.gen(function* () {
+			const results = yield* Effect.all([
+				...["airingAt", "publishDate", "episodeNumber"].map((property) =>
+					execute(
+						input({
+							changedProperties: [property],
+							after: { entitySchemaSlug: "show-episode" },
+							before: { entitySchemaSlug: "show-episode" },
+						}),
+					),
+				),
 				execute(
 					input({
-						changedProperties: [property],
-						after: { entitySchemaSlug: "show-episode" },
-						before: { entitySchemaSlug: "show-episode" },
+						rootPreviouslyPopulated: false,
+						changedProperties: ["airingAt"],
+						after: { entitySchemaSlug: "podcast-episode" },
+						before: { entitySchemaSlug: "podcast-episode" },
 					}),
 				),
-			),
-			execute(
-				input({
-					rootPreviouslyPopulated: false,
-					changedProperties: ["airingAt"],
-					after: { entitySchemaSlug: "podcast-episode" },
-					before: { entitySchemaSlug: "podcast-episode" },
-				}),
-			),
-		]).pipe(
-			Effect.map((results) => {
-				expect(results.map(({ folds }) => folds)).toEqual(
-					Array.from({ length: 4 }, () => ({
-						scope: "all-users",
-						entityIds: [EntityId.make("show-1")],
-					})),
-				);
-			}),
-		),
-	));
-
-it("requests no fold for title updates, which refold through their own content, or episode changes summaries do not read", () =>
-	Effect.runPromise(
-		Effect.all([
-			execute(input({ changedProperties: ["airingAt"] })),
-			execute(input({ rootPreviouslyPopulated: false })),
-			execute(
-				input({
-					after: { entitySchemaSlug: "show-episode" },
-					before: { entitySchemaSlug: "show-episode" },
-					changedProperties: ["primaryArtworkSourceId"],
-				}),
-			),
-		]).pipe(
-			Effect.map((results) => {
-				expect(results.map(({ folds }) => folds)).toEqual([undefined, undefined, undefined]);
-			}),
-		),
-	));
-
-it("reports each episode of a batch and refreshes their show once", () =>
-	execute(
-		input(
-			...["episode-1", "episode-2"].map((id, index) => ({
-				changedProperties: ["publishDate"],
-				after: {
-					id,
-					name: "Same",
-					entitySchemaSlug: "show-episode",
-					properties: { episodeNumber: index + 1, publishDate: "2026-02-01" },
-				},
-				before: {
-					id,
-					name: "Same",
-					entitySchemaSlug: "show-episode",
-					properties: { episodeNumber: index + 1, publishDate: "2026-01-01" },
-				},
-			})),
-		),
-	).pipe(
-		Effect.map(({ folds, signals }) => {
-			expect(folds).toEqual({ scope: "all-users", entityIds: [EntityId.make("show-1")] });
-			expect(signals.map(({ discriminator }) => discriminator)).toEqual([
-				"episode-1:episode-date",
-				"episode-2:episode-date",
 			]);
+			expect(results.map(({ folds }) => folds)).toEqual(
+				Array.from({ length: 4 }, () => ({
+					scope: "all-users",
+					entityIds: [EntityId.make("show-1")],
+				})),
+			);
 		}),
-		Effect.runPromise,
-	));
+);
+
+it.effect(
+	"requests no fold for title updates, which refold through their own content, or episode changes summaries do not read",
+	() =>
+		Effect.gen(function* () {
+			const results = yield* Effect.all([
+				execute(input({ changedProperties: ["airingAt"] })),
+				execute(input({ rootPreviouslyPopulated: false })),
+				execute(
+					input({
+						after: { entitySchemaSlug: "show-episode" },
+						before: { entitySchemaSlug: "show-episode" },
+						changedProperties: ["primaryArtworkSourceId"],
+					}),
+				),
+			]);
+			expect(results.map(({ folds }) => folds)).toEqual([undefined, undefined, undefined]);
+		}),
+);
+
+it.effect("reports each episode of a batch and refreshes their show once", () =>
+	Effect.gen(function* () {
+		const { folds, signals } = yield* execute(
+			input(
+				...["episode-1", "episode-2"].map((id, index) => ({
+					changedProperties: ["publishDate"],
+					after: {
+						id,
+						name: "Same",
+						entitySchemaSlug: "show-episode",
+						properties: { episodeNumber: index + 1, publishDate: "2026-02-01" },
+					},
+					before: {
+						id,
+						name: "Same",
+						entitySchemaSlug: "show-episode",
+						properties: { episodeNumber: index + 1, publishDate: "2026-01-01" },
+					},
+				})),
+			),
+		);
+		expect(folds).toEqual({ scope: "all-users", entityIds: [EntityId.make("show-1")] });
+		expect(signals.map(({ discriminator }) => discriminator)).toEqual([
+			"episode-1:episode-date",
+			"episode-2:episode-date",
+		]);
+	}),
+);
 
 it.effect("refreshes the show of an episode updated without population context", () =>
 	execute(

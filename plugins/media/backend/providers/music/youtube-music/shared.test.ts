@@ -1,9 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { configureApprovedDependencyRuntime } from "@ryot-io/plugin-backend-sdk/dependency-runtime";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { UTC } from "@ryot-io/plugin-kit/schema";
+import { it } from "@ryot-io/testing/effect-test";
 
+import { mediaFailureMessage } from "../../../lib/error-message";
 import { buildHistory, buildTrackDetails } from "./shared";
 
 configureApprovedDependencyRuntime((operation) => operation());
@@ -32,19 +34,17 @@ const historyShelf = (title: string, contents: readonly unknown[]) => ({
 const trackDetailsClient = (track: Record<string, unknown>) => ({
 	music: {
 		getUpNext: () =>
-			Effect.runPromise(
-				Effect.succeed({ contents: [{ title: "Source", video_id: "track-1", ...track }] }),
-			),
+			Promise.resolve({ contents: [{ title: "Source", video_id: "track-1", ...track }] }),
 	},
 });
 
 describe("music.youtube-music sandbox script", () => {
-	it("keeps queue neighbors as related entities", () => {
-		const client = {
-			music: {
-				getUpNext: () =>
-					Effect.runPromise(
-						Effect.succeed({
+	it.effect("keeps queue neighbors as related entities", () =>
+		Effect.gen(function* () {
+			const client = {
+				music: {
+					getUpNext: () =>
+						Promise.resolve({
 							contents: [
 								{ artists: [], title: "Source", video_id: "track-1" },
 								{ title: "Pick One", video_id: "track-2" },
@@ -52,30 +52,25 @@ describe("music.youtube-music sandbox script", () => {
 								{ title: "Pick Two", video_id: "track-3" },
 							],
 						}),
-					),
-			},
-		};
-		return Effect.runPromise(
-			buildTrackDetails(client, "track-1").pipe(
-				Effect.map((details) => {
-					const suggestions = details.relatedEntityGroups.find(
-						({ relationshipSchemaSlug }) => relationshipSchemaSlug === "media-suggestion",
-					);
-					expect(suggestions).toMatchObject({
-						direction: "outgoing",
-						synchronization: "authoritative",
-						coverage: { status: "complete" },
-					});
-					expect(suggestions?.entities.map(({ externalId }) => externalId)).toEqual([
-						"track-2",
-						"track-3",
-					]);
-					return undefined;
-				}),
-			),
-		);
-	});
-	it.each([
+				},
+			};
+			const details = yield* buildTrackDetails(client, "track-1");
+
+			const suggestions = details.relatedEntityGroups.find(
+				({ relationshipSchemaSlug }) => relationshipSchemaSlug === "media-suggestion",
+			);
+			expect(suggestions).toMatchObject({
+				direction: "outgoing",
+				synchronization: "authoritative",
+				coverage: { status: "complete" },
+			});
+			expect(suggestions?.entities.map(({ externalId }) => externalId)).toEqual([
+				"track-2",
+				"track-3",
+			]);
+		}),
+	);
+	it.effect.each([
 		{},
 		{ artists: null },
 		{ artists: [null] },
@@ -83,151 +78,130 @@ describe("music.youtube-music sandbox script", () => {
 		{ artists: [{ name: "Artist", channel_id: "  " }] },
 		{ artists: [{ name: "Artist", channel_id: "artist-1" }, {}] },
 	])("rejects malformed YouTube Music artist inventory %#", (track) =>
-		expect(
-			Effect.runPromise(buildTrackDetails(trackDetailsClient(track), "track-1")),
-		).rejects.toThrow("YouTube Music track artist"),
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(buildTrackDetails(trackDetailsClient(track), "track-1"));
+			expect(mediaFailureMessage(error)).toContain("YouTube Music track artist");
+		}),
 	);
-	it("keeps artist name fallback and merges duplicate artists", () => {
-		const client = trackDetailsClient({
-			artists: [
-				{ channel_id: "artist-1" },
-				{ name: "Artist", channel_id: "artist-1" },
-				{ channel_id: "artist-2" },
-			],
-		});
-		return Effect.runPromise(
-			buildTrackDetails(client, "track-1").pipe(
-				Effect.map((details) => {
-					expect(details.relatedEntityGroups[0]).toEqual({
-						direction: "incoming",
-						coverage: { status: "complete" },
-						synchronization: "authoritative",
-						relationshipSchemaSlug: "person-to-music",
-						entities: [
-							{
-								name: "Artist",
-								externalId: "artist-1",
-								providerSlug: "person.youtube-music",
-								relationshipProperties: { roles: [], roleCodes: ["artist"] },
-							},
-							{
-								name: "Loading...",
-								externalId: "artist-2",
-								providerSlug: "person.youtube-music",
-								relationshipProperties: { roles: [], roleCodes: ["artist"] },
-							},
-						],
-					});
-					return undefined;
-				}),
-			),
-		);
-	});
-	it("accepts an explicit empty artist inventory as complete", () => {
-		const client = trackDetailsClient({ artists: [] });
-		return Effect.runPromise(
-			buildTrackDetails(client, "track-1").pipe(
-				Effect.map((details) => {
-					expect(details.properties.byVariousArtists).toBeNull();
-					expect(details.relatedEntityGroups[0]).toEqual({
-						entities: [],
-						direction: "incoming",
-						coverage: { status: "complete" },
-						synchronization: "authoritative",
-						relationshipSchemaSlug: "person-to-music",
-					});
-					return undefined;
-				}),
-			),
-		);
-	});
-	it("collects only today's tracks from YouTube Music history", () => {
-		const client = {
-			getMusicHistory: () =>
-				Effect.succeed(
-					historyResponse([
-						historyShelf("August 5, 2026", [
-							historyItem("v1", "First"),
-							{},
-							historyItem("v2", "Second"),
+	it.effect("keeps artist name fallback and merges duplicate artists", () =>
+		Effect.gen(function* () {
+			const client = trackDetailsClient({
+				artists: [
+					{ channel_id: "artist-1" },
+					{ name: "Artist", channel_id: "artist-1" },
+					{ channel_id: "artist-2" },
+				],
+			});
+			const details = yield* buildTrackDetails(client, "track-1");
+			expect(details.relatedEntityGroups[0]).toEqual({
+				direction: "incoming",
+				coverage: { status: "complete" },
+				synchronization: "authoritative",
+				relationshipSchemaSlug: "person-to-music",
+				entities: [
+					{
+						name: "Artist",
+						externalId: "artist-1",
+						providerSlug: "person.youtube-music",
+						relationshipProperties: { roles: [], roleCodes: ["artist"] },
+					},
+					{
+						name: "Loading...",
+						externalId: "artist-2",
+						providerSlug: "person.youtube-music",
+						relationshipProperties: { roles: [], roleCodes: ["artist"] },
+					},
+				],
+			});
+		}),
+	);
+	it.effect("accepts an explicit empty artist inventory as complete", () =>
+		Effect.gen(function* () {
+			const client = trackDetailsClient({ artists: [] });
+			const details = yield* buildTrackDetails(client, "track-1");
+			expect(details.properties.byVariousArtists).toBeNull();
+			expect(details.relatedEntityGroups[0]).toEqual({
+				entities: [],
+				direction: "incoming",
+				coverage: { status: "complete" },
+				synchronization: "authoritative",
+				relationshipSchemaSlug: "person-to-music",
+			});
+		}),
+	);
+	it.effect("collects only today's tracks from YouTube Music history", () =>
+		Effect.gen(function* () {
+			const client = {
+				getMusicHistory: () =>
+					Effect.succeed(
+						historyResponse([
+							historyShelf("August 5, 2026", [
+								historyItem("v1", "First"),
+								{},
+								historyItem("v2", "Second"),
+							]),
+							historyShelf("Yesterday", [historyItem("old", "Old")]),
 						]),
-						historyShelf("Yesterday", [historyItem("old", "Old")]),
-					]),
-				),
-		};
-		return Effect.runPromise(
-			buildHistory(client, UTC, "2026-08-05T12:00:00.000Z").pipe(
-				Effect.map((result) => {
-					expect(result).toEqual({
-						videoIds: ["v1", "v2", "old"],
-						songs: [
-							{ videoId: "v1", title: "First" },
-							{ videoId: "v2", title: "Second" },
-						],
-					});
-					return undefined;
-				}),
-			),
-		);
-	});
+					),
+			};
+			const result = yield* buildHistory(client, UTC, "2026-08-05T12:00:00.000Z");
+			expect(result).toEqual({
+				videoIds: ["v1", "v2", "old"],
+				songs: [
+					{ videoId: "v1", title: "First" },
+					{ videoId: "v2", title: "Second" },
+				],
+			});
+		}),
+	);
 
-	it("rejects YouTube Music history when sign-in is required", () => {
-		const client = {
-			getMusicHistory: () =>
-				Effect.succeed(
-					historyResponse([
-						{
-							itemSectionRenderer: {
-								contents: [
-									{
-										messageRenderer: {
-											button: {
-												buttonRenderer: { navigationEndpoint: { signInEndpoint: { hack: true } } },
+	it.effect("rejects YouTube Music history when sign-in is required", () =>
+		Effect.gen(function* () {
+			const client = {
+				getMusicHistory: () =>
+					Effect.succeed(
+						historyResponse([
+							{
+								itemSectionRenderer: {
+									contents: [
+										{
+											messageRenderer: {
+												button: {
+													buttonRenderer: {
+														navigationEndpoint: { signInEndpoint: { hack: true } },
+													},
+												},
 											},
 										},
-									},
-								],
+									],
+								},
 							},
-						},
-					]),
-				),
-		};
-		return Effect.runPromise(
-			Effect.flip(buildHistory(client, UTC, "2026-08-05T12:00:00.000Z")).pipe(
-				Effect.map((error) => {
-					expect(error).toMatchObject({ reason: { key: "service-failure.refused-cookie" } });
-					return undefined;
-				}),
-			),
-		);
-	});
-	it.each([
+						]),
+					),
+			};
+			const error = yield* Effect.flip(buildHistory(client, UTC, "2026-08-05T12:00:00.000Z"));
+			expect(error).toMatchObject({ reason: { key: "service-failure.refused-cookie" } });
+		}),
+	);
+	it.effect.each([
 		{},
 		{ contents: { twoColumnBrowseResultsRenderer: {} } },
 		historyResponse([{ unknownRenderer: {} }]),
-	])("rejects malformed YouTube Music history response %#", (response) => {
-		const client = { getMusicHistory: () => Effect.succeed(response) };
-		return Effect.runPromise(
-			Effect.flip(buildHistory(client, UTC, "2026-08-05T12:00:00.000Z")).pipe(
-				Effect.map((error) => {
-					expect(error.message).toContain("Unrecognized YouTube Music history");
-					return undefined;
-				}),
-			),
-		);
-	});
-	it("returns no songs when today's history shelf is absent", () => {
-		const client = {
-			getMusicHistory: () =>
-				Effect.succeed(historyResponse([historyShelf("Yesterday", [historyItem("old", "Old")])])),
-		};
-		return Effect.runPromise(
-			buildHistory(client, UTC, "2026-08-05T12:00:00.000Z").pipe(
-				Effect.map((result) => {
-					expect(result).toEqual({ songs: [], videoIds: ["old"] });
-					return undefined;
-				}),
-			),
-		);
-	});
+	])("rejects malformed YouTube Music history response %#", (response) =>
+		Effect.gen(function* () {
+			const client = { getMusicHistory: () => Effect.succeed(response) };
+			const error = yield* Effect.flip(buildHistory(client, UTC, "2026-08-05T12:00:00.000Z"));
+			expect(error.message).toContain("Unrecognized YouTube Music history");
+		}),
+	);
+	it.effect("returns no songs when today's history shelf is absent", () =>
+		Effect.gen(function* () {
+			const client = {
+				getMusicHistory: () =>
+					Effect.succeed(historyResponse([historyShelf("Yesterday", [historyItem("old", "Old")])])),
+			};
+			const result = yield* buildHistory(client, UTC, "2026-08-05T12:00:00.000Z");
+			expect(result).toEqual({ songs: [], videoIds: ["old"] });
+		}),
+	);
 });

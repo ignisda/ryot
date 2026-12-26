@@ -1,7 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { graphqlTestResponse } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	makeProviderTestHost,
@@ -16,47 +17,52 @@ const makeHost = makeProviderTestHost(provider.manifest, {
 	getUserSettings: () => Effect.succeed({ allowNsfw: false }),
 });
 describe("manga.anilist sandbox script", () => {
-	it("keeps recommendations as related entities", () => {
-		const host = makeHost(() =>
-			graphqlTestResponse(anilistQueries.mangaDetails, {
-				Media: mangaDetailsMedia({
-					recommendations: {
-						nodes: [
-							{ mediaRecommendation: { id: 2, type: "ANIME", title: anilistTitle("Anime Pick") } },
-							{ mediaRecommendation: { id: 3, type: "MANGA", title: anilistTitle("Manga Pick") } },
-						],
-					},
-				}),
-			}),
-		);
-		return Effect.runPromise(
-			runProviderTest("details", provider.operations.details, { externalId: "1" }, host).pipe(
-				Effect.map((result) => {
-					expect(result.relatedEntityGroups).toEqual([
-						{
-							direction: "outgoing",
-							synchronization: "authoritative",
-							coverage: { status: "complete" },
-							relationshipSchemaSlug: "media-suggestion",
-							entities: [
-								{ externalId: "2", name: "Anime Pick", providerSlug: "anime.anilist" },
-								{ externalId: "3", name: "Manga Pick", providerSlug: "manga.anilist" },
+	it.effect("keeps recommendations as related entities", () =>
+		Effect.gen(function* () {
+			const host = makeHost(() =>
+				graphqlTestResponse(anilistQueries.mangaDetails, {
+					Media: mangaDetailsMedia({
+						recommendations: {
+							nodes: [
+								{
+									mediaRecommendation: { id: 2, type: "ANIME", title: anilistTitle("Anime Pick") },
+								},
+								{
+									mediaRecommendation: { id: 3, type: "MANGA", title: anilistTitle("Manga Pick") },
+								},
 							],
 						},
-						{
-							entities: [],
-							direction: "outgoing",
-							synchronization: "authoritative",
-							coverage: { status: "complete" },
-							relationshipSchemaSlug: "manga-to-genre",
-						},
-					]);
-					return undefined;
+					}),
 				}),
-			),
-		);
-	});
-	it("maps volumes and chapters, and rejects non-manga media", () => {
+			);
+			const result = yield* runProviderTest(
+				"details",
+				provider.operations.details,
+				{ externalId: "1" },
+				host,
+			);
+			expect(result.relatedEntityGroups).toEqual([
+				{
+					direction: "outgoing",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "media-suggestion",
+					entities: [
+						{ externalId: "2", name: "Anime Pick", providerSlug: "anime.anilist" },
+						{ externalId: "3", name: "Manga Pick", providerSlug: "manga.anilist" },
+					],
+				},
+				{
+					entities: [],
+					direction: "outgoing",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "manga-to-genre",
+				},
+			]);
+		}),
+	);
+	it.effect("maps volumes and chapters, and rejects non-manga media", () => {
 		const mangaHost = makeHost(() =>
 			graphqlTestResponse(anilistQueries.mangaDetails, {
 				Media: mangaDetailsMedia({
@@ -72,35 +78,38 @@ describe("manga.anilist sandbox script", () => {
 				}),
 			}),
 		);
-		return Effect.runPromise(
-			runProviderTest("details", provider.operations.details, { externalId: "4" }, mangaHost).pipe(
-				Effect.flatMap((result) => {
-					expect(result.properties).toMatchObject({
-						volumes: 10,
-						chapters: 90,
-						publishYear: 2018,
-						productionStatus: "Releasing",
-						description: "Story :spoiler[**ending**]",
-						sourceUrl: "https://anilist.co/manga/4/Long%20Runner",
-					});
-					const animeHost = makeHost(() =>
-						graphqlTestResponse(anilistQueries.mangaDetails, {
-							Media: mangaDetailsMedia({ type: "ANIME" }),
-						}),
-					);
-					return runProviderTest(
-						"details",
-						provider.operations.details,
-						{ externalId: "4" },
-						animeHost,
-					).pipe(
-						Effect.flip,
-						Effect.map((error) =>
-							expect(mediaFailureMessage(error)).toContain("AniList media is not a manga entry"),
-						),
-					);
-				}),
-			),
+		return runProviderTest(
+			"details",
+			provider.operations.details,
+			{ externalId: "4" },
+			mangaHost,
+		).pipe(
+			Effect.flatMap((result) => {
+				expect(result.properties).toMatchObject({
+					volumes: 10,
+					chapters: 90,
+					publishYear: 2018,
+					productionStatus: "Releasing",
+					description: "Story :spoiler[**ending**]",
+					sourceUrl: "https://anilist.co/manga/4/Long%20Runner",
+				});
+				const animeHost = makeHost(() =>
+					graphqlTestResponse(anilistQueries.mangaDetails, {
+						Media: mangaDetailsMedia({ type: "ANIME" }),
+					}),
+				);
+				return runProviderTest(
+					"details",
+					provider.operations.details,
+					{ externalId: "4" },
+					animeHost,
+				).pipe(
+					Effect.flip,
+					Effect.map((error) =>
+						expect(mediaFailureMessage(error)).toContain("AniList media is not a manga entry"),
+					),
+				);
+			}),
 		);
 	});
 });

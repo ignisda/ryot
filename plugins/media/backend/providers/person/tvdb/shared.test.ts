@@ -1,6 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	httpSuccess,
@@ -25,116 +26,107 @@ const detailsHost = (person: unknown, translation: unknown = { data: {} }) =>
 	);
 
 describe("person.tvdb sandbox script", () => {
-	it("splits person-side characters into additive movie and show groups", () => {
-		const host = detailsHost({
-			name: "Person Name",
-			characters: [
-				{ movieId: 10, name: "Hero", peopleType: "Actor", movie: { name: "Film A" } },
-				{ movie_id: 10, name: "Villain", people_type: "Director" },
-				{ movieId: 10, name: "Hero", peopleType: "Actor" },
-				{ seriesId: 20, name: "Hero", peopleType: "Writer", series: { name: "Show B" } },
-				{ series_id: 20, name: "Villain", people_type: "Producer" },
-				{ seriesId: 20, name: "Hero", peopleType: "Writer" },
-				{ series_id: 30 },
-			],
-		});
+	it.effect("splits person-side characters into additive movie and show groups", () =>
+		Effect.gen(function* () {
+			const host = detailsHost({
+				name: "Person Name",
+				characters: [
+					{ movieId: 10, name: "Hero", peopleType: "Actor", movie: { name: "Film A" } },
+					{ movie_id: 10, name: "Villain", people_type: "Director" },
+					{ movieId: 10, name: "Hero", peopleType: "Actor" },
+					{ seriesId: 20, name: "Hero", peopleType: "Writer", series: { name: "Show B" } },
+					{ series_id: 20, name: "Villain", people_type: "Producer" },
+					{ seriesId: 20, name: "Hero", peopleType: "Writer" },
+					{ series_id: 30 },
+				],
+			});
 
-		return runProviderTest("details", details, { externalId: "1" }, host).pipe(
-			Effect.map((result) => {
-				expect(result.relatedEntityGroups).toMatchObject([
-					{
-						direction: "outgoing",
-						synchronization: "additive",
-						coverage: { status: "complete" },
-						relationshipSchemaSlug: "person-to-movie",
-						entities: [
-							{
-								externalId: "10",
-								providerSlug: "movie.tvdb",
-								relationshipProperties: {
-									character: "Hero / Villain",
-									roles: ["Actor", "Director"],
-									creditKinds: ["cast", "crew"],
-								},
+			const result = yield* runProviderTest("details", details, { externalId: "1" }, host);
+			expect(result.relatedEntityGroups).toMatchObject([
+				{
+					direction: "outgoing",
+					synchronization: "additive",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "person-to-movie",
+					entities: [
+						{
+							externalId: "10",
+							providerSlug: "movie.tvdb",
+							relationshipProperties: {
+								character: "Hero / Villain",
+								roles: ["Actor", "Director"],
+								creditKinds: ["cast", "crew"],
 							},
-						],
-					},
-					{
-						direction: "outgoing",
-						synchronization: "additive",
-						coverage: { status: "complete" },
-						relationshipSchemaSlug: "person-to-show",
-						entities: [
-							{
-								externalId: "20",
-								providerSlug: "show.tvdb",
-								relationshipProperties: {
-									creditKinds: ["crew"],
-									character: "Hero / Villain",
-									roles: ["Writer", "Producer"],
-								},
+						},
+					],
+				},
+				{
+					direction: "outgoing",
+					synchronization: "additive",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "person-to-show",
+					entities: [
+						{
+							externalId: "20",
+							providerSlug: "show.tvdb",
+							relationshipProperties: {
+								creditKinds: ["crew"],
+								character: "Hero / Villain",
+								roles: ["Writer", "Producer"],
 							},
-							{ externalId: "30", providerSlug: "show.tvdb" },
-						],
-					},
-				]);
-				return undefined;
-			}),
-			Effect.runPromise,
-		);
-	});
+						},
+						{ externalId: "30", providerSlug: "show.tvdb" },
+					],
+				},
+			]);
+		}),
+	);
 
-	it("maps gender, biography description fallback, dates, and slug sourceUrl", () => {
-		const host = detailsHost({
-			name: "P",
-			gender: 2,
-			slug: "john-doe",
-			birth: "1980-01-01",
-			death: "2020-01-01",
-			birthPlace: "New York",
-			image: "http://img/1.jpg",
-			biographies: [{ biography: "Bio text" }],
-		});
+	it.effect("maps gender, biography description fallback, dates, and slug sourceUrl", () =>
+		Effect.gen(function* () {
+			const host = detailsHost({
+				name: "P",
+				gender: 2,
+				slug: "john-doe",
+				birth: "1980-01-01",
+				death: "2020-01-01",
+				birthPlace: "New York",
+				image: "http://img/1.jpg",
+				biographies: [{ biography: "Bio text" }],
+			});
 
-		return runProviderTest("details", details, { externalId: "5" }, host).pipe(
-			Effect.map((result) => {
-				expect(result.name).toBe("P");
-				expect(result.properties).toEqual({
-					gender: "Female",
-					alternateNames: [],
-					birthPlace: "New York",
-					birthDate: "1980-01-01",
-					deathDate: "2020-01-01",
-					description: "Bio text",
-					sourceUrl: "https://www.thetvdb.com/people/john-doe",
-					images: [{ type: "remote", purpose: "profile", url: "http://img/1.jpg" }],
-				});
-				return undefined;
-			}),
-			Effect.runPromise,
-		);
-	});
+			const result = yield* runProviderTest("details", details, { externalId: "5" }, host);
+			expect(result.name).toBe("P");
+			expect(result.properties).toEqual({
+				gender: "Female",
+				alternateNames: [],
+				birthPlace: "New York",
+				birthDate: "1980-01-01",
+				deathDate: "2020-01-01",
+				description: "Bio text",
+				sourceUrl: "https://www.thetvdb.com/people/john-doe",
+				images: [{ type: "remote", purpose: "profile", url: "http://img/1.jpg" }],
+			});
+		}),
+	);
 
-	it("falls back to id sourceUrl and null gender, honoring translation overrides", () => {
-		const host = detailsHost(
-			{ name: "P", gender: 99, biographies: [{ biography: "Bio" }] },
-			{ data: { name: "Trans Name", overview: "Trans desc" } },
-		);
+	it.effect("falls back to id sourceUrl and null gender, honoring translation overrides", () =>
+		Effect.gen(function* () {
+			const host = detailsHost(
+				{ name: "P", gender: 99, biographies: [{ biography: "Bio" }] },
+				{ data: { name: "Trans Name", overview: "Trans desc" } },
+			);
 
-		return runProviderTest("details", details, { externalId: "5" }, host).pipe(
-			Effect.map((result) => {
-				expect(result.name).toBe("Trans Name");
-				expect(result.properties).toMatchObject({
-					gender: null,
-					birthDate: null,
-					deathDate: null,
-					birthPlace: null,
-					description: "Trans desc",
-					sourceUrl: "https://www.thetvdb.com/people/5",
-				});
-				return undefined;
-			}),
-			Effect.runPromise,
-		);
-	});
+			const result = yield* runProviderTest("details", details, { externalId: "5" }, host);
+			expect(result.name).toBe("Trans Name");
+			expect(result.properties).toMatchObject({
+				gender: null,
+				birthDate: null,
+				deathDate: null,
+				birthPlace: null,
+				description: "Trans desc",
+				sourceUrl: "https://www.thetvdb.com/people/5",
+			});
+		}),
+	);
 });

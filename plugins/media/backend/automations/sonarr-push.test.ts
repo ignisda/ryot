@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 
 import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
-import { Effect } from "@ryot-io/plugin-kit/effect";
+import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { UTC } from "@ryot-io/plugin-kit/schema";
 import { it } from "@ryot-io/testing/effect-test";
 
@@ -88,29 +88,28 @@ const createHost = (options: {
 	});
 
 describe("sonarr-push sandbox script", () => {
-	it("adds a TVDB show with the configured Sonarr tag ids", () => {
-		const calls: HttpCall[] = [];
-		const host = createHost({
-			entity: showEntity,
-			httpCall: createHttpCall(calls),
-			integrations: [sonarrIntegration],
-		});
-		return Effect.runPromise(
-			runAutomation(host, { entityId: "show-1", entitySchemaSlug: "show" }).pipe(
-				Effect.map(() => {
-					expect(calls).toHaveLength(1);
-					expect(calls[0]?.url).toBe("http://sonarr.local/api/v3/series");
-					expect(JSON.parse(String(calls[0]?.options["body"]))).toEqual({
-						tags: [5, 8],
-						tvdbId: 371980,
-						monitored: true,
-						qualityProfileId: 2,
-						rootFolderPath: "/tv",
-						addOptions: { searchForMissingEpisodes: true },
-					});
-					return undefined;
-				}),
-			),
-		);
-	});
+	it.effect("adds a TVDB show with the configured Sonarr tag ids", () =>
+		Effect.gen(function* () {
+			const calls: HttpCall[] = [];
+			const host = createHost({
+				entity: showEntity,
+				httpCall: createHttpCall(calls),
+				integrations: [sonarrIntegration],
+			});
+			yield* runAutomation(host, { entityId: "show-1", entitySchemaSlug: "show" });
+			expect(calls).toHaveLength(1);
+			expect(calls[0]?.url).toBe("http://sonarr.local/api/v3/series");
+			const body = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(
+				calls[0]?.options["body"],
+			);
+			expect(body).toEqual({
+				tags: [5, 8],
+				tvdbId: 371980,
+				monitored: true,
+				qualityProfileId: 2,
+				rootFolderPath: "/tv",
+				addOptions: { searchForMissingEpisodes: true },
+			});
+		}),
+	);
 });

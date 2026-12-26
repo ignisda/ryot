@@ -1,6 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 
 import {
 	httpSuccess,
@@ -14,104 +15,99 @@ const makeHost = makeProviderTestHost(provider.manifest, {
 	getPluginConfig: providerConfig("api-key"),
 });
 describe("video-game.giant-bomb sandbox script", () => {
-	it("maps search hits from the GiantBomb search endpoint", () => {
-		const host = makeHost((_method, url) => {
-			const requestUrl = new URL(url);
-			expect(requestUrl.host).toBe("www.giantbomb.com");
-			expect(requestUrl.pathname).toBe("/api/search/");
-			return httpSuccess({
-				error: "OK",
-				number_of_total_results: 1,
-				results: [
-					{
-						guid: "3030-1",
-						name: "My Game",
-						original_release_date: "2015-06-01 00:00:00",
-						image: { original_url: "https://img/gb.jpg" },
-					},
-				],
+	it.effect("maps search hits from the GiantBomb search endpoint", () =>
+		Effect.gen(function* () {
+			const host = makeHost((_method, url) => {
+				const requestUrl = new URL(url);
+				expect(requestUrl.host).toBe("www.giantbomb.com");
+				expect(requestUrl.pathname).toBe("/api/search/");
+				return httpSuccess({
+					error: "OK",
+					number_of_total_results: 1,
+					results: [
+						{
+							guid: "3030-1",
+							name: "My Game",
+							original_release_date: "2015-06-01 00:00:00",
+							image: { original_url: "https://img/gb.jpg" },
+						},
+					],
+				});
 			});
-		});
-		return Effect.runPromise(
-			runProviderTest(
+			const result = yield* runProviderTest(
 				"search",
 				provider.operations.search,
 				{ page: 1, pageSize: 20, query: "game" },
 				host,
-			).pipe(
-				Effect.map((result) => {
-					expect(result).toMatchObject({
-						details: { totalItems: 1, nextPage: null },
-						items: [{ title: "My Game", metadata: [2015], externalId: "3030-1" }],
-					});
-					return undefined;
+			);
+			expect(result).toMatchObject({
+				details: { totalItems: 1, nextPage: null },
+				items: [{ title: "My Game", metadata: [2015], externalId: "3030-1" }],
+			});
+		}),
+	);
+	it.effect("keeps similar games as related entities", () =>
+		Effect.gen(function* () {
+			const host = makeHost(() =>
+				httpSuccess({
+					error: "OK",
+					results: {
+						deck: null,
+						image: null,
+						platforms: [],
+						name: "Source",
+						developers: [],
+						publishers: [],
+						franchises: [],
+						description: null,
+						genres: [{ name: "Action" }],
+						themes: [{ name: "Shooter" }],
+						original_release_date: "2024-01-01",
+						site_detail_url: "https://www.giantbomb.com/games/source",
+						similar_games: [
+							{ name: "Pick One", api_detail_url: "https://www.giantbomb.com/api/game/3030-2/" },
+						],
+					},
 				}),
-			),
-		);
-	});
-	it("keeps similar games as related entities", () => {
-		const host = makeHost(() =>
-			httpSuccess({
-				error: "OK",
-				results: {
-					deck: null,
-					image: null,
-					platforms: [],
-					name: "Source",
-					developers: [],
-					publishers: [],
-					franchises: [],
-					description: null,
-					genres: [{ name: "Action" }],
-					themes: [{ name: "Shooter" }],
-					original_release_date: "2024-01-01",
-					site_detail_url: "https://www.giantbomb.com/games/source",
-					similar_games: [
-						{ name: "Pick One", api_detail_url: "https://www.giantbomb.com/api/game/3030-2/" },
+			);
+			const result = yield* runProviderTest(
+				"details",
+				provider.operations.details,
+				{ externalId: "3030-1" },
+				host,
+			);
+			expect(result.relatedEntityGroups).toEqual([
+				{
+					entities: [],
+					direction: "incoming",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "company-to-video-game",
+				},
+				{
+					entities: [],
+					direction: "incoming",
+					synchronization: "additive",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "video-game-group-to-video-game",
+				},
+				{
+					direction: "outgoing",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "media-suggestion",
+					entities: [
+						{ name: "Pick One", externalId: "3030-2", providerSlug: "video-game.giant-bomb" },
 					],
 				},
-			}),
-		);
-		return Effect.runPromise(
-			runProviderTest("details", provider.operations.details, { externalId: "3030-1" }, host).pipe(
-				Effect.map((result) => {
-					expect(result.relatedEntityGroups).toEqual([
-						{
-							entities: [],
-							direction: "incoming",
-							synchronization: "authoritative",
-							coverage: { status: "complete" },
-							relationshipSchemaSlug: "company-to-video-game",
-						},
-						{
-							entities: [],
-							direction: "incoming",
-							synchronization: "additive",
-							coverage: { status: "complete" },
-							relationshipSchemaSlug: "video-game-group-to-video-game",
-						},
-						{
-							direction: "outgoing",
-							synchronization: "authoritative",
-							coverage: { status: "complete" },
-							relationshipSchemaSlug: "media-suggestion",
-							entities: [
-								{ name: "Pick One", externalId: "3030-2", providerSlug: "video-game.giant-bomb" },
-							],
-						},
-						{
-							direction: "outgoing",
-							synchronization: "authoritative",
-							coverage: { status: "complete" },
-							relationshipSchemaSlug: "video-game-to-genre",
-							entities: [
-								{ name: "Action", externalId: "action", providerSlug: "genre.media-catalog" },
-							],
-						},
-					]);
-					return undefined;
-				}),
-			),
-		);
-	});
+				{
+					direction: "outgoing",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "video-game-to-genre",
+					entities: [{ name: "Action", externalId: "action", providerSlug: "genre.media-catalog" }],
+				},
+			]);
+		}),
+	);
 });

@@ -17,139 +17,139 @@ const tokenResponse = (expiresIn = 3600) =>
 const makeHost = makeIgdbTestHost(provider.manifest);
 
 describe("video-game.igdb sandbox script", () => {
-	it("loads, normalizes, and deduplicates search choices in the order IGDB returns them", () => {
-		const responses: Record<string, unknown> = {
-			"/v4/game_types": [{ id: 10, type: "Expansion" }],
-			"/v4/release_date_regions": [{ id: 12, region: "North America" }],
-			"/v4/themes": [
-				{ id: 2, name: "Zelda" },
-				{ id: 1, name: "Alpha" },
-				{ id: 2, name: "Duplicate" },
-				{ id: "invalid", name: "Invalid ID" },
-				{ id: 3, name: " " },
-				null,
-			],
-		};
-		let tokenPosts = 0;
-		let cachedToken: null | JsonValue = null;
-		const host = makeHost({
-			getCachedValue: () => Effect.succeed(cachedToken),
-			setCachedValue: (_key, value) => {
-				cachedToken = value;
-				return Effect.succeed(null);
-			},
-			httpCall: (_method, url) => {
-				const requestUrl = new URL(url);
-				if (requestUrl.host === "id.twitch.tv") {
-					tokenPosts += 1;
-					return tokenResponse();
-				}
-				return httpSuccess(responses[requestUrl.pathname] ?? []);
-			},
-		});
-		return Effect.runPromise(
-			runProviderTest("search-options", provider.operations["search-options"], {}, host).pipe(
-				Effect.map((result) => {
-					expect(tokenPosts).toBe(1);
-					expect(result.sources).toMatchObject({
-						gameTypes: [{ value: "10", label: "Expansion" }],
-						releaseDateRegions: [{ value: "12", label: "North America" }],
-						themes: [
-							{ value: "2", label: "Zelda" },
-							{ value: "1", label: "Alpha" },
-						],
-					});
-					return undefined;
-				}),
-			),
-		);
-	});
-
-	it("requests the next search-options page at offset 500", () => {
-		const themesOffsets: Array<number> = [];
-		const host = makeHost({
-			httpCall: (_method, url, options) => {
-				const requestUrl = new URL(url);
-				if (requestUrl.host === "id.twitch.tv") {
-					return tokenResponse();
-				}
-				const body = typeof options?.body === "string" ? options.body : "";
-				if (requestUrl.pathname === "/v4/themes") {
-					expect(body).toContain("sort id asc;\nlimit 500;");
-					const offset = Number(body.match(/offset (\d+);/)?.[1]);
-					themesOffsets.push(offset);
-					return httpSuccess(
-						offset === 0
-							? Array.from({ length: 500 }, (_, index) => ({
-									id: index + 1,
-									name: `Theme ${index}`,
-								}))
-							: [{ id: 501, name: "Theme 501" }],
-					);
-				}
-				return httpSuccess([]);
-			},
-		});
-		return Effect.runPromise(
-			runProviderTest("search-options", provider.operations["search-options"], {}, host).pipe(
-				Effect.map((result) => {
-					expect(themesOffsets).toEqual([0, 500]);
-					expect(result.sources.themes).toContainEqual({ value: "501", label: "Theme 501" });
-					return undefined;
-				}),
-			),
-		);
-	});
-
-	it("maps search hits and paginates using the x-count header", () => {
-		const host = makeHost({
-			httpCall: (_method, url, options) => {
-				const requestUrl = new URL(url);
-				if (requestUrl.host === "id.twitch.tv") {
-					expect(requestUrl.pathname).toBe("/oauth2/token");
-					return tokenResponse();
-				}
-				expect(requestUrl.host).toBe("api.igdb.com");
-				expect(requestUrl.pathname).toBe("/v4/games");
-				expect(options?.body).toContain("where version_parent = null;");
-				return httpSuccess(
-					[
-						{
-							id: 1,
-							name: "First Game",
-							cover: { image_id: "abc" },
-							first_release_date: 1704067200,
-						},
-						{ id: 2, name: "" },
+	it.effect(
+		"loads, normalizes, and deduplicates search choices in the order IGDB returns them",
+		() =>
+			Effect.gen(function* () {
+				const responses: Record<string, unknown> = {
+					"/v4/game_types": [{ id: 10, type: "Expansion" }],
+					"/v4/release_date_regions": [{ id: 12, region: "North America" }],
+					"/v4/themes": [
+						{ id: 2, name: "Zelda" },
+						{ id: 1, name: "Alpha" },
+						{ id: 2, name: "Duplicate" },
+						{ id: "invalid", name: "Invalid ID" },
+						{ id: 3, name: " " },
+						null,
 					],
-					{ "x-count": "5" },
+				};
+				let tokenPosts = 0;
+				let cachedToken: null | JsonValue = null;
+				const host = makeHost({
+					getCachedValue: () => Effect.succeed(cachedToken),
+					setCachedValue: (_key, value) => {
+						cachedToken = value;
+						return Effect.succeed(null);
+					},
+					httpCall: (_method, url) => {
+						const requestUrl = new URL(url);
+						if (requestUrl.host === "id.twitch.tv") {
+							tokenPosts += 1;
+							return tokenResponse();
+						}
+						return httpSuccess(responses[requestUrl.pathname] ?? []);
+					},
+				});
+				const result = yield* runProviderTest(
+					"search-options",
+					provider.operations["search-options"],
+					{},
+					host,
 				);
-			},
-		});
-		return Effect.runPromise(
-			runProviderTest(
+				expect(tokenPosts).toBe(1);
+				expect(result.sources).toMatchObject({
+					gameTypes: [{ value: "10", label: "Expansion" }],
+					releaseDateRegions: [{ value: "12", label: "North America" }],
+					themes: [
+						{ value: "2", label: "Zelda" },
+						{ value: "1", label: "Alpha" },
+					],
+				});
+			}),
+	);
+
+	it.effect("requests the next search-options page at offset 500", () =>
+		Effect.gen(function* () {
+			const themesOffsets: Array<number> = [];
+			const host = makeHost({
+				httpCall: (_method, url, options) => {
+					const requestUrl = new URL(url);
+					if (requestUrl.host === "id.twitch.tv") {
+						return tokenResponse();
+					}
+					const body = typeof options?.body === "string" ? options.body : "";
+					if (requestUrl.pathname === "/v4/themes") {
+						expect(body).toContain("sort id asc;\nlimit 500;");
+						const offset = Number(body.match(/offset (\d+);/)?.[1]);
+						themesOffsets.push(offset);
+						return httpSuccess(
+							offset === 0
+								? Array.from({ length: 500 }, (_, index) => ({
+										id: index + 1,
+										name: `Theme ${index}`,
+									}))
+								: [{ id: 501, name: "Theme 501" }],
+						);
+					}
+					return httpSuccess([]);
+				},
+			});
+			const result = yield* runProviderTest(
+				"search-options",
+				provider.operations["search-options"],
+				{},
+				host,
+			);
+			expect(themesOffsets).toEqual([0, 500]);
+			expect(result.sources.themes).toContainEqual({ value: "501", label: "Theme 501" });
+		}),
+	);
+
+	it.effect("maps search hits and paginates using the x-count header", () =>
+		Effect.gen(function* () {
+			const host = makeHost({
+				httpCall: (_method, url, options) => {
+					const requestUrl = new URL(url);
+					if (requestUrl.host === "id.twitch.tv") {
+						expect(requestUrl.pathname).toBe("/oauth2/token");
+						return tokenResponse();
+					}
+					expect(requestUrl.host).toBe("api.igdb.com");
+					expect(requestUrl.pathname).toBe("/v4/games");
+					expect(options?.body).toContain("where version_parent = null;");
+					return httpSuccess(
+						[
+							{
+								id: 1,
+								name: "First Game",
+								cover: { image_id: "abc" },
+								first_release_date: 1704067200,
+							},
+							{ id: 2, name: "" },
+						],
+						{ "x-count": "5" },
+					);
+				},
+			});
+			const result = yield* runProviderTest(
 				"search",
 				provider.operations.search,
 				{ page: 1, pageSize: 20, query: "game" },
 				host,
-			).pipe(
-				Effect.map((result) => {
-					expect(result.items).toEqual([
-						{
-							externalId: "1",
-							metadata: [2024],
-							title: "First Game",
-							imageUrl: "https://images.igdb.com/igdb/image/upload/t_cover_big/abc.jpg",
-						},
-					]);
-					expect(result.details).toEqual({ nextPage: 2, totalItems: 5 });
-					return undefined;
-				}),
-			),
-		);
-	});
+			);
+			expect(result.items).toEqual([
+				{
+					externalId: "1",
+					metadata: [2024],
+					title: "First Game",
+					imageUrl: "https://images.igdb.com/igdb/image/upload/t_cover_big/abc.jpg",
+				},
+			]);
+			expect(result.details).toEqual({ nextPage: 2, totalItems: 5 });
+		}),
+	);
 
-	it("adds all supported metadata filters", () => {
+	it.effect("adds all supported metadata filters", () => {
 		const host = makeHost({
 			httpCall: (_method, url, options) => {
 				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
@@ -161,29 +161,27 @@ describe("video-game.igdb sandbox script", () => {
 				return httpSuccess([], { "x-count": "0" });
 			},
 		});
-		return Effect.runPromise(
-			runProviderTest(
-				"search",
-				provider.operations.search,
-				{
-					page: 1,
-					pageSize: 20,
-					query: "game",
-					options: {
-						genreIds: ["3"],
-						platformIds: ["4"],
-						gameModeIds: ["5"],
-						gameTypeIds: ["6"],
-						themeIds: ["1", "2"],
-						releaseDateRegionIds: ["7", "8"],
-					},
+		return runProviderTest(
+			"search",
+			provider.operations.search,
+			{
+				page: 1,
+				pageSize: 20,
+				query: "game",
+				options: {
+					genreIds: ["3"],
+					platformIds: ["4"],
+					gameModeIds: ["5"],
+					gameTypeIds: ["6"],
+					themeIds: ["1", "2"],
+					releaseDateRegionIds: ["7", "8"],
 				},
-				host,
-			),
+			},
+			host,
 		);
 	});
 
-	it("allows games with parents", () => {
+	it.effect("allows games with parents", () => {
 		const host = makeHost({
 			httpCall: (_method, url, options) => {
 				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
@@ -193,17 +191,15 @@ describe("video-game.igdb sandbox script", () => {
 				return httpSuccess([], { "x-count": "0" });
 			},
 		});
-		return Effect.runPromise(
-			runProviderTest(
-				"search",
-				provider.operations.search,
-				{ page: 1, pageSize: 20, query: "game", options: { allowGamesWithParent: true } },
-				host,
-			),
+		return runProviderTest(
+			"search",
+			provider.operations.search,
+			{ page: 1, pageSize: 20, query: "game", options: { allowGamesWithParent: true } },
+			host,
 		);
 	});
 
-	it("ignores empty filter arrays", () => {
+	it.effect("ignores empty filter arrays", () => {
 		const host = makeHost({
 			httpCall: (_method, url, options) => {
 				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
@@ -214,22 +210,19 @@ describe("video-game.igdb sandbox script", () => {
 				return httpSuccess([], { "x-count": "0" });
 			},
 		});
-		return Effect.runPromise(
-			runProviderTest(
-				"search",
-				provider.operations.search,
-				{ page: 1, pageSize: 20, query: "game", options: { themeIds: [] } },
-				host,
-			),
+		return runProviderTest(
+			"search",
+			provider.operations.search,
+			{ page: 1, pageSize: 20, query: "game", options: { themeIds: [] } },
+			host,
 		);
 	});
 
-	it.each([
+	it.effect.each([
 		{ expiresIn: 3600, cachedFor: 3300 },
 		{ expiresIn: 60 * 24 * 60 * 60, cachedFor: CACHE_SANDBOX_LIMITS.ttlSeconds },
-	])(
-		"caches a fresh $expiresIn second token for $cachedFor seconds",
-		({ expiresIn, cachedFor }) => {
+	])("caches a fresh $expiresIn second token for $cachedFor seconds", ({ expiresIn, cachedFor }) =>
+		Effect.gen(function* () {
 			const cacheWrites: Array<readonly [string, unknown, number]> = [];
 			let tokenPosts = 0;
 			const host = makeHost({
@@ -245,223 +238,217 @@ describe("video-game.igdb sandbox script", () => {
 					return httpSuccess([], { "x-count": "0" });
 				},
 			});
-			return Effect.runPromise(
-				runProviderTest(
-					"search",
-					provider.operations.search,
-					{ page: 1, pageSize: 20, query: "game" },
-					host,
-				).pipe(
-					Effect.map((result) => {
-						expect(tokenPosts).toBe(1);
-						expect(cacheWrites).toEqual([
-							["access_token", { clientId: "client-id", accessToken: "Bearer token" }, cachedFor],
-						]);
-						expect(result.items).toEqual([]);
-						return undefined;
-					}),
-				),
-			);
-		},
-	);
-
-	it("keeps similar games as related entities", () => {
-		const host = makeHost({
-			httpCall: (_method, url, options) => {
-				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
-					return tokenResponse();
-				}
-				const body = typeof options?.body === "string" ? options.body : "";
-				if (url.endsWith("/games") && body.includes("where id = 1;")) {
-					return httpSuccess([
-						{ id: 1, name: "Source", similar_games: [{ id: 2, name: "Pick One" }] },
-					]);
-				}
-				return httpSuccess([]);
-			},
-		});
-		return Effect.runPromise(
-			runProviderTest("details", provider.operations.details, { externalId: "1" }, host).pipe(
-				Effect.map((result) => {
-					expect(
-						result.relatedEntityGroups?.find(
-							({ relationshipSchemaSlug }) => relationshipSchemaSlug === "media-suggestion",
-						),
-					).toEqual({
-						direction: "outgoing",
-						coverage: { status: "complete" },
-						synchronization: "authoritative",
-						relationshipSchemaSlug: "media-suggestion",
-						entities: [{ externalId: "2", name: "Pick One", providerSlug: "video-game.igdb" }],
-					});
-					return undefined;
-				}),
-			),
-		);
-	});
-
-	it("fails a malformed involved-companies list", () => {
-		const host = makeHost({
-			httpCall: (_method, url, options) => {
-				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
-					return tokenResponse();
-				}
-				const body = typeof options?.body === "string" ? options.body : "";
-				return url.endsWith("/games") && body.includes("where id = 1;")
-					? httpSuccess([{ id: 1, name: "Source", involved_companies: { invalid: true } }])
-					: httpSuccess([]);
-			},
-		});
-
-		return Effect.runPromise(
-			Effect.flip(
-				runProviderTest("details", provider.operations.details, { externalId: "1" }, host),
-			).pipe(
-				Effect.map((error) =>
-					expect(error).toMatchObject({ message: "IGDB involved companies list is malformed" }),
-				),
-			),
-		);
-	});
-
-	it("fails a partially valid involved-companies array with a missing company ID", () => {
-		const host = makeHost({
-			httpCall: (_method, url, options) => {
-				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
-					return tokenResponse();
-				}
-				const body = typeof options?.body === "string" ? options.body : "";
-				return url.endsWith("/games") && body.includes("where id = 1;")
-					? httpSuccess([
-							{
-								id: 1,
-								name: "Source",
-								involved_companies: [
-									{ developer: true, company: { id: 7, name: "Studio" } },
-									{ publisher: true, company: { name: "Missing ID" } },
-								],
-							},
-						])
-					: httpSuccess([]);
-			},
-		});
-
-		return Effect.runPromise(
-			Effect.flip(
-				runProviderTest("details", provider.operations.details, { externalId: "1" }, host),
-			).pipe(
-				Effect.map((error) =>
-					expect(error).toMatchObject({ message: "IGDB involved company identity is malformed" }),
-				),
-			),
-		);
-	});
-
-	it("keeps the videos IGDB names as trailers", () => {
-		const host = makeHost({
-			httpCall: (_method, url, options) => {
-				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
-					return tokenResponse();
-				}
-				const body = typeof options?.body === "string" ? options.body : "";
-				return url.endsWith("/games") && body.includes("where id = 1;")
-					? httpSuccess([
-							{
-								id: 1,
-								name: "Source",
-								videos: [
-									{ name: "Gameplay video", video_id: "gameplay-01" },
-									{ name: "Launch Trailer", video_id: "launch-0001" },
-								],
-							},
-						])
-					: httpSuccess([]);
-			},
-		});
-		return Effect.runPromise(
-			runProviderTest("details", provider.operations.details, { externalId: "1" }, host).pipe(
-				Effect.map((result) => {
-					expect(result.properties).toMatchObject({
-						trailers: [{ name: "Launch Trailer", youtubeId: "launch-0001" }],
-					});
-				}),
-			),
-		);
-	});
-
-	it("retains publisher-only involved companies", () => {
-		const host = makeHost({
-			httpCall: (_method, url, options) => {
-				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
-					return tokenResponse();
-				}
-				const body = typeof options?.body === "string" ? options.body : "";
-				return url.endsWith("/games") && body.includes("where id = 1;")
-					? httpSuccess([
-							{
-								id: 1,
-								name: "Source",
-								involved_companies: [
-									{ publisher: true, developer: false, company: { id: 7, name: "Publisher" } },
-								],
-							},
-						])
-					: httpSuccess([]);
-			},
-		});
-
-		return Effect.runPromise(
-			runProviderTest("details", provider.operations.details, { externalId: "1" }, host).pipe(
-				Effect.map((result) => {
-					expect(result.relatedEntityGroups?.[0]?.entities).toEqual([
-						{
-							externalId: "7",
-							name: "Publisher",
-							providerSlug: "company.igdb",
-							relationshipProperties: { roles: [], roleCodes: ["publisher"] },
-						},
-					]);
-				}),
-			),
-		);
-	});
-
-	it("tags search hits with the game type unless it is a main game", () => {
-		const host = makeHost({
-			httpCall: (_method, url, options) => {
-				if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
-					return tokenResponse();
-				}
-				expect(options?.body).toContain(
-					"fields id, name, cover.image_id, first_release_date, game_type.type, summary;",
-				);
-				return httpSuccess([
-					{ id: 1, name: "Port", game_type: { type: "Port" }, first_release_date: 1293840000 },
-					{ id: 2, name: "Main", first_release_date: 1293840000, game_type: { type: "Main Game" } },
-					{ id: 3, name: "Undated Remake", game_type: { type: "Remake" } },
-					{ id: 4, name: "Undated Main", game_type: { type: "Main Game" } },
-				]);
-			},
-		});
-		return Effect.runPromise(
-			runProviderTest(
+			const result = yield* runProviderTest(
 				"search",
 				provider.operations.search,
 				{ page: 1, pageSize: 20, query: "game" },
 				host,
-			).pipe(
-				Effect.map((result) => {
-					expect(result.items.map((item) => [item.externalId, item.metadata])).toEqual([
-						["1", [2011, "Port"]],
-						["2", [2011]],
-						["3", ["Remake"]],
-						["4", undefined],
+			);
+			expect(tokenPosts).toBe(1);
+			expect(cacheWrites).toEqual([
+				["access_token", { clientId: "client-id", accessToken: "Bearer token" }, cachedFor],
+			]);
+			expect(result.items).toEqual([]);
+		}),
+	);
+
+	it.effect("keeps similar games as related entities", () =>
+		Effect.gen(function* () {
+			const host = makeHost({
+				httpCall: (_method, url, options) => {
+					if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
+						return tokenResponse();
+					}
+					const body = typeof options?.body === "string" ? options.body : "";
+					if (url.endsWith("/games") && body.includes("where id = 1;")) {
+						return httpSuccess([
+							{ id: 1, name: "Source", similar_games: [{ id: 2, name: "Pick One" }] },
+						]);
+					}
+					return httpSuccess([]);
+				},
+			});
+			const result = yield* runProviderTest(
+				"details",
+				provider.operations.details,
+				{ externalId: "1" },
+				host,
+			);
+			expect(
+				result.relatedEntityGroups?.find(
+					({ relationshipSchemaSlug }) => relationshipSchemaSlug === "media-suggestion",
+				),
+			).toEqual({
+				direction: "outgoing",
+				coverage: { status: "complete" },
+				synchronization: "authoritative",
+				relationshipSchemaSlug: "media-suggestion",
+				entities: [{ externalId: "2", name: "Pick One", providerSlug: "video-game.igdb" }],
+			});
+		}),
+	);
+
+	it.effect("fails a malformed involved-companies list", () =>
+		Effect.gen(function* () {
+			const host = makeHost({
+				httpCall: (_method, url, options) => {
+					if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
+						return tokenResponse();
+					}
+					const body = typeof options?.body === "string" ? options.body : "";
+					return url.endsWith("/games") && body.includes("where id = 1;")
+						? httpSuccess([{ id: 1, name: "Source", involved_companies: { invalid: true } }])
+						: httpSuccess([]);
+				},
+			});
+
+			const error = yield* Effect.flip(
+				runProviderTest("details", provider.operations.details, { externalId: "1" }, host),
+			);
+			expect(error).toMatchObject({ message: "IGDB involved companies list is malformed" });
+		}),
+	);
+
+	it.effect("fails a partially valid involved-companies array with a missing company ID", () =>
+		Effect.gen(function* () {
+			const host = makeHost({
+				httpCall: (_method, url, options) => {
+					if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
+						return tokenResponse();
+					}
+					const body = typeof options?.body === "string" ? options.body : "";
+					return url.endsWith("/games") && body.includes("where id = 1;")
+						? httpSuccess([
+								{
+									id: 1,
+									name: "Source",
+									involved_companies: [
+										{ developer: true, company: { id: 7, name: "Studio" } },
+										{ publisher: true, company: { name: "Missing ID" } },
+									],
+								},
+							])
+						: httpSuccess([]);
+				},
+			});
+
+			const error = yield* Effect.flip(
+				runProviderTest("details", provider.operations.details, { externalId: "1" }, host),
+			);
+			expect(error).toMatchObject({ message: "IGDB involved company identity is malformed" });
+		}),
+	);
+
+	it.effect("keeps the videos IGDB names as trailers", () =>
+		Effect.gen(function* () {
+			const host = makeHost({
+				httpCall: (_method, url, options) => {
+					if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
+						return tokenResponse();
+					}
+					const body = typeof options?.body === "string" ? options.body : "";
+					return url.endsWith("/games") && body.includes("where id = 1;")
+						? httpSuccess([
+								{
+									id: 1,
+									name: "Source",
+									videos: [
+										{ name: "Gameplay video", video_id: "gameplay-01" },
+										{ name: "Launch Trailer", video_id: "launch-0001" },
+									],
+								},
+							])
+						: httpSuccess([]);
+				},
+			});
+			const result = yield* runProviderTest(
+				"details",
+				provider.operations.details,
+				{ externalId: "1" },
+				host,
+			);
+			expect(result.properties).toMatchObject({
+				trailers: [{ name: "Launch Trailer", youtubeId: "launch-0001" }],
+			});
+		}),
+	);
+
+	it.effect("retains publisher-only involved companies", () =>
+		Effect.gen(function* () {
+			const host = makeHost({
+				httpCall: (_method, url, options) => {
+					if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
+						return tokenResponse();
+					}
+					const body = typeof options?.body === "string" ? options.body : "";
+					return url.endsWith("/games") && body.includes("where id = 1;")
+						? httpSuccess([
+								{
+									id: 1,
+									name: "Source",
+									involved_companies: [
+										{ publisher: true, developer: false, company: { id: 7, name: "Publisher" } },
+									],
+								},
+							])
+						: httpSuccess([]);
+				},
+			});
+
+			const result = yield* runProviderTest(
+				"details",
+				provider.operations.details,
+				{ externalId: "1" },
+				host,
+			);
+			expect(result.relatedEntityGroups?.[0]?.entities).toEqual([
+				{
+					externalId: "7",
+					name: "Publisher",
+					providerSlug: "company.igdb",
+					relationshipProperties: { roles: [], roleCodes: ["publisher"] },
+				},
+			]);
+		}),
+	);
+
+	it.effect("tags search hits with the game type unless it is a main game", () =>
+		Effect.gen(function* () {
+			const host = makeHost({
+				httpCall: (_method, url, options) => {
+					if (url.startsWith("https://id.twitch.tv/oauth2/token")) {
+						return tokenResponse();
+					}
+					expect(options?.body).toContain(
+						"fields id, name, cover.image_id, first_release_date, game_type.type, summary;",
+					);
+					return httpSuccess([
+						{ id: 1, name: "Port", game_type: { type: "Port" }, first_release_date: 1293840000 },
+						{
+							id: 2,
+							name: "Main",
+							first_release_date: 1293840000,
+							game_type: { type: "Main Game" },
+						},
+						{ id: 3, name: "Undated Remake", game_type: { type: "Remake" } },
+						{ id: 4, name: "Undated Main", game_type: { type: "Main Game" } },
 					]);
-					return undefined;
-				}),
-			),
-		);
-	});
+				},
+			});
+			const result = yield* runProviderTest(
+				"search",
+				provider.operations.search,
+				{ page: 1, pageSize: 20, query: "game" },
+				host,
+			);
+			expect(result.items.map((item) => [item.externalId, item.metadata])).toEqual([
+				["1", [2011, "Port"]],
+				["2", [2011]],
+				["3", ["Remake"]],
+				["4", undefined],
+			]);
+		}),
+	);
 });
 
 const SKYRIM_ID = 472;
@@ -566,41 +553,41 @@ const modPage = (start: number) =>
 	}));
 
 describe("video-game.igdb game relationships", () => {
-	it("derives every child of a parent from one reverse lookup", () =>
-		Effect.runPromise(
-			runDetails("472", { game: skyrim, pages: [skyrimChildren] }).pipe(
-				Effect.map(({ result, childBodies }) => {
-					expect(result.properties).toMatchObject({ gameType: "Main Game" });
-					expect(childBodies).toHaveLength(1);
-					expect(childBodies[0]).toContain("where parent_game = 472 | version_parent = 472;");
-					expect(childBodies[0]).toContain("sort id asc;");
-					const [outgoing] = videoGameGroups(result, "outgoing");
-					expect(outgoing).toMatchObject({ synchronization: "authoritative" });
-					expect(edges(outgoing)).toEqual([
-						["2992", { kind: "DLC" }],
-						["6069", { kind: "Expansion" }],
-						["19221", { kind: "Mod" }],
-						["19457", { kind: "Remaster" }],
-						["37034", { kind: "Port" }],
-						["47445", { kind: "Edition" }],
-					]);
-					expect(videoGameGroups(result, "incoming")).toEqual([
-						{
-							entities: [],
-							direction: "incoming",
-							coverage: { status: "complete" },
-							synchronization: "authoritative",
-							relationshipSchemaSlug: "video-game-to-video-game",
-						},
-					]);
-					return undefined;
-				}),
-			),
-		));
+	it.effect("derives every child of a parent from one reverse lookup", () =>
+		Effect.gen(function* () {
+			const { result, childBodies } = yield* runDetails("472", {
+				game: skyrim,
+				pages: [skyrimChildren],
+			});
+			expect(result.properties).toMatchObject({ gameType: "Main Game" });
+			expect(childBodies).toHaveLength(1);
+			expect(childBodies[0]).toContain("where parent_game = 472 | version_parent = 472;");
+			expect(childBodies[0]).toContain("sort id asc;");
+			const [outgoing] = videoGameGroups(result, "outgoing");
+			expect(outgoing).toMatchObject({ synchronization: "authoritative" });
+			expect(edges(outgoing)).toEqual([
+				["2992", { kind: "DLC" }],
+				["6069", { kind: "Expansion" }],
+				["19221", { kind: "Mod" }],
+				["19457", { kind: "Remaster" }],
+				["37034", { kind: "Port" }],
+				["47445", { kind: "Edition" }],
+			]);
+			expect(videoGameGroups(result, "incoming")).toEqual([
+				{
+					entities: [],
+					direction: "incoming",
+					coverage: { status: "complete" },
+					synchronization: "authoritative",
+					relationshipSchemaSlug: "video-game-to-video-game",
+				},
+			]);
+		}),
+	);
 
-	it("links a child to its parent with the kind the parent derives", () =>
-		Effect.runPromise(
-			runDetails("37034", {
+	it.effect("links a child to its parent with the kind the parent derives", () =>
+		Effect.gen(function* () {
+			const { result } = yield* runDetails("37034", {
 				game: {
 					id: 37034,
 					name: "Skyrim PS3",
@@ -608,17 +595,15 @@ describe("video-game.igdb game relationships", () => {
 					game_type: { type: "Port" },
 					parent_game: { id: SKYRIM_ID, name: "Skyrim", game_type: { type: "Main Game" } },
 				},
-			}).pipe(
-				Effect.map(({ result }) => {
-					const [incoming] = videoGameGroups(result, "incoming");
-					expect(incoming).toMatchObject({ synchronization: "authoritative" });
-					expect(edges(incoming)).toEqual([["472", { kind: "Port" }]]);
-					return undefined;
-				}),
-			),
-		));
+			});
 
-	it("emits one Edition edge when a child sets both parent fields", () =>
+			const [incoming] = videoGameGroups(result, "incoming");
+			expect(incoming).toMatchObject({ synchronization: "authoritative" });
+			expect(edges(incoming)).toEqual([["472", { kind: "Port" }]]);
+		}),
+	);
+
+	it.effect("emits one Edition edge when a child sets both parent fields", () =>
 		Effect.gen(function* () {
 			const both = {
 				id: 5,
@@ -646,9 +631,10 @@ describe("video-game.igdb game relationships", () => {
 			expect(edges(videoGameGroups(childSide.result, "incoming")[0])).toEqual([
 				["1", { kind: "Edition" }],
 			]);
-		}).pipe(Effect.runPromise));
+		}),
+	);
 
-	it("drops parent_game links that involve a bundle", () =>
+	it.effect("drops parent_game links that involve a bundle", () =>
 		Effect.gen(function* () {
 			const parentSide = yield* runDetails("472", {
 				game: skyrim,
@@ -666,9 +652,10 @@ describe("video-game.igdb game relationships", () => {
 				},
 			});
 			expect(videoGameGroups(memberOfBundle.result, "incoming")[0]).toMatchObject({ entities: [] });
-		}).pipe(Effect.runPromise));
+		}),
+	);
 
-	it("starts with 500 children and durably follows every reverse page beyond 2,000", () =>
+	it.effect("starts with 500 children and durably follows every reverse page beyond 2,000", () =>
 		Effect.gen(function* () {
 			const countHeader = { "x-count": "2501" };
 			const first = yield* runDetails("472", {
@@ -714,11 +701,12 @@ describe("video-game.igdb game relationships", () => {
 			expect(allEntities[0]?.externalId).toBe("1000");
 			expect(allEntities[500]?.externalId).toBe("1500");
 			expect(allEntities.at(-1)?.externalId).toBe("3500");
-		}).pipe(Effect.runPromise));
+		}),
+	);
 
-	it("deduplicates child IDs returned more than once in a page", () =>
-		Effect.runPromise(
-			runDetails("472", {
+	it.effect("deduplicates child IDs returned more than once in a page", () =>
+		Effect.gen(function* () {
+			const { result } = yield* runDetails("472", {
 				game: skyrim,
 				pages: [
 					[
@@ -727,37 +715,39 @@ describe("video-game.igdb game relationships", () => {
 						{ id: 6, name: "Second", parent_game: SKYRIM_ID, game_type: { type: "Expansion" } },
 					],
 				],
-			}).pipe(
-				Effect.map(({ result }) => {
-					const [outgoing] = videoGameGroups(result, "outgoing");
-					expect(outgoing?.entities.map(({ externalId }) => externalId)).toEqual(["5", "6"]);
-				}),
-			),
-		));
-
-	it("fails a related page request instead of treating a partial inventory as complete", () =>
-		Effect.gen(function* () {
-			const host = makeHost({
-				httpCall: (_method, url) =>
-					url.startsWith("https://id.twitch.tv/oauth2/token")
-						? tokenResponse()
-						: Effect.fail({ message: "IGDB unavailable" }),
 			});
-			const error = yield* Effect.flip(
-				runProviderTest(
-					"related",
-					provider.operations.related,
-					{
-						properties: {},
-						externalId: "472",
-						direction: "outgoing",
-						entitySchemaSlug: "video-game",
-						relationshipSchemaSlug: "video-game-to-video-game",
-						continuation: { offset: 500, parentType: "Main Game" },
-					},
-					host,
-				),
-			);
-			expect(error).toMatchObject({ message: "IGDB unavailable" });
-		}).pipe(Effect.runPromise));
+
+			const [outgoing] = videoGameGroups(result, "outgoing");
+			expect(outgoing?.entities.map(({ externalId }) => externalId)).toEqual(["5", "6"]);
+		}),
+	);
+
+	it.effect(
+		"fails a related page request instead of treating a partial inventory as complete",
+		() =>
+			Effect.gen(function* () {
+				const host = makeHost({
+					httpCall: (_method, url) =>
+						url.startsWith("https://id.twitch.tv/oauth2/token")
+							? tokenResponse()
+							: Effect.fail({ message: "IGDB unavailable" }),
+				});
+				const error = yield* Effect.flip(
+					runProviderTest(
+						"related",
+						provider.operations.related,
+						{
+							properties: {},
+							externalId: "472",
+							direction: "outgoing",
+							entitySchemaSlug: "video-game",
+							relationshipSchemaSlug: "video-game-to-video-game",
+							continuation: { offset: 500, parentType: "Main Game" },
+						},
+						host,
+					),
+				);
+				expect(error).toMatchObject({ message: "IGDB unavailable" });
+			}),
+	);
 });

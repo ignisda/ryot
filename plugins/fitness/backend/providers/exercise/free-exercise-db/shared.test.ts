@@ -1,8 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { defineSandboxTestHost, providerTestOperation } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 
 import provider from "./provider.sandbox";
 
@@ -78,226 +79,219 @@ const execution = {
 };
 
 describe("exercise.free-exercise-db sandbox script", () => {
-	it("shares the normalized cache between search and details entrypoints", () => {
-		const { host, httpCallCount } = makeStatefulHost();
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				yield* providerTestOperation("search", provider.operations.search).run(
-					{ page: 1, pageSize: 20, query: "bench", restricted: false },
-					host,
-					execution,
-				);
-				const result = yield* providerTestOperation("details", provider.operations.details).run(
-					{ externalId: "Bench Press" },
-					host,
-					execution,
-				);
-				expect(httpCallCount()).toBe(1);
-				expect(result.name).toBe("Bench Press");
-				expect(result.properties).toEqual({
-					force: "push",
-					level: "beginner",
-					mechanic: "compound",
-					kind: "reps_and_weight",
-					instructions: ["Lie down.", "Push the bar up."],
-					images: [{ type: "remote", url: `${IMAGES_PREFIX_URL}/Bench_Press/0.jpg` }],
-				});
-				expect(result.relatedEntityGroups).toEqual([
-					{
-						direction: "outgoing",
-						synchronization: "authoritative",
-						coverage: { status: "complete" },
-						relationshipSchemaSlug: "exercise-targets",
-						entities: [
-							{
-								name: "Chest",
-								externalId: "chest",
-								properties: { kind: "muscle_region" },
-								relationshipProperties: { role: "primary" },
-								providerSlug: "exercise-target.fitness-catalog",
-							},
-							{
-								name: "Triceps",
-								externalId: "triceps",
-								properties: { kind: "muscle_region" },
-								relationshipProperties: { role: "secondary" },
-								providerSlug: "exercise-target.fitness-catalog",
-							},
-						],
-					},
-					{
-						direction: "outgoing",
-						synchronization: "authoritative",
-						coverage: { status: "complete" },
-						relationshipSchemaSlug: "exercise-uses-equipment",
-						entities: [
-							{
-								properties: {},
-								name: "Barbell",
-								externalId: "barbell",
-								providerSlug: "exercise-equipment.fitness-catalog",
-							},
-						],
-					},
-				]);
-			}),
-		);
-	});
+	it.effect("shares the normalized cache between search and details entrypoints", () =>
+		Effect.gen(function* () {
+			const { host, httpCallCount } = makeStatefulHost();
 
-	it("returns the source exercise kind when the source classification changes", () => {
-		const { host } = makeStatefulHost(
-			{},
-			dataset.map((exercise) => ({ ...exercise, category: "cardio" })),
-		);
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const result = yield* providerTestOperation("details", provider.operations.details).run(
-					{ externalId: "Bench Press" },
-					host,
-					execution,
-				);
-				expect(result.properties.kind).toBe("distance_and_duration");
-			}),
-		);
-	});
-
-	it("keeps a duplicate muscle link only as a primary target", () => {
-		const duplicateMuscleDataset = dataset.map((exercise) =>
-			exercise.name === "Bench Press" ? { ...exercise, secondaryMuscles: ["chest"] } : exercise,
-		);
-		const { host } = makeStatefulHost({}, duplicateMuscleDataset);
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const result = yield* providerTestOperation("details", provider.operations.details).run(
-					{ externalId: "Bench Press" },
-					host,
-					execution,
-				);
-				expect(result.relatedEntityGroups[0]?.entities).toEqual([
-					{
-						name: "Chest",
-						externalId: "chest",
-						properties: { kind: "muscle_region" },
-						relationshipProperties: { role: "primary" },
-						providerSlug: "exercise-target.fitness-catalog",
-					},
-				]);
-			}),
-		);
-	});
-
-	it("returns authoritative empty target and equipment groups", () => {
-		const emptyTaxonomyDataset = dataset.map((exercise) =>
-			exercise.name === "Bench Press"
-				? { ...exercise, primaryMuscles: [], secondaryMuscles: [], equipment: undefined }
-				: exercise,
-		);
-		const { host } = makeStatefulHost({}, emptyTaxonomyDataset);
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const result = yield* providerTestOperation("details", provider.operations.details).run(
-					{ externalId: "Bench Press" },
-					host,
-					execution,
-				);
-				expect(result.relatedEntityGroups).toEqual([
-					{
-						entities: [],
-						direction: "outgoing",
-						synchronization: "authoritative",
-						coverage: { status: "complete" },
-						relationshipSchemaSlug: "exercise-targets",
-					},
-					{
-						entities: [],
-						direction: "outgoing",
-						synchronization: "authoritative",
-						coverage: { status: "complete" },
-						relationshipSchemaSlug: "exercise-uses-equipment",
-					},
-				]);
-			}),
-		);
-	});
-
-	it("resolves only one exact normalized exercise name to its canonical external id", () => {
-		const { host, httpCallCount } = makeStatefulHost();
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const exact = yield* providerTestOperation("resolve", provider.operations.resolve).run(
-					{ identifierType: "name", value: "  BENCH---press " },
-					host,
-					execution,
-				);
-				expect(exact).toEqual({ externalId: "Bench Press" });
-				const partial = yield* providerTestOperation("resolve", provider.operations.resolve).run(
-					{ value: "Bench", identifierType: "name" },
-					host,
-					execution,
-				);
-				expect(partial).toEqual({ externalId: null });
-				expect(httpCallCount()).toBe(1);
-			}),
-		);
-	});
-
-	it("does not resolve ambiguous normalized names or unsupported identifiers", () => {
-		const { host } = makeStatefulHost({}, [...dataset, { ...dataset[1], name: "Bench-Press" }]);
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const ambiguous = yield* providerTestOperation("resolve", provider.operations.resolve).run(
-					{ value: "bench press", identifierType: "name" },
-					host,
-					execution,
-				);
-				expect(ambiguous).toEqual({ externalId: null });
-				const unsupported = yield* providerTestOperation(
-					"resolve",
-					provider.operations.resolve,
-				).run({ value: "Bench Press", identifierType: "external-id" }, host, execution);
-				expect(unsupported).toEqual({ externalId: null });
-			}),
-		);
-	});
-
-	it("refetches a legacy cached row without normalized taxonomy arrays", () => {
-		const legacyRow = {
-			name: "Bench Press",
-			externalId: "Bench Press",
-			searchText:
-				"bench press reps and weight beginner strength push compound barbell chest triceps",
-			properties: {
+			yield* providerTestOperation("search", provider.operations.search).run(
+				{ page: 1, pageSize: 20, query: "bench", restricted: false },
+				host,
+				execution,
+			);
+			const result = yield* providerTestOperation("details", provider.operations.details).run(
+				{ externalId: "Bench Press" },
+				host,
+				execution,
+			);
+			expect(httpCallCount()).toBe(1);
+			expect(result.name).toBe("Bench Press");
+			expect(result.properties).toEqual({
 				force: "push",
 				level: "beginner",
 				mechanic: "compound",
-				equipment: "barbell",
 				kind: "reps_and_weight",
-				muscles: ["chest", "triceps"],
 				instructions: ["Lie down.", "Push the bar up."],
 				images: [{ type: "remote", url: `${IMAGES_PREFIX_URL}/Bench_Press/0.jpg` }],
-			},
-		};
-		const { host, httpCallCount } = makeStatefulHost({
-			[`${CACHE_KEY}:v-test:chunk:0`]: [legacyRow],
-			[CACHE_KEY]: { chunkCount: 1, version: "v-test" },
-		});
+			});
+			expect(result.relatedEntityGroups).toEqual([
+				{
+					direction: "outgoing",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "exercise-targets",
+					entities: [
+						{
+							name: "Chest",
+							externalId: "chest",
+							properties: { kind: "muscle_region" },
+							relationshipProperties: { role: "primary" },
+							providerSlug: "exercise-target.fitness-catalog",
+						},
+						{
+							name: "Triceps",
+							externalId: "triceps",
+							properties: { kind: "muscle_region" },
+							relationshipProperties: { role: "secondary" },
+							providerSlug: "exercise-target.fitness-catalog",
+						},
+					],
+				},
+				{
+					direction: "outgoing",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "exercise-uses-equipment",
+					entities: [
+						{
+							properties: {},
+							name: "Barbell",
+							externalId: "barbell",
+							providerSlug: "exercise-equipment.fitness-catalog",
+						},
+					],
+				},
+			]);
+		}),
+	);
 
-		return Effect.runPromise(
-			Effect.gen(function* () {
-				const result = yield* providerTestOperation("search", provider.operations.search).run(
-					{ page: 1, pageSize: 20, query: "bench", restricted: false },
-					host,
-					execution,
-				);
-				expect(httpCallCount()).toBe(1);
-				expect(result.items).toEqual([
-					{
-						title: "Bench Press",
-						externalId: "Bench Press",
-						imageUrl: `${IMAGES_PREFIX_URL}/Bench_Press/0.jpg`,
-					},
-				]);
-			}),
-		);
-	});
+	it.effect("returns the source exercise kind when the source classification changes", () =>
+		Effect.gen(function* () {
+			const { host } = makeStatefulHost(
+				{},
+				dataset.map((exercise) => ({ ...exercise, category: "cardio" })),
+			);
+
+			const result = yield* providerTestOperation("details", provider.operations.details).run(
+				{ externalId: "Bench Press" },
+				host,
+				execution,
+			);
+			expect(result.properties.kind).toBe("distance_and_duration");
+		}),
+	);
+
+	it.effect("keeps a duplicate muscle link only as a primary target", () =>
+		Effect.gen(function* () {
+			const duplicateMuscleDataset = dataset.map((exercise) =>
+				exercise.name === "Bench Press" ? { ...exercise, secondaryMuscles: ["chest"] } : exercise,
+			);
+			const { host } = makeStatefulHost({}, duplicateMuscleDataset);
+
+			const result = yield* providerTestOperation("details", provider.operations.details).run(
+				{ externalId: "Bench Press" },
+				host,
+				execution,
+			);
+			expect(result.relatedEntityGroups[0]?.entities).toEqual([
+				{
+					name: "Chest",
+					externalId: "chest",
+					properties: { kind: "muscle_region" },
+					relationshipProperties: { role: "primary" },
+					providerSlug: "exercise-target.fitness-catalog",
+				},
+			]);
+		}),
+	);
+
+	it.effect("returns authoritative empty target and equipment groups", () =>
+		Effect.gen(function* () {
+			const emptyTaxonomyDataset = dataset.map((exercise) =>
+				exercise.name === "Bench Press"
+					? { ...exercise, primaryMuscles: [], secondaryMuscles: [], equipment: undefined }
+					: exercise,
+			);
+			const { host } = makeStatefulHost({}, emptyTaxonomyDataset);
+
+			const result = yield* providerTestOperation("details", provider.operations.details).run(
+				{ externalId: "Bench Press" },
+				host,
+				execution,
+			);
+			expect(result.relatedEntityGroups).toEqual([
+				{
+					entities: [],
+					direction: "outgoing",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "exercise-targets",
+				},
+				{
+					entities: [],
+					direction: "outgoing",
+					synchronization: "authoritative",
+					coverage: { status: "complete" },
+					relationshipSchemaSlug: "exercise-uses-equipment",
+				},
+			]);
+		}),
+	);
+
+	it.effect("resolves only one exact normalized exercise name to its canonical external id", () =>
+		Effect.gen(function* () {
+			const { host, httpCallCount } = makeStatefulHost();
+
+			const exact = yield* providerTestOperation("resolve", provider.operations.resolve).run(
+				{ identifierType: "name", value: "  BENCH---press " },
+				host,
+				execution,
+			);
+			expect(exact).toEqual({ externalId: "Bench Press" });
+			const partial = yield* providerTestOperation("resolve", provider.operations.resolve).run(
+				{ value: "Bench", identifierType: "name" },
+				host,
+				execution,
+			);
+			expect(partial).toEqual({ externalId: null });
+			expect(httpCallCount()).toBe(1);
+		}),
+	);
+
+	it.effect("does not resolve ambiguous normalized names or unsupported identifiers", () =>
+		Effect.gen(function* () {
+			const { host } = makeStatefulHost({}, [...dataset, { ...dataset[1], name: "Bench-Press" }]);
+
+			const ambiguous = yield* providerTestOperation("resolve", provider.operations.resolve).run(
+				{ value: "bench press", identifierType: "name" },
+				host,
+				execution,
+			);
+			expect(ambiguous).toEqual({ externalId: null });
+			const unsupported = yield* providerTestOperation("resolve", provider.operations.resolve).run(
+				{ value: "Bench Press", identifierType: "external-id" },
+				host,
+				execution,
+			);
+			expect(unsupported).toEqual({ externalId: null });
+		}),
+	);
+
+	it.effect("refetches a legacy cached row without normalized taxonomy arrays", () =>
+		Effect.gen(function* () {
+			const legacyRow = {
+				name: "Bench Press",
+				externalId: "Bench Press",
+				searchText:
+					"bench press reps and weight beginner strength push compound barbell chest triceps",
+				properties: {
+					force: "push",
+					level: "beginner",
+					mechanic: "compound",
+					equipment: "barbell",
+					kind: "reps_and_weight",
+					muscles: ["chest", "triceps"],
+					instructions: ["Lie down.", "Push the bar up."],
+					images: [{ type: "remote", url: `${IMAGES_PREFIX_URL}/Bench_Press/0.jpg` }],
+				},
+			};
+			const { host, httpCallCount } = makeStatefulHost({
+				[`${CACHE_KEY}:v-test:chunk:0`]: [legacyRow],
+				[CACHE_KEY]: { chunkCount: 1, version: "v-test" },
+			});
+
+			const result = yield* providerTestOperation("search", provider.operations.search).run(
+				{ page: 1, pageSize: 20, query: "bench", restricted: false },
+				host,
+				execution,
+			);
+			expect(httpCallCount()).toBe(1);
+			expect(result.items).toEqual([
+				{
+					title: "Bench Press",
+					externalId: "Bench Press",
+					imageUrl: `${IMAGES_PREFIX_URL}/Bench_Press/0.jpg`,
+				},
+			]);
+		}),
+	);
 });

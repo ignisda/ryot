@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "bun:test";
+import { afterEach, expect } from "bun:test";
 
 import type { LifecycleCommand } from "@ryot-io/contract/modules/automations/lifecycle";
 import type { IngestionIssue, IngestionSummary } from "@ryot-io/contract/modules/imports/ingestion";
@@ -18,6 +18,7 @@ import type {
 import type { LocalMessage } from "@ryot-io/plugin-kit/messages";
 import { JsonValue } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
+import { it } from "@ryot-io/testing/effect-test";
 import { objectContaining, stringContaining } from "@ryot-io/testing/matchers";
 import { Effect, Schema } from "effect";
 
@@ -377,77 +378,72 @@ const runImport = Effect.fn(function* (source: string, csv: string | Uint8Array)
 	}
 });
 
-it.each(["hevy", "strong_app"])(
+it.effect.each(["hevy", "strong_app"])(
 	"collects %s once across byte pages and application batches, grouping nonadjacent sets in original workout order",
-	(source) => {
-		const comment = '"' + '🏋️ note\n""quoted"" '.repeat(100) + '"';
-		const header =
-			source === "hevy"
-				? "title,start_time,end_time,exercise_title,set_type,set_order,weight_kg,reps,exercise_notes"
-				: "Date,Workout Name,Duration,Exercise Name,Set Order,Weight (kg),Reps,Notes";
-		const rows = [];
-		for (let set = 0; set < 3; set++) {
-			for (let index = 0; index < 76; index++) {
-				const date = `2026-01-${String((index % 28) + 1).padStart(2, "0")} 08:00:00`;
-				rows.push(
-					source === "hevy"
-						? `Workout ${index},${date},${date},Bench Press,normal,${set},${100 + set},5,${comment}`
-						: `${date},Workout ${index},3600,Bench Press,${set},${100 + set},5,${comment}`,
-				);
+	(source) =>
+		Effect.gen(function* () {
+			const comment = '"' + '🏋️ note\n""quoted"" '.repeat(100) + '"';
+			const header =
+				source === "hevy"
+					? "title,start_time,end_time,exercise_title,set_type,set_order,weight_kg,reps,exercise_notes"
+					: "Date,Workout Name,Duration,Exercise Name,Set Order,Weight (kg),Reps,Notes";
+			const rows = [];
+			for (let set = 0; set < 3; set++) {
+				for (let index = 0; index < 76; index++) {
+					const date = `2026-01-${String((index % 28) + 1).padStart(2, "0")} 08:00:00`;
+					rows.push(
+						source === "hevy"
+							? `Workout ${index},${date},${date},Bench Press,normal,${set},${100 + set},5,${comment}`
+							: `${date},Workout ${index},3600,Bench Press,${set},${100 + set},5,${comment}`,
+					);
+				}
 			}
-		}
-		return Effect.runPromise(
-			runImport(source, [header, ...rows].join("\r\n")).pipe(
-				Effect.map((result) => {
-					const items = result.chunks.flatMap((chunk) => chunk.items);
-					expect(items).toHaveLength(76);
-					expect(result.chunks.length).toBeGreaterThan(1);
-					expect(result.collectionOffsets.length).toBeGreaterThan(1);
-					expect(result.maximumRead).toBeLessThanOrEqual(1024 * 1024);
-					expect(items.map((item) => item.itemIndex)).toEqual(
-						Array.from({ length: 76 }, (_, index) => index),
-					);
-					expect(
-						items[51]?.events
-							.filter((event) => event.eventSchemaSlug === "workout-set")
-							.map((event) => event.properties["weight"]),
-					).toEqual([100, 101, 102]);
-					expect(
-						items.every((item) =>
-							item.events
-								.filter((event) => event.eventSchemaSlug === "workout-set")
-								.every(
-									(event) => event.properties["note"] === '🏋️ note\n"quoted" '.repeat(100).trim(),
-								),
-						),
-					).toBe(true);
-					const operationIds = items.flatMap((item) =>
-						[...item.entities, ...item.events, ...item.relationships].map(
-							(intent) => intent.operationId,
-						),
-					);
-					expect(new Set(operationIds).size).toBe(operationIds.length);
-					expect(result.output).toMatchObject({
-						issues: [
-							{ reason: { code: "database-commit-failed" } },
-							{ reason: { code: "database-commit-failed" } },
-						],
-						summary: [
-							{ recordKind: "workouts", counts: { created: 76 } },
-							{ recordKind: "workout-sets", counts: { skipped: 1, created: 225, unsuccessful: 2 } },
-						],
-					});
-				}),
-			),
-		);
-	},
+			const result = yield* runImport(source, [header, ...rows].join("\r\n"));
+
+			const items = result.chunks.flatMap((chunk) => chunk.items);
+			expect(items).toHaveLength(76);
+			expect(result.chunks.length).toBeGreaterThan(1);
+			expect(result.collectionOffsets.length).toBeGreaterThan(1);
+			expect(result.maximumRead).toBeLessThanOrEqual(1024 * 1024);
+			expect(items.map((item) => item.itemIndex)).toEqual(
+				Array.from({ length: 76 }, (_, index) => index),
+			);
+			expect(
+				items[51]?.events
+					.filter((event) => event.eventSchemaSlug === "workout-set")
+					.map((event) => event.properties["weight"]),
+			).toEqual([100, 101, 102]);
+			expect(
+				items.every((item) =>
+					item.events
+						.filter((event) => event.eventSchemaSlug === "workout-set")
+						.every((event) => event.properties["note"] === '🏋️ note\n"quoted" '.repeat(100).trim()),
+				),
+			).toBe(true);
+			const operationIds = items.flatMap((item) =>
+				[...item.entities, ...item.events, ...item.relationships].map(
+					(intent) => intent.operationId,
+				),
+			);
+			expect(new Set(operationIds).size).toBe(operationIds.length);
+			expect(result.output).toMatchObject({
+				issues: [
+					{ reason: { code: "database-commit-failed" } },
+					{ reason: { code: "database-commit-failed" } },
+				],
+				summary: [
+					{ recordKind: "workouts", counts: { created: 76 } },
+					{ recordKind: "workout-sets", counts: { skipped: 1, created: 225, unsuccessful: 2 } },
+				],
+			});
+		}),
 );
 
-it.each(["hevy", "strong_app"])(
+it.effect.each(["hevy", "strong_app"])(
 	"keeps %s grouping and failure kinds source-owned with aliased headers and malformed rows",
 	(source) =>
-		Effect.runPromise(
-			runImport(
+		Effect.gen(function* () {
+			const result = yield* runImport(
 				source,
 				(source === "hevy"
 					? [
@@ -471,57 +467,55 @@ it.each(["hevy", "strong_app"])(
 							",Malformed,,Bench Press,1,100,5",
 						]
 				).join("\n"),
-			).pipe(
-				Effect.map((result) => {
-					const items = result.chunks.flatMap((chunk) => chunk.items);
-					expect(items.map((item) => item.itemIndex)).toEqual([0, 1]);
-					expect(items.map((item) => item.sourceIdentifier)).toEqual([
-						"2026-01-01 08:00:00:Morning",
-						"2026-01-01 08:00:00:Evening",
-					]);
-					expect(
-						items[0]?.events
-							.filter((event) => event.eventSchemaSlug === "workout-set")
-							.map((event) => event.properties["weight"]),
-					).toEqual([100, 120]);
-					expect(
-						items[1]?.events
-							.filter((event) => event.eventSchemaSlug === "workout-set")
-							.map((event) => event.properties["weight"]),
-					).toEqual([110]);
-					expect(result.chunks.flatMap((chunk) => chunk.failures)).toMatchObject([
-						{ itemIndex: 2, sourceLabel: "Row 3", recordKind: "workouts" },
-						{
-							itemIndex: 4,
-							recordKind: "exercises",
-							sourceLabel: "Exercise: Mystery",
-							unit: fitnessImportUnits.exercises,
-						},
-						{
-							itemIndex: 4,
-							recordKind: "workouts",
-							sourceLabel: "Exercise: Empty (2026-01-01 08:00:00)",
-						},
-						{ itemIndex: 5, sourceLabel: "Row 6", recordKind: "workouts" },
-						{
-							itemIndex: 6,
-							sourceLabel: "Row 7",
-							recordKind: "workouts",
-							detail: catalogMessage("import-failure.missing-value", {
-								field: source === "hevy" ? "End Time" : "Date",
-							}),
-						},
-					]);
-				}),
-			),
-		),
+			);
+
+			const items = result.chunks.flatMap((chunk) => chunk.items);
+			expect(items.map((item) => item.itemIndex)).toEqual([0, 1]);
+			expect(items.map((item) => item.sourceIdentifier)).toEqual([
+				"2026-01-01 08:00:00:Morning",
+				"2026-01-01 08:00:00:Evening",
+			]);
+			expect(
+				items[0]?.events
+					.filter((event) => event.eventSchemaSlug === "workout-set")
+					.map((event) => event.properties["weight"]),
+			).toEqual([100, 120]);
+			expect(
+				items[1]?.events
+					.filter((event) => event.eventSchemaSlug === "workout-set")
+					.map((event) => event.properties["weight"]),
+			).toEqual([110]);
+			expect(result.chunks.flatMap((chunk) => chunk.failures)).toMatchObject([
+				{ itemIndex: 2, sourceLabel: "Row 3", recordKind: "workouts" },
+				{
+					itemIndex: 4,
+					recordKind: "exercises",
+					sourceLabel: "Exercise: Mystery",
+					unit: fitnessImportUnits.exercises,
+				},
+				{
+					itemIndex: 4,
+					recordKind: "workouts",
+					sourceLabel: "Exercise: Empty (2026-01-01 08:00:00)",
+				},
+				{ itemIndex: 5, sourceLabel: "Row 6", recordKind: "workouts" },
+				{
+					itemIndex: 6,
+					sourceLabel: "Row 7",
+					recordKind: "workouts",
+					detail: catalogMessage("import-failure.missing-value", {
+						field: source === "hevy" ? "End Time" : "Date",
+					}),
+				},
+			]);
+		}),
 );
 
-it.each(["hevy", "strong_app"])(
+it.effect.each(["hevy", "strong_app"])(
 	"keeps %s write identities and source order after a malformed first row and an all-malformed group",
 	(source) =>
-		Effect.runPromise(
-			runImport(
+		Effect.gen(function* () {
+			const result = yield* runImport(
 				source,
 				(source === "hevy"
 					? [
@@ -543,137 +537,133 @@ it.each(["hevy", "strong_app"])(
 							"2026-01-02 08:00:00,Bad,3600,,Bench Press,2,bad,5,",
 						]
 				).join("\n"),
-			).pipe(
-				Effect.map((result) => {
-					const items = result.chunks.flatMap((chunk) => chunk.items);
-					expect(items).toHaveLength(1);
-					expect(items[0]?.recordId).toBe('["workout",1]');
-					expect(items[0]?.entities.find(({ alias }) => alias === "workout")).toMatchObject({
-						properties: {
-							comment: "First valid",
-							endedAt: "2026-01-01T03:30:00.000Z",
-							startedAt: "2026-01-01T02:30:00.000Z",
-						},
-					});
-					expect(
-						items[0]?.events
-							.filter((event) => event.eventSchemaSlug === "workout-set")
-							.map(({ properties, operationId, entityAlias }) => ({
-								properties,
-								operationId,
-								entityAlias,
-							})),
-					).toMatchObject([
-						{
-							entityAlias: "exercise-0",
-							operationId: '["workout",1,"set",0,0]',
-							properties: { weight: 90, setOrder: 0, occurrenceKey: 0, note: "First set" },
-						},
-						{
-							entityAlias: "exercise-0",
-							operationId: '["workout",1,"set",0,1]',
-							properties: { setOrder: 1, weight: 100, occurrenceKey: 0, note: "Last set" },
-						},
-						{
-							entityAlias: "exercise-1",
-							operationId: '["workout",1,"set",1,0]',
-							properties: { reps: 10, setOrder: 0, occurrenceKey: 1 },
-						},
-					]);
-					expect(result.chunks.flatMap(({ failures }) => failures)).toMatchObject([
-						{
-							itemIndex: 0,
-							sourceIdentifier: "1",
-							recordKind: "workouts",
-							operationId: '["fitness-source",0,"1"]',
-						},
-						{
-							itemIndex: 4,
-							sourceIdentifier: "5",
-							recordKind: "workouts",
-							operationId: '["fitness-source",4,"5"]',
-						},
-						{
-							itemIndex: 5,
-							sourceIdentifier: "6",
-							recordKind: "workouts",
-							operationId: '["fitness-source",5,"6"]',
-						},
-					]);
-				}),
-			),
-		),
+			);
+
+			const items = result.chunks.flatMap((chunk) => chunk.items);
+			expect(items).toHaveLength(1);
+			expect(items[0]?.recordId).toBe('["workout",1]');
+			expect(items[0]?.entities.find(({ alias }) => alias === "workout")).toMatchObject({
+				properties: {
+					comment: "First valid",
+					endedAt: "2026-01-01T03:30:00.000Z",
+					startedAt: "2026-01-01T02:30:00.000Z",
+				},
+			});
+			expect(
+				items[0]?.events
+					.filter((event) => event.eventSchemaSlug === "workout-set")
+					.map(({ properties, operationId, entityAlias }) => ({
+						properties,
+						operationId,
+						entityAlias,
+					})),
+			).toMatchObject([
+				{
+					entityAlias: "exercise-0",
+					operationId: '["workout",1,"set",0,0]',
+					properties: { weight: 90, setOrder: 0, occurrenceKey: 0, note: "First set" },
+				},
+				{
+					entityAlias: "exercise-0",
+					operationId: '["workout",1,"set",0,1]',
+					properties: { setOrder: 1, weight: 100, occurrenceKey: 0, note: "Last set" },
+				},
+				{
+					entityAlias: "exercise-1",
+					operationId: '["workout",1,"set",1,0]',
+					properties: { reps: 10, setOrder: 0, occurrenceKey: 1 },
+				},
+			]);
+			expect(result.chunks.flatMap(({ failures }) => failures)).toMatchObject([
+				{
+					itemIndex: 0,
+					sourceIdentifier: "1",
+					recordKind: "workouts",
+					operationId: '["fitness-source",0,"1"]',
+				},
+				{
+					itemIndex: 4,
+					sourceIdentifier: "5",
+					recordKind: "workouts",
+					operationId: '["fitness-source",4,"5"]',
+				},
+				{
+					itemIndex: 5,
+					sourceIdentifier: "6",
+					recordKind: "workouts",
+					operationId: '["fitness-source",5,"6"]',
+				},
+			]);
+		}),
 );
 
-it("applies more than one OpenScale batch with original row identities and measurement units", () =>
-	Effect.runPromise(
-		runImport(
-			"open_scale",
-			[
-				"dateTime,Weight,comment",
-				...Array.from(
-					{ length: 76 },
-					(_, index) =>
-						`2026-01-01T08:${String(index % 60).padStart(2, "0")}:00Z,${index === 55 ? "bad" : 70 + index},"note 🏋️"`,
-				),
-			].join("\n"),
-		).pipe(
-			Effect.map((result) => {
-				expect(result.chunks.flatMap((chunk) => chunk.items)).toHaveLength(75);
-				expect(result.chunks.flatMap((chunk) => chunk.failures)).toMatchObject([
-					{ itemIndex: 55, recordKind: "measurements" },
-				]);
-				expect(result.chunks.flatMap((chunk) => chunk.items).at(-1)?.recordId).toBe(
-					'["measurement",75]',
-				);
-				expect(result.output).toMatchObject({
-					summary: [{ recordKind: "measurements", counts: { created: 75, unsuccessful: 1 } }],
-				});
-				expect(
-					result.requests.filter(
-						(request) => request.kind === "activity" && request.name.startsWith("collect:"),
+it.effect(
+	"applies more than one OpenScale batch with original row identities and measurement units",
+	() =>
+		Effect.gen(function* () {
+			const result = yield* runImport(
+				"open_scale",
+				[
+					"dateTime,Weight,comment",
+					...Array.from(
+						{ length: 76 },
+						(_, index) =>
+							`2026-01-01T08:${String(index % 60).padStart(2, "0")}:00Z,${index === 55 ? "bad" : 70 + index},"note 🏋️"`,
 					),
-				).toHaveLength(1);
-			}),
-		),
-	));
+				].join("\n"),
+			);
+			expect(result.chunks.flatMap((chunk) => chunk.items)).toHaveLength(75);
+			expect(result.chunks.flatMap((chunk) => chunk.failures)).toMatchObject([
+				{ itemIndex: 55, recordKind: "measurements" },
+			]);
+			expect(result.chunks.flatMap((chunk) => chunk.items).at(-1)?.recordId).toBe(
+				'["measurement",75]',
+			);
+			expect(result.output).toMatchObject({
+				summary: [{ recordKind: "measurements", counts: { created: 75, unsuccessful: 1 } }],
+			});
+			expect(
+				result.requests.filter(
+					(request) => request.kind === "activity" && request.name.startsWith("collect:"),
+				),
+			).toHaveLength(1);
+		}),
+);
 
-it("keeps failures of one workout distinct when its only exercise cannot be imported", () =>
-	Effect.runPromise(
-		runImport(
+it.effect("keeps failures of one workout distinct when its only exercise cannot be imported", () =>
+	Effect.gen(function* () {
+		const result = yield* runImport(
 			"hevy",
 			[
 				"title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_order,weight_kg,reps,set_type,distance_m,duration_seconds",
 				"Push Day,2026-01-01T10:00:00,2026-01-01T11:00:00,,Mystery,,,1,,,normal,,",
 			].join("\n"),
-		).pipe(
-			Effect.map((result) => {
-				const failures = result.chunks.flatMap((chunk) => chunk.failures);
-				expect(failures.map(({ operationId }) => operationId)).toEqual([
-					'["fitness-source",0,"2026-01-01T10:00:00:Push Day:Mystery"]',
-					'["fitness-source",0,"2026-01-01T10:00:00:Push Day"]',
-				]);
-			}),
-		),
-	));
+		);
 
-it("keeps OpenScale failures distinct when rows share a timestamp", () =>
-	Effect.runPromise(
-		runImport(
+		const failures = result.chunks.flatMap((chunk) => chunk.failures);
+		expect(failures.map(({ operationId }) => operationId)).toEqual([
+			'["fitness-source",0,"2026-01-01T10:00:00:Push Day:Mystery"]',
+			'["fitness-source",0,"2026-01-01T10:00:00:Push Day"]',
+		]);
+	}),
+);
+
+it.effect("keeps OpenScale failures distinct when rows share a timestamp", () =>
+	Effect.gen(function* () {
+		const result = yield* runImport(
 			"open_scale",
 			["dateTime,Weight", "2026-01-01T08:00:00Z,bad", "2026-01-01T08:00:00Z,bad"].join("\n"),
-		).pipe(
-			Effect.map((result) => {
-				const failures = result.chunks.flatMap((chunk) => chunk.failures);
-				expect(failures).toHaveLength(2);
-				expect(new Set(failures.map(({ operationId }) => operationId)).size).toBe(2);
-			}),
-		),
-	));
+		);
 
-it("keeps equal-time OpenScale rows distinct and preserves an entry with 205 readings", () =>
-	Effect.runPromise(
-		runImport(
+		const failures = result.chunks.flatMap((chunk) => chunk.failures);
+		expect(failures).toHaveLength(2);
+		expect(new Set(failures.map(({ operationId }) => operationId)).size).toBe(2);
+	}),
+);
+
+it.effect("keeps equal-time OpenScale rows distinct and preserves an entry with 205 readings", () =>
+	Effect.gen(function* () {
+		const result = yield* runImport(
 			"open_scale",
 			[
 				[
@@ -692,90 +682,84 @@ it("keeps equal-time OpenScale rows distinct and preserves an entry with 205 rea
 					...Array.from({ length: 205 }, (_, index) => String(index + 1)),
 				].join(","),
 			].join("\n"),
-		).pipe(
-			Effect.map((result) => {
-				const items = result.chunks.flatMap((chunk) => chunk.items);
-				expect(items).toHaveLength(2);
-				expect(items.map(({ events }) => events.length)).toEqual([205, 205]);
-				expect(items.map(({ entities }) => entities[0]?.properties)).toEqual([
-					{ comment: "Before run", occurredAt: "2026-01-01T08:00:00.000Z" },
-					{ comment: "After run", occurredAt: "2026-01-01T08:00:00.000Z" },
-				]);
-				expect(new Set(items.map(({ entities }) => entities[0]?.operationId)).size).toBe(2);
-				expect(
-					items.every(({ events }) =>
-						events.every(({ sessionEntityAlias }) => sessionEntityAlias === "entry"),
-					),
-				).toBe(true);
-				expect(result.output).toMatchObject({
-					summary: [{ counts: { created: 2 }, recordKind: "measurements" }],
-				});
-			}),
-		),
-	));
+		);
 
-it("rejects an admitted parser pin that does not match the source before collecting", () =>
-	Effect.runPromise(
-		workflow
-			.run(
-				{
-					command,
-					source: "hevy",
-					runId: "run-1",
-					sourcePayloadHandle: "settings",
-					plan: { operation: "import", selection: { "source-parser": "import.open-scale" } },
-				},
-				makeWorkflowReplayHost([]),
-				{ metadata: {}, sandboxScriptId: "fitness-import" },
-			)
-			.pipe(
-				Effect.map((envelope) => {
-					expect(envelope).toEqual<unknown>(
-						objectContaining({
-							requests: [],
-							state: "failed",
-							error: stringContaining("plan does not match"),
-						}),
-					);
-				}),
+		const items = result.chunks.flatMap((chunk) => chunk.items);
+		expect(items).toHaveLength(2);
+		expect(items.map(({ events }) => events.length)).toEqual([205, 205]);
+		expect(items.map(({ entities }) => entities[0]?.properties)).toEqual([
+			{ comment: "Before run", occurredAt: "2026-01-01T08:00:00.000Z" },
+			{ comment: "After run", occurredAt: "2026-01-01T08:00:00.000Z" },
+		]);
+		expect(new Set(items.map(({ entities }) => entities[0]?.operationId)).size).toBe(2);
+		expect(
+			items.every(({ events }) =>
+				events.every(({ sessionEntityAlias }) => sessionEntityAlias === "entry"),
 			),
-	));
-
-it.each([
-	["empty-file", ""],
-	["unreadable-file", Uint8Array.of(0x44, 0xe9, 10)],
-])("stops with %s before reading any workout", (reason, upload) =>
-	Effect.runPromise(
-		Effect.flip(runImport("strong_app", upload)).pipe(
-			Effect.map((error) => {
-				expect(error).toMatchObject({ reason: { key: `import-failure.${reason}` } });
-			}),
-		),
-	),
+		).toBe(true);
+		expect(result.output).toMatchObject({
+			summary: [{ counts: { created: 2 }, recordKind: "measurements" }],
+		});
+	}),
 );
 
-it("restores a quoted measurement record across source and JSON capture windows without a full-file read", () => {
-	const comment = '🏋️x\n"quoted" '.repeat(40000).trim();
-	const csv = `dateTime,Weight,comment\r\n2026-01-01T08:00:00Z,72,"${comment.replaceAll('"', '""')}"\r\n2026-01-02T08:00:00Z,73,end`;
-	return Effect.runPromise(
-		runImport("open_scale", csv).pipe(
-			Effect.map((result) => {
-				const items = result.chunks.flatMap((chunk) => chunk.items);
-				expect(items.map((item) => item.itemIndex)).toEqual([0, 1]);
-				expect(items[0]?.entities[0]?.properties["comment"]).toBe(comment);
-				expect(items[1]?.entities[0]?.properties["comment"]).toBe("end");
-				expect(result.collectionOffsets.length).toBeGreaterThan(1);
-				expect(result.output).toMatchObject({
-					summary: [{ counts: { created: 2 }, recordKind: "measurements" }],
-				});
+it.effect("rejects an admitted parser pin that does not match the source before collecting", () =>
+	Effect.gen(function* () {
+		const envelope = yield* workflow.run(
+			{
+				command,
+				source: "hevy",
+				runId: "run-1",
+				sourcePayloadHandle: "settings",
+				plan: { operation: "import", selection: { "source-parser": "import.open-scale" } },
+			},
+			makeWorkflowReplayHost([]),
+			{ metadata: {}, sandboxScriptId: "fitness-import" },
+		);
+		expect(envelope).toEqual<unknown>(
+			objectContaining({
+				requests: [],
+				state: "failed",
+				error: stringContaining("plan does not match"),
 			}),
-		),
-	);
-});
+		);
+	}),
+);
 
-it("reports a workout above the operation bound while applying an independent workout", () =>
-	Effect.runPromise(
-		runImport(
+for (const [reason, upload] of [
+	["empty-file", ""],
+	["unreadable-file", Uint8Array.of(0x44, 0xe9, 10)],
+] as const) {
+	it.effect(`stops with ${reason} before reading any workout`, () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(runImport("strong_app", upload));
+			expect(error).toMatchObject({ reason: { key: `import-failure.${reason}` } });
+		}),
+	);
+}
+
+it.effect(
+	"restores a quoted measurement record across source and JSON capture windows without a full-file read",
+	() =>
+		Effect.gen(function* () {
+			const comment = '🏋️x\n"quoted" '.repeat(40000).trim();
+			const csv = `dateTime,Weight,comment\r\n2026-01-01T08:00:00Z,72,"${comment.replaceAll('"', '""')}"\r\n2026-01-02T08:00:00Z,73,end`;
+			const result = yield* runImport("open_scale", csv);
+
+			const items = result.chunks.flatMap((chunk) => chunk.items);
+			expect(items.map((item) => item.itemIndex)).toEqual([0, 1]);
+			expect(items[0]?.entities[0]?.properties["comment"]).toBe(comment);
+			expect(items[1]?.entities[0]?.properties["comment"]).toBe("end");
+			expect(result.collectionOffsets.length).toBeGreaterThan(1);
+			expect(result.output).toMatchObject({
+				summary: [{ counts: { created: 2 }, recordKind: "measurements" }],
+			});
+		}),
+);
+
+it.effect("reports a workout above the operation bound while applying an independent workout", () =>
+	Effect.gen(function* () {
+		const result = yield* runImport(
 			"strong_app",
 			[
 				"Date,Workout Name,Duration,Exercise Name,Set Order,Weight (kg),Reps",
@@ -785,20 +769,18 @@ it("reports a workout above the operation bound while applying an independent wo
 				),
 				"2026-01-02 08:00:00,Good,3600,Bench Press,0,100,5",
 			].join("\n"),
-		).pipe(
-			Effect.map((result) => {
-				expect(result.chunks.flatMap((chunk) => chunk.items).map((item) => item.recordId)).toEqual([
-					'["workout",1001]',
-				]);
-				expect(result.chunks.flatMap((chunk) => chunk.failures)).toMatchObject([
-					{ itemIndex: 0, recordKind: "workouts", stage: "input_transformation" },
-				]);
-				expect(result.output).toMatchObject({
-					summary: [
-						{ recordKind: "workouts", counts: { created: 1, unsuccessful: 1 } },
-						{ counts: { created: 1 }, recordKind: "workout-sets" },
-					],
-				});
-			}),
-		),
-	));
+		);
+		expect(result.chunks.flatMap((chunk) => chunk.items).map((item) => item.recordId)).toEqual([
+			'["workout",1001]',
+		]);
+		expect(result.chunks.flatMap((chunk) => chunk.failures)).toMatchObject([
+			{ itemIndex: 0, recordKind: "workouts", stage: "input_transformation" },
+		]);
+		expect(result.output).toMatchObject({
+			summary: [
+				{ recordKind: "workouts", counts: { created: 1, unsuccessful: 1 } },
+				{ counts: { created: 1 }, recordKind: "workout-sets" },
+			],
+		});
+	}),
+);

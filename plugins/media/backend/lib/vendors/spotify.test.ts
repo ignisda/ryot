@@ -1,11 +1,12 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect } from "bun:test";
 
 import { Effect } from "@ryot-io/plugin-kit/effect";
+import { it } from "@ryot-io/testing/effect-test";
 
 import { spotifyPage } from "./spotify";
 
 describe("Spotify inventory pages", () => {
-	it.each([
+	it.effect.each([
 		{ total: -1, items: [] },
 		{ total: 3, offset: 0, items: [{ id: "t1" }] },
 		{
@@ -28,19 +29,15 @@ describe("Spotify inventory pages", () => {
 			next: "https://api.spotify.com/v1/albums/a/tracks?offset=2",
 		},
 	])("rejects inconsistent pagination metadata", (page) =>
-		Effect.runPromise(
-			spotifyPage(page, 1, null).pipe(
-				Effect.flip,
-				Effect.map((error) => {
-					expect(error.message).toContain("Spotify");
-				}),
-			),
-		),
+		Effect.gen(function* () {
+			const error = yield* spotifyPage(page, 1, null).pipe(Effect.flip);
+			expect(error.message).toContain("Spotify");
+		}),
 	);
 
-	it("uses the returned count instead of the requested limit for the next offset", () =>
-		Effect.runPromise(
-			spotifyPage(
+	it.effect("uses the returned count instead of the requested limit for the next offset", () =>
+		Effect.gen(function* () {
+			const page = yield* spotifyPage(
 				{
 					total: 5,
 					offset: 1,
@@ -49,11 +46,9 @@ describe("Spotify inventory pages", () => {
 				},
 				1,
 				5,
-			).pipe(
-				Effect.map((page) => {
-					expect(page.nextOffset).toBe(3);
-					expect(page.total).toBe(5);
-				}),
-			),
-		));
+			);
+			expect(page.nextOffset).toBe(3);
+			expect(page.total).toBe(5);
+		}),
+	);
 });

@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 
 import type { LogEntry, ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
-import { Effect } from "@ryot-io/plugin-kit/effect";
+import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { UTC } from "@ryot-io/plugin-kit/schema";
 import { it } from "@ryot-io/testing/effect-test";
 
@@ -99,54 +99,53 @@ const createHost = (options: {
 	});
 
 describe("radarr-push sandbox script", () => {
-	it("adds a TMDB movie to each matching Radarr integration", () => {
-		const calls: HttpCall[] = [];
-		const host = createHost({
-			entity: movieEntity,
-			httpCall: createHttpCall(calls),
-			integrations: [radarrIntegration],
-		});
-		return Effect.runPromise(
-			runAutomation(host, { entityId: "movie-1", entitySchemaSlug: "movie" }).pipe(
-				Effect.map(() => {
-					expect(calls).toHaveLength(1);
-					expect(calls[0]?.method).toBe("POST");
-					expect(calls[0]?.url).toBe("http://radarr.local/api/v3/movie");
-					expect(calls[0]?.options["headers"]).toEqual({
-						"X-Api-Key": "radarr-key",
-						"Content-Type": "application/json",
-					});
-					expect(JSON.parse(String(calls[0]?.options["body"]))).toEqual({
-						tmdbId: 603,
-						tags: [3, 7],
-						monitored: true,
-						qualityProfileId: 4,
-						rootFolderPath: "/movies",
-						addOptions: { searchForMovie: true },
-					});
-					return undefined;
-				}),
-			),
-		);
-	});
-
-	it("no-ops for non-movies, non-TMDB entities, and unmatched collections", () => {
-		const calls: HttpCall[] = [];
-		const httpCall = createHttpCall(calls);
-		const base = { httpCall, integrations: [radarrIntegration] };
-		const unmatched = integrationRecord({
-			provider: "radarr",
-			providerSpecifics: {
-				tagIds: [3, 7],
-				profileId: "4",
-				apiKey: "radarr-key",
+	it.effect("adds a TMDB movie to each matching Radarr integration", () =>
+		Effect.gen(function* () {
+			const calls: HttpCall[] = [];
+			const host = createHost({
+				entity: movieEntity,
+				httpCall: createHttpCall(calls),
+				integrations: [radarrIntegration],
+			});
+			yield* runAutomation(host, { entityId: "movie-1", entitySchemaSlug: "movie" });
+			expect(calls).toHaveLength(1);
+			expect(calls[0]?.method).toBe("POST");
+			expect(calls[0]?.url).toBe("http://radarr.local/api/v3/movie");
+			expect(calls[0]?.options["headers"]).toEqual({
+				"X-Api-Key": "radarr-key",
+				"Content-Type": "application/json",
+			});
+			const body = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(
+				calls[0]?.options["body"],
+			);
+			expect(body).toEqual({
+				tmdbId: 603,
+				tags: [3, 7],
+				monitored: true,
+				qualityProfileId: 4,
 				rootFolderPath: "/movies",
-				syncCollectionIds: ["other"],
-				baseUrl: "http://radarr.local",
-			},
-		});
-		return Effect.runPromise(
-			Effect.all(
+				addOptions: { searchForMovie: true },
+			});
+		}),
+	);
+
+	it.effect("no-ops for non-movies, non-TMDB entities, and unmatched collections", () =>
+		Effect.gen(function* () {
+			const calls: HttpCall[] = [];
+			const httpCall = createHttpCall(calls);
+			const base = { httpCall, integrations: [radarrIntegration] };
+			const unmatched = integrationRecord({
+				provider: "radarr",
+				providerSpecifics: {
+					tagIds: [3, 7],
+					profileId: "4",
+					apiKey: "radarr-key",
+					rootFolderPath: "/movies",
+					syncCollectionIds: ["other"],
+					baseUrl: "http://radarr.local",
+				},
+			});
+			yield* Effect.all(
 				[
 					runAutomation(createHost({ ...base, entity: movieEntity }), {
 						entityId: "show-1",
@@ -165,32 +164,24 @@ describe("radarr-push sandbox script", () => {
 					}),
 				],
 				{ concurrency: "unbounded" },
-			).pipe(
-				Effect.map(() => {
-					expect(calls).toHaveLength(0);
-					return undefined;
-				}),
-			),
-		);
-	});
+			);
+			expect(calls).toHaveLength(0);
+		}),
+	);
 
-	it("honors the user's disabled-integration preference", () => {
-		const calls: HttpCall[] = [];
-		const host = createHost({
-			entity: movieEntity,
-			disableIntegrations: true,
-			httpCall: createHttpCall(calls),
-			integrations: [radarrIntegration],
-		});
-		return Effect.runPromise(
-			runAutomation(host, { entityId: "movie-1", entitySchemaSlug: "movie" }).pipe(
-				Effect.map(() => {
-					expect(calls).toHaveLength(0);
-					return undefined;
-				}),
-			),
-		);
-	});
+	it.effect("honors the user's disabled-integration preference", () =>
+		Effect.gen(function* () {
+			const calls: HttpCall[] = [];
+			const host = createHost({
+				entity: movieEntity,
+				disableIntegrations: true,
+				httpCall: createHttpCall(calls),
+				integrations: [radarrIntegration],
+			});
+			yield* runAutomation(host, { entityId: "movie-1", entitySchemaSlug: "movie" });
+			expect(calls).toHaveLength(0);
+		}),
+	);
 
 	it.effect("treats an expected Radarr HTTP failure as non-fatal", () =>
 		Effect.gen(function* () {

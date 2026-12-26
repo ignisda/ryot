@@ -1,10 +1,11 @@
-import { expect, it } from "bun:test";
+import { expect } from "bun:test";
 
 import type { ChangeSet } from "@ryot-io/plugin-backend-sdk/core";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { EntityId } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
+import { it } from "@ryot-io/testing/effect-test";
 
 import type { WorkoutEditorBaselineSchema } from "../../shared/workout-editor-recipes";
 import { encodeWorkoutEditorBaseline } from "../../shared/workout-editor-recipes";
@@ -62,8 +63,9 @@ const responses: Record<string, ReturnType<typeof rows>> = {
 	]),
 };
 
-it("changes only workout times, moves occurrences to the new start and the completion to the new end, and sets or clears duration", () =>
-	Effect.runPromise(
+it.effect(
+	"changes only workout times, moves occurrences to the new start and the completion to the new end, and sets or clears duration",
+	() =>
 		Effect.gen(function* () {
 			const commands: ChangeSet[] = [];
 			const host = defineSandboxTestHost(manifest, {
@@ -132,4 +134,4 @@ it("changes only workout times, moves occurrences to the new start and the compl
 			});
 			expect(commands[0]?.events?.changes).toHaveLength(2);
 		}),
-	));
+);

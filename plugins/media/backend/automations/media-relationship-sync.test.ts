@@ -91,128 +91,125 @@ const execute = (
 const run = (value: ReturnType<typeof input>) =>
 	execute(value).pipe(Effect.map(({ signals }) => signals));
 
-it("emits one season-count signal from the batch leader on a net count change", () =>
-	Effect.runPromise(
-		run(input({})).pipe(
-			Effect.map((signals) => {
-				expect(signals).toEqual([
-					{
-						discriminator: "batch-1",
-						subjectEntityId: EntityId.make("show-1"),
-						schemaSlug: "media.season-count.changed",
-						properties: { oldCount: 2, newCount: 3, entityName: "Severance" },
-					},
-				]);
-				return undefined;
-			}),
-		),
-	));
-
-it("emits aggregate episode discovery with the created count and season", () =>
-	run(
-		input({
-			afterCount: 5,
-			beforeCount: 2,
-			createdCount: 3,
-			relationshipSchemaSlug: "show-season-to-show-episode",
-			parentEntity: {
-				name: "Season 2",
-				properties: { seasonNumber: 2 },
-				entitySchemaSlug: "show-season",
-				entitySchemaPluginId: "media-owner",
+it.effect("emits one season-count signal from the batch leader on a net count change", () =>
+	Effect.gen(function* () {
+		const signals = yield* run(input({}));
+		expect(signals).toEqual([
+			{
+				discriminator: "batch-1",
+				subjectEntityId: EntityId.make("show-1"),
+				schemaSlug: "media.season-count.changed",
+				properties: { oldCount: 2, newCount: 3, entityName: "Severance" },
 			},
-		}),
-	).pipe(
-		Effect.map((signals) => {
-			expect(signals[0]).toMatchObject({
-				schemaSlug: "media.episode.discovered",
-				properties: {
-					newCount: 5,
-					oldCount: 2,
-					seasonNumber: 2,
-					discoveredCount: 3,
-					entityName: "Severance",
+		]);
+	}),
+);
+
+it.effect("emits aggregate episode discovery with the created count and season", () =>
+	Effect.gen(function* () {
+		const signals = yield* run(
+			input({
+				afterCount: 5,
+				beforeCount: 2,
+				createdCount: 3,
+				relationshipSchemaSlug: "show-season-to-show-episode",
+				parentEntity: {
+					name: "Season 2",
+					properties: { seasonNumber: 2 },
+					entitySchemaSlug: "show-season",
+					entitySchemaPluginId: "media-owner",
 				},
-			});
-			return undefined;
-		}),
-		Effect.runPromise,
-	));
-
-it("does not treat a podcast parent as season context", () =>
-	run(
-		input({
-			relationshipSchemaSlug: "podcast-to-podcast-episode",
-			parentEntity: {
-				name: "Special Podcast",
-				entitySchemaSlug: "podcast",
-				properties: { seasonNumber: 0 },
-				entitySchemaPluginId: "media-owner",
-			},
-		}),
-	).pipe(
-		Effect.map((signals) => {
-			expect(signals[0]?.["properties"]).toEqual({
-				oldCount: 2,
-				newCount: 3,
-				discoveredCount: 1,
-				entityName: "Severance",
-			});
-			return undefined;
-		}),
-		Effect.runPromise,
-	));
-
-it("stays silent without the leader, on first population, without net changes, and for specials", () =>
-	Effect.runPromise(
-		Effect.all(
-			[
-				run(input({ isLeader: false })),
-				run(input({ rootPreviouslyPopulated: false })),
-				run(input({ afterCount: 2, beforeCount: 2 })),
-				run(
-					input({
-						relationshipSchemaSlug: "show-season-to-show-episode",
-						parentEntity: {
-							name: "Season Zero",
-							properties: { seasonNumber: 0 },
-							entitySchemaSlug: "show-season",
-							entitySchemaPluginId: "media-owner",
-						},
-					}),
-				),
-				run(
-					input({
-						relationshipSchemaSlug: "show-season-to-show-episode",
-						parentEntity: {
-							properties: { seasonNumber: 2 },
-							entitySchemaSlug: "show-season",
-							name: "Bonus Specials Collection",
-							entitySchemaPluginId: "media-owner",
-						},
-					}),
-				),
-			],
-			{ concurrency: "unbounded" },
-		).pipe(Effect.map((signals) => expect(signals).toEqual([[], [], [], [], []]))),
-	));
-
-it("refreshes library summaries of the population root when links are created, including on first population, and not when they are only updated", () =>
-	Effect.runPromise(
-		Effect.all([
-			execute(input({ followers: 1 })),
-			execute(input({ rootPreviouslyPopulated: false })),
-			execute(input({ update: true, followers: 1 })),
-		]).pipe(
-			Effect.map((results) => {
-				expect(results.map(({ folds }) => folds)).toEqual([
-					{ scope: "all-users", entityIds: [EntityId.make("show-1")] },
-					{ scope: "all-users", entityIds: [EntityId.make("show-1")] },
-					undefined,
-				]);
 			}),
-		),
-	));
+		);
+		expect(signals[0]).toMatchObject({
+			schemaSlug: "media.episode.discovered",
+			properties: {
+				newCount: 5,
+				oldCount: 2,
+				seasonNumber: 2,
+				discoveredCount: 3,
+				entityName: "Severance",
+			},
+		});
+	}),
+);
+
+it.effect("does not treat a podcast parent as season context", () =>
+	Effect.gen(function* () {
+		const signals = yield* run(
+			input({
+				relationshipSchemaSlug: "podcast-to-podcast-episode",
+				parentEntity: {
+					name: "Special Podcast",
+					entitySchemaSlug: "podcast",
+					properties: { seasonNumber: 0 },
+					entitySchemaPluginId: "media-owner",
+				},
+			}),
+		);
+		expect(signals[0]?.["properties"]).toEqual({
+			oldCount: 2,
+			newCount: 3,
+			discoveredCount: 1,
+			entityName: "Severance",
+		});
+	}),
+);
+
+it.effect(
+	"stays silent without the leader, on first population, without net changes, and for specials",
+	() =>
+		Effect.gen(function* () {
+			const signals = yield* Effect.all(
+				[
+					run(input({ isLeader: false })),
+					run(input({ rootPreviouslyPopulated: false })),
+					run(input({ afterCount: 2, beforeCount: 2 })),
+					run(
+						input({
+							relationshipSchemaSlug: "show-season-to-show-episode",
+							parentEntity: {
+								name: "Season Zero",
+								properties: { seasonNumber: 0 },
+								entitySchemaSlug: "show-season",
+								entitySchemaPluginId: "media-owner",
+							},
+						}),
+					),
+					run(
+						input({
+							relationshipSchemaSlug: "show-season-to-show-episode",
+							parentEntity: {
+								properties: { seasonNumber: 2 },
+								entitySchemaSlug: "show-season",
+								name: "Bonus Specials Collection",
+								entitySchemaPluginId: "media-owner",
+							},
+						}),
+					),
+				],
+				{ concurrency: "unbounded" },
+			);
+			expect(signals).toEqual([[], [], [], [], []]);
+		}),
+);
+
+it.effect(
+	"refreshes library summaries of the population root when links are created, including on first population, and not when they are only updated",
+	() =>
+		Effect.gen(function* () {
+			const results = yield* Effect.all([
+				execute(input({ followers: 1 })),
+				execute(input({ rootPreviouslyPopulated: false })),
+				execute(input({ update: true, followers: 1 })),
+			]);
+			expect(results.map(({ folds }) => folds)).toEqual([
+				{ scope: "all-users", entityIds: [EntityId.make("show-1")] },
+				{ scope: "all-users", entityIds: [EntityId.make("show-1")] },
+				undefined,
+			]);
+		}),
+);
 
 it.effect("refreshes the show of an episode linked without population context", () =>
 	execute(
