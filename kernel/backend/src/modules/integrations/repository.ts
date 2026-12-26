@@ -106,19 +106,6 @@ export class IntegrationsRepository extends Context.Service<IntegrationsReposito
 		make: Effect.gen(function* () {
 			const database = yield* DatabaseSession;
 			const auth = yield* AuthRepository;
-			const hasAnyForUser = Effect.fn("IntegrationsRepository.hasAnyForUser")(function* (
-				userId: UserId,
-			) {
-				const [row] = yield* database.run((db) =>
-					db
-						.select({ id: schema.integration.id })
-						.from(schema.integration)
-						.where(eq(schema.integration.userId, userId))
-						.limit(1),
-				);
-				return row !== undefined;
-			});
-
 			const lockInstallationPlugin = Effect.fn(function* (pluginInstallationId: null | string) {
 				if (pluginInstallationId === null) {
 					return;
@@ -738,7 +725,6 @@ export class IntegrationsRepository extends Context.Service<IntegrationsReposito
 				insertMany,
 				listForBackup,
 				createForUser,
-				hasAnyForUser,
 				updateForUser,
 				deleteForUser,
 				isUserDisabled,

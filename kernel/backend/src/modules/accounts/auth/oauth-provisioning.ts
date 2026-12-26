@@ -13,7 +13,7 @@ import {
 	OAUTH_NATIVE_LOGOUT_CALLBACK_URIS,
 	OAUTH_WEB_CLIENT_ID,
 } from "@ryot-io/contract/oauth";
-import { Context, DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Option } from "effect";
 
 import { AppConfig } from "#platform/config/service";
 import { DatabaseSession } from "#platform/db/session";
@@ -182,16 +182,3 @@ export const makeOAuthProvisioningService = Effect.gen(function* () {
 	});
 	return { provision };
 });
-
-export class InternalOAuthProvisioningComplete extends Context.Service<InternalOAuthProvisioningComplete>()(
-	"@ryot-io/kernel-backend/modules/accounts/auth/oauth-provisioning/InternalOAuthProvisioningComplete",
-	{
-		make: Effect.gen(function* () {
-			const provisioning = yield* makeOAuthProvisioningService;
-			yield* provisioning.provision();
-			return { done: true as const };
-		}),
-	},
-) {
-	static readonly layer = Layer.effect(this, this.make);
-}

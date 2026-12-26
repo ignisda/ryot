@@ -7,7 +7,6 @@ import { DateTime, Effect } from "effect";
 import { applicableEnrichmentRequest } from "#modules/entities/enrichment/applicable-request";
 import { DatabaseSession } from "#platform/db/session";
 import type { DeferredCompletion } from "#platform/jobs/completion";
-import { user } from "#schema/tables/auth";
 import { plugin, sandboxProvider } from "#schema/tables/core";
 import { entityEnrichmentRequest as table } from "#schema/tables/enrichment";
 import { entity } from "#schema/tables/entities";
@@ -52,15 +51,6 @@ export const makeEnrichmentRequestsRepository = Effect.gen(function* () {
 	const get = Effect.fn("EnrichmentRequestsRepository.get")(function* (id: string) {
 		const [row] = yield* session.run((db) => db.select().from(table).where(eq(table.id, id)));
 		return row ?? null;
-	});
-	const account = Effect.fn("EnrichmentRequestsRepository.account")(function* (userId: UserId) {
-		const [row] = yield* session.run((db) =>
-			db
-				.select({ token: user.id, disabledAt: user.disabledAt })
-				.from(user)
-				.where(eq(user.id, userId)),
-		);
-		return row?.disabledAt === null ? userId : null;
 	});
 	const ensure = Effect.fn("EnrichmentRequestsRepository.ensure")(function* (
 		input: EnrichmentRequestInput,
@@ -429,7 +419,6 @@ export const makeEnrichmentRequestsRepository = Effect.gen(function* () {
 		ensure,
 		update,
 		latest,
-		account,
 		isLatest,
 		followers,
 		lockTarget,

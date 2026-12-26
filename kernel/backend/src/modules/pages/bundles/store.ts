@@ -41,7 +41,6 @@ export class ClientArtifactStore extends Context.Service<ClientArtifactStore>()(
 				describe,
 				findFile,
 				isPublic: (hash: string) => image.publicArtifactHashes.has(hash),
-				exists: (hash: string) => Effect.map(describe(hash), (metadata) => metadata !== null),
 			};
 		}),
 	},

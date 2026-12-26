@@ -74,18 +74,6 @@ export class NotificationsRepository extends Context.Service<NotificationsReposi
 	{
 		make: Effect.gen(function* () {
 			const database = yield* DatabaseSession;
-			const hasAnyForUser = Effect.fn("NotificationsRepository.hasAnyForUser")(function* (
-				userId: UserId,
-			) {
-				const [row] = yield* database.run((db) =>
-					db
-						.select({ id: schema.notificationChannel.id })
-						.from(schema.notificationChannel)
-						.where(eq(schema.notificationChannel.userId, userId))
-						.limit(1),
-				);
-				return row !== undefined;
-			});
 			const findForUser = Effect.fn("NotificationsRepository.findForUser")(function* (input: {
 				userId: UserId;
 				channelId: NotificationChannelId;
@@ -217,7 +205,6 @@ export class NotificationsRepository extends Context.Service<NotificationsReposi
 
 			return {
 				findForUser,
-				hasAnyForUser,
 				createForUser,
 				deleteForUser,
 				updateForUser,

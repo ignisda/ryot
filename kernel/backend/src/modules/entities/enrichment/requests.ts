@@ -140,7 +140,6 @@ export class EnrichmentRequests extends Context.Service<EnrichmentRequests>()(
 				get: repository.get,
 				prune: repository.prune,
 				latest: repository.latest,
-				account: repository.account,
 				isLatest: repository.isLatest,
 				lockTarget: repository.lockTarget,
 				ownsWrites: repository.ownsWrites,

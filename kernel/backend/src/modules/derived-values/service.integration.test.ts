@@ -1017,9 +1017,9 @@ layer(testLayer)((test) => {
 					const marks = yield* FoldMarks;
 					const sorted = [...ids].sort();
 					yield* background((transaction) =>
-						marks.markSubjects(
+						marks.markRelationshipSources(
 							transaction,
-							sorted.map((entityId) => ({ userId, entityId })),
+							sorted.map((sourceEntityId) => ({ userId, sourceEntityId })),
 						),
 					);
 					const applied: Array<string> = [];
@@ -1033,9 +1033,9 @@ layer(testLayer)((test) => {
 						yield* writer((transaction, input) => {
 							const subjects = input.changes.map((change) => change.itemIdentity);
 							applied.push(...subjects);
-							return marks.markSubjects(
+							return marks.markRelationshipSources(
 								transaction,
-								subjects.map((entityId) => ({ userId, entityId: EntityId.make(entityId) })),
+								subjects.map((sourceEntityId) => ({ userId, sourceEntityId })),
 							);
 						}),
 					);
@@ -1064,7 +1064,7 @@ layer(testLayer)((test) => {
 					);
 					const marks = yield* FoldMarks;
 					const refold = (transaction: WriteTransaction) =>
-						marks.markSubjects(transaction, [{ userId, entityId: first }]);
+						marks.markRelationshipSources(transaction, [{ userId, sourceEntityId: first }]);
 					yield* background(refold);
 					assertExitFails(
 						yield* Effect.exit(
@@ -1132,7 +1132,7 @@ layer(testLayer)((test) => {
 			Effect.scoped(
 				Effect.gen(function* () {
 					const session = yield* DatabaseSession;
-					const { first, recorded, installed } = yield* setup(listingFold(session));
+					const { first, second, recorded, installed } = yield* setup(listingFold(session));
 					const { pluginId } = installed;
 					const [, changed, removed] = yield* write((transaction) =>
 						createValues(transaction, pluginId, first, ["kept", "changed", "removed"]),
@@ -1156,7 +1156,11 @@ layer(testLayer)((test) => {
 					const incremental = yield* derived(first);
 					const marks = yield* FoldMarks;
 					yield* write((transaction) =>
-						marks.markSubjects(transaction, [{ userId, entityId: first }]),
+						marks.absorb(transaction, {
+							userId,
+							ids: new Map(),
+							references: [{ into: first, from: second }],
+						}),
 					);
 					expect(recorded.at(-1)?.changes).toBeNull();
 					expect(yield* derived(first)).toEqual(incremental);
@@ -1310,7 +1314,7 @@ layer(testLayer)((test) => {
 						createValues(transaction, pluginId, first, ["trigger"]),
 					);
 					const refold = yield* writer((transaction) =>
-						marks.markRefolds(transaction, [{ userId, entityId: first }]),
+						marks.markRelationshipSources(transaction, [{ userId, sourceEntityId: first }]),
 					);
 					const interfering = yield* Ref.make(true);
 					const interfered: FoldWriter = {

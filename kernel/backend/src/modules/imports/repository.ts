@@ -322,19 +322,6 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 				},
 			);
 
-			const createIntegrationRun = Effect.fn("ImportsRepository.createIntegrationRun")(
-				function* (input: {
-					userId: UserId;
-					source: ImportRunSource;
-					integrationId: IntegrationId;
-					integrationLot: IntegrationLot;
-					pluginInstallationId: null | string;
-					inputSummary: Record<string, unknown>;
-				}) {
-					return yield* insertRun({ ...input, admissionKey: null });
-				},
-			);
-
 			const createIntegrationRunIfIdle = Effect.fn("ImportsRepository.createIntegrationRunIfIdle")(
 				function* (input: {
 					userId: UserId;
@@ -357,7 +344,7 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 						return null;
 					}
 					return yield* database
-						.savepoint(createIntegrationRun({ ...input, integrationLot: "yank" }))
+						.savepoint(insertRun({ ...input, admissionKey: null, integrationLot: "yank" }))
 						.pipe(
 							Effect.catchIf(isUniqueConstraintError("import_run_integration_active_unique"), () =>
 								Effect.succeed(null),
@@ -2310,7 +2297,6 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				reserveIngestionPins,
 				clearPayloadRecovery,
 				releaseIngestionPins,
-				createIntegrationRun,
 				getRunControlForUser,
 				findRunByAdmissionKey,
 				putSettlementActivity,

@@ -12,12 +12,12 @@ import { Effect } from "effect";
 
 import { PluginConfigRevisions } from "../configuration/revisions";
 import { PluginInstallationRepository } from "../installations/repository";
-import { PluginRepository } from "../packages/repository";
 import {
 	installRevisionPackage,
 	revisionDatabaseLayer,
 	revisionPackage,
 } from "../packages/revision.test-support";
+import { setEnvironmentConfigRevision } from "../store.test-support";
 import { SourceCatalog } from "./sources";
 
 const owner = UserId.make("owner");
@@ -186,10 +186,7 @@ describe("revision-backed import sources", () => {
 						pluginRevisionId: installed.revisionId,
 						properties: { token: "environment-secret" },
 					});
-					yield* (yield* PluginRepository).setEnvironmentConfigRevision(
-						installed.pluginId,
-						configRevisionId,
-					);
+					yield* setEnvironmentConfigRevision(installed.pluginId, configRevisionId);
 					expect(yield* configuredKeys).toEqual(["token"]);
 				}),
 			testTimeout,

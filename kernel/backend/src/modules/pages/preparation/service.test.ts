@@ -210,7 +210,6 @@ const recordingDependenciesLayer = Layer.effectContext(
 				ClientArtifactStore.of({
 					findFile: () => Effect.succeed(null),
 					isPublic: (hash) => !privateHashes.has(hash),
-					exists: (hash) => Effect.succeed(artifacts.has(hash)),
 					describe: (hash) => {
 						const description = artifacts.get(hash);
 						return Effect.succeed(

@@ -1062,16 +1062,7 @@ export class EventMutations extends Context.Service<EventMutations>()(
 					}
 					return value;
 				});
-			return {
-				fold,
-				prepare,
-				persist,
-				transaction,
-				captureGroups,
-				persistBatches,
-				applyFoldChanges,
-				lockPreparedChanges,
-			};
+			return { fold, prepare, transaction, captureGroups, persistBatches, lockPreparedChanges };
 		}),
 	},
 ) {

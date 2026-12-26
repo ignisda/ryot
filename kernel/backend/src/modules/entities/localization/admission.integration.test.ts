@@ -66,8 +66,7 @@ const harness = Effect.fnUntraced(function* (
 		scripts: revisionScripts(manifest, "one"),
 	});
 	const userId = UserId.make("owner");
-	const account = yield* requests.account(userId);
-	assert(account);
+
 	const provider = yield* runtime.findProviderAvailableToUserByReference(userId, {
 		slug: `${slug}-provider`,
 		owner: definitionOwner(installed.pluginId),

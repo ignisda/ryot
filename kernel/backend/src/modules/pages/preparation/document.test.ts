@@ -132,7 +132,6 @@ const documentDependenciesLayer = Layer.effectContext(
 			ClientArtifactStore.of({
 				findFile: () => Effect.succeed(null),
 				isPublic: (hash) => hash === "a".repeat(64),
-				exists: (hash) => Effect.succeed(description.has(hash)),
 				describe: (hash) => {
 					if (!description.has(hash)) {
 						return Effect.succeed(null);

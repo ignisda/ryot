@@ -133,7 +133,19 @@ layer(services)((test) => {
 					imageInput: true,
 					model: "changed",
 				});
-				const effective = yield* providers.effective(owner);
+				const metadata = yield* providers.metadata(owner);
+				assert(metadata);
+				const consentId = yield* (yield* DatabaseSession).transaction(
+					providers.admit(owner, {
+						text: "test",
+						requestId: "retained",
+						approveBinding: metadata.binding,
+					}),
+				);
+				const effective = yield* providers.authorized(owner, {
+					consentId,
+					conversationId: "retained",
+				});
 				assert(effective?.apiKey);
 				expect(Redacted.value(effective.apiKey)).toBe("user-secret");
 				yield* providers.remove(owner, "standard");
@@ -298,7 +310,7 @@ layer(services)((test) => {
 					}),
 				);
 				assertExitFails(
-					yield* Effect.exit(providers.effective(other)),
+					yield* Effect.exit(providers.metadata(other)),
 					new AssistantError({ reason: { code: "provider-unavailable" } }),
 				);
 				yield* session.run((db) => db.delete(pluginConfigEncryptionKey));

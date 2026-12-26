@@ -14,7 +14,6 @@ import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { IngestionExecution } from "#modules/imports/execution-service";
 import { ImportsRepository } from "#modules/imports/repository";
-import { ImportsService } from "#modules/imports/service";
 import { makeAccountAdmission } from "#modules/mutations/account-admission";
 import { dispatchAdmittedWorkflow } from "#modules/mutations/workflow-dispatch";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
@@ -39,7 +38,7 @@ export class OperationalGateService extends Context.Service<OperationalGateServi
 		make: Effect.gen(function* () {
 			const engine = yield* WorkflowEngine;
 			const session = yield* DatabaseSession;
-			const imports = yield* ImportsService;
+
 			const repository = yield* ImportsRepository;
 			const ingestion = yield* IngestionExecution;
 			const gateRepository = yield* makeOperationalGateRepository;
@@ -69,7 +68,7 @@ export class OperationalGateService extends Context.Service<OperationalGateServi
 				)?.scriptSlug;
 				const script =
 					scriptSlug &&
-					(yield* pluginRuntime.findScriptInAvailablePlugin(installation, scriptSlug));
+					(yield* pluginRuntime.findRevisionScript(installation.pluginRevisionId, scriptSlug));
 				if (!script) {
 					return yield* new TestSupportBadRequest({
 						reason: {
@@ -78,13 +77,24 @@ export class OperationalGateService extends Context.Service<OperationalGateServi
 						},
 					});
 				}
-				const run = yield* imports.createManualRun({
-					admissionKey: null,
-					source: input.source,
-					userId: input.executingUserId,
-					pluginInstallationId: installation.installationId,
-					inputSummary: { itemCount: input.itemCount, kind: "workflow-load-operational-gate" },
-				});
+				const run = yield* session.transaction(
+					admission
+						.admitAccount(input.executingUserId)
+						.pipe(
+							Effect.andThen(
+								repository.createManualRun({
+									admissionKey: null,
+									source: input.source,
+									userId: input.executingUserId,
+									pluginInstallationId: installation.installationId,
+									inputSummary: {
+										itemCount: input.itemCount,
+										kind: "workflow-load-operational-gate",
+									},
+								}),
+							),
+						),
+				);
 				const startedAt = yield* DateTime.nowAsDate;
 				const occurredAt = IsoUtcString.make(startedAt.toISOString());
 				const rootExecutionId = AutomationExecutionId.make(`${run.id}-workflow-load`);

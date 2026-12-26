@@ -313,18 +313,21 @@ layer(
 							extraSettings: { disableOnContinuousErrors: false },
 						}),
 				);
-				const owner = yield* database.transaction(
-					repository.createIntegrationRun({
-						userId,
-						integrationId,
-						inputSummary: {},
-						source: "data-json",
-						integrationLot: "sink",
-						pluginInstallationId: null,
-					}),
+				const [owner] = yield* database.run((db) =>
+					db
+						.insert(tables.importRun)
+						.values({
+							userId,
+							integrationId,
+							inputSummary: {},
+							source: "data-json",
+							integrationLot: "sink",
+						})
+						.returning(),
 				);
+				assert(owner);
 				const before = yield* repository.captureIntegrationRecoveryCutoff();
-				expect(before >= owner.createdAt).toBe(true);
+				expect(before >= owner.createdAt.toISOString()).toBe(true);
 				expect(before > (yield* DateTime.nowAsDate).toISOString()).toBe(true);
 				const recovered = [];
 				let after: null | IngestionRecoveryCursor = null;
@@ -334,7 +337,7 @@ layer(
 					recovered.push(...page.runs.map((run) => run.runId));
 					after = page.next;
 				} while (after);
-				expect(recovered).toContain(owner.id);
+				expect(recovered).toContain(ImportRunId.make(owner.id));
 			}),
 		testTimeout,
 	);

@@ -14,7 +14,6 @@ export const translationOperation = {
 	job: EntityTranslationJob,
 	inputs: "translationInputs",
 	generation: "contentGeneration",
-	script: "resolveUserTranslateScript",
 } satisfies ProviderOperation;
 
 export const TranslationRequestPayload = Schema.Struct({

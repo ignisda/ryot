@@ -101,7 +101,7 @@ layer(storeLayer)((test) => {
 				expect((yield* store.findFile(shippedHash, file.name))?.contents).toEqual(
 					new Uint8Array([20]),
 				);
-				expect(yield* store.exists(privateHash)).toBe(true);
+				expect(yield* store.describe(privateHash)).not.toBeNull();
 				expect(store.isPublic(shippedHash)).toBe(true);
 				expect(store.isPublic(privateHash)).toBe(false);
 				expect(yield* (yield* FakeClientArtifactsRepository).databaseReads).toEqual([

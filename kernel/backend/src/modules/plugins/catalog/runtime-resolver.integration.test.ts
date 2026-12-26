@@ -69,7 +69,7 @@ const operationPackage = (version: string, packageId?: PluginPackageId) => {
 const availableWorkflowScript = Effect.fnUntraced(function* (userId: UserId, pluginId: string) {
 	const runtime = yield* PluginRuntimeResolver;
 	const plugin = yield* runtime.findPluginAvailableToUser(userId, pluginId);
-	return plugin && (yield* runtime.findScriptInAvailablePlugin(plugin, "notes.workflow"));
+	return plugin && (yield* runtime.findRevisionScript(plugin.pluginRevisionId, "notes.workflow"));
 });
 
 const providerScriptFields = {
@@ -513,7 +513,10 @@ describe("revision-backed runtime resolution", () => {
 					const first = yield* installRevisionPackage(original, owner);
 					const captured = yield* runtime.findPluginAvailableToUser(owner, first.pluginId);
 					assert(captured);
-					const oldScript = yield* runtime.findScriptInAvailablePlugin(captured, "notes.workflow");
+					const oldScript = yield* runtime.findRevisionScript(
+						captured.pluginRevisionId,
+						"notes.workflow",
+					);
 					assert(oldScript);
 					const second = yield* installRevisionPackage(
 						revisionPackage("notes", "v2", "notes-entity", original.manifest.metadata.packageId),
@@ -522,9 +525,9 @@ describe("revision-backed runtime resolution", () => {
 					expect(second.pluginId).toBe(first.pluginId);
 					expect(second.installation.id).toBe(first.installation.id);
 					expect(second.revisionId).not.toBe(first.revisionId);
-					expect((yield* runtime.findScriptInAvailablePlugin(captured, "notes.workflow"))?.id).toBe(
-						oldScript.id,
-					);
+					expect(
+						(yield* runtime.findRevisionScript(captured.pluginRevisionId, "notes.workflow"))?.id,
+					).toBe(oldScript.id);
 					expect((yield* availableWorkflowScript(owner, first.pluginId))?.contentHash).toBe(
 						"notes.workflow-v2",
 					);

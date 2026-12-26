@@ -192,8 +192,6 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 			const findRevisionScript = findRevisionScriptForSession(database);
 			const findSystemManifestField = findSystemManifestFieldForSession(database);
 			const listSystemManifestField = listSystemManifestFieldForSession(database);
-			const findScriptInAvailablePlugin = (plugin: ExecutablePlugin, slug: string) =>
-				findRevisionScript(plugin.pluginRevisionId, slug);
 			const installations = yield* PluginInstallationRepository;
 			const repository = yield* PluginRepository;
 			const configs = yield* PluginConfigRevisions;
@@ -413,7 +411,7 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 				);
 				const script =
 					plugin && operation
-						? yield* findScriptInAvailablePlugin(plugin, operation.scriptSlug)
+						? yield* findRevisionScript(plugin.pluginRevisionId, operation.scriptSlug)
 						: null;
 				return plugin && operation && script?.metadata.kind === "operation"
 					? { plugin, script, operation }
@@ -1030,7 +1028,6 @@ export class PluginRuntimeResolver extends Context.Service<PluginRuntimeResolver
 				resolvePrivatePluginCron,
 				findPluginAvailableToUser,
 				listPluginsAvailableToUser,
-				findScriptInAvailablePlugin,
 				findProviderAvailableToUser,
 				findOperationAvailableToUser,
 				resolveInstallationBootstrap,

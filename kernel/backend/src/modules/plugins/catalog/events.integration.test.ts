@@ -6,7 +6,7 @@ import { layer } from "@voila.dev/effect-bun-test";
 import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Broadcast } from "#platform/broadcast";
+import { Broadcast, broadcastStatement } from "#platform/broadcast";
 import { DatabaseSession } from "#platform/db/session";
 import { awaitBroadcastListening } from "#testing/broadcast";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
@@ -16,7 +16,7 @@ import {
 	PluginCatalogHub,
 	PluginCatalogInvalidator,
 	PluginCatalogInvalidatorLive,
-	PluginInvalidationSubscriber,
+	pluginInvalidationSubscriber,
 } from "./events";
 
 const decode = (value: Uint8Array) => new TextDecoder().decode(value);
@@ -126,7 +126,7 @@ layer(gatedHubLayer)((test) => {
 
 const deliveryLayer = Layer.mergeAll(
 	PluginCatalogInvalidatorLive,
-	PluginInvalidationSubscriber.layer,
+	pluginInvalidationSubscriber,
 ).pipe(
 	Layer.provideMerge(hubLayer),
 	Layer.provideMerge(Layer.effect(Broadcast, Broadcast.make)),
@@ -193,10 +193,16 @@ layer(deliveryLayer, { excludeTestServices: true })((test) => {
 		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
-					const subscriber = yield* PluginInvalidationSubscriber;
+					yield* awaitBroadcastListening;
+					const database = yield* DatabaseSession;
+					const invalidator = yield* PluginCatalogInvalidator;
 					const { first, second } = yield* streams;
 
-					yield* subscriber.dispatch("malformed");
+					yield* database.run((db) =>
+						db.execute(broadcastStatement("plugin-catalog", "malformed")),
+					);
+					yield* invalidator.user(UserId.make("user-1"));
+					expect(yield* nextFrame(first)).toBe(invalidatedFrame);
 					expect(Option.isNone(yield* Queue.poll(first))).toBe(true);
 					expect(Option.isNone(yield* Queue.poll(second))).toBe(true);
 				}),

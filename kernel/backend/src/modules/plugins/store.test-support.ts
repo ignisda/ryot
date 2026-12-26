@@ -1,7 +1,9 @@
 import type { PluginPackageId, UserId } from "@ryot-io/contract/schema/brands";
+import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
+import * as tables from "#schema/tables/combined";
 
 import { PluginInstallationRepository } from "./installations/repository";
 import { PluginRevisionActivationLive } from "./layer";
@@ -59,9 +61,15 @@ export const listActiveSystemPlugins = Effect.flatMap(PluginRepository, (plugins
 	plugins.listActiveSystemPlugins(),
 );
 
-export const setEnvironmentConfigRevision = (
-	...input: Parameters<Plugins["setEnvironmentConfigRevision"]>
-) => Effect.flatMap(PluginRepository, (plugins) => plugins.setEnvironmentConfigRevision(...input));
+export const setEnvironmentConfigRevision = (pluginId: string, configRevisionId: string) =>
+	Effect.flatMap(DatabaseSession, (session) =>
+		session.run((db) =>
+			db
+				.update(tables.plugin)
+				.set({ environmentConfigRevisionId: configRevisionId })
+				.where(eq(tables.plugin.id, pluginId)),
+		),
+	);
 
 export const deactivatePlugin = (pluginId: string) =>
 	Effect.flatMap(PluginRepository, (plugins) => plugins.deactivate(pluginId));

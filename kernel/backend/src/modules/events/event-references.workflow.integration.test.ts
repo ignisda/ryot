@@ -9,6 +9,7 @@ import {
 	EntitySchemaSlug,
 	EventId,
 	EventSchemaSlug,
+	PluginId,
 } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
@@ -275,27 +276,38 @@ layer(Layer.provideMerge(eventGroupWorkflowLayer, BunCrypto.layerSecureRandom))(
 				const note = yield* fixture.createId("note", { text: "Draft", about: occurrence });
 				const foldCommand = yield* fixture.nextCommand;
 				const mutations = yield* EventMutations.make.pipe(
-					Effect.provideService(Folds, unfoldedFolds),
+					Effect.provideService(Folds, {
+						...unfoldedFolds,
+						fold: (_, writer) =>
+							writer
+								.commit((transaction) =>
+									writer
+										.apply(transaction, {
+											command: foldCommand,
+											userId: fixture.userId,
+											changes: [
+												{ kind: "delete", eventId: occurrence, itemIdentity: "fold-delete" },
+												{
+													kind: "update",
+													itemIdentity: "fold-update",
+													item: {
+														eventId: note,
+														patch: { properties: { remove: [], set: { text: "Edited" } } },
+													},
+												},
+											],
+										})
+										.pipe(Effect.orDie),
+								)
+								.pipe(Effect.as(true)),
+					}),
 				);
-				yield* mutations.transaction(
-					(transaction) =>
-						mutations.applyFoldChanges(transaction, {
-							command: foldCommand,
-							userId: fixture.userId,
-							changes: [
-								{ kind: "delete", eventId: occurrence, itemIdentity: "fold-delete" },
-								{
-									kind: "update",
-									itemIdentity: "fold-update",
-									item: {
-										eventId: note,
-										patch: { properties: { remove: [], set: { text: "Edited" } } },
-									},
-								},
-							],
-						}),
-					{ eager: false, lane: "background" },
-				);
+				yield* mutations.fold({
+					lane: "background",
+					userId: fixture.userId,
+					entityIds: [fixture.subjectId],
+					pluginId: PluginId.make(fixture.installed.pluginId),
+				});
 				expect((yield* fixture.stored(note))?.properties).toEqual({ text: "Edited" });
 				expect(yield* fixture.references([note])).toEqual([]);
 				expect(yield* fixture.stored(occurrence)).toBeUndefined();

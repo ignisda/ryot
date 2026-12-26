@@ -936,7 +936,6 @@ describe("handleWebhook", () => {
 	layer(
 		makeServiceLayer({
 			dependencies: ({ record }) => ({
-				imports: { createIntegrationRun: () => Effect.succeed(makeRun("completed")) },
 				catalog: {
 					resolveOwnedIntegration: () => Effect.succeed({ script: null, source: lambdaSink }),
 				},

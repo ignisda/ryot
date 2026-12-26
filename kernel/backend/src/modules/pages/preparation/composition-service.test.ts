@@ -92,7 +92,6 @@ const compositionLayer = composition.pipe(
 						ClientArtifactStore.of({
 							isPublic: () => true,
 							findFile: () => Effect.succeed(null),
-							exists: (hash) => Effect.succeed(files.has(hash)),
 							describe: (hash) => {
 								const description = files.get(hash);
 								return Ref.update(hashes, (all) => [...all, hash]).pipe(

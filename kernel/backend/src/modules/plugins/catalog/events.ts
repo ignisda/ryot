@@ -132,34 +132,28 @@ export const PluginCatalogInvalidatorLive = Layer.effect(
 	}),
 );
 
-export class PluginInvalidationSubscriber extends Context.Service<PluginInvalidationSubscriber>()(
-	"@ryot-io/kernel-backend/modules/plugins/catalog/events/PluginInvalidationSubscriber",
-	{
-		make: Effect.gen(function* () {
-			const broadcast = yield* Broadcast;
-			const hub = yield* PluginCatalogHub;
-			const runFork = yield* FiberSet.makeRuntime();
-			const dispatch = Effect.fn("PluginInvalidationSubscriber.dispatch")(function* (
-				message: string,
-			) {
-				if (message === "") {
-					yield* hub.broadcastAll();
-					return;
-				}
-				const decoded = decodePluginCatalogInvalidatedMessage(message);
-				if (Result.isSuccess(decoded)) {
-					yield* hub.broadcast(decoded.success.userId);
-				}
-			});
-			yield* broadcast.subscribe(catalogTopic, (message) => {
-				runFork(dispatch(message));
-			});
-			yield* broadcast.onReconnect(() => {
-				runFork(hub.broadcastAll());
-			});
-			return { dispatch };
-		}),
-	},
-) {
-	static readonly layer = Layer.effect(this, this.make);
-}
+export const pluginInvalidationSubscriber = Layer.effectDiscard(
+	Effect.gen(function* () {
+		const broadcast = yield* Broadcast;
+		const hub = yield* PluginCatalogHub;
+		const runFork = yield* FiberSet.makeRuntime();
+		const dispatch = Effect.fn("PluginInvalidationSubscriber.dispatch")(function* (
+			message: string,
+		) {
+			if (message === "") {
+				yield* hub.broadcastAll();
+				return;
+			}
+			const decoded = decodePluginCatalogInvalidatedMessage(message);
+			if (Result.isSuccess(decoded)) {
+				yield* hub.broadcast(decoded.success.userId);
+			}
+		});
+		yield* broadcast.subscribe(catalogTopic, (message) => {
+			runFork(dispatch(message));
+		});
+		yield* broadcast.onReconnect(() => {
+			runFork(hub.broadcastAll());
+		});
+	}),
+);

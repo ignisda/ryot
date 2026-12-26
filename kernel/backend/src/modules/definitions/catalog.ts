@@ -578,7 +578,7 @@ export class DefinitionCatalog extends Context.Service<DefinitionCatalog>()(
 			});
 
 			const listUserPlugins = Effect.fn("DefinitionCatalog.listUserPlugins")(function* (
-				userId?: string,
+				userId: string,
 			) {
 				return yield* session.run((db) =>
 					db
@@ -588,12 +588,8 @@ export class DefinitionCatalog extends Context.Service<DefinitionCatalog>()(
 						})
 						.from(schema.userPlugin)
 						.innerJoin(schema.user, eq(schema.user.id, schema.userPlugin.userId))
-						.where(userId === undefined ? undefined : eq(schema.userPlugin.userId, userId))
-						.orderBy(
-							asc(schema.userPlugin.userId),
-							asc(schema.userPlugin.sortOrder),
-							asc(schema.userPlugin.packageId),
-						),
+						.where(eq(schema.userPlugin.userId, userId))
+						.orderBy(asc(schema.userPlugin.sortOrder), asc(schema.userPlugin.packageId)),
 				);
 			});
 
@@ -713,7 +709,6 @@ export class DefinitionCatalog extends Context.Service<DefinitionCatalog>()(
 				declaredQuery,
 				queryRevision,
 				globalPlugins,
-				listUserPlugins,
 				replaceKernel: Effect.sync(() => {
 					kernel = null;
 				}),

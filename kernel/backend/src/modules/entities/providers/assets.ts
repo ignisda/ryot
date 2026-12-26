@@ -27,7 +27,6 @@ export const assetsOperation = {
 	job: ProviderAssetsJob,
 	label: "Provider assets",
 	generation: "assetGeneration",
-	script: "resolveUserAssetScript",
 } satisfies ProviderOperation;
 
 export class ProviderAssetsService extends Context.Service<ProviderAssetsService>()(

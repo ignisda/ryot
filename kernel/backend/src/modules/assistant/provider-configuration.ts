@@ -278,16 +278,7 @@ export class AssistantProviderConfiguration extends Context.Service<AssistantPro
 					}),
 				);
 			});
-			return {
-				admit,
-				revoke,
-				remove,
-				metadata,
-				effective,
-				configure,
-				authorized,
-				invalidateDefaults,
-			};
+			return { admit, revoke, remove, metadata, configure, authorized, invalidateDefaults };
 		}),
 	},
 ) {

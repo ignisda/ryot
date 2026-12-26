@@ -74,7 +74,6 @@ const servicesLayer = Layer.mergeAll(
 			remove: () => Effect.die("unused"),
 			revoke: () => Effect.die("unused"),
 			metadata: () => Effect.die("unused"),
-			effective: () => Effect.die("unused"),
 			configure: () => Effect.die("unused"),
 			authorized: () => Effect.die("unused"),
 			invalidateDefaults: () => Effect.die("unused"),

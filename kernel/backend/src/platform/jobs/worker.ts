@@ -60,7 +60,7 @@ export class JobHandlers extends Context.Service<JobHandlers>()(
 			const handlers = new Map<string, JobHandler>();
 			return {
 				get: (kind: string) => handlers.get(kind),
-				kinds: () => Array.from(handlers.values(), (handler) => handler.kind),
+
 				register: (handler: JobHandler) =>
 					handlers.has(handler.kind.name)
 						? Effect.die(new Error(`Job kind ${handler.kind.name} is registered twice`))

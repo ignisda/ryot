@@ -10,7 +10,6 @@ import {
 	isTerminalImportRunStatus,
 } from "@ryot-io/contract/modules/imports/schemas";
 import type { ImportRunSource } from "@ryot-io/contract/modules/imports/types";
-import type { IntegrationLot } from "@ryot-io/contract/modules/integrations/types";
 import { resolveStoredPluginUserSettings } from "@ryot-io/contract/modules/plugins/user-settings";
 import {
 	AutomationExecutionId,
@@ -108,7 +107,6 @@ export class ImportsService extends Context.Service<ImportsService>()(
 				);
 			});
 
-			const updateInputSummary = repository.updateInputSummary;
 			const getRunControlForUser = repository.getRunControlForUser;
 
 			const deleteRun = Effect.fn("ImportsService.delete")(function* (input: DeleteImportRunInput) {
@@ -303,10 +301,12 @@ export class ImportsService extends Context.Service<ImportsService>()(
 					namedArtifactPaths[sourceFileInput.key] = safePath;
 				}
 
-				const summarized = yield* updateInputSummary({
-					runId: run.id,
-					inputSummary: buildImportInputSummary(body.source.slug, fileNames),
-				}).pipe(Effect.result);
+				const summarized = yield* repository
+					.updateInputSummary({
+						runId: run.id,
+						inputSummary: buildImportInputSummary(body.source.slug, fileNames),
+					})
+					.pipe(Effect.result);
 				if (Result.isFailure(summarized)) {
 					yield* cleanupUploads(claimedUploadIntentIds);
 					yield* deleteRun({ runId: run.id, userId: user.id }).pipe(Effect.ignore);
@@ -545,15 +545,6 @@ export class ImportsService extends Context.Service<ImportsService>()(
 				},
 			);
 
-			const createIntegrationRun = (input: {
-				userId: UserId;
-				source: ImportRunSource;
-				integrationId: IntegrationId;
-				integrationLot: IntegrationLot;
-				pluginInstallationId: null | string;
-				inputSummary: Record<string, unknown>;
-			}) => database.transaction(repository.createIntegrationRun(input));
-
 			const createIntegrationRunIfIdle = (input: {
 				userId: UserId;
 				source: ImportRunSource;
@@ -596,12 +587,8 @@ export class ImportsService extends Context.Service<ImportsService>()(
 				recoverRuns,
 				admittedRun,
 				startImportRun,
-				createManualRun,
 				removeImportRun,
-				delete: deleteRun,
-				updateInputSummary,
 				getRunControlForUser,
-				createIntegrationRun,
 				createIntegrationRunIfIdle,
 				downloadFailuresWithTicket,
 				createFailuresDownloadTicket,

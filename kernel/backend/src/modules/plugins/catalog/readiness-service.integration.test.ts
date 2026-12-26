@@ -19,13 +19,13 @@ import { makeConfigProviderLayer } from "#testing/effect";
 
 import { PluginConfigRevisions } from "../configuration/revisions";
 import { PluginInstallationRepository } from "../installations/repository";
-import { PluginRepository } from "../packages/repository";
 import {
 	installRevisionPackage,
 	oauthRevisionPackage,
 	revisionDatabaseLayer,
 	revisionPackage,
 } from "../packages/revision.test-support";
+import { setEnvironmentConfigRevision } from "../store.test-support";
 import { ingestionReadinessMetadataSql } from "./readiness-projection";
 import { IngestionReadinessError, IngestionReadinessService } from "./readiness-service";
 import { PluginRuntimeResolver } from "./runtime-resolver";
@@ -134,10 +134,7 @@ layer(services)((test) => {
 					});
 					const database = yield* DatabaseSession;
 					if (scope === "system") {
-						yield* (yield* PluginRepository).setEnvironmentConfigRevision(
-							installed.pluginId,
-							configId,
-						);
+						yield* setEnvironmentConfigRevision(installed.pluginId, configId);
 					} else {
 						yield* database.run((db) =>
 							db

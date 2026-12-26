@@ -39,7 +39,6 @@ export type ProviderOperation = {
 	readonly inputs: "assetInputs" | "translationInputs";
 	readonly name: Exclude<EnrichmentOperation, "population">;
 	readonly generation: "assetGeneration" | "contentGeneration";
-	readonly script: "resolveUserAssetScript" | "resolveUserTranslateScript";
 };
 
 export const ProviderOperationPayload = Schema.Struct({
@@ -120,6 +119,10 @@ export const makeProviderOperation = Effect.fnUntraced(function* (operation: Pro
 	const checks = yield* DomainWriteChecks;
 	const requests = yield* EnrichmentRequests;
 	const runtime = yield* PluginRuntimeResolver;
+	const resolveScript =
+		operation.name === "assets"
+			? runtime.resolveUserAssetScript
+			: runtime.resolveUserTranslateScript;
 	const sandbox = yield* ScriptExecutionService;
 
 	const findEntity = Effect.fnUntraced(function* (
@@ -197,7 +200,7 @@ export const makeProviderOperation = Effect.fnUntraced(function* (operation: Pro
 				yield* requests.update(failed.id, { state: "failed", failureKind: error.kind });
 				return false;
 			});
-			const script = yield* runtime[operation.script](input.userId, input.providerId).pipe(
+			const script = yield* resolveScript(input.userId, input.providerId).pipe(
 				Effect.catchTag("UnsupportedProviderOperationError", (error) =>
 					input.refreshKey !== undefined && error.reason === "unsupported_operation"
 						? Effect.succeed(null)

@@ -397,7 +397,11 @@ describe("LifecyclePlanner PostgreSQL", () => {
 								}),
 							),
 						);
-						const catalogs = yield* (yield* DefinitionCatalog).listUserPlugins();
+						const definitions = yield* DefinitionCatalog;
+						const catalogs = [
+							...(yield* definitions.userPlugins(owner)),
+							...(yield* definitions.userPlugins(recipient)),
+						];
 						const scripts = yield* session.run((db) =>
 							db
 								.select()

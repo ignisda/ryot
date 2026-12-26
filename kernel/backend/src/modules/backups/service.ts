@@ -63,8 +63,6 @@ export class BackupsService extends Context.Service<BackupsService>()(
 			const cleanliness = yield* BackupAccountCleanliness;
 			const tickets = yield* SignedTickets;
 
-			const assertAccountIsClean = (userId: UserId) => cleanliness.assertAccountIsClean(userId);
-
 			const startRun = (
 				userId: UserId,
 				kind: "export" | "restore",
@@ -95,7 +93,7 @@ export class BackupsService extends Context.Service<BackupsService>()(
 				user: CurrentUserValue,
 				body: CreateRestoreBody,
 			) {
-				yield* mapDbToInternal(assertAccountIsClean(user.id));
+				yield* mapDbToInternal(cleanliness.assertAccountIsClean(user.id));
 				const run = yield* startRun(user.id, "restore", (runId) =>
 					jobs.enqueue(
 						RestoreBackupJob,
@@ -247,7 +245,6 @@ export class BackupsService extends Context.Service<BackupsService>()(
 				deleteRun,
 				createExport,
 				createRestore,
-				assertAccountIsClean,
 				createDownloadTicket,
 				downloadRunWithTicket,
 				cleanupExpiredArtifacts,
