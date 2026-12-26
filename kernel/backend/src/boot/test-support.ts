@@ -25,5 +25,4 @@ const TestSupportServerLive = serverLayer(
 	),
 ).pipe(Layer.provide(TestSupportServicesLive));
 
-/** The production server plus the operations the integration tests drive it with. */
 export const TestSupportRuntimeServerLive = runtimeServerLayer(TestSupportServerLive);

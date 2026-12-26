@@ -51,14 +51,12 @@ const mapMessages = (value: unknown, onMessage: (message: Message) => unknown): 
 		: value;
 };
 
-/** The namespaces of every message nested in a value. */
 const valueMessageNamespaces = (value: unknown) => {
 	const messages: Message[] = [];
 	mapMessages(value, (message) => messages.push(message));
 	return new Set(messages.flatMap((message) => Array.from(messageNamespaces(message))));
 };
 
-/** Replaces every message nested in a model-facing value with its rendered text. */
 export const renderValueMessages = (value: unknown, render: (message: Message) => string) =>
 	mapMessages(value, render);
 

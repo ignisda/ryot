@@ -19,7 +19,6 @@ const jobs = Layer.mergeAll(
 	Layer.effect(Broadcast, Broadcast.make),
 );
 
-/** The PostgreSQL engine, its job queue, and the worker that runs activations, on the provided database. */
 export const runningPostgresWorkflowEngine = engineWithWorker.pipe(
 	Layer.provideMerge(jobs),
 	Layer.orDie,

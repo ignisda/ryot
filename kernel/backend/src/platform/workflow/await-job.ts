@@ -21,7 +21,6 @@ type AwaitJobOptions<E = never, R = never> = Omit<EnqueueOptions, "id" | "key" |
 	readonly admit?: Effect.Effect<void, E, R>;
 };
 
-/** The work did not settle before the wait's durable deadline. */
 export class CompletionExpired extends Schema.TaggedError<
 	CompletionExpired,
 	{ readonly brand: unique symbol }
