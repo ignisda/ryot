@@ -47,8 +47,6 @@ export const ProviderOperationInvocation = Schema.Struct({
 	operation: PluginProviderOperation,
 });
 
-export type ProviderOperationInvocation = Schema.Schema.Type<typeof ProviderOperationInvocation>;
-
 const nonEmptyRecord = <Value extends Schema.Top>(value: Value) =>
 	Schema.Record(Schema.NonEmptyString, value).pipe(
 		Schema.check(Schema.makeFilter((inputs) => Object.keys(inputs).length > 0)),

@@ -31,16 +31,12 @@ export const PluginProviderInformation = strictStruct({
 	canonicalLanguage: Schema.optional(sandboxManifestString),
 });
 
-export type PluginProviderInformation = Schema.Schema.Type<typeof PluginProviderInformation>;
-
 export const PluginProvider = strictStruct({
 	name: ManifestText,
 	slug: pluginManifestSlug,
 	rootEntitySchemaSlug: Schema.String,
 	information: PluginProviderInformation,
 });
-
-export type PluginProvider = Schema.Schema.Type<typeof PluginProvider>;
 
 const providerOperationsDeclare = (
 	script: { readonly providerOperations: ReadonlyArray<PluginProviderOperation> } & Partial<

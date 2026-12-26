@@ -26,8 +26,6 @@ export const PluginSavedView = withAuthoredSavedViewConfig({
 	sortOrder: Schema.Finite,
 });
 
-export type PluginSavedView = Schema.Schema.Type<typeof PluginSavedView>;
-
 export const PluginCalendarSource = strictStruct({
 	name: ManifestText,
 	icon: Schema.String,

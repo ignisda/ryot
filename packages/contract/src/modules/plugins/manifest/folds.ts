@@ -77,8 +77,6 @@ export const PluginFold = strictStruct({
 	),
 });
 
-export type PluginFold = Schema.Schema.Type<typeof PluginFold>;
-
 /** What a fold definition declares; the build writes one `folds` entry per subject. */
 export const PluginFoldDeclaration = strictStruct({
 	events: PluginFold.fields.events,

@@ -128,8 +128,6 @@ export const SandboxCompilationDiagnostic = Schema.Struct({
 	severity: Schema.Literals(["error", "warning", "info"]),
 });
 
-export type SandboxCompilationDiagnostic = Schema.Schema.Type<typeof SandboxCompilationDiagnostic>;
-
 export class SandboxCompilationFailure extends Schema.TaggedError<
 	SandboxCompilationFailure,
 	{ readonly brand: unique symbol }
@@ -142,8 +140,6 @@ export const EnqueueSandboxBody = strictStruct({
 	scriptId: SandboxScriptId,
 	context: Schema.optional(Schema.Unknown),
 });
-
-export type EnqueueSandboxBody = Schema.Schema.Type<typeof EnqueueSandboxBody>;
 
 const automationRunSubjectFields = {
 	accountUserId: Schema.NullOr(UserId),
@@ -277,5 +273,3 @@ export const SandboxRunResult = Schema.Union([
 	SandboxPendingResult,
 	SandboxCompletedResult,
 ]);
-
-export type SandboxRunResult = Schema.Schema.Type<typeof SandboxRunResult>;

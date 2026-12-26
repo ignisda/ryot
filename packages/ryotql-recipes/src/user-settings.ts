@@ -33,8 +33,6 @@ export const userSettingsRecipe = defineRecipe({
 	},
 });
 
-export type UserSettingsResult = Recipe.Success<typeof userSettingsRecipe>;
-
 export const twoFactorStatusRecipe = defineRecipe({
 	map: ({ user: current }) => Result.succeed(current.status),
 	queries: {

@@ -302,8 +302,6 @@ export const InstallPluginBody = Schema.Struct({
 	approved: Schema.optional(PluginActivationApproval),
 });
 
-export type InstallPluginBody = Schema.Schema.Type<typeof InstallPluginBody>;
-
 export const PluginInspection = Schema.Struct({
 	review: PluginActivationReview,
 	configSchema: PluginConfigSchema,
@@ -420,8 +418,6 @@ export const PluginInvokeBody = Schema.Struct({
 		),
 	),
 );
-
-export type PluginInvokeBody = Schema.Schema.Type<typeof PluginInvokeBody>;
 
 export const PluginInvokeResult = Schema.Struct({ result: JsonValue, committed: CommittedChanges });
 
