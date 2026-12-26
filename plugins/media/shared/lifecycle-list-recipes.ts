@@ -88,6 +88,25 @@ const mediaTypesParameter = {
 	description: "Restrict the library to these media types",
 } as const;
 
+const lifecycleStatesParameter = {
+	type: "enum-array",
+	validation: { required: true },
+	description: "states for this selection",
+	label: catalogMessage("query-parameter.states"),
+	choices: {
+		kind: "static",
+		values: [
+			{ value: "untracked" },
+			{ value: "backlog" },
+			{ value: "in_progress" },
+			{ value: "on_hold" },
+			{ value: "dropped" },
+			{ value: "complete" },
+			{ value: "caught_up" },
+		],
+	},
+} as const;
+
 /**
  * The user's titles whose stored library summary is in one of `states`, most recent lifecycle activity
  * first. A title lists only once it has folded; until then it has no stored summary.
@@ -133,28 +152,11 @@ export const episodicByLifecycleStateRecipe = (input: {
 	const inputParameters = parameters({
 		fields: {
 			mediaTypes: mediaTypesParameter,
+			states: lifecycleStatesParameter,
 			entityId: {
 				type: "string",
 				description: "entityId for this selection",
 				label: catalogMessage("query-parameter.entity"),
-			},
-			states: {
-				type: "enum-array",
-				validation: { required: true },
-				description: "states for this selection",
-				label: catalogMessage("query-parameter.states"),
-				choices: {
-					kind: "static",
-					values: [
-						{ value: "untracked" },
-						{ value: "backlog" },
-						{ value: "in_progress" },
-						{ value: "on_hold" },
-						{ value: "dropped" },
-						{ value: "complete" },
-						{ value: "caught_up" },
-					],
-				},
 			},
 		},
 	});
@@ -231,27 +233,7 @@ export const flatByLifecycleStateRecipe = (input: {
 	readonly reference: PluginIdentityReference;
 }) => {
 	const inputParameters = parameters({
-		fields: {
-			mediaTypes: mediaTypesParameter,
-			states: {
-				type: "enum-array",
-				validation: { required: true },
-				description: "states for this selection",
-				label: catalogMessage("query-parameter.states"),
-				choices: {
-					kind: "static",
-					values: [
-						{ value: "untracked" },
-						{ value: "backlog" },
-						{ value: "in_progress" },
-						{ value: "on_hold" },
-						{ value: "dropped" },
-						{ value: "complete" },
-						{ value: "caught_up" },
-					],
-				},
-			},
-		},
+		fields: { mediaTypes: mediaTypesParameter, states: lifecycleStatesParameter },
 	});
 	const library = storedLibraryList(input.reference, inputParameters.list("states"));
 	const { entity } = library;

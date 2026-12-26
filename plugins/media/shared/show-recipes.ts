@@ -303,20 +303,42 @@ export const showSeasonsRecipe = (structural: { readonly reference: PluginIdenti
 		},
 	});
 };
+const orderParameters = parameters({
+	fields: {
+		entityId: {
+			type: "string",
+			description: "Show to read",
+			validation: { required: true },
+			label: catalogMessage("query-parameter.show"),
+		},
+		externalIds: {
+			type: "array",
+			validation: { required: true },
+			description: "Provider episodes to read",
+			label: catalogMessage("query-parameter.episodes"),
+			items: {
+				type: "string",
+				description: "Selected ID",
+				label: catalogMessage("query-parameter.id"),
+			},
+		},
+	},
+});
 /** Episodes of one show whose provider external id is among the requested ones. */
 const showEpisodesByExternalId = (
 	episode: Table,
-	input: {
-		readonly entityId: ScalarExpression;
-		readonly reference: PluginIdentityReference;
-		readonly externalIds: Parameters<typeof inArray>[1];
-	},
+	reference: PluginIdentityReference,
 	alias: string,
 ) =>
 	and(
-		entitySchemaPredicate(episode, "show-episode", input.reference),
-		episodicEpisodeMembership(showEpisodicKindConfig, episode, input.entityId, alias),
-		inArray(column(episode, "externalId"), input.externalIds),
+		entitySchemaPredicate(episode, "show-episode", reference),
+		episodicEpisodeMembership(
+			showEpisodicKindConfig,
+			episode,
+			orderParameters.value("entityId"),
+			alias,
+		),
+		inArray(column(episode, "externalId"), orderParameters.list("externalIds")),
 	);
 
 /**
@@ -326,42 +348,16 @@ const showEpisodesByExternalId = (
 export const showOrderEpisodesRecipe = (structural: {
 	readonly reference: PluginIdentityReference;
 }) => {
-	const args = parameters({
-		fields: {
-			entityId: {
-				type: "string",
-				description: "Show to read",
-				validation: { required: true },
-				label: catalogMessage("query-parameter.show"),
-			},
-			externalIds: {
-				type: "array",
-				validation: { required: true },
-				description: "Provider episodes to read",
-				label: catalogMessage("query-parameter.episodes"),
-				items: {
-					type: "string",
-					description: "Selected ID",
-					label: catalogMessage("query-parameter.id"),
-				},
-			},
-		},
-	});
-	const input = {
-		reference: structural.reference,
-		entityId: args.value("entityId"),
-		externalIds: args.list("externalIds"),
-	};
 	const episode = table("entity", "orderEpisode");
 	const show = table("entity", "orderEpisodeShow");
 	return defineRecipe({
-		parameters: args.schema,
+		parameters: orderParameters.schema,
 		map: ({ episodes }) => Result.succeed(episodes.items),
 		queries: {
 			episodes: selectedRows(episode, {
 				limit: 100,
-				joins: [join("inner", show, entityId(show, input.entityId))],
-				where: showEpisodesByExternalId(episode, input, "orderEpisodeMember"),
+				joins: [join("inner", show, entityId(show, orderParameters.value("entityId")))],
+				where: showEpisodesByExternalId(episode, structural.reference, "orderEpisodeMember"),
 				orderBy: [
 					ascending(propertyNumber(episode, "seasonNumber")),
 					ascending(propertyNumber(episode, "episodeNumber")),
@@ -380,49 +376,23 @@ export const showOrderEpisodesRecipe = (structural: {
 export const showOrderGroupCoverageRecipe = (structural: {
 	readonly reference: PluginIdentityReference;
 }) => {
-	const args = parameters({
-		fields: {
-			entityId: {
-				type: "string",
-				description: "Show to read",
-				validation: { required: true },
-				label: catalogMessage("query-parameter.show"),
-			},
-			externalIds: {
-				type: "array",
-				validation: { required: true },
-				description: "Provider episodes to read",
-				label: catalogMessage("query-parameter.episodes"),
-				items: {
-					type: "string",
-					description: "Selected ID",
-					label: catalogMessage("query-parameter.id"),
-				},
-			},
-		},
-	});
-	const input = {
-		reference: structural.reference,
-		entityId: args.value("entityId"),
-		externalIds: args.list("externalIds"),
-	};
 	const show = table("entity", "orderGroupShow");
 	return defineRecipe({
-		parameters: args.schema,
+		parameters: orderParameters.schema,
 		map: ({ coverage }) => Result.succeed(coverage ?? null),
 		queries: {
 			coverage: selectedOptionalRow(show, {
 				orderBy: [ascending(column(show, "id"))],
 				where: and(
-					entitySchemaPredicate(show, "show", input.reference),
-					entityId(show, input.entityId),
+					entitySchemaPredicate(show, "show", structural.reference),
+					entityId(show, orderParameters.value("entityId")),
 				),
 				selection: episodicScopedCoverageSelection({
 					parent: show,
 					alias: "orderGroupCoverage",
 					scope: (episode) => ({
 						joins: [],
-						where: showEpisodesByExternalId(episode, input, "orderGroupMember"),
+						where: showEpisodesByExternalId(episode, structural.reference, "orderGroupMember"),
 					}),
 				}),
 			}),
