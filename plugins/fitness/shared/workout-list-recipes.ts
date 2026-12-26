@@ -320,7 +320,7 @@ const workoutCardSource = (workout: Table, reference: Reference) => {
 };
 export const workoutPresentationSource = () =>
 	workoutCardSource(table("entity", "entity"), { kind: "self" });
-export const workoutCardsRecipe = (structural: { readonly reference: Reference }) => {
+const workoutList = (reference: Reference) => {
 	const args = parameters({
 		fields: {
 			search: {
@@ -341,17 +341,25 @@ export const workoutCardsRecipe = (structural: { readonly reference: Reference }
 			},
 		},
 	});
-	const input = { filter: filter(), search: args.value("search"), reference: structural.reference };
 	const workout = table("entity", LIST_WORKOUT_ALIAS);
-	return defineRecipe({
-		parameters: args.schema,
+	return {
+		args,
+		workout,
+		where: workoutWhere(workout, reference, args.value("search"), filter()),
 		controls: {
 			filter: {
 				kind: "browse",
 				alias: LIST_WORKOUT_ALIAS,
-				schemas: [{ slug: "workout", owner: structural.reference }],
+				schemas: [{ slug: "workout", owner: reference }],
 			},
-		},
+		} as const,
+	};
+};
+export const workoutCardsRecipe = (structural: { readonly reference: Reference }) => {
+	const { args, where, workout, controls } = workoutList(structural.reference);
+	return defineRecipe({
+		controls,
+		parameters: args.schema,
 		map: ({ workouts }) =>
 			Result.succeed({
 				...workouts,
@@ -362,11 +370,11 @@ export const workoutCardsRecipe = (structural: { readonly reference: Reference }
 				})),
 			}),
 		queries: {
-			workouts: workoutCardSource(workout, input.reference).query({
+			workouts: workoutCardSource(workout, structural.reference).query({
 				limit: 20,
 				orderBy: [descending(startedAt(workout)), descending(column(workout, "id"))],
 				where: and(
-					workoutWhere(workout, input.reference, input.search, input.filter),
+					where,
 					args.whenSet("workoutIds", inArray(column(workout, "id"), args.list("workoutIds"))),
 				),
 			}),
@@ -374,88 +382,29 @@ export const workoutCardsRecipe = (structural: { readonly reference: Reference }
 	});
 };
 export const workoutCountRecipe = (structural: { readonly reference: Reference }) => {
-	const args = parameters({
-		fields: {
-			search: {
-				type: "string",
-				defaultValue: "",
-				description: "Workout name contains this text",
-				label: catalogMessage("query-parameter.search"),
-			},
-			workoutIds: {
-				type: "array",
-				description: "IDs to include",
-				label: catalogMessage("query-parameter.workouts"),
-				items: {
-					type: "string",
-					description: "Selected entity ID",
-					label: catalogMessage("query-parameter.id"),
-				},
-			},
-		},
-	});
-	const input = { filter: filter(), search: args.value("search"), reference: structural.reference };
-	const workout = table("entity", LIST_WORKOUT_ALIAS);
+	const { args, where, workout, controls } = workoutList(structural.reference);
 	return defineRecipe({
+		controls,
 		parameters: args.schema,
 		map: ({ total }) => Result.succeed(total.workouts),
-		controls: {
-			filter: {
-				kind: "browse",
-				alias: LIST_WORKOUT_ALIAS,
-				schemas: [{ slug: "workout", owner: structural.reference }],
-			},
-		},
-		queries: {
-			total: selectedAggregate(workout, {
-				measures: { workouts: countAll },
-				where: workoutWhere(workout, input.reference, input.search, input.filter),
-			}),
-		},
+		queries: { total: selectedAggregate(workout, { where, measures: { workouts: countAll } }) },
 	});
 };
 export const workoutIdsRecipe = (structural: { readonly reference: Reference }) => {
-	const args = parameters({
-		fields: {
-			search: {
-				type: "string",
-				defaultValue: "",
-				description: "Workout name contains this text",
-				label: catalogMessage("query-parameter.search"),
-			},
-			workoutIds: {
-				type: "array",
-				description: "IDs to include",
-				label: catalogMessage("query-parameter.workouts"),
-				items: {
-					type: "string",
-					description: "Selected entity ID",
-					label: catalogMessage("query-parameter.id"),
-				},
-			},
-		},
-	});
-	const input = { filter: filter(), search: args.value("search"), reference: structural.reference };
-	const workout = table("entity", LIST_WORKOUT_ALIAS);
+	const { args, where, workout, controls } = workoutList(structural.reference);
 	return defineRecipe({
+		controls,
 		parameters: args.schema,
 		map: ({ workoutIds }) =>
 			Result.succeed({
 				pageInfo: workoutIds.pageInfo,
 				items: workoutIds.items.map(({ entityId }) => entityId),
 			}),
-		controls: {
-			filter: {
-				kind: "browse",
-				alias: LIST_WORKOUT_ALIAS,
-				schemas: [{ slug: "workout", owner: structural.reference }],
-			},
-		},
 		queries: {
 			workoutIds: selectedRows(workout, {
+				where,
 				limit: 100,
 				orderBy: [ascending(column(workout, "id"))],
-				where: workoutWhere(workout, input.reference, input.search, input.filter),
 				selection: { entityId: selectedField(column(workout, "id"), Schema.String) },
 			}),
 		},

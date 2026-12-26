@@ -1,5 +1,5 @@
 import { Result, Schema } from "@ryot-io/plugin-kit/effect";
-import type { Predicate, ScalarExpression } from "@ryot-io/plugin-kit/ryotql";
+import type { ScalarExpression } from "@ryot-io/plugin-kit/ryotql";
 import {
 	and,
 	ascending,
@@ -38,7 +38,6 @@ import {
 	propertyText,
 	reportingGroupingExpression,
 	reportingParameterFields,
-	reportingParameters,
 	reportingPeriodPredicate,
 	reportingTimeZone,
 	schemaOwnerPredicate,
@@ -95,7 +94,7 @@ const fitnessFilterParameterFields = {
 } as const;
 const filterParameters = parameters({ fields: fitnessFilterParameterFields });
 type Input = { readonly reference: PluginIdentityReference };
-const fitnessSetFilter = (set: Table, input: Input, occurrence?: Table) => {
+const fitnessSetFilter = (set: Table, occurrence?: Table) => {
 	const taxonomy = table("entity", "filterTaxonomy");
 	const evidence = table("event", "filterOccurrence");
 	const selected = (kind: "targets" | "equipment") =>
@@ -125,15 +124,11 @@ const fitnessSetFilter = (set: Table, input: Input, occurrence?: Table) => {
 		}),
 	);
 };
-const analyticsSources = (
-	input: Input,
-	range: (at: ScalarExpression) => Predicate,
-	alias: string,
-) => {
-	const source = workoutRangeSources(input.reference, range, alias);
+const analyticsSources = (input: Input, alias: string) => {
+	const source = workoutRangeSources(input.reference, reportingPeriodPredicate, alias);
 	return {
 		...source,
-		setWhere: and(source.setWhere, fitnessSetFilter(source.set, input, source.occurrence)),
+		setWhere: and(source.setWhere, fitnessSetFilter(source.set, source.occurrence)),
 		workoutWhere: and(
 			source.workoutWhere,
 			filterParameters.whenSet(
@@ -141,7 +136,7 @@ const analyticsSources = (
 				exists(source.set, {
 					where: and(
 						source.setWhere,
-						fitnessSetFilter(source.set, input),
+						fitnessSetFilter(source.set),
 						eq(column(source.set, "sessionEntityId"), column(source.workout, "id")),
 					),
 				}),
@@ -172,28 +167,17 @@ export const fitnessRecordedRecipe = (reference: PluginIdentityReference) => {
 		},
 	});
 };
-export const fitnessAnalyticsTotalsRecipe = (structural: {
-	readonly reference: PluginIdentityReference;
-}) => {
-	const args = parameters({
-		fields: { ...reportingParameterFields, ...fitnessFilterParameterFields },
-	});
-	const input = {
-		reference: structural.reference,
-		reporting: {
-			timeZone: reportingTimeZone,
-			current: reportingPeriodPredicate,
-			grouping: reportingParameters.value("grouping"),
-		},
-	};
-	const range = input.reporting.current;
-	const source = analyticsSources(input, range, "analytics");
+const analyticsParameters = parameters({
+	fields: { ...reportingParameterFields, ...fitnessFilterParameterFields },
+});
+export const fitnessAnalyticsTotalsRecipe = (input: Input) => {
+	const source = analyticsSources(input, "analytics");
 	const entry = table("entity", "analyticsEntry");
 	const reading = table("event", "analyticsReading");
 	const metric = table("entity", "analyticsMetric");
 	const backlog = table("foldBacklog", "analyticsBacklog");
 	return defineRecipe({
-		parameters: args.schema,
+		parameters: analyticsParameters.schema,
 		map: ({ sets, entries, workouts, readings, processing }) =>
 			Result.succeed({
 				...workouts,
@@ -211,7 +195,7 @@ export const fitnessAnalyticsTotalsRecipe = (structural: {
 				measures: { entries: countAll },
 				where: and(
 					entitySchemaPredicate(entry, "measurement-entry", input.reference),
-					range(propertyDate(entry, "occurredAt")),
+					reportingPeriodPredicate(propertyDate(entry, "occurredAt")),
 				),
 			}),
 			processing: selectedAggregate(backlog, {
@@ -231,7 +215,7 @@ export const fitnessAnalyticsTotalsRecipe = (structural: {
 					schemaOwnerPredicate(reading, "eventSchemaPluginId", input.reference),
 					eq(column(reading, "eventSchemaSlug"), literal("measurement-reading")),
 					entitySchemaPredicate(metric, "measurement-metric", input.reference),
-					range(column(reading, "occurredAt")),
+					reportingPeriodPredicate(column(reading, "occurredAt")),
 				),
 			}),
 			sets: selectedAggregate(source.set, {
@@ -258,7 +242,7 @@ export const fitnessAnalyticsTotalsRecipe = (structural: {
 							function: "countDistinct",
 							expr: dateBucket(startedAt(source.workout), {
 								bucket: "day",
-								timeZone: input.reporting.timeZone,
+								timeZone: reportingTimeZone,
 							}),
 						},
 						Schema.Finite,
@@ -349,7 +333,7 @@ export const historicalFitnessRankingRecipe = (input: Input) => {
 					input.reference,
 				),
 				reportingPeriodPredicate(column(occurrence, "occurredAt")),
-				fitnessSetFilter(set, input, occurrence),
+				fitnessSetFilter(set, occurrence),
 			),
 		});
 	};
@@ -409,7 +393,7 @@ const trendGroupBy = (at: ScalarExpression) => ({
 	),
 });
 export const fitnessAnalyticsTrendRecipe = (input: Input) => {
-	const source = analyticsSources(input, reportingPeriodPredicate, "trend");
+	const source = analyticsSources(input, "trend");
 	const metricIs = (metric: FitnessAnalyticsMetric) =>
 		eq(trendParameters.value("metric"), literal(metric));
 	const workoutValue = conditional(
@@ -519,24 +503,10 @@ export const fitnessAnalyticsTrendRecipe = (input: Input) => {
 		},
 	});
 };
-export const fitnessWorkoutStartsByHourRecipe = (structural: {
-	readonly reference: PluginIdentityReference;
-}) => {
-	const args = parameters({
-		fields: { ...reportingParameterFields, ...fitnessFilterParameterFields },
-	});
-	const input = {
-		reference: structural.reference,
-		reporting: {
-			timeZone: reportingTimeZone,
-			current: reportingPeriodPredicate,
-			grouping: reportingParameters.value("grouping"),
-		},
-	};
-	const range = input.reporting.current;
-	const source = analyticsSources(input, range, "hours");
+export const fitnessWorkoutStartsByHourRecipe = (input: Input) => {
+	const source = analyticsSources(input, "hours");
 	return defineRecipe({
-		parameters: args.schema,
+		parameters: analyticsParameters.schema,
 		map: ({ hours }) =>
 			Result.succeed({
 				hours: Array.from({ length: 24 }, (_, hour) => ({
@@ -552,7 +522,7 @@ export const fitnessWorkoutStartsByHourRecipe = (structural: {
 				orderBy: [groupAscending("hour")],
 				groupBy: {
 					hour: selectedField(
-						localHour(startedAt(source.workout), { timeZone: input.reporting.timeZone }),
+						localHour(startedAt(source.workout), { timeZone: reportingTimeZone }),
 						Schema.Int,
 					),
 				},
@@ -560,24 +530,10 @@ export const fitnessWorkoutStartsByHourRecipe = (structural: {
 		},
 	});
 };
-export const fitnessAnalyticsWorkoutsRecipe = (structural: {
-	readonly reference: PluginIdentityReference;
-}) => {
-	const args = parameters({
-		fields: { ...reportingParameterFields, ...fitnessFilterParameterFields },
-	});
-	const input = {
-		reference: structural.reference,
-		reporting: {
-			timeZone: reportingTimeZone,
-			current: reportingPeriodPredicate,
-			grouping: reportingParameters.value("grouping"),
-		},
-	};
-	const range = input.reporting.current;
-	const source = analyticsSources(input, range, "drilldown");
+export const fitnessAnalyticsWorkoutsRecipe = (input: Input) => {
+	const source = analyticsSources(input, "drilldown");
 	return defineRecipe({
-		parameters: args.schema,
+		parameters: analyticsParameters.schema,
 		map: ({ workouts }) => Result.succeed(workouts),
 		queries: {
 			workouts: selectedRows(source.workout, {
@@ -597,40 +553,44 @@ export const fitnessAnalyticsWorkoutsRecipe = (structural: {
 		},
 	});
 };
-export const fitnessMeasurementTrendRecipe = (structural: {
-	readonly reference: PluginIdentityReference;
-}) => {
-	const args = parameters({
-		fields: {
-			...reportingParameterFields,
-			metricId: {
-				type: "string",
-				validation: { required: true },
-				description: "Measurement metric to read",
-				label: catalogMessage("query-parameter.metric"),
-			},
+const measurementParameters = parameters({
+	fields: {
+		...reportingParameterFields,
+		metricId: {
+			type: "string",
+			validation: { required: true },
+			description: "Measurement metric to read",
+			label: catalogMessage("query-parameter.metric"),
 		},
-	});
-	const input = {
-		reference: structural.reference,
-		metricId: args.value("metricId"),
-		reporting: {
-			timeZone: reportingTimeZone,
-			current: reportingPeriodPredicate,
-			grouping: reportingParameters.value("grouping"),
-		},
+	},
+});
+const measurementSource = (input: Input, alias: string) => {
+	const reading = table("event", `${alias}Reading`);
+	const metric = table("entity", `${alias}Metric`);
+	return {
+		metric,
+		reading,
+		metricJoin: join("inner", metric, eq(column(reading, "entityId"), column(metric, "id"))),
+		where: and(
+			schemaOwnerPredicate(reading, "eventSchemaPluginId", input.reference),
+			eq(column(reading, "eventSchemaSlug"), literal("measurement-reading")),
+			entitySchemaPredicate(metric, "measurement-metric", input.reference),
+			eq(column(metric, "id"), measurementParameters.value("metricId")),
+			reportingPeriodPredicate(column(reading, "occurredAt")),
+		),
 	};
-	const range = input.reporting.current;
-	const reading = table("event", "measurementTrendReading");
-	const metric = table("entity", "measurementTrendMetric");
+};
+export const fitnessMeasurementTrendRecipe = (input: Input) => {
+	const { where, metric, reading, metricJoin } = measurementSource(input, "measurementTrend");
 	return defineRecipe({
-		parameters: args.schema,
+		parameters: measurementParameters.schema,
 		map: ({ trend }) => Result.succeed({ points: trend.items }),
 		queries: {
 			trend: selectedAggregate(reading, {
+				where,
+				joins: [metricJoin],
 				limit: REPORTING_BUCKET_LIMIT,
 				orderBy: [groupAscending("at"), groupAscending("unit")],
-				joins: [join("inner", metric, eq(column(reading, "entityId"), column(metric, "id")))],
 				measures: {
 					readings: countAll,
 					value: selectedMeasure(
@@ -642,61 +602,28 @@ export const fitnessMeasurementTrendRecipe = (structural: {
 					unit: selectedField(propertyText(metric, "unit"), Schema.NullOr(Schema.String)),
 					at: selectedField(
 						reportingGroupingExpression((bucket) =>
-							dateBucket(column(reading, "occurredAt"), {
-								bucket,
-								timeZone: input.reporting.timeZone,
-							}),
+							dateBucket(column(reading, "occurredAt"), { bucket, timeZone: reportingTimeZone }),
 						),
 						Schema.String,
 					),
 				},
-				where: and(
-					schemaOwnerPredicate(reading, "eventSchemaPluginId", input.reference),
-					eq(column(reading, "eventSchemaSlug"), literal("measurement-reading")),
-					entitySchemaPredicate(metric, "measurement-metric", input.reference),
-					eq(column(metric, "id"), input.metricId),
-					range(column(reading, "occurredAt")),
-				),
 			}),
 		},
 	});
 };
-export const fitnessMeasurementReadingsRecipe = (structural: {
-	readonly reference: PluginIdentityReference;
-}) => {
-	const args = parameters({
-		fields: {
-			...reportingParameterFields,
-			metricId: {
-				type: "string",
-				validation: { required: true },
-				description: "Measurement metric to read",
-				label: catalogMessage("query-parameter.metric"),
-			},
-		},
-	});
-	const input = {
-		reference: structural.reference,
-		metricId: args.value("metricId"),
-		reporting: {
-			timeZone: reportingTimeZone,
-			current: reportingPeriodPredicate,
-			grouping: reportingParameters.value("grouping"),
-		},
-	};
-	const range = input.reporting.current;
-	const reading = table("event", "measurementDrilldownReading");
-	const metric = table("entity", "measurementDrilldownMetric");
+export const fitnessMeasurementReadingsRecipe = (input: Input) => {
+	const { where, metric, reading, metricJoin } = measurementSource(input, "measurementDrilldown");
 	const entry = table("entity", "measurementDrilldownEntry");
 	return defineRecipe({
-		parameters: args.schema,
+		parameters: measurementParameters.schema,
 		map: ({ readings }) => Result.succeed(readings),
 		queries: {
 			readings: selectedRows(reading, {
+				where,
 				limit: 100,
 				orderBy: [descending(column(reading, "occurredAt")), ascending(column(reading, "id"))],
 				joins: [
-					join("inner", metric, eq(column(reading, "entityId"), column(metric, "id"))),
+					metricJoin,
 					join(
 						"left",
 						entry,
@@ -706,13 +633,6 @@ export const fitnessMeasurementReadingsRecipe = (structural: {
 						),
 					),
 				],
-				where: and(
-					schemaOwnerPredicate(reading, "eventSchemaPluginId", input.reference),
-					eq(column(reading, "eventSchemaSlug"), literal("measurement-reading")),
-					entitySchemaPredicate(metric, "measurement-metric", input.reference),
-					eq(column(metric, "id"), input.metricId),
-					range(column(reading, "occurredAt")),
-				),
 				selection: {
 					id: selectedField(column(reading, "id"), Schema.String),
 					value: selectedField(propertyNumber(reading, "value"), Schema.Finite),
