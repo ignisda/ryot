@@ -10,9 +10,7 @@ const root = Bun.fileURLToPath(new URL("../../../", import.meta.url));
 
 /** The Git blob of each English catalog as it was when its translations were last brought up to date. */
 const translatedFile = Bun.fileURLToPath(new URL("./translated.json", import.meta.url));
-const Translated = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
-const Translations = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
-
+const TextByKey = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 const FormattedJson = Schema.fromJsonString(Schema.Unknown, { space: "\t" });
 
 const readCatalog = Effect.fn(function* (file: string) {
@@ -30,7 +28,7 @@ const writeJson = Effect.fn(function* (file: string, value: unknown) {
 const loadCatalogs = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem;
 	const path = yield* Path.Path;
-	const translated = yield* Schema.decodeEffect(Translated)(
+	const translated = yield* Schema.decodeEffect(TextByKey)(
 		yield* fs.readFileString(translatedFile),
 	);
 	return yield* Effect.forEach(Object.entries(translated), ([directory, blob]) =>
@@ -100,7 +98,7 @@ const apply = Effect.gen(function* () {
 				const added =
 					pending.length === 0
 						? {}
-						: yield* Schema.decodeEffect(Translations)(yield* fs.readFileString(file));
+						: yield* Schema.decodeEffect(TextByKey)(yield* fs.readFileString(file));
 				const missing = pending.filter((key) => added[key] === undefined);
 				if (missing.length > 0) {
 					return yield* Effect.die(`${file} lacks ${missing.join(", ")}`);
@@ -116,7 +114,7 @@ const apply = Effect.gen(function* () {
 				),
 		);
 		const { diagnostics } = validateCatalogSources(sources);
-		const problems = diagnostics.filter(({ file }) => !file.endsWith("/en.json"));
+		const problems = diagnostics.filter(({ file }) => !file?.endsWith("/en.json"));
 		if (problems.length > 0) {
 			return yield* Effect.die(problems.map(formatCatalogDiagnostic).join("\n"));
 		}

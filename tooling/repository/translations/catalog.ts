@@ -8,7 +8,7 @@ const Entry = Schema.Union([
 	),
 ]);
 export const Catalog = Schema.fromJsonString(Schema.Record(Schema.String, Entry));
-export type Catalog = typeof Catalog.Type;
+type Catalog = typeof Catalog.Type;
 
 export const textOf = (entry: undefined | Catalog[string]) =>
 	typeof entry === "object" ? entry.message : entry;
