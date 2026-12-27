@@ -13,7 +13,7 @@ import {
 import { nowIso } from "~/support/time";
 
 export const seedBenchmarkLibrary = Effect.gen(function* () {
-	const { client } = yield* createAuthenticatedClient();
+	const { email, client, password } = yield* createAuthenticatedClient();
 	for (const size of [1, 75]) {
 		const show = yield* seedShow(client, {
 			properties: { productionStatus: "Ended" },
@@ -86,4 +86,5 @@ export const seedBenchmarkLibrary = Effect.gen(function* () {
 			}),
 		);
 	}
+	return { email, password };
 });

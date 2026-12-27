@@ -3,6 +3,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
+		"seed": "bun ./seed.ts",
 		"test:e2e": "bun ./test.ts e2e",
 		"test:live": "bun ./test.ts live",
 		"test:perf": "bun ./test.ts perf",
