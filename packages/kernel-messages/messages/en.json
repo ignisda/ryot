@@ -2921,7 +2921,7 @@
 		"description": "Button beside plugins that are off; it asks for permission."
 	},
 	"client.permissions.consent.not-now": "Not now",
-	"client.permissions.consent.later": "You can change this in Settings, under Plugin preferences.",
+	"client.permissions.consent.later": "You can change this in Settings, under Plugins.",
 	"client.permissions.consent.reason": {
 		"message": "{count, plural, one {It can't show or save anything until you allow it.} other {They can't show or save anything until you allow them.}}",
 		"description": "Says why a plugin asks for access. {count} is the number of plugins."
