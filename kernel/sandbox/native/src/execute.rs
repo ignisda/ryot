@@ -233,6 +233,8 @@ struct ExecutionLoader {
     sha256: String,
     source: RefCell<Option<String>>,
     code_cache: Arc<CodeCache>,
+    /// Whether this run compiled its module without a usable cache.
+    compiled: Rc<Cell<bool>>,
     rejection: ResolutionRejection,
 }
 
@@ -301,9 +303,9 @@ impl ModuleLoader for ExecutionLoader {
         &self,
         _specifier: ModuleSpecifier,
         _hash: u64,
-        code_cache: &[u8],
+        _code_cache: &[u8],
     ) -> Pin<Box<dyn Future<Output = ()>>> {
-        self.code_cache.insert(&self.sha256, code_cache);
+        self.compiled.set(true);
         Box::pin(std::future::ready(()))
     }
 }
@@ -514,6 +516,7 @@ impl Executor {
         let specifier = ModuleSpecifier::parse(&format!("ryot-module:/{}.js", run.module.sha256))
             .expect("module specifier");
         let rejection = ResolutionRejection::default();
+        let compiled = Rc::new(Cell::new(false));
         let console = Rc::new(RefCell::new(ConsoleCollector::default()));
         let creation = self.block_on(self.cpu.acquire(run.lane));
         let creation_wait = creation.waited();
@@ -523,9 +526,10 @@ impl Executor {
             module_loader: Some(Rc::new(ExecutionLoader {
                 snapshot: self.snapshot.clone(),
                 module: specifier.clone(),
-                sha256: digest,
+                sha256: digest.clone(),
                 source: RefCell::new(Some(run.module.source.clone())),
                 code_cache: self.code_cache.clone(),
+                compiled: compiled.clone(),
                 rejection: rejection.clone(),
             })),
             create_params: Some(params),
@@ -622,6 +626,13 @@ impl Executor {
             state.finished = true;
             state.isolate = None;
         }
+        if compiled.get()
+            && matches!(result, Some(Ok(_)))
+            && entry.state().stopping.is_none()
+            && let Some(data) = used_code(&mut runtime, &specifier, &run.module.source)
+        {
+            self.code_cache.insert(&digest, &data);
+        }
         drop(runtime);
         let interrupt = entry.state().interrupt.take();
         if let Some(pointer) = interrupt {
@@ -672,6 +683,37 @@ impl Executor {
         };
         (outcome, console, usage)
     }
+}
+
+/// Serializes the code a finished run used. Compiling the same source again finds the module already
+/// in the isolate, together with every function V8 compiled lazily while the script ran.
+fn used_code(
+    runtime: &mut JsRuntime,
+    specifier: &ModuleSpecifier,
+    source: &str,
+) -> Option<Vec<u8>> {
+    deno_core::scope!(scope, runtime);
+    let name = v8::String::new(scope, specifier.as_str())?;
+    let source = v8::String::new(scope, source)?;
+    let origin = v8::ScriptOrigin::new(
+        scope,
+        name.into(),
+        0,
+        0,
+        false,
+        0,
+        None,
+        false,
+        false,
+        true,
+        None,
+    );
+    let mut source = v8::script_compiler::Source::new(source, Some(&origin));
+    let module = v8::script_compiler::compile_module(scope, &mut source)?;
+    let cache = module
+        .get_unbound_module_script(scope)
+        .create_code_cache()?;
+    Some(cache.to_vec())
 }
 
 async fn drive(
