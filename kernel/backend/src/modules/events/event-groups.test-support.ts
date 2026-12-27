@@ -90,7 +90,7 @@ export const commitUserCommand = (payload: {
 		}),
 	);
 
-const groupEventSchemas = [
+export const groupEventSchemas = [
 	{
 		slug: "anchor",
 		propertiesSchema,

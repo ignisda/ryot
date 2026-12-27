@@ -37,6 +37,7 @@ import { StatementLog } from "#modules/entities/statement-recording.test-support
 import {
 	eventGroupFixture,
 	eventGroupWorkflowLayer,
+	groupEventSchemas,
 } from "#modules/events/event-groups.test-support";
 import {
 	makeImportBatchRecorder,
@@ -345,6 +346,7 @@ const runKeyNote = (
 	operationId: string,
 	runKey: string,
 	properties: GenericImportWriteItem["events"][number]["properties"],
+	eventSchemaSlug = "note",
 ) => ({
 	itemIndex: 0,
 	entities: [],
@@ -357,8 +359,8 @@ const runKeyNote = (
 		{
 			properties,
 			operationId,
+			eventSchemaSlug,
 			entityAlias: { runKey },
-			eventSchemaSlug: "note",
 			occurredAt: "2024-01-01T00:00:00.000Z",
 			outcome: { recordKind: "notes", unit: { key: "test.notes" } },
 		},
@@ -749,6 +751,50 @@ layer(
 					)).filter((row) => row.entitySchemaSlug === "session"),
 				).toHaveLength(0);
 			}),
+	);
+
+	test.effect("writes what it can and reports every record it leaves out", () =>
+		Effect.gen(function* () {
+			const created = runKeyCreated("created");
+			const [entity] = created.entities;
+			assert(entity);
+			const partial = runKeyNote("unknown", "missing", { text: "Lost" });
+			const fixture = yield* chunkFixture(
+				[...groupEventSchemas, ...noteSchemas],
+				() => [
+					created,
+					runKeyNote("first", "created", { text: "First" }),
+					runKeyNote("invalid", "created", { text: 5 }),
+					runKeyNote("ungrouped", "created", {}, "member"),
+					runKeyNote("last", "created", { text: "Last" }),
+					{
+						...partial,
+						subjectEntityAlias: "created",
+						entities: [{ ...entity, runKey: "partial", operationId: "partial" }],
+					},
+					{
+						...runKeyCreated("shared"),
+						entities: [{ ...entity, scope: "global", runKey: "shared", operationId: "shared" }],
+					},
+				],
+				["created"],
+			);
+			yield* fixture.apply;
+			expect([...fixture.transfers.keys()]).toEqual(["first", "last"]);
+			expect([...fixture.runKeys.keys()]).toEqual(["created", "partial"]);
+			expect(
+				[...fixture.outcomes.values()].map(({ result, reason, operationId }) => [
+					operationId,
+					result,
+					reason,
+				]),
+			).toEqual([
+				["invalid", "unsuccessful", { key: null, code: "database-commit-failed" }],
+				["ungrouped", "unsuccessful", { key: null, code: "database-commit-failed" }],
+				["unknown", "unsuccessful", { key: null, code: "input-transformation-failed" }],
+				["shared", "unsuccessful", { key: null, code: "database-commit-failed" }],
+			]);
+		}),
 	);
 
 	test.effect("records a refused record's operations with its policy's reason", () =>
