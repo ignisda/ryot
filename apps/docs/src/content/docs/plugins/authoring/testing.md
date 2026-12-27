@@ -57,6 +57,9 @@ Run it from the plugin folder:
 bun test backend
 ```
 
+For editor types, run `bun add --dev @types/bun` and add `"types": ["bun"]` to the `compilerOptions`
+in `tsconfig.json`.
+
 `defineSandboxTestHost` takes the host functions your script calls, typed from its manifest. A
 script that reads data needs an `executeRyotql` function that returns rows for the queries it runs;
 the [fitness plugin's operation tests](https://github.com/IgnisDa/ryot/tree/main/plugins/fitness/backend/operations)
@@ -66,10 +69,11 @@ have many examples.
 
 Screen tests mount a page against a fake bridge with `mountPluginPage` from
 `@ryot-io/plugin-client-sdk/testing`, then check which queries it sent and what it rendered. They
-need a DOM: register one in a file you pass to `bun test --preload`. The built-in plugins use
-[this jsdom setup](https://github.com/IgnisDa/ryot/blob/main/tooling/testing/src/dom.ts). Start
-from the tests in the [fixture plugin's screens](https://github.com/IgnisDa/ryot/tree/main/plugins/fixture/client),
-such as `pokemon-detail.test.tsx`.
+need a DOM: register one in a file you pass to `bun test --preload`. The built-in plugins use [this
+jsdom setup](https://github.com/IgnisDa/ryot/blob/main/tooling/testing/src/dom.ts). Start from the
+tests in the [fixture plugin's
+screens](https://github.com/IgnisDa/ryot/tree/main/plugins/fixture/client/entries), such as
+`pokemon-detail.test.tsx`.
 
 To check text without React, `testPluginText` from `@ryot-io/plugin-client-sdk/testing` renders
 your messages, and `compilePluginCatalog` from `@ryot-io/plugin-kit/testing` compiles your

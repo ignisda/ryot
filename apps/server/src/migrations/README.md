@@ -263,9 +263,11 @@ The personal endpoint excludes those internal source and import identifiers.
 
 Each part's SHA-256 is its run's admission key, and its prefix names the file
 (`media-history-<sha256 prefix>.json`). A part whose key already admitted a run is skipped before
-upload, and a run that never finished admission is aborted and replaced. A user whose Media import is
-not ready (it requires `tmdbAccessToken`) or whose admission fails, which is logged, waits for the next
-start while the other users are admitted.
+upload, and a run that never finished admission is aborted and replaced. The
+`media-history` source requires no provider settings, so its runs are admitted even when a provider's
+key is missing. The titles of that provider then fail to load, their records need attention with the
+reason `missing`, and no restart retries them. A user whose admission fails, which is logged, waits
+for the next start while the other users are admitted.
 
 | Code                                     | Phase                                                        | Meaning                                                                                                                                               | Per-record detail |
 | ---------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
@@ -355,7 +357,8 @@ there are none), and the `history handoff -> import runs` row counts those runs;
 admits nothing. Enable a disabled user with staged rows and restart: that user's runs are admitted
 and the table is dropped once no rows remain. Check that a handed-off watch landed on the episode the
 provider supplied, and that positions the provider lacks appear in the run's issues. Without a TMDB
-access token, startup must keep the table and log the deferral.
+access token, the runs must still be admitted, and the records of their TMDB titles must need
+attention with the reason `missing` in `upgrade_outcome`.
 
 For person identities, verify that each V1 group of people or companies sharing source, identifier,
 creator, and kind becomes exactly one entity whose ID is the group's earliest-created row, that

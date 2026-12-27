@@ -79,6 +79,8 @@ from them. Each declares a `slug`, `name`, `description`, an `inputSchema`, and 
 
 - Input schemas are strict, use static choices only, and allow uploads only as top-level string
   fields.
+- A field can't be named `source`, `integrationId` or `integrationContext`. A field named
+  `uploadToken`, or with a name ending in `UploadToken`, must have the upload format.
 - `exportHelp` declares a `docsUrl`, `steps`, or both. Steps are manifest text.
 
 ### Input schema helpers
@@ -134,6 +136,16 @@ configured. Leave out providers that only some records or settings use.
 
 ### Import writes
 
+| Limit                                                      | Value                                |
+| ---------------------------------------------------------- | ------------------------------------ |
+| Items in a chunk                                           | 1,000, each with a unique `recordId` |
+| Failures in a chunk                                        | 1,000                                |
+| Operation IDs in a chunk, of intents and failures together | 1,000, all unique                    |
+| One record                                                 | 3 MiB                                |
+| One capture                                                | 4 MiB                                |
+| Files one script run writes                                | 5 MiB together                       |
+| Checkpoint                                                 | 16 KiB                               |
+
 A chunk's items name their entities by `alias`, local to the item. An entity or relationship intent
 may also declare a `runKey`. Every entity reference (`entityAlias`, `sessionEntityAlias`,
 `sourceAlias`, `targetAlias`, `subjectEntityAlias`) accepts `{ runKey }` instead of an alias, which
@@ -154,8 +166,9 @@ replaced by the ID of the entity or relationship that key names before the item 
 - A run key that no earlier item committed fails the intents that name it with
   `input-transformation-failed`; the rest of the item still commits, unless its events form an event
   group, which then fails whole.
-- An event group needs a subject alias within the item; a `{ runKey }` subject only identifies the
-  record.
+- An [event group](/plugins/reference/data-contracts#event-groups) needs a subject alias within the
+  item that names an entity the person owns, and none of its events can be coalesced. A `{ runKey }`
+  subject only identifies the record.
 - An item declaring a run key another item of the run already committed, or an entity whose
   properties name a key no earlier item committed, fails with `input-transformation-failed`.
 - An `existingOnly` entity intent with a `providerResolution` fails its item with
@@ -237,6 +250,9 @@ sink, yank and [browser](#browser-integrations) providers it runs in its definit
 `integrationProviders`, without a `lot`. `ryot plugin build` derives the manifest's
 `integrationProviders` from both.
 
+A provider's `settingsSchema` can't declare a field the kernel adds itself: `name`, `isDisabled`,
+`disableOnContinuousErrors`, `minimumProgress`, `maximumProgress` or `excludedSites`.
+
 Each webhook delivery to a sink creates one run. A delivery may send an `Idempotency-Key` header: a
 repeat with the same key and body answers the first delivery's run without importing again, and a
 different body under the same key is refused with `submission-key-conflict`. A delivery without the
@@ -290,6 +306,15 @@ integrationProviders: [
   lasts, so a later observation replaces an earlier one. A video reports its `state`,
   `positionSeconds` and `durationSeconds` (`null` for a live stream); a visit reports
   `activeSeconds` once, after it ends.
+
+| Limit                      | Value            |
+| -------------------------- | ---------------- |
+| Observations in a delivery | 20               |
+| `headings`                 | 10               |
+| `title`, and each heading  | 500 characters   |
+| `url`                      | 4,096 characters |
+| `structuredData`           | 32 KiB           |
+| A recognition's `label`    | 200 characters   |
 
 `@ryot-io/plugin-backend-sdk/browser` exports `definePageRecognition` and the `BrowserPage`,
 `BrowserObservation` and `BrowserDelivery` schemas, a delivery being the observations one run receives. In an

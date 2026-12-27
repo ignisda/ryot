@@ -309,7 +309,7 @@ for the kernel side.
 
 Each `host.httpCall` attempt times out after 8 seconds. The kernel retries an attempt up to three
 times when it times out, can't connect, or receives HTTP 502, 503 or 504, waiting 1, 2 and then 4
-seconds, or the response's `Retry-After` when it is shorter than 30 seconds.
+seconds, or for the response's `Retry-After`, up to 30 seconds.
 
 - Only requests that are safe to repeat retry: `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE` by
   default.

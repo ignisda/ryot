@@ -21,7 +21,7 @@ rules.
 | `plugin_capture`  | none       | Returns the latest capture of a plugin draft's preview as JSON and an image    |
 
 Drafts stay private until activated, so they need no approval; activating needs approval only for
-`confirm` write access, when the build grows the plugin's authority or changes stored data. Demo
+`confirm` write access, when the build grows the plugin's authority. Demo
 credentials and `none` write access do not see tools that write directly (`plugin_create`,
 `plugin_write`, `plugin_edit`, `plugin_activate`), nor `plugin_try`, whose dry runs still make outbound HTTP calls. `agentToolHints` derives transport hints from write access: `none`
 marks every tool read-only, and only `unattended` keeps destructive hints, because the server

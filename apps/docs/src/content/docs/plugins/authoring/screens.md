@@ -120,8 +120,8 @@ as `@ryot-io/plugin-ui-sdk/charts`, never from the libraries behind them.
 - Charts draw the aggregates you give them, so select and aggregate data in declared queries.
   Reporting charts take an explicit reporting time zone.
 - A missing value is `null`, never zero.
-- Use `EntityArtWell` for missing artwork, and the presentation helpers for item cards instead of
-  rebuilding a plugin's fields.
+- Use `EntityArtWell` from `@ryot-io/plugin-ui-sdk/sync` for missing artwork, and the presentation
+  helpers for item cards instead of rebuilding a plugin's fields.
 
 A compact summary of figures and a ranked list:
 
@@ -202,6 +202,9 @@ submit native `<form>` elements, so `Form` submits when someone presses Enter in
 `field.NumberField`, `field.Select`, `field.RadioList`, `field.TagInput` or `field.Checkbox` draws the
 label and connects its error. Errors appear once a field loses focus or after a submit attempt.
 
+This form calls a `rename-plant` operation. Its contract, script and `renamePlant` mutation aren't
+shown; write them like those of `water-plant`, and add the `plant.rename.*` keys to `en.json`:
+
 ```tsx title="client/plant-form.tsx"
 import { useMessages, useRyotMutation } from "@ryot-io/plugin-client-sdk/react";
 import { Effect } from "@ryot-io/plugin-kit/effect";
@@ -247,7 +250,8 @@ request stays on the mutation; show `rename.error` with `formatError(t, error)` 
 
 For entity types with an `editor`, you do not need an operation to create or edit them:
 `EntityEditorScreen` from `@ryot-io/plugin-client-sdk/entity-editor` renders Ryot's form and saves
-it for you.
+it for you. It opens the new item's page afterwards, unless you pass `onCreated(entityId)` to go
+somewhere else.
 
 ## Navigate
 
@@ -308,11 +312,11 @@ To load a file shipped with your client, such as a sound, use `HttpClient` from
 `useRyotSchedule().run`, which provides the client. A screen can request only client files;
 read data through queries and actions.
 
-The [client SDK](https://github.com/IgnisDa/ryot/blob/main/packages/plugin-client-sdk/README.md)
-and [UI SDK](https://github.com/IgnisDa/ryot/blob/main/packages/plugin-ui-sdk/README.md) READMEs
-describe every export, and the
-[fixture plugin's screens](https://github.com/IgnisDa/ryot/tree/main/plugins/fixture/client) use
-most of them.
+The [client SDK](https://github.com/IgnisDa/ryot/blob/main/packages/plugin-client-sdk/README.md) and
+[UI SDK](https://github.com/IgnisDa/ryot/blob/main/packages/plugin-ui-sdk/README.md) READMEs explain
+how the larger features behave, such as paging, retries, sections, charts and overlays, but don't
+list every export. The [fixture plugin's
+screens](https://github.com/IgnisDa/ryot/tree/main/plugins/fixture/client) use most of them.
 
 ## Let people share your items
 

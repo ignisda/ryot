@@ -205,7 +205,7 @@ to encode the input and decode the result through a supplied transport.
 ## Entity presentation sources
 
 Each `client.entities[slug]` registration with a grid or list presentation declares
-`presentation: { entity, owner, ownerIncludes?, settings? }`.
+`presentation: { entity, owner, ownerIncludes?, settings?, publishing? }`.
 
 | Field           | Rule                                                                                                                                                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -213,6 +213,7 @@ Each `client.entities[slug]` registration with a grid or list presentation decla
 | `owner`         | Field selections rooted at the same table. May use owner-scoped reads and nested includes.                                                                         |
 | `ownerIncludes` | Optional nested includes for the owner source                                                                                                                      |
 | `settings`      | `true` captures normalized plugin user settings, for owner scope only. Requires a `userSettingsSchema`.                                                            |
+| `publishing`    | Names the output with the item's cover on shared pages. Set it with [`publishingFields`](/plugins/reference/manifest#covers)                                       |
 
 ```ts title="manifest/plugin.ts"
 entities: {

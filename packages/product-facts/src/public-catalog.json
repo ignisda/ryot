@@ -65,13 +65,6 @@
 		},
 		{
 			"section": "Movies and shows",
-			"name": "Jellyfin",
-			"description": "Watched movies and episodes, and favorites.",
-			"website": true,
-			"docsPath": "/importing/jellyfin"
-		},
-		{
-			"section": "Movies and shows",
 			"name": "Watcharr",
 			"description": "Movies, shows, episode history and reviews.",
 			"website": true,
@@ -111,6 +104,13 @@
 			"description": "Books, read dates, ratings, reviews and shelves.",
 			"website": true,
 			"docsPath": "/importing/goodreads"
+		},
+		{
+			"section": "Movies and shows",
+			"name": "Jellyfin",
+			"description": "Watched movies and episodes, and favorites among them.",
+			"website": true,
+			"docsPath": "/importing/jellyfin"
 		},
 		{
 			"section": "Movies and shows",
@@ -173,20 +173,20 @@
 			"pro": false
 		},
 		{
+			"docsPath": "/integrations/komga",
+			"description": "Keeps manga and books you're reading in step.",
+			"name": "Komga",
+			"lot": "yank",
+			"service": "Komga",
+			"pro": false
+		},
+		{
 			"docsPath": "/integrations/anilist",
 			"description": "Follows your AniList anime and manga list.",
 			"name": "AniList",
 			"lot": "yank",
 			"service": "AniList",
 			"pro": true
-		},
-		{
-			"docsPath": "/integrations/komga",
-			"description": "Keeps comics, manga and books you're reading in step.",
-			"name": "Komga",
-			"lot": "yank",
-			"service": "Komga",
-			"pro": false
 		},
 		{
 			"docsPath": "/integrations/sonarr",

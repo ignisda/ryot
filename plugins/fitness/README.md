@@ -370,8 +370,8 @@ pending workout never reaches another account.
 Historical edits preserve timestamps. `workout-time-correction` separately changes start/end in
 one change set, guarded by the workout's expected baseline and event-scope revision, that also moves every occurrence of the workout to the new start, and only
 sets/clears active duration explicitly, retaining unchanged precision. Free historical edits
-preserve protected notes/media and may remove them; adding/changing requires Pro. Template changes
-and replacement remain Pro-gated.
+preserve set notes and workout-level media and may remove them; adding/changing those requires Pro.
+Exercise notes and media are free. Template changes and replacement remain Pro-gated.
 
 Complete source recipes page sets and load selected exercises, membership overrides, and source links.
 Unavailable exercises or malformed records block hydration without discarding the baseline. Picker,

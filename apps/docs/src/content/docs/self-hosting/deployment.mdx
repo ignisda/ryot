@@ -19,9 +19,10 @@ Most people run Ryot with [Docker Compose](/getting-started/installation).
 
 ### CPU and memory
 
-Half a CPU core and 1 GB of memory is a good start for a personal server. Leave room for
-PostgreSQL and anything else on the same machine. None of the supplied setups put a cap on Ryot's
-CPU or memory.
+Ryot itself needs at least 1.5 GB of memory and won't start with less. For a personal server, 2 GB
+and half a CPU core is a good start. What counts is the container's memory limit, or the machine's
+memory if there is no limit. Leave room for PostgreSQL and anything else on the same machine. None of
+the supplied setups put a cap on Ryot's CPU or memory.
 
 Plugins, including Media and Fitness, run in their own locked-down area, with a share of memory.
 That share is half of the memory Ryot can see (the container's limit, or else the machine's), up to
@@ -212,7 +213,7 @@ databases, ingress and secrets, and its commented
 2. Copy the repository's
    [fly.toml](https://github.com/ignisda/ryot/tree/main/infrastructure/fly.toml), set its `app` key to a
    unique name, and launch it. The file does not choose Machine resources, so pick them in Fly's
-   settings.
+   settings, with [enough memory](#cpu-and-memory).
 
    ```bash
    flyctl launch

@@ -66,7 +66,7 @@ export default definePlugin({
 | `oauthProviders`       | No       | Kernel-managed OAuth clients for integration settings (system plugins only) | [OAuth providers](#oauth-providers)                                            |
 | `entitySchemas`        | Yes      | Entities, events, editors, browse fields, user-data policy, merge identity  | [Data contracts](/plugins/reference/data-contracts#entity-schema-contracts)    |
 | `relationshipSchemas`  | Yes      | Relationship endpoints, user-write ownership, retention and projections     | [Relationship schemas](#relationship-schemas)                                  |
-| `signalSchemas`        | Yes      | Signal audience, catalog and formatter definitions                          | [Lifecycle hooks](/plugins/reference/lifecycle-hooks#hook-targets)             |
+| `signalSchemas`        | Yes      | Signal audience, catalog and formatter definitions                          | [Signal schemas](/plugins/reference/lifecycle-hooks#signal-schemas)            |
 | `savedViews`           | Yes      | Plugin-owned saved views                                                    | [Saved views](#saved-views)                                                    |
 | `queries`              | No       | Named RyotQL documents callers can run, plus derived computed queries       | [Declared queries](/plugins/reference/queries#declared-queries)                |
 | `calendarSources`      | No       | Dated occurrences listed by the kernel calendar                             | [Calendar sources](#calendar-sources)                                          |
@@ -80,8 +80,26 @@ export default definePlugin({
 - All referenced scripts, workflows, providers and config keys must exist within the declaring
   package.
 - Local declaration names can repeat across packages.
-- Schema changes in updates must be additive. Add new schemas, optional properties or static enum
-  choices. Ryot refuses removals, changes to existing property types, and other incompatible changes.
+- A query and a public operation can't share a slug, because agents see both as tools.
+
+### Schema updates
+
+An update must keep stored data readable. These rules cover entity, event, relationship and signal
+schemas and `userSettingsSchema`:
+
+| Part                 | Allowed                                                                                                                  | Refused                                                                                                             |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Schemas              | Adding one                                                                                                               | Removing one                                                                                                        |
+| Properties           | Adding an optional one, changing its `label` or `description`, and adding or removing the `multiline` format of a string | Removing one, adding a required one to an existing schema, and changing its type or anything else in its definition |
+| Enum choices         | Adding a static choice, and changing a choice's label                                                                    | Removing a choice, switching between static and dynamic choices, and changing a dynamic source                      |
+| Property schemas     |                                                                                                                          | Changing `rules` or `unknownKeys`                                                                                   |
+| Entity schemas       | Changing `editor`, `browse`, `library` or `occursAtProperties`                                                           | Changing `mergeIdentityProperties`                                                                                  |
+| Event schemas        | Adding an event group whose schemas are all new                                                                          | Changing an existing schema's `eventGroup`, and adding a group whose dependents already exist                       |
+| Relationship schemas |                                                                                                                          | Changing `keyed` or either endpoint                                                                                 |
+| Providers            |                                                                                                                          | Changing `rootEntitySchemaSlug`                                                                                     |
+
+A refused update fails with `schema-evolution-failed` before it activates. The installed version and
+its data stay as they were.
 
 ## Relationship schemas
 
@@ -95,6 +113,20 @@ require ownership of the source entity. The target may be global and visible.
 - Leave it omitted for personal annotations that may reference global sources.
 - Enforcement uses both the pinned and the active schema, so an older execution can't bypass an
   active ownership restriction.
+
+### Keyed relationships
+
+Set `keyed: true` on a relationship schema to let one source entity have several relationships to
+the same target, such as two owned copies of one book.
+
+- Each relationship has a `key` of 1 to 512 characters, unique among the person's relationships of
+  that schema from the same source.
+- Every write of a keyed relationship names its `key`: change set upserts and deletes, and import
+  relationship intents. A missing key, or a key on any other schema, fails with
+  `invalid-relationship-key`.
+- An upsert whose key already belongs to another target fails with
+  `concurrent-relationship-change`.
+- Keyed relationships are always owned by a user, never global.
 
 ### Retention
 
@@ -141,6 +173,10 @@ to each user-owned link, such as a library item's status.
 | `analytics-section` | Sections on Analytics, specified by the export's `sections`                                              |
 | `home-section`      | Sections on Home, specified by the export's `sections`                                                   |
 
+Every export also declares `automaticEntityPresentations`. Set it to `true` when the export shows
+entities of any schema, such as with `EntityResults`: its page then loads the grid and list
+presentations of every ready, visible plugin. Otherwise set it to `false`.
+
 | Field                    | Rule                                                                                                                                                                                                                |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `entities`               | Map owned schema slugs to a detail page and grid/list presentation exports. A grid or list presentation requires a [presentation source](/plugins/reference/queries#entity-presentation-sources).                   |
@@ -183,14 +219,14 @@ code from multiple plugins cannot use these capabilities. Link to your own page 
 `trackers` maps plugin-owned saved view slugs to trackers: pages people record in. Named trackers
 appear on the **Trackers** page, in **Log** on Home and first in the navigation editor.
 
-| Field            | Rule                                                                                                 |
-| ---------------- | ---------------------------------------------------------------------------------------------------- |
-| `name`           | `ManifestText` naming the tracker. Leave it out for a view that belongs under **More pages**         |
-| `search`         | Owned entity schema slugs that search covers while the page is in navigation                         |
-| `suggested`      | Adds the page to a new account's navigation and lists it first in **Log**                            |
-| `action`         | An owned operation that records an entry. When it records one number, Home asks only for that number |
-| `providerSearch` | Recording opens the view's **Add to library** window                                                 |
-| `capturePath`    | A declared route without parameters that recording opens instead of the view                         |
+| Field            | Rule                                                                                                                                                                                                                   |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`           | `ManifestText` naming the tracker. Leave it out for a view that belongs under **More pages**                                                                                                                           |
+| `search`         | Owned entity schema slugs that search covers while the page is in navigation                                                                                                                                           |
+| `suggested`      | Adds the page to a new account's navigation and lists it first in **Log**                                                                                                                                              |
+| `action`         | An owned operation with a [numeric action](/plugins/reference/data-contracts#numeric-actions). **Log** on Home then asks only for the number                                                                           |
+| `providerSearch` | Recording opens the view's **Add to library** window. The view must be a kernel `entity-browser` over one of your own entity schemas that declares [`library`](/plugins/reference/data-contracts#library-destinations) |
+| `capturePath`    | A declared route without parameters that recording opens instead of the view. Can't be combined with `providerSearch`                                                                                                  |
 
 Recording opens the tracker's page unless `providerSearch` or `capturePath` says otherwise. When a
 plugin declares trackers, only the `suggested` ones join a new account's navigation, and its `/`
@@ -239,24 +275,77 @@ instructions only while it is installed, ready and visible.
 
 ## Saved views
 
-- Saved views declare table fields and selection controls; they do not embed card projections.
+| Field                         | Required | Meaning                                               |
+| ----------------------------- | -------- | ----------------------------------------------------- |
+| `slug`                        | Yes      | Local slug                                            |
+| `name`                        | Yes      | Manifest text                                         |
+| `icon`                        | Yes      | Icon name                                             |
+| `sortOrder`                   | Yes      | Position among saved views                            |
+| `renderer`                    | Yes      | What shows the view (see below)                       |
+| `settings`                    | Yes      | The renderer's settings                               |
+| `dataSources`                 | Yes      | A RyotQL document. `null` only with a plugin renderer |
+| `filter`, `sort`, `arguments` | No       | The selection the view starts with                    |
 
-Entity-browser view settings declare a `summary` for compact kernel lists such as command-center
-search:
+| `renderer`                                       | Shows                                                                  |
+| ------------------------------------------------ | ---------------------------------------------------------------------- |
+| `{ kind: "kernel", name: "entity-browser" }`     | Entities as a grid, list or table                                      |
+| `{ kind: "kernel", name: "collection-browser" }` | Collections, with an entity browser's settings                         |
+| `{ kind: "kernel", name: "results-table" }`      | Query rows as a table                                                  |
+| `{ kind: "plugin", exportName }`                 | One of your `page` exports. `settings` must match its `settingsSchema` |
+
+Saved views declare table fields and selection controls; they do not embed card projections.
+
+### Entity-browser settings
+
+| Field           | Required | Meaning                                                                                                                                              |
+| --------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sourceName`    | Yes      | A rows query in `dataSources`                                                                                                                        |
+| `subject`       | Yes      | `{ entityAlias, schemas }`: the query's `entity` table alias and the `{ slug, owner }` of each schema it lists, without repeats                      |
+| `pageSize`      | Yes      | Items on a page, a positive integer                                                                                                                  |
+| `layouts`       | Yes      | At least one of `grid`, `list` and `table`, without repeats                                                                                          |
+| `defaultLayout` | Yes      | One of `layouts`                                                                                                                                     |
+| `tableColumns`  | Yes      | [Columns](#table-columns) when `layouts` includes `table`, otherwise `null`                                                                          |
+| `summary`       | Yes      | What compact kernel lists show (see below)                                                                                                           |
+| `controls`      | No       | `{ filter?, sort?, search? }`: `true` for the filter and sort controls the document declares, and the name of the string parameter that search fills |
+
+`entityBrowserDataSources` from `@ryot-io/plugin-kit/manifest` builds the document of a typical
+entity browser.
+
+`summary` serves compact kernel lists such as command-center search:
 
 | Field      | Names                                                                                          |
 | ---------- | ---------------------------------------------------------------------------------------------- |
 | `image`    | A projected managed-asset field, or `null`                                                     |
 | `subtitle` | A projected field with a `text`, `date`, `number`, `year` or `boolean` display kind, or `null` |
 
-- Table columns additionally support the `rating` display kind, a nullable stored 0–100 rating shown
-  in the viewer's rating scale, and `duration`, a nullable number of minutes shown as hours and
-  minutes.
+Filters and sorts come from the subject schemas' [browse fields](#browse-fields), not view settings.
+The view query's `orderBy` is the default order.
+
+### Results-table settings
+
+`sourceName`, `pageSize` and `controls` work as in an entity browser.
+
+| Field          | Required | Meaning                                                                                           |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `columns`      | Yes      | At least one [column](#table-columns)                                                             |
+| `rowKeyFields` | Yes      | At least one projected field that together identify a row                                         |
+| `entityLink`   | Yes      | `{ entityIdField }` names a projected entity `id` or event `entityId` that a row opens, or `null` |
+
+### Table columns
+
+Each column has a `label`, a projected `field` and a `displayKind`:
+
+| `displayKind`                                       | Shows                                               |
+| --------------------------------------------------- | --------------------------------------------------- |
+| `text`, `number`, `date`, `year`, `boolean`, `json` | The value                                           |
+| `managed-asset`                                     | An image                                            |
+| `rating`                                            | A stored 0–100 rating, in the viewer's rating scale |
+| `duration`                                          | A number of minutes, as hours and minutes           |
+
 - A column's `sort` names the sort its header applies: a browse field's key, or `name`.
 - A `text` column that holds one of a fixed set can list `choices` to show each value's label.
-- Installation rejects search, column and summary fields that the source query does not project.
-- Filters and sorts come from the subject schemas' [browse fields](#browse-fields), not view
-  settings. The view query's `orderBy` is the default order.
+- Installation rejects column, summary, row key and link fields that the source query does not
+  project.
 
 ## Browse fields
 
@@ -272,9 +361,10 @@ avoid the reserved `collections` and `name`.
 | `session-event` | The session-event filter shape                                                                           |
 
 `value` field types are `text`, `number`, `rating`, `date`, `boolean`, `enum`, `enum-list` and
-`text-list`. Enum types list unique `choices`. A `rating` expression is a stored 0–100 number:
-browsers accept and summarize its bounds in the user's rating scale (a three-point choice covers its
-whole bucket) and offer range operators but not equality.
+`text-list`. Enum types list unique `choices`. Set `providerChoices: true` on one to add a choice for
+each provider of the entity schema, with its slug as the value and its name as the label. A `rating`
+expression is a stored 0–100 number: browsers accept and summarize its bounds in the user's rating
+scale (a three-point choice covers its whole bucket) and offer range operators but not equality.
 
 A `sort` field's `type` is `text`, `date`, `year`, `number`, `rating` or `boolean`. While a list is
 sorted by a field, each item shows that value.
@@ -312,8 +402,8 @@ isn't offered as a filter.
 
 ### Expressions
 
-- Expressions read the browsed entity through the table alias `subject` (`BROWSE_SUBJECT_ALIAS`) and
-  may use correlated subqueries.
+- Expressions read the browsed entity through the table alias `subject` and may use
+  correlated subqueries.
 - Their kind must match the field type (lists are JSON).
 - Installation validates them with saved-view data-source access.
 - Browsers rebase them onto their own query alias.
@@ -493,12 +583,23 @@ baseUrl: {
 through. Private plugins can't declare them (see
 [Execution authority](/plugins/reference/execution#execution-authority)).
 
-- `clientIdConfigKey` and `clientSecretConfigKey` name two different string fields of
-  `configSchema`; the secret field must be marked `secret`.
+| Field                        | Required | Meaning                                                                                                                                                         |
+| ---------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `slug`                       | Yes      | Local slug, which integration settings name                                                                                                                     |
+| `name`                       | Yes      | Manifest text                                                                                                                                                   |
+| `authorizeUrl`               | Yes      | HTTPS URL that asks for access. Its query can't set `scope`, `state`, `client_id`, `redirect_uri`, `response_type`, `code_challenge` or `code_challenge_method` |
+| `tokenUrl`                   | Yes      | HTTPS URL where Ryot exchanges and refreshes tokens                                                                                                             |
+| `scopes`                     | Yes      | The scopes to ask for                                                                                                                                           |
+| `pkce`                       | Yes      | `S256` or `none`                                                                                                                                                |
+| `tokenEndpointAuth`          | Yes      | `client_secret_basic` or `client_secret_post`                                                                                                                   |
+| `clientIdConfigKey`          | Yes      | The `configSchema` string field with the client ID                                                                                                              |
+| `clientSecretConfigKey`      | Yes      | A different `configSchema` string field, marked `secret`, with the client secret                                                                                |
+| `issuer`                     | No       | HTTPS URL. The callback's `iss` parameter must match it                                                                                                         |
+| `accessTokenLifetimeSeconds` | No       | A token's lifetime when the token response doesn't give one. 3,600 when omitted                                                                                 |
+
 - An integration settings field with the `oauth-connection` format must be a top-level string field
   naming a declared OAuth provider slug.
-- The origin of `tokenUrl`, which Ryot calls to exchange and refresh tokens, must be listed in
-  [`httpOrigins`](#network-access).
+- The origin of `tokenUrl` must be listed in [`httpOrigins`](#network-access).
 
 ## Sections on Home
 
@@ -605,8 +706,10 @@ startingPoints: {
 }
 ```
 
-- `list` names a `view` and can set `filter`, `sort`, `limit` and `show` (`gallery`, `shelf`, `list`
-  or `table`).
-- `numbers` names a `query` and its `arguments`.
+- Any section can have a `heading`.
+- `list` names a `view` with `dataSources` and can set `filter`, `sort`, `limit` and `show`
+  (`gallery`, `shelf`, `list` or `table`).
+- `numbers` names a `query` published as `series` or `totals` without an `item`. Its `arguments` pick
+  one offered value for every offered argument.
 - `item` names an `entitySchemaSlug`. Ryot asks which one before it opens the page. A starting point
   can ask for one item.

@@ -14,13 +14,13 @@ A plugin is an npm-style package with a permanent package ID and four source roo
 
 Set `metadata.packageId` to a permanent `publisher/name` package ID.
 
-| Rule            | Value                                                          |
-| --------------- | -------------------------------------------------------------- |
-| Segment pattern | Lowercase `[a-z0-9]+(-[a-z0-9]+)*`                             |
-| Segment length  | 1–64 characters                                                |
-| Reserved        | The `ryot/` publisher is reserved for bundled plugins          |
-| Forks           | A fork must choose a new package ID                            |
-| Publisher proof | None. Package IDs and content hashes do not verify a publisher |
+| Rule            | Value                                                                                                                                        |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Segment pattern | Lowercase `[a-z0-9]+(-[a-z0-9]+)*`                                                                                                           |
+| Segment length  | 1–64 characters                                                                                                                              |
+| Reserved        | Private plugins can't use the publishers `ryot`, `ryot-io`, `official`, `core`, `kernel`, `system` or `admin`. `ryot` is for bundled plugins |
+| Forks           | A fork must choose a new package ID                                                                                                          |
+| Publisher proof | None. Package IDs and content hashes do not verify a publisher                                                                               |
 
 The package ID is portable. The local `plugin.id` identifies one system record or one user's private
 record. Names and slugs are display metadata, not selectors.
@@ -370,9 +370,10 @@ export default defineOperation({
 ```
 
 A definition authors only its identity and kind-specific fields: an operation's `public`, an
-automation's `trigger`, a workflow's import sources and integration providers, a fold's `subjects`,
-`events` and `rollups`, and a provider's operations with its `searchOptionsSchema`,
-`relatedInputs`, `assetInputs` or `translationInputs`. No definition contains capabilities,
+automation's `trigger`, a query's `contract`, `title`, `description` and `entitlement`, a workflow's
+import sources and integration providers, a fold's `subjects`, `events` and `rollups`, and a
+provider's operations with its `searchOptionsSchema`, `relatedInputs`, `assetInputs` or
+`translationInputs`. No definition contains capabilities,
 configuration requirements, OAuth fields or executable dependencies. The compiler derives those
 from the entry's used code and writes them to the build-derived script metadata. There are no driver
 maps or runtime kind selection.
@@ -385,6 +386,7 @@ Script slugs (and other sandbox slugs) use lowercase letters and numbers separat
 | Kind               | Helper                   | Use                                                                                                |
 | ------------------ | ------------------------ | -------------------------------------------------------------------------------------------------- |
 | `operation`        | `defineOperation`        | Public `plugins.invoke` entrypoint with `public`; otherwise a workflow activity, cron or bootstrap |
+| `query`            | `defineQuery`            | A [computed query](/plugins/reference/queries#computed-queries), which only reads                  |
 | `workflow`         | `defineWorkflow`         | Bounded orchestration with explicit saved checkpoints; no local host capabilities                  |
 | `automation`       | `defineAutomation`       | After hook (`automationType: "automation"`)                                                        |
 | `automation`       | `defineAutomationPolicy` | Before hook (`automationType: "policy"`)                                                           |
@@ -447,6 +449,7 @@ imports allowed are these plugin-kit entry points:
 | `@ryot-io/plugin-kit/ryotql`      | Query builders and recipe helpers, not application recipes; see [Recipe helpers](/plugins/reference/queries#recipe-helpers) |
 | `@ryot-io/plugin-kit/languages`   | Language catalog helpers; see [Languages](/plugins/reference/messages#languages)                                            |
 | `@ryot-io/plugin-kit/messages`    | `Message`, `LocalMessage`, `DisplayText`, `isMessage`, `isCalendarDate` and builder types                                   |
+| `@ryot-io/plugin-kit/operations`  | `defineOperationContract`, `invokeOperationContract` and `operationJsonSchemaDocument`                                      |
 | `@ryot-io/plugin-kit/schema`      | Shared schemas and brands, `JsonValue`, `strictStruct`, `roundHalfUp`, review and reporting helpers                         |
 
 - The plugin client and backend compilers enforce the same rule, and reject client-only or

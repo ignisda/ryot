@@ -119,7 +119,13 @@ h1#_top {
 }
 
 .starlight-aside {
+	border: 0;
 	border-radius: var(--r-lg);
+}
+
+.sl-badge {
+	font-family: var(--sl-font);
+	font-weight: 600;
 }
 
 /* Splash pages get a full-bleed hero, so drop the default content padding above it. */

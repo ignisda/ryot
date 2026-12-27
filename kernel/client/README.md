@@ -365,7 +365,7 @@ Home opens the question by itself once, while the account allows no plugin yet. 
 keeps one row that opens the review; other pages show the question in place. Draft consent is bound
 to the preview code and never stored.
 
-Each plugin's page under **Settings → Plugin preferences** changes its data access and its answered
+Each plugin's page under **Settings → Plugins** changes its data access and its answered
 device requests. Turning off data access unloads affected frames and keeps the other plugins'
 access.
 

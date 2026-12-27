@@ -28,6 +28,12 @@ include:
 
 Remove passwords, API keys and other private details before you post logs.
 
+## Report a security problem
+
+Don't open a public issue or discussion.
+[Report it privately on GitHub](https://github.com/IgnisDa/ryot/security/advisories/new) instead. The
+[security policy](https://github.com/IgnisDa/ryot/blob/main/SECURITY.md) says what to include.
+
 ## Try the demo
 
 The [live demo](https://demo.ryot.io/demo) lets you try Ryot without installing it. It uses a

@@ -27,8 +27,8 @@ keep going until the request is handled. Links such as `plugins/screens` name `r
 
 Writes need the person's approval unless they allowed changes in advance; a read-only credential's
 writes are refused instead. When the plugin tools are available, activating a plugin build that can
-do more than the active plugin, or that changes stored data, needs approval too. Plugin drafts need
-no approval: they stay private until activated.
+do more than the active plugin needs approval too. Plugin drafts need no approval: they stay private
+until activated.
 
 ## Arrange navigation
 
@@ -49,8 +49,8 @@ input and preview again. A sample in Ryo stays local.
 
 - For a numeric shortcut like logging weight, use `{kind:"shortcut", action, optionId, remove:false}`
   with the exact action object and option ID. A tracker pin instead opens its general recording page.
-- A form applies only to a personal tracker. It uses the tracker's key, its active fields in
-  order, the presets and a remove flag. Use only a known design.
+- A form applies only to a personal tracker. It uses the tracker's `key`, its active `fields`
+  in order, one `preset` and a `remove` flag. Use only a known design.
 
 Every apply returns its `change`. To undo it, pass that object unchanged to
 `kernel:application.revert`; `kernel:application.read` returns it as `latestChange` while it

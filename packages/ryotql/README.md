@@ -48,6 +48,9 @@ Only null and omission count as unset; empty strings, zero, false, and empty lis
 Defaults apply to omitted keys through PropertySchema. Explicit null is preserved: an unguarded list or
 choice needs a concrete list or enum value and fails binding when given null.
 
+`resembles(left, right)` matches text that is probably `right` with a few letters wrong. Use it for
+names after exact matching finds none, ordered by `resemblance(left, right)`, from 0 to 1.
+
 Rows declare a default `limit` of at most `MAX_PAGE_ROWS` (1,000, from `/paging`); the builder
 default is 20. A grouped aggregate pages only when it declares a `limit`, and may declare one only
 when every group resumes from a cursor: a scalar group, or one joined after grouping

@@ -46,6 +46,43 @@ docker compose start ryot
 
 Then copy the `ryot_storage` volume using your usual volume backup tool.
 
+### Restore a whole-server backup
+
+These steps use the same Docker Compose setup and the `ryot-db.dump` file from above. If you changed
+the database's user or name, change them in the commands too.
+
+<Steps>
+
+1. In your Docker Compose file, set the `ryot` image to the version you ran when you made the backup.
+   Keep your other settings the same, above all `SERVER_ADMIN_ACCESS_TOKEN`.
+
+2. Stop Ryot and make sure the database is running:
+
+   ```bash
+   docker compose stop ryot
+   docker compose up -d ryot-db
+   ```
+
+3. Replace the database with the one in your backup. This deletes everything in the current database,
+   so check that you have the right file first:
+
+   ```bash
+   docker exec ryot-db dropdb -U postgres --if-exists postgres
+   docker exec ryot-db createdb -U postgres postgres
+   docker exec -i ryot-db pg_restore -U postgres -d postgres < ryot-db.dump
+   ```
+
+4. Put back your copy of the `ryot_storage` volume with the tool you used to make it. If you use S3,
+   restore the bucket as your provider describes. Backups of `v10` have no `ryot_storage` volume.
+
+5. Start Ryot:
+
+   ```bash
+   docker compose up -d ryot
+   ```
+
+</Steps>
+
 ### The encryption key
 
 Ryot keeps passwords and keys that people save, such as in plugin settings or for Ryo, locked

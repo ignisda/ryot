@@ -27,7 +27,8 @@ has its own rules about what it may import.
     - operations/
       - do-something.sandbox.ts
   - client/ screens that run in the browser, in an isolated frame
-    - home.tsx
+    - entries/
+      - home.tsx
 
 </FileTree>
 
@@ -78,7 +79,7 @@ code that runs: Ryot reads it to learn what the plugin adds. Its main sections a
 - **Settings**: `configSchema` for settings people fill in when they install, and
   `userSettingsSchema` for preferences under **Settings → Plugins**.
 
-Every authored array section must be present, even when it is empty. The
+Every required array section must be present, even when it is empty. The
 [manifest reference](/plugins/reference/manifest) covers every section.
 
 ## Screens run in an isolated frame

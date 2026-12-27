@@ -90,30 +90,41 @@ reference its own catalog.
 
 ### Select codes
 
-`SelectCodes<Catalog, Key, Argument>` from `@ryot-io/plugin-client-sdk` is the code union of a
-`select` argument, with `Catalog` from the generated module, so client code that passes codes around
-never repeats them.
+`SelectCodes<Catalog, Key, Argument>` from `@ryot-io/plugin-kit/messages` is the code union of a
+`select` argument, with `Catalog` from the generated module, so code that passes codes around never
+repeats them.
 
 ## Manifest text
 
 Manifest display text accepts only `ManifestText`, a key without arguments. Pass
 `catalogMessage("…")`.
 
-| Takes `ManifestText`                                                                                                         |
-| ---------------------------------------------------------------------------------------------------------------------------- |
-| `metadata.name` and `metadata.description`                                                                                   |
-| The `name` of entity, event, relationship and signal schemas, saved views, calendar sources, providers and OAuth providers   |
-| Integration provider and import source `name` and `description`                                                              |
-| Import `exportHelp.steps`                                                                                                    |
-| Browse field, choice and sort labels                                                                                         |
-| The table column labels of kernel-rendered saved views                                                                       |
-| `client.collectionPages` labels, `client.exports.*.sections.*.name`, and `client.assistantStarters`                          |
-| `client.trackers.*.name`                                                                                                     |
-| Property schema labels, hints and choice labels (see [Property schemas](/plugins/reference/data-contracts#property-schemas)) |
+| Takes `ManifestText`                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------- |
+| `metadata.name` and `metadata.description`                                                                                    |
+| The `name` of entity, event, relationship and signal schemas, saved views, calendar sources, providers and OAuth providers    |
+| Integration provider and import source `name` and `description`                                                               |
+| Import `exportHelp.steps`                                                                                                     |
+| Browse field, choice and sort labels                                                                                          |
+| The table column labels of kernel-rendered saved views, and the labels of a column's `choices`                                |
+| `client.collectionPages` labels, `client.exports.*.sections.*.name`, and `client.assistantStarters`                           |
+| `client.trackers.*.name`                                                                                                      |
+| `client.gettingStarted.*.title` and `client.gettingStarted.*.action`                                                          |
+| `editor.createTitle` and the `name` of an editor relationship                                                                 |
+| `restriction.label`                                                                                                           |
+| `library.entryActions` labels, and `library.bulkActions` labels and `warning`                                                 |
+| Event history `totalName`                                                                                                     |
+| An operation's `numericAction.title`                                                                                          |
+| The labels in a query's `publishing`, including its measures and offered arguments and choices                                |
+| `startingPoints.*.title`, `startingPoints.*.description` and a section's `heading`                                            |
+| RyotQL parameter and choice labels (see [RyotQL parameter labels](/plugins/reference/data-contracts#ryotql-parameter-labels)) |
+| Property schema labels, hints and choice labels (see [Property schemas](/plugins/reference/data-contracts#property-schemas))  |
 
-- Calendar captions are row text from `catalogRowText` (see
-  [Calendar sources](/plugins/reference/manifest#captions)), whose message must declare exactly the
-  bound arguments.
+- These take row text from `catalogRowText` instead, whose message must declare exactly the bound
+  arguments: the `caption` and `together` of a
+  [calendar source](/plugins/reference/manifest#captions), and the `sentences` and `together` of an
+  [event history](/plugins/reference/data-contracts#event-history). A `together` message takes
+  exactly `count`.
 - `ryot plugin build` fails when manifest text names a missing key or a message whose arguments
   differ, and installation repeats the check.
 

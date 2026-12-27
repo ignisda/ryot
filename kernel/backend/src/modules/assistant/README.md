@@ -210,7 +210,7 @@ a decision the user records first stands.
 A decision commits before its durable deferred is completed. Workflow replay reads the persisted
 decision, covering a process exit between those operations. Duplicate decisions replay; competing
 and stale decisions fail. Declines persist a tool result without dispatch. Every `execute` write,
-and activating a plugin that grows its authority or changes stored data, require approval; private
+and activating a plugin that grows its authority, require approval; private
 plugin drafts do not. Demo accounts cannot decide or change provider settings.
 
 A valid `question` call waits on the same durable deferred as an approval. `answer` commits the

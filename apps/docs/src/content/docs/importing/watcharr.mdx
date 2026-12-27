@@ -8,7 +8,7 @@ sidebar:
 import { Steps } from "@astrojs/starlight/components";
 
 Bring over your [Watcharr](https://github.com/sbondCo/Watcharr) library: movies and shows with their
-status, the episodes you watched and when, your ratings, your thoughts and your pinned titles.
+status, the episodes you watched, your ratings, your thoughts and your pinned titles.
 
 ## Before you start
 
@@ -29,13 +29,15 @@ Your server administrator needs to have set up TMDB. See
 
 ## What comes across
 
-| In Watcharr                     | In Ryot                                         |
-| ------------------------------- | ----------------------------------------------- |
-| Watched episodes                | Those episodes marked watched, with their dates |
-| Movie watch dates               | A finished watch for each date                  |
-| **Finished** movie with no date | Completed, without a date                       |
-| **Watching**                    | In progress                                     |
-| **Planned**                     | Backlog                                         |
-| **Dropped**                     | Dropped                                         |
-| Rating (out of 10) and thoughts | A review                                        |
-| Pinned                          | A **Pinned** collection                         |
+| In Watcharr                                      | In Ryot                                                           |
+| ------------------------------------------------ | ----------------------------------------------------------------- |
+| Watched episodes                                 | Those episodes marked watched, dated if Watcharr has a watch date |
+| Movie watches Watcharr imported from another app | A finished watch for each one, dated if Watcharr has a watch date |
+| Any other **Finished** movie                     | Completed, without a date                                         |
+| **Watching**                                     | In progress                                                       |
+| **Planned**                                      | Backlog                                                           |
+| **Dropped**                                      | Dropped                                                           |
+| Rating (out of 10) and thoughts                  | A review                                                          |
+| Pinned                                           | A **Pinned** collection                                           |
+
+Other statuses, and **Finished** on a show, don't come across.

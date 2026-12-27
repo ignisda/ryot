@@ -31,12 +31,13 @@ verify who published it. Install one only when you trust the person who made it.
 2. Choose the plugin's `.zip` archive, then choose **Continue**. Ryot builds the plugin from the
    source files in the archive and checks it before anything is installed.
 
-3. Review the plugin. Ryot shows its name, version, package ID and description. Under
-   **What it can do**, it lists the sites the plugin's server-side code can send your data to, the
-   servers you enter in its settings that it can contact, the actions that can change your data,
-   what runs on a schedule or when your data changes, the data types it adds, and the other plugins
-   it uses. Ryot refuses its server-side requests to any other site, and its screens can't make
-   network requests themselves; they can still show images and videos from any address.
+3. Review the plugin. Ryot shows its name, version and description, with its package ID under
+   **Technical details**. Under **What it can do**, it lists the sites the plugin's server-side code
+   can send your data to, the servers you enter in its settings that it can contact, the actions
+   that can change your data, what runs on a schedule or when your data changes, the data types it
+   adds, and the other plugins it uses. Ryot refuses its server-side requests to any other site, and
+   its screens can't make network requests themselves; they can still show images and videos from
+   any address.
 
 4. Read the warnings and tick **I understand these risks and trust this plugin's publisher.**
 
@@ -50,14 +51,28 @@ The plugin finishes setting up in the background, which can take a minute or two
 When installation finishes, add the plugin's pages to the sidebar with
 [Edit navigation](/concepts/sidebar#edit-navigation).
 
+### Allow data access
+
+When you first open a page from a plugin, built-in plugins included, Ryot asks whether to turn the
+plugin on: "Turn on Houseplants?" Choose **Allow** to let the plugin's pages see your account details,
+records and files, and change your records. With **Not now**, its pages stay closed and Ryot asks
+again next time. On Home, choose **Turn on** beside the plugins that are off.
+
+To change your answer, select the plugin in **Settings**, under **Plugins**, choose **Preferences**
+and switch **Data access** on or off. This covers only the plugin's pages. Its imports, automations
+and other server-side code run whether or not you allow it; to stop those, **Pause** the plugin.
+
+A draft's **Preview** asks "Allow this preview to use your data?" each time you open it, even if you
+already allowed the plugin. A preview can see your data but can't change it.
+
 ## Manage a plugin
 
 Open **Settings**, then **Plugins**, and select a plugin to see what you can do with it:
 
 - **Pause** stops the plugin from running. Choose **Resume** to turn it back on. To remove one
   of its pages from the sidebar instead, use [Edit navigation](/concepts/sidebar#edit-navigation).
-- **Preferences** opens the plugin's permissions and its own settings, if it has any. You can also
-  find them in **Settings**, under **Plugins**.
+- **Preferences** opens the plugin's permissions, including [data access](#allow-data-access), and
+  its own settings, if it has any.
 - **Configuration** changes the settings you filled in when you installed it. Choose
   **Save configuration** when you are done. Leave a secret field blank to keep its current value.
 - **Back up data** takes you to [backups](/self-hosting/backups#account-backups). Account
@@ -90,15 +105,14 @@ have plugins of your own; plugins you installed from other people don't count.
 
 3. Review the plugin again. The version shows what you are updating from and to. Under
    **What's new in this version**, Ryot lists only what the new version can do that the installed
-   one couldn't, and under **Changes to your data**, how many of your items, events and other
-   records the update deletes or changes. Tick the acknowledgement and choose **Update plugin** (or
-   **Continue** if it has settings to review).
+   one couldn't. Tick the acknowledgement and choose **Update plugin** (or **Continue** if it has
+   settings to review).
 
 </Steps>
 
-Updating keeps your settings, and your data except what **Changes to your data** lists. If the
-plugin changed while you were reviewing it, Ryot shows the new changes and asks you to review them
-again.
+Updating keeps your settings and your data: Ryot refuses an update that doesn't fit the data you
+already have. If the plugin changed while you were reviewing it, Ryot shows the new changes and asks
+you to review them again.
 
 ## Install someone else's plugin
 
@@ -112,15 +126,15 @@ change the new plugin's data, though some can make it show errors until it is up
 
 ## Approve a plugin's changes
 
-Plugins can also arrive or change without the install wizard: when the author
-[pushes one to your server](/plugins/authoring/building-and-distributing#push-it-to-your-server)
-with an API key, when an assistant activates a plugin it built for you, or when Ryot rebuilds your
-private plugins after you upgrade it. A version that can do nothing new and doesn't change your data
-takes effect straight away. Ryo asks you to review any other version in the chat, and an AI app
-connected with **Ask before each change** shows you the same changes in its confirmation prompt;
-from anywhere else, it waits under **Waiting for approval** on the **Plugins** page, and Ryot sends you a
-notification. A newer version replaces the waiting one without another notification. Until you decide, the plugin keeps
-running its current version, and a new plugin isn't installed.
+Plugins can also arrive or change without the install wizard: when the author [pushes one to your
+server](/plugins/authoring/building-and-distributing#push-it-to-your-server) with an API key, when
+an assistant activates a plugin it built for you, or when Ryot rebuilds your private plugins after
+you upgrade it. A version that can do nothing new takes effect straight away. Ryo asks you to review
+any other version in the chat, and an AI app connected with **Ask before each change** shows you the
+same changes in its confirmation prompt; from anywhere else, it waits under **Waiting for approval**
+on the **Plugins** page, and Ryot sends you a notification. A newer version replaces the waiting one
+without another notification. Until you decide, the plugin keeps running its current version, and a
+new plugin isn't installed.
 
 Each waiting version shows the same review as the wizard; one marked
 **Rebuilt for this version of Ryot.** came from an upgrade. Choose **Approve** to switch to it, or
@@ -143,8 +157,8 @@ A plugin that is working shows no status. Otherwise you see one of these:
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Installing**          | Ryot is still setting the plugin up. Choose **Refresh** in a minute.                                                                         |
 | **Needs configuration** | A required setting is missing. Fill it in under **Configuration**.                                                                           |
-| **Failed**              | Setting up the plugin failed. Select the plugin to see the reason.                                                                           |
-| **Incompatible**        | The plugin can't run on this server, so it's turned off. Its data is kept. Select the plugin to see why.                                     |
+| **Failed**              | Setting up the plugin failed. Select the plugin, then choose **Turn on** to try again.                                                       |
+| **Incompatible**        | The plugin can't run on this server, so it's turned off. Its data is kept. Select it to see whether to update it or choose **Turn on**.      |
 | **Needs updating**      | Ryot couldn't update the plugin for this version of Ryot, so it keeps running as it was. Ask its author for a fixed version, then update it. |
 
 Choose **Resume** to use a paused plugin again.

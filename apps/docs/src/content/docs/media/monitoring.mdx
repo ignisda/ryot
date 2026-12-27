@@ -71,9 +71,11 @@ Check that the item is monitored and that you have a working
 notification to make sure it arrives.
 
 **A release notification arrived late or not at all.**
-Ryot only announces a release if its daily check happens within 72 hours of the release. Server
-administrators can change when the daily check runs with `SCHEDULER_INFREQUENT_CRON_JOBS_SCHEDULE`
-(midnight server time by default). See [Configuration](/self-hosting/configuration).
+Ryot announces a release on the day or up to two days later, and only if it updated the title's
+details in the last 72 hours. It updates them in its daily check, so you can miss a release if the
+server was off for a few days. Server administrators can change when the daily check runs with
+`SCHEDULER_INFREQUENT_CRON_JOBS_SCHEDULE` (midnight server time by default). See
+[Configuration](/self-hosting/configuration).
 
 **Notifications about new credits for imported titles arrive late.**
 Imported titles don't come with their full credits. Credits load when you first open the title, or

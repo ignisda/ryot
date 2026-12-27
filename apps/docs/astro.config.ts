@@ -80,6 +80,7 @@ export default defineConfig({
 			customCss: ["./src/styles/theme.css"],
 			description: "Learn how to use, self-host and extend Ryot.",
 			editLink: { baseUrl: "https://github.com/ignisda/ryot/edit/main/apps/docs/" },
+			expressiveCode: { defaultProps: { overridesByLang: { "bash,sh": { frame: "none" } } } },
 			components: {
 				Hero: "./src/components/Hero.astro",
 				Header: "./src/components/Header.astro",

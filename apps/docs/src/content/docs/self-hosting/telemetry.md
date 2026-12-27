@@ -12,7 +12,8 @@ separate from Ryo and plugin permissions.
 
 Your app sends approved activity to your own server. That server sends daily totals to the Umami
 address shown when you choose. Docker uses Ryot’s Umami service at `https://umami.diptesh.me`.
-Changing the address or Umami website requires a new choice.
+If the address or Umami website changes, Ryot asks everyone who agreed again. People who
+declined aren't asked.
 
 **Even a single account can contribute.** If only one person participates, totals can reveal which
 features they use. The recipient can see the server’s network address. Ryot sends no account or
@@ -55,7 +56,8 @@ account also removes its choice. Totals already sent cannot be separated by acco
 ## Server settings
 
 To suppress the question, collection and delivery, set `DISABLE_TELEMETRY=true` on the Ryot
-service and restart. This clears local choices and contributions.
+service and restart. This also deletes each agreement and what was counted for it on your server.
+People who declined aren't asked again if you turn it back on.
 
 To use another recipient, set both `UMAMI_HOST_URL` (the Umami address without `/api/send`) and
 `UMAMI_WEBSITE_ID` (the website dedicated to application statistics). Restart Ryot. If either

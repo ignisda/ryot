@@ -1,6 +1,6 @@
 ---
 title: Jellyfin
-description: Import the movies and episodes you have watched on Jellyfin, plus your favorites, into Ryot.
+description: Import the movies and episodes you have watched on Jellyfin, and your favorites among them, into Ryot.
 sidebar:
   order: 10
 ---
@@ -10,7 +10,7 @@ import { Steps } from "@astrojs/starlight/components";
 import PrivateServerAccess from "../../../components/PrivateServerAccess.astro";
 
 Bring over what one Jellyfin user has already watched: every movie and episode they played, dated
-to the last time it was played, and their favorites. Anything not played doesn't come across.
+to the last time it was played. Anything not played doesn't come across, even if it's a favorite.
 
 To record what you watch from now on, set up [Jellyfin playback](/integrations/jellyfin-playback).
 
@@ -38,18 +38,18 @@ To record what you watch from now on, set up [Jellyfin playback](/integrations/j
 
 ## What comes across
 
-| In Jellyfin           | In Ryot                                 |
-| --------------------- | --------------------------------------- |
-| A movie you played    | Watched, on the date it was last played |
-| An episode you played | That episode marked watched             |
-| Played, with no date  | Watched, without a date                 |
-| Favorite              | A **Favorites** collection              |
+| In Jellyfin                            | In Ryot                                         |
+| -------------------------------------- | ----------------------------------------------- |
+| A movie you played                     | Watched, on the date it was last played         |
+| An episode you played                  | That episode marked watched                     |
+| Played, with no date                   | Watched, without a date                         |
+| A favorite movie or episode you played | The movie or show in a **Favorites** collection |
 
 ## If something goes wrong
 
 **"This entry has no ID Ryot can match to a title."**
 Jellyfin doesn't know what that item is. Use **Identify** on it in Jellyfin, then add it in Ryot
-yourself.
+yourself. Shows can be listed here even if you never watched them.
 
 **"Your Ryot server isn't allowed to connect to Jellyfin at this address."**
 Jellyfin is on your own network, and your server administrator hasn't allowed its address yet. See

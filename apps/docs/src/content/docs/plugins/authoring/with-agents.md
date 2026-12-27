@@ -60,7 +60,7 @@ and nothing it declares takes effect.
 | `plugin_capture`  | Shows the latest capture the person took of the draft's preview.              |
 
 Drafts need no approval to create or change. Activation needs it only when the build can do more
-than the active plugin or changes stored data.
+than the active plugin.
 
 ### Read a plugin
 
@@ -133,9 +133,10 @@ the chat with **Open preview**. In **Settings → Plugins**, every draft with su
 
 A preview shows the draft's screens with the person's real data, read-only: its queries see the
 draft's own data types, but actions and other changes are refused. Try actions with `plugin_try`
-instead. [Device storage](/plugins/authoring/screens#device-storage) is the exception: a preview reads
-and writes the same values on this device as the active plugin, so keep anything that matters on
-the server.
+instead. [Device storage](/plugins/authoring/screens#device-storage) is the exception: a preview
+reads and writes the same values on this device as the active plugin, so keep anything that matters
+on the server. Ryot asks the person to [let the preview use their
+data](/plugins/installing#allow-data-access) each time they open it.
 
 To show an agent what a screen looks like, the person chooses **Capture** in the preview. Ryot keeps
 the latest capture of each layout, phone or full width. `plugin_capture` returns the newest capture,
@@ -190,10 +191,9 @@ person knows, calls again with `acknowledgeUntried: true` after that answer; ack
 still returns `untried`. Any review the person approves, in the chat or later in Ryot, then says how
 many went untried, without naming them.
 
-It takes effect straight away when the build's `changes` are empty and activating it changes none
-of the person's stored data. Otherwise the person approves the full review first: everything the
-build can newly do, and how many of their items, events and other records it deletes or changes.
-Where they approve depends on how the agent is connected:
+It takes effect straight away when the build's `changes` are empty. Otherwise the person approves
+the full review first: everything the build can newly do. Where they approve depends on how the
+agent is connected:
 
 | Agent                                           | Approval                                                                                                                                                                                    |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -202,10 +202,10 @@ Where they approve depends on how the agent is connected:
 | An AI app with **Allow changes without asking** | The call returns `status: "pending"` with the review. The build waits under **Waiting for approval** in **Settings → Plugins**, and Ryot notifies the person. Tell them to review it there. |
 
 A declined review leaves the active plugin as it was. If the review grows after the person approved
-it, for example because more of their stored data is affected, the call returns `status: "changed"`: call
-`plugin_activate` again so they can review the new changes. The person can also approve or decline
-a waiting build themselves, as for any
-[plugin waiting for approval](/plugins/installing#approve-a-plugins-changes).
+it, for example because the active plugin changed meanwhile, the call returns `status: "changed"`:
+call `plugin_activate` again so they can review the new changes. The person can also approve or
+decline a waiting build themselves, as for any [plugin waiting for
+approval](/plugins/installing#approve-a-plugins-changes).
 
 Agents never enter a plugin's settings. The person fills them in under **Configuration** in
 **Settings → Plugins**.
@@ -236,7 +236,7 @@ dependency that isn't active, or a private plugin of another account, fails the 
 
 Activating a build that adds a dependency or imports another of its exports needs the person's
 approval. Updates of the dependency never change your plugin's data. While your plugin depends on
-it, Ryot refuses updates that remove a client export your plugin imports or an operation it uses.
+it, Ryot refuses updates that remove any of its client exports or public operations.
 Removing a declared query can make your plugin show errors until you update it. Declare your
 own manifest queries over the dependency's item types to keep those queries under your control.
 

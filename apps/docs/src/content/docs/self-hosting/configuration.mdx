@@ -14,21 +14,22 @@ them under `environment` on the `ryot` service in your Docker Compose file, then
 ## How settings work
 
 - Ryot reads its settings when it starts, so restart it after every change.
-- If a value is wrong, or a group of settings is only partly filled in, Ryot won't start. Its logs
-  name the setting to fix.
-- Some settings go together, such as the three single sign-on settings or the three email
-  settings. Set all of them or none.
+- If a value is wrong, Ryot usually won't start. Its logs name the setting to fix.
+- Some settings go together: the three single sign-on settings, the three email settings, and the
+  address and model for Ryo. Set all of them or none, or Ryot won't start.
+- If some of the S3 settings are missing, Ryot starts but keeps files on the local volume. See
+  [File storage](/self-hosting/file-storage#s3-compatible-storage).
 - Settings marked **Secret** below are passwords and keys. Keep them out of screenshots and shared
   files.
 
 ## The essentials
 
-You need three variables to start Ryot. The others are optional.
+Set the three required variables before you start Ryot. The others are optional.
 
 | Variable                    | What it does                                                                                                                                                                        |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`              | **Required.** The PostgreSQL connection string, such as `postgres://postgres:postgres@ryot-db:5432/postgres`.                                                                       |
-| `FRONTEND_URL`              | **Required.** The exact address you open Ryot at, such as `https://ryot.example.com`. Nothing after the domain or port. Sign-in only works from this address.                       |
+| `FRONTEND_URL`              | **Required.** The exact address you open Ryot at, such as `https://ryot.example.com`. Nothing after the domain or port. Without it Ryot starts, but nobody can sign in.             |
 | `SERVER_ADMIN_ACCESS_TOKEN` | **Required.** A long random secret you enter to open Server administration, where you manage accounts. Generate one with `openssl rand -hex 32`. Do not change it later; see below. |
 | `TZ`                        | The server's time zone, used for daily tasks, such as `Europe/Amsterdam`. Default: `Etc/GMT`.                                                                                       |
 | `USERS_ALLOW_REGISTRATION`  | Set to `false` to stop new people from creating accounts. Default: `true`.                                                                                                          |
@@ -76,15 +77,15 @@ For Anthropic, use a Claude model that supports adaptive thinking.
 
 ### Set a server-wide default
 
-| Variable                             | What to set                                                                                                                                                                                                                                             |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SERVER_ASSISTANT_API`               | Optional. `openai`, `openai-compatible` or `anthropic`. Default: `openai-compatible`.                                                                                                                                                                   |
-| `SERVER_ASSISTANT_BASE_URL`          | The API address. For OpenAI use `https://api.openai.com/v1`; for other OpenAI-compatible APIs include the prefix, such as `http://localhost:11434/v1`; for Anthropic use `https://api.anthropic.com`, without `/v1`. No credentials, query or fragment. |
-| `SERVER_ASSISTANT_MODEL`             | The model name your provider uses.                                                                                                                                                                                                                      |
-| `SERVER_ASSISTANT_API_KEY`           | Optional. The API key, if your provider needs one.                                                                                                                                                                                                      |
-| `SERVER_ASSISTANT_CONTEXT_WINDOW`    | Optional. The model's context window in tokens. Default: 496,000.                                                                                                                                                                                       |
-| `SERVER_ASSISTANT_MAX_OUTPUT_TOKENS` | Optional. The most tokens the model may write in one reply. Default: 32,000. It must be smaller than the context window.                                                                                                                                |
-| `SERVER_ASSISTANT_IMAGE_INPUT`       | Optional. Set to `true` if the model accepts images, such as captures of plugin previews. Default: `false`.                                                                                                                                             |
+| Variable                             | What to set                                                                                                                                                                                                                                                |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_ASSISTANT_API`               | Optional. `openai`, `openai-compatible` or `anthropic`. Default: `openai-compatible`.                                                                                                                                                                      |
+| `SERVER_ASSISTANT_BASE_URL`          | The API address. For OpenAI use `https://api.openai.com/v1`; for other OpenAI-compatible APIs include the prefix, such as `http://192.168.1.20:11434/v1`; for Anthropic use `https://api.anthropic.com`, without `/v1`. No credentials, query or fragment. |
+| `SERVER_ASSISTANT_MODEL`             | The model name your provider uses.                                                                                                                                                                                                                         |
+| `SERVER_ASSISTANT_API_KEY`           | Optional. The API key, if your provider needs one.                                                                                                                                                                                                         |
+| `SERVER_ASSISTANT_CONTEXT_WINDOW`    | Optional. The model's context window in tokens. Default: 496,000.                                                                                                                                                                                          |
+| `SERVER_ASSISTANT_MAX_OUTPUT_TOKENS` | Optional. The most tokens the model may write in one reply. Default: 32,000. It must be smaller than the context window.                                                                                                                                   |
+| `SERVER_ASSISTANT_IMAGE_INPUT`       | Optional. Set to `true` if the model accepts images, such as captures of plugin previews. Default: `false`.                                                                                                                                                |
 
 Set the base URL and the model together, or neither. Set the context window to your model's, so
 Ryo knows when to summarize long conversations: Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5 take
@@ -106,10 +107,13 @@ so allow the model server's address with `SERVER_EGRESS_ALLOWED_NETWORKS` (see
 services:
   ryot:
     environment:
-      - SERVER_ASSISTANT_BASE_URL=http://127.0.0.1:11434/v1
+      - SERVER_ASSISTANT_BASE_URL=http://192.168.1.20:11434/v1
       - SERVER_ASSISTANT_MODEL=your-model
-      - SERVER_EGRESS_ALLOWED_NETWORKS=127.0.0.0/8
+      - SERVER_EGRESS_ALLOWED_NETWORKS=192.168.1.20/32
 ```
+
+Use the address of the machine the model runs on, even if it's the same machine as Ryot. In Docker,
+`localhost` and `127.0.0.1` mean Ryot's own container.
 
 Personal provider keys are encrypted with a key stored in Ryot's database; see
 [The encryption key](/self-hosting/backups#the-encryption-key).
@@ -132,12 +136,12 @@ commas, and add `/32` to a single address, or a range such as `/24` for a whole 
 services:
   ryot:
     environment:
-      - SERVER_EGRESS_ALLOWED_NETWORKS=192.168.1.20/32,127.0.0.0/8
+      - SERVER_EGRESS_ALLOWED_NETWORKS=192.168.1.20/32,192.168.2.0/24
 ```
 
 - Allow as little as you can, ideally the single address you need.
-- This applies to everything Ryot connects to: plugins, integrations, notifications and AI
-  services.
+- This applies to plugins, integrations, notifications, AI services and usage statistics. You don't
+  need it for your database, S3 storage, email server or single sign-on provider.
 - If a name such as `host.docker.internal` points to several addresses, allowing one of them is
   enough.
 - Some special addresses, such as link-local and cloud metadata addresses, are always blocked. Ryot

@@ -56,9 +56,9 @@ A plugin pushed for the first time starts with empty settings, so if its `config
 value, install it once from **Settings → Plugins** and push updates after that.
 
 A push takes effect straight away when it adds nothing the plugin can do, such as a new site,
-schedule, hook or data-changing operation, and changes none of your stored data. Otherwise the
-command prints `waiting for approval in Ryot`, and the new version waits under
-**Waiting for approval** in **Settings → Plugins** until you approve it there.
+schedule, hook or data-changing operation. Otherwise the command prints
+`waiting for approval in Ryot`, and the new version waits under **Waiting for approval** in
+**Settings → Plugins** until you approve it there.
 
 ## Version it
 

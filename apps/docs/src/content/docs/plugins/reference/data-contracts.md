@@ -61,8 +61,7 @@ the kernel renders under **Settings → Plugins**.
   `validation.required` accepts an empty record after defaults while rejecting null choices.
 - Values belong to the exact user's installation, separate from `configSchema`, and are included in
   account backups. Reset removes stored choices.
-- Updates can add optional settings and widen static enum choices. Ryot rejects an update that
-  removes an existing setting or narrows its accepted values. Labels and descriptions may change.
+- Updates follow the same [rules](/plugins/reference/manifest#schema-updates) as other schemas.
 
 ### Reading settings
 
@@ -137,19 +136,21 @@ recipe its backend or client runs inline, is a `PluginRyotQLDocument`.
   plugin, and by the kernel client bridge with the requesting document's plugin.
 - Shared recipe factories that accept parameter schemas constrain them with `AuthoredPropertySchema`
   (from `@ryot-io/plugin-kit/schema`).
-- Tests that bind or execute a plugin document directly stamp it first with `stampRyotQLDocument`.
 
 ## Entity schema contracts
 
-| Field                     | Contract                                                                                                                                                   |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mergeIdentityProperties` | Unique top-level entity properties whose persisted JSON values must match before user state can merge. Omission means no property-based merge restriction. |
-| `occursAtProperties`      | Top-level date, datetime or string properties, in order, used as the entity's date (see below)                                                             |
-| `artworkShape`            | `portrait`, `square`, `wide` or `logo` (whole, on a light square): the shape search results show artwork in. Omission means `portrait`                     |
-| `editor`                  | Opts the schema into the kernel entity editor (see below)                                                                                                  |
-| `refreshIntervalDays`     | Provider refresh interval; see [Population levels](/plugins/reference/package-layout#population-levels)                                                    |
-| `browse`                  | Filters and sorts; see [Browse fields](/plugins/reference/manifest#browse-fields)                                                                          |
-| `restriction`             | Withholds flagged entities from app-store readers (see below)                                                                                              |
+| Field                     | Contract                                                                                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mergeIdentityProperties` | Unique top-level entity properties whose persisted JSON values must match before user state can merge. Omission means no property-based merge restriction.                                                     |
+| `occursAtProperties`      | Top-level date, datetime or string properties, in order, used as the entity's date (see below)                                                                                                                 |
+| `artworkShape`            | `portrait`, `square`, `wide` or `logo` (whole, on a light square): the shape search results show artwork in. Omission means `portrait`                                                                         |
+| `editor`                  | Opts the schema into the kernel entity editor (see below)                                                                                                                                                      |
+| `refreshIntervalDays`     | Provider refresh interval; see [Population levels](/plugins/reference/package-layout#population-levels)                                                                                                        |
+| `browse`                  | Filters and sorts; see [Browse fields](/plugins/reference/manifest#browse-fields)                                                                                                                              |
+| `restriction`             | Withholds flagged entities from app-store readers (see below)                                                                                                                                                  |
+| `library`                 | Lists the schema in **Add to library** (see [Library destinations](#library-destinations))                                                                                                                     |
+| `userState`               | What a person's data about an entity is when it is cleared or merged (see [User data](#user-data))                                                                                                             |
+| `eventSchemas`            | The schema's events. Each has a `slug`, `name` and `propertiesSchema`, and optionally a [`history`](#event-history), an [`eventGroup`](#event-groups) and a [`projection`](/plugins/reference/execution#folds) |
 
 ### Entity dates
 
@@ -178,6 +179,38 @@ event on these clients, patch only the fields on screen so hidden values survive
   such as recommendations.
 - Provider search receives `restricted: true` for these readers; exclude flagged results there.
 - `null` or a missing value counts as unflagged.
+
+### User data
+
+A [change set](#change-sets) can clear a person's data about an entity, or merge it into another
+entity of the same schema. `userState` says what that data is. Without it, both are allowed and cover
+the entity's events and all the person's relationships.
+
+| Field              | Required | Meaning                                                                                                           |
+| ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `deniedOperations` | Yes      | `clear`, `merge`, both or neither (`[]`)                                                                          |
+| `relationships`    | No       | The `{ slug, owner }` of each relationship schema that counts. Others stay unchanged. Omission counts all of them |
+| `children`         | No       | Parts of the entity whose data moves with it, such as a show's episodes                                           |
+| `evidence`         | No       | Events on other entities that refer to this one                                                                   |
+
+Each `children` entry has:
+
+| Field                | Required | Meaning                                                                              |
+| -------------------- | -------- | ------------------------------------------------------------------------------------ |
+| `path`               | Yes      | Your own relationship schemas to follow from source to target, in order              |
+| `entitySchemaSlug`   | Yes      | The entity schema the path ends at                                                   |
+| `identityProperties` | Yes      | At least one property of that schema that identifies the same child on both entities |
+| `matchName`          | No       | `true` also requires equal names, ignoring case and outer spaces                     |
+
+A merge is refused unless every child with data matches exactly one child of the destination.
+
+Each `evidence` entry has:
+
+| Field             | Required | Meaning                                                                                                           |
+| ----------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `eventSchema`     | Yes      | `{ slug, owner, entitySchemaSlug }` of the event schema                                                           |
+| `subjectProperty` | Yes      | Its string property with an `entity-id` reference to this entity                                                  |
+| `transient`       | No       | `true` for events the plugin can rebuild. A merge deletes them instead of moving them, and backups leave them out |
 
 ### Library destinations
 
@@ -243,6 +276,41 @@ history: {
 },
 ```
 
+### Event groups
+
+`eventGroup` on an event schema makes its events anchors. Each anchor and its dependent events in the
+same session are written all together or not at all, such as an exercise and its sets in a workout.
+
+| Field                 | Required | Meaning                                                                                                |
+| --------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `keyProperties`       | Yes      | Properties whose values identify one anchor in a session                                               |
+| `positionProperty`    | No       | A property whose value is also unique among a session's anchors                                        |
+| `immutableProperties` | Yes      | Properties that can't change after the anchor is created. Can be empty. Can't be event references      |
+| `dependents`          | Yes      | At least one `{ eventSchemaSlug, matchProperties }`. `matchProperties` must include every key property |
+
+```ts title="manifest/schemas/entity.ts"
+eventGroup: {
+  positionProperty: "exerciseOrder",
+  keyProperties: ["occurrenceKey"],
+  immutableProperties: ["occurrenceKey", "exerciseKind", "targets", "equipment"],
+  dependents: [
+    { eventSchemaSlug: "workout-set", matchProperties: ["occurrenceKey", "exerciseKind"] },
+  ],
+},
+```
+
+- Key, position and match properties are single values, not lists or objects. Match properties have
+  the same type on both schemas.
+- A dependent is another event schema of the same entity schema. It belongs to one group and has no
+  `eventGroup` of its own.
+- A dependent must match an anchor of its session: the same entity and equal match properties. It
+  can't move to another anchor.
+- An anchor keeps its session, and needs at least one dependent of every declared schema. To delete
+  the last one, delete the anchor in the same change set.
+- A write that breaks these rules is refused.
+
+[Import writes](/plugins/reference/imports-and-ingestion#import-writes) have more rules for groups.
+
 ### Entity editor
 
 `editor: { relationships }` opts an entity schema into the kernel entity editor. Users can then
@@ -257,6 +325,7 @@ create and edit their own entities of that schema, together with the listed rela
 - `leadingFields` lists the fields the form shows first. `providerFields` lists optional fields only a
   provider fills in: the form leaves them out, and a save keeps their values.
 - A relationship can have its own `name` in the form, and `leading: true` puts it right after the name.
+- `deletable: true` lets people delete their own entities of the schema from the editor.
 - Omission means the schema has no editor.
 - Adding, changing or removing an editor is an allowed evolution.
 
@@ -280,13 +349,14 @@ operation in the archive manifest's `operations`, under the definition's `slug`,
 documents derived from its `input` and `output`. `operations` is never authored. Ryo and AI tools
 never list operations for a demo account.
 
-| `public` field | Required | Meaning                                                                                             |
-| -------------- | -------- | --------------------------------------------------------------------------------------------------- |
-| `title`        | Yes      | A short imperative phrase, such as "Log entry", that Ryo shows when a person approves the operation |
-| `description`  | Yes      | Behavior, including writes, deletes, conflicts and per-item misses                                  |
-| `hints`        | Yes      | `{ destructive, idempotent }`                                                                       |
-| `demoAccess`   | Yes      | `allowed` or `protected`: whether a demo account may call it from a screen                          |
-| `entitlement`  | No       | Entitlement required to invoke it                                                                   |
+| `public` field  | Required | Meaning                                                                                             |
+| --------------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `title`         | Yes      | A short imperative phrase, such as "Log entry", that Ryo shows when a person approves the operation |
+| `description`   | Yes      | Behavior, including writes, deletes, conflicts and per-item misses                                  |
+| `hints`         | Yes      | `{ destructive, idempotent }`                                                                       |
+| `demoAccess`    | Yes      | `allowed` or `protected`: whether a demo account may call it from a screen                          |
+| `entitlement`   | No       | Entitlement required to invoke it                                                                   |
+| `numericAction` | No       | Lets Home record one number through the operation (see [Numeric actions](#numeric-actions))         |
 
 ```ts title="backend/operations/exercise-note-delete.sandbox.ts"
 export default defineOperation({
@@ -332,6 +402,39 @@ through a dependency alias. Publishing an npm subpath does not expose it to thei
 - Descriptions should explain writes, deletes, conflicts and per-item misses so people and tool
   clients can choose operations safely.
 
+### Numeric actions
+
+A `numericAction` lets a person record one number, such as their weight, from Home without opening
+your page. Name the operation in a tracker's
+[`action`](/plugins/reference/manifest#trackers) to use it in **Log**. People can also add it to Home
+as a shortcut.
+
+```ts
+numericAction: {
+  rows: "metrics",
+  query: "measurement-metrics",
+  title: catalogMessage("client.measurements.log"),
+},
+```
+
+| Field   | Meaning                                                                                                                                      |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title` | Manifest text that names the action                                                                                                          |
+| `query` | A [declared query](/plugins/reference/queries#declared-queries) of the same plugin, written as a document and not computed                   |
+| `rows`  | The name of a rows output in that query that lists what the number can be for. It projects `id`, `name` and `unit`, where `unit` can be null |
+
+The operation's input must accept these fields and require no others. If the input is a union, one of
+its variants must. `NumericActionInput` from `@ryot-io/plugin-kit/schema` declares exactly these:
+
+| Input field                   | Value                                                                         |
+| ----------------------------- | ----------------------------------------------------------------------------- |
+| `value`                       | The number                                                                    |
+| `optionId`                    | The `id` of the chosen row                                                    |
+| `occurredAt`                  | When it happened, as a UTC timestamp                                          |
+| `submissionId`, `submittedAt` | The [submission](/plugins/reference/imports-and-ingestion#submissions) fields |
+
+Installation refuses a manifest that breaks these rules.
+
 ### Results and errors
 
 An operation's `run` returns `{ output, changes? }`. `output` is what the caller receives and what
@@ -375,8 +478,9 @@ Every part names the writing plugin's own schemas by slug, each declared by its 
 | Part                  | Writes                                                                                                                                                                                | Writer                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `entity`              | A root user entity create, or an update with its expected name, properties and `updatedAt`                                                                                            | User executions                                                            |
+| `entities.updates`    | Up to 100 existing user entities, each once, with its expected name, properties and `updatedAt`                                                                                       | User executions                                                            |
 | `entities.deletes`    | User entities, cascading their events                                                                                                                                                 | User executions                                                            |
-| `entities.clears`     | An entity's user data: its events and relationships                                                                                                                                   | User executions                                                            |
+| `entities.clears`     | An entity's [user data](#user-data): its events and relationships                                                                                                                     | User executions                                                            |
 | `entities.merges`     | One entity's user data into another of the same plugin schema                                                                                                                         | User executions                                                            |
 | `entities.ensures`    | One user entity per schema, created only when absent                                                                                                                                  | The plugin's user bootstrap script                                         |
 | `relationships`       | `upserts` (`merge`/`replace`, optionally `expected`) and `deletes` between root or existing entities, or by `relationshipId`                                                          | User executions and user automation runs                                   |

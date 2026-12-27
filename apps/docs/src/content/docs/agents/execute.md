@@ -15,7 +15,8 @@ return collections;
 
 - Find capability IDs with `search`. Its `full` detail shows the input and output types that
   `ryot.call` checks. Write capability IDs as string literals; unknown IDs and wrong inputs fail type
-  checking before anything runs.
+  checking before anything runs. An input whose type is plain JSON, such as that of
+  `kernel:application.tracker.preview`, is checked only when its call runs.
 - Reads run immediately, and a write that needs approval waits for it. A declined, refused or failed
   call throws an `Error` whose message explains why; catch it to go on with other work.
 - Combine several calls in one run and return only the fields you need. Results and `console.log`

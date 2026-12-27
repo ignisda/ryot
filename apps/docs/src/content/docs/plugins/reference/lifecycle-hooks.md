@@ -79,7 +79,24 @@ An after hook may also declare `integrationProviders`, the push
 | `signal`                 | `emit`                       | After  | `signalSchemaSlug`                       |
 
 - Import completion remains a fact even when the global entity already exists.
-- `signalSchemas[].notificationHookSlug` names an after hook that targets that signal.
+
+### Signal schemas
+
+A plugin declares the signals it emits in the manifest's `signalSchemas`. Every field is required:
+
+| Field                  | Meaning                                                           |
+| ---------------------- | ----------------------------------------------------------------- |
+| `slug`                 | Local slug                                                        |
+| `name`                 | Manifest text                                                     |
+| `propertiesSchema`     | The signal's properties                                           |
+| `audiencePolicy`       | Who receives it (see below)                                       |
+| `notificationHookSlug` | An after hook that targets this signal and sends its notification |
+| `catalogState`         | `active`, or `hidden` to stop its notifications                   |
+
+| `audiencePolicy`                                                 | Receives the signal                                                                                                                                                    |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ kind: "actor" }`                                              | The person the signal is emitted for                                                                                                                                   |
+| `{ kind: "related_users", relationshipSchemaSlug, subjectSide }` | Everyone with a relationship of that schema, one of the plugin's own, that has the signal's subject entity as its `source` or `target`. The signal must name a subject |
 
 ### Target owners
 
@@ -90,16 +107,20 @@ An after hook may also declare `integrationProviders`, the push
 | `{ kind: "package", scope, packageId }` | A dependency's, named in `dependencies`            | `entity`, `event` and `relationship` after hooks |
 
 ```ts title="An after hook on collection memberships"
-{
-  stage: "after",
+trigger: {
   executionScope: "user",
-  targets: [{
-    owner: { kind: "kernel" },
-    resource: "relationship",
-    relationshipSchemaSlug: "member-of",
-    operation: "update",
-  }],
-}
+  inputProjection: {
+    relationship: { properties: ["notes"], compareProperties: [], parentEntityProperties: [] },
+  },
+  targets: [
+    {
+      operation: "update",
+      resource: "relationship",
+      owner: { kind: "kernel" },
+      relationshipSchemaSlug: "member-of",
+    },
+  ],
+},
 ```
 
 - A target on kernel or dependency schemas belongs to a user after hook: it must declare
@@ -139,18 +160,24 @@ inputProjection: {
 ```ts title="Policy projection shape (deliberately smaller)"
 inputProjection: {
   entity?: { properties: string[] };
-  event?: { properties: string[] };
+  event?: {
+    properties: string[];
+    entityProperties?: string[];
+    sessionEntityProperties?: string[];
+  };
   relationship?: { properties: string[] };
 }
 ```
 
-| Option                   | Effect                                                                                                                                             |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `properties`             | Selects keys from each projected `draft`, `before`, `after` or signal property map. All non-property identity and operation fields remain present. |
-| `parentEntityProperties` | Independently selects `population.parentEntity.properties`; other population fields remain present.                                                |
-| `compareProperties`      | Produces a sorted `changedProperties` list on update requests and changes, including items in projected batches.                                   |
+| Option                    | Effect                                                                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `properties`              | Selects keys from each projected `draft`, `before`, `after` or signal property map. All non-property identity and operation fields remain present. |
+| `parentEntityProperties`  | Independently selects `population.parentEntity.properties`; other population fields remain present.                                                |
+| `compareProperties`       | Produces a sorted `changedProperties` list on update requests and changes, including items in projected batches.                                   |
+| `entityProperties`        | Policies only. Selects properties of an event's entity for [`references`](#policy-input).                                                          |
+| `sessionEntityProperties` | Policies only. Selects properties of an event's session entity for [`references`](#policy-input).                                                  |
 
-Comparison kinds:
+A `Comparison` is `{ property, equality }`, where `equality` is one of:
 
 - `json` uses canonical JSON equality, including array order and multiplicity.
 - `unordered-array` compares arrays as sets of canonical JSON elements, ignoring order and duplicate
@@ -180,9 +207,11 @@ projected request snapshots:
 }
 ```
 
-`references` maps each event's entity and session entity to its schema, the properties the
-projection names and `created`. Policies run before the change is written, so a RyotQL read finds
-nothing related to an entity the change creates; `created` is `true` for those.
+`references` maps the ID of each event's entity and session entity to
+`{ created, properties, entitySchemaSlug, entitySchemaPluginId }`. `properties` holds what the
+projection's `entityProperties` and `sessionEntityProperties` select, and is empty without them.
+Policies run before the change is written, so a RyotQL read finds nothing related to an entity the
+change creates; `created` is `true` for those.
 
 A policy call has no run or trigger, so its metadata carries no `runId` or `triggerId`.
 `executionUserId` is the user the run acts for (the actor), or null for a global write; see

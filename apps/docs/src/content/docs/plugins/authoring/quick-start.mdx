@@ -19,7 +19,7 @@ You need to be comfortable with TypeScript and React. Everything else is explain
 
 You need:
 
-- [Bun](https://bun.sh).
+- [Bun](https://bun.sh) 1.5.0 or newer.
 - A Ryot server with [Ryot Pro](/self-hosting/pro-key), because installing private plugins needs
   Pro.
 
@@ -438,7 +438,9 @@ If something is wrong, the build stops and prints the file, line and reason.
 2. Wait until the plugin no longer shows **Installing**. Choose **Refresh** to check.
 
 3. Open **Houseplants** from the sidebar. If it isn't there, select **Edit navigation** and add
-   it. A plugin's `/` route is its page in the sidebar. You see **My plants** and "No plants yet."
+   it. A plugin's `/` route is its page in the sidebar. Choose **Allow** when Ryot asks to
+   [turn the plugin on](/plugins/installing#allow-data-access). You see **My plants** and "No plants
+   yet."
 
 4. Choose **Add plant**, fill in **Name**, **Species** and **Water every (days)**, and choose
    **Save**. Ryot opens the new plant's page.
@@ -475,8 +477,8 @@ Run `bun install` in the plugin folder after you change `package.json`, and chec
 The build reads the manifest only from `manifest/plugin.ts`, exactly as in the file tree above.
 
 **"Invalid plugin manifest" with `Missing key`.**
-Every manifest section must be present, even when empty. Copy the manifest above and change only
-what you need. The [manifest reference](/plugins/reference/manifest) lists every section.
+Every required manifest section must be present, even when empty. Copy the manifest above and change
+only what you need. The [manifest reference](/plugins/reference/manifest) lists every section.
 
 **A message key error.**
 Every `catalogMessage("...")` and `text("...")` key must exist in `en.json`, and every key in

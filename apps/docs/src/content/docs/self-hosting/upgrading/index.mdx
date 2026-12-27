@@ -58,13 +58,18 @@ steps below. Read this whole section before you start.
 
 <Steps>
 
-1. Update to the latest `v10` release (`image: ignisda/ryot:v10`), pull and restart, and wait for
+1. Check that Ryot can use at least 1.5 GB of memory, or better 2 GB. That's the container's limit,
+   or the machine's memory if there is no limit. `v11` won't start with less. See
+   [CPU and memory](/self-hosting/deployment#cpu-and-memory).
+
+2. Update to the latest `v10` release (`image: ignisda/ryot:v10`), pull and restart, and wait for
    Ryot to start so all `v10` database changes are applied.
 
-2. Wait for any running imports to finish. `v11` doesn't resume imports that were in progress.
+3. Wait for any running imports to finish. `v11` doesn't resume imports that were in progress.
 
-3. Make a [whole-server backup](/self-hosting/backups#whole-server-backups) of your database, plus
-   your S3 bucket if you use S3.
+4. Make a [whole-server backup](/self-hosting/backups#whole-server-backups) of your database, plus
+   your S3 bucket if you use S3. `v11` moves your images to new places in the bucket and deletes the
+   old copies, so going back to `v10` needs both.
 
 </Steps>
 
@@ -107,11 +112,14 @@ Check these settings:
   port).
 - **`SERVER_ADMIN_ACCESS_TOKEN`** should be a long random secret (generate one with
   `openssl rand -hex 32` if yours is short).
+- **`TZ`** should stay what it was in `v10`. It becomes everyone's time zone and decides the day of
+  the watches it brings over.
 - **Using S3?** Keep your existing `FILE_STORAGE_S3_*` settings unchanged so Ryot can move your
   images, and omit `ryot_storage`. See [File storage](/self-hosting/file-storage).
 
-Rename any Media settings you use (configuring them before first start also lets Ryot look up
-unmatched episodes automatically):
+Rename any Media settings you use, and set your provider keys **before the first start**, above all
+TMDB. Ryot looks up episodes that `v10` hadn't stored only once, and doesn't try again if you add a
+key later.
 
 | Old name                             | New name                                                    |
 | ------------------------------------ | ----------------------------------------------------------- |
@@ -133,15 +141,20 @@ unmatched episodes automatically):
 
 Also check if you use any of these:
 
-- `SCHEDULER_INFREQUENT_CRON_JOBS_SCHEDULE` now takes a cron expression (such as `0 0 * * *`).
-- `SERVER_SMTP_MAILBOX` must be a valid sender, such as `no-reply@example.com` or
-  `Ryot <no-reply@example.com>`.
-- `SERVER_EGRESS_ALLOWED_NETWORKS` is required for any service on your own network (replaces
-  `NOTIFICATIONS_ALLOW_PRIVATE_NETWORKS`). See
+- `SCHEDULER_INFREQUENT_CRON_JOBS_SCHEDULE` now takes a cron expression, such as `0 0 * * *`. With
+  an old phrase such as `every midnight`, daily tasks don't run.
+- `SCHEDULER_FREQUENT_CRON_JOBS_SCHEDULE` now takes only `every minute`, `every hour`,
+  `every N minutes` or `every N hours`. Anything else means every 5 minutes.
+- **Email and single sign-on:** set all three `SERVER_SMTP_SERVER`, `SERVER_SMTP_USER` and
+  `SERVER_SMTP_PASSWORD`, or none of them, and the same for the three `SERVER_OIDC_*` settings.
+  `v11` won't start with only some.
+- `SERVER_EGRESS_ALLOWED_NETWORKS` is required for integrations, notifications and AI services on
+  your own network (replaces `NOTIFICATIONS_ALLOW_PRIVATE_NETWORKS`). See
   [Private network access](/self-hosting/configuration#private-network-access).
 
-Removed `v10` settings are ignored; see the
-[configuration reference](/self-hosting/configuration#all-parameters) for everything `v11` accepts.
+Removed `v10` settings, such as `SERVER_MAX_FILE_SIZE_MB` and `USERS_TOKEN_VALID_FOR_DAYS`, are
+ignored; see the [configuration reference](/self-hosting/configuration#all-parameters) for everything
+`v11` accepts.
 
 ### 3. Start v11
 
@@ -155,7 +168,8 @@ let anything restart Ryot while it works.
    - **Docker Compose:** `restart: "no"` (set in step 2).
    - **Kubernetes:** raise `startupProbe.failureThreshold` (the Helm chart defaults to 30 minutes)
      and `helm upgrade --timeout` for large libraries, or temporarily remove liveness and short
-     startup probes.
+     startup probes. Pass your values with `-f`, not `--reuse-values`, which leaves out the new
+     chart's settings.
    - **Other platforms:** disable auto-restart on failed health checks or raise the startup timeout.
 
 2. Start `v11` and follow the logs:
@@ -166,7 +180,8 @@ let anything restart Ryot while it works.
    ```
 
 3. Once `<FRONTEND_URL>/api/system/health` responds, restore `restart: unless-stopped` and your
-   normal health checks and timeouts.
+   normal health checks and timeouts. Point any check that used `/health` in `v10` to
+   `/api/system/health`.
 
 4. Open `<FRONTEND_URL>/instance-admin` with your `SERVER_ADMIN_ACCESS_TOKEN` and review the
    **Migration report** for anything skipped.
@@ -174,8 +189,10 @@ let anything restart Ryot while it works.
 </Steps>
 
 <Aside type="caution" title="If the upgrade stops with an error">
-  Ryot's logs explain what couldn't be converted. Restore your backup, fix the problem in `v10`, and
-  start `v11` again.
+  Ryot's logs explain what went wrong. If a setting is wrong, correct it and start `v11` again. If
+  your data couldn't be converted, [restore your
+  backup](/self-hosting/backups#restore-a-whole-server-backup), fix the problem in `v10`, and start
+  `v11` again.
 </Aside>
 
 ### 4. Finish setup
@@ -204,13 +221,16 @@ notification settings carry over.
   [Streaming websites](/integrations/streaming-websites).
 - **Generic JSON:** Not carried over. Recreate each integration as a
   [Data webhook](/importing/data-json) using the `v11` JSON format.
-- Some integrations now require [Ryot Pro](/self-hosting/pro-key#what-pro-adds).
+- **YouTube Music:** Now part of the [YouTube integration](/integrations/youtube), which also
+  records videos and counts Shorts. To track only music, turn off **Sync videos** and
+  **Count Shorts**.
 
 #### Make a new Pro key
 
 If you use [Ryot Pro](/self-hosting/pro-key), keys bought before `v11` stop working three months
-after release. Sign in on the [Ryot website](https://ryot.io/me), choose **Regenerate key** (the
-old key stops working immediately), set the new key as `SERVER_PRO_KEY`, and restart Ryot.
+after release. Sign in on the [Ryot website](https://ryot.io/me) and choose **Regenerate key**. The
+old key stops working immediately, and the new one is emailed to you. Set it as `SERVER_PRO_KEY` and
+restart Ryot.
 
 ### What to expect after the upgrade
 
@@ -218,17 +238,18 @@ old key stops working immediately), set the new key as `SERVER_PRO_KEY`, and res
   needs attention; Home shows a notice until reviewed.
 - **Reminders:** Reminders keep their message and date, but won't send until scheduled under
   **Settings → Reminders → Needs scheduling**.
-- **Unmatched episodes:** If `v10` watches or reviews named episodes `v10` hadn't stored, Ryot
-  queues a **Media history (JSON)** import once Media providers are configured (follow it in
-  **Settings → Import data**).
+- **Unmatched episodes:** If `v10` watches or reviews named episodes `v10` hadn't stored, Ryot looks
+  them up once, in a **Media history (JSON)** import on the first start (follow it in **Settings →
+  Import data**). Any it can't find are listed under **Needs attention** in the upgrade report, for
+  each person to add themselves.
 - **Background processing:** Analytics, progress and personal bests calculate in the background
   (~30 minutes for ~65,000 media entries and 40,000 workout sets); expect higher CPU and memory use
   while you continue using Ryot.
 - **Posters and details:** Previously fetched media keeps its artwork and details; monitored items,
   podcasts, non-TMDB shows, cast/crew pages and recommendations refresh as you browse.
-- **Not carried over:** Share links, saved filters, past import reports, notification history,
-  review visibility and comments, and access to collections shared by other users on your server
-  (use [shared pages](/concepts/sharing) instead).
-- **Removed:** Tracking what you watched or listened to during a workout, and the old JSON export
-  (use [account backups](/self-hosting/backups#account-backups); `v10` exports can't be imported
-  into `v11`).
+- **Not carried over:** Two-factor authentication, media language choices, share links, saved
+  filters, past import reports, notification history, review visibility and comments, and access to
+  collections shared by other users on your server (use [shared pages](/concepts/sharing) instead).
+- **Removed:** Tracking what you watched or listened to during a workout, the GraphQL API, and the
+  old JSON export (use [account backups](/self-hosting/backups#account-backups); `v10` exports can't
+  be imported into `v11`).

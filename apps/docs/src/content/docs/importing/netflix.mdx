@@ -7,9 +7,9 @@ sidebar:
 
 import { Aside, Steps } from "@astrojs/starlight/components";
 
-Bring over everything you watched on Netflix, with the date and time of each viewing, plus your
-ratings and the titles on My List. Netflix only gives the names of titles, so Ryot finds each one by
-name. Trailers, previews and other extras are left out.
+Bring over what you watched on Netflix, with the date and time you last watched it, plus your ratings
+and the titles on My List. Netflix only gives the names of titles, so Ryot finds each one by name.
+Trailers, previews, other extras and anything that played automatically are left out.
 
 <Aside type="caution" title="Titles can match wrongly">
   Finding titles by name isn't perfect. Check the import report afterwards and [tell us on
@@ -43,13 +43,13 @@ name. Trailers, previews and other extras are left out.
 
 ## What comes across
 
-| In Netflix                | In Ryot                                     |
-| ------------------------- | ------------------------------------------- |
-| A movie you watched       | A finished watch at the time you started it |
-| An episode you watched    | That episode marked watched                 |
-| Star rating               | A review                                    |
-| Thumbs down, up or two up | A review with a low, middle or top rating   |
-| My List                   | Backlog                                     |
+| In Netflix                | In Ryot                                                                |
+| ------------------------- | ---------------------------------------------------------------------- |
+| A movie you watched       | A finished watch at the time you started it, even if you stopped early |
+| An episode you watched    | That episode marked watched, even if you stopped early                 |
+| Star rating               | A review                                                               |
+| Thumbs down, up or two up | A review with a low, middle or top rating                              |
+| My List                   | Backlog                                                                |
 
 ## If something goes wrong
 

@@ -84,8 +84,8 @@ swaps each key for the real ID when it saves the record.
 
 ### Files and images
 
-A data import can't upload files. Image and file properties can point only to files Ryot already
-stores.
+A data import can't upload files. Point an image or file property to a web address, such as
+`{ "type": "remote", "url": "https://example.com/cover.jpg" }`, or to a file Ryot already stores.
 
 ### Example
 
@@ -203,12 +203,16 @@ Use a new key for each new document, and reuse a key only to retry the same docu
 
 ## How records are saved
 
-- Records only ever add data. Nothing in your library is changed or deleted.
+- Records add data and never delete anything. If a relationship already exists, its properties are
+  replaced with the ones in your document.
 - Records are saved one at a time, in an order that puts each record after the records it refers
   to. If one record fails, records already saved stay saved, and records that do not depend on it
   still go ahead.
-- A record that refers to a key not in the document fails with "Unknown reference".
+- A record that uses a schema your server doesn't have, or refers to a key not in the document,
+  fails.
 - Records that refer to each other in a loop can't be created and fail.
 - A single record can be up to about 3 MB. A larger record fails, and the rest of the document
   still imports.
-- Each failed record is listed with its reason in the import report.
+- Failed records are listed in the import report, most of them only as "Couldn't read this item." To
+  see which records they are, select **Download issues** and look for each key under
+  `sourceIdentifier`.

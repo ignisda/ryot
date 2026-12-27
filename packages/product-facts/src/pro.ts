@@ -94,7 +94,7 @@ export const proFeatureGroups: readonly ProFeatureGroup[] = [
 			["Creating and editing ", { name: "workout templates", docsPath: "/fitness/templates" }],
 			["Adding notes to sets"],
 			["Replacing an exercise with a different one in a workout or template"],
-			["Adding images and videos to workouts and templates"],
+			["Adding images and videos to a whole workout, not only to its exercises"],
 			["Opening an exercise's past sessions from inside a workout"],
 			["Workout summaries and measurement charts over more than the last 30 days"],
 			["Turning on ", { control: "Ask before resting" }, " from inside a workout"],

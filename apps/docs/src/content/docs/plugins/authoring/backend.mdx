@@ -149,8 +149,11 @@ can run. You will add `water-plant`, which records a `watered` event on a plant.
   tools ask before running it. Reads belong in a [computed query](#computed-queries). `hints` say
   whether repeating a call is harmless (`idempotent`) and whether it deletes or overwrites data
   (`destructive`). `demoAccess` (`allowed` or `protected`) decides whether a server's demo account
-  may run it from a screen; Ryo and AI tools never offer operations to a demo account. An operation without `public` is internal: only
-  workflows, crons and user bootstrap run it.
+  may run it from a screen; Ryo and AI tools never offer operations to a demo account. Set
+  `entitlement: "pro"` to limit the action to people with Ryot Pro, and `numericAction` to let
+  people log a number from Home, as in [Numeric
+  actions](/plugins/reference/data-contracts#numeric-actions). An operation without `public` is
+  internal: only workflows, crons and user bootstrap run it.
 
 Changes can create, update and delete entities, events and relationships, write the user's plugin
 preferences and more. See [Data contracts](/plugins/reference/data-contracts) for every part of a
@@ -194,24 +197,83 @@ export const thirstyPlantsQuery = defineQueryContract({
 });
 ```
 
+Add `"query-parameter.days": "Days without water"` to `shared/messages/en.json`. The script reads
+when each plant was last watered through a recipe, which returns up to 100 plants:
+
+```ts title="shared/plant-recipes.ts"
+import { Result, Schema } from "@ryot-io/plugin-kit/effect";
+import {
+  ascending,
+  column,
+  defineRecipe,
+  entitySchemaPredicate,
+  eventSchemaPredicate,
+  latestEventField,
+  selectedField,
+  selectedRows,
+  table,
+} from "@ryot-io/plugin-kit/ryotql";
+import type { PluginIdentityReference } from "@ryot-io/plugin-kit/schema";
+
+export const lastWateredRecipe = (plugin: PluginIdentityReference) => {
+  const plant = table("entity", "plant");
+  const watered = table("event", "watered");
+  return defineRecipe({
+    map: ({ plants }) => Result.succeed(plants.items),
+    queries: {
+      plants: selectedRows(plant, {
+        limit: 100,
+        orderBy: [ascending(column(plant, "id"))],
+        where: entitySchemaPredicate(plant, "plant", plugin),
+        selection: {
+          plantId: selectedField(column(plant, "id"), Schema.String),
+          lastWateredAt: selectedField(
+            latestEventField(watered, {
+              select: column(watered, "occurredAt"),
+              where: eventSchemaPredicate(watered, plant, "plant", "watered", plugin),
+            }),
+            Schema.NullOr(Schema.String),
+          ),
+        },
+      }),
+    },
+  });
+};
+```
+
 ```ts title="backend/queries/thirsty-plants.sandbox.ts"
 import { executeRyotqlRecipe } from "@ryot-io/plugin-backend-sdk/core";
 import { defineQuery } from "@ryot-io/plugin-backend-sdk/query";
-import { Effect } from "@ryot-io/plugin-kit/effect";
+import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 
 import { lastWateredRecipe } from "../../shared/plant-recipes";
 import { thirstyPlantsQuery } from "../../shared/thirsty-plants";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export default defineQuery({
   slug: "thirsty-plants",
   name: "Thirsty plants",
   title: "Read thirsty plants",
   contract: thirstyPlantsQuery,
-  description: "Plants not watered within the given number of days, driest first.",
+  description: "Plants last watered at least the given number of days ago, driest first.",
   run: ({ days }, host) =>
-    executeRyotqlRecipe(host.executeRyotql, lastWateredRecipe({ kind: "self" }), {}).pipe(
-      Effect.map((plants) => ({ plants: plants.filter((plant) => plant.days >= days) })),
-    ),
+    Effect.gen(function* () {
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const rows = yield* executeRyotqlRecipe(
+        host.executeRyotql,
+        lastWateredRecipe({ kind: "self" }),
+        {},
+      );
+      const plants = rows.flatMap(({ plantId, lastWateredAt }) =>
+        lastWateredAt === null
+          ? []
+          : [{ plantId, days: Math.floor((now - Date.parse(lastWateredAt)) / DAY_MS) }],
+      );
+      return {
+        plants: plants.filter((plant) => plant.days >= days).sort((a, b) => b.days - a.days),
+      };
+    }),
 });
 ```
 
@@ -220,8 +282,9 @@ export default defineQuery({
   never changes.
 - It returns the rows of each query its contract names. Ryot checks them against the row schemas
   and pages them for the caller.
-- `ryot plugin build` adds the query to the manifest's `queries` under its slug, and fails if a row
-  schema has no JSON schema or the name is already a declared query.
+- `ryot plugin build` adds the query to the manifest's `queries` under its slug, and fails if the
+  name is already a declared query, or if a row schema has no JSON schema or one with a `pattern`,
+  as `Schema.Trimmed` has.
 - Screens read it with `client.data.queryDeclared(thirstyPlantsQuery, source, { days })`, as in
   [Read declared queries from screens](/plugins/reference/queries#read-declared-queries-from-screens).
 

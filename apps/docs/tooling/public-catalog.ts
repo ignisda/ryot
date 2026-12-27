@@ -41,10 +41,6 @@ const imports: Readonly<
 		section: "Video games",
 		description: "Games, play dates, reviews, ratings and shelves.",
 	},
-	"ryot/media:jellyfin": {
-		section: "Movies and shows",
-		description: "Watched movies and episodes, and favorites.",
-	},
 	"ryot/media:watcharr": {
 		section: "Movies and shows",
 		description: "Movies, shows, episode history and reviews.",
@@ -68,6 +64,10 @@ const imports: Readonly<
 	"ryot/media:goodreads": {
 		section: "Books and audiobooks",
 		description: "Books, read dates, ratings, reviews and shelves.",
+	},
+	"ryot/media:jellyfin": {
+		section: "Movies and shows",
+		description: "Watched movies and episodes, and favorites among them.",
 	},
 	"ryot/media:trakt": {
 		section: "Movies and shows",
@@ -110,13 +110,13 @@ const integrations: Readonly<
 		docsPath: "/integrations/kodi",
 		description: "Records movies and episodes you play in Kodi.",
 	},
+	"ryot/media:komga": {
+		docsPath: "/integrations/komga",
+		description: "Keeps manga and books you're reading in step.",
+	},
 	"ryot/media:anilist": {
 		docsPath: "/integrations/anilist",
 		description: "Follows your AniList anime and manga list.",
-	},
-	"ryot/media:komga": {
-		docsPath: "/integrations/komga",
-		description: "Keeps comics, manga and books you're reading in step.",
 	},
 	"ryot/media:sonarr": {
 		docsPath: "/integrations/sonarr",

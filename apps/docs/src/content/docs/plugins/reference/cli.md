@@ -161,12 +161,12 @@ installing a plugin.
 - A new plugin starts with empty settings, so a plugin whose `configSchema` requires values fails
   validation; install it from **Settings → Plugins** once, then push updates. An update keeps the
   stored settings.
-- A push that adds nothing the plugin can do and changes no stored data is active as soon as it
-  succeeds, and so is a plugin's first push when it declares nothing that needs approval. Any other
-  push waits until you approve it under **Waiting for approval** in **Settings → Plugins** (see
-  [Approve a plugin's changes](/plugins/installing#approve-a-plugins-changes)); the plugin keeps
-  running its current version until then, and a newer push replaces the waiting one. Pushing
-  unchanged source keeps the current revision.
+- A push that adds nothing the plugin can do is active as soon as it succeeds, and so is a plugin's
+  first push when it declares nothing that needs approval. Any other push waits until you approve it
+  under **Waiting for approval** in **Settings → Plugins** (see [Approve a plugin's
+  changes](/plugins/installing#approve-a-plugins-changes)); the plugin keeps running its current
+  version until then, and a newer push replaces the waiting one. Pushing unchanged source keeps the
+  current revision.
 - On success the CLI prints the plugin's ID and the content hash of the pushed revision, followed by
   `waiting for approval in Ryot` when it waits.
 

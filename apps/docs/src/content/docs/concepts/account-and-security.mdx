@@ -7,7 +7,7 @@ sidebar:
 
 import { Aside, Badge, Steps } from "@astrojs/starlight/components";
 
-Open **Settings**, then **Account**, for your profile, sign-in and session. Open **Settings**, then
+Open **Settings**, then **Account**, for your profile, sign-in, privacy and session. Open **Settings**, then
 **Connected apps and keys**, to see the apps that can reach your data.
 
 ## Your profile
@@ -87,8 +87,9 @@ you switch to a different server.
 ## Forgot your password
 
 Ask your server administrator for a reset link. They can make one in **Server
-administration**, under **Users**, with **Generate reset link**. Open the link, choose a new
-password of at least 8 characters and sign in.
+administration**, under **Users**, with **Generate reset link**. On Ryot Cloud, sign in at
+[ryot.io](https://ryot.io) and choose **Create reset link** under **Password**. Open the link, choose
+a new password of at least 8 characters and sign in.
 
 Resetting your password signs you out everywhere. It also deletes your passkeys and API keys and
 disconnects the apps you approved, so set those up again afterwards.
@@ -115,8 +116,9 @@ An API key lets a script, automation or other app use your account.
 1. Select **Create key**.
 2. Give the key a **Name**, such as "Home server".
 3. Choose an **Expiration**: **30 days**, **90 days**, **1 year** or **Never**.
-4. Choose its **Access**: **Read only**, **Ask before each change** or **Allow changes without
-   asking**. See [access levels](/concepts/mcp#choose-an-access-level).
+4. Choose its **Access**. For a script or automation, choose **Read only**, or **Allow changes
+   without asking** if it needs to change anything. With **Ask before each change**, it can only
+   read. See [access levels](/concepts/mcp#choose-an-access-level).
 5. Select **Create key** and copy the key. Ryot shows it only once.
 
 </Steps>
@@ -127,11 +129,18 @@ Select **Revoke** next to a key to stop it working right away. This can't be und
   Anyone who has a key can use it. If a key leaks, revoke it and create a new one.
 </Aside>
 
-Apps send the key in an `X-Api-Key` header. Running custom queries with a key needs Pro.
+Apps send the key in an `X-Api-Key` header, up to 60 times a minute. Running custom queries with a
+key needs Pro.
+
+## Usage statistics
+
+To start or stop sharing usage statistics, open **Account** and select **Manage** under **Privacy**.
+See [what is shared](/self-hosting/telemetry).
 
 ## Back up or leave
 
 - To download a copy of your data, open **Settings**, then **Backups**. See
   [Backups](/self-hosting/backups).
-- To delete your account, ask your server administrator. They can delete it in **Server
-  administration**, under **Users**.
+- To delete your account and everything in it, select **Delete account** in **Account**. If you
+  signed in more than 5 minutes ago, you need to sign out and in again first. On Ryot Cloud, you
+  finish on ryot.io.
