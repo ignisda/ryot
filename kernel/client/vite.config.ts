@@ -23,13 +23,15 @@ const config = defineConfig((_conf) => {
 		},
 		server: {
 			cors: true,
+			strictPort: true,
 			allowedHosts: true,
 			headers: { "Cache-Control": "no-store" },
+			port: Number(process.env["RYOT_DEV_CLIENT_PORT"] ?? 3005),
 			proxy: {
 				"^/(?:api|\\.well-known)(?:/|$)": {
 					ws: true,
 					changeOrigin: true,
-					target: "http://localhost:3000",
+					target: `http://localhost:${process.env["PORT"] ?? 3000}`,
 				},
 			},
 		},

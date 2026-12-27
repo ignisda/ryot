@@ -6,16 +6,16 @@
 		"#/*": "./src/*"
 	},
 	"scripts": {
+		"fix": "ryot-fix",
+		"dev": "vite dev",
+		"check": "ryot-check",
+		"build": "vite build",
 		"generate-routes": "tsr generate",
 		"test": "ryot-test --timeout=12000",
-		"sync": "bun --cwd ../.. run build --filter=@ryot-io/kernel-client && cap sync",
 		"ios": "bun run sync && cap run ios",
-		"fix": "ryot-fix",
 		"android": "bun run sync && cap run android",
 		"generate-assets": "bun tooling/generate-assets.ts",
-		"check": "ryot-check",
-		"dev": "vite dev --port 3005",
-		"build": "vite build"
+		"sync": "bun --cwd ../.. run build --filter=@ryot-io/kernel-client && cap sync"
 	},
 	"dependencies": {
 		"@aparajita/capacitor-secure-storage": "9.0.0",

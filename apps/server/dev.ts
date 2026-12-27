@@ -13,6 +13,7 @@ type ProcessCommand = readonly [string, ...string[]];
 
 const repositoryRoot = Bun.fileURLToPath(new URL("../..", import.meta.url));
 const serverRoot = `${repositoryRoot}/apps/server`;
+const serverEntry = process.env["RYOT_DEV_SERVER_ENTRY"] ?? "src/main.ts";
 
 const rendererSourceRoot = `${repositoryRoot}/packages/kernel-renderers/src`;
 
@@ -85,7 +86,7 @@ const program = Effect.gen(function* () {
 		let outerExitCode = 0;
 		while (restart) {
 			const result = yield* Effect.raceFirst(
-				runCommand([process.execPath, "run", "--watch", "src/main.ts"], serverRoot, {
+				runCommand([process.execPath, "run", "--watch", serverEntry], serverRoot, {
 					RYOT_VERSION: WORKSPACE_VERSION,
 				}).pipe(Effect.map((exitCode) => ({ exitCode, restart: false as const }))),
 				archiveAssembled.pipe(Effect.as({ restart: true as const })),
