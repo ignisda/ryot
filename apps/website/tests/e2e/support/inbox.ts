@@ -13,7 +13,6 @@ export const startInbox = Effect.fn(function* () {
 		Effect.callback<SMTPServer, WebsiteFailure>((resume) => {
 			const server = new SMTPServer({
 				authOptional: true,
-				disabledCommands: ["STARTTLS"],
 				onData(stream, _session, complete) {
 					Effect.runCallbackWith(context)(
 						fromPromise(() => simpleParser(stream)),

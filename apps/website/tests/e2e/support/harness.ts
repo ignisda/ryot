@@ -145,6 +145,7 @@ export const startWebsite = Effect.fn(function* (
 		SERVER_SMTP_SECURE: "false",
 		UNKEY_SERVER_URL: unkey.url,
 		SERVER_SMTP_SERVER: "127.0.0.1",
+		NODE_TLS_REJECT_UNAUTHORIZED: "0",
 		UNKEY_ROOT_KEY: "test-unkey-root",
 		POLAR_ACCESS_TOKEN: "test-website",
 		PADDLE_CLIENT_TOKEN: "test-website",
