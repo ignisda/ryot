@@ -139,8 +139,8 @@ const compileSource = (
 
 /**
  * The one validator shared by kernel catalogs and `ryot plugin build`. English (`en`) is the
- * source locale; other locales must match its keys and argument types, and only English text is
- * held to the copy rules.
+ * source locale: a translation whose key or argument types no longer match it is left out, so
+ * English is used. Only English text is held to the copy rules.
  */
 export const validateCatalogSources = (
 	files: ReadonlyArray<CatalogSourceFile>,
@@ -182,13 +182,15 @@ export const validateCatalogSources = (
 		if (locale === SOURCE_LOCALE || source === undefined) {
 			continue;
 		}
+		const outdated = new Set<string>();
 		for (const [key, kinds] of translation.arguments) {
 			const expected = sourceArguments.get(key);
 			if (expected === undefined) {
 				if (!Object.hasOwn(source.catalog, key)) {
+					outdated.add(key);
 					diagnostics.push({
 						key,
-						severity: "error",
+						severity: "warning",
 						file: translation.path,
 						code: "key-not-in-source",
 						detail: `Key is absent from the "${SOURCE_LOCALE}" catalog`,
@@ -197,10 +199,11 @@ export const validateCatalogSources = (
 				continue;
 			}
 			for (const detail of argumentMismatch(expected, kinds)) {
+				outdated.add(key);
 				diagnostics.push({
 					key,
 					detail,
-					severity: "error",
+					severity: "warning",
 					file: translation.path,
 					code: "argument-mismatch",
 				});
@@ -217,6 +220,12 @@ export const validateCatalogSources = (
 				});
 			}
 		}
+		compiled.set(locale, {
+			...translation,
+			catalog: Object.fromEntries(
+				Object.entries(translation.catalog).filter(([key]) => !outdated.has(key)),
+			),
+		});
 	}
 	const locales = [...compiled.keys()].sort((left, right) => {
 		if (left === SOURCE_LOCALE || right === SOURCE_LOCALE) {

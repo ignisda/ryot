@@ -155,8 +155,8 @@ describe("catalog validation", () => {
 			file("de", { "item.begins": "Beginnt am {day, date, medium}" }),
 		]);
 		expect(codes(result.diagnostics)).toEqual([
-			["error", "argument-mismatch", "item.begins"],
 			["error", "unsupported-style", "item.clock"],
+			["warning", "argument-mismatch", "item.begins"],
 		]);
 		expect(result.arguments.get("item.begins")).toEqual({ day: { kind: "calendar-date" } });
 		expect(result.catalogs.get("en")?.["item.begins"]).toEqual([
@@ -186,7 +186,7 @@ describe("catalog validation", () => {
 		]);
 		expect(codes(result.diagnostics)).toEqual([
 			["error", "argument-conflict", "item.mixed"],
-			["error", "argument-mismatch", "item.due"],
+			["warning", "argument-mismatch", "item.due"],
 		]);
 		expect(result.arguments.get("item.due")).toEqual({ at: { kind: "zoned-date-time" } });
 		expect(result.catalogs.get("en")?.["item.due"]).toEqual([
@@ -201,10 +201,11 @@ describe("catalog validation", () => {
 		]);
 	});
 
-	it("rejects translations that drift from English", () => {
+	it("uses English for translations that no longer match it", () => {
 		const result = validateCatalogSources([
-			file("en", english),
+			file("en", { ...english, "item.kept": "Kept" }),
 			file("fr", {
+				"item.kept": "Gardé",
 				"item.extra": "Pas en anglais",
 				"item.greeting": "Bonjour {name}, vu {at}",
 				"item.status": "{status, select, done {Fait} other {Inconnu}}",
@@ -212,12 +213,13 @@ describe("catalog validation", () => {
 			}),
 		]);
 		expect(codes(result.diagnostics)).toEqual([
-			["error", "argument-mismatch", "item.count"],
-			["error", "argument-mismatch", "item.count"],
-			["error", "argument-mismatch", "item.greeting"],
-			["error", "argument-mismatch", "item.status"],
-			["error", "key-not-in-source", "item.extra"],
+			["warning", "argument-mismatch", "item.count"],
+			["warning", "argument-mismatch", "item.count"],
+			["warning", "argument-mismatch", "item.greeting"],
+			["warning", "argument-mismatch", "item.status"],
+			["warning", "key-not-in-source", "item.extra"],
 		]);
+		expect(Object.keys(result.catalogs.get("fr") ?? {})).toEqual(["item.kept"]);
 	});
 
 	it("requires the source locale and rejects pseudo or non-canonical locale files", () => {
