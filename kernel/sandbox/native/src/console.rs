@@ -1,5 +1,4 @@
 use crate::protocol::{CONSOLE_ENTRIES, Console, ConsoleEntry, Level};
-use crate::surface::ConsoleSink;
 
 pub const MESSAGE_BYTES: usize = 8 * 1024;
 pub const CONSOLE_BYTES: usize = 256 * 1024;
@@ -30,22 +29,13 @@ impl ConsoleCollector {
             truncated: self.truncated,
         }
     }
-}
 
-impl ConsoleSink for ConsoleCollector {
-    fn push(&mut self, level: &str, mut message: String) {
+    pub(crate) fn push(&mut self, level: Level, mut message: String) {
         self.truncated |= truncate_utf8(&mut message, MESSAGE_BYTES);
         if self.entries.len() >= CONSOLE_ENTRIES || self.bytes + message.len() > CONSOLE_BYTES {
             self.truncated = true;
             return;
         }
-        let level = match level {
-            "debug" => Level::Debug,
-            "info" => Level::Info,
-            "warn" => Level::Warn,
-            "error" => Level::Error,
-            _ => Level::Log,
-        };
         self.bytes += message.len();
         self.entries.push(ConsoleEntry { level, message });
     }

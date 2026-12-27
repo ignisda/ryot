@@ -7,7 +7,6 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Command;
 
 use libc::{SYS_landlock_create_ruleset, SYS_landlock_restrict_self};
-use ryot_sandboxd::protocol::Tier;
 use serde_json::{Value, json};
 
 const PROBE: &str = "RYOT_CONFINEMENT_PROBE";
@@ -306,7 +305,7 @@ fn confined_abort_delivers_its_signal_without_a_core_dump() {
 
 #[test]
 fn the_sidecar_serves_while_confined_with_an_empty_environment() {
-    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let mut sidecar = support::spawn(&[]);
     let status =
         std::fs::read_to_string(format!("/proc/{}/status", sidecar.pid())).expect("status");
     assert!(
@@ -320,12 +319,12 @@ fn the_sidecar_serves_while_confined_with_an_empty_environment() {
     }
     assert_eq!(
         sidecar
-            .execute(Tier::Core, "export default () => 'confined'", Value::Null)
+            .execute("export default () => 'confined'", Value::Null)
             .value(),
         json!("confined")
     );
 
-    let output = support::command(Tier::Core, &[])
+    let output = support::command(&[])
         .env("LEAKED", "secret")
         .output()
         .expect("sidecar");
@@ -360,7 +359,7 @@ fn intercept(command: &mut Command, syscall: i64, errno: i32) {
 #[test]
 fn uses_seccomp_alone_only_when_landlock_is_missing() {
     for missing in [false, true] {
-        let mut command = support::command(Tier::Core, &[]);
+        let mut command = support::command(&[]);
         if missing {
             intercept(&mut command, SYS_landlock_create_ruleset, libc::ENOSYS);
         }
@@ -368,7 +367,7 @@ fn uses_seccomp_alone_only_when_landlock_is_missing() {
         assert_eq!(sidecar.seccomp_only, missing);
         assert_eq!(
             sidecar
-                .execute(Tier::Core, "export default () => 'confined'", Value::Null)
+                .execute("export default () => 'confined'", Value::Null)
                 .value(),
             json!("confined")
         );
@@ -384,7 +383,7 @@ fn startup_fails_when_confinement_cannot_be_applied() {
         (libc::SYS_seccomp, libc::ENOSYS, "seccomp"),
         (libc::SYS_seccomp, 0, "seccomp did not deny"),
     ] {
-        let mut command = support::command(Tier::Core, &[]);
+        let mut command = support::command(&[]);
         intercept(&mut command, syscall, errno);
         let (_ours, theirs) = std::os::unix::net::UnixStream::pair().expect("socketpair");
         let fd = std::os::fd::AsRawFd::as_raw_fd(&theirs);
