@@ -9,7 +9,7 @@ description: Prepares a Ryot release - moves the release-note fragments into rel
 
 ## Steps
 
-1. Branch from the latest `main`, or from the `release/v<major>[.<minor>]` branch for a fix to an older line. Before moving anything, map each fragment to the pull request that added it with `git log --diff-filter=A --format='%h %s' -- .changes/<name>.md`.
+1. Branch from the latest `main`, or from the `release/v<major>[.<minor>]` branch for a fix to an older line. Run `bun run translations`, and if it lists anything, use the `translate` skill first. Before moving any fragment, map each one to the pull request that added it with `git log --diff-filter=A --format='%h %s' -- .changes/<name>.md`.
 2. Run `bun tooling/repository/release/prepare.ts`. Ask the maintainer before releasing a different version than it suggests, including a major release with only an introduction.
 3. Review the fragments in `releases/<version>/` as a set, reading each one's pull request where it is unclear:
    - Merge fragments that describe one change people would see, keeping every credit. Keep one fragment per advisory.
