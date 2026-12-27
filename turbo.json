@@ -1,5 +1,6 @@
 {
 	"$schema": "https://turbo.build/schema.json",
+	"cacheMaxAge": "1d",
 	"globalDependencies": ["tsconfig.options.json", "tsconfig.effect.json", "bunfig.toml"],
 	"tasks": {
 		"transit": { "dependsOn": ["^transit"] },
