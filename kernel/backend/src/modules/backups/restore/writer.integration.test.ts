@@ -29,6 +29,8 @@ import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { stableStringify } from "@ryot-io/ts-utils/json";
+import { sortBy } from "@ryot-io/ts-utils/lodash";
+import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
 import { count, eq, sql } from "drizzle-orm";
 import { Effect, FileSystem, Layer, Schema, Stream } from "effect";
 
@@ -90,6 +92,36 @@ const logicalOrderCreatedAt = {
 	A: new Date("2026-09-17T00:00:00.000Z"),
 	B: new Date("2026-09-18T00:00:00.000Z"),
 } as const;
+
+/** An export without its record IDs, naming what they pointed to, so two exports of the same data are equal. */
+const portableContent = (records: ArchiveRecords, events: ReadonlyArray<ArchiveEvent>) => {
+	const names = new Map<string, string>([
+		...records.entities.map(({ id, name }) => [id, `entity ${name}`] as const),
+		...events.map(({ id, orderKey }) => [id, `event ${orderKey}`] as const),
+	]);
+	const rename = (value: unknown): unknown => {
+		if (typeof value === "string") {
+			return names.get(value) ?? value;
+		}
+		if (Array.isArray(value)) {
+			return value.map(rename);
+		}
+		return isObjectRecord(value)
+			? Object.fromEntries(
+					Object.entries(value)
+						.filter(([key]) => key !== "id")
+						.map(([key, child]) => [key, rename(child)]),
+				)
+			: value;
+	};
+	const { privatePlugins: _packages, ...sections } = { ...records, events };
+	return Object.fromEntries(
+		Object.entries(sections).map(([section, content]) => [
+			section,
+			Array.isArray(content) ? sortBy(content.map(rename), stableStringify) : rename(content),
+		]),
+	);
+};
 
 const itemSection = (id: string, entityId: EntityId) => ({
 	id,
@@ -704,6 +736,7 @@ describe("account backup restore in PostgreSQL", () => {
 										userId: sourceUser,
 										createdAt: fixedDate,
 										updatedAt: fixedDate,
+										populatedAt: fixedDate,
 										providerId: provider.id,
 										entitySchemaPluginId: sourceId,
 										properties: { name: label, kind: "one" },
@@ -1162,10 +1195,17 @@ describe("account backup restore in PostgreSQL", () => {
 					expect(new Set(restoredEvents.map(({ orderKey }) => orderKey))).toEqual(
 						new Set(["logical-order-A", "logical-order-B"]),
 					);
+					const restoredContent = portableContent(reexportedRecords, restoredEvents);
+					expect(restoredContent).toEqual({
+						...portableContent(exportedRecords, originalEvents),
+						// The conflicting package becomes incompatible, which the installation checks above cover.
+						...(mode === "destination-conflict" && {
+							installations: restoredContent["installations"],
+						}),
+					});
 					for (const event of restoredEvents) {
 						const original = originalEvents.find(({ orderKey }) => orderKey === event.orderKey);
 						assert(original);
-						expect(event.orderCreatedAt).toBe(original.orderCreatedAt);
 						expect(event.id).not.toBe(original.id);
 					}
 					expect(
