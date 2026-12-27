@@ -81,15 +81,16 @@ export default defineConfig({
 			description: "Learn how to use, self-host and extend Ryot.",
 			editLink: { baseUrl: "https://github.com/ignisda/ryot/edit/main/apps/docs/" },
 			expressiveCode: { defaultProps: { overridesByLang: { "bash,sh": { frame: "none" } } } },
-			components: {
-				Hero: "./src/components/Hero.astro",
-				Header: "./src/components/Header.astro",
-				SiteTitle: "./src/components/SiteTitle.astro",
-			},
 			social: [
 				{ icon: "github", label: "GitHub", href: "https://github.com/ignisda/ryot" },
 				{ icon: "discord", label: "Discord", href: "https://discord.gg/D9XTg2a7R8" },
 			],
+			components: {
+				Hero: "./src/components/Hero.astro",
+				Header: "./src/components/Header.astro",
+				Footer: "./src/components/Footer.astro",
+				SiteTitle: "./src/components/SiteTitle.astro",
+			},
 			plugins: [
 				starlightLinksValidator(),
 				starlightLlmActions({

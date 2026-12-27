@@ -74,6 +74,8 @@
         "@ryot-io/release-notes": "workspace:*",
         "@ryot-io/server": "workspace:*",
         "@ryot-io/testing": "workspace:*",
+        "@ryot-io/ts-utils": "workspace:*",
+        "@ryot-io/umami": "workspace:*",
         "astro": "7.5.3",
         "bun-types": "catalog:",
         "effect": "catalog:",
