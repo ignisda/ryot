@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 
+import { recipient } from "@ryot-io/umami/traffic";
 import { Effect, Schema } from "effect";
 
 import { fromPromise } from "../../../app/server/effect.server";
@@ -9,6 +10,55 @@ import { deliverPaddleEvent } from "../support/payments";
 import { websiteTest } from "../support/test";
 
 websiteTest((test) => {
+	test.effect(
+		"only public campaign fields leave the email sign-in page, even in request headers",
+		() =>
+			Effect.gen(function* () {
+				const site = yield* startWebsite();
+				const page = yield* openWebsiteBrowser();
+				const origin = "https://ryot.io";
+				const endpoint = recipient + "/api/send";
+				yield* fromPromise(() =>
+					page.route(origin + "/**", (route) =>
+						route
+							.fetch({ maxRedirects: 0, url: route.request().url().replace(origin, site.origin) })
+							.then((response) => route.fulfill({ response })),
+					),
+				);
+				yield* fromPromise(() =>
+					page.route(endpoint, (route) =>
+						route.fulfill({ json: {}, headers: { "Access-Control-Allow-Origin": "*" } }),
+					),
+				);
+				const [view] = yield* fromPromise(() =>
+					Promise.all([
+						page.waitForRequest(endpoint),
+						page.goto(
+							origin +
+								"/?email=secret%40example.com&redirectTo=/me&utm_source=launch&utm_term=secret",
+						),
+					]),
+				);
+				expect(view.headers().referer).toBeUndefined();
+				expect(view.postData()).not.toContain("secret");
+				expect(view.postDataJSON()).toMatchObject({ payload: { url: "/?utm_source=launch" } });
+				const [click] = yield* fromPromise(() =>
+					Promise.all([
+						page.waitForRequest(
+							(request) =>
+								request.url() === endpoint && !!request.postData()?.includes("trial-clicked"),
+						),
+						page.locator(".hero").getByRole("link", { name: "Start free trial" }).click(),
+					]),
+				);
+				expect(click.postData()).not.toContain("secret");
+				expect(click.headers().referer).toBeUndefined();
+				expect(click.postDataJSON()).toMatchObject({
+					payload: { url: "/", data: { placement: "hero" } },
+				});
+			}),
+	);
+
 	test.effect("opens the privacy policy and deletion instructions without signing in", () =>
 		Effect.gen(function* () {
 			const website = yield* startWebsite();

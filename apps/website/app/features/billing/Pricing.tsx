@@ -5,6 +5,7 @@ import { $path } from "safe-routes";
 import { withQuery } from "ufo";
 
 import type { TPlanTypes, TProductTypes } from "~/drizzle/schema.server";
+import { homeEvent } from "~/features/marketing/analytics";
 import type { ConfigData } from "~/lib/config";
 import { getLoginUrl, installGuideUrl } from "~/lib/general";
 
@@ -96,7 +97,11 @@ export function PriceList(props: PriceListProps) {
 		}
 		const destination = withQuery($path("/me"), { plan: price.name, product: product.type });
 		return (
-			<Link className={className} to={props.isLoggedIn ? destination : getLoginUrl(destination)}>
+			<Link
+				className={className}
+				data-trial={price.trial ? true : undefined}
+				to={props.isLoggedIn ? destination : getLoginUrl(destination)}
+			>
 				{label}
 			</Link>
 		);
@@ -110,7 +115,12 @@ export function PriceList(props: PriceListProps) {
 						type="button"
 						key={item.type}
 						aria-pressed={item.type === product.type}
-						onClick={() => setProductType(item.type)}
+						onClick={() => {
+							if (!props.onChoose && product.type !== item.type) {
+								homeEvent("hosting-selected", { product: item.type });
+							}
+							setProductType(item.type);
+						}}
 					>
 						{productLabels[item.type]}
 					</button>

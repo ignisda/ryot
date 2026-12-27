@@ -1,7 +1,7 @@
+import { eventsFor } from "@ryot-io/umami/browser";
+import { landing } from "@ryot-io/umami/traffic";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
-import { Effect, ManagedRuntime } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { type ReactNode, useEffect, useState } from "react";
 import {
 	isRouteErrorResponse,
@@ -18,6 +18,8 @@ import {
 } from "react-router";
 import { $path } from "safe-routes";
 import { withFragment } from "ufo";
+
+import { finishSignIn, trackMarketing } from "~/features/marketing/analytics";
 
 import type { Route } from "./+types/root";
 import {
@@ -65,6 +67,12 @@ export const links: LinksFunction = () => {
 
 export const loader = () => ({ copyrightYear: new Date().getFullYear() });
 
+export default function App() {
+	const { pathname } = useLocation();
+	useEffect(() => trackMarketing(pathname), [pathname]);
+	return <Outlet />;
+}
+
 export function Layout(props: { children: ReactNode }) {
 	const rootData = useRouteLoaderData<typeof loader>("root");
 
@@ -90,43 +98,16 @@ export function Layout(props: { children: ReactNode }) {
 	);
 }
 
-const marketingRuntime = ManagedRuntime.make(FetchHttpClient.layer);
-export default function App() {
-	const { pathname } = useLocation();
-	useEffect(() => {
-		const { hostname } = window.location;
-		if (
-			!["ryot.io", "www.ryot.io"].includes(hostname) ||
-			!["/", "/features", "/pricing-promise"].includes(pathname)
-		) {
-			return;
-		}
-		marketingRuntime.runFork(
-			Effect.flatMap(HttpClient.HttpClient, (http) =>
-				http.execute(
-					HttpClientRequest.post("https://umami.diptesh.me/api/send").pipe(
-						HttpClientRequest.bodyJsonUnsafe({
-							type: "event",
-							payload: { hostname, url: pathname, website: "65cf9bb3-381b-4ea4-b87d-b40a23a0204f" },
-						}),
-					),
-				),
-			).pipe(
-				Effect.provideService(FetchHttpClient.RequestInit, {
-					redirect: "error",
-					credentials: "omit",
-					referrerPolicy: "no-referrer",
-				}),
-
-				Effect.ignore,
-			),
-		);
-	}, [pathname]);
-	return <Outlet />;
-}
-
 export function ErrorBoundary(props: Route.ErrorBoundaryProps) {
-	if (isRouteErrorResponse(props.error) && props.error.status === 404) {
+	const missing = isRouteErrorResponse(props.error) && props.error.status === 404;
+	useEffect(() => {
+		if (missing) {
+			eventsFor(landing, "/404")("page-missing");
+		} else if (location.pathname === "/callback" || location.pathname === "/") {
+			finishSignIn(true);
+		}
+	}, [missing]);
+	if (missing) {
 		return (
 			<section className="page">
 				<div className="wrap page-head">

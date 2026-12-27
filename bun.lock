@@ -141,6 +141,7 @@
         "@ryot-io/instance-contract": "workspace:*",
         "@ryot-io/product-facts": "workspace:*",
         "@ryot-io/ts-utils": "workspace:*",
+        "@ryot-io/umami": "workspace:*",
         "@tanstack/react-query": "5.108.10",
         "@tanstack/react-query-devtools": "5.108.10",
         "@unkey/api": "3.0.2",

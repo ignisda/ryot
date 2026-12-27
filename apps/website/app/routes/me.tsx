@@ -5,7 +5,9 @@ import { Form, useFetcher, useLoaderData, useRevalidator, useSearchParams } from
 import { withQuery } from "ufo";
 
 import { loadAccount, updateAccount } from "~/features/account/account.server";
+import { checkoutPrice } from "~/features/billing/catalog";
 import { planLabels, PriceList, productLabels } from "~/features/billing/Pricing";
+import { checkoutEvent, checkoutSource, finishSignIn } from "~/features/marketing/analytics";
 import { formatLongDate, initializePaddleForApplication } from "~/lib/general";
 import { runPromise } from "~/server/runtime.server";
 
@@ -283,6 +285,15 @@ export default function Page() {
 	const account = useLoaderData<typeof loader>();
 	const { customerDetails } = account;
 	const paddleCustomerId = customerDetails.paddleCustomerId;
+	useEffect(finishSignIn, []);
+	useEffect(() => {
+		if (checkout && "error" in checkout) {
+			checkoutEvent("checkout-failed", {
+				reason: "unavailable",
+				provider: account.paymentProvider,
+			});
+		}
+	}, [checkout, account.paymentProvider]);
 
 	useEffect(() => {
 		if (!paddle && account.prices.length > 0 && account.paymentProvider === "paddle") {
@@ -298,6 +309,13 @@ export default function Page() {
 						if (paddleInstance) {
 							paddleInstance.Update({
 								eventCallback: (event) => {
+									if (
+										event.name === CheckoutEventNames.CHECKOUT_ERROR ||
+										event.name === CheckoutEventNames.CHECKOUT_PAYMENT_FAILED ||
+										event.name === CheckoutEventNames.CHECKOUT_PAYMENT_ERROR
+									) {
+										checkoutEvent("checkout-failed", { provider: "paddle", reason: event.name });
+									}
 									if (event.name === CheckoutEventNames.CHECKOUT_COMPLETED) {
 										paddleInstance.Checkout.close();
 										const formData = new FormData();
@@ -341,9 +359,20 @@ export default function Page() {
 	const choosePlan = useCallback(
 		(priceId: string) => {
 			const intent = account.paymentProvider === "polar" ? "checkoutPolar" : "checkoutPaddle";
-			void submit({ priceId }, { method: "POST", action: withQuery(".", { intent }) });
+			const selected = checkoutPrice(account.prices, priceId);
+			if (selected) {
+				checkoutEvent("checkout-started", {
+					plan: selected.price.name,
+					product: selected.product.type,
+					provider: account.paymentProvider,
+				});
+			}
+			void submit(
+				{ priceId, source: checkoutSource() },
+				{ method: "POST", action: withQuery(".", { intent }) },
+			);
 		},
-		[account.paymentProvider, submit],
+		[account.paymentProvider, account.prices, submit],
 	);
 
 	const [params, setParams] = useSearchParams();

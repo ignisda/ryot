@@ -12,7 +12,7 @@ export const HeroSection = () => (
 					Ryot for you, or you can run it yourself.
 				</p>
 				<div className="ctas">
-					<Link to={startUrl} className="btn btn-primary">
+					<Link data-trial to={startUrl} className="btn btn-primary">
 						Start free trial
 					</Link>
 					<a href={demoUrl}>Try the demo</a>

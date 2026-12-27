@@ -310,6 +310,22 @@ export const getActivePaymentCatalog = (
 	environment: PaymentEnvironment,
 ) => getPaymentCatalog(provider, environment, "active");
 
+function matchPrice(
+	products: PaymentProduct[],
+	match: (product: TProductTypes, price: PaymentPrice) => boolean,
+) {
+	for (const product of products) {
+		const price = product.prices.find((candidate) => match(product.type, candidate));
+		if (price) {
+			return { price, product };
+		}
+	}
+	return undefined;
+}
+
+export const checkoutPrice = (products: PaymentProduct[], priceId: string) =>
+	matchPrice(products, (_, price) => price.priceId === priceId);
+
 export const findPaymentPlan = (
 	provider: TPaymentProviders,
 	environment: PaymentEnvironment,
@@ -317,11 +333,13 @@ export const findPaymentPlan = (
 	statuses: ReadonlyArray<PaymentCatalogStatus> = ["active", "legacy"],
 ) => {
 	for (const status of statuses) {
-		for (const product of getPaymentCatalog(provider, environment, status)) {
-			const price = product.prices.find((candidate) => match(product.type, candidate));
-			if (price) {
-				return { price, planType: price.name, productType: product.type };
-			}
+		const selected = matchPrice(getPaymentCatalog(provider, environment, status), match);
+		if (selected) {
+			return {
+				price: selected.price,
+				planType: selected.price.name,
+				productType: selected.product.type,
+			};
 		}
 	}
 	return undefined;

@@ -5,6 +5,7 @@ import { $path } from "safe-routes";
 import { withQuery } from "ufo";
 
 import { TurnstileWidget } from "~/components/ui/turnstile";
+import { homeEvent, startSignIn } from "~/features/marketing/analytics";
 import type { ConfigData } from "~/lib/config";
 
 type RegistrationSectionProps = {
@@ -31,6 +32,11 @@ const RedirectToInput = (props: { value?: string }) =>
 
 const CodeForm = (props: { email: string; redirectTo?: string }) => {
 	const fetcher = useFetcher<{ codeError: string }>();
+	useEffect(() => {
+		if (fetcher.data?.codeError) {
+			homeEvent("sign-in-failed", { reason: "code", method: "email" });
+		}
+	}, [fetcher.data]);
 	return (
 		<fetcher.Form
 			method="POST"
@@ -87,6 +93,9 @@ const EmailForm = (props: RegistrationSectionProps) => {
 				className="join"
 				action={withQuery(".?index", { intent: "sendLoginCode" })}
 				onSubmit={(event) => {
+					if (!isWaitingForCheck) {
+						startSignIn("email");
+					}
 					if (!token) {
 						event.preventDefault();
 					}
@@ -113,6 +122,9 @@ const EmailForm = (props: RegistrationSectionProps) => {
 							props.setLoginOtpTurnstileToken(newToken);
 						}}
 						onError={() => {
+							if (isWaitingForCheck) {
+								homeEvent("sign-in-failed", { method: "email", reason: "verification" });
+							}
 							setIsCheckFailed(true);
 							setIsWaitingForCheck(false);
 							props.setLoginOtpTurnstileToken("");
@@ -144,6 +156,7 @@ const EmailForm = (props: RegistrationSectionProps) => {
 			<Form
 				method="POST"
 				id="google-sign-in"
+				onSubmit={() => startSignIn("google")}
 				action={withQuery(".?index", { intent: "registerWithOidc" })}
 			>
 				<RedirectToInput value={props.query.redirectTo} />
