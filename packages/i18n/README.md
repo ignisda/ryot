@@ -146,8 +146,9 @@ build.
   locale tags that are not canonical or are the pseudo-locale, invalid keys or entries, ICU syntax
   errors, markup tags, styles outside the supported set, plural or select arguments without an
   `other` branch, select arguments with no code besides `other`, argument kinds that conflict within a
-  message, a missing English file, keys absent from English, and argument names or kinds (including
-  select codes) that differ from English. A key missing from a translation is a warning.
+  message, and a missing English file. A translation is left out with a warning, so English is used,
+  when its key is absent from English or its argument names or kinds (including select codes) differ
+  from English. A key missing from a translation is a warning too.
 - **Copy rules** (`/compiler/copy`) check the literal text of English messages, never ICU syntax or
   argument names: "Could not", "Unable to", "Please", an uncontracted "not"
   such as "cannot", curly apostrophes, `...`, "timezone", "login" or "log in", "entity", all-caps

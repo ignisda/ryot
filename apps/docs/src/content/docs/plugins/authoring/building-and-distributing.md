@@ -99,8 +99,9 @@ major version.
 ## Translate it
 
 Add a catalog per language next to `en.json`, such as `shared/messages/de.json` or
-`shared/messages/pt-BR.json`. Each translation must use the same placeholders as the English
-message. Ryot shows the reader's language when it is available and falls back to English. The
+`shared/messages/pt-BR.json`. Each translation uses the same placeholders as the English
+message. Ryot shows the reader's language when it is available. It falls back to English for text
+that has no translation or whose placeholders no longer match, and the build warns you about it. The
 build also generates an `en-XA` pseudo-locale from your English catalog. See
 [Messages](/plugins/reference/messages).
 
