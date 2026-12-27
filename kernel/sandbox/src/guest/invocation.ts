@@ -3,7 +3,7 @@ import { SandboxExecutionMetadata } from "@ryot-io/contract/modules/plugins/exec
 import { ProviderOperationInvocation } from "@ryot-io/contract/modules/plugins/provider-inputs";
 import { boundaryReasonOfError } from "@ryot-io/contract/modules/scripts/boundary-reason";
 import type { SandboxExecutionError } from "@ryot-io/contract/modules/scripts/schemas";
-import { JsonValue } from "@ryot-io/contract/schema/json";
+import { isJsonObject, JsonValue } from "@ryot-io/contract/schema/json";
 import {
 	sandboxManifestSchema,
 	type SandboxWorkflowReference,
@@ -94,7 +94,7 @@ const objectCreate: (prototype: null) => Record<string, unknown> = Object.create
 const objectDefineProperty = Object.defineProperty;
 const objectKeys = Object.keys;
 const objectHasOwn = Object.hasOwn;
-const jsonParse = JSON.parse.bind(JSON);
+const jsonParse: (text: string) => JsonValue = JSON.parse.bind(JSON);
 const jsonStringify = JSON.stringify.bind(JSON);
 const base64Encode = globalThis.btoa.bind(globalThis);
 const performanceNow = globalThis.performance.now.bind(globalThis.performance);
@@ -134,8 +134,8 @@ type RunnerPhaseFailure = {
 	readonly kind?: SandboxExecutionError["kind"];
 };
 type SandboxInvocationBridge = {
-	readonly inlineBatch: (args: JsonValue) => JsonValue;
-	readonly call: (name: string, args: JsonValue) => Promise<JsonValue>;
+	readonly inlineBatch: (argsJson: string) => JsonValue;
+	readonly call: (name: string, argsJson: string) => Promise<JsonValue>;
 };
 type DurableWorkflowReference = Pick<
 	SandboxWorkflowReference<Schema.ConstraintDecoder<unknown>, Schema.ConstraintDecoder<unknown>>,
@@ -155,15 +155,6 @@ type SandboxExecution = {
 	) => Effect.Effect<unknown, unknown>;
 };
 
-const hostResultSchema = Schema.Union([
-	Schema.Struct({
-		error: Schema.String,
-		success: Schema.Literal(false),
-		data: Schema.optional(JsonValue),
-	}),
-	Schema.Struct({ data: JsonValue, success: Schema.Literal(true) }),
-]);
-const decodeHostResult = Schema.decodeUnknownEffect(hostResultSchema, strictOptions);
 const decodeJournalEntry = Schema.decodeUnknownEffect(
 	workflowReplayJournalEntrySchema,
 	strictOptions,
@@ -270,7 +261,7 @@ const encodeBase64 = (bytes: Uint8Array) => {
 	return base64Encode(binary);
 };
 
-const jsonClone = (value: unknown, label: string): JsonValue => {
+const encodeJson = (value: unknown, label: string): string => {
 	let serialized: string | undefined;
 	try {
 		serialized = jsonStringify(value);
@@ -280,12 +271,10 @@ const jsonClone = (value: unknown, label: string): JsonValue => {
 	if (typeof serialized !== "string") {
 		throw new nativeError(label + " must be JSON-serializable");
 	}
-	const decoded = Schema.decodeUnknownResult(JsonValue, strictOptions)(jsonParse(serialized));
-	if (decoded._tag === "Failure") {
-		throw new nativeError(label + " must be JSON-serializable");
-	}
-	return decoded.success;
+	return serialized;
 };
+
+const jsonClone = (value: unknown, label: string): JsonValue => jsonParse(encodeJson(value, label));
 
 const stableJson = (value: unknown): string => {
 	if (arrayIsArray(value)) {
@@ -325,6 +314,20 @@ const asSandboxHostError = (error: unknown): SandboxHostError => {
 	} catch {
 		return createFailure(message);
 	}
+};
+
+/** What a host call returned. The host has already checked the reply against its contract and limits. */
+const hostResultData = (response: JsonValue): Effect.Effect<JsonValue, SandboxHostError> => {
+	if (isJsonObject(response)) {
+		const { data, error, success } = response;
+		if (success === true && data !== undefined) {
+			return Effect.succeed(data);
+		}
+		if (success === false && typeof error === "string") {
+			return Effect.fail(createFailure(error, data));
+		}
+	}
+	return Effect.fail(createFailure("Sandbox bridge returned an invalid host result"));
 };
 
 const chargeHostCall = (budget: SandboxHostCallBudget, name: string) => {
@@ -492,7 +495,7 @@ const createLazyJournalReader = (
 					reads += 1;
 					return Effect.tryPromise({
 						catch: asSandboxHostError,
-						try: () => bridge.call("journalRead", jsonClone(args, "Journal read arguments")),
+						try: () => bridge.call("journalRead", encodeJson(args, "Journal read arguments")),
 					}).pipe(
 						Effect.flatMap((response) =>
 							decodeJournalReadResult(response).pipe(
@@ -601,7 +604,7 @@ const createFilesystemBinding = (
 		}
 		const response = yield* Effect.tryPromise({
 			catch: asSandboxHostError,
-			try: () => bridge.call("artifactReadRange", jsonClone(args, "Artifact range arguments")),
+			try: () => bridge.call("artifactReadRange", encodeJson(args, "Artifact range arguments")),
 		});
 		const range = yield* decodeArtifactReadRangeResult(response).pipe(
 			Effect.mapError((error) =>
@@ -652,15 +655,11 @@ const createFilesystemBinding = (
 	const writeScratch = Effect.fnUntraced(function* (args: typeof scratchWriteArgsSchema.Type) {
 		const response = yield* Effect.tryPromise({
 			catch: asSandboxHostError,
-			try: () => bridge.call("scratchWrite", args),
+			try: () => bridge.call("scratchWrite", encodeJson(args, "Scratch write arguments")),
 		});
 		if (response !== null) {
-			const result = yield* decodeHostResult(response);
-			return yield* Effect.fail(
-				result.success
-					? createFailure("Sandbox scratch write result is invalid")
-					: createFailure(result.error, result.data),
-			);
+			yield* hostResultData(response);
+			return yield* Effect.fail(createFailure("Sandbox scratch write result is invalid"));
 		}
 		return undefined;
 	});
@@ -735,10 +734,8 @@ const createFilesystemBinding = (
 	};
 };
 
-const responseBytes = (value: unknown) => {
-	const serialized = jsonStringify(value);
-	return typeof serialized === "string" ? bytesOf(serialized) : Number.POSITIVE_INFINITY;
-};
+const argsEnvelopeBytes = '{"args":}'.length;
+const inlineEnvelopeBytes = '{"inline":}'.length;
 
 const sendInlineBatch = <E>(
 	bridge: SandboxInvocationBridge,
@@ -748,12 +745,13 @@ const sendInlineBatch = <E>(
 ) =>
 	Effect.gen(function* () {
 		const batch = yield* Schema.decodeUnknownEffect(InlineBatchSchema, strictOptions)({ requests });
-		if (responseBytes({ inline: batch }) + 1 > SANDBOX_LIMITS.bridge.requestBytes) {
+		const batchJson = encodeJson(batch, label);
+		if (bytesOf(batchJson) + inlineEnvelopeBytes + 1 > SANDBOX_LIMITS.bridge.requestBytes) {
 			return null;
 		}
 		const rawReply = yield* Effect.try({
 			catch: bridgeError,
-			try: () => bridge.inlineBatch(jsonClone(batch, label)),
+			try: () => bridge.inlineBatch(batchJson),
 		});
 		const reply = yield* Schema.decodeUnknownEffect(
 			InlineBatchReplySchema,
@@ -777,13 +775,13 @@ const createHost = (
 		if (budgetError) {
 			return Effect.fail(budgetError);
 		}
-		let jsonArgs: JsonValue;
+		let argsJson: string;
 		try {
-			jsonArgs = jsonClone(args, name + " arguments");
+			argsJson = encodeJson(args, name + " arguments");
 		} catch (error) {
 			return Effect.fail(asSandboxHostError(error));
 		}
-		if (responseBytes({ args: jsonArgs }) > SANDBOX_LIMITS.bridge.requestBytes) {
+		if (bytesOf(argsJson) + argsEnvelopeBytes > SANDBOX_LIMITS.bridge.requestBytes) {
 			return Effect.fail(
 				createFailure(
 					"Sandbox bridge request exceeds " + SANDBOX_LIMITS.bridge.requestBytes + " UTF-8 bytes",
@@ -792,26 +790,8 @@ const createHost = (
 		}
 		return Effect.tryPromise({
 			catch: asSandboxHostError,
-			try: () => bridge.call(name, jsonArgs),
-		}).pipe(
-			Effect.flatMap((response) => {
-				if (responseBytes(response) > SANDBOX_LIMITS.bridge.responseBytes) {
-					return Effect.fail(
-						createFailure(
-							"Sandbox bridge response exceeds " +
-								SANDBOX_LIMITS.bridge.responseBytes +
-								" UTF-8 bytes",
-						),
-					);
-				}
-				return decodeHostResult(response).pipe(Effect.mapError(asSandboxHostError));
-			}),
-			Effect.flatMap((result) =>
-				result.success
-					? Effect.succeed(result.data)
-					: Effect.fail(createFailure(result.error, result.data)),
-			),
-		);
+			try: () => bridge.call(name, argsJson),
+		}).pipe(Effect.flatMap(hostResultData));
 	};
 
 	if (journal) {
@@ -1368,12 +1348,15 @@ const completedResponse = Effect.fnUntraced(function* (
 			error: "Sandbox " + label + " result exceeds " + limitBytes + " UTF-8 bytes",
 		} satisfies RunnerPhaseFailure);
 	}
-	return yield* serializeResponse({
-		success: true,
-		value: jsonValue,
-		logs: state.logs.logs,
-		timing: { executionMs: performanceNow() - state.startedAt },
-	});
+	return (
+		'{"success":true,"value":' +
+		serializedValue +
+		',"logs":' +
+		jsonStringify(state.logs.logs) +
+		',"timing":' +
+		jsonStringify({ executionMs: performanceNow() - state.startedAt }) +
+		"}"
+	);
 });
 
 /** Evaluates a module with no host API and returns what its default export declares. */

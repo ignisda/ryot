@@ -74,7 +74,7 @@ export class RealSandboxScripts extends Context.Service<
 
 export const realSandboxLayer = (
 	options: {
-		readonly memoryBudgetMiB?: number;
+		readonly sandboxMiB?: number;
 		readonly hostResult?: WorkflowDurableResult;
 		readonly host?: ScriptHostImplementationMaps;
 		readonly scriptChanges?: Layer.Layer<ScriptChanges, never, ScriptCalls | RealSandboxScripts>;
@@ -96,7 +96,7 @@ export const realSandboxLayer = (
 			);
 			const appConfig = makeAppConfigLayer({
 				fileStorage: { localTempDir: root },
-				sandbox: { plan: slotPlan(options.memoryBudgetMiB ?? 1536) },
+				sandbox: { plan: slotPlan(options.sandboxMiB ?? 1536) },
 			});
 			const infrastructure = Layer.mergeAll(
 				Layer.succeed(SandboxExecutionAuthority, {

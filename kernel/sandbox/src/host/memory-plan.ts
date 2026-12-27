@@ -1,4 +1,4 @@
-import { Option, Result, Schema } from "effect";
+import { Result, Schema } from "effect";
 
 import { MiB, SANDBOX_LIMITS } from "../protocol/limits";
 import { SIDECAR_PROTOCOL_LIMITS } from "../protocol/messages";
@@ -8,8 +8,11 @@ import {
 	sandboxTransientPermitBytes,
 } from "./transient-memory";
 
+/** What the rest of the server may need; sandbox processes and runs plan the memory above it. */
+export const serverBytes = 768 * MiB;
+// A run spends part of its life waiting for the network. More of them than this only slow each other.
+const slotsPerProcessor = 4;
 const processBytes = SANDBOX_LIMITS.sidecar.rssOverheadBytes;
-const defaultMemoryBudgetBytes = 1536 * MiB;
 export const isolateBytes =
 	SANDBOX_LIMITS.isolate.heapBytes +
 	SANDBOX_LIMITS.isolate.externalBytes +
@@ -63,29 +66,25 @@ const minimumHostCallBytes = (slots: number) =>
 // Beside the slots stand the resident system core process and one lazy process. Further lazy
 // processes take the bytes of slots that hold no run.
 export const planSlots = (input: {
+	readonly processors: number;
 	readonly visibleMemoryBytes: number;
-	readonly budgetBytes: Option.Option<number>;
 }): Result.Result<SlotPlan, SlotPlanRefusal> => {
 	const visible = input.visibleMemoryBytes;
 	if (!Number.isSafeInteger(visible) || visible <= 0) {
-		return refuse("Sandbox effective host memory is unavailable");
-	}
-	const halfMemory = Math.floor(visible / 2);
-	const budget = Option.getOrElse(input.budgetBytes, () =>
-		Math.min(defaultMemoryBudgetBytes, halfMemory),
-	);
-	if (budget > halfMemory) {
-		return refuse("Sandbox memory budget exceeds half the effective host memory");
+		return refuse("The memory available to Ryot is unknown");
 	}
 	const residentBytes = processBytes;
 	const reservedBytes = residentBytes + processBytes;
-	const hostCallBytes = (count: number) => budget - reservedBytes - count * runBytes;
+	const hostCallBytes = (count: number) => visible - serverBytes - reservedBytes - count * runBytes;
+	const maximumSlots = input.processors * slotsPerProcessor;
 	let slots = 0;
-	while (hostCallBytes(slots + 1) >= minimumHostCallBytes(slots + 1)) {
+	while (slots < maximumSlots && hostCallBytes(slots + 1) >= minimumHostCallBytes(slots + 1)) {
 		slots += 1;
 	}
 	if (slots < 1) {
-		return refuse("Sandbox memory budget cannot fit the reserved processes and one slot");
+		return refuse(
+			`Ryot sees ${Math.floor(visible / MiB)} MiB of memory, too little to run plugins beside the server`,
+		);
 	}
 	const capacityBytes = hostCallBytes(slots);
 	return Result.succeed({

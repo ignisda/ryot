@@ -95,8 +95,6 @@ export function buildApiEnv(input: {
 		SERVER_DEPLOYMENT: undefined,
 		// The server runs from this checkout, so it runs the plugin archives built in it.
 		RYOT_VERSION: WORKSPACE_VERSION,
-		// Five sandbox slots; the default budget plans two.
-		SANDBOX_MEMORY_BUDGET_MIB: "3264",
 		SERVER_EGRESS_ALLOWED_NETWORKS: "127.0.0.1/32",
 		...input.extraEnv,
 	};

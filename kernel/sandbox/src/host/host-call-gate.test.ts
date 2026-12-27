@@ -1190,12 +1190,12 @@ layer(gateLayer)((test) => {
 	);
 });
 
-const gateFor = (memoryBudgetMiB: number) =>
+const gateFor = (sandboxMiB: number) =>
 	SandboxHostCallGate.make.pipe(
 		Effect.provideService(SandboxHostConfig, {
 			runId: "test-run",
 			tempDirectory: "./work",
-			plan: slotPlan(memoryBudgetMiB),
+			plan: slotPlan(sandboxMiB),
 		}),
 	);
 

@@ -5,25 +5,25 @@ import type { SandboxFileAccess } from "./file-access";
 import { SandboxHostCallGate } from "./host-call-gate";
 import { makeSandboxHostConfigLayer, slotPlan } from "./host.test-support";
 
-const admissionConfig = (memoryBudgetMiB: number) =>
-	makeSandboxHostConfigLayer({ plan: slotPlan(memoryBudgetMiB) });
+const admissionConfig = (sandboxMiB: number) =>
+	makeSandboxHostConfigLayer({ plan: slotPlan(sandboxMiB) });
 
 export const idleBytes = slotPlan(1536).residentBytes;
 
-export const sandboxAdmissionLayer = (memoryBudgetMiB: number) =>
+export const sandboxAdmissionLayer = (sandboxMiB: number) =>
 	Layer.effect(SandboxSidecarAdmission, SandboxSidecarAdmission.make).pipe(
-		Layer.provide(admissionConfig(memoryBudgetMiB)),
+		Layer.provide(admissionConfig(sandboxMiB)),
 	);
 
-export const makeSandboxAdmission = (memoryBudgetMiB: number) =>
-	Layer.build(admissionConfig(memoryBudgetMiB)).pipe(
+export const makeSandboxAdmission = (sandboxMiB: number) =>
+	Layer.build(admissionConfig(sandboxMiB)).pipe(
 		Effect.flatMap((context) => SandboxSidecarAdmission.make.pipe(Effect.provideContext(context))),
 	);
 
-export const sandboxGateLayer = (memoryBudgetMiB = 1024) =>
+export const sandboxGateLayer = (sandboxMiB = 1024) =>
 	SandboxHostCallGate.layer.pipe(
 		Layer.provideMerge(SandboxSidecarAdmission.layer),
-		Layer.provide(admissionConfig(memoryBudgetMiB)),
+		Layer.provide(admissionConfig(sandboxMiB)),
 	);
 
 export const makeFiles = (

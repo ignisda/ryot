@@ -813,20 +813,15 @@ fn verified_modules_reuse_their_v8_code_cache() {
         LaneSlots::new(1),
         cache.clone(),
     );
-    let execute = |source: &str| {
-        let run = support::run(
-            "code-cache",
-            Tier::Core,
-            source,
-            Value::Null,
-            support::limits(),
-        );
+    let execute_with = |source: &str, input: Value| {
+        let run = support::run("code-cache", Tier::Core, source, input, support::limits());
         let entry = Arc::new(Entry::new(run.handle.clone(), run.limits.clone()));
         match executor.execute(&run, &entry).0 {
             Outcome::Completed { value } => value.get().to_owned(),
             other => panic!("expected completion, got {other:?}"),
         }
     };
+    let execute = |source: &str| execute_with(source, Value::Null);
     let square = "const square = (n) => n * n;\nexport default () => square(7);";
     let cube = "const cube = (n) => n * n * n;\nexport default () => cube(3);";
     let square_key = support::module(square).sha256;
@@ -835,7 +830,7 @@ fn verified_modules_reuse_their_v8_code_cache() {
     assert_eq!(execute(square), "49");
     let produced = cache
         .get(&square_key)
-        .expect("cache produced after compiling");
+        .expect("cache produced after the run");
     assert_eq!(execute(square), "49");
     assert!(
         Arc::ptr_eq(&produced, &cache.get(&square_key).expect("cache kept")),
@@ -859,4 +854,16 @@ fn verified_modules_reuse_their_v8_code_cache() {
         &replaced,
         &cache.get(&square_key).expect("cache kept")
     ));
+
+    let lazy = "const add = (n) => { const next = n + 1; return next * 2; };\nexport default (used) => used ? add(1) : 0;";
+    let lazy_key = support::module(lazy).sha256;
+    assert_eq!(execute_with(lazy, json!(false)), "0");
+    let unused = cache.get(&lazy_key).expect("cache produced");
+    cache.insert(&lazy_key, b"not a code cache");
+    assert_eq!(execute_with(lazy, json!(true)), "4");
+    let used = cache.get(&lazy_key).expect("rejected cache replaced");
+    assert!(
+        used.len() > unused.len(),
+        "the cache misses a function V8 compiled while the script ran"
+    );
 }

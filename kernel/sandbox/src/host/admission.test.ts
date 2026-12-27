@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecycle";
 import { it, layer } from "@ryot-io/testing/effect-test";
-import { Deferred, Effect, Exit, Fiber, Option, Result, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Result, Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import { MiB, SANDBOX_LIMITS } from "../protocol/limits";
@@ -224,54 +224,33 @@ layer(admissionLayer)((test) => {
 	);
 });
 
-const plannedSlots = (budget: Option.Option<number>, visibleMemoryBytes: number) =>
-	Result.map(
-		planSlots({
-			visibleMemoryBytes,
-			budgetBytes: Option.map(budget, (mebibytes) => mebibytes * MiB),
-		}),
-		({ slots, backgroundLimit }) => ({ slots, backgroundLimit }),
-	);
-const planRefusal = (budget: Option.Option<number>, visibleMemoryBytes: number) =>
-	Result.match(plannedSlots(budget, visibleMemoryBytes), {
+const plannedSlots = (visibleMemoryBytes: number, processors = 16) =>
+	Result.map(planSlots({ processors, visibleMemoryBytes }), ({ slots, backgroundLimit }) => ({
+		slots,
+		backgroundLimit,
+	}));
+const planRefusal = (visibleMemoryBytes: number) =>
+	Result.match(plannedSlots(visibleMemoryBytes), {
 		onSuccess: () => "planned",
 		onFailure: (refusal) => refusal.message,
 	});
 const closeTwice = (scope: Scope.Closeable) =>
 	Scope.close(scope, Exit.void).pipe(Effect.andThen(Scope.close(scope, Exit.void)));
 
-it("plans slots from the memory budget", () => {
-	expect(
-		[1.5, 1.875, 2, 2.5, 3, 8].map((gibibytes) => plannedSlots(Option.none(), gibibytes * GiB)),
-	).toEqual([
+it("plans slots from the memory above the server's share", () => {
+	expect([1.5, 2, 3, 4, 8].map((gibibytes) => plannedSlots(gibibytes * GiB))).toEqual([
 		Result.succeed({ slots: 1, backgroundLimit: 1 }),
-		Result.succeed({ slots: 2, backgroundLimit: 1 }),
-		Result.succeed({ slots: 2, backgroundLimit: 1 }),
 		Result.succeed({ slots: 3, backgroundLimit: 2 }),
-		Result.succeed({ slots: 4, backgroundLimit: 3 }),
-		Result.succeed({ slots: 4, backgroundLimit: 3 }),
+		Result.succeed({ slots: 7, backgroundLimit: 6 }),
+		Result.succeed({ slots: 11, backgroundLimit: 10 }),
+		Result.succeed({ slots: 25, backgroundLimit: 24 }),
 	]);
-	expect([652, 955, 956, 3264].map((budget) => plannedSlots(Option.some(budget), 8 * GiB))).toEqual(
-		[
-			Result.succeed({ slots: 1, backgroundLimit: 1 }),
-			Result.succeed({ slots: 1, backgroundLimit: 1 }),
-			Result.succeed({ slots: 2, backgroundLimit: 1 }),
-			Result.succeed({ slots: 10, backgroundLimit: 9 }),
-		],
-	);
-	expect(planRefusal(Option.some(651), 8 * GiB)).toBe(
-		"Sandbox memory budget cannot fit the reserved processes and one slot",
-	);
-	expect(planRefusal(Option.none(), 1.25 * GiB)).toBe(
-		"Sandbox memory budget cannot fit the reserved processes and one slot",
-	);
-	expect(planRefusal(Option.some(2049), 4 * GiB)).toBe(
-		"Sandbox memory budget exceeds half the effective host memory",
+	expect(plannedSlots(8 * GiB, 2)).toEqual(Result.succeed({ slots: 8, backgroundLimit: 7 }));
+	expect(planRefusal(1.25 * GiB)).toBe(
+		"Ryot sees 1280 MiB of memory, too little to run plugins beside the server",
 	);
 	for (const effectiveMemory of [0, -1, Number.NaN, Number.MAX_SAFE_INTEGER + 2, 1.5]) {
-		expect(planRefusal(Option.none(), effectiveMemory)).toBe(
-			"Sandbox effective host memory is unavailable",
-		);
+		expect(planRefusal(effectiveMemory)).toBe("The memory available to Ryot is unknown");
 	}
 });
 

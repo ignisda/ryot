@@ -583,10 +583,7 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 												generation: generationId,
 												memoryBudget: isolateMemoryBytes,
 												maxActive: Math.min(slots, navigator.hardwareConcurrency),
-												maxRss: Math.min(
-													SANDBOX_LIMITS.sidecar.rssCeilingBytes,
-													SANDBOX_LIMITS.sidecar.rssOverheadBytes + isolateMemoryBytes,
-												),
+												maxRss: SANDBOX_LIMITS.sidecar.rssOverheadBytes + isolateMemoryBytes,
 											});
 											const ready = yield* connection.next.pipe(
 												Effect.timeout(SANDBOX_LIMITS.sidecar.startupMs),

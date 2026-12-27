@@ -1,5 +1,6 @@
+import { BunRuntime } from "@effect/platform-bun";
 import { RuntimeServerLive } from "@ryot-io/kernel-backend/boot/layers";
 
-import { runServer } from "./startup";
+import { server } from "./startup";
 
-runServer(RuntimeServerLive);
+BunRuntime.runMain(server(RuntimeServerLive));

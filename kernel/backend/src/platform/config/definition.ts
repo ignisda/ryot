@@ -87,18 +87,6 @@ const database = group(
 	},
 );
 
-const sandbox = group(
-	{ label: "Sandbox", description: "Sandbox execution settings" },
-	{
-		memoryBudgetMiB: integerField({
-			label: "Memory budget (MiB)",
-			envKey: "SANDBOX_MEMORY_BUDGET_MIB",
-			description:
-				"Memory reserved for sandbox processes and runs, at most half of effective memory; derived as the smaller of 1536 MiB and that half when unset. It decides how many sandbox runs, background jobs and database connections run at once",
-		}),
-	},
-);
-
 const fileStorage = group(
 	{ label: "File storage", description: "S3-compatible and local file storage" },
 	{
@@ -388,7 +376,6 @@ export const appConfigDefinition = defineConfig(
 	{
 		users,
 		server,
-		sandbox,
 		database,
 		frontend,
 		scheduler,

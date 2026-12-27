@@ -24,22 +24,23 @@ and half a CPU core is a good start. What counts is the container's memory limit
 memory if there is no limit. Leave room for PostgreSQL and anything else on the same machine. None of
 the supplied setups put a cap on Ryot's CPU or memory.
 
-Plugins, including Media and Fitness, run in their own locked-down area, with a share of memory.
-That share is half of the memory Ryot can see (the container's limit, or else the machine's), up to
-1,536 MB. To change it, set `SANDBOX_MEMORY_BUDGET_MIB`, up to half of the memory Ryot can see. If a
+Plugins, including Media and Fitness, run in their own locked-down area. They may use all the memory
+Ryot can see (the container's limit, or else the machine's) except 768 MB, which stays with Ryot. If a
 plugin runs out of memory, only that one task fails.
 
-More memory lets Ryot do more plugin work at once:
+More memory lets Ryot do more plugin work at once, up to four tasks for each CPU core it can use:
 
 | Memory Ryot can see | Plugin tasks at once |
 | ------------------- | -------------------- |
 | 1.5 GB              | 1                    |
-| 2 GB                | 2                    |
-| 2.5 GB              | 3                    |
-| 3 GB or more        | 4                    |
+| 2 GB                | 3                    |
+| 3 GB                | 7                    |
+| 4 GB                | 11                   |
+| 8 GB                | 25                   |
 
-To run more than four, raise the share: Ryot needs 256 MB plus 276 MB for each task. While someone is
-using Ryot, background work starts one task at a time and leaves the rest to them.
+If PostgreSQL or other programs share the machine, set a memory limit on Ryot's container to keep
+memory free for them. While someone is using Ryot, background work starts one task at a time and
+leaves the rest to them.
 
 ### PostgreSQL memory
 
@@ -58,9 +59,8 @@ starting from these values:
 - `effective_cache_size` tells the planner how much data the operating system can cache. Use 50% to
   75% of the container's memory and never more than the container has. The default is 4GB.
 - `work_mem` is the memory each sort or hash step of a query may use, so one query can use several
-  times it. Ryot opens 5 database connections, plus 3 for each plugin task it can run at once: 17
-  with four tasks. Keep `work_mem` multiplied by that many connections well inside the memory left
-  after `shared_buffers`.
+  times it. Ryot opens up to 18 database connections. Keep `work_mem` multiplied by that many
+  connections well inside the memory left after `shared_buffers`.
 - `maintenance_work_mem` applies to index builds and vacuuming, and each autovacuum worker can use
   it.
 - On SSD or NVMe storage, also set `random_page_cost=1.1`. Leave it at its default of 4 on spinning

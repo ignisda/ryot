@@ -61,7 +61,6 @@ export const SANDBOX_LIMITS = {
 		monitorIntervalMs: 1_000,
 		restartBackoffMs: 30_000,
 		heapHeadroomBytes: 64 * MiB,
-		rssCeilingBytes: 1536 * MiB,
 		rssOverheadBytes: 128 * MiB,
 		probationAdmissionMs: 20_000,
 		queuedBytesPerThread: 52 * MiB,
