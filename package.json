@@ -51,6 +51,7 @@
 	"scripts": {
 		"fix": "turbo fix",
 		"generate": "turbo run generate",
+		"mutate": "bun tooling/repository/mutation/mutate.ts",
 		"browser": "PLAYWRIGHT_MCP_OUTPUT_DIR=tmp/browser playwright cli",
 		"check": "bun run check:repo && turbo run check",
 		"dev:docs": "turbo run dev --filter=@ryot-io/docs",
