@@ -936,21 +936,25 @@
 	const RESULT_BYTES = 4 * 1024 * 1024;
 	let definitionRunner;
 
-	const hostCall = (name, args) => {
+	const hostCallText = (name, encoded) => {
 		if (typeof name !== "string") {
 			return Promise.reject(new TypeError_("Host function name must be a string"));
 		}
-		const encoded = JSONStringify(args === undefined ? null : args);
 		if (name.length > HOST_NAME_LENGTH || encoded.length > HOST_ARGS_BYTES) {
 			return Promise.reject(new TypeError_("Host call name or arguments are too large"));
 		}
 		return op_ryot_host_call(name, encoded).then(JSONParse);
 	};
 
-	const inlineBatch = (args) =>
-		JSONParse(op_ryot_inline_batch(JSONStringify(args === undefined ? null : args)));
+	const hostCall = (name, args) => hostCallText(name, JSONStringify(args === undefined ? null : args));
+
+	const inlineBatchText = (encoded) => JSONParse(op_ryot_inline_batch(encoded));
+
+	const inlineBatch = (args) => inlineBatchText(JSONStringify(args === undefined ? null : args));
 
 	const host = ObjectFreeze({ inlineBatch, call: hostCall });
+	// The runner has already encoded its arguments.
+	const runnerHost = ObjectFreeze({ inlineBatch: inlineBatchText, call: hostCallText });
 
 	const isResolutionError = (error) => {
 		if (!(error instanceof TypeError_)) {
@@ -976,7 +980,7 @@
 				return "eTrusted sandbox definition runner is unavailable";
 			}
 			try {
-				const response = await ReflectApply(definitionRunner, undefined, [specifier, input, host]);
+				const response = await ReflectApply(definitionRunner, undefined, [specifier, input, runnerHost]);
 				if (uncaught !== null) {
 					return `x${uncaught}`;
 				}
