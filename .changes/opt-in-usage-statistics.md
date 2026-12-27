@@ -2,6 +2,6 @@
 kind: feature
 ---
 
-[Usage statistics](https://docs.ryot.io/self-hosting/telemetry.html) are now opt-in per account.
-When enabled on your server, Ryot asks before sharing daily totals of how the app is used, never
-sends tracked content and lets you change your choice in **Settings → Account**.
+You choose whether to share [usage statistics](https://docs.ryot.io/self-hosting/telemetry.html)
+in **Settings → Account → Privacy**. If you agree, Ryot shares daily totals of how you use the app
+without sending your titles, notes or health measurements.
