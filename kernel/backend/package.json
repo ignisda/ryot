@@ -114,6 +114,7 @@
 		"@ryot-io/ryotql-recipes": "workspace:*",
 		"@ryot-io/sandbox": "workspace:*",
 		"@ryot-io/ts-utils": "workspace:*",
+		"@ryot-io/umami": "workspace:*",
 		"better-auth": "catalog:",
 		"drizzle-orm": "catalog:",
 		"effect": "catalog:",

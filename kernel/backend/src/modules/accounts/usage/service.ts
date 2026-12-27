@@ -1,8 +1,9 @@
 import { type AuthorizationContext, isFirstPartyCredential } from "@ryot-io/contract/oauth";
 import { KERNEL_NAMESPACE } from "@ryot-io/i18n/message";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
-import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { sendServerEvent } from "@ryot-io/umami/server";
+import { Clock, Context, Effect, Layer, Option } from "effect";
+import { HttpClient } from "effect/http";
 
 import { ServerRelease } from "#platform/build-info";
 import { AppConfig } from "#platform/config/service";
@@ -25,9 +26,6 @@ import { makeUsageRepository } from "./repository";
 /** Changing this asks everyone who agreed again: do so whenever more is counted than they were told. */
 const DISCLOSURE = "2026-12";
 
-const decodeReceipt = HttpClientResponse.schemaBodyJson(
-	Schema.Struct({ sessionId: Schema.String }),
-);
 export class UsageCatalog extends Context.Service<UsageCatalog, ReturnType<typeof usageCatalog>>()(
 	"@ryot-io/kernel-backend/modules/accounts/usage/service/UsageCatalog",
 ) {}
@@ -217,30 +215,14 @@ export class UsageService extends Context.Service<UsageService>()(
 				yield* Effect.forEach(
 					totals,
 					([metric, data]) =>
-						http
-							.execute(
-								HttpClientRequest.post(`${recipient}/api/send`).pipe(
-									HttpClientRequest.setHeader("user-agent", "Ryot/1.0 (aggregate usage)"),
-									HttpClientRequest.bodyJsonUnsafe({
-										type: "event",
-										payload: {
-											data,
-											website,
-											url: "/",
-											ip: "127.0.0.1",
-											timestamp: day * 86400,
-											hostname: "app.invalid",
-											name: `daily-${metric}`,
-										},
-									}),
-								),
-							)
-							.pipe(
-								Effect.flatMap(HttpClientResponse.filterStatusOk),
-								Effect.flatMap(decodeReceipt),
-								Effect.timeout("10 seconds"),
-								Effect.catchCause(() => Effect.logWarning("Daily usage submission failed")),
-							),
+						sendServerEvent(http, recipient, {
+							data,
+							website,
+							url: "/",
+							timestamp: day * 86400,
+							hostname: "app.invalid",
+							name: `daily-${metric}`,
+						}).pipe(Effect.catchCause(() => Effect.logWarning("Daily usage submission failed"))),
 					{ discard: true, concurrency: 4 },
 				);
 			});

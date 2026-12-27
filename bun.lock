@@ -258,6 +258,7 @@
         "@ryot-io/ryotql-recipes": "workspace:*",
         "@ryot-io/sandbox": "workspace:*",
         "@ryot-io/ts-utils": "workspace:*",
+        "@ryot-io/umami": "workspace:*",
         "better-auth": "catalog:",
         "drizzle-orm": "catalog:",
         "effect": "catalog:",
@@ -803,6 +804,18 @@
       },
       "devDependencies": {
         "@ryot-io/testing": "workspace:*",
+      },
+    },
+    "packages/umami": {
+      "name": "@ryot-io/umami",
+      "dependencies": {
+        "@ryot-io/ts-utils": "workspace:*",
+        "effect": "catalog:",
+        "web-vitals": "6.2.3",
+      },
+      "devDependencies": {
+        "@ryot-io/testing": "workspace:*",
+        "bun-types": "catalog:",
       },
     },
     "plugins/fitness": {
@@ -1792,6 +1805,8 @@
     "@ryot-io/testing": ["@ryot-io/testing@workspace:tooling/testing"],
 
     "@ryot-io/ts-utils": ["@ryot-io/ts-utils@workspace:packages/ts-utils"],
+
+    "@ryot-io/umami": ["@ryot-io/umami@workspace:packages/umami"],
 
     "@ryot-io/website": ["@ryot-io/website@workspace:apps/website"],
 
@@ -3730,6 +3745,8 @@
     "w3c-xmlserializer": ["w3c-xmlserializer@6.0.0", "", { "dependencies": { "xml-name-validator": "^5.0.0" } }, "sha512-4Nsy8K5Tr6SPDH9jhKJOHf7ChDrc1zufZTVSF7x72hwuEXBqxqk9G6cK+K2NRUtB3iELRJqjXb4JPDMBjMTl2Q=="],
 
     "web-namespaces": ["web-namespaces@2.0.1", "", {}, "sha512-bKr1DkiNa2krS7qxNtdrtHAmzuYGFQLiQ13TsorsdT6ULTkPLKuu5+GsFpDlg6JFjUTwX2DyhMPG2be8uPrqsQ=="],
+
+    "web-vitals": ["web-vitals@6.2.3", "", {}, "sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A=="],
 
     "webidl-conversions": ["webidl-conversions@8.0.1", "", {}, "sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ=="],
 

@@ -24,6 +24,7 @@
 		{ "path": "packages/ryotql" },
 		{ "path": "tooling/testing" },
 		{ "path": "packages/ts-utils" },
+		{ "path": "packages/umami" },
 		{ "path": "packages/contract" },
 		{ "path": "packages/instance-contract" },
 		{ "path": "packages/languages" },
