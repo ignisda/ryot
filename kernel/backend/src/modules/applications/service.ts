@@ -337,6 +337,7 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 					revision,
 					selection,
 					applicationId,
+					hidden: current?.presentation.hidden ?? [],
 					...(actor === "owner" ? { forms: current?.presentation.forms ?? [] } : {}),
 					pinnedActions:
 						current?.pinnedActions.filter(
@@ -1456,6 +1457,9 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 								let selection = current?.selection ?? null;
 								if ("selection" in body) {
 									selection = body.selection;
+									if (body.hidden) {
+										presentation = { ...priorPresentation, hidden: body.hidden };
+									}
 									change = { kind: "navigation" };
 								}
 								if (!proposal && "selection" in body && selection) {

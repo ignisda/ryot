@@ -168,6 +168,7 @@ const mountRecords = (
 						arrangement: () =>
 							Effect.succeed({
 								active: [],
+								hidden: [],
 								catalog: [],
 								revision: 1,
 								selection: null,

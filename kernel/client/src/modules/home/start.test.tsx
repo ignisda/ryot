@@ -68,6 +68,7 @@ const arrangement = (catalog: readonly ApplicationDestination[], active: readonl
 	({
 		active,
 		catalog,
+		hidden: [],
 		revision: 3,
 		selection: null,
 		applicationId: "application-1",

@@ -76,6 +76,7 @@ const catalog = [
 ];
 const arranged: Arrangement = {
 	catalog,
+	hidden: [],
 	revision: 7,
 	selection: null,
 	applicationId: "application-1",

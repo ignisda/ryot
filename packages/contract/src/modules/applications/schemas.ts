@@ -76,7 +76,16 @@ const presets = Schema.Array(FormPreset).check(Schema.isMaxLength(8));
 const formFields = { presets, key: destinationKey };
 export const EditForms = strictStruct({ ...editFields, ...formFields });
 export const FormSets = Schema.Array(strictStruct(formFields)).check(Schema.isMaxLength(256));
-export const Presentation = strictStruct({ forms: FormSets });
+export const NAVIGATION_ENTRIES = ["home", "search", "assistant"] as const;
+export const NavigationEntry = Schema.Literals(NAVIGATION_ENTRIES);
+export type NavigationEntry = typeof NavigationEntry.Type;
+const HiddenEntries = Schema.Array(NavigationEntry).check(
+	Schema.makeFilter((entries) => new Set(entries).size === entries.length),
+);
+export const Presentation = strictStruct({
+	forms: FormSets,
+	hidden: Schema.optionalKey(HiddenEntries),
+});
 export type Presentation = typeof Presentation.Type;
 export const ApplicationSelection = Schema.NullOr(DestinationKeys);
 export const PinAction = strictStruct({
@@ -127,6 +136,7 @@ export const ApplicationDestination = strictStruct({
 export type ApplicationDestination = typeof ApplicationDestination.Type;
 export const ApplicationArrangement = strictStruct({
 	revision: Revision,
+	hidden: HiddenEntries,
 	selection: ApplicationSelection,
 	forms: Schema.optionalKey(FormSets),
 	applicationId: Schema.NonEmptyString,
@@ -137,6 +147,8 @@ export const ApplicationArrangement = strictStruct({
 export const ReplaceApplicationSelection = strictStruct({
 	...editFields,
 	selection: ApplicationSelection,
+	/** Left out, the hidden entries stay as they are. */
+	hidden: Schema.optionalKey(HiddenEntries),
 });
 export const ReplaceApplicationHome = strictStruct({ ...editFields, home: ApplicationShortcuts });
 

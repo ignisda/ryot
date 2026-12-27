@@ -72,6 +72,7 @@ const mountForms = (
 						Effect.sync(() => ({
 							revision,
 							active: [],
+							hidden: [],
 							catalog: [],
 							selection: null,
 							applicationId: "application-1",

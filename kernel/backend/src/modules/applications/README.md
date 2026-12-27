@@ -6,7 +6,7 @@ navigation, saved page preferences and launch settings. Copying includes the
 current navigation, pins and forms. Records, integrations and grants belong to the account.
 Deleting an app cascades only through its revision history.
 
-The client uses a full navigation to `/home?app=<id>` to switch apps and sends
+The client uses a full navigation to `/?app=<id>` to switch apps and sends
 `x-ryot-application` on authenticated requests. A missing header selects Personal.
 The server checks ownership and rejects writes through missing or read-only apps.
 App choices narrow the signed-in owner's working context. They confer no rights.
