@@ -5,6 +5,16 @@ CREATE TABLE "deletion_notice" (
 	"created_on" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "documentation_feedback" (
+	"comment" text,
+	"page" text NOT NULL,
+	"helpful" boolean NOT NULL,
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	"reason" text,
+	"reviewed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "response_report" (
 	"excerpt" text,
 	"outcome" text,
@@ -22,10 +32,13 @@ CREATE TABLE "response_report_total" (
 );
 --> statement-breakpoint
 ALTER TABLE "billing_event" ADD COLUMN "provisioning_request_id" uuid;--> statement-breakpoint
+ALTER TABLE "checkout_session" ADD COLUMN "acquisition" text;--> statement-breakpoint
 ALTER TABLE "customer" ADD COLUMN "deleting_user_id" text;--> statement-breakpoint
 ALTER TABLE "customer" ADD COLUMN "deletion_operation" text;--> statement-breakpoint
 ALTER TABLE "customer" ADD COLUMN "deletion_cancelled" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "customer_purchase" ADD COLUMN "acquisition" text;--> statement-breakpoint
 ALTER TABLE "customer_purchase" ADD COLUMN "retired" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "customer_purchase" ADD COLUMN "awaiting_first_payment" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "ticket" ADD COLUMN "product_type" "ticket_product" DEFAULT 'general'::"ticket_product" NOT NULL;--> statement-breakpoint
 DROP INDEX "billing_event_pending_customer_idx";--> statement-breakpoint
 CREATE UNIQUE INDEX "billing_event_pending_customer_idx" ON "billing_event" ("customer_id","product_type") WHERE ("completed_on" is null);--> statement-breakpoint
