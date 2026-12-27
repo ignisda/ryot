@@ -110,6 +110,7 @@ it.live("keeps removed entries across page edits and brings them back on undo", 
 		const pages = yield* edit({ selection: [], expectedRevision: removed.revision });
 		expect(yield* apps.arrangement()).toMatchObject({ active: [], hidden: ["home", "assistant"] });
 		const shown = yield* edit({ hidden: [], selection: [], expectedRevision: pages.revision });
+		expect((yield* apps.arrangement()).hidden).toEqual([]);
 		const { revision, applicationId } = requirePresent(shown.latestChange, "Navigation change");
 		yield* apps.revertChange({
 			payload: {
