@@ -4,7 +4,7 @@ const questions = [
 	{
 		question: "Is Ryot open source?",
 		answer:
-			"Not quite. The code is public under the Elastic License 2.0, so you can read it, change it and run it yourself for free. You just can't sell Ryot as a hosted service.",
+			"Not quite. The code is public under the Elastic License 2.0, so you can read it, change it and run it yourself for free. You can't sell Ryot as a hosted service.",
 	},
 	{
 		question: "Do I need Pro?",

@@ -19,6 +19,12 @@ export const tableOfContents = [
   { id: "where-things-stand", label: "Where things stand", depth: 2 },
 ];
 
+_Update, December 2026: this post describes the plan as of May, and parts of it changed before
+version 11. The backend uses [Effect](https://effect.website) instead of Hono, and background work
+runs on PostgreSQL instead of BullMQ and Redis. The mobile apps use
+[Capacitor](https://capacitorjs.com) instead of Expo. Usage statistics are now
+[opt-in](https://docs.ryot.io/self-hosting/telemetry.html): Ryot asks each account first._
+
 In February 2026, I created a branch called `ultra-rewrite` in the Ryot repository.
 It now has over 1,400 commits.
 

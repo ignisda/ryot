@@ -52,7 +52,7 @@ const newTicketSchema = z.object({
 });
 
 const openTicketLimitError = new TicketInputError({
-	reason: `You can have at most ${maxOpenTicketsPerCustomer} open tickets. Please reply on an existing ticket or close one first.`,
+	reason: `You can have at most ${maxOpenTicketsPerCustomer} open tickets. Reply on an existing ticket or close one first.`,
 });
 
 const ticketNotFound = () => data({ error: "Ticket not found." }, { status: 404 });

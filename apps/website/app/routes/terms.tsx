@@ -89,8 +89,8 @@ export default function Page() {
 							licenses require a one-time payment and do not renew. Payments for monthly and yearly
 							subscription plans must be made on time to maintain access to the Pro features.
 							Failure to pay on time for either subscription plan may result in the revocation of
-							your Pro key and the deactivation of your server. These late-payment consequences do
-							not apply to lifetime licenses.
+							your Pro key or the suspension of your Ryot Cloud access. These late-payment
+							consequences do not apply to lifetime licenses.
 						</p>
 						<Heading id="conduct" />
 						<p>
@@ -134,9 +134,10 @@ export default function Page() {
 						</p>
 						<Heading id="termination" />
 						<p>
-							Ryot reserves the right to revoke your Pro key and deactivate your server if
-							subscription payments are not made on time. This action will prevent your server from
-							starting up and accessing Pro features.
+							Ryot reserves the right to revoke your Pro key or suspend your Ryot Cloud access if
+							subscription payments are not made on time. Without a valid Pro key, a self-hosted
+							server keeps running with the features of the Community version, and Pro features are
+							unavailable.
 						</p>
 						<Heading id="refunds" />
 						<p>
