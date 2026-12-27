@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 
 import { BunCrypto } from "@effect/platform-bun";
 import { BackupBadRequest } from "@ryot-io/contract/modules/backups/schemas";
+import { dataJsonSource } from "@ryot-io/contract/modules/imports/data-json";
 import {
 	definitionKey,
 	definitionOwner,
@@ -348,19 +349,21 @@ const provenanceRecords = (
 	],
 });
 
+const noProperties: PropertySchema = { fields: {}, unknownKeys: "strict" };
+
 const provenanceEntityDefinition: DefinitionSnapshot["entitySchemas"][string] = {
 	icon: "box",
 	slug: "owner-entity",
 	pluginId: "owner-id",
 	mergeIdentityProperties: [],
-	propertiesSchema: { fields: {} },
+	propertiesSchema: noProperties,
 	name: { key: "test.owner-entity" },
 	eventSchemas: {
 		changed: {
 			slug: "changed",
 			pluginId: "owner-id",
 			name: { key: "test.changed" },
-			propertiesSchema: { fields: {} },
+			propertiesSchema: noProperties,
 		},
 	},
 };
@@ -375,8 +378,8 @@ const provenanceDefinitions: DefinitionSnapshot = {
 		[definitionKey("relationship", definitionOwner("owner-id"), "owner-link")]: {
 			slug: "owner-link",
 			pluginId: "owner-id",
+			propertiesSchema: noProperties,
 			name: { key: "test.owner-link" },
-			propertiesSchema: { fields: {} },
 			sourceEntitySchemaSlug: "owner-entity",
 			targetEntitySchemaSlug: "owner-entity",
 		},
@@ -386,7 +389,7 @@ const provenanceDefinitions: DefinitionSnapshot = {
 			pluginId: "owner-id",
 			slug: "owner.signal",
 			catalogState: "active",
-			propertiesSchema: { fields: {} },
+			propertiesSchema: noProperties,
 			audiencePolicy: { kind: "actor" },
 			name: { key: "test.owner-signal" },
 			notificationHookSlug: "owner.notify",
@@ -691,6 +694,98 @@ layer(restoreWriterLayer())((test) => {
 				provenanceDefinitions,
 				[],
 			);
+		}),
+	);
+
+	test.effect("refuses records whose content breaks their schema", () =>
+		Effect.gen(function* () {
+			const valid = provenanceRecords();
+			const [entity] = valid.entities;
+			const [relationship] = valid.relationships;
+			const [dependency] = valid.entityDependencies;
+			assert(entity && relationship && dependency?.kind === "snapshot");
+			const properties = { unexpected: true };
+			const at = "2026-08-23T12:00:00.000Z";
+			const integration: ArchiveRecords["integrations"][number] = {
+				lot: "sink",
+				name: "Data",
+				createdAt: at,
+				updatedAt: at,
+				packageKey: null,
+				id: "integration",
+				isDisabled: false,
+				excludedSites: [],
+				sourceKey: "source",
+				lastFinishedAt: null,
+				minimumProgress: "0",
+				providerSpecifics: {},
+				maximumProgress: "100",
+				provider: dataJsonSource,
+				configuredSecretPaths: [],
+				extraSettings: { disableOnContinuousErrors: false },
+			};
+			const installation: ArchiveRecords["installations"][number] = {
+				config: {},
+				sortOrder: 0,
+				createdAt: at,
+				updatedAt: at,
+				userSettings: {},
+				healthReason: null,
+				hiddenIntent: false,
+				isInitialized: true,
+				packageKey: "owner-key",
+				lifecycleIntent: "ready",
+				configuredSecretPaths: [],
+				incompatibilityReason: null,
+			};
+			const preflight = (
+				records: Partial<ArchiveRecords>,
+				event: ArchiveEvent = provenanceEvent(),
+			) =>
+				preflightFixtureRecords(
+					UserId.make("recipient"),
+					{ ...valid, integrations: [integration], installations: [installation], ...records },
+					{ count: 1, sha256: "", read: () => Stream.make(event) },
+					new Map([["owner-key", "owner-id"]]),
+					provenanceDefinitions,
+					[],
+				);
+			yield* preflight({});
+			const provider = { pluginKey: "owner-key", providerSlug: "undeclared" };
+			const translation = {
+				properties,
+				createdAt: at,
+				updatedAt: at,
+				language: "de",
+				populatedAt: null,
+				name: "Übersetzt",
+			};
+			const broken = {
+				event: preflight({}, { ...provenanceEvent(), properties }),
+				entity: preflight({ entities: [{ ...entity, properties }] }),
+				relationship: preflight({ relationships: [{ ...relationship, properties }] }),
+				dependency: preflight({ entityDependencies: [{ ...dependency, properties }] }),
+				provider: preflight({ entities: [{ ...entity, provider, externalId: "external" }] }),
+				integration: preflight({
+					integrations: [{ ...integration, providerSpecifics: properties }],
+				}),
+				"user settings": preflight({
+					installations: [{ ...installation, userSettings: properties }],
+				}),
+				translation: preflight({
+					entityDependencies: [{ ...dependency, translations: [translation] }],
+				}),
+			};
+			for (const [record, refused] of Object.entries(broken)) {
+				const outcome = yield* refused.pipe(
+					Effect.match({ onSuccess: () => "accepted", onFailure: ({ message }) => message }),
+				);
+				expect(outcome, record).toBe(
+					record === "provider"
+						? "Backup provider provenance is not declared by the owner of 'owner-entity'"
+						: "unexpected: Expected no excess property",
+				);
+			}
 		}),
 	);
 
