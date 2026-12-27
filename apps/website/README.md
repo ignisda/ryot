@@ -35,6 +35,41 @@ the website retries pending events and refreshes subscriptions from Paddle and
 Polar. Subscription webhooks use the same provider lookup. A scheduled cancellation keeps access
 through the provider's end date. Check provider read and cancellation permissions before rollout.
 
+## Website analytics
+
+The production website and documentation send cookie-free events to separate Umami properties.
+The public website ID is sufficient for collection. Management tokens belong outside the builds.
+Use Search Console for queries and impressions, then compare landing pages and referrers in Umami.
+
+- **Ryot Landing** records the homepage, pricing promise and published articles. Compare section and
+  FAQ views with trial, demo and installation clicks by placement. Views count a heading visible for
+  one second. `blog-read` means the last article element was visible. The sign-in and Cloud funnels
+  end in the browser. Use Journeys to explore routes and Attribution to compare checkout starts.
+- **Ryot Docs** uses canonical paths without HTML extensions. Compare `search-completed`,
+  `search-empty` and `search-result-clicked` by page. Result counts describe the displayed list
+  and stop at five. The installation funnel follows a Compose copy through to First steps. Copies
+  measure interest and cannot confirm an installation. Neither search text nor copied code is sent.
+- Both properties send performance samples for the first document and group missing links under
+  `/404`. There is no shared visitor ID across sites. Keep campaign tags public and non-personal,
+  for example `?utm_source=reddit&utm_medium=social&utm_campaign=launch`. Values start with a
+  letter and allow letters, digits, underscores and hyphens up to 48 characters.
+
+The website remembers the first tagged campaign or recognized referrer in the tab for 30 minutes.
+An unpaid checkout retains those labels through a trial. Fulfillment consumes the matching checkout
+and clears trial attribution at payment or cancellation. Successful production fulfillment sends
+`trial-activated` or `purchase-completed` separately from browser activity. Count events by
+campaign, product, plan and provider. Group revenue by currency. Amounts are gross first charges
+from Paddle or Polar, excluding renewals and without deductions for later refunds. Delivery is
+best effort after commit. Use the provider records for accounting.
+
+## Documentation feedback
+
+Publish the website before the docs so startup can migrate the database and serve
+`POST /api/documentation-feedback`. Only the docs origin can submit through the browser. The form
+sends no credentials and its contents stay out of Umami. Open **Docs feedback** from the support
+admin to see pages with the most negative ratings first. Filter by page or reason and mark items
+reviewed to remove them from the queue. All ratings still count toward the page totals.
+
 ## Tests
 
 Run the website checks and tests from the repository root. The e2e task builds the production website

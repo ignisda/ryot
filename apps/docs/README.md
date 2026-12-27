@@ -18,3 +18,7 @@ bun apps/docs/tooling/generate-configuration.ts --write-public-catalog
 ```
 
 Normal docs generation verifies publication decisions, page links and the snapshot.
+
+The Starlight footer connects production pages to Ryot Docs in Umami and enables anonymous
+page ratings. The [website runbook](../website/README.md#website-analytics) covers the reports,
+deployment order and feedback queue.

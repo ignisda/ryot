@@ -99,10 +99,26 @@ const sections = [
 		content: (
 			<>
 				<p>
-					We use necessary cookies for sign-in and account management. Public marketing pages send
-					cookie-free page views to our Umami service, which receives network and browser
-					information. Paddle or Polar processes payments. We keep your email, purchase references
-					and subscription status to manage access and meet billing obligations. Our email provider
+					We use necessary cookies for sign-in and account management. We use our own Umami service
+					for cookie-free analytics on the website and documentation. It receives network and
+					browser information, page paths, referring sites, campaign labels, performance
+					measurements and actions such as opening the demo, copying an example or choosing a search
+					result. We count search results without sending search terms or clipboard contents.
+				</p>
+				<p>
+					We measure sign-in and checkout attempts, failures, trial starts and initial purchases,
+					including the plan, amount and currency. We use the campaign and sign-in method stored in
+					your browser tab for up to 30 minutes. We keep campaign labels with checkout and through a
+					trial to credit the source of a purchase. We don’t send email addresses, account IDs or
+					payment references to Umami.
+				</p>
+				<p>
+					When you rate a documentation page, we store the page, rating, time and any reason or
+					comment you submit on the website for review. Leave out personal details and secrets.
+				</p>
+				<p>
+					Paddle or Polar processes payments. We keep your email, purchase references and
+					subscription status to manage access and meet billing obligations. Our email provider
 					delivers sign-in codes and receipts.
 				</p>
 				<p>

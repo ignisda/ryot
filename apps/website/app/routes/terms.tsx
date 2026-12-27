@@ -113,8 +113,8 @@ export default function Page() {
 						</p>
 						<p>
 							App usage statistics are optional. You can decline or stop sharing in Settings →
-							Account without losing any features. We use cookie-free analytics on public marketing
-							pages.
+							Account without losing any features. We use cookie-free analytics on our website and
+							documentation, including sign-in and initial purchases.
 						</p>
 						<p>
 							If we make material changes to these privacy practices, we will notify you by email or
