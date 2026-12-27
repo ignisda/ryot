@@ -1320,3 +1320,24 @@ textarea {
 		font-size: 16px;
 	}
 }
+
+.feedback-table {
+	margin-bottom: 36px;
+	text-align: right;
+}
+.feedback-table :is(th, td) {
+	padding: 12px 8px;
+	border-bottom: 1px solid var(--border);
+}
+.feedback-table :is(th, td):first-child {
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.feedback-filters {
+	margin-top: 16px;
+	align-items: end;
+}
+.feedback-filters label {
+	flex: 1 1 15rem;
+	min-width: 0;
+}

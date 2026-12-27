@@ -5,6 +5,7 @@
 	"sideEffects": false,
 	"scripts": {
 		"test": "ryot-test app",
+		"test:integration": "ryot-test --integration",
 		"test:e2e": "bun ./tests/e2e/run.ts",
 		"build": "bun --bun react-router build",
 		"fix": "ryot-fix",

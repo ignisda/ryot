@@ -5,6 +5,7 @@ import { type EntryContext, ServerRouter } from "react-router";
 
 import { startDeletions } from "~/features/account/deletion.server";
 import { startReconciliation } from "~/features/billing/reconcile.server";
+import { receiveFeedback } from "~/features/feedback.server";
 import { receiveReport, startReportCleanup } from "~/features/reports.server";
 import { startTicketCleanup } from "~/features/support/tickets.server";
 import { getDb } from "~/server/config.server";
@@ -12,6 +13,7 @@ import { runMigrations } from "~/server/database.server";
 import { WebsiteFailure } from "~/server/effect.server";
 import { runPromise } from "~/server/runtime.server";
 
+export const submitFeedback = (body: unknown) => receiveFeedback(getDb(), body);
 export const submitReport = (body: unknown) => receiveReport(body);
 export const startWebsite = () =>
 	runPromise(

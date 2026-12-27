@@ -1,11 +1,12 @@
 import { TTLCache } from "@isaacs/ttlcache";
+import { docsOrigin, feedbackPath } from "@ryot-io/product-facts/feedback";
 import compression from "compression";
 import { Effect } from "effect";
 import express, { json, static as serveStatic } from "express";
 import morgan from "morgan";
 import type { ServerBuild } from "react-router";
 
-import type { startWebsite, submitReport } from "./app/entry.server";
+import type { startWebsite, submitFeedback, submitReport } from "./app/entry.server";
 
 process.env.NODE_ENV ??= "production";
 
@@ -28,7 +29,10 @@ const hasStartup = (
 ): entry is ServerBuild["entry"]["module"] & {
 	submitReport: typeof submitReport;
 	startWebsite: typeof startWebsite;
+	submitFeedback: typeof submitFeedback;
 } =>
+	"submitFeedback" in entry &&
+	typeof entry.submitFeedback === "function" &&
 	"submitReport" in entry &&
 	typeof entry.submitReport === "function" &&
 	"startWebsite" in entry &&
@@ -48,48 +52,64 @@ app.use(
 );
 app.use(build.publicPath, serveStatic(build.assetsBuildDirectory));
 app.use(serveStatic("public", { maxAge: "1h" }));
-const receive = build.entry.module.submitReport;
-const reports = new TTLCache<string, number>({ max: 10000, ttl: 60_000 });
-const reportPath = "/api/ryo-reports";
-app.use(reportPath, (_req, res, next) => {
-	res.set({
-		"Cache-Control": "no-store",
-		"Access-Control-Allow-Origin": "*",
-		"Access-Control-Allow-Methods": "POST",
-		"Access-Control-Allow-Headers": "Content-Type",
-	});
-	next();
-});
-app.options(reportPath, (_req, res) => {
-	res.sendStatus(204);
-});
-app.post(
-	reportPath,
-	(req: express.Request, res: express.Response, next: express.NextFunction) => {
-		const key = req.ip ?? "unknown";
-		const count = reports.get(key) ?? 0;
-		if (count >= 5) {
-			res.sendStatus(429);
+function anonymousSubmission(
+	reportPath: string,
+	origin: string,
+	receive: (input: unknown) => Effect.Effect<number, unknown>,
+) {
+	const reports = new TTLCache<string, number>({ max: 10000, ttl: 60_000 });
+
+	app.use(reportPath, (req, res, next) => {
+		if (origin !== "*" && req.get("origin") !== origin) {
+			res.sendStatus(403);
 			return;
 		}
-		reports.set(key, count + 1);
+		res.set({
+			"Cache-Control": "no-store",
+			"Access-Control-Allow-Origin": origin,
+			"Access-Control-Allow-Methods": "POST",
+			"Access-Control-Allow-Headers": "Content-Type",
+		});
 		next();
-	},
-	json({ limit: "20kb", inflate: false }),
-	(req: express.Request, res: express.Response) => {
-		Effect.runFork(
-			receive(req.body).pipe(
-				Effect.matchCause({
-					onFailure: () => res.sendStatus(503),
-					onSuccess: (status) => res.sendStatus(status),
-				}),
-			),
-		);
-	},
-	(_error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-		res.sendStatus(400);
-	},
-);
+	});
+	app.options(reportPath, (_req, res) => {
+		res.sendStatus(204);
+	});
+	app.post(
+		reportPath,
+		(req: express.Request, res: express.Response, next: express.NextFunction) => {
+			const key = req.ip ?? "unknown";
+			const count = reports.get(key) ?? 0;
+			if (count >= 5) {
+				res.sendStatus(429);
+				return;
+			}
+			reports.set(key, count + 1);
+			next();
+		},
+		json({ limit: "20kb", inflate: false }),
+		(req: express.Request, res: express.Response) => {
+			Effect.runFork(
+				receive(req.body).pipe(
+					Effect.matchCause({
+						onFailure: () => res.sendStatus(503),
+						onSuccess: (status) => res.sendStatus(status),
+					}),
+				),
+			);
+		},
+		(
+			_error: unknown,
+			_req: express.Request,
+			res: express.Response,
+			_next: express.NextFunction,
+		) => {
+			res.sendStatus(400);
+		},
+	);
+}
+anonymousSubmission("/api/ryo-reports", "*", build.entry.module.submitReport);
+anonymousSubmission(feedbackPath, docsOrigin, build.entry.module.submitFeedback);
 app.use(morgan("tiny"));
 app.all("/{*splat}", createRequestHandler({ build, mode: process.env.NODE_ENV }));
 
