@@ -2,10 +2,11 @@ import { proFeatureGroups, type ProFeaturePart } from "@ryot-io/product-facts/pr
 import { useState } from "react";
 import { Link } from "react-router";
 import { $path } from "safe-routes";
+import { withQuery } from "ufo";
 
 import type { TPlanTypes, TProductTypes } from "~/drizzle/schema.server";
 import type { ConfigData } from "~/lib/config";
-import { installGuideUrl, startUrl } from "~/lib/general";
+import { getLoginUrl, installGuideUrl } from "~/lib/general";
 
 import type { PaymentPrice } from "./catalog";
 
@@ -14,6 +15,7 @@ type PriceListProps = {
 	checkoutStatus?: string;
 	checkoutDisabled?: boolean;
 	prices: ConfigData["prices"];
+	initialProduct?: TProductTypes;
 	onChoose?: (priceId: string) => void;
 };
 
@@ -64,8 +66,8 @@ const getYearlySavings = (prices: readonly PaymentPrice[]) => {
 };
 
 export function PriceList(props: PriceListProps) {
-	const [productIndex, setProductIndex] = useState(0);
-	const product = props.prices[productIndex];
+	const [productType, setProductType] = useState(props.initialProduct);
+	const product = props.prices.find((item) => item.type === productType) ?? props.prices[0];
 	const yearlySavings = getYearlySavings(product.prices);
 
 	const renderAction = (price: PaymentPrice) => {
@@ -92,8 +94,9 @@ export function PriceList(props: PriceListProps) {
 				</a>
 			);
 		}
+		const destination = withQuery($path("/me"), { plan: price.name, product: product.type });
 		return (
-			<Link className={className} to={props.isLoggedIn ? $path("/me") : startUrl}>
+			<Link className={className} to={props.isLoggedIn ? destination : getLoginUrl(destination)}>
 				{label}
 			</Link>
 		);
@@ -102,12 +105,12 @@ export function PriceList(props: PriceListProps) {
 	return (
 		<>
 			<div role="group" className="seg" aria-label="Where Ryot runs">
-				{props.prices.map((item, index) => (
+				{props.prices.map((item) => (
 					<button
 						type="button"
 						key={item.type}
-						aria-pressed={index === productIndex}
-						onClick={() => setProductIndex(index)}
+						aria-pressed={item.type === product.type}
+						onClick={() => setProductType(item.type)}
 					>
 						{productLabels[item.type]}
 					</button>

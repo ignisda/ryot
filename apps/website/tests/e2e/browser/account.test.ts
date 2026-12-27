@@ -28,14 +28,19 @@ websiteTest((test) => {
 		}),
 	);
 
-	test.effect("signs in with an emailed code and protects the account after sign-out", () =>
+	test.effect("resumes Polar checkout after email sign-in and blocks access after sign-out", () =>
 		Effect.gen(function* () {
-			const website = yield* startWebsite();
+			const website = yield* startWebsite({ polar: true });
 			const page = yield* openWebsiteBrowser();
 			const email = "login@ryot.test";
-
-			yield* fromPromise(() => page.goto(`${website.origin}/me`));
-			yield* fromPromise(() => page.waitForURL("**/#start-here"));
+			yield* fromPromise(() =>
+				page.route("https://checkout.example/**", (route) => route.fulfill({ body: "" })),
+			);
+			yield* fromPromise(() => page.goto(website.origin));
+			yield* fromPromise(() =>
+				page.getByRole("button", { exact: true, name: "Self-hosted" }).click(),
+			);
+			yield* fromPromise(() => page.getByRole("link", { name: "Choose yearly" }).click());
 			const registration = page.locator("#start-here");
 			yield* fromPromise(() => registration.getByLabel("Email", { exact: true }).fill(email));
 			yield* fromPromise(() =>
@@ -52,6 +57,13 @@ websiteTest((test) => {
 			yield* fromPromise(() => codeInput.press("ControlOrMeta+a"));
 			yield* fromPromise(() => codeInput.pressSequentially(code));
 			yield* fromPromise(() => verify.click());
+			yield* fromPromise(() => page.waitForURL("https://checkout.example/**"));
+			expect(website.subscriptions.requests).toHaveLength(1);
+			expect(website.subscriptions.requests[0].body).toHaveProperty(
+				"products.0",
+				"d24ac9e9-1eb3-4195-b5cd-fc67efd0e399",
+			);
+			yield* fromPromise(() => page.goBack());
 			yield* fromPromise(() => page.waitForURL("**/me"));
 			yield* fromPromise(() => page.getByRole("button", { name: "Sign out" }).click());
 			yield* fromPromise(() => page.waitForURL("**/#start-here"));
@@ -60,7 +72,7 @@ websiteTest((test) => {
 		}),
 	);
 
-	test.effect("hands the selected self-hosted plan to checkout and shows the paid plan", () =>
+	test.effect("opens Paddle once for a signed-in choice and lets the customer change plans", () =>
 		Effect.gen(function* () {
 			const website = yield* startWebsite();
 			const email = "purchase@ryot.test";
@@ -77,14 +89,21 @@ websiteTest((test) => {
 						},
 					]),
 			);
-			yield* fromPromise(() => page.goto(`${website.origin}/me`));
+			yield* fromPromise(() => page.goto(website.origin));
+			yield* fromPromise(() => page.getByRole("link", { name: "Choose monthly" }).click());
+			const paddle = page.locator("body[data-paddle-checkout]");
+			yield* fromPromise(() => paddle.waitFor());
+			expect(page.url()).toBe(`${website.origin}/me`);
+			expect(website.subscriptions.requests[0].body).toMatchObject({
+				items: [{ price_id: "pri_01kzgt4b5zv0tg75f2e5ss8nrk" }],
+			});
+			yield* fromPromise(() => page.reload());
 			yield* fromPromise(() =>
 				page.getByRole("button", { exact: true, name: "Self-hosted" }).click(),
 			);
 			yield* fromPromise(() => page.getByRole("button", { name: "Choose lifetime" }).click());
-			const checkoutData = yield* fromPromise(() =>
-				page.locator("body[data-paddle-checkout]").getAttribute("data-paddle-checkout"),
-			);
+			const checkoutData = yield* fromPromise(() => paddle.getAttribute("data-paddle-checkout"));
+			expect(website.subscriptions.requests).toHaveLength(2);
 			const checkout = yield* Schema.decodeUnknownEffect(
 				Schema.fromJsonString(
 					Schema.Struct({

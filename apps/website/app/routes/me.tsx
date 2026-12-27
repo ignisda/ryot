@@ -1,7 +1,7 @@
 import { CheckoutEventNames, type Paddle } from "@paddle/paddle-js";
 import { Effect } from "effect";
-import { useEffect, useState } from "react";
-import { Form, useFetcher, useLoaderData, useRevalidator } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Form, useFetcher, useLoaderData, useRevalidator, useSearchParams } from "react-router";
 import { withQuery } from "ufo";
 
 import { loadAccount, updateAccount } from "~/features/account/account.server";
@@ -278,7 +278,7 @@ const AccountDetails = ({ account, purchase }: { purchase: Purchase; account: Ac
 };
 
 export default function Page() {
-	const checkoutFetcher = useFetcher<typeof action>();
+	const { submit, data: checkout, state: checkoutState } = useFetcher<typeof action>();
 	const [paddle, setPaddle] = useState<Paddle>();
 	const account = useLoaderData<typeof loader>();
 	const { customerDetails } = account;
@@ -302,7 +302,7 @@ export default function Page() {
 										paddleInstance.Checkout.close();
 										const formData = new FormData();
 										formData.set("priceId", event.data?.items[0]?.price_id ?? "");
-										void checkoutFetcher.submit(formData, {
+										void submit(formData, {
 											method: "POST",
 											action: withQuery(".", { intent: "checkoutCompleted" }),
 										});
@@ -317,7 +317,7 @@ export default function Page() {
 		}
 	}, [
 		paddle,
-		checkoutFetcher,
+		submit,
 		account.isSandbox,
 		account.clientToken,
 		account.paymentProvider,
@@ -325,7 +325,6 @@ export default function Page() {
 		account.customerDetails.paddleCustomerId,
 	]);
 
-	const checkout = checkoutFetcher.data;
 	useEffect(() => {
 		if (!checkout || !("transactionId" in checkout)) {
 			return;
@@ -339,6 +338,38 @@ export default function Page() {
 	}, [checkout, paddle, paddleCustomerId, customerDetails.email]);
 
 	const isCheckoutReady = account.paymentProvider === "polar" || paddle !== undefined;
+	const choosePlan = useCallback(
+		(priceId: string) => {
+			const intent = account.paymentProvider === "polar" ? "checkoutPolar" : "checkoutPaddle";
+			void submit({ priceId }, { method: "POST", action: withQuery(".", { intent }) });
+		},
+		[account.paymentProvider, submit],
+	);
+
+	const [params, setParams] = useSearchParams();
+	const selectedProduct = account.prices.find((product) => product.type === params.get("product"));
+	const selectedPriceId = selectedProduct?.prices.find(
+		(price) => price.name === params.get("plan"),
+	)?.priceId;
+	const pendingPriceId = useRef<string | undefined>(undefined);
+
+	useEffect(() => {
+		if (params.has("product") || params.has("plan")) {
+			pendingPriceId.current = selectedPriceId;
+			const next = new URLSearchParams(params);
+			next.delete("product");
+			next.delete("plan");
+			setParams(next, { replace: true });
+		}
+	}, [params, setParams, selectedPriceId]);
+
+	useEffect(() => {
+		if (!selectedPriceId && isCheckoutReady && pendingPriceId.current) {
+			const priceId = pendingPriceId.current;
+			pendingPriceId.current = undefined;
+			choosePlan(priceId);
+		}
+	}, [selectedPriceId, isCheckoutReady, choosePlan]);
 
 	return (
 		<section className="page">
@@ -359,22 +390,11 @@ export default function Page() {
 				{account.prices.length ? (
 					<PriceList
 						isLoggedIn
+						onChoose={choosePlan}
 						prices={account.prices}
-						key={account.prices.map(({ type }) => type).join("-")}
 						checkoutStatus={isCheckoutReady ? undefined : "Loading checkout…"}
-						checkoutDisabled={checkoutFetcher.state !== "idle" || !isCheckoutReady}
-						onChoose={(priceId) => {
-							void checkoutFetcher.submit(
-								{ priceId },
-								{
-									method: "POST",
-									action: withQuery(".", {
-										intent:
-											account.paymentProvider === "polar" ? "checkoutPolar" : "checkoutPaddle",
-									}),
-								},
-							);
-						}}
+						initialProduct={selectedPriceId ? selectedProduct.type : undefined}
+						checkoutDisabled={!!selectedPriceId || checkoutState !== "idle" || !isCheckoutReady}
 					/>
 				) : null}
 				<div className="sign-out">
