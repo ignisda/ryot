@@ -1,6 +1,6 @@
 # TODO
 
-Open work for mobile releases, the browser extension and upstream dependencies. Remove an entry once it is done.
+Open work for mobile releases, the browser extension, Pro keys and upstream dependencies. Remove an entry once it is done.
 
 ## Mobile releases
 
@@ -75,6 +75,16 @@ Open work for mobile releases, the browser extension and upstream dependencies. 
   [`identity.ts`](apps/browser-extension/src/identity.ts) and the address in
   [`oauth.ts`](packages/contract/src/oauth.ts) with the store's. Servers accept only the addresses they
   were built with, so release one with the new address before announcing the listing.
+
+## Pro keys
+
+- [ ] **Retire Pro keys bought before v11 on 27 March 2027**, three months after its release. Nothing
+  expires them automatically. Before then, check how many customers still have an `unkey_key_id`
+  and remind them to [make a new key](apps/docs/src/content/docs/self-hosting/upgrading/index.mdx#make-a-new-pro-key).
+  Then remove the Unkey fallback from the [key check](apps/website/app/routes/api.pro-key.verify.ts),
+  billing and account code, along with the `unkey_key_id` column, `@unkey/api`, the `UNKEY_*`
+  settings and the documentation that mentions old keys. Close the Unkey account last, because
+  v10.6.3 and older verify keys with it directly.
 
 ## Waiting on upstream
 
