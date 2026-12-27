@@ -3,7 +3,7 @@ mod support;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use ryot_sandboxd::protocol::{LimitKind, Limits, Outbound, Outcome, Phase};
+use ryot_sandboxd::protocol::{LimitKind, Limits, Outbound, Outcome, Phase, Tier};
 use serde_json::{Value, json};
 use support::MIB;
 
@@ -12,16 +12,18 @@ const NEIGHBOUR: &str = "export default async (input) => { await new Promise((re
 fn tight() -> Limits {
     Limits {
         cpu_ms: 500,
+        heap_bytes: 32 * MIB,
         deadline_ms: 5_000,
-        memory_bytes: 48 * MIB,
+        external_bytes: 16 * MIB,
     }
 }
 
-fn contain(abuses: &[(&str, &str, Limits)]) -> HashMap<String, Outcome> {
-    let mut sidecar = support::spawn(&[]);
+fn contain(tier: Tier, abuses: &[(&str, &str, Limits)]) -> HashMap<String, Outcome> {
+    let mut sidecar = support::spawn(tier, &[]);
     for (handle, source, limits) in abuses {
         sidecar.send(&support::run_frame(
             handle,
+            tier,
             source,
             Value::Null,
             limits.clone(),
@@ -30,6 +32,7 @@ fn contain(abuses: &[(&str, &str, Limits)]) -> HashMap<String, Outcome> {
     for index in 0..4 {
         sidecar.send(&support::run_frame(
             &format!("neighbour-{index}"),
+            tier,
             NEIGHBOUR,
             json!(index),
             support::limits(),
@@ -64,24 +67,27 @@ fn limit_of(outcome: &Outcome) -> Option<LimitKind> {
 
 #[test]
 fn loops_and_fill_loops_are_stopped_at_the_cpu_limit() {
-    let outcomes = contain(&[
-        ("loop", "export default () => { for (;;) {} }", tight()),
-        (
-            "fill",
-            "export default () => { const values = new Array(10000); for (;;) values.fill(1); }",
-            tight(),
-        ),
-        (
-            "optimized-fill",
-            "export default () => { const spin = (n) => { let values; for (let i = 0; i < n; i++) values = new Array(64).fill(i); return values; }; for (let k = 0; k < 20000; k++) spin(50); return spin(2 ** 30 - 1); }",
-            tight(),
-        ),
-        (
-            "regex",
-            "export default () => /^(a+)+$/.test('a'.repeat(40) + 'b')",
-            tight(),
-        ),
-    ]);
+    let outcomes = contain(
+        Tier::Core,
+        &[
+            ("loop", "export default () => { for (;;) {} }", tight()),
+            (
+                "fill",
+                "export default () => { const values = new Array(10000); for (;;) values.fill(1); }",
+                tight(),
+            ),
+            (
+                "optimized-fill",
+                "export default () => { const spin = (n) => { let values; for (let i = 0; i < n; i++) values = new Array(64).fill(i); return values; }; for (let k = 0; k < 20000; k++) spin(50); return spin(2 ** 30 - 1); }",
+                tight(),
+            ),
+            (
+                "regex",
+                "export default () => /^(a+)+$/.test('a'.repeat(40) + 'b')",
+                tight(),
+            ),
+        ],
+    );
     for handle in ["loop", "fill", "optimized-fill", "regex"] {
         assert_eq!(
             limit_of(&outcomes[handle]),
@@ -93,29 +99,32 @@ fn loops_and_fill_loops_are_stopped_at_the_cpu_limit() {
 }
 
 #[test]
-fn memory_growth_is_stopped_at_the_memory_limit() {
-    let outcomes = contain(&[
-        (
-            "objects",
-            "export default () => { const kept = []; for (;;) kept.push({ value: kept.length, text: 'x' + kept.length }); }",
-            Limits {
-                cpu_ms: 30_000,
-                ..tight()
-            },
-        ),
-        (
-            "map",
-            "export default () => { const map = new Map(); for (let i = 0; ; i++) map.set(i, { i }); }",
-            Limits {
-                cpu_ms: 30_000,
-                ..tight()
-            },
-        ),
-    ]);
+fn heap_growth_is_stopped_at_the_heap_limit() {
+    let outcomes = contain(
+        Tier::Core,
+        &[
+            (
+                "objects",
+                "export default () => { const kept = []; for (;;) kept.push({ value: kept.length, text: 'x' + kept.length }); }",
+                Limits {
+                    cpu_ms: 30_000,
+                    ..tight()
+                },
+            ),
+            (
+                "map",
+                "export default () => { const map = new Map(); for (let i = 0; ; i++) map.set(i, { i }); }",
+                Limits {
+                    cpu_ms: 30_000,
+                    ..tight()
+                },
+            ),
+        ],
+    );
     for handle in ["objects", "map"] {
         assert_eq!(
             limit_of(&outcomes[handle]),
-            Some(LimitKind::Memory),
+            Some(LimitKind::Heap),
             "{handle}: {:?}",
             outcomes[handle]
         );
@@ -123,33 +132,40 @@ fn memory_growth_is_stopped_at_the_memory_limit() {
 }
 
 #[test]
-fn array_buffers_are_stopped_at_the_memory_limit() {
-    let outcomes = contain(&[
-        (
-            "buffers",
-            "export default () => { const kept = []; for (;;) kept.push(new ArrayBuffer(4 * 1024 * 1024)); }",
-            tight(),
-        ),
-        (
-            "huge",
-            "export default () => new Uint8Array(750 * 1024 * 1024).length",
-            tight(),
-        ),
-        (
-            "encoded",
-            "export default () => { const kept = []; const text = 'x'.repeat(1024 * 1024); for (;;) kept.push(new TextEncoder().encode(text)); }",
-            tight(),
-        ),
-        (
-            "cloned",
-            "export default () => { const kept = []; const source = new ArrayBuffer(4 * 1024 * 1024); for (;;) kept.push(structuredClone(source)); }",
-            tight(),
-        ),
-    ]);
+fn array_buffers_and_external_memory_are_contained() {
+    let external_limits = Limits {
+        heap_bytes: 128 * MIB,
+        ..tight()
+    };
+    let outcomes = contain(
+        Tier::Core,
+        &[
+            (
+                "buffers",
+                "export default () => { const kept = []; for (;;) kept.push(new ArrayBuffer(4 * 1024 * 1024)); }",
+                external_limits.clone(),
+            ),
+            (
+                "huge",
+                "export default () => new Uint8Array(750 * 1024 * 1024).length",
+                external_limits.clone(),
+            ),
+            (
+                "encoded",
+                "export default () => { const kept = []; const text = 'x'.repeat(1024 * 1024); for (;;) kept.push(new TextEncoder().encode(text)); }",
+                external_limits.clone(),
+            ),
+            (
+                "cloned",
+                "export default () => { const kept = []; const source = new ArrayBuffer(4 * 1024 * 1024); for (;;) kept.push(structuredClone(source)); }",
+                external_limits,
+            ),
+        ],
+    );
     for handle in ["buffers", "huge", "encoded", "cloned"] {
         assert_eq!(
             limit_of(&outcomes[handle]),
-            Some(LimitKind::Memory),
+            Some(LimitKind::External),
             "{handle}: {:?}",
             outcomes[handle]
         );
@@ -163,18 +179,21 @@ fn array_buffers_a_script_has_let_go_of_do_not_count_against_it() {
         deadline_ms: 30_000,
         ..tight()
     };
-    let outcomes = contain(&[
-        (
-            "allocator",
-            "export default () => { let total = 0; for (let index = 0; index < 200; index++) total += new Uint8Array(1024 * 1024).length; return total; }",
-            limits.clone(),
-        ),
-        (
-            "accounting",
-            "export default () => { let total = 0; for (let index = 0; index < 100000; index++) total += new Uint8Array(1024 * (1 + index % 300)).fill(1).length; return total; }",
-            limits,
-        ),
-    ]);
+    let outcomes = contain(
+        Tier::Core,
+        &[
+            (
+                "allocator",
+                "export default () => { let total = 0; for (let index = 0; index < 200; index++) total += new Uint8Array(1024 * 1024).length; return total; }",
+                limits.clone(),
+            ),
+            (
+                "accounting",
+                "export default () => { let total = 0; for (let index = 0; index < 100000; index++) total += new Uint8Array(1024 * (1 + index % 300)).fill(1).length; return total; }",
+                limits,
+            ),
+        ],
+    );
     for name in ["allocator", "accounting"] {
         let outcome = &outcomes[name];
         assert!(
@@ -185,14 +204,16 @@ fn array_buffers_a_script_has_let_go_of_do_not_count_against_it() {
 }
 
 #[test]
-fn execution_usage_reports_peak_memory() {
-    let mut sidecar = support::spawn(&[]);
-    let idle = sidecar.execute("export default () => 1", Value::Null);
+fn execution_usage_reports_peak_heap_and_external_memory() {
+    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let idle = sidecar.execute(Tier::Core, "export default () => 1", Value::Null);
     let allocating = sidecar.execute(
+        Tier::Core,
         "export default () => { let kept = Array.from({ length: 400000 }, (_, i) => ({ i, text: 'x' + i })); let buffer = new ArrayBuffer(24 * 1024 * 1024); const size = kept.length + buffer.byteLength; kept = null; buffer = null; return size; }",
         Value::Null,
     );
     let limited = sidecar.execute_with(
+        Tier::Core,
         "export default () => { const kept = []; for (;;) kept.push({ value: kept.length, text: 'x' + kept.length }); }",
         Value::Null,
         Limits {
@@ -202,32 +223,60 @@ fn execution_usage_reports_peak_memory() {
     );
     assert_eq!(idle.value(), json!(1));
     assert!(
-        idle.usage.memory_bytes > 0 && idle.usage.memory_bytes < 16 * MIB,
+        idle.usage.heap_bytes > 0 && idle.usage.heap_bytes < 32 * MIB,
         "{:?}",
         idle.usage
     );
+    assert!(idle.usage.external_bytes < MIB, "{:?}", idle.usage);
     assert_eq!(allocating.value(), json!(400_000 + 24 * MIB));
     assert!(
-        allocating.usage.memory_bytes >= idle.usage.memory_bytes + 40 * MIB,
+        allocating.usage.heap_bytes >= idle.usage.heap_bytes + 16 * MIB,
         "{:?}",
         allocating.usage
     );
-    assert_eq!(limit_of(&limited.outcome), Some(LimitKind::Memory));
     assert!(
-        limited.usage.memory_bytes >= 40 * MIB,
+        allocating.usage.external_bytes >= 24 * MIB,
         "{:?}",
-        limited.usage
+        allocating.usage
+    );
+    assert_eq!(limit_of(&limited.outcome), Some(LimitKind::Heap));
+    assert!(limited.usage.heap_bytes >= 24 * MIB, "{:?}", limited.usage);
+}
+
+#[test]
+fn v8_accounting_contains_array_buffer_growth_without_the_allocator_cap() {
+    let outcomes = contain(
+        Tier::Core,
+        &[(
+            "accounting",
+            "export default () => { const kept = []; for (;;) kept.push(new ArrayBuffer(4 * 1024 * 1024)); }",
+            Limits {
+                cpu_ms: 30_000,
+                external_bytes: 1024 * MIB,
+                heap_bytes: 64 * MIB,
+                ..tight()
+            },
+        )],
+    );
+    let outcome = &outcomes["accounting"];
+    assert!(
+        matches!(
+            limit_of(outcome),
+            Some(LimitKind::Heap | LimitKind::External)
+        ),
+        "{outcome:?}"
     );
 }
 
 #[test]
 fn ordinary_host_waits_count_toward_script_deadline() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let limits = Limits {
         deadline_ms: 400,
         ..support::limits()
     };
     let idle = sidecar.execute_with(
+        Tier::Core,
         "export default () => new Promise((resolve) => setTimeout(resolve, 60_000))",
         Value::Null,
         limits.clone(),
@@ -247,39 +296,80 @@ fn ordinary_host_waits_count_toward_script_deadline() {
 }
 
 #[test]
-fn work_inside_native_functions_is_stopped_without_ending_the_process() {
-    let quick = Limits {
-        cpu_ms: 20,
-        ..tight()
-    };
-    let outcomes = contain(&[
-        (
-            "digest",
-            "import '@ryot-io/plugin-backend-sdk/youtubei'; export default async () => { const data = new Uint8Array(12 * 1024 * 1024); for (;;) await crypto.subtle.digest('SHA-512', data); }",
-            quick.clone(),
-        ),
-        (
+fn termination_escalates_with_the_culprit_reported_before_exit() {
+    let mut sidecar = support::spawn(Tier::Full, &["--grace-ms", "1"]);
+    sidecar.send(&support::run_frame(
+        "native",
+        Tier::Full,
+        "export default async () => { const data = new Uint8Array(12 * 1024 * 1024); for (;;) await crypto.subtle.digest('SHA-512', data); }",
+        Value::Null,
+        Limits {
+            cpu_ms: 20,
+            ..support::limits()
+        },
+    ));
+    match sidecar.recv() {
+        Outbound::Fatal { handle, generation } => {
+            assert_eq!(handle, "native");
+            assert_eq!(generation, support::GENERATION);
+        }
+        other => panic!("expected the culprit to be reported, got {other:?}"),
+    }
+    let status = sidecar
+        .wait(Duration::from_secs(10))
+        .expect("sidecar exits");
+    assert_eq!(status.code(), Some(ryot_sandboxd::server::EXIT_ESCALATED));
+}
+
+#[test]
+fn uninterruptible_allocation_escalates_with_the_culprit_reported_before_exit() {
+    let mut sidecar = support::spawn(Tier::Core, &[]);
+    sidecar.start_limited(
+        "fill",
+        "export default () => new Array(2 ** 32 - 1).fill(0)",
+        tight(),
+    );
+    match sidecar.recv() {
+        Outbound::Fatal { handle, .. } => assert_eq!(handle, "fill"),
+        other => panic!("expected the culprit to be reported, got {other:?}"),
+    }
+    let status = sidecar
+        .wait(Duration::from_secs(10))
+        .expect("sidecar exits");
+    assert_eq!(status.code(), Some(ryot_sandboxd::server::EXIT_ESCALATED));
+}
+
+#[test]
+fn fatal_host_disconnect_preserves_the_escalated_exit_status() {
+    for _ in 0..8 {
+        let mut sidecar = support::spawn(Tier::Core, &[]);
+        sidecar.start_limited(
             "fill",
             "export default () => new Array(2 ** 32 - 1).fill(0)",
             tight(),
-        ),
-        (
-            "sort",
-            "export default () => { for (;;) Array.from({ length: 50_000 }, (_, index) => -index).sort(); }",
-            quick,
-        ),
-    ]);
-    for (handle, outcome) in outcomes {
-        assert!(
-            handle.starts_with("neighbour") || limit_of(&outcome).is_some(),
-            "{handle}: {outcome:?}"
         );
+        let fatal = sidecar.recv();
+        sidecar
+            .raw_socket()
+            .shutdown(std::net::Shutdown::Both)
+            .expect("host disconnects immediately after fatal");
+        match fatal {
+            Outbound::Fatal { handle, generation } => {
+                assert_eq!(handle, "fill");
+                assert_eq!(generation, support::GENERATION);
+            }
+            other => panic!("expected the culprit to be reported, got {other:?}"),
+        }
+        let status = sidecar
+            .wait(Duration::from_secs(10))
+            .expect("sidecar exits after host disconnect");
+        assert_eq!(status.code(), Some(ryot_sandboxd::server::EXIT_ESCALATED));
     }
 }
 
 #[test]
 fn crash_probes_do_not_crash_the_process() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let probes = [
         "const f = () => f(); f();",
         "JSON.parse('['.repeat(1_000_000) + ']'.repeat(1_000_000));",
@@ -297,6 +387,7 @@ fn crash_probes_do_not_crash_the_process() {
     ];
     for probe in probes {
         let done = sidecar.execute_with(
+            Tier::Core,
             &format!("export default () => {{ {probe} return 'finished'; }}"),
             Value::Null,
             tight(),
@@ -312,7 +403,7 @@ fn crash_probes_do_not_crash_the_process() {
         }
         assert_eq!(
             sidecar
-                .execute("export default () => 'alive'", Value::Null)
+                .execute(Tier::Core, "export default () => 'alive'", Value::Null)
                 .value(),
             json!("alive"),
             "after {probe}"
@@ -322,7 +413,7 @@ fn crash_probes_do_not_crash_the_process() {
 
 #[test]
 fn ext_data_file_and_remote_imports_are_rejected_at_resolution() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Full, &[]);
     for specifier in [
         "ext:core/ops",
         "ext:core/mod.js",
@@ -333,11 +424,13 @@ fn ext_data_file_and_remote_imports_are_rejected_at_resolution() {
         "./sibling.js",
     ] {
         let done = sidecar.execute(
+            Tier::Full,
             &format!("import value from {specifier:?};\nexport default () => value;"),
             Value::Null,
         );
         assert_eq!(done.failure().0, Phase::Resolution, "{specifier}");
         let dynamic = sidecar.execute(
+            Tier::Full,
             &format!("export default () => import({specifier:?}).then(() => 'loaded', (error) => String(error))"),
             Value::Null,
         );
@@ -353,7 +446,7 @@ fn ext_data_file_and_remote_imports_are_rejected_at_resolution() {
 
 #[test]
 fn a_stopped_run_waiting_for_a_cpu_slot_is_not_escalated() {
-    let mut sidecar = support::spawn(&["--max-active", "1", "--grace-ms", "200"]);
+    let mut sidecar = support::spawn(Tier::Core, &["--max-active", "1", "--grace-ms", "200"]);
     sidecar.start(
         "parked",
         "export default async (_input, host) => host.call('hold', null)",
@@ -361,6 +454,7 @@ fn a_stopped_run_waiting_for_a_cpu_slot_is_not_escalated() {
     assert!(matches!(sidecar.recv(), Outbound::HostCall { .. }));
     sidecar.send(&support::run_frame(
         "busy",
+        Tier::Core,
         "export default () => { for (;;) {} }",
         Value::Null,
         Limits {
@@ -393,9 +487,10 @@ fn a_stopped_run_waiting_for_a_cpu_slot_is_not_escalated() {
 }
 
 #[test]
-fn oversized_results_and_host_arguments_fail_inside_the_script() {
-    let mut sidecar = support::spawn(&[]);
+fn oversized_results_and_host_arguments_fail_inside_the_heap() {
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let result = sidecar.execute(
+        Tier::Core,
         "export default () => '\\u0100'.repeat(5 * 1024 * 1024)",
         Value::Null,
     );
@@ -404,6 +499,7 @@ fn oversized_results_and_host_arguments_fail_inside_the_script() {
     assert!(message.contains("exceeds"), "{message}");
 
     let arguments = sidecar.execute(
+        Tier::Core,
         "export default (_input, host) => host.call('echo', 'x'.repeat(2 * 1024 * 1024)).then(() => 'sent', (error) => error.message)",
         Value::Null,
     );
@@ -415,9 +511,10 @@ fn oversized_results_and_host_arguments_fail_inside_the_script() {
 
 #[test]
 fn script_results_are_limited_to_four_mib_of_utf8_json() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let characters = (4 * MIB as usize - 2) / 2;
     let fits = sidecar.execute(
+        Tier::Core,
         &format!("export default () => '\\u0100'.repeat({characters})"),
         Value::Null,
     );
@@ -426,6 +523,7 @@ fn script_results_are_limited_to_four_mib_of_utf8_json() {
         Some(characters)
     );
     let exceeds = sidecar.execute(
+        Tier::Core,
         &format!("export default () => '\\u0100'.repeat({characters}) + 'a'"),
         Value::Null,
     );
@@ -437,8 +535,8 @@ fn script_results_are_limited_to_four_mib_of_utf8_json() {
 
 #[test]
 fn script_errors_and_results_stay_bounded_before_reaching_rust() {
-    let mut sidecar = support::spawn(&[]);
-    let limits = support::large_memory_limits();
+    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let limits = support::large_heap_limits();
     for (source, phase) in [
         (
             "throw new Error('\\u0100'.repeat(20_000_000)); export default () => 1;",
@@ -457,7 +555,7 @@ fn script_errors_and_results_stay_bounded_before_reaching_rust() {
             Phase::Execution,
         ),
     ] {
-        let done = sidecar.execute_with(source, Value::Null, limits.clone());
+        let done = sidecar.execute_with(Tier::Core, source, Value::Null, limits.clone());
         let (actual, message) = done.failure();
         assert_eq!(actual, phase, "{source}");
         assert!(
@@ -468,6 +566,7 @@ fn script_errors_and_results_stay_bounded_before_reaching_rust() {
     }
 
     let hijacked = sidecar.execute_with(
+        Tier::Core,
         "export default () => { Array.prototype.then = function (resolve) { resolve(['c', 'x'.repeat(100_000_000)]); }; String.prototype.slice = function () { return this; }; return 'honest'; }",
         Value::Null,
         limits,

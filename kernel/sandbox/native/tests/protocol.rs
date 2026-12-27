@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use ryot_sandboxd::protocol::{
-    ChunkedType, FRAME_BYTES, HostOutcome, Inbound, Outbound, Phase, decode_inbound,
+    ChunkedType, FRAME_BYTES, HostOutcome, Inbound, Outbound, Phase, Tier, decode_inbound,
     decode_outbound, encode_inbound, encode_outbound, frame, read_frame, split,
 };
 use ryot_sandboxd::server::EXIT_DESYNC;
@@ -68,12 +68,18 @@ fn host_result(handle: &str, seq: u64, value: Value) -> Inbound {
 
 #[test]
 fn cancel_discards_partial_run_assemblies() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let source = format!(
         "// {}\nexport default () => 'restarted'",
         "x".repeat(2 * ryot_sandboxd::protocol::PART_BYTES)
     );
-    let run = support::run_frame("restarted", &source, Value::Null, support::limits());
+    let run = support::run_frame(
+        "restarted",
+        Tier::Core,
+        &source,
+        Value::Null,
+        support::limits(),
+    );
     let payload = encode_inbound(&run);
     let first = split(
         support::GENERATION,
@@ -121,7 +127,7 @@ const ECHO_HOST: &str = "export default async (input, host) => host.call('echo',
 
 #[test]
 fn forged_retired_and_foreign_generation_frames_are_dropped() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     sidecar.send(&host_result("forged", 1, json!("forged")));
     sidecar.send(&Inbound::Cancel {
         generation: support::GENERATION,
@@ -130,6 +136,7 @@ fn forged_retired_and_foreign_generation_frames_are_dropped() {
 
     sidecar.send(&support::run_frame(
         "live",
+        Tier::Core,
         ECHO_HOST,
         json!("input"),
         support::limits(),
@@ -155,7 +162,11 @@ fn forged_retired_and_foreign_generation_frames_are_dropped() {
     );
     assert_eq!(
         sidecar
-            .execute("export default () => 'still serving'", Value::Null)
+            .execute(
+                Tier::Core,
+                "export default () => 'still serving'",
+                Value::Null
+            )
             .value(),
         json!("still serving")
     );
@@ -163,9 +174,10 @@ fn forged_retired_and_foreign_generation_frames_are_dropped() {
 
 #[test]
 fn late_frames_after_cancel_are_discarded() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     sidecar.send(&support::run_frame(
         "cancelled",
+        Tier::Core,
         ECHO_HOST,
         json!(1),
         support::limits(),
@@ -193,7 +205,7 @@ fn late_frames_after_cancel_are_discarded() {
 
 #[test]
 fn duplicate_results_are_dropped() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     sidecar.start("twice", "export default async (_input, host) => [await host.call('first', null), await host.call('second', null)]");
     let Outbound::HostCall { seq: first, .. } = sidecar.recv() else {
         panic!("expected the first call");
@@ -223,7 +235,7 @@ fn read_frame_rejects_oversize_lengths_before_reading_the_payload() {
 #[test]
 fn oversize_frames_are_rejected_before_allocation_and_desync_restarts_the_sidecar() {
     for header in [u32::MAX.to_be_bytes(), 0_u32.to_be_bytes()] {
-        let mut sidecar = support::spawn(&[]);
+        let mut sidecar = support::spawn(Tier::Core, &[]);
         sidecar.write_raw(&header);
         let status = sidecar
             .wait(Duration::from_secs(5))
@@ -231,10 +243,10 @@ fn oversize_frames_are_rejected_before_allocation_and_desync_restarts_the_sideca
         assert_eq!(status.code(), Some(EXIT_DESYNC));
         assert!(sidecar.stderr().contains("protocol desync"));
 
-        let mut restarted = support::spawn(&[]);
+        let mut restarted = support::spawn(Tier::Core, &[]);
         assert_eq!(
             restarted
-                .execute("export default () => 'fresh'", Value::Null)
+                .execute(Tier::Core, "export default () => 'fresh'", Value::Null)
                 .value(),
             json!("fresh")
         );
@@ -243,9 +255,10 @@ fn oversize_frames_are_rejected_before_allocation_and_desync_restarts_the_sideca
 
 #[test]
 fn a_well_framed_invalid_payload_fails_only_its_execution() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     sidecar.send(&support::run_frame(
         "healthy",
+        Tier::Core,
         ECHO_HOST,
         json!("ok"),
         support::limits(),
@@ -255,6 +268,7 @@ fn a_well_framed_invalid_payload_fails_only_its_execution() {
     };
     let mut invalid: Value = serde_json::from_slice(&encode_inbound(&support::run_frame(
         "broken",
+        Tier::Core,
         ECHO_HOST,
         Value::Null,
         support::limits(),
@@ -271,7 +285,7 @@ fn a_well_framed_invalid_payload_fails_only_its_execution() {
 
 #[test]
 fn bounded_queues_apply_backpressure() {
-    let mut sidecar = support::spawn(&["--threads", "1", "--queue", "1"]);
+    let mut sidecar = support::spawn(Tier::Core, &["--threads", "1", "--queue", "1"]);
     sidecar.start(
         "blocker",
         "export default () => new Promise((resolve) => setTimeout(() => resolve('blocker'), 2000))",
@@ -284,6 +298,7 @@ fn bounded_queues_apply_backpressure() {
         .flat_map(|index| {
             frame(&encode_inbound(&support::run_frame(
                 &format!("queued-{index}"),
+                Tier::Core,
                 &source,
                 Value::Null,
                 support::limits(),
@@ -318,10 +333,11 @@ fn bounded_queues_apply_backpressure() {
 
 #[test]
 fn a_chunked_large_payload_does_not_delay_another_executions_frames() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let input = json!({ "padding": "y".repeat(300 * 1024) });
     sidecar.send(&support::run_frame(
         "large",
+        Tier::Core,
         "export default async (input) => { await new Promise((resolve) => setTimeout(resolve, 50)); return 'x'.repeat(3.5 * 1024 * 1024) + input.padding.length; }",
         input,
         support::limits(),
@@ -362,11 +378,12 @@ fn a_chunked_large_payload_does_not_delay_another_executions_frames() {
 
 #[test]
 fn interleaved_executions_are_attributed_correctly() {
-    let mut sidecar = support::spawn(&["--threads", "8"]);
+    let mut sidecar = support::spawn(Tier::Core, &["--threads", "8"]);
     let source = "export default async (input, host) => { const values = []; for (let i = 0; i < 5; i++) values.push(await host.call('whoami', { principal: input.principal, i })); return values; }";
     for index in 0..8 {
         sidecar.send(&support::run_frame(
             &format!("principal-{index}"),
+            Tier::Core,
             source,
             json!({ "principal": index }),
             support::limits(),
@@ -422,7 +439,7 @@ fn startup_rejects_a_snapshot_whose_digest_does_not_match() {
     snapshot[middle] ^= 0xff;
     std::fs::write(directory.join("core.snap"), snapshot).expect("tampered snapshot");
 
-    let mut command = support::command(&[]);
+    let mut command = support::command(Tier::Core, &[]);
     command.args(["--snapshots", directory.to_str().expect("utf-8 path")]);
     let output = command.output().expect("run sidecar");
     std::fs::remove_dir_all(&directory).ok();
@@ -436,9 +453,10 @@ fn startup_rejects_a_snapshot_whose_digest_does_not_match() {
 
 #[test]
 fn a_run_whose_module_hash_does_not_match_fails() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let mut run = support::run(
         "tampered",
+        Tier::Core,
         "export default () => 'expected'",
         Value::Null,
         support::limits(),

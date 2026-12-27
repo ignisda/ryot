@@ -6,12 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ryot_sandboxd::admission::LaneSlots;
+use ryot_sandboxd::code_cache::{CODE_CACHE_BYTES, CodeCache};
 use ryot_sandboxd::execute::Executor;
-use ryot_sandboxd::images::{IMAGE_CACHE_BYTES, ImageCache, Loaded};
 use ryot_sandboxd::outbox::Outbox;
-use ryot_sandboxd::protocol::{ChunkedType, Inbound, Limits, Outbound, Outcome, Phase};
+use ryot_sandboxd::protocol::{ChunkedType, Inbound, Limits, Outbound, Outcome, Phase, Tier};
 use ryot_sandboxd::registry::Entry;
-use ryot_sandboxd::runtime::Runtime;
+use ryot_sandboxd::snapshots::Snapshot;
 use serde_json::{Value, json};
 
 const CORE_FIXTURE: &str = r#"
@@ -59,14 +59,19 @@ export default async () => {
 "#;
 
 #[test]
-fn runtime_modules_work_together() {
-    let core = support::spawn(&[]).execute(CORE_FIXTURE, json!({ "n": 21 }));
+fn each_tier_runs_its_fixture_module() {
+    let core =
+        support::spawn(Tier::Core, &[]).execute(Tier::Core, CORE_FIXTURE, json!({ "n": 21 }));
     assert_eq!(
         core.value(),
         json!({ "doubled": 42, "sameEffect": true, "filter": "object" })
     );
 
-    let data = support::spawn(&[]).execute(DATA_FIXTURE, json!({ "text": "hello ünïcode" }));
+    let data = support::spawn(Tier::Data, &[]).execute(
+        Tier::Data,
+        DATA_FIXTURE,
+        json!({ "text": "hello ünïcode" }),
+    );
     assert_eq!(
         data.value(),
         json!({
@@ -79,9 +84,10 @@ fn runtime_modules_work_together() {
         })
     );
 
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Full, &[]);
     sidecar.send(&support::run_frame(
         "full",
+        Tier::Full,
         FULL_FIXTURE,
         Value::Null,
         support::limits(),
@@ -102,7 +108,7 @@ fn runtime_modules_work_together() {
 
 #[test]
 fn caught_dynamic_import_does_not_poison_later_error_phase() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     for (source, phase, message) in [
         (
             "await import('data:text/javascript,export default 1').catch(() => {}); throw new Error('later evaluation');",
@@ -125,7 +131,7 @@ fn caught_dynamic_import_does_not_poison_later_error_phase() {
             "import not allowed",
         ),
     ] {
-        let done = sidecar.execute(source, Value::Null);
+        let done = sidecar.execute(Tier::Core, source, Value::Null);
         let (actual_phase, actual_message) = done.failure();
         assert_eq!(actual_phase, phase, "{actual_message}");
         assert!(actual_message.contains(message), "{actual_message}");
@@ -134,9 +140,10 @@ fn caught_dynamic_import_does_not_poison_later_error_phase() {
 
 #[test]
 fn scripts_cannot_claim_the_resolution_phase_without_a_loader_rejection() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     for message in ["ryot-resolution: x", "import not allowed: x"] {
         let done = sidecar.execute(
+            Tier::Core,
             &format!("export default () => {{ throw new TypeError({message:?}); }};"),
             Value::Null,
         );
@@ -148,7 +155,7 @@ fn scripts_cannot_claim_the_resolution_phase_without_a_loader_rejection() {
 
 #[test]
 fn host_calls_are_answered_by_the_stub_host() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let source = r#"
         export default async (input, host) => {
             const [a, b] = await Promise.all([host.call("double", input.n), host.call("double", input.n + 1)]);
@@ -163,6 +170,7 @@ fn host_calls_are_answered_by_the_stub_host() {
     "#;
     sidecar.send(&support::run_frame(
         "calls",
+        Tier::Core,
         source,
         json!({ "n": 2 }),
         support::limits(),
@@ -212,7 +220,7 @@ fn host_calls_are_answered_by_the_stub_host() {
 
 #[test]
 fn journal_read_calls_do_not_use_the_ordinary_host_call_budget() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let source = "export default async (_input, host) => { for (let i = 0; i < 1001; i++) await host.call('journalRead', { offset: i }); return 'read'; }";
     sidecar.start("journal-reads", source);
     let done = sidecar.finish("journal-reads", |name, _| {
@@ -224,7 +232,7 @@ fn journal_read_calls_do_not_use_the_ordinary_host_call_budget() {
 
 #[test]
 fn synchronous_inline_settlement_freezes_timers_and_wakes_on_cancel() {
-    let mut sidecar = support::spawn(&["--max-active", "1", "--threads", "2"]);
+    let mut sidecar = support::spawn(Tier::Core, &["--max-active", "1", "--threads", "2"]);
     let limits = Limits {
         deadline_ms: 400,
         ..support::limits()
@@ -328,12 +336,13 @@ fn synchronous_inline_settlement_freezes_timers_and_wakes_on_cancel() {
 
 #[test]
 fn bootstrap_bounds_host_call_names_in_utf16_code_units() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let allowed_name = "😀".repeat(64);
     let allowed_source =
         format!("export default async (_input, host) => await host.call({allowed_name:?}, null)");
     sidecar.send(&support::run_frame(
         "host-call-name-allowed",
+        Tier::Core,
         &allowed_source,
         Value::Null,
         support::limits(),
@@ -349,7 +358,7 @@ fn bootstrap_bounds_host_call_names_in_utf16_code_units() {
     let rejected_source = format!(
         "export default async (_input, host) => {{ try {{ return await host.call({rejected_name:?}, null); }} catch (error) {{ return error.message; }} }}"
     );
-    let rejected = sidecar.execute(&rejected_source, Value::Null);
+    let rejected = sidecar.execute(Tier::Core, &rejected_source, Value::Null);
     assert_eq!(
         rejected.value(),
         json!("Host call name or arguments are too large")
@@ -358,7 +367,7 @@ fn bootstrap_bounds_host_call_names_in_utf16_code_units() {
 
 #[test]
 fn youtubei_client_is_constructed_through_http_call_host_calls() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Full, &[]);
     let source = r#"
         import { Effect } from "effect";
         import { createYoutubeClient } from "@ryot-io/plugin-backend-sdk/youtubei";
@@ -374,6 +383,7 @@ fn youtubei_client_is_constructed_through_http_call_host_calls() {
     "#;
     sidecar.send(&support::run_frame(
         "youtubei",
+        Tier::Full,
         source,
         Value::Null,
         support::limits(),
@@ -401,7 +411,7 @@ fn youtubei_client_is_constructed_through_http_call_host_calls() {
 
 #[test]
 fn fetch_normalizes_request_bodies_and_rejects_unreadable_ones() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Full, &[]);
     let source = r#"
         export default async () => {
             await fetch(new Request("https://example.com/resource", {
@@ -453,6 +463,7 @@ fn fetch_normalizes_request_bodies_and_rejects_unreadable_ones() {
     "#;
     sidecar.send(&support::run_frame(
         "fetch-requests",
+        Tier::Full,
         source,
         Value::Null,
         support::limits(),
@@ -493,7 +504,7 @@ fn fetch_normalizes_request_bodies_and_rejects_unreadable_ones() {
 
 #[test]
 fn request_transfers_inherited_bodies_but_not_replaced_bodies() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Full, &[]);
     let source = r#"
         export default async () => {
             const states = [];
@@ -525,6 +536,7 @@ fn request_transfers_inherited_bodies_but_not_replaced_bodies() {
     "#;
     sidecar.send(&support::run_frame(
         "request-body-ownership",
+        Tier::Full,
         source,
         Value::Null,
         support::limits(),
@@ -581,7 +593,7 @@ fn request_clone_preserves_bytes_and_stream_bodies() {
             return results;
         };
     "#;
-    let done = support::spawn(&[]).execute(source, Value::Null);
+    let done = support::spawn(Tier::Full, &[]).execute(Tier::Full, source, Value::Null);
     assert_eq!(
         done.value(),
         json!([
@@ -592,7 +604,50 @@ fn request_clone_preserves_bytes_and_stream_bodies() {
 }
 
 #[test]
-fn plugin_archive_modules_evaluate() {
+fn imports_outside_the_tier_are_rejected_at_resolution() {
+    for (tier, specifier) in [
+        (Tier::Core, "@ryot-io/plugin-backend-sdk/cheerio"),
+        (Tier::Core, "@ryot-io/plugin-backend-sdk/markdown"),
+        (Tier::Core, "@ryot-io/plugin-backend-sdk/youtubei"),
+        (Tier::Data, "@ryot-io/plugin-backend-sdk/youtubei"),
+        (Tier::Core, "ryot-runtime:/youtubei-18.3.0.mjs"),
+    ] {
+        let source =
+            format!("import * as module from {specifier:?};\nexport default () => typeof module;");
+        let done = support::spawn(tier, &[]).execute(tier, &source, Value::Null);
+        let (phase, message) = done.failure();
+        assert_eq!(
+            phase,
+            Phase::Resolution,
+            "{specifier} on {tier:?}: {message}"
+        );
+        assert!(message.contains(specifier), "{message}");
+    }
+}
+
+fn covering_tier(snapshots: &[(Tier, Snapshot)], specifiers: &[&str]) -> Tier {
+    snapshots
+        .iter()
+        .find(|(_, snapshot)| {
+            specifiers
+                .iter()
+                .all(|specifier| snapshot.imports.contains_key(*specifier))
+        })
+        .map(|(tier, _)| *tier)
+        .unwrap_or_else(|| panic!("no tier covers {specifiers:?}"))
+}
+
+#[test]
+fn plugin_archive_modules_evaluate_on_their_covering_tier() {
+    let snapshots: Vec<(Tier, Snapshot)> = Tier::ALL
+        .into_iter()
+        .map(|tier| {
+            (
+                tier,
+                Snapshot::load(Path::new(support::snapshots()), tier).expect("snapshot"),
+            )
+        })
+        .collect();
     let mut archive = support::fixture_archive();
     let manifest: Value =
         serde_json::from_reader(archive.by_name("cache/manifest.json").expect("manifest"))
@@ -603,17 +658,32 @@ fn plugin_archive_modules_evaluate() {
             .expect("backend metadata"),
     )
     .expect("backend metadata JSON");
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecars: std::collections::HashMap<Tier, support::Sidecar> =
+        std::collections::HashMap::new();
     let mut evaluated = 0;
     let definitions = manifest["scripts"].as_array().expect("script definitions");
     for script in metadata["scripts"].as_array().expect("compiled scripts") {
+        let definition = definitions
+            .iter()
+            .find(|definition| definition["entry"] == script["entry"])
+            .expect("compiled script definition");
+        let specifiers: Vec<&str> = definition["runtimeImports"]
+            .as_array()
+            .expect("runtime imports")
+            .iter()
+            .map(|specifier| specifier.as_str().expect("runtime import"))
+            .collect();
         let hash = script["hash"].as_str().expect("compiled hash");
         let name = format!("cache/compiled-backend/files/{hash}.js");
         let mut entry = archive.by_name(&name).expect("compiled module");
         let mut source = String::new();
         entry.read_to_string(&mut source).expect("utf-8 module");
-        let done = sidecar.execute(&source, Value::Null);
-        assert_eq!(done.value(), Value::Null, "{name}");
+        let tier = covering_tier(&snapshots, &specifiers);
+        let sidecar = sidecars
+            .entry(tier)
+            .or_insert_with(|| support::spawn(tier, &[]));
+        let done = sidecar.execute(tier, &source, Value::Null);
+        assert_eq!(done.value(), Value::Null, "{name} on {tier:?}");
         evaluated += 1;
     }
     let modules: usize = definitions
@@ -628,8 +698,31 @@ fn plugin_archive_modules_evaluate() {
 }
 
 #[test]
+fn runs_for_any_other_tier_are_rejected() {
+    for (own, others) in [
+        (Tier::Core, [Tier::Data, Tier::Full]),
+        (Tier::Data, [Tier::Core, Tier::Full]),
+        (Tier::Full, [Tier::Core, Tier::Data]),
+    ] {
+        let mut sidecar = support::spawn(own, &[]);
+        for other in others {
+            let done = sidecar.execute(other, "export default () => 1", Value::Null);
+            let (phase, message) = done.failure();
+            assert_eq!(phase, Phase::Admission);
+            assert!(message.contains(own.as_str()), "{message}");
+        }
+        assert_eq!(
+            sidecar
+                .execute(own, "export default () => 1", Value::Null)
+                .value(),
+            json!(1)
+        );
+    }
+}
+
+#[test]
 fn inline_batch_is_sent_behind_calls_still_being_written() {
-    let mut sidecar = support::spawn(&[]);
+    let mut sidecar = support::spawn(Tier::Core, &[]);
     let source = r#"
         export default async (_input, host) => {
             const large = "x".repeat(900_000);
@@ -657,8 +750,8 @@ fn inline_batch_is_sent_behind_calls_still_being_written() {
 
 #[test]
 fn parked_results_and_inline_reply_fit_delivery_term() {
-    let mut sidecar = support::spawn(&[]);
-    let limits = support::large_memory_limits();
+    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let limits = support::large_heap_limits();
     let source = r#"
         export default async (_input, host) => {
             const calls = Array.from({ length: 6 }, (_, index) => host.call("echo", index));
@@ -708,64 +801,62 @@ fn parked_results_and_inline_reply_fit_delivery_term() {
 }
 
 #[test]
-fn later_runs_start_from_the_loaded_script_only_when_loading_is_the_same_for_every_run() {
-    let runtime = Runtime::load(Path::new(support::runtime()), 1).expect("runtime");
-    let engine = runtime.engine().clone();
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_millis(5));
-            engine.increment_epoch();
-        }
-    });
-    let images = Arc::new(ImageCache::new(IMAGE_CACHE_BYTES));
+fn verified_modules_reuse_their_v8_code_cache() {
+    ryot_sandboxd::init_v8();
+    let snapshot = Snapshot::load(Path::new(support::snapshots()), Tier::Core).expect("snapshot");
+    let cache = Arc::new(CodeCache::new(CODE_CACHE_BYTES));
     let executor = Executor::new(
         support::GENERATION,
         true,
-        Arc::new(runtime),
+        Arc::new(snapshot),
         Outbox::default(),
         LaneSlots::new(1),
-        images.clone(),
+        cache.clone(),
     );
     let execute = |source: &str| {
-        let run = support::run("images", source, Value::Null, support::limits());
+        let run = support::run(
+            "code-cache",
+            Tier::Core,
+            source,
+            Value::Null,
+            support::limits(),
+        );
         let entry = Arc::new(Entry::new(run.handle.clone(), run.limits.clone()));
-        match executor.execute(&run, &entry) {
-            (Outcome::Completed { value }, console, _) => {
-                (value.get().to_owned(), console.entries.len())
-            }
+        match executor.execute(&run, &entry).0 {
+            Outcome::Completed { value } => value.get().to_owned(),
             other => panic!("expected completion, got {other:?}"),
         }
     };
-    let image = |source: &str| match images.get(&support::module(source).sha256) {
-        Some(Loaded::Image(image)) => Some(image),
-        Some(Loaded::EachRun) => None,
-        None => panic!("the script was not remembered"),
-    };
+    let square = "const square = (n) => n * n;\nexport default () => square(7);";
+    let cube = "const cube = (n) => n * n * n;\nexport default () => cube(3);";
+    let square_key = support::module(square).sha256;
+    let cube_key = support::module(cube).sha256;
 
-    let counter = "let runs = 0;\nconst seen = new Map();\nexport default () => { seen.set(runs, 'x'.repeat(100_000)); return [++runs, seen.size]; };";
-    assert_eq!(execute(counter).0, "[1,1]");
-    let first = image(counter).expect("a loaded script");
-    assert_eq!(execute(counter).0, "[1,1]");
+    assert_eq!(execute(square), "49");
+    let produced = cache
+        .get(&square_key)
+        .expect("cache produced after compiling");
+    assert_eq!(execute(square), "49");
+    assert!(
+        Arc::ptr_eq(&produced, &cache.get(&square_key).expect("cache kept")),
+        "the second run produced a cache instead of consuming one"
+    );
+
+    assert!(cache.get(&cube_key).is_none());
+    assert_eq!(execute(cube), "27");
+    assert!(cache.get(&cube_key).is_some());
     assert!(Arc::ptr_eq(
-        &first,
-        &image(counter).expect("the same image")
+        &produced,
+        &cache.get(&square_key).expect("cache kept")
     ));
 
-    for source in [
-        "const id = crypto.randomUUID(); export default () => id;",
-        "const id = Math.random(); export default () => id;",
-        "const id = performance.now() + Math.random(); export default () => id;",
-        "const id = `${Date.now()} ${Math.random()}`; export default () => id;",
-    ] {
-        assert_ne!(execute(source), execute(source), "{source}");
-        assert!(image(source).is_none(), "{source}");
-    }
-
-    let logs = "console.log('loaded'); export default () => 1;";
-    assert_eq!(execute(logs), ("1".to_owned(), 1));
-    assert_eq!(execute(logs), ("1".to_owned(), 1));
-
-    let timer = "let fired = false; setTimeout(() => { fired = true; }); export default () => new Promise((resolve) => setTimeout(() => resolve(fired), 5));";
-    assert_eq!(execute(timer).0, "true");
-    assert_eq!(execute(timer).0, "true");
+    cache.insert(&square_key, b"not a code cache");
+    assert_eq!(execute(square), "49");
+    let replaced = cache.get(&square_key).expect("rejected cache replaced");
+    assert_ne!(&*replaced, b"not a code cache");
+    assert_eq!(execute(square), "49");
+    assert!(Arc::ptr_eq(
+        &replaced,
+        &cache.get(&square_key).expect("cache kept")
+    ));
 }

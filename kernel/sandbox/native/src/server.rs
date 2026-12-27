@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::admission::{LaneSlots, MemoryBudget};
+use crate::code_cache::{CODE_CACHE_BYTES, CodeCache};
 use crate::config::Config;
-use crate::execute::{Executor, set_escalation, set_running};
-use crate::images::{IMAGE_CACHE_BYTES, ImageCache};
+use crate::execute::{Executor, HEAP_HEADROOM_BYTES, set_escalation, set_running};
 use crate::os::{ResidentMemory, lower_thread_priority};
 use crate::outbox::Outbox;
 use crate::protocol::{
@@ -17,7 +17,7 @@ use crate::protocol::{
     Outcome, Phase, Run, decode_inbound, inbound_type, read_frame, valid_handle,
 };
 use crate::registry::{Entry, Registry, StopCause};
-use crate::runtime::Runtime;
+use crate::snapshots::Snapshot;
 use crate::watchdog;
 
 pub const EXIT_DESYNC: i32 = 65;
@@ -115,7 +115,6 @@ impl Shared {
 fn spawn_workers(
     shared: &Arc<Shared>,
     executor: impl Fn() -> Executor,
-    runtime_bytes: u64,
     lane: Lane,
     receiver: Receiver<Job>,
 ) {
@@ -136,8 +135,9 @@ fn spawn_workers(
                         return;
                     };
                     set_running(Some(entry.handle.clone()));
-                    let reserve = runtime_bytes
-                        + run.limits.memory_bytes
+                    let reserve = run.limits.heap_bytes
+                        + HEAP_HEADROOM_BYTES
+                        + run.limits.external_bytes
                         + (run.module.source.len() + run.input.get().len()) as u64;
                     let finished = match shared.budget.reserve(reserve) {
                         None => Outcome::Failed {
@@ -210,6 +210,20 @@ impl Reader {
             return;
         }
         self.shared.in_flight.fetch_add(1, Ordering::SeqCst);
+        if run.tier != self.shared.config.tier {
+            self.shared.finish(
+                &run.handle,
+                Outcome::Failed {
+                    phase: Phase::Admission,
+                    message: format!(
+                        "this sidecar serves the {} tier",
+                        self.shared.config.tier.as_str()
+                    ),
+                }
+                .without_run(),
+            );
+            return;
+        }
         if self.shared.draining.load(Ordering::SeqCst) {
             self.shared.finish(
                 &run.handle,
@@ -349,7 +363,7 @@ impl Reader {
 
 pub fn serve(
     config: Config,
-    runtime: Runtime,
+    snapshot: Snapshot,
     resident: ResidentMemory,
     socket: UnixStream,
     seccomp_only: bool,
@@ -364,9 +378,8 @@ pub fn serve(
             .expect("spawn writer");
     }
     let cpu = LaneSlots::new(config.max_active);
-    let runtime = Arc::new(runtime);
-    let runtime_bytes = runtime.bytes() as u64;
-    let images = Arc::new(ImageCache::new(IMAGE_CACHE_BYTES));
+    let snapshot = Arc::new(snapshot);
+    let code_cache = Arc::new(CodeCache::new(CODE_CACHE_BYTES));
     let shared = Arc::new(Shared {
         budget: MemoryBudget::new(config.memory_budget),
         config,
@@ -381,11 +394,11 @@ pub fn serve(
     let executor = || {
         Executor::new(
             shared.config.generation,
-            shared.config.user_trust,
-            runtime.clone(),
+            shared.config.user_tier,
+            snapshot.clone(),
             outbox.clone(),
             cpu.clone(),
-            images.clone(),
+            code_cache.clone(),
         )
     };
     {
@@ -394,29 +407,15 @@ pub fn serve(
     }
     let (interactive, interactive_jobs) = sync_channel(shared.config.queue);
     let (background, background_jobs) = sync_channel(shared.config.queue);
-    spawn_workers(
-        &shared,
-        executor,
-        runtime_bytes,
-        Lane::Interactive,
-        interactive_jobs,
-    );
-    spawn_workers(
-        &shared,
-        executor,
-        runtime_bytes,
-        Lane::Background,
-        background_jobs,
-    );
+    spawn_workers(&shared, executor, Lane::Interactive, interactive_jobs);
+    spawn_workers(&shared, executor, Lane::Background, background_jobs);
     {
         let shared = shared.clone();
-        let engine = runtime.engine().clone();
         std::thread::Builder::new()
             .name("watchdog".to_owned())
             .spawn(move || {
                 let registry = shared.registry.clone();
-                let tick = || engine.increment_epoch();
-                watchdog::run(registry, shared.config.grace, tick, |entry| {
+                watchdog::run(registry, shared.config.grace, |entry| {
                     shared.escalate(&entry.handle)
                 });
             })
@@ -424,7 +423,7 @@ pub fn serve(
     }
     outbox.control(&Outbound::Ready {
         generation: shared.config.generation,
-        runtime_bytes,
+        heap_headroom_bytes: HEAP_HEADROOM_BYTES,
         seccomp_only,
     });
     let reader = Reader {

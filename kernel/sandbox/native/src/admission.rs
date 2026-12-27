@@ -201,13 +201,18 @@ pub(crate) struct CpuLease {
 }
 
 impl CpuLease {
-    pub(crate) fn new(entry: Arc<Entry>, slots: Arc<LaneSlots>, lane: Lane) -> Rc<Self> {
+    pub(crate) fn new(
+        entry: Arc<Entry>,
+        slots: Arc<LaneSlots>,
+        lane: Lane,
+        waited: Duration,
+    ) -> Rc<Self> {
         Rc::new(Self {
             entry,
             slots,
             lane,
             slot: RefCell::new(None),
-            waited: Cell::default(),
+            waited: Cell::new(waited),
         })
     }
 
@@ -247,7 +252,7 @@ impl CpuLease {
     pub(crate) fn resume_after_inline(&self) -> bool {
         let mut stopping = self.entry.stop_receiver();
         let acquire = self.slots.acquire(self.lane);
-        let slot = pollster::block_on(tokio::task::unconstrained(async move {
+        let slot = deno_core::futures::executor::block_on(tokio::task::unconstrained(async move {
             if *stopping.borrow() {
                 None
             } else {
@@ -275,7 +280,7 @@ impl CpuLease {
 }
 
 /// Polls `inner` only while holding a CPU-active slot and gives the slot back whenever the
-/// execution is idle, so runs parked on host calls or timers do not count against the cap.
+/// execution is idle, so isolates parked on host calls or timers do not count against the cap.
 pub(crate) struct Admitted<F> {
     lease: Rc<CpuLease>,
     acquiring: Option<Acquire>,
@@ -361,13 +366,13 @@ impl Drop for Reservation<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::task::Waker;
+    use deno_core::futures::task::noop_waker;
 
     use super::*;
     use crate::protocol::Limits;
 
     fn ready(acquire: &mut Acquire) -> Option<CpuSlot> {
-        let waker = Waker::noop();
+        let waker = noop_waker();
         match Pin::new(acquire).poll(&mut Context::from_waker(&waker)) {
             Poll::Ready(slot) => Some(slot),
             Poll::Pending => None,
@@ -411,7 +416,12 @@ mod tests {
             "cancelled-reacquisition".to_owned(),
             Limits::minimal(),
         ));
-        let lease = CpuLease::new(entry.clone(), slots.clone(), Lane::Interactive);
+        let lease = CpuLease::new(
+            entry.clone(),
+            slots.clone(),
+            Lane::Interactive,
+            Duration::ZERO,
+        );
         lease.install(held(&slots, Lane::Interactive));
         lease.park_for_inline();
         let occupied = held(&slots, Lane::Interactive);

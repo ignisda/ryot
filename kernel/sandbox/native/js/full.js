@@ -1,6 +1,7 @@
 "use strict";
 
-globalThis.__ryotExtend(({ define, toBytes, hostCall, digest }) => {
+globalThis.__ryotExtend(({ define, toBytes, hostCall, ops }) => {
+	const { op_ryot_digest } = ops;
 	const TypeError_ = TypeError;
 	const String_ = String;
 	const Uint8Array_ = Uint8Array;
@@ -553,20 +554,20 @@ globalThis.__ryotExtend(({ define, toBytes, hostCall, digest }) => {
 			const length = digestLengths[name];
 			if (length === undefined) throw new TypeError_(`Unsupported digest algorithm: ${name}`);
 			const output = new Uint8Array_(length);
-			digest(name, toBytes(data), output);
+			op_ryot_digest(name, toBytes(data), output);
 			return output.buffer;
 		},
 	});
+	define(globalThis.crypto, { subtle });
 
-	return {
+	define(globalThis, {
 		Event,
 		fetch,
-		subtle,
 		Headers,
 		Request,
 		Response,
 		CustomEvent,
 		EventTarget,
 		ReadableStream,
-	};
+	});
 });

@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use deno_core::v8;
 use tokio::sync::{Notify, oneshot, watch};
 
 use crate::os::ThreadClock;
@@ -44,19 +44,29 @@ pub struct Stopping {
 #[derive(Default)]
 pub struct EntryState {
     pub stopping: Option<Stopping>,
+    pub isolate: Option<v8::IsolateHandle>,
     pub meter: Option<Meter>,
     /// Set while the execution holds a CPU slot and is being polled.
     pub polling_since: Option<Instant>,
-    /// Set while synchronous inline settlement or CPU reacquisition blocks the worker thread.
+    /// Set while synchronous inline settlement or CPU reacquisition blocks the isolate thread.
     pub(crate) sync_waiting_since: Option<Instant>,
+    /// The leaked `Arc<Entry>` owned by a pending external-memory interrupt.
+    pub interrupt: Option<usize>,
     pub finished: bool,
+}
+
+impl EntryState {
+    pub fn terminate_isolate(&self) {
+        if let Some(isolate) = &self.isolate {
+            isolate.terminate_execution();
+        }
+    }
 }
 
 pub struct Entry {
     pub handle: String,
     pub limits: Limits,
     pub abort: Notify,
-    stopped: AtomicBool,
     stopping: watch::Sender<bool>,
     pending: Mutex<HashMap<u64, oneshot::Sender<HostOutcome>>>,
     state: Mutex<EntryState>,
@@ -69,7 +79,6 @@ impl Entry {
             handle,
             limits,
             abort: Notify::new(),
-            stopped: AtomicBool::new(false),
             stopping,
             pending: Mutex::default(),
             state: Mutex::default(),
@@ -78,11 +87,6 @@ impl Entry {
 
     pub fn state(&self) -> MutexGuard<'_, EntryState> {
         self.state.lock().expect("entry state")
-    }
-
-    /// Whether running script code must end at its next interruption point.
-    pub fn stopped(&self) -> bool {
-        self.stopped.load(Ordering::SeqCst)
     }
 
     pub fn await_result(&self, seq: u64) -> Option<oneshot::Receiver<HostOutcome>> {
@@ -130,10 +134,10 @@ impl Entry {
             since: Instant::now(),
             cause,
         });
-        self.stopped.store(true, Ordering::SeqCst);
         self.stopping.send_replace(true);
         self.pending.lock().expect("pending calls").clear();
         self.abort.notify_one();
+        state.terminate_isolate();
     }
 
     pub fn cancel(&self) {
@@ -201,7 +205,7 @@ impl Registry {
 
 #[cfg(test)]
 mod tests {
-    use futures_util::FutureExt;
+    use deno_core::futures::FutureExt;
 
     use super::*;
 
@@ -225,7 +229,12 @@ mod tests {
         entry.cancel();
         let since = entry.state().stopping.as_ref().expect("stopping").since;
 
-        for kind in [LimitKind::Cpu, LimitKind::Memory, LimitKind::Deadline] {
+        for kind in [
+            LimitKind::Cpu,
+            LimitKind::Heap,
+            LimitKind::External,
+            LimitKind::Deadline,
+        ] {
             entry.exceed(kind, "later limit".to_owned());
             entry.cancel();
 
@@ -238,7 +247,12 @@ mod tests {
 
     #[test]
     fn the_first_limit_message_and_timestamp_win_over_competing_limits() {
-        let kinds = [LimitKind::Cpu, LimitKind::Memory, LimitKind::Deadline];
+        let kinds = [
+            LimitKind::Cpu,
+            LimitKind::Heap,
+            LimitKind::External,
+            LimitKind::Deadline,
+        ];
         for first in kinds {
             let entry = Entry::new("competing-limits".to_owned(), Limits::minimal());
             entry.exceed(first, "first limit".to_owned());
@@ -293,7 +307,7 @@ mod tests {
             assert!(entry.abort.notified().now_or_never().is_some());
 
             entry.cancel();
-            entry.exceed(LimitKind::Memory, "later limit".to_owned());
+            entry.exceed(LimitKind::Heap, "later limit".to_owned());
             entry.cancel();
 
             assert!(!stopping.has_changed().expect("stop sender"));
@@ -302,9 +316,9 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_after_the_run_ended_still_supersedes_a_limit() {
+    fn cancellation_after_isolate_disposal_still_supersedes_a_limit() {
         let entry = Entry::new("late-cancel".to_owned(), Limits::minimal());
-        entry.exceed(LimitKind::Memory, "memory".to_owned());
+        entry.exceed(LimitKind::External, "external memory".to_owned());
         let since = {
             let mut state = entry.state();
             state.finished = true;

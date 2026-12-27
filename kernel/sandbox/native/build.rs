@@ -1,289 +1,220 @@
-#[path = "src/engine.rs"]
-mod engine;
 #[path = "src/sha256.rs"]
 mod sha256;
+#[path = "src/surface.rs"]
+mod surface;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::rc::Rc;
 
-use serde_json::Value;
-use wasmtime::{Caller, Engine, Extern, Instance, Linker, Memory, OptLevel, Result, Store};
-use wasmtime_wizer::Wizer;
+use deno_core::{
+    JsRuntimeForSnapshot, ModuleLoadOptions, ModuleLoadReferrer, ModuleLoadResponse, ModuleLoader,
+    ModuleResolveResponse, ModuleSource, ModuleSourceCode, ModuleSpecifier, ModuleType,
+    PollEventLoopOptions, ResolutionKind, RuntimeOptions,
+};
+use deno_error::JsErrorBox;
+use serde_json::{Value, json};
 
-const GUEST_TARGET: &str = "wasm32-unknown-unknown";
-const SHADOW_STACK_BYTES: usize = 4 * 1024 * 1024;
-const RUNNER: &str = "ryot-bootstrap:/runner.mjs";
-const BROWSER_MODULE: &str = "youtubei";
+const TRUSTED_RUNNER_SPECIFIER: &str = "ryot-bootstrap:/runner.mjs";
 
-fn read(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap_or_else(|error| {
+struct PayloadLoader {
+    payload: PathBuf,
+    imports: BTreeMap<String, String>,
+}
+
+impl ModuleLoader for PayloadLoader {
+    fn resolve(
+        &self,
+        specifier: &str,
+        _referrer: &str,
+        _kind: ResolutionKind,
+    ) -> ModuleResolveResponse {
+        if specifier == TRUSTED_RUNNER_SPECIFIER {
+            return ModuleSpecifier::parse(specifier).map_err(JsErrorBox::from_err);
+        }
+        let target = self
+            .imports
+            .get(specifier)
+            .or_else(|| self.imports.values().find(|target| *target == specifier))
+            .ok_or_else(|| {
+                JsErrorBox::generic(format!("runtime import outside tier: {specifier}"))
+            })?;
+        ModuleSpecifier::parse(target).map_err(JsErrorBox::from_err)
+    }
+
+    fn load(
+        &self,
+        specifier: &ModuleSpecifier,
+        _referrer: Option<&ModuleLoadReferrer>,
+        _options: ModuleLoadOptions,
+    ) -> ModuleLoadResponse {
+        let file = self.payload.join(specifier.path().trim_start_matches('/'));
+        ModuleLoadResponse::Sync(
+            std::fs::read_to_string(&file)
+                .map(|code| {
+                    ModuleSource::new(
+                        ModuleType::JavaScript,
+                        ModuleSourceCode::String(code.into()),
+                        specifier,
+                        None,
+                    )
+                })
+                .map_err(|error| JsErrorBox::generic(format!("{}: {error}", file.display()))),
+        )
+    }
+}
+
+fn read_json(path: &Path) -> Value {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|error| {
         panic!(
             "{}: {error}; run the @ryot-io/sandbox runtime build to generate the sandbox runtime payload",
             path.display()
         )
-    })
+    });
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// The archiver of the pinned toolchain; the system one may not index Wasm objects.
-fn archiver() -> PathBuf {
-    let rustc = std::env::var("RUSTC").expect("rustc");
-    let output = Command::new(rustc)
-        .args(["--print", "target-libdir"])
-        .output()
-        .expect("rustc target directory");
-    PathBuf::from(String::from_utf8(output.stdout).expect("path").trim())
-        .with_file_name("bin")
-        .join("llvm-ar")
+fn check_op_inventory(runtime: &JsRuntimeForSnapshot) {
+    let registered: BTreeSet<&str> = runtime.op_names().into_iter().collect();
+    let listed: BTreeSet<&str> = surface::op_inventory().map(|(_, name)| name).collect();
+    let unlisted: Vec<_> = registered.difference(&listed).collect();
+    let stale: Vec<_> = listed.difference(&registered).collect();
+    assert!(
+        unlisted.is_empty() && stale.is_empty(),
+        "ops.inventory does not match the registered ops; unlisted: {unlisted:?}, not registered: {stale:?}"
+    );
 }
 
-fn compile_guest(directory: &Path, target_directory: &Path) -> Vec<u8> {
-    let mut command = Command::new(std::env::var("CARGO").expect("cargo"));
-    for (name, _) in std::env::vars_os() {
-        let name = name.to_string_lossy();
-        if name.starts_with("CARGO_") && name != "CARGO_HOME" || name.starts_with("CC_") {
-            command.env_remove(name.as_ref());
-        }
-    }
-    let status = command
-        .current_dir(directory)
-        .args(["build", "--release", "--locked", "--target", GUEST_TARGET])
-        .arg("--target-dir")
-        .arg(target_directory)
-        .env_remove("RUSTC_WORKSPACE_WRAPPER")
-        .env("CC_wasm32_unknown_unknown", "clang")
-        .env("AR_wasm32_unknown_unknown", archiver())
-        .env(
-            "RUSTFLAGS",
-            format!("-Clink-arg=-zstack-size={SHADOW_STACK_BYTES}"),
-        )
-        .status()
-        .expect("guest build");
-    assert!(status.success(), "the sandbox guest did not build");
-    let file = target_directory
-        .join(GUEST_TARGET)
-        .join("release/ryot_sandbox_guest.wasm");
-    std::fs::read(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
-}
-
-fn memory(caller: &mut Caller<()>) -> Memory {
-    caller
-        .get_export("memory")
-        .and_then(Extern::into_memory)
-        .expect("guest memory")
-}
-
-/// What the guest sees while the image is built: a stopped clock and no host.
-fn build_host(engine: &Engine) -> Linker<()> {
-    let mut linker = Linker::new(engine);
-    let unavailable = || wasmtime::Error::msg("the host is unavailable while the runtime loads");
-    linker
-        .func_wrap("env", "__rquickjs_host_now_us", || 0_f64)
-        .and_then(|linker| linker.func_wrap("ryot", "elapsed_ms", || 0_f64))
-        .and_then(|linker| {
-            linker.func_wrap(
-                "ryot",
-                "random",
-                |mut caller: Caller<()>, target: u32, length: u32| {
-                    let target = target as usize;
-                    memory(&mut caller).data_mut(&mut caller)[target..target + length as usize]
-                        .fill(0x5a);
-                },
-            )
+fn evaluate(tokio: &tokio::runtime::Runtime, runtime: &mut JsRuntimeForSnapshot, module: &str) {
+    let specifier = ModuleSpecifier::parse(module).expect("runtime specifier");
+    tokio
+        .block_on(async {
+            let id = runtime.load_side_es_module(&specifier).await?;
+            let evaluation = runtime.mod_evaluate(id);
+            runtime
+                .run_event_loop(PollEventLoopOptions::default())
+                .await?;
+            evaluation.await
         })
-        .and_then(|linker| {
-            linker.func_wrap(
-                "ryot",
-                "console",
-                |mut caller: Caller<()>, _: u32, message: u32, length: u32| {
-                    let message = message as usize;
-                    let memory = memory(&mut caller);
-                    let text = &memory.data(&caller)[message..message + length as usize];
-                    println!(
-                        "cargo:warning={}",
-                        String::from_utf8_lossy(text).replace('\n', " | ")
-                    );
-                },
-            )
-        })
-        .and_then(|linker| {
-            linker.func_wrap(
-                "ryot",
-                "host_call",
-                move |_: u32, _: u32, _: u32, _: u32| -> Result<u32> { Err(unavailable()) },
-            )
-        })
-        .and_then(|linker| {
-            linker.func_wrap(
-                "ryot",
-                "inline_batch",
-                move |_: u32, _: u32| -> Result<u64> { Err(unavailable()) },
-            )
-        })
-        .and_then(|linker| {
-            linker.func_wrap("ryot", "source_map", move || -> Result<u64> {
-                Err(unavailable())
-            })
-        })
-        .expect("build host");
-    linker
+        .unwrap_or_else(|error| panic!("{module}: {error}"));
 }
 
-struct Loading<'a> {
-    store: &'a mut Store<()>,
-    instance: Instance,
-}
-
-impl Loading<'_> {
-    fn give(&mut self, text: &str) -> (u32, u32) {
-        let allocate = self
-            .instance
-            .get_typed_func::<u32, u32>(&mut *self.store, "allocate")
-            .expect("allocate");
-        let block = allocate
-            .call(&mut *self.store, text.len() as u32)
-            .expect("guest memory");
-        self.instance
-            .get_memory(&mut *self.store, "memory")
-            .expect("guest memory")
-            .write(&mut *self.store, block as usize, text.as_bytes())
-            .expect("guest memory");
-        (block, text.len() as u32)
+fn build_snapshot(
+    payload: &Path,
+    imports: BTreeMap<String, String>,
+    modules: &[String],
+    tier: &str,
+) -> Vec<u8> {
+    let tokio = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let _guard = tokio.enter();
+    let mut runtime = JsRuntimeForSnapshot::new(RuntimeOptions {
+        extensions: vec![surface::ryot::init()],
+        module_loader: Some(Rc::new(PayloadLoader {
+            payload: payload.to_path_buf(),
+            imports,
+        })),
+        ..Default::default()
+    });
+    check_op_inventory(&runtime);
+    runtime
+        .execute_script("ryot:bootstrap", surface::BOOTSTRAP_JS)
+        .expect("bootstrap");
+    if tier == "full" {
+        runtime
+            .execute_script("ryot:full", surface::FULL_JS)
+            .expect("full surface");
     }
-
-    fn call(&mut self, name: &str) {
-        self.instance
-            .get_typed_func::<(), ()>(&mut *self.store, name)
-            .and_then(|function| function.call(&mut *self.store, ()))
-            .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+    for module in modules
+        .iter()
+        .map(String::as_str)
+        .chain([TRUSTED_RUNNER_SPECIFIER])
+    {
+        evaluate(&tokio, &mut runtime, module);
     }
-
-    fn call_with(&mut self, name: &str, text: &str) {
-        let text = self.give(text);
-        self.instance
-            .get_typed_func::<(u32, u32), ()>(&mut *self.store, name)
-            .and_then(|function| function.call(&mut *self.store, text))
-            .unwrap_or_else(|error| panic!("{name}: {error:?}"));
-    }
-
-    fn call_with_pair(&mut self, name: &str, first: &str, second: &str) {
-        let (first, first_length) = self.give(first);
-        let (second, second_length) = self.give(second);
-        self.instance
-            .get_typed_func::<(u32, u32, u32, u32), ()>(&mut *self.store, name)
-            .and_then(|function| {
-                function.call(
-                    &mut *self.store,
-                    (first, first_length, second, second_length),
-                )
-            })
-            .unwrap_or_else(|error| panic!("{name}: {error:?}"));
-    }
-}
-
-fn load_runtime(loading: &mut Loading, native: &Path) {
-    let payload = native.join("payload");
-    loading.call("start");
-    for script in ["intl.js", "bootstrap.js", "browser.js"] {
-        loading.call_with("add_script", &read(&native.join("js").join(script)));
-    }
-    let metadata: Value = serde_json::from_str(&read(&payload.join("runtime-metadata.json")))
-        .expect("runtime metadata");
-    let mut modules = Vec::new();
-    for dependency in metadata["dependencies"].as_array().expect("dependencies") {
-        let file = dependency["runtimeFile"].as_str().expect("runtime file");
-        let target = format!("ryot-runtime:/{file}");
-        loading.call_with_pair("add_source", &target, &read(&payload.join(file)));
-        for specifier in std::iter::once(&dependency["sdkImport"])
-            .chain(dependency["aliases"].as_array().expect("aliases"))
-        {
-            loading.call_with_pair(
-                "add_import",
-                specifier.as_str().expect("specifier"),
-                &target,
-            );
-        }
-        if dependency["name"] == BROWSER_MODULE {
-            loading.call_with("set_browser_module", &target);
-        }
-        modules.push(target);
-    }
-    loading.call_with_pair("add_source", RUNNER, &read(&payload.join("runner.mjs")));
-    for module in modules.iter().map(String::as_str).chain([RUNNER]) {
-        loading.call_with("evaluate_module", module);
-    }
-}
-
-fn block_on<T>(future: impl Future<Output = T>) -> T {
-    let mut future = std::pin::pin!(future);
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    loop {
-        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
-            return value;
-        }
-    }
-}
-
-/// Runs the guest until its runtime modules are loaded and keeps that state as the new module.
-fn preload(guest: &[u8], native: &Path) -> Vec<u8> {
-    let mut config = engine::config();
-    config.epoch_interruption(false);
-    let engine = Engine::new(&config).expect("build engine");
-    let linker = build_host(&engine);
-    let mut store = Store::new(&engine, ());
-    let mut wizer = Wizer::new();
-    wizer.init_func("seal");
-    block_on(wizer.run(&mut store, guest, async |store, module| {
-        let instance = linker.instantiate(&mut *store, module)?;
-        load_runtime(&mut Loading { store, instance }, native);
-        Ok(instance)
-    }))
-    .unwrap_or_else(|error| panic!("runtime image: {error:?}"))
-}
-
-/// Compiles for the oldest processors Ryot supports, not for the machine that builds the image.
-fn compile(runtime: &[u8]) -> Vec<u8> {
-    let target = std::env::var("TARGET").expect("target");
-    let mut config = engine::config();
-    config
-        .cranelift_opt_level(OptLevel::Speed)
-        .target(&target)
-        .expect("compilation target");
-    if target.starts_with("x86_64") {
-        for feature in [
-            "has_sse3",
-            "has_ssse3",
-            "has_sse41",
-            "has_sse42",
-            "has_popcnt",
-        ] {
-            // SAFETY: these are x86-64-v2 features, and the sidecar checks them before loading.
-            unsafe { config.cranelift_flag_enable(feature) };
-        }
-    }
-    Engine::new(&config)
-        .and_then(|engine| engine.precompile_module(runtime))
-        .unwrap_or_else(|error| panic!("runtime compilation: {error:?}"))
+    runtime
+        .execute_script("ryot:snapshot", "delete Error.stackTraceLimit")
+        .expect("stack trace limit");
+    runtime.snapshot().into_vec()
 }
 
 fn main() {
-    let native = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest directory"));
-    let out = PathBuf::from(std::env::var("OUT_DIR").expect("output directory"));
-    for input in [
-        "js",
-        "payload",
-        "guest/src",
-        "guest/Cargo.toml",
-        "guest/Cargo.lock",
-        "src/engine.rs",
-        "src/sha256.rs",
-    ] {
-        println!("cargo:rerun-if-changed={}", native.join(input).display());
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
+    let payload = manifest_dir.join("payload");
+    for input in ["payload", "js", "ops.inventory", "src/surface.rs"] {
+        println!(
+            "cargo:rerun-if-changed={}",
+            manifest_dir.join(input).display()
+        );
     }
-    let guest = compile_guest(&native.join("guest"), &out.join("guest"));
-    let image = compile(&preload(&guest, &native));
-    println!(
-        "cargo:rustc-env=RYOT_RUNTIME_SHA256={}",
-        sha256::hex(&image)
+
+    let metadata = read_json(&payload.join("runtime-metadata.json"));
+    let mut dependencies: BTreeMap<_, _> = metadata["dependencies"]
+        .as_array()
+        .expect("runtime dependencies")
+        .iter()
+        .map(|dependency| {
+            (
+                dependency["name"].as_str().expect("dependency name"),
+                dependency,
+            )
+        })
+        .collect();
+    let tier_additions = read_json(&payload.join("snapshot-tiers.json"));
+    let tier_additions = tier_additions.as_array().expect("snapshot tier additions");
+    let tiers = ["core", "data", "full"];
+    assert_eq!(tier_additions.len(), tiers.len(), "snapshot tier count");
+
+    let mut manifest = serde_json::Map::new();
+    let mut imports = BTreeMap::new();
+    let mut modules = Vec::new();
+    for (tier, additions) in tiers.into_iter().zip(tier_additions) {
+        assert_eq!(additions["tier"], tier, "snapshot tier order");
+        for name in additions["modules"]
+            .as_array()
+            .expect("snapshot tier modules")
+        {
+            let name = name.as_str().expect("snapshot module name");
+            let dependency = dependencies.remove(name).unwrap_or_else(|| {
+                panic!("runtime dependency {name} is missing or assigned twice")
+            });
+            let target = format!(
+                "ryot-runtime:/{}",
+                dependency["runtimeFile"].as_str().expect("runtime file")
+            );
+            let specifiers = std::iter::once(&dependency["sdkImport"])
+                .chain(dependency["aliases"].as_array().expect("aliases"));
+            for specifier in specifiers {
+                imports.insert(
+                    specifier.as_str().expect("specifier").to_owned(),
+                    target.clone(),
+                );
+            }
+            modules.push(target);
+        }
+        let snapshot = build_snapshot(&payload, imports.clone(), &modules, tier);
+        let file = format!("{tier}.snap");
+        std::fs::write(out_dir.join(&file), &snapshot).expect("write snapshot");
+        let digest = sha256::hex(&snapshot);
+        manifest.insert(
+            tier.to_owned(),
+            json!({
+                "file": file,
+                "sha256": digest,
+                "imports": imports,
+            }),
+        );
+    }
+    assert!(
+        dependencies.is_empty(),
+        "runtime dependencies without a snapshot tier: {dependencies:?}"
     );
-    std::fs::write(out.join("runtime.cwasm"), image).expect("write runtime image");
+    std::fs::write(
+        out_dir.join("snapshots.json"),
+        serde_json::to_vec_pretty(&manifest).expect("manifest"),
+    )
+    .expect("write manifest");
 }

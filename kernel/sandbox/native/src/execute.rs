@@ -1,32 +1,47 @@
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::task::{Context, Poll, Waker};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use futures_util::stream::{FuturesUnordered, StreamExt};
-use serde::Deserialize;
+use deno_core::futures::executor::block_on;
+use deno_core::{
+    JsRuntime, ModuleLoadOptions, ModuleLoadReferrer, ModuleLoadResponse, ModuleLoader,
+    ModuleResolveResponse, ModuleSource, ModuleSourceCode, ModuleSpecifier, ModuleType,
+    PollEventLoopOptions, ResolutionKind, RuntimeOptions, SourceCodeCacheInfo, v8,
+};
+use deno_error::JsErrorBox;
 use serde_json::value::RawValue;
 use tokio::sync::{Semaphore, oneshot};
 
 use crate::admission::{Admitted, CpuLease, LaneSlots};
+use crate::code_cache::CodeCache;
 use crate::console::{ConsoleCollector, MESSAGE_BYTES, truncate_utf8};
-use crate::images::{ImageCache, Loaded};
 use crate::os::ThreadClock;
 use crate::outbox::{Outbox, ResultReceipt};
 use crate::protocol::{
-    ChunkedType, Finished, HostOutcome, NAME_LENGTH, Outbound, Outcome, Phase, Run, Usage,
+    ChunkedType, Finished, HostOutcome, LimitKind, NAME_LENGTH, Outbound, Outcome, Phase, Run,
+    Usage,
 };
 use crate::registry::{Entry, Meter, StopCause};
-use crate::runtime::{Guest, RunState, Runtime, Turn};
 use crate::sha256;
+use crate::snapshots::Snapshot;
+use crate::surface::{
+    Bridge, ConsoleSinkHandle, ExecutionClock, HostBridge, HostFuture, HostText,
+    ResolutionRejection, ryot,
+};
 
 const RESULT_BYTES: usize = ChunkedType::Done.message_bytes();
+pub const HOST_ARGS_BYTES: usize = 1024 * 1024;
 pub const HOST_CALLS: u32 = 1_000;
 pub const CONCURRENT_HOST_CALLS: usize = 4;
-const JOURNAL_READ: &str = "journalRead";
-const SOURCE_MAP: &str = "//# sourceMappingURL=";
+const HEAP_HEADROOM: usize = 32 * 1024 * 1024;
+const HEAP_EXTENSIONS: usize = 2;
+/// Heap V8 may still allocate after the limit while termination unwinds.
+pub const HEAP_HEADROOM_BYTES: u64 = (HEAP_HEADROOM * HEAP_EXTENSIONS) as u64;
 
 thread_local! {
     static RUNNING: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -60,191 +75,265 @@ pub fn abort_on_panic() {
     }));
 }
 
-/// How a host call ended, as the guest numbers it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Reply {
-    Success = 0,
-    Failure = 1,
-    /// The script made a call it may not make.
-    Misuse = 2,
+/// V8 cannot continue after a fatal OOM, which happens when a builtin keeps allocating after
+/// termination was requested; report the running execution before the process ends.
+unsafe extern "C" fn out_of_memory(_location: *const std::ffi::c_char, _details: &v8::OomDetails) {
+    escalate_running();
+    std::process::abort();
 }
 
-/// An answer on its way into the guest, and the receipt dropped once the host no longer holds it.
-pub(crate) struct Answer {
-    pub(crate) reply: Reply,
-    pub(crate) text: String,
-    _receipt: Option<ResultReceipt>,
+struct ArrayBufferBudget {
+    used: AtomicUsize,
+    /// Whether the latest allocation found no room. V8 collects garbage and asks again before it
+    /// gives up, so a refusal only ends the run when nothing was allocated after it.
+    refused: AtomicBool,
+    peak: AtomicUsize,
+    limit: usize,
 }
 
-impl Answer {
-    fn error(reply: Reply, message: impl Into<String>) -> Self {
-        Self {
-            reply,
-            text: message.into(),
-            _receipt: None,
+impl ArrayBufferBudget {
+    fn claim(&self, length: usize) -> bool {
+        let previous = self.used.fetch_add(length, Ordering::SeqCst);
+        if previous.saturating_add(length) > self.limit {
+            self.used.fetch_sub(length, Ordering::SeqCst);
+            self.refused.store(true, Ordering::SeqCst);
+            return false;
+        }
+        self.refused.store(false, Ordering::SeqCst);
+        self.peak.fetch_max(previous + length, Ordering::SeqCst);
+        true
+    }
+
+    /// Why the run cannot go on, when what V8 last asked for did not fit.
+    fn exhausted(&self) -> Option<String> {
+        self.refused
+            .load(Ordering::SeqCst)
+            .then(|| format!("ArrayBuffer limit of {} bytes exceeded", self.limit))
+    }
+}
+
+#[derive(Default)]
+struct PeakMemory {
+    heap: AtomicUsize,
+    external: AtomicUsize,
+}
+
+impl PeakMemory {
+    fn sample(&self, isolate: &mut v8::Isolate) {
+        let statistics = isolate.get_heap_statistics();
+        self.heap
+            .fetch_max(statistics.used_heap_size(), Ordering::SeqCst);
+        self.external
+            .fetch_max(statistics.external_memory(), Ordering::SeqCst);
+    }
+}
+
+/// Samples heap usage before each collection, when it is at a local peak.
+///
+/// # Safety
+///
+/// `data` must point to a `PeakMemory` that outlives the isolate, and V8 must invoke this on the
+/// isolate's own thread.
+unsafe extern "C" fn sample_before_collection(
+    isolate: v8::UnsafeRawIsolatePtr,
+    _type: v8::GCType,
+    _flags: v8::GCCallbackFlags,
+    data: *mut c_void,
+) {
+    // SAFETY: `execute` registers its PeakMemory, which it drops only after the runtime.
+    let peak = unsafe { &*data.cast_const().cast::<PeakMemory>() };
+    // SAFETY: V8 invokes GC callbacks on the isolate's own thread with a live isolate.
+    let mut isolate = unsafe { v8::Isolate::from_raw_isolate_ptr(isolate) };
+    peak.sample(&mut isolate);
+}
+
+unsafe extern "C" fn allocate(budget: &ArrayBufferBudget, length: usize) -> *mut c_void {
+    if !budget.claim(length) {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: calloc has no preconditions; V8 handles a null result as an allocation failure.
+    unsafe { libc::calloc(1, length.max(1)) }
+}
+
+unsafe extern "C" fn allocate_uninitialized(
+    budget: &ArrayBufferBudget,
+    length: usize,
+) -> *mut c_void {
+    if !budget.claim(length) {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: malloc has no preconditions; V8 handles a null result as an allocation failure.
+    unsafe { libc::malloc(length.max(1)) }
+}
+
+unsafe extern "C" fn free(budget: &ArrayBufferBudget, data: *mut c_void, length: usize) {
+    budget.used.fetch_sub(length, Ordering::SeqCst);
+    // SAFETY: V8 only frees buffers this allocator returned.
+    unsafe { libc::free(data) }
+}
+
+unsafe extern "C" fn drop_budget(budget: *const ArrayBufferBudget) {
+    // SAFETY: the pointer came from Arc::into_raw when the allocator was created.
+    unsafe { drop(Arc::from_raw(budget)) }
+}
+
+static ALLOCATOR: v8::RustAllocatorVtable<ArrayBufferBudget> = v8::RustAllocatorVtable {
+    allocate,
+    allocate_uninitialized,
+    free,
+    drop: drop_budget,
+    max_allocation_size: None,
+};
+
+unsafe extern "C" fn deny_wasm(
+    _context: v8::Local<v8::Context>,
+    _source: v8::Local<v8::String>,
+) -> bool {
+    false
+}
+
+/// Runs on the isolate thread when the watchdog asks for an external-memory check.
+///
+/// # Safety
+///
+/// `data` must be an `Arc<Entry>` released with `Arc::into_raw`, and V8 must invoke this on the
+/// isolate's own thread.
+pub unsafe extern "C" fn check_external_memory(
+    isolate: v8::UnsafeRawIsolatePtr,
+    data: *mut c_void,
+) {
+    // SAFETY: the watchdog passes an Arc<Entry> leaked with Arc::into_raw; this callback is its only owner.
+    let entry = unsafe { Arc::from_raw(data.cast_const().cast::<Entry>()) };
+    // SAFETY: V8 invokes interrupt callbacks on the isolate's own thread with a live isolate.
+    let mut isolate = unsafe { v8::Isolate::from_raw_isolate_ptr(isolate) };
+    let exceeds = |isolate: &mut v8::Isolate| {
+        isolate.get_heap_statistics().external_memory() as u64 > entry.limits.external_bytes
+    };
+    let mut exceeded = exceeds(&mut isolate);
+    if exceeded {
+        // V8 counts buffers the script has let go of until it collects them.
+        isolate.low_memory_notification();
+        exceeded = exceeds(&mut isolate);
+    }
+    entry.state().interrupt = None;
+    if exceeded {
+        entry.exceed(
+            LimitKind::External,
+            format!(
+                "external memory limit of {} bytes exceeded",
+                entry.limits.external_bytes
+            ),
+        );
+    }
+}
+
+struct ExecutionLoader {
+    snapshot: Arc<Snapshot>,
+    module: ModuleSpecifier,
+    sha256: String,
+    source: RefCell<Option<String>>,
+    code_cache: Arc<CodeCache>,
+    rejection: ResolutionRejection,
+}
+
+impl ExecutionLoader {
+    fn reject(&self, message: String) -> JsErrorBox {
+        let error = JsErrorBox::type_error(message.clone());
+        *self.rejection.0.borrow_mut() = Some(message);
+        error
+    }
+}
+
+impl ModuleLoader for ExecutionLoader {
+    fn source_map_source_exists(&self, file_name: &str) -> Option<bool> {
+        // deno_core rewrites relative source-map filenames only when the loader confirms them.
+        Some(file_name.starts_with("ryot-module:/"))
+    }
+
+    fn resolve(
+        &self,
+        specifier: &str,
+        _referrer: &str,
+        _kind: ResolutionKind,
+    ) -> ModuleResolveResponse {
+        if specifier == self.module.as_str() {
+            return Ok(self.module.clone());
+        }
+        let imports = &self.snapshot.imports;
+        let target = imports
+            .get(specifier)
+            .or_else(|| imports.values().find(|target| *target == specifier));
+        match target {
+            Some(target) => ModuleSpecifier::parse(target).map_err(JsErrorBox::from_err),
+            None => Err(self.reject(format!("import not allowed: {specifier}"))),
         }
     }
 
-    fn stopping() -> Self {
-        Self::error(Reply::Failure, "Sandbox execution is stopping")
+    fn load(
+        &self,
+        specifier: &ModuleSpecifier,
+        _referrer: Option<&ModuleLoadReferrer>,
+        _options: ModuleLoadOptions,
+    ) -> ModuleLoadResponse {
+        let source = (*specifier == self.module)
+            .then(|| self.source.borrow_mut().take())
+            .flatten();
+        ModuleLoadResponse::Sync(match source {
+            Some(source) => Ok(ModuleSource::new(
+                ModuleType::JavaScript,
+                ModuleSourceCode::String(source.into()),
+                specifier,
+                // The verified SHA-256 keys the cache; deno_core only passes this hash back.
+                Some(SourceCodeCacheInfo {
+                    hash: 0,
+                    data: self
+                        .code_cache
+                        .get(&self.sha256)
+                        .map(|data| Cow::Owned(data.to_vec())),
+                }),
+            )),
+            None => Err(self.reject(format!("module not available: {specifier}"))),
+        })
     }
 
-    fn settled(
-        outcome: Result<HostOutcome, oneshot::error::RecvError>,
-        receipt: ResultReceipt,
-    ) -> Self {
-        match outcome {
-            Ok(HostOutcome::Success(value)) => Self {
-                reply: Reply::Success,
-                text: value.into_string(),
-                _receipt: Some(receipt),
-            },
-            Ok(HostOutcome::Failure(message)) => Self::error(Reply::Failure, message),
-            Err(_) => Self::error(Reply::Failure, "Host call was abandoned"),
-        }
+    /// deno_core reports a cache after compiling without one or after V8 rejected the supplied one.
+    fn code_cache_ready(
+        &self,
+        _specifier: ModuleSpecifier,
+        _hash: u64,
+        code_cache: &[u8],
+    ) -> Pin<Box<dyn Future<Output = ()>>> {
+        self.code_cache.insert(&self.sha256, code_cache);
+        Box::pin(std::future::ready(()))
     }
 }
 
-type Settling = Pin<Box<dyn Future<Output = (u32, Answer)>>>;
+const JOURNAL_READ: &str = "journalRead";
 
-pub(crate) struct HostLink {
+struct HostLink {
     entry: Arc<Entry>,
     lease: Rc<CpuLease>,
     outbox: Outbox,
     generation: u32,
     next: Cell<u64>,
     calls: Cell<u32>,
-    next_id: Cell<u32>,
     slots: Arc<Semaphore>,
-    /// Calls made since the run last looked, already sent when a slot was free.
-    started: RefCell<Vec<Settling>>,
 }
 
 impl HostLink {
-    pub(crate) const NAME_BYTES: usize = NAME_LENGTH * 4;
-    pub(crate) const ARGS_BYTES: usize = 1024 * 1024;
-
-    fn new(entry: Arc<Entry>, lease: Rc<CpuLease>, outbox: Outbox, generation: u32) -> Self {
-        Self {
-            entry,
-            lease,
-            outbox,
-            generation,
-            next: Cell::new(1),
-            calls: Cell::new(0),
-            next_id: Cell::new(1),
-            slots: Arc::new(Semaphore::new(CONCURRENT_HOST_CALLS)),
-            started: RefCell::default(),
-        }
-    }
-
-    fn check(
-        &self,
-        name: Option<String>,
-        args: Option<String>,
-    ) -> Result<(String, Box<RawValue>), String> {
-        let name = name
-            .filter(|name| !name.is_empty() && name.encode_utf16().count() <= NAME_LENGTH)
-            .ok_or_else(|| {
-                format!("Host function names must be 1..{NAME_LENGTH} UTF-16 code units")
-            })?;
-        let args = host_arguments(args)?;
-        if name != JOURNAL_READ {
-            if self.calls.get() >= HOST_CALLS {
-                return Err(format!("Sandbox execution exceeds {HOST_CALLS} host calls"));
-            }
-            self.calls.set(self.calls.get() + 1);
-        }
-        Ok((name, args))
-    }
-
-    /// Starts a call and returns the number its answer will carry. `None` stands for text over its limit.
-    pub(crate) fn call(&self, name: Option<String>, args: Option<String>) -> u32 {
-        let id = self.next_id.replace(self.next_id.get().wrapping_add(1));
-        let mut settling: Settling = match self.check(name, args) {
-            Err(message) => Box::pin(std::future::ready((
-                id,
-                Answer::error(Reply::Misuse, message),
-            ))),
-            Ok((name, args)) => {
-                let seq = self.next_seq();
-                let entry = self.entry.clone();
-                let outbox = self.outbox.clone();
-                let slots = self.slots.clone();
-                let generation = self.generation;
-                Box::pin(async move {
-                    let _slot = slots.acquire_owned().await.expect("host call slots");
-                    let Some(receiver) = entry.await_result(seq) else {
-                        return (id, Answer::stopping());
-                    };
-                    let receipt = ResultReceipt {
-                        outbox: outbox.clone(),
-                        generation,
-                        handle: entry.handle.clone(),
-                        seq,
-                    };
-                    send_host_call(&outbox, generation, &entry, seq, name, args);
-                    (id, Answer::settled(receiver.await, receipt))
-                })
-            }
-        };
-        // The call leaves now, not when the script next waits.
-        let mut settled = settling
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()));
-        self.started.borrow_mut().push(match &mut settled {
-            Poll::Pending => settling,
-            Poll::Ready(_) => Box::pin(std::future::ready(match settled {
-                Poll::Ready(answer) => answer,
-                Poll::Pending => unreachable!("matched above"),
-            })),
-        });
-        id
-    }
-
     fn next_seq(&self) -> u64 {
-        self.next.replace(self.next.get() + 1)
-    }
-
-    pub(crate) fn inline_batch(&self, args: Option<String>) -> Answer {
-        let args = match host_arguments(args) {
-            Ok(args) => args,
-            Err(message) => return Answer::error(Reply::Failure, message),
-        };
-        let seq = self.next_seq();
-        let Some(receiver) = self.entry.await_result(seq) else {
-            return Answer::stopping();
-        };
-        self.lease.park_for_inline();
-        send_host_call(
-            &self.outbox,
-            self.generation,
-            &self.entry,
-            seq,
-            "inlineBatch".to_owned(),
-            args,
-        );
-        // This synchronous bridge cannot yield back to the enclosing Tokio task to renew its budget.
-        let outcome = pollster::block_on(tokio::task::unconstrained(receiver));
-        self.entry.inline_settlement_finished();
-        if !self.lease.resume_after_inline() {
-            return Answer::stopping();
-        }
-        Answer::settled(
-            outcome,
-            ResultReceipt {
-                outbox: self.outbox.clone(),
-                generation: self.generation,
-                handle: self.entry.handle.clone(),
-                seq,
-            },
-        )
+        let seq = self.next.get();
+        self.next.set(seq + 1);
+        seq
     }
 }
 
-fn host_arguments(args: Option<String>) -> Result<Box<RawValue>, String> {
-    let args =
-        args.ok_or_else(|| format!("Host call arguments exceed {} bytes", HostLink::ARGS_BYTES))?;
+fn host_arguments(args: String) -> Result<Box<RawValue>, String> {
+    if args.len() > HOST_ARGS_BYTES {
+        return Err(format!(
+            "Host call arguments exceed {HOST_ARGS_BYTES} bytes"
+        ));
+    }
     RawValue::from_string(args).map_err(|error| error.to_string())
 }
 
@@ -266,69 +355,119 @@ fn send_host_call(
     outbox.send(generation, &entry.handle, seq, ChunkedType::HostCall, call);
 }
 
+fn settle(
+    outcome: Result<HostOutcome, oneshot::error::RecvError>,
+    receipt: ResultReceipt,
+) -> Result<HostText, String> {
+    match outcome {
+        Ok(HostOutcome::Success(value)) => Ok(HostText {
+            text: value.into_string(),
+            receipt: Box::new(receipt),
+        }),
+        Ok(HostOutcome::Failure(message)) => Err(message),
+        Err(_) => Err("Host call was abandoned".to_owned()),
+    }
+}
+
+impl HostBridge for HostLink {
+    fn call(&self, name: String, args: String) -> Result<HostFuture, String> {
+        if name.is_empty() || name.encode_utf16().count() > NAME_LENGTH {
+            return Err(format!(
+                "Host function names must be 1..{NAME_LENGTH} UTF-16 code units"
+            ));
+        }
+        let args = host_arguments(args)?;
+        let metered = name != JOURNAL_READ;
+        if metered {
+            if self.calls.get() >= HOST_CALLS {
+                return Err(format!("Sandbox execution exceeds {HOST_CALLS} host calls"));
+            }
+            self.calls.set(self.calls.get() + 1);
+        }
+        let seq = self.next_seq();
+        let entry = self.entry.clone();
+        let outbox = self.outbox.clone();
+        let slots = self.slots.clone();
+        let generation = self.generation;
+        Ok(Box::pin(async move {
+            let _slot = slots
+                .acquire_owned()
+                .await
+                .map_err(|_| "host call slots closed".to_owned())?;
+            let receiver = entry
+                .await_result(seq)
+                .ok_or_else(|| "Sandbox execution is stopping".to_owned())?;
+            send_host_call(&outbox, generation, &entry, seq, name, args);
+            let outcome = receiver.await;
+            settle(
+                outcome,
+                ResultReceipt {
+                    outbox,
+                    generation,
+                    handle: entry.handle.clone(),
+                    seq,
+                },
+            )
+        }))
+    }
+
+    fn inline_batch(&self, args: String) -> Result<HostText, String> {
+        let args = host_arguments(args)?;
+        let seq = self.next_seq();
+        let receiver = self
+            .entry
+            .await_result(seq)
+            .ok_or_else(|| "Sandbox execution is stopping".to_owned())?;
+        self.lease.park_for_inline();
+        send_host_call(
+            &self.outbox,
+            self.generation,
+            &self.entry,
+            seq,
+            "inlineBatch".to_owned(),
+            args,
+        );
+        // This synchronous bridge cannot yield back to the enclosing Tokio task to renew its budget.
+        let outcome = block_on(tokio::task::unconstrained(receiver));
+        self.entry.inline_settlement_finished();
+        if !self.lease.resume_after_inline() {
+            return Err("Sandbox execution is stopping".to_owned());
+        }
+        settle(
+            outcome,
+            ResultReceipt {
+                outbox: self.outbox.clone(),
+                generation: self.generation,
+                handle: self.entry.handle.clone(),
+                seq,
+            },
+        )
+    }
+}
+
+pub struct Executor {
+    pub generation: u32,
+    pub user_tier: bool,
+    pub snapshot: Arc<Snapshot>,
+    pub outbox: Outbox,
+    pub cpu: Arc<LaneSlots>,
+    code_cache: Arc<CodeCache>,
+    tokio: tokio::runtime::Runtime,
+}
+
 fn bounded(mut message: String) -> String {
     truncate_utf8(&mut message, MESSAGE_BYTES);
     message
 }
 
-type Failure = (Phase, String);
-
-/// A guest that ended without an answer: it was stopped, or it broke its own engine.
-fn broken(error: wasmtime::Error) -> Failure {
-    let overflowed = matches!(
-        error.downcast_ref::<wasmtime::Trap>(),
-        Some(wasmtime::Trap::StackOverflow)
-    );
-    let message = if overflowed {
-        "RangeError: Maximum call stack size exceeded".to_owned()
-    } else {
-        format!("The script stopped unexpectedly: {error}")
-    };
-    (Phase::Execution, message)
-}
-
-/// The compiled script and its inline source map, which the script itself has no use for.
-fn split_source(source: &str) -> (&str, String) {
-    let Some(start) = source.rfind(SOURCE_MAP) else {
-        return (source, String::new());
-    };
-    let map = source[start + SOURCE_MAP.len()..]
-        .split_once("base64,")
-        .map(|(_, map)| map.trim().to_owned())
-        .unwrap_or_default();
-    (&source[..start], map)
-}
-
-#[derive(Deserialize)]
-struct Mode {
-    mode: Option<String>,
-}
-
-/// A declaration may not observe anything outside itself even while it loads, and only its own run
-/// installs the guard that makes that an error.
-fn is_declaration(input: &RawValue) -> bool {
-    serde_json::from_str::<Mode>(input.get())
-        .is_ok_and(|input| input.mode.as_deref() == Some("declaration"))
-}
-
-pub struct Executor {
-    generation: u32,
-    user_trust: bool,
-    runtime: Arc<Runtime>,
-    outbox: Outbox,
-    cpu: Arc<LaneSlots>,
-    images: Arc<ImageCache>,
-    tokio: tokio::runtime::Runtime,
-}
-
 impl Executor {
     pub fn new(
         generation: u32,
-        user_trust: bool,
-        runtime: Arc<Runtime>,
+        user_tier: bool,
+        snapshot: Arc<Snapshot>,
         outbox: Outbox,
         cpu: Arc<LaneSlots>,
-        images: Arc<ImageCache>,
+        code_cache: Arc<CodeCache>,
     ) -> Self {
         let tokio = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -336,13 +475,17 @@ impl Executor {
             .expect("tokio runtime");
         Self {
             generation,
-            user_trust,
-            runtime,
+            user_tier,
+            snapshot,
             outbox,
             cpu,
-            images,
+            code_cache,
             tokio,
         }
+    }
+
+    pub fn block_on<F: Future>(&self, future: F) -> F::Output {
+        self.tokio.block_on(future)
     }
 
     pub fn execute(&self, run: &Run, entry: &Arc<Entry>) -> Finished {
@@ -354,48 +497,137 @@ impl Executor {
             }
             .without_run();
         }
+        let _enter = self.tokio.enter();
+        let budget = Arc::new(ArrayBufferBudget {
+            used: AtomicUsize::new(0),
+            refused: AtomicBool::new(false),
+            peak: AtomicUsize::new(0),
+            limit: run.limits.external_bytes as usize,
+        });
+        let peak = PeakMemory::default();
+        // SAFETY: the vtable matches ArrayBufferBudget and the Arc is released by drop_budget.
+        let allocator =
+            unsafe { v8::new_rust_allocator(Arc::into_raw(budget.clone()), &ALLOCATOR) };
+        let params = v8::CreateParams::default()
+            .heap_limits(0, run.limits.heap_bytes as usize)
+            .array_buffer_allocator(allocator.make_shared());
+        let specifier = ModuleSpecifier::parse(&format!("ryot-module:/{}.js", run.module.sha256))
+            .expect("module specifier");
+        let rejection = ResolutionRejection::default();
         let console = Rc::new(RefCell::new(ConsoleCollector::default()));
-        let lease = CpuLease::new(entry.clone(), self.cpu.clone(), run.lane);
-        let host = Rc::new(HostLink::new(
-            entry.clone(),
-            lease.clone(),
-            self.outbox.clone(),
-            self.generation,
-        ));
+        let creation = self.block_on(self.cpu.acquire(run.lane));
+        let creation_wait = creation.waited();
+        let runtime = JsRuntime::try_new(RuntimeOptions {
+            startup_snapshot: Some(self.snapshot.bytes),
+            extensions: vec![ryot::init()],
+            module_loader: Some(Rc::new(ExecutionLoader {
+                snapshot: self.snapshot.clone(),
+                module: specifier.clone(),
+                sha256: digest,
+                source: RefCell::new(Some(run.module.source.clone())),
+                code_cache: self.code_cache.clone(),
+                rejection: rejection.clone(),
+            })),
+            create_params: Some(params),
+            ..Default::default()
+        });
+        drop(creation);
+        let mut runtime = match runtime {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                return Outcome::Failed {
+                    phase: Phase::Evaluation,
+                    message: bounded(error.to_string()),
+                }
+                .without_run();
+            }
+        };
+        runtime
+            .v8_isolate()
+            .set_allow_wasm_code_generation_callback(deny_wasm);
+        runtime.v8_isolate().set_oom_error_handler(out_of_memory);
+        runtime.v8_isolate().add_gc_prologue_callback(
+            sample_before_collection,
+            std::ptr::from_ref(&peak).cast_mut().cast(),
+            v8::GCType::kGCTypeAll,
+        );
+        {
+            let entry = entry.clone();
+            let budget = budget.clone();
+            let heap = run.limits.heap_bytes;
+            let extensions = Cell::new(0);
+            runtime.add_near_heap_limit_callback(move |current, _initial| {
+                // V8 also gives up here when collecting garbage freed no room for a buffer.
+                match budget.exhausted() {
+                    Some(message) => entry.exceed(LimitKind::External, message),
+                    None => entry.exceed(
+                        LimitKind::Heap,
+                        format!("heap limit of {heap} bytes exceeded"),
+                    ),
+                }
+                if extensions.get() == HEAP_EXTENSIONS {
+                    return current;
+                }
+                extensions.set(extensions.get() + 1);
+                current + HEAP_HEADROOM
+            });
+        }
+        let lease = CpuLease::new(entry.clone(), self.cpu.clone(), run.lane, creation_wait);
+        {
+            let state = runtime.op_state();
+            let mut state = state.borrow_mut();
+            state.put(ConsoleSinkHandle(console.clone()));
+            state.put(ExecutionClock(Instant::now()));
+            state.put(rejection);
+            state.put(Bridge(Rc::new(HostLink {
+                entry: entry.clone(),
+                lease: lease.clone(),
+                outbox: self.outbox.clone(),
+                generation: self.generation,
+                next: Cell::new(1),
+                calls: Cell::new(0),
+                slots: Arc::new(Semaphore::new(CONCURRENT_HOST_CALLS)),
+            })));
+        }
         {
             let clock = ThreadClock::current();
-            entry.state().meter = Some(Meter {
+            let mut state = entry.state();
+            state.isolate = Some(runtime.v8_isolate().thread_safe_handle());
+            state.meter = Some(Meter {
                 clock,
                 cpu_start: clock.elapsed(),
                 started: Instant::now(),
                 paused: Default::default(),
                 paused_since: None,
             });
+            if state.stopping.is_some() {
+                state.terminate_isolate();
+            }
         }
-        let (source, source_map) = split_source(&run.module.source);
-        let state = || {
-            RunState::new(
-                entry.clone(),
-                host.clone(),
-                console.clone(),
-                source_map.clone(),
-            )
-        };
-        let mut guest = None;
-        let result = self.tokio.block_on(Admitted::new(lease.clone(), async {
+
+        let input = run.input.get().to_owned();
+        let user_tier = self.user_tier;
+        let result = self.block_on(Admitted::new(lease.clone(), async {
             tokio::select! {
                 biased;
-                result = async {
-                    let guest = guest.insert(self.prepare(run, source, &digest, state).map_err(broken)?);
-                    self.drive(guest, &host, run.input.get()).await
-                } => Some(result),
+                result = drive(&mut runtime, user_tier, &specifier, input) => Some(result),
                 () = entry.abort.notified() => None,
             }
         }));
-        let memory_bytes = guest.as_ref().map_or(0, Guest::grown_bytes);
-        entry.state().finished = true;
-        drop(guest);
-        host.started.borrow_mut().clear();
+
+        let console = std::mem::take(&mut *console.borrow_mut()).into_console();
+        peak.sample(runtime.v8_isolate());
+        {
+            let mut state = entry.state();
+            state.finished = true;
+            state.isolate = None;
+        }
+        drop(runtime);
+        let interrupt = entry.state().interrupt.take();
+        if let Some(pointer) = interrupt {
+            // SAFETY: the interrupt never ran, so this is the only owner of the leaked Arc.
+            unsafe { drop(Arc::from_raw(pointer as *const Entry)) };
+        }
 
         let state = entry.state();
         let outcome = match state.stopping.as_ref().map(|stopping| &stopping.cause) {
@@ -404,7 +636,15 @@ impl Executor {
                 limit: *kind,
                 message: message.clone(),
             },
+            None if let Some(message) = budget.exhausted() => Outcome::Limit {
+                limit: LimitKind::External,
+                message,
+            },
             None => match result {
+                Some(Ok(value)) if value.len() > RESULT_BYTES => Outcome::Failed {
+                    phase: Phase::Result,
+                    message: format!("result exceeds {RESULT_BYTES} bytes"),
+                },
                 Some(Ok(value)) => match RawValue::from_string(value) {
                     Ok(value) => Outcome::Completed { value },
                     Err(error) => Outcome::Failed {
@@ -423,98 +663,84 @@ impl Executor {
             },
         };
         let usage = Usage {
-            memory_bytes,
+            heap_bytes: peak.heap.load(Ordering::SeqCst) as u64,
+            external_bytes: peak
+                .external
+                .load(Ordering::SeqCst)
+                .max(budget.peak.load(Ordering::SeqCst)) as u64,
             cpu_wait_ms: lease.waited_ms(),
         };
-        let console = std::mem::take(&mut *console.borrow_mut()).into_console();
         (outcome, console, usage)
-    }
-
-    /// Starts an instance that has the script, already loaded when that is the same for every run.
-    fn prepare(
-        &self,
-        run: &Run,
-        source: &str,
-        digest: &str,
-        state: impl Fn() -> RunState,
-    ) -> wasmtime::Result<Guest> {
-        let specifier = format!("ryot-module:/{digest}.js");
-        let unloaded = || {
-            let mut guest = self.runtime.start(state())?;
-            guest.set_script(&specifier, source)?;
-            Ok(guest)
-        };
-        if is_declaration(&run.input) {
-            return unloaded();
-        }
-        match self.images.get(digest) {
-            Some(Loaded::Image(image)) => return self.runtime.start_from(&image, state()),
-            Some(Loaded::EachRun) => return unloaded(),
-            None => {}
-        }
-        let mut guest: Guest = unloaded()?;
-        if matches!(guest.preload(), Ok(true)) {
-            let image = self.runtime.capture(&guest, state())?;
-            self.images.insert(digest, Loaded::Image(Arc::new(image)));
-            return Ok(guest);
-        }
-        if guest.state_mut().entry.stopped() {
-            return Err(wasmtime::Error::msg("the run was stopped"));
-        }
-        drop(guest);
-        self.images.insert(digest, Loaded::EachRun);
-        unloaded()
-    }
-
-    async fn drive(
-        &self,
-        guest: &mut Guest,
-        host: &HostLink,
-        input: &str,
-    ) -> Result<String, Failure> {
-        guest.begin(self.user_trust, input).map_err(broken)?;
-        let mut settling: FuturesUnordered<Settling> = FuturesUnordered::new();
-        loop {
-            let next = guest.turn().map_err(broken)?;
-            settling.extend(host.started.borrow_mut().drain(..));
-            let due = match next {
-                Turn::Done => {
-                    let text = guest.finish(RESULT_BYTES + 1).map_err(broken)?;
-                    return completion(text);
-                }
-                Turn::Idle if settling.is_empty() => {
-                    return Err((
-                        Phase::Execution,
-                        "The script waits for something that never happens".to_owned(),
-                    ));
-                }
-                Turn::Idle => None,
-                Turn::Timer(delay) => {
-                    Some(Duration::try_from_secs_f64(delay / 1e3).unwrap_or(Duration::MAX))
-                }
-            };
-            let answered = tokio::select! {
-                biased;
-                answered = settling.next(), if !settling.is_empty() => answered,
-                () = tokio::time::sleep(due.unwrap_or_default()), if due.is_some() => None,
-            };
-            if let Some((id, answer)) = answered {
-                guest
-                    .settle(id, answer.reply, &answer.text)
-                    .map_err(broken)?;
-            }
-        }
     }
 }
 
-/// Splits the bootstrap's status letter from the result behind it.
-fn completion(text: Result<String, usize>) -> Result<String, Failure> {
-    let mut text = text.map_err(|_| {
+async fn drive(
+    runtime: &mut JsRuntime,
+    user_tier: bool,
+    specifier: &ModuleSpecifier,
+    input: String,
+) -> Result<String, (Phase, String)> {
+    let start = runtime
+        .execute_script(
+            "ryot:lockdown",
+            format!("globalThis.__ryotLockdown({user_tier})"),
+        )
+        .map_err(|error| (Phase::Evaluation, error.to_string()))?;
+    let (start, arguments) = {
+        deno_core::scope!(scope, runtime);
+        let start = v8::Local::new(scope, start);
+        let start = v8::Local::<v8::Function>::try_from(start).map_err(|_| {
+            (
+                Phase::Evaluation,
+                "sandbox bootstrap is unavailable".to_owned(),
+            )
+        })?;
+        let specifier: v8::Local<v8::Value> = v8::String::new(scope, specifier.as_str())
+            .expect("module specifier")
+            .into();
+        let input: v8::Local<v8::Value> = v8::String::new(scope, &input)
+            .ok_or_else(|| (Phase::Execution, "input is too large".to_owned()))?
+            .into();
         (
+            v8::Global::new(scope, start),
+            [
+                v8::Global::new(scope, specifier),
+                v8::Global::new(scope, input),
+            ],
+        )
+    };
+    let call = runtime.call_with_args(&start, &arguments);
+    let value = runtime
+        .with_event_loop_promise(Box::pin(call), PollEventLoopOptions::default())
+        .await
+        .map_err(|error| (Phase::Execution, error.to_string()))?;
+    deno_core::scope!(scope, runtime);
+    let value = v8::Local::new(scope, value);
+    let text = v8::Local::<v8::String>::try_from(value)
+        .ok()
+        .filter(|text| text.length() <= RESULT_BYTES + 1)
+        .ok_or_else(|| {
+            (
+                Phase::Execution,
+                "sandbox bootstrap returned no result".to_owned(),
+            )
+        })?;
+    completion(text.utf8_length(scope), || text.to_rust_string_lossy(scope))
+}
+
+/// Converts the bootstrap's status-prefixed result after checking its UTF-8 size, so an oversized
+/// string is rejected before Rust copies it and the accepted one is copied once.
+fn completion(
+    utf8_length: usize,
+    materialize: impl FnOnce() -> String,
+) -> Result<String, (Phase, String)> {
+    if utf8_length > RESULT_BYTES + 1 {
+        return Err((
             Phase::Result,
             format!("result exceeds {RESULT_BYTES} bytes"),
-        )
-    })?;
+        ));
+    }
+    let mut text = materialize();
     let status = text.chars().next();
     text.drain(..status.map_or(0, char::len_utf8));
     match status {
@@ -536,19 +762,45 @@ mod tests {
             "host-call-name-length".to_owned(),
             crate::protocol::Limits::minimal(),
         ));
-        let lease = CpuLease::new(
-            entry.clone(),
-            LaneSlots::new(1),
-            crate::protocol::Lane::Interactive,
-        );
-        let host = HostLink::new(entry, lease, Outbox::default(), 1);
-        let args = || Some("null".to_owned());
+        let host = HostLink {
+            lease: CpuLease::new(
+                entry.clone(),
+                LaneSlots::new(1),
+                crate::protocol::Lane::Interactive,
+                std::time::Duration::ZERO,
+            ),
+            entry,
+            outbox: Outbox::default(),
+            generation: 1,
+            next: Cell::new(1),
+            calls: Cell::new(0),
+            slots: Arc::new(Semaphore::new(CONCURRENT_HOST_CALLS)),
+        };
 
-        assert!(host.check(Some("😀".repeat(64)), args()).is_ok());
+        assert!(host.call("😀".repeat(64), "null".to_owned()).is_ok());
         assert!(matches!(
-            host.check(Some("😀".repeat(65)), args()),
+            host.call("😀".repeat(65), "null".to_owned()),
             Err(message) if message == "Host function names must be 1..128 UTF-16 code units"
         ));
+    }
+
+    #[test]
+    fn done_text_is_measured_before_materialization() {
+        let characters = RESULT_BYTES / 3;
+        let fits = format!("c{}", "€".repeat(characters));
+        assert_eq!(
+            completion(fits.len(), || fits.clone()).map(|text| text.len()),
+            Ok(3 * characters)
+        );
+        assert_eq!(
+            completion(1 + 3 * (characters + 1), || unreachable!(
+                "oversized text was copied"
+            )),
+            Err((
+                Phase::Result,
+                format!("result exceeds {RESULT_BYTES} bytes")
+            ))
+        );
     }
 
     #[test]

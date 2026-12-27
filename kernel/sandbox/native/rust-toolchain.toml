@@ -1,5 +1,3 @@
 [toolchain]
 channel = "1.100.1"
 profile = "default"
-components = ["llvm-tools"]
-targets = ["wasm32-unknown-unknown"]

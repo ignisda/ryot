@@ -35,6 +35,26 @@ impl ChunkedType {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Tier {
+    Core,
+    Data,
+    Full,
+}
+
+impl Tier {
+    pub const ALL: [Tier; 3] = [Tier::Core, Tier::Data, Tier::Full];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Tier::Core => "core",
+            Tier::Data => "data",
+            Tier::Full => "full",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Lane {
@@ -55,8 +75,9 @@ impl Lane {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Limits {
     pub cpu_ms: u64,
+    pub heap_bytes: u64,
     pub deadline_ms: u64,
-    pub memory_bytes: u64,
+    pub external_bytes: u64,
 }
 
 #[cfg(test)]
@@ -64,8 +85,9 @@ impl Limits {
     pub(crate) fn minimal() -> Self {
         Self {
             cpu_ms: 1,
+            heap_bytes: 1,
             deadline_ms: 1,
-            memory_bytes: 1,
+            external_bytes: 1,
         }
     }
 }
@@ -100,6 +122,7 @@ pub struct Run {
     pub generation: u32,
     pub handle: String,
     pub seq: u64,
+    pub tier: Tier,
     pub lane: Lane,
     pub input: Box<RawValue>,
     pub module: Module,
@@ -234,7 +257,7 @@ struct GenerationFrame {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handle: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    runtime_bytes: Option<u64>,
+    heap_headroom_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     seccomp_only: Option<bool>,
 }
@@ -266,7 +289,8 @@ pub enum Phase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LimitKind {
-    Memory,
+    Heap,
+    External,
     Cpu,
     Deadline,
 }
@@ -338,7 +362,8 @@ pub struct Console {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Usage {
-    pub memory_bytes: u64,
+    pub heap_bytes: u64,
+    pub external_bytes: u64,
     pub cpu_wait_ms: u64,
 }
 
@@ -394,7 +419,7 @@ pub enum Inbound {
 pub enum Outbound {
     Ready {
         generation: u32,
-        runtime_bytes: u64,
+        heap_headroom_bytes: u64,
         seccomp_only: bool,
     },
     HostCall {
@@ -493,7 +518,8 @@ fn check_run(run: &Run) -> Result<(), PayloadError> {
     let limits = &run.limits;
     check_range("cpuMs", limits.cpu_ms, 1, 600_000)?;
     check_range("deadlineMs", limits.deadline_ms, 1, 600_000)?;
-    check_range("memoryBytes", limits.memory_bytes, 8 * MIB, 1024 * MIB)
+    check_range("heapBytes", limits.heap_bytes, 8 * MIB, 1024 * MIB)?;
+    check_range("externalBytes", limits.external_bytes, MIB, 1024 * MIB)
 }
 
 fn check_part(part: &Part) -> Result<(), PayloadError> {
@@ -621,12 +647,12 @@ pub fn decode_outbound(payload: &[u8]) -> Result<Outbound, PayloadError> {
                 generation,
                 reason: None,
                 handle: None,
-                runtime_bytes: Some(runtime_bytes),
+                heap_headroom_bytes: Some(heap_headroom_bytes),
                 seccomp_only: Some(seccomp_only),
                 ..
             } => Ok(Outbound::Ready {
                 generation,
-                runtime_bytes,
+                heap_headroom_bytes,
                 seccomp_only,
             }),
             _ => Err(invalid("ready carries unexpected fields")),
@@ -636,7 +662,7 @@ pub fn decode_outbound(payload: &[u8]) -> Result<Outbound, PayloadError> {
                 generation,
                 reason: Some(reason),
                 handle: None,
-                runtime_bytes: None,
+                heap_headroom_bytes: None,
                 seccomp_only: None,
                 ..
             } => {
@@ -654,7 +680,7 @@ pub fn decode_outbound(payload: &[u8]) -> Result<Outbound, PayloadError> {
                 generation,
                 reason: Some(reason),
                 handle: Some(handle),
-                runtime_bytes: None,
+                heap_headroom_bytes: None,
                 seccomp_only: None,
                 ..
             } if reason == "termination-ignored" && valid_handle(&handle) => {
@@ -786,14 +812,14 @@ pub fn encode_outbound(frame: &Outbound) -> Vec<u8> {
     match frame {
         Outbound::Ready {
             generation,
-            runtime_bytes,
+            heap_headroom_bytes,
             seccomp_only,
         } => to_json(&GenerationFrame {
             kind: FrameType::Ready,
             generation: *generation,
             reason: None,
             handle: None,
-            runtime_bytes: Some(*runtime_bytes),
+            heap_headroom_bytes: Some(*heap_headroom_bytes),
             seccomp_only: Some(*seccomp_only),
         }),
         Outbound::Draining { generation, reason } => to_json(&GenerationFrame {
@@ -807,7 +833,7 @@ pub fn encode_outbound(frame: &Outbound) -> Vec<u8> {
                 .to_owned(),
             ),
             handle: None,
-            runtime_bytes: None,
+            heap_headroom_bytes: None,
             seccomp_only: None,
         }),
         Outbound::Fatal { generation, handle } => to_json(&GenerationFrame {
@@ -815,7 +841,7 @@ pub fn encode_outbound(frame: &Outbound) -> Vec<u8> {
             generation: *generation,
             reason: Some("termination-ignored".to_owned()),
             handle: Some(handle.clone()),
-            runtime_bytes: None,
+            heap_headroom_bytes: None,
             seccomp_only: None,
         }),
         Outbound::HostCall {
@@ -866,6 +892,7 @@ impl Run {
     pub fn new(
         generation: u32,
         handle: String,
+        tier: Tier,
         lane: Lane,
         input: Box<RawValue>,
         module: Module,
@@ -876,6 +903,7 @@ impl Run {
             generation,
             handle,
             seq: 0,
+            tier,
             lane,
             input,
             module,

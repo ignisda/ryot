@@ -3,12 +3,12 @@ use std::os::unix::net::UnixStream;
 
 use ryot_sandboxd::config::Config;
 use ryot_sandboxd::os::ResidentMemory;
-use ryot_sandboxd::runtime::Runtime;
-use ryot_sandboxd::server;
+use ryot_sandboxd::snapshots::Snapshot;
+use ryot_sandboxd::{init_v8, server};
 
 const SOCKET_FD: i32 = 3;
 const EXIT_USAGE: i32 = 64;
-const EXIT_RUNTIME: i32 = 66;
+const EXIT_SNAPSHOT: i32 = 66;
 #[cfg(target_os = "linux")]
 const EXIT_CONFINEMENT: i32 = 71;
 
@@ -31,8 +31,8 @@ fn main() {
             .unwrap_or_else(|error| fail(EXIT_CONFINEMENT, &error));
     }
 
-    let runtime = Runtime::load(&config.runtime, config.threads * 2)
-        .unwrap_or_else(|error| fail(EXIT_RUNTIME, &error));
+    let snapshot = Snapshot::load(&config.snapshots, config.tier)
+        .unwrap_or_else(|error| fail(EXIT_SNAPSHOT, &error));
 
     // SAFETY: fstat only writes into the provided buffer.
     let is_socket = unsafe {
@@ -54,9 +54,10 @@ fn main() {
 
     #[cfg(not(target_os = "linux"))]
     let seccomp_only = false;
+    init_v8();
     std::process::exit(server::serve(
         config,
-        runtime,
+        snapshot,
         resident,
         socket,
         seccomp_only,

@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use ryot_sandboxd::protocol::{
     Assembled, Assembly, ChunkedType, HostOutcome, Inbound, Lane, LimitKind, Limits, Module,
-    Outbound, Outcome, PART_BYTES, Phase, Run, decode_outbound, encode_inbound, frame, read_frame,
-    split,
+    Outbound, Outcome, PART_BYTES, Phase, Run, Tier, decode_outbound, encode_inbound, frame,
+    read_frame, split,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -19,13 +19,13 @@ use serde_json::value::RawValue;
 pub const GENERATION: u32 = 1;
 pub const MIB: u64 = 1024 * 1024;
 
-pub fn runtime() -> &'static str {
-    concat!(env!("OUT_DIR"), "/runtime.cwasm")
+pub fn snapshots() -> &'static str {
+    env!("OUT_DIR")
 }
 
-pub fn large_memory_limits() -> Limits {
+pub fn large_heap_limits() -> Limits {
     Limits {
-        memory_bytes: 256 * MIB,
+        heap_bytes: 256 * MIB,
         ..limits()
     }
 }
@@ -33,8 +33,9 @@ pub fn large_memory_limits() -> Limits {
 pub fn limits() -> Limits {
     Limits {
         cpu_ms: 5_000,
+        heap_bytes: 64 * MIB,
         deadline_ms: 10_000,
-        memory_bytes: 96 * MIB,
+        external_bytes: 32 * MIB,
     }
 }
 
@@ -57,10 +58,11 @@ pub fn raw(value: Value) -> Box<RawValue> {
     RawValue::from_string(value.to_string()).expect("json")
 }
 
-pub fn run(handle: &str, source: &str, input: Value, limits: Limits) -> Box<Run> {
+pub fn run(handle: &str, tier: Tier, source: &str, input: Value, limits: Limits) -> Box<Run> {
     Box::new(Run::new(
         GENERATION,
         handle.to_owned(),
+        tier,
         Lane::Interactive,
         raw(input),
         module(source),
@@ -68,8 +70,8 @@ pub fn run(handle: &str, source: &str, input: Value, limits: Limits) -> Box<Run>
     ))
 }
 
-pub fn run_frame(handle: &str, source: &str, input: Value, limits: Limits) -> Inbound {
-    Inbound::Run(run(handle, source, input, limits))
+pub fn run_frame(handle: &str, tier: Tier, source: &str, input: Value, limits: Limits) -> Inbound {
+    Inbound::Run(run(handle, tier, source, input, limits))
 }
 
 pub struct Sidecar {
@@ -111,15 +113,16 @@ impl Done {
     }
 }
 
-pub fn command(extra: &[&str]) -> Command {
+pub fn command(tier: Tier, extra: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ryot-sandboxd"));
     command
         .args([
             "--generation",
             &GENERATION.to_string(),
-            "--runtime",
-            runtime(),
+            "--snapshots",
+            snapshots(),
         ])
+        .args(["--tier", tier.as_str()])
         .args(extra)
         .env_clear()
         .stdin(Stdio::null())
@@ -171,8 +174,8 @@ pub fn attach(mut command: Command) -> Sidecar {
     sidecar
 }
 
-pub fn spawn(extra: &[&str]) -> Sidecar {
-    attach(command(extra))
+pub fn spawn(tier: Tier, extra: &[&str]) -> Sidecar {
+    attach(command(tier, extra))
 }
 
 impl Sidecar {
@@ -300,20 +303,20 @@ impl Sidecar {
     }
 
     pub fn start_limited(&mut self, handle: &str, source: &str, limits: Limits) {
-        self.send(&run_frame(handle, source, Value::Null, limits));
+        self.send(&run_frame(handle, Tier::Core, source, Value::Null, limits));
     }
 
     pub fn finish_plain(&mut self, handle: &str) -> Done {
         self.finish(handle, |name, _| panic!("unexpected host call {name}"))
     }
 
-    pub fn execute(&mut self, source: &str, input: Value) -> Done {
-        self.execute_with(source, input, limits())
+    pub fn execute(&mut self, tier: Tier, source: &str, input: Value) -> Done {
+        self.execute_with(tier, source, input, limits())
     }
 
-    pub fn execute_with(&mut self, source: &str, input: Value, limits: Limits) -> Done {
+    pub fn execute_with(&mut self, tier: Tier, source: &str, input: Value, limits: Limits) -> Done {
         let handle = format!("h{:x}", rand_suffix());
-        self.send(&run_frame(&handle, source, input, limits));
+        self.send(&run_frame(&handle, tier, source, input, limits));
         self.finish_plain(&handle)
     }
 
