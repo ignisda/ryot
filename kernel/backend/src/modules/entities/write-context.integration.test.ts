@@ -5,11 +5,11 @@ import {
 	type DefinitionOwner,
 	definitionOwner,
 } from "@ryot-io/contract/modules/plugins/references";
-import { SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
+import { ImportRunId, SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 
@@ -186,3 +186,74 @@ layer(DomainWriteChecksLive.pipe(Layer.provideMerge(revisionDatabaseLayer)))((te
 			}),
 	);
 });
+
+withLayer(() => DomainWriteChecksLive.pipe(Layer.provideMerge(revisionDatabaseLayer))).effect(
+	"only the current upgrade run can use its system plugin for a disabled account",
+	() =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const sandbox = yield* SandboxRepository;
+			const installed = yield* installRevisionPackage(revisionPackage("upgrade-test"));
+			const [script] = yield* session.run((db) =>
+				db
+					.select({ id: tables.sandboxScript.id })
+					.from(tables.sandboxScript)
+					.where(eq(tables.sandboxScript.slug, "upgrade-test-provider.details")),
+			);
+			assert(script);
+			const scriptId = SandboxScriptId.make(script.id);
+			const ownerSubject = { userId, type: "user" as const };
+			const subject = { ...ownerSubject, importRunId: ImportRunId.make("upgrade") };
+			const pin = sandbox.getScriptPin(scriptId, undefined, subject);
+			yield* session.run((db) =>
+				db.update(tables.user).set({ disabledAt: new Date() }).where(eq(tables.user.id, userId)),
+			);
+			yield* session.run((db) =>
+				db
+					.insert(tables.importRun)
+					.values({
+						userId,
+						source: "fixture",
+						admissionKey: "part",
+						id: subject.importRunId,
+						pluginInstallationId: installed.installation.id,
+					}),
+			);
+			expect(yield* pin).toBeNull();
+			yield* session.run((db) =>
+				db
+					.insert(tables.upgradeOutcome)
+					.values({
+						userId,
+						name: "Item",
+						sourceId: "item",
+						status: "pending",
+						admissionKey: "part",
+						category: "activity",
+						sourceKind: "fixture",
+					}),
+			);
+			expect(yield* pin).not.toBeNull();
+			expect(yield* sandbox.getScriptPin(scriptId, undefined, ownerSubject)).toBeNull();
+			yield* session.run((db) =>
+				db.update(tables.upgradeOutcome).set({ runId: subject.importRunId }),
+			);
+			const admitted = yield* pin;
+			assert(admitted);
+			const checks = yield* DomainWriteChecks;
+			const writeContext = yield* Schema.decodeEffect(ScriptExecutionPrincipal)({
+				...admitted,
+				subject,
+			});
+			const owner = definitionOwner(installed.pluginId);
+			yield* checks.check({ writeContext }, owner, userId);
+			assertExitFails(
+				yield* Effect.exit(
+					checks.check({ writeContext: { ...writeContext, subject: ownerSubject } }, owner, userId),
+				),
+				new DbError({ message: "Current domain write account authority is unavailable" }),
+			);
+			yield* session.run((db) => db.update(tables.importRun).set({ status: "completed" }));
+			expect(yield* pin).toBeNull();
+		}),
+);

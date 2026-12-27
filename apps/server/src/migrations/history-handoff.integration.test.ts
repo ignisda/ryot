@@ -37,9 +37,6 @@ const handOff = (
 		}),
 	);
 
-const admittedOrNot = (outcome: "source-not-ready" | "source-unavailable") => (userId: string) =>
-	userId === "user-a" ? "admitted" : outcome;
-
 const decodeDocument = (part: undefined | HistoryPart) =>
 	Schema.decodeEffect(Schema.fromJsonString(Schema.Array(MediaHistoryItem)))(
 		new TextDecoder().decode(part?.bytes),
@@ -48,14 +45,14 @@ const decodeDocument = (part: undefined | HistoryPart) =>
 withLayer(() =>
 	Layer.provideMerge(AuthRepository.layer, legacyDatabaseLayer("legacy_history_handoff")),
 ).effect(
-	"admits each user's history under its parts' hashes across failures, deferrals and restarts, keeps disabled users' rows until they are enabled, and drops the staging once no rows remain",
+	"admits each user's history under its parts' hashes across failures, deferrals and restarts, runs disabled users last without enabling them, and drops staging",
 	() =>
 		withReservedConnection((connection) =>
 			Effect.gen(function* () {
 				yield* seedLegacyHistory(connection);
 				yield* migrateLegacyHistory(connection);
 				yield* connection.executeRaw(
-					`UPDATE "user" SET "disabled_at" = now() WHERE "id" = 'user-c'`,
+					`UPDATE "user" SET "disabled_at" = now() WHERE "id" = 'user-b'`,
 					[],
 				);
 				const handoffReports = () =>
@@ -72,16 +69,9 @@ withLayer(() =>
 						undefined,
 					);
 
-				const stagedUsers = () =>
-					connection.execute(
-						`SELECT DISTINCT "user_id" AS "userId" FROM "legacy_history_handoff" ORDER BY "user_id"`,
-						[],
-						undefined,
-					);
-
 				const deferred: Array<{ userId: string; part: HistoryPart }> = [];
 				yield* handOff(deferred, (userId) => (userId === "user-a" ? "admitted" : "failed"));
-				expect(deferred.map(({ userId }) => userId)).toEqual(["user-a", "user-b"]);
+				expect(deferred.map(({ userId }) => userId)).toEqual(["user-a", "user-c"]);
 				expect(yield* stagingPresent()).toEqual([{ present: true }]);
 				expect(yield* handoffReports()).toEqual([]);
 				expect(yield* decodeDocument(deferred[0]?.part)).toEqual([
@@ -99,7 +89,7 @@ withLayer(() =>
 					},
 				]);
 
-				const [userAPart, userBPart] = deferred.map(({ part }) => part);
+				const [userAPart, userCPart] = deferred.map(({ part }) => part);
 				const hash = new CryptoHasher("sha256").update(userAPart?.bytes ?? "").digest("hex");
 				expect(userAPart).toMatchObject({
 					hash,
@@ -138,10 +128,10 @@ withLayer(() =>
 					),
 				).toEqual([{ entity_id: "show", reason: "partial" }]);
 				const waiting: Array<{ userId: string; part: HistoryPart }> = [];
-				yield* handOff(waiting, admittedOrNot("source-not-ready"));
+				yield* handOff(waiting, (id) => (id === "user-a" ? "admitted" : "source-not-ready"));
 				expect(waiting).toEqual<unknown>([
 					{ part: userAPart, userId: "user-a" },
-					{ part: userBPart, userId: "user-b" },
+					{ part: userCPart, userId: "user-c" },
 				]);
 				expect(yield* stagingPresent()).toEqual([{ present: true }]);
 				expect(yield* handoffReports()).toEqual([]);
@@ -151,11 +141,12 @@ withLayer(() =>
 					[],
 				);
 				const resumed: Array<{ userId: string; part: HistoryPart }> = [];
-				yield* handOff(resumed, admittedOrNot("source-unavailable"));
-				expect(resumed.map(({ userId }) => userId)).toEqual(["user-b"]);
+				yield* handOff(resumed, (id) => (id === "user-b" ? "source-unavailable" : "admitted"));
+				expect(resumed.map(({ userId }) => userId)).toEqual(["user-c", "user-b", "user-d"]);
 				expect(
 					yield* connection.execute(
-						`SELECT user_id,status,reason FROM upgrade_outcome WHERE user_id IN ('user-b','user-d') ORDER BY user_id`,
+						`SELECT user_id,status,reason FROM upgrade_outcome o JOIN "user" u ON u.id=o.user_id
+						WHERE u.disabled_at IS NOT NULL ORDER BY user_id`,
 						[],
 						undefined,
 					),
@@ -163,42 +154,20 @@ withLayer(() =>
 					{ user_id: "user-b", status: "attention", reason: "unavailable" },
 					{ user_id: "user-d", status: "pending", reason: "waiting" },
 				]);
-				expect(yield* stagedUsers()).toEqual([{ userId: "user-c" }, { userId: "user-d" }]);
-				const firstReports = [
-					{ count: 1, message: "Media history import run(s) hold handed-off records" },
-					{
-						count: 2,
-						message:
-							"disabled user(s) keep their handed-off records staged until they are enabled and the server restarts",
-					},
+				expect(yield* stagingPresent()).toEqual([{ present: false }]);
+				expect(yield* handoffReports()).toEqual([
+					{ count: 3, message: "Media history import run(s) hold handed-off records" },
 					{
 						count: 1,
 						message:
 							"user(s) without the Media history import keep their handed-off records unimported",
 					},
-				];
-				expect(yield* handoffReports()).toEqual(firstReports);
-
-				const stillDisabled: Array<{ userId: string; part: HistoryPart }> = [];
-				yield* handOff(stillDisabled, () => "admitted");
-				expect(stillDisabled).toEqual([]);
-				expect(yield* stagedUsers()).toEqual([{ userId: "user-c" }, { userId: "user-d" }]);
-				expect(yield* handoffReports()).toEqual(firstReports);
-
-				yield* connection.executeRaw(`UPDATE "user" SET "disabled_at" = NULL`, []);
-				const enabled: Array<{ userId: string; part: HistoryPart }> = [];
-				yield* handOff(enabled, () => "admitted");
-				expect(enabled.map(({ userId }) => userId)).toEqual(["user-c", "user-d"]);
-				expect(yield* stagingPresent()).toEqual([{ present: false }]);
-				expect(yield* handoffReports()).toEqual([
-					...firstReports,
-					{ count: 2, message: "Media history import run(s) hold handed-off records" },
 				]);
 
 				const restarted: Array<{ userId: string; part: HistoryPart }> = [];
 				yield* handOff(restarted, () => "admitted");
 				expect(restarted).toEqual([]);
-				expect(yield* handoffReports()).toHaveLength(4);
+				expect(yield* handoffReports()).toHaveLength(2);
 			}),
 		),
 );

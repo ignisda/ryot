@@ -25,6 +25,7 @@ import {
 	type ScriptPluginRevision,
 } from "#modules/scripts/authorization/principal";
 import { DatabaseSession } from "#platform/db/session";
+import { activeUpgradeImport } from "#platform/db/upgrade-import";
 import * as schema from "#schema/tables/combined";
 
 import { installationExecutionGate } from "../authorization/installation-gate";
@@ -167,6 +168,13 @@ export class SandboxRepository extends Context.Service<SandboxRepository>()(
 							installationIncompatibilityReason: schema.pluginInstallation.incompatibilityReason,
 							installationActiveConfigRevisionId: schema.pluginInstallation.activeConfigRevisionId,
 							configPayloadPresent: sql<boolean>`${schema.pluginConfigRevision.encryptedPayload} is not null`,
+							upgradeImport:
+								subject?.type === "user" && subject.importRunId
+									? activeUpgradeImport(
+											{ userId: subject.userId, runId: subject.importRunId },
+											schema.pluginRevision.pluginId,
+										)
+									: sql<boolean>`false`,
 							scriptsDigest: sql<string>`encode(sha256(convert_to(coalesce((select string_agg(s.content_hash, ',' order by s.content_hash collate "C") from ${schema.sandboxScript} s where s.plugin_revision_id = ${schema.sandboxScript.pluginRevisionId}), ''), 'UTF8')), 'hex')`,
 						})
 						.from(schema.sandboxScript)
@@ -244,11 +252,11 @@ export class SandboxRepository extends Context.Service<SandboxRepository>()(
 					return null;
 				}
 				const authority = decodedAuthority.value;
-				// A reset rebuilds the account while it stays disabled, so only its own bootstrap may run.
 				const bootstrapScript =
 					row.metadata.kind === "operation" &&
 					authority.userBootstrapScriptSlugs.includes(row.slug);
-				if (authority.packageId !== row.pluginPackageId || (accountDisabled && !bootstrapScript)) {
+				const allowDisabled = bootstrapScript || (row.pluginOwnerId === null && row.upgradeImport);
+				if (authority.packageId !== row.pluginPackageId || (accountDisabled && !allowDisabled)) {
 					return null;
 				}
 				if (
@@ -316,7 +324,7 @@ export class SandboxRepository extends Context.Service<SandboxRepository>()(
 							},
 						}) ||
 						(pluginScope === "user" && row.pluginStatus !== "active") ||
-						(row.installationDisabledAt !== null && !bootstrapScript)
+						(row.installationDisabledAt !== null && !allowDisabled)
 					) {
 						return yield* new SandboxRunError({
 							kind: "script-failure",

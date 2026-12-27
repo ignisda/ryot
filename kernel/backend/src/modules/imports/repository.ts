@@ -42,6 +42,7 @@ import type { PluginIngestionRetirementPolicy } from "#modules/plugins/packages/
 import { samePluginPin } from "#modules/scripts/authorization/principal";
 import { isUniqueConstraintError } from "#platform/db/errors";
 import { DatabaseSession } from "#platform/db/session";
+import { activeUpgradeImport } from "#platform/db/upgrade-import";
 import type { WriteTransaction } from "#platform/db/write-transaction";
 import * as schema from "#schema/tables/combined";
 
@@ -638,7 +639,7 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 						.where(
 							and(
 								owned(scope),
-								sql`exists (select 1 from ${schema.user} where ${schema.user.id} = ${scope.userId} and ${schema.user.disabledAt} is null)`,
+								sql`exists (select 1 from ${schema.user} where ${schema.user.id} = ${scope.userId} and (${schema.user.disabledAt} is null or ${activeUpgradeImport(scope, schema.pluginInstallation.pluginId)}))`,
 							),
 						)
 						.limit(1),

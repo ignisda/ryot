@@ -51,7 +51,11 @@ Legacy tables are renamed before Drizzle creates V2 tables; copying starts after
 
 Copied media descriptions are normalized to Markdown after bulk copying on the same reserved connection. Each mapping stages original legacy text, source, format, base URL, and target entity ID in `_legacy_description_inputs`, a connection-local temporary table preserved across commits. Only custom or populated metadata, groups/people/companies whose descriptions are copied, and selected season/episode/podcast child inventories contribute; empty-property skeletons do not. Child selection keeps the mapping's latest-row choice. TMDB, TVDB, and IGDB use plain-text normalization; VNDB uses its markup converter; AniList converts native HTML and legacy `~!…!~` spoilers before rich normalization; other supported legacy sources use rich normalization for mixed HTML/Markdown. Bounded keyset batches patch only `properties.description`, retain historical timestamps and other fields, and report counts by source and format. Conversion or target failures abort startup. The staging table is dropped before releasing the connection, including on failure; restart rebuilds it from original legacy text so converted descriptions are never escaped twice. This bootstrap does not repair existing installations or migrate legacy translations.
 
-Users are inserted first. Deterministic IDs, exact installation identities, conflict guards, active revision/configuration validation, and persistent claims make completed work safe to encounter after restart; claims created by an earlier attempt are not replaced. Media NSFW, Media where-you-consume lists, and Fitness preferences are written after exact installations resolve, with every mapped record validated against its persisted active settings schema. The preference phase and its report commit together; a completed report prevents restart from replacing user choices. Normal bootstrap then creates built-in views, with plugin user-bootstrap dispatch disabled. Only documented omissions and restart guards may skip data; all other unexpected state fails the migration.
+Users are inserted first. Disabled accounts without a nonblank password or OIDC subject are reported
+by ID and removed from `old_user` in the same transaction. The legacy foreign keys remove their
+dependent rows before later phases read them. An enabled account missing both still aborts the upgrade.
+
+Deterministic IDs, exact installation identities, conflict guards, active revision/configuration validation, and persistent claims make completed work safe to encounter after restart; claims created by an earlier attempt are not replaced. Media NSFW, Media where-you-consume lists, and Fitness preferences are written after exact installations resolve, with every mapped record validated against its persisted active settings schema. The preference phase and its report commit together; a completed report prevents restart from replacing user choices. Normal bootstrap then creates built-in views, with plugin user-bootstrap dispatch disabled. Only documented omissions and restart guards may skip data; all other unexpected state fails the migration.
 
 ## Mappings And Omissions
 
@@ -238,10 +242,11 @@ watches before reviews, then legacy ID), split at title boundaries within the up
 admits one `media-history` import run per part. That import populates each parent at `base` level,
 which creates the provider's missing episodes without announcing them, and writes the events through
 the normal import lifecycle; an episode the provider also lacks becomes an issue in the run's report.
-Once no enabled user waits, the phase `history handoff -> import runs` reports the run count and the
-users disabled, deleted or without a resolvable Media history source, and removes every staged row
-except disabled users'. Those wait for the first start after the user is enabled; the table is dropped
-once no rows remain. A start whose only staged users are disabled logs them and reports nothing.
+The server admits enabled users first. After their upgrade imports finish, it admits disabled users
+without enabling their accounts. Only the system plugin for that user's active upgrade import can
+run on its behalf. Other imports and scheduled work stay disabled. Once no admission needs a retry,
+the phase `history handoff -> import runs` reports the run count and any users deleted or without
+a resolvable Media history source, then drops the staging table.
 Migration-only mode leaves the table for the next normal start.
 
 **Personal upgrade report.** Settings → Upgrade report reads only the signed-in account's
@@ -271,6 +276,7 @@ for the next start while the other users are admitted.
 
 | Code                                     | Phase                                                        | Meaning                                                                                                                                               | Per-record detail |
 | ---------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `disabled-user-without-login`            | `old_user -> user`                                           | The disabled account had neither a password nor an OIDC identity and was skipped.                                                                     | yes               |
 | `seen-episode-absent`                    | `seen -> event`                                              | The watched position is not in the parent's stored episode list, and the parent is custom or the row dropped or on hold.                              | yes               |
 | `seen-episode-handed-off`                | `seen -> event`                                              | The watched position is not in the parent's stored episode list; the watch was staged for its user's Media history import run.                        | yes               |
 | `seen-episode-ambiguous`                 | `seen -> event`                                              | Several stored episodes claim the watched position.                                                                                                   | yes               |
@@ -351,11 +357,11 @@ For the history handoff, after migration-only mode compare `legacy_history_hando
 row per detail, including disabled users' rows, none for custom parents or dropped and on-hold rows,
 and no event for any staged row. Each staged parent must have `populated_at IS NULL`, and no other
 parent may lose it. A second migration-only run must leave the rows unchanged. After normal startup
-with Media providers configured, each enabled user with staged rows has `media-history` import runs
-whose file names match their documents, only disabled users' rows remain (the table is gone when
-there are none), and the `history handoff -> import runs` row counts those runs; another restart
-admits nothing. Enable a disabled user with staged rows and restart: that user's runs are admitted
-and the table is dropped once no rows remain. Check that a handed-off watch landed on the episode the
+with Media providers configured, each user with staged rows has `media-history` import runs whose
+file names match their documents. Check that the first disabled user's run starts after the last
+enabled user's run finishes, disabled accounts stay disabled, the table is gone, and
+`history handoff -> import runs` counts all runs. Another restart admits nothing.
+Check that a handed-off watch landed on the episode the
 provider supplied, and that positions the provider lacks appear in the run's issues. Without a TMDB
 access token, the runs must still be admitted, and the records of their TMDB titles must need
 attention with the reason `missing` in `upgrade_outcome`.
@@ -395,7 +401,7 @@ produce no Media library event. An interrupted restart must backfill an absent e
 relationship, leave existing annotations unchanged, and preserve event counts and IDs on later runs.
 
 After normal startup, wait for every `in-media-library` relationship of an enabled account to read
-`projectionStatus` `ready`; disabled accounts receive no rebuild jobs and run no plugin work, so their summaries stay empty.
+`projectionStatus` `ready`; disabled accounts receive no rebuild jobs, so their summaries stay empty.
 Enabling an account queues rebuilds for its effective plugins that declare folds in the same
 transaction as enablement.
 Then compare each stored library summary with the Media library summary computed live from the

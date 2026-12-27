@@ -448,7 +448,9 @@ export class DomainWriteChecks extends Context.Service<DomainWriteChecks>()(
 					const account = yield* current.account(actorUserId);
 					if (
 						!account ||
-						(account.disabledAt !== null && !isUserBootstrapPrincipal(principal)) ||
+						(account.disabledAt !== null &&
+							!isUserBootstrapPrincipal(principal) &&
+							!(principal.subject.type === "user" && principal.subject.importRunId)) ||
 						principal.subject.type === "system"
 					) {
 						return yield* new DbError({

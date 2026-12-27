@@ -84,6 +84,7 @@ const detailTable = "migration_report_detail";
 const elapsedSecondsSql = "round(extract(epoch from clock_timestamp() - started_at)::numeric, 1)";
 
 const AnomalyCode = Schema.Literals([
+	"disabled-user-without-login",
 	"seen-episode-absent",
 	"seen-episode-handed-off",
 	"seen-episode-ambiguous",

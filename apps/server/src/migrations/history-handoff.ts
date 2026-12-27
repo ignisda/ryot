@@ -145,7 +145,7 @@ const decodePresence = Schema.decodeUnknownEffect(
 );
 
 const decodeUserIds = Schema.decodeUnknownEffect(
-	Schema.Array(Schema.Struct({ userId: Schema.String })),
+	Schema.Array(Schema.Struct({ userId: Schema.String, disabled: Schema.Boolean })),
 );
 
 const decodeStagedRows = Schema.decodeUnknownEffect(Schema.Array(StagedRow));
@@ -162,15 +162,34 @@ const findUserIds = withReservedConnection((connection) =>
 		if (!table?.present) {
 			return null;
 		}
-		const users = yield* connection
+		return yield* connection
 			.execute(
-				`SELECT DISTINCT "user_id" AS "userId" FROM "${historyHandoffTable}" ORDER BY "user_id"`,
+				`SELECT DISTINCT h.user_id AS "userId", u.disabled_at IS NOT NULL AS disabled
+				FROM "${historyHandoffTable}" h LEFT JOIN "user" u ON u.id = h.user_id
+				ORDER BY disabled, "userId"`,
 				[],
 				undefined,
 			)
 			.pipe(Effect.flatMap(decodeUserIds));
-		return users.map(({ userId }) => userId);
 	}).pipe(Effect.orDie),
+);
+
+const enabledImportsRunning = withReservedConnection((connection) =>
+	connection
+		.execute(
+			`SELECT EXISTS (
+				SELECT 1 FROM import_run r JOIN "user" u ON u.id = r.user_id
+				WHERE u.disabled_at IS NULL AND r.status IN ('pending','running','blocked','cancelling')
+					AND EXISTS (SELECT 1 FROM upgrade_outcome o WHERE o.run_id = r.id)
+			) AS present`,
+			[],
+			undefined,
+		)
+		.pipe(
+			Effect.flatMap(decodePresence),
+			Effect.map(([row]) => row?.present),
+			Effect.orDie,
+		),
 );
 
 const readStagedRows = (userId: string) =>
@@ -231,15 +250,20 @@ export const handOffLegacyHistory = Effect.gen(function* () {
 	let deletedUsers = 0;
 	let unavailableUsers = 0;
 	let waitingUsers = 0;
-	const disabledUserIds: string[] = [];
-	for (const userId of userIds) {
+	const firstDisabled = userIds.find((user) => user.disabled);
+	for (const account of userIds) {
+		const { userId } = account;
+		if (account === firstDisabled) {
+			if (waitingUsers > 0) {
+				break;
+			}
+			while (yield* enabledImportsRunning) {
+				yield* Effect.sleep("5 seconds");
+			}
+		}
 		const user = yield* users.findUserById(userId).pipe(Effect.orDie);
 		if (!user) {
 			deletedUsers++;
-			continue;
-		}
-		if (user.disabledAt !== null) {
-			disabledUserIds.push(userId);
 			continue;
 		}
 		const currentUser = {
@@ -290,41 +314,16 @@ export const handOffLegacyHistory = Effect.gen(function* () {
 		);
 		return;
 	}
-	if (disabledUserIds.length === userIds.length) {
-		yield* Effect.logInfo(
-			`Handed-off legacy history of ${disabledUserIds.length} disabled user(s) stays staged until they are enabled; restart the server after enabling them to admit their Media history imports`,
-		);
-		return;
-	}
 	const elapsedSeconds = ((yield* Clock.currentTimeMillis) - startedAtMs) / 1000;
 	yield* withReservedConnection((connection) =>
 		Effect.gen(function* () {
 			const reportSequence = yield* getLatestReportSequence(connection);
-			yield* connection.execute(
-				`DROP TABLE IF EXISTS "_history_handoff_disabled_users"`,
-				[],
-				undefined,
-			);
-			yield* connection.execute(
-				`CREATE TEMP TABLE "_history_handoff_disabled_users" AS SELECT unnest($1::text[]) AS "user_id"`,
-				[disabledUserIds],
-				undefined,
-			);
 			yield* connection.executeRaw(
 				`DO $$
 				DECLARE started_at timestamptz := clock_timestamp() - make_interval(secs => ${elapsedSeconds});
 				BEGIN
 					${buildReportSql(handoffPhase, [
 						{ count: String(runs), message: "Media history import run(s) hold handed-off records" },
-						...(disabledUserIds.length > 0
-							? [
-									{
-										count: String(disabledUserIds.length),
-										message:
-											"disabled user(s) keep their handed-off records staged until they are enabled and the server restarts",
-									},
-								]
-							: []),
 						...(deletedUsers > 0
 							? [
 									{
@@ -344,12 +343,7 @@ export const handOffLegacyHistory = Effect.gen(function* () {
 								]
 							: []),
 					])}
-					DELETE FROM "${historyHandoffTable}"
-					WHERE "user_id" NOT IN (SELECT "user_id" FROM "_history_handoff_disabled_users");
-					IF NOT EXISTS (SELECT 1 FROM "${historyHandoffTable}") THEN
-						DROP TABLE "${historyHandoffTable}";
-					END IF;
-					DROP TABLE "_history_handoff_disabled_users";
+					DROP TABLE "${historyHandoffTable}";
 				END $$;`,
 				[],
 			);

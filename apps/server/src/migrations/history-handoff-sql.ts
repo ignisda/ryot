@@ -15,8 +15,7 @@ export const episodeLocatorSql = (alias: string) => `CASE WHEN ${alias}.kind = '
 // `candidates` yields `legacy_record_id`, `user_id`, `parent_entity_id` and a Media history `event`
 // for records whose parent lacks the episode or season they name. Those on a global provider parent
 // stay in `stagedTable` for the phase's reports and in the handoff table until their import runs are
-// admitted; a disabled user's runs wait until the user is enabled. Clearing `populated_at` makes that
-// import's population an initial one, which fetches the parent's current episode list from its provider.
+// admitted. Clearing `populated_at` makes the import fetch the provider's current episode list.
 export const buildHistoryHandoffStagingSql = (input: {
 	candidates: string;
 	stagedTable: string;

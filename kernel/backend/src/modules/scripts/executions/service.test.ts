@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import {
+	ImportRunId,
 	PluginConfigRevisionId,
 	PluginId,
 	PluginRevisionId,
@@ -191,13 +192,16 @@ withLayer(() => makeServiceLayer({ repository: revisionPinRepository })).effect(
 		Effect.gen(function* () {
 			const service = yield* ScriptExecutionService;
 			const pins = yield* RevisionPins;
+			const importRunId = ImportRunId.make("upgrade");
 			const preRegistered = yield* service.preRegisterPluginWorkflow({
 				scriptId,
+				importRunId,
 				executingUserId,
 				pluginId: "fixture",
 				accountUserId: executingUserId,
 				executionId: "pre-registered-workflow",
 			});
+			expect(preRegistered.principal.subject).toMatchObject({ importRunId });
 			yield* pins.activate(replacementRevision);
 
 			yield* service.executeWorkflow({
@@ -206,7 +210,7 @@ withLayer(() => makeServiceLayer({ repository: revisionPinRepository })).effect(
 				lane: "interactive",
 				executionId: "pre-registered-workflow",
 				pluginRevision: preRegistered.pluginRevision,
-				subject: { type: "user", userId: executingUserId },
+				subject: { importRunId, type: "user", userId: executingUserId },
 			});
 			const startedPayload = yield* Schema.decodeUnknownEffect(ScriptExecutionWorkflowPayload)(
 				(yield* (yield* SandboxExecutorCalls).executions).at(-1)?.payload,

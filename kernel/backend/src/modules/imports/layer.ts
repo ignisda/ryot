@@ -45,6 +45,7 @@ const ImportWorkflowPinningLive = Layer.effect(
 			) {
 				return yield* sandbox.preRegisterPluginWorkflow({
 					...input,
+					...(!input.preparedRelease ? { importRunId: input.scope.runId } : {}),
 					retain: (principal) =>
 						Effect.gen(function* () {
 							if (

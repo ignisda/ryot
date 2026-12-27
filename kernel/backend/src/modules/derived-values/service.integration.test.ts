@@ -1078,21 +1078,28 @@ layer(testLayer)((test) => {
 	);
 
 	test.effect(
-		"queues a rebuild's subjects as one fold job whose replay folds them in one run",
+		"defers a disabled user's folds until a rebuild after enabling replays them in one job",
 		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const { ids, runs, installed } = yield* setup(countingFold, 3);
+					const session = yield* DatabaseSession;
+					const sorted = [...ids].sort();
+					const setDisabled = (disabledAt: Date | null) =>
+						session.run((db) =>
+							db.update(tables.user).set({ disabledAt }).where(eq(tables.user.id, userId)),
+						);
+					yield* setDisabled(DateTime.toDate(yield* DateTime.now));
 					yield* createEvents(
 						installed.pluginId,
 						ids.map((entityId) => ({ entityId, value: "one" })),
-					);
+					).pipe(Effect.ensuring(setDisabled(null).pipe(Effect.orDie)));
+					expect(runs).toEqual([]);
+					expect(yield* foldJobs(installed.pluginId, sorted)).toEqual([]);
 					yield* (yield* Folds.make).rebuild({
 						userId,
 						pluginId: PluginId.make(installed.pluginId),
 					});
-					const sorted = [...ids].sort();
-					const session = yield* DatabaseSession;
 					expect(
 						yield* session.run((db) =>
 							db

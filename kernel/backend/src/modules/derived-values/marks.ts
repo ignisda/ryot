@@ -275,6 +275,9 @@ const readsChange = (declaration: FoldDeclaration, entity: ChangedEntity) =>
 export const sourceEntities = (source: FoldSource) =>
 	source.sessionEntityId ? [source.entityId, source.sessionEntityId] : [source.entityId];
 
+const accountDisabled = (catalog: UserCatalog) =>
+	catalog.plugins.some(({ isAccountDisabled }) => isAccountDisabled);
+
 export const foldRuns = (fold: CatalogFold) => fold.isEffective && fold.unresolved === null;
 
 const EMPTY_FOLD_SIGNATURE = { folds: [], relationships: [] };
@@ -372,10 +375,14 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 						"objects",
 					),
 				);
-				const declared =
-					entities.length > 0
-						? (yield* catalog.forUser(userId, transaction)).folds.filter(foldRuns)
-						: [];
+				if (entities.length === 0) {
+					return new Map<string, ReadonlyArray<FoldDeclaration>>();
+				}
+				const userCatalog = yield* catalog.forUser(userId, transaction);
+				if (accountDisabled(userCatalog)) {
+					return new Map<string, ReadonlyArray<FoldDeclaration>>();
+				}
+				const declared = userCatalog.folds.filter(foldRuns);
 				const known: KnownFolds = new Map(
 					entities.flatMap((entity) => {
 						const subjectFolds = declared
@@ -999,7 +1006,7 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 			}) {
 				yield* requireTransaction;
 				const userCatalog = yield* catalog.forUser(input.userId);
-				if (userCatalog.plugins.some(({ isAccountDisabled }) => isAccountDisabled)) {
+				if (accountDisabled(userCatalog)) {
 					return;
 				}
 				const [plugin] = yield* session.run((db) =>

@@ -5,7 +5,7 @@ import {
 	type SandboxExecutionSubject,
 	sandboxSubjectUserId,
 } from "@ryot-io/contract/modules/scripts/schemas";
-import type { SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
+import type { ImportRunId, SandboxScriptId, UserId } from "@ryot-io/contract/schema/brands";
 import { JsonValue } from "@ryot-io/contract/schema/json";
 import { sandboxContextError } from "@ryot-io/sandbox/protocol/limits";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -137,6 +137,7 @@ export class ScriptExecutionService extends Context.Service<ScriptExecutionServi
 				accountUserId: UserId;
 				executingUserId: UserId;
 				scriptId: SandboxScriptId;
+				importRunId?: ImportRunId;
 				retain?: RetainPinnedExecution;
 			}) {
 				const pin = yield* pinning.establish(
@@ -146,7 +147,11 @@ export class ScriptExecutionService extends Context.Service<ScriptExecutionServi
 						resolutionMode: "exact",
 						scriptId: input.scriptId,
 						executionId: input.executionId,
-						subject: { type: "user", userId: input.executingUserId },
+						subject: {
+							type: "user",
+							userId: input.executingUserId,
+							...(input.importRunId ? { importRunId: input.importRunId } : {}),
+						},
 					},
 					input.executionId,
 					input.pluginId,
