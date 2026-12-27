@@ -307,30 +307,30 @@ describe("Reset link revocation", () => {
 });
 
 describe("Reset link generation and completion for no-account user", () => {
-	it.live("generates reset link, creates credential account, and signs in", () =>
+	it.live("sets a first password and signs in with the same user ID after reactivation", () =>
 		Effect.gen(function* () {
 			const client = getApiClient();
 			const { email, userId } = yield* createNoAccountUser("NoneReset");
+			for (const disabled of [true, false]) {
+				yield* client.adminCall((c) =>
+					c.instanceAdmin.setUserDisabled({ params: { userId }, payload: { disabled } }),
+				);
+			}
 
 			const resetData = yield* client.adminCall((c) =>
 				c.instanceAdmin.resetUserPassword({ params: { userId } }),
 			);
 			expect(resetData.email).toBe(email);
-			const token = new URL(resetData.resetUrl).searchParams.get("token");
-			expect(typeof token).toBe("string");
-			assertPresent(token, "missing token");
-
-			const newPassword = "none-state-password-456!";
-			const { error: resetError } = yield* Effect.promise(() =>
-				createTestAuthClient().resetPassword({ token, newPassword }),
+			const token = requirePresent(
+				new URL(resetData.resetUrl).searchParams.get("token"),
+				"missing token",
 			);
-			expect(resetError).toBeNull();
-
-			const signInRes = yield* signInWithPassword(email, newPassword);
-			expect(signInRes.error).toBeNull();
+			const newPassword = "none-state-password-456!";
+			expect((yield* resetPasswordWith(token, newPassword)).error).toBeNull();
+			expect((yield* signInWithPassword(email, newPassword)).error).toBeNull();
 
 			const listData = yield* listUsers(email);
-			expect(listData.items[0]?.authState).toBe("credential");
+			expect(listData.items[0]).toMatchObject({ id: userId, authState: "credential" });
 		}),
 	);
 });

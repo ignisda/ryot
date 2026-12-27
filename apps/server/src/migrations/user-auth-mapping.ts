@@ -2,8 +2,6 @@ import type { TimeZone } from "@ryot-io/contract/schema/time-zone";
 
 import type { QualifiedSchema } from "./migration-resolution";
 import {
-	buildAnomalyReportSql,
-	buildReportDetailSql,
 	buildReportSql,
 	buildRequireLegacyTableSql,
 	quoteNullableSqlString,
@@ -53,14 +51,11 @@ DECLARE
 	started_at timestamptz := clock_timestamp();
 	invalid_mixed_user_ids text;
 	invalid_missing_user_ids text;
-	skipped_user_ids text[];
-	anomaly_seq bigint;
-	anomaly_count int;
 	invalid_oidc_user_ids text;
 	duplicate_oidc_subject_ids text;
 	missing_oidc_stub_user_ids text;
 	unexpected_oidc_account_user_ids text;
-	password_user_account_ids text;
+	unexpected_local_account_user_ids text;
 	unknown_review_scales text;
 BEGIN
 	${buildRequireLegacyTableSql("old_user -> user", "old_user")}
@@ -79,33 +74,15 @@ BEGIN
 			invalid_mixed_user_ids;
 	END IF;
 
-	SELECT string_agg(id, ', ' ORDER BY id) FILTER (WHERE is_disabled IS NOT TRUE),
-		array_agg(id ORDER BY id) FILTER (WHERE is_disabled)
-	INTO invalid_missing_user_ids, skipped_user_ids
+	SELECT string_agg(id, ', ' ORDER BY id)
+	INTO invalid_missing_user_ids
 	FROM "old_user"
-	WHERE nullif(btrim("password"), '') IS NULL
+	WHERE is_disabled IS NOT TRUE
+		AND nullif(btrim("password"), '') IS NULL
 		AND nullif(btrim("oidc_issuer_id"), '') IS NULL;
 	IF invalid_missing_user_ids IS NOT NULL THEN
 		RAISE EXCEPTION 'old_user -> user: these enabled legacy users have neither a password nor an OIDC subject, so V2 would leave them with no way to sign in: %. Give each of them a password or an OIDC subject in the V1 database, or delete them, then start the server again.',
 			invalid_missing_user_ids;
-	END IF;
-
-	IF skipped_user_ids IS NOT NULL THEN
-		${buildAnomalyReportSql({
-			phase: "old_user -> user",
-			seqVariable: "anomaly_seq",
-			countVariable: "anomaly_count",
-			code: "disabled-user-without-login",
-			source: "unnest(skipped_user_ids) AS skipped(id)",
-			message: "Skipped disabled accounts without a password or OIDC identity.",
-			detail: buildReportDetailSql({
-				key: "id",
-				label: "'User ' || id",
-				provenance: [["User ID", "id"]],
-				sentence: "'The account was disabled and had no sign-in method.'",
-			}),
-		})}
-		DELETE FROM "old_user" WHERE id = ANY(skipped_user_ids);
 	END IF;
 
 	SELECT string_agg(id, ', ' ORDER BY id)
@@ -291,17 +268,17 @@ BEGIN
 	END IF;
 
 	SELECT string_agg(ou.id, ', ' ORDER BY ou.id)
-	INTO password_user_account_ids
+	INTO unexpected_local_account_user_ids
 	FROM "old_user" ou
-	WHERE nullif(btrim(ou."password"), '') IS NOT NULL
+	WHERE nullif(btrim(ou."oidc_issuer_id"), '') IS NULL
 		AND EXISTS (
 			SELECT 1
 			FROM "account" a
 			WHERE a."user_id" = ou.id
 		);
-	IF password_user_account_ids IS NOT NULL THEN
-		RAISE EXCEPTION 'old_user -> user: these legacy password users received an OIDC sign-in account, which only OIDC users should have: %. This is a defect in this migration rather than in the legacy data. Keep the dump and report it; retrying will not change the result.',
-			password_user_account_ids;
+	IF unexpected_local_account_user_ids IS NOT NULL THEN
+		RAISE EXCEPTION 'old_user -> user: these legacy users without an OIDC identity received a sign-in account before password setup: %. This is a defect in this migration rather than in the legacy data. Keep the dump and report it; retrying will not change the result.',
+			unexpected_local_account_user_ids;
 	END IF;
 
 	${buildReportSql("old_user auth-state", [{ message: "migration finished" }])}
