@@ -1,12 +1,12 @@
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { memoize } from "@ryot-io/ts-utils/lodash";
 import { Unkey } from "@unkey/api";
-import { defineRelations } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/postgres-js";
 import { z } from "zod";
 
-import * as schema from "~/drizzle/schema.server";
+import type { TPaymentProviders } from "~/drizzle/schema.server";
 import { getActivePaymentCatalog, getPaymentEnvironment } from "~/features/billing/catalog";
+
+import { websiteDatabase } from "./database.server";
 
 export const IS_DEVELOPMENT_ENV = process.env.NODE_ENV === "development";
 
@@ -52,14 +52,14 @@ const serverVariablesSchema = z
 
 export const getServerVariables = memoize(() => serverVariablesSchema.parse(process.env));
 
-export const paymentEnvironment = (provider: schema.TPaymentProviders) => {
+export const paymentEnvironment = (provider: TPaymentProviders) => {
 	const config = getServerVariables();
 	return getPaymentEnvironment(
 		provider === "paddle" ? config.PADDLE_SANDBOX : config.POLAR_SANDBOX,
 	);
 };
 
-export const getPrices = (provider: schema.TPaymentProviders = "paddle") =>
+export const getPrices = (provider: TPaymentProviders = "paddle") =>
 	getActivePaymentCatalog(provider, paymentEnvironment(provider));
 
 const getPolarAbPercent = memoize(() => {
@@ -68,10 +68,7 @@ const getPolarAbPercent = memoize(() => {
 });
 
 export const getDb = memoize(() =>
-	drizzle(getServerVariables().DATABASE_URL, {
-		logger: IS_DEVELOPMENT_ENV,
-		relations: defineRelations(schema),
-	}),
+	websiteDatabase(getServerVariables().DATABASE_URL, IS_DEVELOPMENT_ENV),
 );
 
 export const getUnkeyClient = memoize(() => {
@@ -95,7 +92,7 @@ export const getProKeyVerifier = memoize(
 
 export const paddleCustomDataSchema = z.object({ customerId: z.string() });
 
-export const assignPaymentProvider = (email: string): schema.TPaymentProviders => {
+export const assignPaymentProvider = (email: string): TPaymentProviders => {
 	const abPercent = getPolarAbPercent();
 	if (abPercent === 0) {
 		return "paddle";

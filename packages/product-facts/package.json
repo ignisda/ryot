@@ -4,6 +4,7 @@
 	"version": "0.0.0",
 	"type": "module",
 	"exports": {
+		"./feedback": "./src/feedback.ts",
 		"./install": {
 			"types": "./src/install.ts",
 			"default": "./src/install.ts"

@@ -1,3 +1,4 @@
+import type { feedbackReasons } from "@ryot-io/product-facts/feedback";
 import { isNull, sql } from "drizzle-orm";
 import {
 	bigint,
@@ -127,6 +128,7 @@ export const ticketMessage = pgTable(
 export const customerPurchase = pgTable(
 	"customer_purchase",
 	{
+		acquisition: text(),
 		planType: planTypes("plan_type").notNull(),
 		providerPriceId: text("provider_price_id"),
 		providerOrderId: text("provider_order_id"),
@@ -146,6 +148,7 @@ export const customerPurchase = pgTable(
 		customerId: uuid("customer_id")
 			.notNull()
 			.references(() => customer.id),
+		awaitingFirstPayment: boolean("awaiting_first_payment").default(false).notNull(),
 		createdOn: timestamp("created_on", { withTimezone: true }).defaultNow().notNull(),
 		updatedOn: timestamp("updated_on", { withTimezone: true }).defaultNow().notNull(),
 	},
@@ -220,6 +223,7 @@ export const billingEvent = pgTable(
 export const checkoutSession = pgTable(
 	"checkout_session",
 	{
+		acquisition: text(),
 		id: text("id").notNull(),
 		provider: paymentProviders("provider").notNull(),
 		productType: productTypes("product_type").notNull(),
@@ -247,3 +251,13 @@ export const responseReportTotal = pgTable(
 	},
 	(t) => [primaryKey({ columns: [t.reason, t.outcome] })],
 );
+
+export const documentationFeedback = pgTable("documentation_feedback", {
+	comment: text(),
+	page: text().notNull(),
+	helpful: boolean().notNull(),
+	id: uuid().primaryKey().defaultRandom(),
+	reason: text().$type<keyof typeof feedbackReasons>(),
+	reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+	createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

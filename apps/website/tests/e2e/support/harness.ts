@@ -6,18 +6,17 @@ import { postgresTestSetup } from "@ryot-io/testing/postgres-container";
 import { captureTestProcess, stopTestProcess } from "@ryot-io/testing/process";
 import { waitForHttpProcess } from "@ryot-io/testing/process-readiness";
 import { webRequest } from "@ryot-io/testing/web-request";
-import { defineRelations, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
 import { Effect, Schedule, Schema } from "effect";
 
 import {
-	billingEvent,
 	customer,
 	customerPurchase,
 	responseReport,
 	responseReportTotal,
 	ticket,
 } from "../../../app/drizzle/schema.server";
+import { websiteDatabase } from "../../../app/server/database.server";
 import { fromPromise, WebsiteFailure } from "../../../app/server/effect.server";
 import { startInbox } from "./inbox";
 
@@ -187,9 +186,7 @@ export const startWebsite = Effect.fn(function* (
 		yield* ready();
 	});
 	const db = yield* Effect.acquireRelease(
-		Effect.sync(() =>
-			drizzle(dbUrl, { relations: defineRelations({ customer, billingEvent, customerPurchase }) }),
-		),
+		Effect.sync(() => websiteDatabase(dbUrl)),
 		(connection) => Effect.promise(() => connection.$client.end()),
 	);
 	const completedEvent = (id: string) =>

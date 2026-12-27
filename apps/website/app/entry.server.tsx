@@ -7,14 +7,15 @@ import { startDeletions } from "~/features/account/deletion.server";
 import { startReconciliation } from "~/features/billing/reconcile.server";
 import { receiveReport, startReportCleanup } from "~/features/reports.server";
 import { startTicketCleanup } from "~/features/support/tickets.server";
+import { getDb } from "~/server/config.server";
+import { runMigrations } from "~/server/database.server";
 import { WebsiteFailure } from "~/server/effect.server";
-import { runMigrations } from "~/server/migrations.server";
 import { runPromise } from "~/server/runtime.server";
 
 export const submitReport = (body: unknown) => receiveReport(body);
 export const startWebsite = () =>
 	runPromise(
-		runMigrations().pipe(
+		runMigrations(getDb()).pipe(
 			Effect.andThen(startReconciliation),
 			Effect.andThen(startDeletions),
 			Effect.andThen(startReportCleanup),
@@ -23,7 +24,7 @@ export const startWebsite = () =>
 	);
 
 if (import.meta.env.DEV) {
-	await runPromise(runMigrations());
+	await runPromise(runMigrations(getDb()));
 }
 
 const ABORT_DELAY = 5_000;
