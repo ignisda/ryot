@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import { Effect, FileSystem, Layer, Path } from "effect";
-import getPort from "get-port";
+import getPort, { portNumbers } from "get-port";
 
 const isRunning = (pid: number) =>
 	Effect.try({ catch: () => false, try: () => process.kill(pid, 0) }).pipe(
@@ -34,3 +34,7 @@ export const reserveTestPort = Effect.scoped(
 		Effect.flatMap((context) => Effect.provide(reserve, context)),
 	),
 );
+
+/** The first free port from `start`, so a checkout keeps its address between runs. */
+export const portFrom = (start: number) =>
+	Effect.promise(() => getPort({ port: portNumbers(start, start + 9) }));
