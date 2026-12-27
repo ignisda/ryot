@@ -56,6 +56,8 @@
 		"build": "bun tooling/repository/development/build.ts",
 		"doctor": "bun tooling/repository/development/doctor.ts",
 		"dev:website": "turbo run dev --filter=@ryot-io/website",
+		"dev:clean": "bun tooling/repository/development/data.ts clean",
+		"dev:reset": "bun tooling/repository/development/data.ts reset",
 		"dev:emails": "turbo run dev --filter=@ryot-io/email-templates",
 		"dev": "bun run doctor && bun tooling/repository/development/dev.ts",
 		"services:down": "docker compose -f infrastructure/development/docker-compose.yml down",
