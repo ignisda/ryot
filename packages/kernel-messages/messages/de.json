@@ -1805,7 +1805,7 @@
 	"client.permissions.consent.needed": "{count, plural, =1 {{names} ist ausgeschaltet} =2 {{names} sind ausgeschaltet} other {# Plugins sind ausgeschaltet}}",
 	"client.permissions.consent.review": "Einschalten",
 	"client.permissions.consent.not-now": "Nicht jetzt",
-	"client.permissions.consent.later": "Du kannst das in den Einstellungen unter „Plugin-Einstellungen“ ändern.",
+	"client.permissions.consent.later": "Du kannst das in den Einstellungen unter „Plugins“ ändern.",
 	"client.permissions.consent.reason": "{count, plural, one {Ohne deine Erlaubnis kann es nichts anzeigen oder speichern.} other {Ohne deine Erlaubnis können sie nichts anzeigen oder speichern.}}",
 	"client.permissions.consent.title": "{names} einschalten?",
 	"client.provider-add.type-title": "Was möchtest du hinzufügen?",

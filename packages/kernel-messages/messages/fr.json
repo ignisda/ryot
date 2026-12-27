@@ -1805,7 +1805,7 @@
 	"client.permissions.consent.needed": "{count, plural, =1 {{names} est désactivé} =2 {{names} sont désactivés} other {# plugins sont désactivés}}",
 	"client.permissions.consent.review": "Activer",
 	"client.permissions.consent.not-now": "Pas maintenant",
-	"client.permissions.consent.later": "Vous pouvez modifier ce choix dans Paramètres, sous Préférences des plugins.",
+	"client.permissions.consent.later": "Vous pouvez modifier ce choix dans Paramètres, sous Plugins.",
 	"client.permissions.consent.reason": "{count, plural, one {Rien ne peut être affiché ni enregistré tant que vous ne l’autorisez pas.} other {Rien ne peut être affiché ni enregistré tant que vous ne les autorisez pas.}}",
 	"client.permissions.consent.title": "Activer {names} ?",
 	"client.provider-add.type-title": "Que souhaitez-vous ajouter ?",

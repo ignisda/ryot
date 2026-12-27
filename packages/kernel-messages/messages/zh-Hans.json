@@ -1805,7 +1805,7 @@
 	"client.permissions.consent.needed": "{count, plural, =1 {{names}已关闭} =2 {{names}已关闭} other {# 个插件已关闭}}",
 	"client.permissions.consent.review": "开启",
 	"client.permissions.consent.not-now": "暂不",
-	"client.permissions.consent.later": "你可以在“设置”的“插件偏好设置”中更改。",
+	"client.permissions.consent.later": "你可以在“设置”的“插件”中更改。",
 	"client.permissions.consent.reason": "{count, plural, other {在你允许之前，它们无法显示或保存任何内容。}}",
 	"client.permissions.consent.title": "要开启{names}吗？",
 	"client.provider-add.type-title": "你想添加什么？",
