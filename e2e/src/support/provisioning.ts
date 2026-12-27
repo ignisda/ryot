@@ -1,9 +1,9 @@
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-import { CreateBucketCommand, PutBucketCorsCommand, S3Client } from "@aws-sdk/client-s3";
 import { unknownToMessage } from "@ryot-io/contract/errors";
 import { WORKSPACE_VERSION } from "@ryot-io/contract/modules/system/version";
+import { createStorageBucket, localServerEnv } from "@ryot-io/testing/local-server";
 import { startPostgresContainer, stopPostgresContainer } from "@ryot-io/testing/postgres-container";
 import { stopTestProcess } from "@ryot-io/testing/process";
 import { waitForHttpProcess } from "@ryot-io/testing/process-readiness";
@@ -12,9 +12,6 @@ import { Effect } from "effect";
 import { GenericContainer, Wait } from "testcontainers";
 
 import { apiProcessTarget } from "./harness-target";
-
-const S3_ACCESS_KEY = "rustfsadmin";
-const S3_SECRET_KEY = "rustfsadmin";
 
 export const startCoreTestInfrastructure = Effect.fn("startCoreTestInfrastructure")(
 	function* (input: { bucketName: string; statementStats?: boolean }) {
@@ -42,33 +39,7 @@ export const startCoreTestInfrastructure = Effect.fn("startCoreTestInfrastructur
 		);
 		yield* Effect.logInfo(`PostgreSQL logs: ${postgres.logPath}`);
 		const s3Endpoint = `http://${storage.getHost()}:${storage.getMappedPort(9000)}`;
-		const s3Client = yield* Effect.acquireRelease(
-			Effect.sync(
-				() =>
-					new S3Client({
-						region: "us-east-1",
-						endpoint: s3Endpoint,
-						forcePathStyle: true,
-						credentials: { accessKeyId: S3_ACCESS_KEY, secretAccessKey: S3_SECRET_KEY },
-					}),
-			),
-			(client) => Effect.sync(() => client.destroy()),
-		);
-		yield* Effect.promise(() =>
-			s3Client.send(new CreateBucketCommand({ Bucket: input.bucketName })),
-		);
-		yield* Effect.promise(() =>
-			s3Client.send(
-				new PutBucketCorsCommand({
-					Bucket: input.bucketName,
-					CORSConfiguration: {
-						CORSRules: [
-							{ AllowedOrigins: ["*"], AllowedHeaders: ["*"], AllowedMethods: ["GET", "HEAD"] },
-						],
-					},
-				}),
-			),
-		);
+		yield* createStorageBucket({ endpoint: s3Endpoint, bucket: input.bucketName });
 		return { s3Endpoint, dbUrl: postgres.url };
 	},
 	acquireInChildScope,
@@ -108,25 +79,23 @@ export function buildApiEnv(input: {
 		RYOT_PLUGIN__RYOT__MEDIA__TVDB_API_KEY: "e2e-placeholder",
 		RYOT_PLUGIN__RYOT__MEDIA__TMDB_ACCESS_TOKEN: "e2e-placeholder",
 		...process.env,
+		...localServerEnv({
+			port: input.port,
+			databaseUrl: input.dbUrl,
+			frontendUrl: input.frontendUrl,
+			adminAccessToken: "test-admin-token",
+			storage: { endpoint: input.s3Endpoint, bucket: input.s3BucketName },
+		}),
 		TZ: "Etc/GMT",
 		NODE_ENV: "test",
 		SERVER_LOG_LEVEL: "all",
 		SERVER_LOG_FILE: logFile,
-		DATABASE_URL: input.dbUrl,
-		PORT: input.port.toString(),
 		SERVER_DEPLOYMENT: undefined,
-		FRONTEND_URL: input.frontendUrl,
 		// The server runs from this checkout, so it runs the plugin archives built in it.
 		RYOT_VERSION: WORKSPACE_VERSION,
 		// Five sandbox slots; the default budget plans two.
 		SANDBOX_MEMORY_BUDGET_MIB: "3264",
-		FILE_STORAGE_S3_REGION: "us-east-1",
-		FILE_STORAGE_S3_URL: input.s3Endpoint,
-		FILE_STORAGE_S3_ACCESS_KEY_ID: S3_ACCESS_KEY,
-		SERVER_ADMIN_ACCESS_TOKEN: "test-admin-token",
 		SERVER_EGRESS_ALLOWED_NETWORKS: "127.0.0.1/32",
-		FILE_STORAGE_S3_BUCKET_NAME: input.s3BucketName,
-		FILE_STORAGE_S3_SECRET_ACCESS_KEY: S3_SECRET_KEY,
 		...input.extraEnv,
 	};
 }

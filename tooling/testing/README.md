@@ -12,6 +12,9 @@ Servers that test harnesses start choose their port with `reserveTestPort` from
 in a lock file under the system temporary directory that parallel test workers check before using a
 port.
 
+`@ryot-io/testing/local-server` holds the storage bucket setup and connection settings that the e2e
+harness and `bun dev` give the servers they start.
+
 ## Test Runner
 
 `bun run test` runs workspace host tests. Use filtered root-level Turbo runs for affected packages

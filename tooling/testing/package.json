@@ -82,6 +82,10 @@
 			"types": "./src/web-request.ts",
 			"default": "./src/web-request.ts"
 		},
+		"./local-server": {
+			"types": "./src/local-server.ts",
+			"default": "./src/local-server.ts"
+		},
 		"./ports": {
 			"types": "./src/ports.ts",
 			"default": "./src/ports.ts"
@@ -93,6 +97,7 @@
 		"fix": "ryot-fix"
 	},
 	"dependencies": {
+		"@aws-sdk/client-s3": "3.1197.0",
 		"@effect/platform-bun": "catalog:",
 		"@testing-library/react": "catalog:",
 		"@types/jsdom": "30.0.0",
