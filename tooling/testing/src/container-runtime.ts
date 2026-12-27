@@ -1,6 +1,6 @@
 /** Testcontainers ignores Docker contexts, which is how Colima and OrbStack publish their socket. */
 export const useDockerContext = () => {
-	if (process.env["DOCKER_HOST"]) {
+	if (process.env["DOCKER_HOST"] || Bun.which("docker") === null) {
 		return;
 	}
 	const { stdout, success } = Bun.spawnSync(
