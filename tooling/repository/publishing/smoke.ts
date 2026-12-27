@@ -103,6 +103,15 @@ take(
 set("bunfig.toml", `[install.scopes]\n"@ryot-io" = "${registry}"\n`);
 await write();
 runInstalls(quickStart);
+const cliVersion = Bun.spawnSync(["bun", "run", "ryot", "--version"], {
+	cwd: project,
+	env: environment,
+})
+	.stdout.toString()
+	.trim();
+if (cliVersion !== `ryot v${version}`) {
+	throw new Error(`ryot --version printed "${cliVersion}" instead of ${version}.`);
+}
 run(["bun", "run", "build"]);
 run(["test", "-f", "dist/yourname/houseplants.zip"]);
 
