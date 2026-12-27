@@ -33,7 +33,7 @@ The chart creates one Ryot `Deployment`, a `Service`, optional `Ingress`, `Confi
 
 Platform requirements are in [Deployment](../../../apps/docs/src/content/docs/self-hosting/deployment.mdx#plugin-runtime-requirements). Kubernetes Restricted Pod Security is incompatible because the launcher needs `allowPrivilegeEscalation`; `RuntimeDefault` seccomp does not require privileged pods.
 
-The Ryot container requests `500m` CPU and `1Gi` memory for scheduling; these are not ceilings. The chart sets no CPU, memory, or PID limits. Sandbox memory admission sizes from visible host/platform memory.
+The Ryot container requests `500m` CPU and `1536Mi` memory for scheduling; these are not ceilings. Ryot needs at least 1.5 GB of memory to start. The chart sets no CPU, memory, or PID limits. Sandbox memory admission sizes from visible host/platform memory.
 
 ## PostgreSQL
 
