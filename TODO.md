@@ -37,21 +37,6 @@ Open work for mobile releases, the browser extension, Pro keys and upstream depe
   count that a workout or measurement was saved, never its values. Confirm that
   [Apple 5.1.3](https://developer.apple.com/app-store/review/guidelines/#health-and-health-research) allows it.
 
-### Cloud rollout
-
-- [ ] **Verify deployment before enabling Cloud deletion.** Check a self-hosted VPS and manually
-  connect to Cloud. Stop rollout unless `https://app.ryot.io/api/system/config` returns
-  `"deployment": "cloud"`. Test both payment providers and confirm that deleting Cloud leaves
-  independent self-hosted purchases intact.
-- [ ] **Confirm retention and recovery.** Verify analytics retention and statutory billing periods.
-  Test the [deletion and restore procedures](apps/website/README.md#account-deletion) before publishing
-  the targets of 24 hours for live deletion and 30 days for recovery copy expiry. Check production
-  [Umami collection receipts](apps/docs/src/content/docs/self-hosting/telemetry.md) after deployment.
-- [ ] **Prepare moderation.** Deploy the [Ryo reporting endpoint](apps/website/README.md#ryo-reports),
-  configure trusted proxies and verify that request bodies stay out of logs. Assign Cloud reviewers,
-  escalation contacts and response targets. Document how to remove harmful plugins and verify
-  [content reports](kernel/backend/src/modules/content-reports/README.md) through resolution on Cloud.
-
 ### Review on signed devices
 
 - [ ] **Rehearse on clean Android and iOS devices.** Use ordinary disposable accounts with sample data
