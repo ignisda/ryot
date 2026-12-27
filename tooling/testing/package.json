@@ -82,6 +82,10 @@
 			"types": "./src/web-request.ts",
 			"default": "./src/web-request.ts"
 		},
+		"./container-runtime": {
+			"types": "./src/container-runtime.ts",
+			"default": "./src/container-runtime.ts"
+		},
 		"./local-server": {
 			"types": "./src/local-server.ts",
 			"default": "./src/local-server.ts"

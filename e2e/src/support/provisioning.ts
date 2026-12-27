@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { unknownToMessage } from "@ryot-io/contract/errors";
 import { WORKSPACE_VERSION } from "@ryot-io/contract/modules/system/version";
+import { useDockerContext } from "@ryot-io/testing/container-runtime";
 import { createStorageBucket, localServerEnv } from "@ryot-io/testing/local-server";
 import { startPostgresContainer, stopPostgresContainer } from "@ryot-io/testing/postgres-container";
 import { stopTestProcess } from "@ryot-io/testing/process";
@@ -15,6 +16,7 @@ import { apiProcessTarget } from "./harness-target";
 
 export const startCoreTestInfrastructure = Effect.fn("startCoreTestInfrastructure")(
 	function* (input: { bucketName: string; statementStats?: boolean }) {
+		yield* Effect.sync(useDockerContext);
 		const [postgres, storage] = yield* Effect.all(
 			[
 				Effect.acquireRelease(

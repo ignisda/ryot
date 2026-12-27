@@ -5,6 +5,8 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { Config, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
 import { Wait } from "testcontainers";
 
+import { useDockerContext } from "./container-runtime.js";
+
 export type StartedPostgresContainer = {
 	url: string;
 	logPath: string;
@@ -31,6 +33,7 @@ type PostgresOptions = { label: string; maxConnections?: number; statementStats?
 
 export const startPostgresContainerEffect = (input: PostgresOptions) =>
 	Effect.gen(function* () {
+		yield* Effect.sync(useDockerContext);
 		const path = yield* Path.Path;
 		const fs = yield* FileSystem.FileSystem;
 		const context = yield* Effect.context();
@@ -119,7 +122,7 @@ export const postgresTestSetup = Effect.fn(function* (input: {
 		withPlatform(startPostgresContainerEffect(input)).pipe(
 			Effect.mapError((cause) =>
 				containerError(
-					`Could not start PostgreSQL for the ${input.label} suite. Start a container runtime (a non-default socket needs DOCKER_HOST and TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE in the package's .env, as in e2e/.env), or point TEST_DATABASE_URL at a running instance (bun run services:up).`,
+					`Could not start PostgreSQL for the ${input.label} suite. Start Docker, or point TEST_DATABASE_URL at a running instance.`,
 					cause,
 				),
 			),

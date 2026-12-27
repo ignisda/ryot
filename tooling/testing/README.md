@@ -5,7 +5,8 @@
 and Node log-stream completion once, with typed `PostgresContainerError` failures. The existing
 Promise-returning `startPostgresContainer` and `stopPostgresContainer` exports serve the E2E
 fixture; `postgresTestSetup` provisions scoped infrastructure for the native Bun runner. An explicit
-`TEST_DATABASE_URL` uses the supplied database without starting a container.
+`TEST_DATABASE_URL` uses the supplied database without starting a container. Containers start on the
+active Docker context unless `DOCKER_HOST` is set.
 
 Servers that test harnesses start choose their port with `reserveTestPort` from
 `@ryot-io/testing/ports`. A server binds its port long after choosing it, so each choice is recorded
