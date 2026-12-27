@@ -8,6 +8,7 @@ const main = "/code/ryot";
 const mainEnv = {
 	PORT: "9999",
 	SERVER_SMTP_SERVER: "smtp.example.com",
+	SERVER_ADMIN_ACCESS_TOKEN: "main-token",
 	FILE_STORAGE_S3_BUCKET_NAME: "personal",
 	RYOT_PLUGIN__RYOT__MEDIA__TMDB_ACCESS_TOKEN: "tmdb",
 	DATABASE_URL: "postgresql://db.example.com/personal",
@@ -28,10 +29,11 @@ const envFor = (root: string) => {
 	);
 };
 
-test("a worktree takes provider keys but never the main checkout's data or mail server", () => {
+test("a worktree takes provider keys and the admin token but never the main checkout's data or mail server", () => {
 	const env = envFor("/code/ryot-fix");
 	expect(env).toMatchObject({
 		SERVER_DISABLE_NOTIFICATIONS: "true",
+		SERVER_ADMIN_ACCESS_TOKEN: "main-token",
 		RYOT_PLUGIN__RYOT__MEDIA__TMDB_ACCESS_TOKEN: "tmdb",
 	});
 	expect(env.DATABASE_URL).toContain("localhost:5432/ryot_ryot_fix_");

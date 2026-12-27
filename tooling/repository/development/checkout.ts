@@ -3,7 +3,8 @@ import { Effect, FileSystem, Path } from "effect";
 
 const databaseServer = "postgresql://postgres:postgres@localhost:5432";
 
-const sharedVariables = /^(?:RYOT_PLUGIN__|SERVER_ASSISTANT_|SERVER_PRO_KEY$)/;
+const sharedVariables =
+	/^(?:RYOT_PLUGIN__|SERVER_ASSISTANT_|SERVER_PRO_KEY$|SERVER_ADMIN_ACCESS_TOKEN$)/;
 
 export const databaseUrl = (database: string) => `${databaseServer}/${database}`;
 
@@ -64,8 +65,8 @@ export const developmentEnv = <Defaults extends Record<string, string>>(
 	checkout.isMain
 		? { ...defaults, ...mainEnv }
 		: {
-				...Object.fromEntries(Object.entries(mainEnv).filter(([key]) => sharedVariables.test(key))),
 				...defaults,
+				...Object.fromEntries(Object.entries(mainEnv).filter(([key]) => sharedVariables.test(key))),
 				SERVER_DISABLE_NOTIFICATIONS: "true",
 				RYOT_DEV_SERVER_ENTRY: "src/main.test-support.ts",
 			};

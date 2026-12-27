@@ -107,15 +107,21 @@ const program = Effect.gen(function* () {
 	const [serverPort, clientPort] = checkout.isMain
 		? [checkout.serverPort, checkout.clientPort]
 		: yield* Effect.all([portFrom(checkout.serverPort), portFrom(checkout.clientPort)]);
+	// The server encrypts stored secrets with this token, so it has to outlive a run, and copied data
+	// needs the token of the main checkout.
+	const tokenFile = path.join(checkout.main, ".git/ryot-admin-token");
+	if (!(yield* fs.exists(tokenFile))) {
+		yield* fs.writeFileString(tokenFile, yield* random.uuidV4(), { mode: 0o600 });
+	}
 	const mainEnvFile = path.join(checkout.main, "apps/server/.env");
 	const env = developmentEnv(
 		checkout,
 		localServerEnv({
 			port: serverPort,
 			storage: checkout.storage,
-			adminAccessToken: yield* random.uuidV4(),
 			databaseUrl: databaseUrl(checkout.database),
 			frontendUrl: `http://localhost:${clientPort}`,
+			adminAccessToken: yield* fs.readFileString(tokenFile),
 		}),
 		(yield* fs.exists(mainEnvFile)) ? parseEnv(yield* fs.readFileString(mainEnvFile)) : {},
 	);
