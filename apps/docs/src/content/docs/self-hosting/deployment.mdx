@@ -24,22 +24,23 @@ and half a CPU core is a good start. What counts is the container's memory limit
 memory if there is no limit. Leave room for PostgreSQL and anything else on the same machine. None of
 the supplied setups put a cap on Ryot's CPU or memory.
 
-Plugins, including Media and Fitness, run in their own locked-down area, with a share of memory.
-That share is half of the memory Ryot can see (the container's limit, or else the machine's), up to
-1,536 MB. To change it, set `SANDBOX_MEMORY_BUDGET_MIB`, up to half of the memory Ryot can see. If a
+Plugins, including Media and Fitness, run in their own locked-down area. They may use all the memory
+Ryot can see (the container's limit, or else the machine's) except 768 MB, which stays with Ryot. If a
 plugin runs out of memory, only that one task fails.
 
-More memory lets Ryot do more plugin work at once:
+More memory lets Ryot do more plugin work at once, up to four tasks for each CPU core it can use:
 
 | Memory Ryot can see | Plugin tasks at once |
 | ------------------- | -------------------- |
 | 1.5 GB              | 1                    |
-| 2 GB                | 2                    |
-| 2.5 GB              | 3                    |
-| 3 GB or more        | 4                    |
+| 2 GB                | 3                    |
+| 3 GB                | 7                    |
+| 4 GB                | 11                   |
+| 8 GB                | 25                   |
 
-To run more than four, raise the share: Ryot needs 256 MB plus 276 MB for each task. While someone is
-using Ryot, background work starts one task at a time and leaves the rest to them.
+If PostgreSQL or other programs share the machine, set a memory limit on Ryot's container to keep
+memory free for them. While someone is using Ryot, background work starts one task at a time and
+leaves the rest to them.
 
 ### PostgreSQL memory
 

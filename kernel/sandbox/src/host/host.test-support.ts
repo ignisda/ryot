@@ -1,18 +1,15 @@
-import { Effect, Layer, Option, Result } from "effect";
+import { Effect, Layer, Result } from "effect";
 
 import { MiB } from "../protocol/limits";
 import { bindSandboxHostFunctions } from "./bridge-adapter";
 import { SandboxHostCallScope, SandboxHostConfig } from "./config";
 import type { SandboxHostFunctions } from "./host-functions";
 import type { SandboxHostImplementationMap } from "./invocation";
-import { planSlots } from "./memory-plan";
+import { planSlots, serverBytes } from "./memory-plan";
 
-export const slotPlan = (memoryBudgetMiB: number) =>
+export const slotPlan = (sandboxMiB: number) =>
 	Result.getOrThrow(
-		planSlots({
-			visibleMemoryBytes: 2 * memoryBudgetMiB * MiB,
-			budgetBytes: Option.some(memoryBudgetMiB * MiB),
-		}),
+		planSlots({ processors: 64, visibleMemoryBytes: serverBytes + sandboxMiB * MiB }),
 	);
 
 export const makeSandboxHostConfigLayer = (overrides: Partial<SandboxHostConfig["Service"]> = {}) =>

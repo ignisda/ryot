@@ -1,4 +1,4 @@
-import { BunRuntime, BunServices } from "@effect/platform-bun";
+import { BunServices } from "@effect/platform-bun";
 import {
 	MigrationDatabaseLive,
 	MigrationInfrastructureLive,
@@ -63,9 +63,7 @@ const startupLayer = (runtimeServer: typeof RuntimeServerLive) =>
 		Layer.provide(BunServices.layer),
 	);
 
-export const runServer = (runtimeServer: typeof RuntimeServerLive) =>
-	BunRuntime.runMain(
-		Effect.scoped(Layer.build(startupLayer(runtimeServer))).pipe(
-			Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv()),
-		),
+export const server = (runtimeServer: typeof RuntimeServerLive) =>
+	Effect.scoped(Layer.build(startupLayer(runtimeServer))).pipe(
+		Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv()),
 	);

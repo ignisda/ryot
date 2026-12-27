@@ -20,6 +20,7 @@ import {
 } from "effect";
 
 import { parseEgressAllowedNetworks } from "../egress/address-policy";
+import { HostResources } from "./host-resources";
 import { parseHttpBaseUrl } from "./http-base-url";
 import { SystemConfigSource, type SystemConfigValue } from "./system";
 
@@ -372,18 +373,10 @@ export const validateSystemConfig = (system: SystemConfigValue) =>
 			);
 		}
 
-		const budgetMiB = config.sandbox.memoryBudgetMiB;
-		if (Option.isSome(budgetMiB) && !(Number.isInteger(budgetMiB.value) && budgetMiB.value >= 1)) {
-			return yield* Effect.fail(
-				configError(`SANDBOX_MEMORY_BUDGET_MIB (${budgetMiB.value}) must be a positive integer.`),
-			);
-		}
-		const plan = planSlots({
-			visibleMemoryBytes: process.constrainedMemory(),
-			budgetBytes: Option.map(budgetMiB, (mebibytes) => mebibytes * MiB),
-		});
+		const { processors, memoryBytes } = yield* HostResources;
+		const plan = planSlots({ processors, visibleMemoryBytes: memoryBytes });
 		if (Result.isFailure(plan)) {
-			return yield* Effect.fail(configError(`SANDBOX_MEMORY_BUDGET_MIB: ${plan.failure.message}.`));
+			return yield* Effect.fail(configError(`${plan.failure.message}.`));
 		}
 
 		return {

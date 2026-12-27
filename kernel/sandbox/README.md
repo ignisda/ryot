@@ -28,21 +28,23 @@ user installed never shares an address space with another user's runs. Each conn
 only the runs admitted to its own generation: frames naming any other handle are dropped before they
 reach a host-call gate, so a compromised process cannot issue host calls for runs placed elsewhere.
 
-Capacity is counted in slots. `planSlots` in `memory-plan.ts` plans them once, at startup, from
-`SANDBOX_MEMORY_BUDGET_MIB`:
+Capacity is counted in slots. `planSlots` in `memory-plan.ts` plans them once, at startup, from the
+memory and processors the server may use, which are its container's limits or else the machine's:
 
-- The budget cannot exceed half of effective memory. Without it, the budget is the smaller of 1536 MiB
-  and that half; unknown effective memory fails startup.
+- 768 MiB stay with the rest of the server and the sandbox plans everything above them. Unknown memory
+  fails startup.
+- There are at most four slots per processor. Runs often wait for the network, but more of them than
+  that only slow each other.
 - The resident system core sidecar and one lazy process take 256 MiB. Each slot holds one run:
   208 MiB of isolate headroom, stacks and staging, the run frame, arriving host calls and the final
   result.
 - Everything left is host-call memory, one pool that all runs share. It must fit the largest inline
   batch (188 MiB), with more than one slot also the largest single call (96 MiB) beside it, and
-  68 MiB per slot. A budget that cannot hold one slot with that pool fails startup. With the default
-  budget, 1.5 GiB of memory gives one slot, 2 GiB two, 2.5 GiB three and 3 GiB or more four.
-- Everything else follows the slot count: job kinds whose handlers run sandbox scripts take one job
-  per slot, each sidecar lane has one worker thread per slot, and the backend's database pools are
-  sized from it.
+  68 MiB per slot. Memory that cannot hold one slot with that pool fails startup. With enough
+  processors, 1.5 GiB of memory gives one slot, 2 GiB three, 4 GiB eleven and 8 GiB twenty-five.
+- Job kinds whose handlers run sandbox scripts take one job per slot, and each sidecar lane has one
+  worker thread per slot. The backend's database pools are fixed: no connection is held while a script
+  runs.
 
 `SandboxSidecarAdmission.reserveRun` is the only admission gate and the only place priority is
 decided. It takes a slot when one is free; otherwise the run waits in its lane's FIFO queue. An

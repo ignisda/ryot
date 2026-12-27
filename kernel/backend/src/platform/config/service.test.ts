@@ -1,10 +1,12 @@
 import { describe, expect } from "bun:test";
 
+import { MiB } from "@ryot-io/sandbox/protocol/limits";
 import { assert } from "@ryot-io/testing/assert";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { Cause, Effect, Exit, Option, Redacted } from "effect";
 import { IpNetwork } from "effect/net";
 
+import { HostResources } from "#platform/config/host-resources";
 import { AppConfig } from "#platform/config/service";
 import { makeRequiredConfigLayer } from "#testing/effect";
 
@@ -33,16 +35,6 @@ const otlpEndpointLayer = (endpoint: string) =>
 	makeRequiredConfigLayer({ OTEL_EXPORTER_OTLP_ENDPOINT: endpoint });
 
 describe("system log config", () => {
-	withLayer(() => makeRequiredConfigLayer({ SANDBOX_MEMORY_BUDGET_MIB: 1024 })).effect(
-		"plans sandbox slots from the memory budget",
-		() =>
-			Effect.gen(function* () {
-				const result = yield* loaded;
-				assert(Exit.isSuccess(result));
-				expect(result.value.sandbox.plan).toMatchObject({ slots: 2, backgroundLimit: 1 });
-			}),
-	);
-
 	for (const [options, message] of [
 		[{ logFile: " " }, "SERVER_LOG_FILE"],
 		[{ logRotationSize: "10" }, "SERVER_LOG_ROTATION_SIZE"],
@@ -60,21 +52,32 @@ describe("system log config", () => {
 	}
 });
 
-describe("validateSystemConfig sandbox capacity", () => {
-	for (const value of [0, -1, 1.5, Number.NaN, 651]) {
-		withLayer(() => makeRequiredConfigLayer({ SANDBOX_MEMORY_BUDGET_MIB: value })).effect(
-			`rejects SANDBOX_MEMORY_BUDGET_MIB ${value}`,
-			() =>
-				Effect.gen(function* () {
-					const result = yield* loaded;
-					assert(Exit.isFailure(result));
-					const failure = Cause.findErrorOption(result.cause);
-					assert(Option.isSome(failure));
-					expect(failure.value).toMatchObject({ _tag: "ConfigError" });
-					expect(Cause.pretty(result.cause)).toContain("SANDBOX_MEMORY_BUDGET_MIB");
-				}),
-		);
-	}
+describe("sandbox capacity", () => {
+	withLayer(() => makeRequiredConfigLayer({})).effect(
+		"plans slots from the server's resources",
+		() =>
+			Effect.gen(function* () {
+				const config = yield* AppConfig.make.pipe(
+					Effect.provideService(HostResources, { processors: 2, memoryBytes: 2048 * MiB }),
+				);
+				expect(config.sandbox.plan).toMatchObject({ slots: 3, backgroundLimit: 2 });
+			}),
+	);
+
+	withLayer(() => makeRequiredConfigLayer({})).effect(
+		"refuses to start with too little memory",
+		() =>
+			Effect.gen(function* () {
+				const result = yield* loaded.pipe(
+					Effect.provideService(HostResources, { processors: 2, memoryBytes: 1024 * MiB }),
+				);
+				assert(Exit.isFailure(result));
+				const failure = Cause.findErrorOption(result.cause);
+				assert(Option.isSome(failure));
+				expect(failure.value).toMatchObject({ _tag: "ConfigError" });
+				expect(Cause.pretty(result.cause)).toContain("1024 MiB of memory");
+			}),
+	);
 });
 
 describe("FRONTEND_URL validation", () => {
