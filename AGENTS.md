@@ -31,7 +31,7 @@ Before editing in a directory, read every `AGENTS.md` between it and the reposit
 
 - Read the [copy and UI guide](apps/docs/src/content/docs/plugins/authoring/copy-and-ui.md) before changing any text or screen. Text describes the person's task, never the machinery.
 - Build kernel client and plugin UI from UI SDK primitives, theme tokens and `AppIcon` sizes.
-- Compose text with ICU arguments or locale formatters, never string joins. When an English message changes meaning, or a key is renamed or deleted, update every locale of that catalog.
+- Compose text with ICU arguments or locale formatters, never string joins. Change only the English catalog; `.agents/skills/translate` updates the other languages before a release.
 
 ## Tests
 
