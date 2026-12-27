@@ -5,7 +5,7 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/IgnisDa/ryot.git",
+		"url": "git+https://github.com/ignisda/ryot.git",
 		"directory": "packages/plugin-kit"
 	},
 	"publishConfig": {

@@ -57,7 +57,7 @@ publishedWorkspaces.forEach(({ manifest, directory }, index) => {
 		plugin ? "LICENSE must copy the root LICENSE" : "LICENSE must be the MIT License",
 	);
 	expect(
-		manifest.repository?.url === "git+https://github.com/IgnisDa/ryot.git" &&
+		manifest.repository?.url === "git+https://github.com/ignisda/ryot.git" &&
 			manifest.repository.directory === directory,
 		directory,
 		"repository must name the Ryot repository and this directory",

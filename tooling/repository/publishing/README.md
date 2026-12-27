@@ -15,7 +15,8 @@ consistent:
   published packages.
 - Every published package has `"version": "0.0.0"`, a `repository` that names its folder,
   `publishConfig.access: "public"`, a `README.md`, a `LICENSE` file, and `files` that list the source
-  roots to include.
+  roots to include. The repository URL is written `ignisda/ryot`, in lowercase like GitHub's own
+  spelling, because npm rejects provenance whose repository differs even in case.
 - Plugins are licensed under the Elastic License 2.0 and carry a copy of the root `LICENSE`. Every
   other published package is MIT.
 
@@ -95,7 +96,7 @@ of each package needs a token:
 
    ```sh
    for name in $(jq -r '.[].name' packages.json); do
-     npm trust github "$name" --repo IgnisDa/ryot --file main.yml --env release --allow-publish --yes
+     npm trust github "$name" --repo ignisda/ryot --file main.yml --env release --allow-publish --yes
    done
    ```
 
