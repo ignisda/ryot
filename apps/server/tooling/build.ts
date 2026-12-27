@@ -23,9 +23,7 @@ const smoke = `${serverRoot}/tooling/smoke-compiler-workers.ts`;
 const build = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem;
 	for (const directory of production ? [output, debug, verification] : [output]) {
-		if (production) {
-			yield* fs.remove(directory, { force: true, recursive: true });
-		}
+		yield* fs.remove(directory, { force: true, recursive: true });
 		yield* fs.makeDirectory(directory, { recursive: true });
 	}
 	yield* buildSandboxSmokeFixtures(output);
