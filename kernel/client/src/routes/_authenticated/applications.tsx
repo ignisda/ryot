@@ -11,7 +11,7 @@ import { arrangementQuery } from "#/modules/applications/service";
 import { AuthService } from "#/modules/auth/service";
 import { useIsDemoSession } from "#/modules/demo-protection";
 import { AppScreen } from "#/modules/shell/app-screen";
-import { HOME_HREF } from "#/modules/shell/destinations";
+import { START_HREF } from "#/modules/shell/destinations";
 
 export const Route = createFileRoute("/_authenticated/applications")({
 	component: ApplicationsRoute,
@@ -61,7 +61,7 @@ function ApplicationsRoute() {
 	return (
 		<AppScreen
 			width="readable"
-			backFallbackHref={HOME_HREF}
+			backFallbackHref={START_HREF}
 			title={t(kernelMessage("client.apps.title"))}
 		>
 			{content}

@@ -6,6 +6,7 @@ import {
 	isDestinationRoot,
 	navigationItems,
 	phoneDestinations,
+	startPage,
 } from "#/modules/shell/destinations";
 import { addableDestinations } from "#/modules/shell/navigation-editor/draft";
 
@@ -44,6 +45,13 @@ describe("shell destinations", () => {
 		expect(isDestinationRoot([], "/v/k/calendar")).toBe(false);
 		expect(isDestinationRoot([beds], "/v/k/beds")).toBe(true);
 		expect(isDestinationRoot([beds], "/v/k/beds/item")).toBe(false);
+	});
+
+	it("starts on the first available page only once Home is removed", () => {
+		const pages = { catalog, active: ["v:gone:items", beds.key, calendar.key] };
+		expect(startPage({ ...pages, hidden: ["search"] })).toBe("/home");
+		expect(startPage({ ...pages, hidden: ["home"] })).toBe("/v/k/beds");
+		expect(startPage({ catalog, hidden: ["home"], active: ["v:gone:items"] })).toBe("/home");
 	});
 
 	it("lists chosen pages in order, Calendar included, and skips unavailable ones", () => {

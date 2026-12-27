@@ -1,3 +1,4 @@
+import { NAVIGATION_ENTRIES } from "@ryot-io/contract/modules/applications/schemas";
 import { formatDisplayText } from "@ryot-io/i18n/format";
 import type { DisplayText } from "@ryot-io/i18n/message";
 import { useT } from "@ryot-io/i18n/react";
@@ -71,11 +72,12 @@ import { useDesktopEffect, useIsDesktop } from "#/modules/shell/breakpoint";
 import { DesktopSidebar } from "#/modules/shell/desktop-sidebar";
 import {
 	activeDestinationKey,
-	HOME_HREF,
 	isDestinationRoot,
 	type NavigationItem,
 	navigationItems,
 	phoneDestinations,
+	type ShownEntries,
+	START_HREF,
 } from "#/modules/shell/destinations";
 import { MobileDrawer } from "#/modules/shell/mobile-drawer";
 import { NavigationEditorSidebarPanel } from "#/modules/shell/navigation-editor/editor-frames";
@@ -138,6 +140,13 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 		[arrangement.data],
 	);
 	const sidebarDestinations = destinationsState(arrangement, destinations);
+	const entries = useMemo<ShownEntries>(() => {
+		if (sidebarDestinations.status === "loading") {
+			return null;
+		}
+		const hidden = arrangement.data?.hidden ?? [];
+		return new Set(NAVIGATION_ENTRIES.filter((entry) => !hidden.includes(entry)));
+	}, [arrangement.data, sidebarDestinations.status]);
 	const activeKey = activeDestinationKey(destinations, pathname);
 	const homeActive = isApplicationHomePath(pathname);
 	const onPersonalHome =
@@ -199,7 +208,7 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 	};
 	const leaveEditor = () => {
 		setDiscarding(false);
-		stepBack(() => void navigate({ replace: true, href: HOME_HREF }));
+		stepBack(() => void navigate({ replace: true, href: START_HREF }));
 	};
 	const requestLeaveEditor = useStableHandler(() => {
 		if (editor.isDirty) {
@@ -228,7 +237,7 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 			requestLeaveEditor();
 			return;
 		}
-		stepBack(() => void navigate({ replace: true, href: HOME_HREF }));
+		stepBack(() => void navigate({ replace: true, href: START_HREF }));
 	});
 	const editorController = useMemo<NavigationEditorController>(
 		() => ({
@@ -284,6 +293,7 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 	useShortcut(KERNEL_SHORTCUTS.assistant, toggleAssistant);
 
 	const navigation = {
+		entries,
 		activeKey,
 		homeActive,
 		onNavigate: navigateTo,
@@ -394,6 +404,7 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 									/>
 									{phoneBar && (
 										<PhoneBar
+											entries={entries}
 											activeKey={activeKey}
 											homeActive={homeActive}
 											onNavigate={navigateTo}

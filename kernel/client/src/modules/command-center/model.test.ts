@@ -38,6 +38,7 @@ const displayValue = (value: SavedViewDisplayValue) =>
 const arrangement = (active: readonly string[], selection: null | readonly string[] = null) => ({
 	active,
 	selection,
+	hidden: [],
 	revision: 1,
 	catalog: destinationCatalog,
 	applicationId: "application-1",
@@ -87,7 +88,7 @@ describe("command center destinations", () => {
 		});
 		const labels = labelsOf(options);
 
-		expect(labels.slice(0, 3)).toEqual(["Fixture", "Queue", "Ryo conversations"]);
+		expect(labels.slice(0, 4)).toEqual(["Fixture", "Queue", "Home", "Ryo conversations"]);
 		expect(labels).toEqual<unknown>(
 			arrayContaining(["Settings", "Preferences", "Backups", "Edit navigation"]),
 		);

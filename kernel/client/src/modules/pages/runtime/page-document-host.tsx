@@ -58,7 +58,7 @@ import type {
 	ClientPagePresentationController,
 	ShellChrome,
 } from "#/modules/shell/authenticated-shell-context";
-import { HOME_HREF } from "#/modules/shell/destinations";
+import { HOME_HREF, START_HREF } from "#/modules/shell/destinations";
 import type { ThemeStore } from "#/modules/theme/store";
 import { ClientStorage } from "#/persistence/storage";
 import type { ClientRuntime } from "#/runtime";
@@ -230,7 +230,7 @@ export function PageDocumentHost(props: {
 		permissions: storage.permissions,
 		active: props.active && !props.inert,
 		decline: () => {
-			void navigate({ href: "/home", replace: true });
+			void navigate({ replace: true, href: HOME_HREF });
 		},
 	});
 	const exportFile = (request: FileDownloadRequest, isAuthorized: () => boolean) =>
@@ -318,7 +318,7 @@ export function PageDocumentHost(props: {
 				}}
 				onNavigateBack={() => {
 					if (!props.embedded) {
-						stepBack(() => void navigate({ replace: true, href: HOME_HREF }));
+						stepBack(() => void navigate({ replace: true, href: START_HREF }));
 					}
 				}}
 				onLoadDocument={() =>

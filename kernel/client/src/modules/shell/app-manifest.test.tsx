@@ -22,10 +22,10 @@ describe("app manifest", () => {
 		const manifest = appManifest("https://ryot.example", work, [personal, work]);
 
 		expect(manifest.name).toBe("Work");
-		expect(manifest.start_url).toBe("https://ryot.example/home?app=work%20club");
+		expect(manifest.start_url).toBe("https://ryot.example/?app=work%20club");
 		expect(manifest.shortcuts).toEqual([
-			{ name: "Personal", url: "https://ryot.example/home" },
-			{ name: "Work", url: "https://ryot.example/home?app=work%20club" },
+			{ name: "Personal", url: "https://ryot.example/" },
+			{ name: "Work", url: "https://ryot.example/?app=work%20club" },
 		]);
 	});
 

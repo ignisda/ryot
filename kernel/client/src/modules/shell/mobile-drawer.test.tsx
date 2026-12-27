@@ -57,6 +57,7 @@ function Harness(props: HarnessProps) {
 				activeKey={null}
 				session={session}
 				appSwitcher={null}
+				entries={new Set()}
 				drawerId="test-drawer"
 				activeSettings={false}
 				triggerRef={triggerRef}

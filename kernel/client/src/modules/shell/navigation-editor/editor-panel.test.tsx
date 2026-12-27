@@ -59,6 +59,7 @@ const mountEditor = (
 };
 
 const arrangement = {
+	hidden: [],
 	revision: 3,
 	selection: null,
 	active: ["seedlings"],

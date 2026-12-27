@@ -1,5 +1,6 @@
 import type {
 	ApplicationArrangement,
+	NavigationEntry,
 	ReplaceApplicationSelection,
 } from "@ryot-io/contract/modules/applications/schemas";
 import { useRyotMutation, useRyotSchedule } from "@ryot-io/plugin-client-sdk/react";
@@ -14,6 +15,7 @@ import {
 	moveKey,
 	removeKey,
 	sameKeys,
+	toggleEntry,
 } from "#/modules/shell/navigation-editor/draft";
 import {
 	editNavigationMutation,
@@ -26,20 +28,27 @@ type NavigationEditorFailure = "failed" | "changed";
 
 type Arrangement = typeof ApplicationArrangement.Type;
 
-type Intent = { readonly expectedRevision: number; readonly selection: null | readonly string[] };
+type Intent = Pick<
+	typeof ReplaceApplicationSelection.Type,
+	"hidden" | "selection" | "expectedRevision"
+>;
 
 type Session = {
 	readonly active: boolean;
 	readonly revision: null | number;
 	readonly keys: readonly string[];
 	readonly initial: readonly string[];
+	readonly hidden: readonly NavigationEntry[];
+	readonly initialHidden: readonly NavigationEntry[];
 };
 
 const seed = (active: boolean, arrangement: undefined | Arrangement): Session => ({
 	active,
 	keys: arrangement?.active ?? [],
+	hidden: arrangement?.hidden ?? [],
 	initial: arrangement?.active ?? [],
 	revision: arrangement?.revision ?? null,
+	initialHidden: arrangement?.hidden ?? [],
 });
 
 const intentKey = (intent: Intent) => JSON.stringify(intent);
@@ -58,7 +67,9 @@ export function useNavigationEditor(props: {
 	const [session, setSession] = useState(() => seed(props.active, props.arrangement));
 	const [failure, setFailure] = useState<null | NavigationEditorFailure>(null);
 	const latest = props.arrangement;
-	const isDirty = !sameKeys(session.keys, session.initial);
+	const pagesChanged = !sameKeys(session.keys, session.initial);
+	const entriesChanged = !sameKeys(session.hidden, session.initialHidden);
+	const isDirty = pagesChanged || entriesChanged;
 
 	if (session.active !== props.active) {
 		setSession(seed(props.active, latest));
@@ -107,11 +118,15 @@ export function useNavigationEditor(props: {
 		if (!isDirty) {
 			return Effect.succeed(true);
 		}
-		if (session.revision === null) {
+		if (session.revision === null || latest === undefined) {
 			return Effect.succeed(false);
 		}
 		return Effect.map(
-			submit({ selection: session.keys, expectedRevision: session.revision }),
+			submit({
+				expectedRevision: session.revision,
+				selection: pagesChanged ? session.keys : latest.selection,
+				...(entriesChanged ? { hidden: session.hidden } : {}),
+			}),
 			(state) => state !== null,
 		);
 	};
@@ -121,11 +136,15 @@ export function useNavigationEditor(props: {
 			return;
 		}
 		void Effect.runPromise(
-			submit({ selection: null, expectedRevision: latest.revision }).pipe(
+			submit({ hidden: [], selection: null, expectedRevision: latest.revision }).pipe(
 				Effect.tap((state) =>
 					Effect.sync(() => {
 						if (state !== null) {
-							setSession((current) => ({ ...current, keys: current.initial }));
+							setSession((current) => ({
+								...current,
+								keys: current.initial,
+								hidden: current.initialHidden,
+							}));
 						}
 					}),
 				),
@@ -139,11 +158,11 @@ export function useNavigationEditor(props: {
 		failure,
 		isDirty,
 		keys: session.keys,
+		hidden: session.hidden,
 		isSaving: mutation.isPending,
 		isReady: latest !== undefined,
 		add: (key: string) => edit((keys) => addKey(keys, key)),
 		remove: (key: string) => edit((keys) => removeKey(keys, key)),
-		canReset: latest !== undefined && (latest.selection !== null || isDirty),
 		rows: latest === undefined ? [] : arrangedDestinations(latest, session.keys),
 		addable: latest === undefined ? [] : addableDestinations(latest.catalog, session.keys),
 		takeLatest: () => {
@@ -151,6 +170,11 @@ export function useNavigationEditor(props: {
 			setSession(seed(props.active, latest));
 		},
 		move: (fromIndex: number, toIndex: number) => edit((keys) => moveKey(keys, fromIndex, toIndex)),
+		canReset:
+			latest !== undefined && (latest.selection !== null || latest.hidden.length > 0 || isDirty),
+		toggleEntry: (entry: NavigationEntry) => {
+			setSession((current) => ({ ...current, hidden: toggleEntry(current.hidden, entry) }));
+		},
 		keepMine: () => {
 			if (latest !== undefined) {
 				setFailure(null);
