@@ -64,6 +64,21 @@ and global cancellation remain Bun-native. DOM listeners use their owning window
 host I/O uses the global controller. Signals must not cross these API realms.
 File filters and native Bun test flags can be passed through the package test script.
 
+## Finding what tests miss
+
+`bun run mutate <source file> <test file>...` breaks the source in small ways, one at a time, and
+lists the breaks that no given test notices: a reversed condition, a swapped operator, a flipped
+flag, a removed step. The broken code exists only in the test process, so no file changes.
+
+```bash
+bun run mutate packages/ryotql/src/validator.ts packages/ryotql/src/*.test.ts --since=main
+```
+
+`--since` limits the breaks to lines changed after that commit. `--limit` sets how many to try,
+spread across the file; the default is 40. Unit tests run first, and integration tests see only the
+breaks unit tests missed. A listed break is a question, not a failure: some make no difference
+anyone could notice. Add a test when the break would lose data, show wrong results or skip a rule.
+
 ## Reproducing intermittent failures
 
 Use repetition and a recorded order seed through the owning package script:
