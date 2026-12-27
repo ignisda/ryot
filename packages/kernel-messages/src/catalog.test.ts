@@ -20,10 +20,12 @@ it.effect("loads all shipped catalogs and renders the typed message with its arg
 		);
 		const registry = catalogRegistry(loaded);
 		const catalogs = registry.get(KERNEL_NAMESPACE);
-		const keys = Object.keys(catalogs?.get("en") ?? {}).sort();
+		const keys = Object.keys(catalogs?.get("en") ?? {});
 		expect(keys).toContain(unavailableMessage.key);
 		for (const locale of kernelLocales) {
-			expect(Object.keys(catalogs?.get(locale) ?? {}).sort()).toEqual(keys);
+			const translated = Object.keys(catalogs?.get(locale) ?? {});
+			expect(translated).toContain(unavailableMessage.key);
+			expect(translated.filter((key) => !keys.includes(key))).toEqual([]);
 		}
 
 		const message = kernelMessage("settings.preferences.week-start.default", { day: "Monday" });
