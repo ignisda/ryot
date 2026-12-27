@@ -1,7 +1,8 @@
-import type {
-	ApplicationArrangement,
-	NavigationEntry,
-	ReplaceApplicationSelection,
+import {
+	type ApplicationArrangement,
+	NAVIGATION_ENTRIES,
+	type NavigationEntry,
+	type ReplaceApplicationSelection,
 } from "@ryot-io/contract/modules/applications/schemas";
 import { useRyotMutation, useRyotSchedule } from "@ryot-io/plugin-client-sdk/react";
 import { createUuid } from "@ryot-io/ts-utils/uuid";
@@ -68,7 +69,9 @@ export function useNavigationEditor(props: {
 	const [failure, setFailure] = useState<null | NavigationEditorFailure>(null);
 	const latest = props.arrangement;
 	const pagesChanged = !sameKeys(session.keys, session.initial);
-	const entriesChanged = !sameKeys(session.hidden, session.initialHidden);
+	const entriesChanged = NAVIGATION_ENTRIES.some(
+		(entry) => session.hidden.includes(entry) !== session.initialHidden.includes(entry),
+	);
 	const isDirty = pagesChanged || entriesChanged;
 
 	if (session.active !== props.active) {
