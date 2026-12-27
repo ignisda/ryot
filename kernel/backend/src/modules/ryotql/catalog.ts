@@ -151,6 +151,7 @@ type CatalogPluginPolicy =
 type UserExecutionScope = {
 	readonly type: "user";
 	readonly userId: string;
+	readonly firstParty: boolean;
 	/** The reader is an app-store client; see `restrictedEntitySchema`. */
 	readonly restricted?: boolean;
 	readonly entitySources?: false;

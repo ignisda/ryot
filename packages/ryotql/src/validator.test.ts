@@ -58,7 +58,13 @@ import {
 import { MAX_PAGE_ROWS } from "./paging";
 import { validateRyotQLDocument } from "./validator";
 
-const userAccess = { type: "user", audience: "kernel", accessClass: "standard" } as const;
+const userAccess = {
+	type: "user",
+	firstParty: false,
+	audience: "kernel",
+	accessClass: "standard",
+} as const;
+const firstPartyAccess = { ...userAccess, firstParty: true } as const;
 
 const nested = (depth: number): ReturnType<typeof include> => {
 	const child = table("entity", `child${depth}`);
@@ -168,8 +174,9 @@ it("expands root and include wildcards only to fields allowed by the execution a
 	});
 	for (const access of [
 		userAccess,
-		{ ...userAccess, accessClass: "demo" },
-		{ ...userAccess, audience: "plugin" },
+		firstPartyAccess,
+		{ ...firstPartyAccess, accessClass: "demo" },
+		{ ...firstPartyAccess, audience: "plugin" },
 	] as const) {
 		const validated = validateAuthoredFixture(input, access);
 		assert(validated.error === null);
@@ -178,13 +185,9 @@ it("expands root and include wildcards only to fields allowed by the execution a
 		const rootKeys = query.output.fields.map(({ key }) => key);
 		expect(query.output.include?.[0].fields.map(({ key }) => key)).toEqual(rootKeys);
 		expect(rootKeys).toContain("name");
-		if (access.accessClass === "standard" && access.audience === "kernel") {
-			expect(rootKeys).toContain("webhookToken");
-			expect(rootKeys).toContain("providerSpecifics");
-		} else {
-			expect(rootKeys).not.toContain("webhookToken");
-			expect(rootKeys).not.toContain("providerSpecifics");
-		}
+		const standardKernel = access.accessClass === "standard" && access.audience === "kernel";
+		expect(rootKeys.includes("providerSpecifics")).toBe(standardKernel);
+		expect(rootKeys.includes("webhookToken")).toBe(standardKernel && access !== userAccess);
 	}
 });
 
@@ -362,6 +365,7 @@ it("denies admin-only tables to every user audience", () => {
 				validateAuthoredFixture(document({ rows: rows(source, { fields: [], orderBy: [] }) }), {
 					audience,
 					type: "user",
+					firstParty: false,
 					accessClass: "standard",
 				}).error,
 			).toBe(`Query 'rows': Table '${tableName}' is not available to the ${audience} audience`);
@@ -381,8 +385,12 @@ it("denies kernel-only tables to the plugin audience", () => {
 		const query = document({ rows: rows(source, { fields: [star(source)] }) });
 		expect(validateAuthoredFixture(query, userAccess).error).toBeNull();
 		expect(
-			validateAuthoredFixture(query, { type: "user", audience: "plugin", accessClass: "standard" })
-				.error,
+			validateAuthoredFixture(query, {
+				type: "user",
+				firstParty: false,
+				audience: "plugin",
+				accessClass: "standard",
+			}).error,
 		).toBe(`Query 'rows': Table '${tableName}' is not available to the plugin audience`);
 	}
 	for (const tableName of ["entitySchema", "eventSchema", "relationshipSchema", "signalSchema"]) {
@@ -390,6 +398,7 @@ it("denies kernel-only tables to the plugin audience", () => {
 		expect(
 			validateAuthoredFixture(document({ rows: rows(source, { fields: [star(source)] }) }), {
 				type: "user",
+				firstParty: false,
 				audience: "plugin",
 				accessClass: "standard",
 			}).error,
@@ -451,16 +460,25 @@ it("hides kernel-only fields from the plugin audience", () => {
 		const query = document({
 			rows: rows(source, { fields: [field("value", column(source, fieldName))] }),
 		});
-		expect(validateAuthoredFixture(query, userAccess).error).toBeNull();
+		expect(validateAuthoredFixture(query, firstPartyAccess).error).toBeNull();
 		expect(
-			validateAuthoredFixture(query, { type: "user", audience: "plugin", accessClass: "standard" })
-				.error,
+			validateAuthoredFixture(query, {
+				type: "user",
+				firstParty: false,
+				audience: "plugin",
+				accessClass: "standard",
+			}).error,
 		).toBe(`Query 'rows': Unknown field '${fieldName}' on table '${tableName}'`);
 	}
 });
 
 it("requires text prefix operands visible to the execution audience", () => {
-	const pluginAccess = { type: "user", audience: "plugin", accessClass: "standard" } as const;
+	const pluginAccess = {
+		type: "user",
+		firstParty: false,
+		audience: "plugin",
+		accessClass: "standard",
+	} as const;
 	const entity = table("entity", "entity");
 	const prefixQuery = (left: ScalarExpression, right: ScalarExpression) =>
 		document({ entities: rows(entity, { fields: [], where: startsWith(left, right) }) });
@@ -494,7 +512,7 @@ it("requires text prefix operands visible to the execution audience", () => {
 				where: startsWith(literal("a"), column(source, fieldName)),
 			}),
 		});
-		expect(validateAuthoredFixture(query, userAccess).error).toBe(kernelError);
+		expect(validateAuthoredFixture(query, firstPartyAccess).error).toBe(kernelError);
 		expect(validateAuthoredFixture(query, pluginAccess).error).toBe(
 			`Query 'rows': Unknown field '${fieldName}' on table '${source.table}'`,
 		);
@@ -540,7 +558,7 @@ it("denies demo access to backup runs in root, join, include, and correlated que
 });
 
 it("denies demo reads of integration secrets without hiding safe fields or wildcards", () => {
-	const demo = { ...userAccess, accessClass: "demo" } as const;
+	const demo = { ...firstPartyAccess, accessClass: "demo" } as const;
 	const integration = table("integration", "integration");
 	for (const sensitive of ["webhookToken", "providerSpecifics"] as const) {
 		for (const candidate of [
@@ -556,7 +574,7 @@ it("denies demo reads of integration secrets without hiding safe fields or wildc
 				}),
 			}),
 		]) {
-			expect(validateAuthoredFixture(candidate, userAccess).error).toBeNull();
+			expect(validateAuthoredFixture(candidate, firstPartyAccess).error).toBeNull();
 			expect(validateAuthoredFixture(candidate, demo).error).toBe(
 				`Query 'integrations': Unknown field '${sensitive}' on table 'integration'`,
 			);
@@ -571,7 +589,10 @@ it("denies demo reads of integration secrets without hiding safe fields or wildc
 			orderBy: [ascending(column(integration, "webhookToken"))],
 		}),
 	});
-	expect(validateAuthoredFixture(ordered, userAccess).error).toBeNull();
+	expect(validateAuthoredFixture(ordered, firstPartyAccess).error).toBeNull();
+	expect(validateAuthoredFixture(ordered, userAccess).error).toContain(
+		"Unknown field 'webhookToken'",
+	);
 	expect(validateAuthoredFixture(ordered, demo).error).toContain("Unknown field 'webhookToken'");
 	expect(
 		validateAuthoredFixture(
@@ -605,8 +626,12 @@ it("hides admin-only fields of user-visible tables from every user audience", ()
 			`Query 'rows': Unknown field '${fieldName}' on table '${tableName}'`,
 		);
 		expect(
-			validateAuthoredFixture(query, { type: "user", audience: "plugin", accessClass: "standard" })
-				.error,
+			validateAuthoredFixture(query, {
+				type: "user",
+				firstParty: false,
+				audience: "plugin",
+				accessClass: "standard",
+			}).error,
 		).not.toBeNull();
 		expect(validateAuthoredFixture(query, { type: "admin" }).error).toBeNull();
 	}
@@ -646,8 +671,12 @@ it("hides admin-only fields outside admin execution", () => {
 	for (const audience of ["kernel", "plugin"] as const) {
 		for (const candidate of [selected, filtered]) {
 			expect(
-				validateAuthoredFixture(candidate, { audience, type: "user", accessClass: "standard" })
-					.error,
+				validateAuthoredFixture(candidate, {
+					audience,
+					type: "user",
+					firstParty: false,
+					accessClass: "standard",
+				}).error,
 			).toBe("Query 'rows': Unknown field 'environmentConfigRevisionId' on table 'plugin'");
 		}
 	}

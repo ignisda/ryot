@@ -36,6 +36,10 @@ import { type ResolvedSource, RyotQLSources, type ScriptSource } from "./sources
 
 type UserScope = Extract<RyotQLAuthorityScope, { readonly type: "user" }>;
 
+const isFirstParty = (
+	authorization: AuthorizationContext | Pick<AuthorizationContext, "accessClass">,
+) => "credential" in authorization && isFirstPartyCredential(authorization.credential);
+
 type RowSchema = {
 	readonly matches: (row: unknown) => boolean;
 	readonly schema: ReturnType<typeof operationJsonSchemaSchema>;
@@ -108,10 +112,7 @@ export class RyotQLService extends Context.Service<RyotQLService>()(
 			) {
 				const { source } = request;
 				const inner = source.kind === "plugin-draft" ? source.source : source;
-				if (
-					inner.kind === "inline" &&
-					(!("credential" in authorization) || !isFirstPartyCredential(authorization.credential))
-				) {
+				if (inner.kind === "inline" && !isFirstParty(authorization)) {
 					yield* entitlements.require("pro");
 				}
 				const resolution =
@@ -245,7 +246,15 @@ export class RyotQLService extends Context.Service<RyotQLService>()(
 				definitionContext?: DefinitionReadContext,
 			) =>
 				executeWithScope(
-					{ userId, language, audience, accessClass, type: "user", definitionContext },
+					{
+						userId,
+						language,
+						audience,
+						accessClass,
+						type: "user",
+						firstParty: false,
+						definitionContext,
+					},
 					request,
 					pageAudience,
 				);
@@ -265,6 +274,7 @@ export class RyotQLService extends Context.Service<RyotQLService>()(
 					userId: user.id,
 					definitionContext,
 					accessClass: authorization.accessClass,
+					firstParty: isFirstParty(authorization),
 					language: user.preferences.contentLanguage,
 				};
 				const resolved = yield* authorizeRequest(scope, request, authorization);
@@ -283,6 +293,7 @@ export class RyotQLService extends Context.Service<RyotQLService>()(
 					type: "user",
 					userId: user.id,
 					accessClass: authorization.accessClass,
+					firstParty: isFirstParty(authorization),
 					language: user.preferences.contentLanguage,
 				};
 				const resolved = yield* authorizeRequest(

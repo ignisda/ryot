@@ -65,6 +65,7 @@ describe("fitness rankings", () => {
 			expect(
 				validateRyotQLDocument(ranking.document, {
 					type: "user",
+					firstParty: false,
 					audience: "plugin",
 					accessClass: "standard",
 				}).error,

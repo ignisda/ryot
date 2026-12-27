@@ -209,7 +209,7 @@ harness.effect("returns a typed 403 for protected demo RyotQL reads over OAuth a
 				{
 					queries: {
 						integrations: rows(integration, {
-							fields: [field("token", column(integration, "webhookToken"))],
+							fields: [field("settings", column(integration, "providerSpecifics"))],
 						}),
 					},
 				},
@@ -223,6 +223,37 @@ harness.effect("returns a typed 403 for protected demo RyotQL reads over OAuth a
 				expect(error).toBeInstanceOf(DemoOperationProtected);
 				expect(error).toMatchObject({ reason: { code: "demo-operation-protected" } });
 			}
+		}
+	});
+});
+
+harness.effect("returns integration webhook tokens only to Ryot's own apps", () => {
+	const integration = table("integration", "integration");
+	const payload = {
+		source: {
+			kind: "inline" as const,
+			document: {
+				queries: {
+					integrations: rows(integration, {
+						fields: [field("token", column(integration, "webhookToken"))],
+					}),
+				},
+			},
+		},
+	};
+	return Effect.gen(function* () {
+		const credentials = yield* RouteCredentials;
+		const api = yield* client;
+		yield* credentials.sendAs("oauth", "standard");
+		const read = yield* api.ryotql.execute({ payload });
+		expect(read.data["integrations"]).toMatchObject({ items: [], type: "rows" });
+		yield* credentials.sendAs("api-key", "standard");
+		for (const failure of [
+			yield* Effect.flip(api.ryotql.execute({ payload })),
+			yield* Effect.flip(api.ryotql.describe({ payload })),
+		]) {
+			expect(failure).toBeInstanceOf(RyotQLBadRequest);
+			expect(failure).toMatchObject({ reason: { code: "invalid-query" } });
 		}
 	});
 });

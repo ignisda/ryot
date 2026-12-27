@@ -32,6 +32,7 @@ const execution = {
 	weekStart: 1,
 	language: null,
 	userId: "owner",
+	firstParty: false,
 	audience: "plugin",
 	accessClass: "standard",
 } as const;

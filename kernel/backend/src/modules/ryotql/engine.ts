@@ -929,7 +929,7 @@ export class RyotQLEngine extends Context.Service<RyotQLEngine>()(
 					executionNow?: Date,
 				) =>
 					executeDocument(
-						{ ...scope, type: "user", language: null, audience: "plugin" },
+						{ ...scope, type: "user", language: null, firstParty: false, audience: "plugin" },
 						request,
 						"sandbox",
 						executionNow,

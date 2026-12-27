@@ -914,10 +914,7 @@ harness.effect("preserves standard detail access and safe demo integration wildc
 	const details = {
 		queries: {
 			integrations: rows(integration, {
-				fields: [
-					field("webhookToken", column(integration, "webhookToken")),
-					field("providerSpecifics", column(integration, "providerSpecifics")),
-				],
+				fields: [field("providerSpecifics", column(integration, "providerSpecifics"))],
 			}),
 		},
 	};
@@ -941,7 +938,6 @@ harness.effect("preserves standard detail access and safe demo integration wildc
 			"demo",
 		);
 		const statements = yield* (yield* RecordedStatements).statements;
-		expect(statements[2]).toContain('"webhook_token"');
 		expect(statements[2]).toContain('"client_provider_specifics"');
 		expect(statements[5]).toContain('"name"');
 		expect(statements[5]).not.toContain('"webhook_token"');

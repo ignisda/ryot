@@ -61,6 +61,7 @@ const user = {
 	type: "user",
 	language: null,
 	userId: "owner",
+	firstParty: false,
 	audience: "plugin",
 	accessClass: "standard",
 } as const;

@@ -40,6 +40,7 @@ const MAX_JSON_ELEMENT_DEPTH = 3;
 
 export const savedViewDataSourceAccess: RyotQLAccess = {
 	type: "user",
+	firstParty: false,
 	audience: "plugin",
 	accessClass: "standard",
 };

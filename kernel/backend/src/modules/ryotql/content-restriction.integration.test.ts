@@ -112,6 +112,7 @@ const readTitles = Effect.fnUntraced(function* (restricted: boolean, unrestricte
 			type: "user",
 			userId: owner,
 			language: null,
+			firstParty: false,
 			audience: "kernel",
 			accessClass: "standard",
 		},

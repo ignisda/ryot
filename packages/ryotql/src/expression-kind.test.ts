@@ -23,7 +23,12 @@ import {
 } from "./index";
 import { expressionKind } from "./validator";
 
-const userAccess = { type: "user", audience: "kernel", accessClass: "standard" } as const;
+const userAccess = {
+	type: "user",
+	firstParty: false,
+	audience: "kernel",
+	accessClass: "standard",
+} as const;
 
 const view = table("savedView", "v");
 const entity = table("entity", "e");

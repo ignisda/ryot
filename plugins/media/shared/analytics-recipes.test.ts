@@ -28,8 +28,12 @@ const rows = (items: readonly unknown[], nextCursor: null | string = null) => ({
 	pageInfo: { limit: 100, nextCursor, hasMore: nextCursor !== null },
 });
 const validate = (document: Parameters<typeof validateRyotQLDocument>[0]) =>
-	validateRyotQLDocument(document, { type: "user", audience: "plugin", accessClass: "standard" })
-		.error;
+	validateRyotQLDocument(document, {
+		type: "user",
+		firstParty: false,
+		audience: "plugin",
+		accessClass: "standard",
+	}).error;
 const zeros = Object.fromEntries(consumptionRollup.measures.map(({ name }) => [name, 0]));
 
 describe("Media analytics recipes", () => {

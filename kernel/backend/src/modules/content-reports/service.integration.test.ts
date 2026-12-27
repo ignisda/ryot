@@ -102,6 +102,7 @@ const visibleTo = Effect.fnUntraced(function* (userId: UserId) {
 			type: "user",
 			language: null,
 			restricted: false,
+			firstParty: false,
 			audience: "kernel",
 			accessClass: "standard",
 		},

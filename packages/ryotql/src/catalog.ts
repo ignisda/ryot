@@ -5,19 +5,25 @@ export type RyotQLAudience = "kernel" | "plugin";
 
 export type CatalogFieldKind = "date" | "json" | "text" | "number" | "boolean";
 
-export type RyotQLAccess =
-	| { readonly type: "admin" }
-	| { readonly type: "plugin" }
-	| { readonly type: "user"; readonly audience: RyotQLAudience; readonly accessClass: AccessClass };
-
 export type CatalogField = {
 	readonly nullable: boolean;
 	readonly demoReadable?: false;
 	readonly kind: CatalogFieldKind;
 	/** The value reads global rows of every schema, so no query bounds which ones it depends on. */
 	readonly readsEverySchema?: true;
-	readonly access?: "admin" | "kernel";
+	readonly access?: "admin" | "kernel" | "first-party";
 };
+
+export type RyotQLAccess =
+	| { readonly type: "admin" }
+	| { readonly type: "plugin" }
+	| {
+			readonly type: "user";
+			/** The reader is one of Ryot's own apps, not an API key or a connected app. */
+			readonly firstParty: boolean;
+			readonly accessClass: AccessClass;
+			readonly audience: RyotQLAudience;
+	  };
 
 export type CatalogTable<Field extends CatalogField = CatalogField> = {
 	readonly visibility: CatalogVisibility;
@@ -746,8 +752,8 @@ export const catalogTables = {
 			minimumProgress: { kind: "number", nullable: false },
 			maximumProgress: { kind: "number", nullable: false },
 			failuresCountedFrom: { kind: "date", nullable: false },
-			webhookToken: { kind: "text", nullable: true, access: "kernel", demoReadable: false },
 			excludedSites: { kind: "json", nullable: false, access: "kernel", demoReadable: false },
+			webhookToken: { kind: "text", nullable: true, demoReadable: false, access: "first-party" },
 			providerSpecifics: { kind: "json", nullable: false, access: "kernel", demoReadable: false },
 		},
 	},
@@ -914,7 +920,9 @@ const canAccessCatalogField = (field: CatalogField, access: RyotQLAccess) => {
 		(access.type !== "user" || access.accessClass !== "demo" || field.demoReadable !== false) &&
 		(field.access === undefined ||
 			access.type === "admin" ||
-			(field.access === "kernel" && access.type === "user" && access.audience === "kernel"))
+			(access.type === "user" &&
+				access.audience === "kernel" &&
+				(field.access === "kernel" || (field.access === "first-party" && access.firstParty))))
 	);
 };
 

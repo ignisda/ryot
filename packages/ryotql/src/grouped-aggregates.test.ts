@@ -24,7 +24,12 @@ import {
 	table,
 } from "./index";
 
-const access = { type: "user", audience: "plugin", accessClass: "standard" } as const;
+const access = {
+	type: "user",
+	firstParty: false,
+	audience: "plugin",
+	accessClass: "standard",
+} as const;
 const rollup = table("rollup", "rollup");
 const item = table("entity", "item");
 const itemKey = column(rollup, "dimension2");
