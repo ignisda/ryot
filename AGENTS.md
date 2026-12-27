@@ -38,6 +38,7 @@ Before editing in a directory, read every `AGENTS.md` between it and the reposit
 - Each test catches a distinct, realistic regression; extend existing coverage first. Don't test configuration, static copy, styling, library behavior or types.
 - Inject Effect Layers, TestClock and plain recording functions instead of mocks, spies or fake timers.
 - DOM tests are `*.test.tsx`, others `*.test.ts`. Tests that need the database or sandbox sidecar are `*.integration.test.ts`, run only by `test:integration`.
+- After changing code that stores, restores, imports or restricts data, run `bun run mutate` on the changed lines and test every missed break that would lose data or skip a rule.
 
 ## Workflow
 
