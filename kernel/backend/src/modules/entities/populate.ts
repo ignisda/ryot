@@ -11,6 +11,7 @@ import { Array as Arr, DateTime, Effect } from "effect";
 import { DefinitionRepository } from "#modules/definitions/repository";
 import { RyotQLService } from "#modules/ryotql/service";
 
+import { refuseFullBacklog } from "./enrichment/backlog";
 import { TranslationsService } from "./localization/service";
 import {
 	EntityPopulationTrigger,
@@ -90,117 +91,121 @@ export const makeEntityPopulation = Effect.gen(function* () {
 			),
 		);
 
-	const request = Effect.fn("EntityPopulation.request")(function* (
-		principal: PopulatePrincipal,
-		body: PopulateEntitiesBody,
-	) {
-		const [first, ...rest] = body.entityIds;
-		if (first === undefined) {
-			return;
-		}
-		const recipe = entityWatchRecipe;
-		const rows = yield* loadEntityWatches([first, ...rest], (entityIds) =>
-			Effect.gen(function* () {
-				const response = yield* ryotql.executeForUser(
-					principal.userId,
-					principal.preferredLanguage,
-					"kernel",
-					{ arguments: { entityIds }, source: { kind: "inline", document: recipe.document } },
-					"internal",
-				);
-				return yield* Effect.fromResult(recipe.decode(response)).pipe(Effect.orDie);
-			}),
-		);
-		yield* retention.retain(rows.map(({ id }) => id));
-		const intervals = yield* refreshIntervals(rows);
-		const now = yield* DateTime.now;
-		const interactive = body.interest !== "visible";
-		const lane = interactive ? "interactive" : "background";
-
-		const populate = (row: ProvidedEntity, execution: PopulationExecution) =>
-			userPopulationRequest({
-				lane,
-				execution,
-				entityId: row.id,
-				externalId: row.externalId,
-				providerId: row.providerId,
-				initiator: principal.userId,
-				entitySchemaSlug: row.entitySchemaSlug,
-				accountUserId: principal.accountUserId,
-				entitySchemaPluginId: row.entitySchemaPluginId,
-				userId: row.ownership === "own" ? principal.userId : null,
-			}).pipe(Effect.flatMap(trigger.request));
-
-		const staleSince = (row: WatchedEntity) => {
-			const days = intervals.get(`${row.entitySchemaPluginId}:${row.entitySchemaSlug}`);
-			if (days === undefined || row.populatedAt === null) {
-				return null;
+	const request = Effect.fn("EntityPopulation.request")(
+		function* (principal: PopulatePrincipal, body: PopulateEntitiesBody) {
+			const [first, ...rest] = body.entityIds;
+			if (first === undefined) {
+				return;
 			}
-			const expires = DateTime.add(DateTime.makeUnsafe(row.populatedAt), { days });
-			return DateTime.isGreaterThan(now, expires) ? row.populatedAt : null;
-		};
-
-		yield* Effect.forEach(
-			rows,
-			(row) =>
+			const recipe = entityWatchRecipe;
+			const rows = yield* loadEntityWatches([first, ...rest], (entityIds) =>
 				Effect.gen(function* () {
-					const { externalId, providerId } = row;
-					if (externalId === null || providerId === null) {
-						return;
-					}
-					const provided = { ...row, externalId, providerId };
-					const populatedAt = staleSince(row);
-					if (missingData(row.populationStatus)) {
-						yield* populate(provided, { level: interactive ? "full" : "base" });
-						return;
-					}
-					if (interactive && awaitingFull(row)) {
-						yield* populate(provided, { level: "full" });
-						return;
-					}
-					if (populatedAt !== null && row.populationStatus.state === "idle") {
-						yield* populate(provided, {
-							mode: "refresh",
-							level: interactive ? "full" : "base",
-							attempt: refreshAttempt(populatedAt, now),
-						});
-						return;
-					}
-					if (interactive && row.populatedAt !== null && missingData(row.relatedPopulationStatus)) {
-						yield* populate(provided, { level: "full" });
-						return;
-					}
-					const target = {
-						lane,
-						externalId,
-						providerId,
-						entityId: row.id,
-						userId: principal.userId,
-						entitySchemaSlug: row.entitySchemaSlug,
-						entitySchemaPluginId: row.entitySchemaPluginId,
-					} as const;
-					if (
-						principal.preferredLanguage !== null &&
-						row.translationStatus.availability === "missing" &&
-						askable(row.translationStatus, interactive)
-					) {
-						yield* whereSupported(
-							translations.requestFill({ ...target, language: principal.preferredLanguage }),
-						);
-					}
-					// Details still arriving would outdate the images; their settlement makes the page ask again.
-					if (
-						body.interest === "assets" &&
-						incomplete(row.assetStatus) &&
-						askable(row.assetStatus, interactive) &&
-						!active(row.populationStatus)
-					) {
-						yield* whereSupported(assets.request(target));
-					}
+					const response = yield* ryotql.executeForUser(
+						principal.userId,
+						principal.preferredLanguage,
+						"kernel",
+						{ arguments: { entityIds }, source: { kind: "inline", document: recipe.document } },
+						"internal",
+					);
+					return yield* Effect.fromResult(recipe.decode(response)).pipe(Effect.orDie);
 				}),
-			{ discard: true },
-		);
-	});
+			).pipe(Effect.orDie);
+			yield* retention.retain(rows.map(({ id }) => id));
+			const intervals = yield* refreshIntervals(rows);
+			const now = yield* DateTime.now;
+			const interactive = body.interest !== "visible";
+			const lane = interactive ? "interactive" : "background";
+
+			const populate = (row: ProvidedEntity, execution: PopulationExecution) =>
+				userPopulationRequest({
+					lane,
+					execution,
+					entityId: row.id,
+					externalId: row.externalId,
+					providerId: row.providerId,
+					initiator: principal.userId,
+					entitySchemaSlug: row.entitySchemaSlug,
+					accountUserId: principal.accountUserId,
+					entitySchemaPluginId: row.entitySchemaPluginId,
+					userId: row.ownership === "own" ? principal.userId : null,
+				}).pipe(Effect.flatMap(trigger.request));
+
+			const staleSince = (row: WatchedEntity) => {
+				const days = intervals.get(`${row.entitySchemaPluginId}:${row.entitySchemaSlug}`);
+				if (days === undefined || row.populatedAt === null) {
+					return null;
+				}
+				const expires = DateTime.add(DateTime.makeUnsafe(row.populatedAt), { days });
+				return DateTime.isGreaterThan(now, expires) ? row.populatedAt : null;
+			};
+
+			yield* Effect.forEach(
+				rows,
+				(row) =>
+					Effect.gen(function* () {
+						const { externalId, providerId } = row;
+						if (externalId === null || providerId === null) {
+							return;
+						}
+						const provided = { ...row, externalId, providerId };
+						const populatedAt = staleSince(row);
+						if (missingData(row.populationStatus)) {
+							yield* populate(provided, { level: interactive ? "full" : "base" });
+							return;
+						}
+						if (interactive && awaitingFull(row)) {
+							yield* populate(provided, { level: "full" });
+							return;
+						}
+						if (populatedAt !== null && row.populationStatus.state === "idle") {
+							yield* populate(provided, {
+								mode: "refresh",
+								level: interactive ? "full" : "base",
+								attempt: refreshAttempt(populatedAt, now),
+							});
+							return;
+						}
+						if (
+							interactive &&
+							row.populatedAt !== null &&
+							missingData(row.relatedPopulationStatus)
+						) {
+							yield* populate(provided, { level: "full" });
+							return;
+						}
+						const target = {
+							lane,
+							externalId,
+							providerId,
+							entityId: row.id,
+							userId: principal.userId,
+							entitySchemaSlug: row.entitySchemaSlug,
+							entitySchemaPluginId: row.entitySchemaPluginId,
+						} as const;
+						if (
+							principal.preferredLanguage !== null &&
+							row.translationStatus.availability === "missing" &&
+							askable(row.translationStatus, interactive)
+						) {
+							yield* whereSupported(
+								translations.requestFill({ ...target, language: principal.preferredLanguage }),
+							);
+						}
+						// Details still arriving would outdate the images; their settlement makes the page ask again.
+						if (
+							body.interest === "assets" &&
+							incomplete(row.assetStatus) &&
+							askable(row.assetStatus, interactive) &&
+							!active(row.populationStatus)
+						) {
+							yield* whereSupported(assets.request(target));
+						}
+					}),
+				{ discard: true },
+			);
+		},
+		Effect.catchTag("SandboxRunError", refuseFullBacklog),
+	);
 
 	return { request };
 });
