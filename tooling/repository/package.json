@@ -11,6 +11,7 @@
 	"devDependencies": {
 		"@effect/platform-bun": "catalog:",
 		"@ryot-io/contract": "workspace:*",
+		"@ryot-io/i18n": "workspace:*",
 		"@ryot-io/release-notes": "workspace:*",
 		"@ryot-io/testing": "workspace:*",
 		"@ryot-io/ts-utils": "workspace:*",
