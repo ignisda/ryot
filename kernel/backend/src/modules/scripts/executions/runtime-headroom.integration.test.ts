@@ -44,7 +44,7 @@ import {
 import { SandboxCompiler } from "#modules/scripts/registry/compiler";
 import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { Broadcast } from "#platform/broadcast";
-import { PgClientLive } from "#platform/db/postgres";
+import { databaseConnections, PgClientLive } from "#platform/db/postgres";
 import { DatabaseSession } from "#platform/db/session";
 import { JobQueue } from "#platform/jobs/queue";
 import { JobHandlers, JobWorkerLive } from "#platform/jobs/worker";
@@ -370,7 +370,8 @@ withLayer(makeHeadroomLayer).live("sandbox_dispatch_preserves_database_pool_head
 			expect(application?.pid).not.toBe(control.rootPids[0]);
 			const connectionsWhileHeld = yield* observer.countApplicationConnections;
 			expect(connectionsWhileHeld).toBeGreaterThanOrEqual(2);
-			expect(connectionsWhileHeld).toBeLessThanOrEqual(8);
+			const { sandboxState, sandboxDispatch, application: pool } = databaseConnections;
+			expect(connectionsWhileHeld).toBeLessThanOrEqual(pool + sandboxState + sandboxDispatch);
 			yield* Deferred.succeed(control.releaseFirstRoot, undefined);
 			yield* Fiber.join(fiber);
 			expect(control.pidPairs).not.toHaveLength(0);

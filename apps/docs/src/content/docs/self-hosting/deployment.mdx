@@ -58,9 +58,8 @@ starting from these values:
 - `effective_cache_size` tells the planner how much data the operating system can cache. Use 50% to
   75% of the container's memory and never more than the container has. The default is 4GB.
 - `work_mem` is the memory each sort or hash step of a query may use, so one query can use several
-  times it. Ryot opens 5 database connections, plus 3 for each plugin task it can run at once: 17
-  with four tasks. Keep `work_mem` multiplied by that many connections well inside the memory left
-  after `shared_buffers`.
+  times it. Ryot opens up to 18 database connections. Keep `work_mem` multiplied by that many
+  connections well inside the memory left after `shared_buffers`.
 - `maintenance_work_mem` applies to index builds and vacuuming, and each autovacuum worker can use
   it.
 - On SSD or NVMe storage, also set `random_page_cost=1.1`. Leave it at its default of 4 on spinning

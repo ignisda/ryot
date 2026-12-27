@@ -11,22 +11,19 @@ import { AppConfig } from "#platform/config/service";
  */
 export const sessionParameters = { jit: "off", timezone: "UTC" };
 
-const fixedConnections = 5;
-const connectionsPerRun = 1;
-
-export const databaseConnectionBudget = (slots: number) => ({
-	sandboxState: slots * connectionsPerRun,
-	sandboxDispatch: slots * connectionsPerRun,
-	application: fixedConnections + slots * connectionsPerRun,
-});
+/**
+ * Work holds a connection for one statement or one short transaction, never while a script runs, so
+ * the pools do not grow with the number of scripts that run at once.
+ */
+export const databaseConnections = { application: 10, sandboxState: 4, sandboxDispatch: 4 };
 
 export const PgClientLive = Layer.unwrap(
 	Effect.map(AppConfig, (config) =>
 		PgClient.layer({
 			url: config.database.url,
 			startupParameters: sessionParameters,
+			maxConnections: databaseConnections.application,
 			connectTimeout: Duration.millis(config.database.connectionTimeoutMs),
-			maxConnections: databaseConnectionBudget(config.sandbox.plan.slots).application,
 		}),
 	),
 );
