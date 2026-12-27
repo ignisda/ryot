@@ -51,8 +51,8 @@ bun dev
 ```
 
 A worktree gets its own ports, database and storage bucket, and starts with a sample library. Its
-address, database and sign-in details are in `tmp/dev.json`. It uses the provider and assistant keys
-from the main checkout's `apps/server/.env`, ignores the rest of that file and sends no
+address, database and sign-in details are in `tmp/dev.json`. It uses the admin token and the provider
+and assistant keys from the main checkout's `apps/server/.env`, ignores the rest of that file and sends no
 notifications.
 
 | Command               | What it does                                                                 |
