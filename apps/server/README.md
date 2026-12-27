@@ -6,7 +6,7 @@ scripts compile on demand through their feature-owned compiler services and the 
 
 `src/main.ts` starts the shipped server. `src/main.test-support.ts` starts the same server with the
 [test-support operations](../../kernel/backend/src/modules/test-support/README.md) added; only the
-e2e harness runs it, and no build includes it. Both share `src/startup.ts`.
+e2e harness and `bun dev` in a worktree run it, and no build includes it. Both share `src/startup.ts`.
 
 The production build embeds the validated shipped archive index in the AOT server. Build the
 server and assemble plugins from the same workspace artifacts. The archive format is unchanged.

@@ -24,21 +24,46 @@ Run these commands from the repository root with Docker running.
 
 ```bash
 bun install --frozen-lockfile
-bun run setup
 bun dev
 ```
 
-Open `http://localhost:3005`. The server builds the shipped plugins and rebuilds them when you
-change them. The client and server run together. Use `bun dev:docs`, `bun dev:website` or
-`bun dev:emails` to run a separate preview.
+The command checks the prerequisites, starts PostgreSQL and object storage, and prints the address
+when Ryot is ready: `http://localhost:3005` in the main checkout. The first start builds everything
+and takes a few minutes. The server builds the shipped plugins and rebuilds them when you change
+them. Use `bun dev:docs`, `bun dev:website` or `bun dev:emails` to run a separate preview.
 
-Setup checks prerequisites, creates `apps/server/.env` with a random administration token if
-the file is missing, starts PostgreSQL and object storage, prepares the `ryot` bucket and generates
-workspace sources. You can repeat setup without replacing an existing configuration.
-Run `bun run doctor` to diagnose prerequisites without starting services or writing files.
+You need no configuration file. To set provider keys or replace a default, create `apps/server/.env`
+in the main checkout. Run `bun run doctor` to check the prerequisites on their own.
 
-Use `bun services:down` to stop the containers and retain their data. Run `bun services:up`
-to restart them. The default ports are 5432 for PostgreSQL and 9000 and 9001 for RustFS.
+Use `bun services:down` to stop the containers and keep their data. The default ports are 5432 for
+PostgreSQL and 9000 and 9001 for RustFS.
+
+### Work on several changes at once
+
+Each [Git worktree](https://git-scm.com/docs/git-worktree) runs its own copy of Ryot, so you can run
+several side by side:
+
+```bash
+git worktree add ../ryot-my-change
+cd ../ryot-my-change
+bun install --frozen-lockfile
+bun dev
+```
+
+A worktree gets its own ports, database and storage bucket, and starts with a sample library. Its
+address, database and sign-in details are in `tmp/dev.json`. It uses the provider and assistant keys
+from the main checkout's `apps/server/.env`, ignores the rest of that file and sends no
+notifications.
+
+| Command               | What it does                                                                 |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `bun dev --copy-data` | Fills a new worktree with the main checkout's data instead of the sample one |
+| `bun run dev:reset`   | Deletes this worktree's data. The next `bun dev` starts fresh                |
+| `bun run dev:clean`   | Deletes the data of worktrees you have removed                               |
+
+:::caution
+Copied data includes connected integrations, and the worktree runs them too.
+:::
 
 ### Optional: traces and metrics
 
@@ -48,8 +73,8 @@ Start the observability services and point the server at the collector:
 docker compose -f infrastructure/development/docker-compose.yml --profile observability up -d
 ```
 
-Then add `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` to `apps/server/.env`. Leave that
-setting out when the collector is not running.
+Then add `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` to `apps/server/.env` in the main
+checkout. Leave that setting out when the collector is not running.
 
 ## Validate your changes
 

@@ -607,7 +607,7 @@ files and `ios/App/CapApp-SPM/Package.swift`.
 ## Commands
 
 ```sh
-bun run dev              # web dev server on :3005
+bun run dev              # web dev server, normally started by the root `bun dev`
 bun run generate-assets  # regenerate native and web assets
 bun run sync             # build and copy the web bundle into native projects
 bun run ios              # sync and run the iOS Debug variant
