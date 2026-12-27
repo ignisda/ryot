@@ -12,6 +12,7 @@ type Payment = {
 	orderId?: string;
 	periodEnd?: string;
 	updatedOn?: string;
+	checkoutId?: string;
 	customerId?: string;
 	unavailable?: boolean;
 	cancelAtEnd?: boolean;
@@ -111,7 +112,15 @@ export const deliverPaddleEvent = Effect.fn(function* (
 			id:
 				kind === "paid" ? (input.orderId ?? input.eventId ?? (yield* randomUuid)) : subscriptionId,
 			...(kind === "paid"
-				? { payments: [], details: { tax_rates_used: [], line_items: [{ price_id: priceId }] } }
+				? {
+						payments: [],
+						currency_code: "USD",
+						details: {
+							tax_rates_used: [],
+							line_items: [{ price_id: priceId }],
+							totals: { grand_total: input.status === "trialing" ? "0" : "400" },
+						},
+					}
 				: {
 						updated_at: input.updatedOn ?? now,
 						billing_cycle: { frequency: 1, interval: "month" },
@@ -142,11 +151,14 @@ export const deliverPolarEvent = Effect.fn(function* (
 			input.kind ?? "paid"
 		],
 		data: {
+			currency: "usd",
 			product_id: price?.productId,
+			checkout_id: input.checkoutId,
 			subscription_id: subscriptionId,
 			modified_at: input.updatedOn ?? now,
 			customer_id: input.providerCustomerId,
 			items: [{ product_price_id: price?.priceId }],
+			total_amount: input.status === "trialing" ? 0 : 400,
 			status: input.kind === "cancelled" ? "canceled" : "active",
 			customer: { id: input.providerCustomerId, external_id: input.customerId },
 			id: input.kind && input.kind !== "paid" ? subscriptionId : (input.orderId ?? id),

@@ -6,6 +6,7 @@ import { data, redirect } from "react-router";
 import { match } from "ts-pattern";
 
 import * as schema from "~/drizzle/schema.server";
+import { checkoutPrice } from "~/features/billing/catalog";
 import {
 	getPurchaseInProgress,
 	setPurchaseInProgress,
@@ -130,15 +131,13 @@ const performAction = (request: Request) =>
 						return new Response(null, { status: 400 });
 					}
 					if (intent === "checkoutCompleted") {
-						const product = getPrices("paddle").find((p) =>
-							p.prices.some((price) => price.priceId === priceId),
-						);
+						const product = checkoutPrice(getPrices("paddle"), priceId)?.product;
 						if (product && !customer.purchases.some((p) => p.productType === product.type)) {
 							setPurchaseInProgress(customer.id, product.type);
 						}
 						return data({ success: true });
 					}
-					const result = yield* startCheckout(customer, priceId);
+					const result = yield* startCheckout(customer, priceId, form.get("source"));
 					if (!result) {
 						return data(
 							{ error: "This checkout is no longer available. Refresh your account." },

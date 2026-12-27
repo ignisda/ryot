@@ -13,6 +13,7 @@ export type PaymentEvent = {
 	providerCustomerId: string;
 	websiteCustomerId?: string;
 	provider: TPaymentProviders;
+	charge?: { revenue: number; currency: string };
 };
 
 const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));

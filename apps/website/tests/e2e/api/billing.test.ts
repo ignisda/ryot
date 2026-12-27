@@ -5,10 +5,23 @@ import { randomUuid } from "@ryot-io/testing/random";
 import { webRequest } from "@ryot-io/testing/web-request";
 import { DateTime, Effect } from "effect";
 
-import { getActivePaymentCatalog } from "../../../app/features/billing/catalog";
+import { findPaymentPlan } from "../../../app/features/billing/catalog";
 import { signInThroughWebsite, startWebsite } from "../support/harness";
 import { deliverPaddleEvent, deliverPolarEvent } from "../support/payments";
 import { websiteTest } from "../support/test";
+
+function priceFor(provider: "polar" | "paddle", product: string, plan: string) {
+	const id = findPaymentPlan(
+		provider,
+		"sandbox",
+		(type, price) => type === product && price.name === plan,
+		["active"],
+	)?.price.priceId;
+	if (!id) {
+		throw new Error("Missing checkout price");
+	}
+	return id;
+}
 
 websiteTest((test) => {
 	test.effect("local billing endpoints require loopback and both providers in sandbox mode", () =>
@@ -39,6 +52,64 @@ websiteTest((test) => {
 			}),
 	);
 
+	test.effect(
+		"preserves the original trial campaign until the first payment even when subscription updates arrive first",
+		() =>
+			Effect.gen(function* () {
+				for (const provider of ["paddle", "polar"] as const) {
+					const polar = provider === "polar";
+					const deliver = polar ? deliverPolarEvent : deliverPaddleEvent;
+					const site = yield* startWebsite({ polar });
+					const email = (yield* randomUuid) + "@ryot.test";
+					const cookie = yield* signInThroughWebsite(site, email);
+					const customerId = yield* site.customerIdFor(email);
+					const priceId = priceFor(provider, "self_hosted", "monthly");
+					const response = yield* webRequest(
+						new URL("/me?intent=" + (polar ? "checkoutPolar" : "checkoutPaddle"), site.origin),
+						{
+							method: "POST",
+							redirect: "manual",
+							headers: { Cookie: cookie },
+							body: new URLSearchParams({
+								priceId,
+								source: "utm_source=reddit&email=private&utm_term=secret",
+							}),
+						},
+					);
+					expect(response.status).toBe(polar ? 302 : 200);
+					const checkoutId = (yield* site.checkoutFor(customerId))?.id;
+					if (!checkoutId) {
+						throw new Error("Missing checkout");
+					}
+					const delivery = {
+						customerId,
+						subscriptionId: yield* randomUuid,
+						providerCustomerId: yield* randomUuid,
+					};
+					expect(
+						(yield* deliver(site.origin, {
+							...delivery,
+							checkoutId,
+							status: "trialing",
+							orderId: checkoutId,
+							updatedOn: "2027-01-01T00:00:00Z",
+						})).status,
+					).toBe(200);
+					const pending = { awaitingFirstPayment: true, acquisition: "utm_source=reddit" };
+					expect(yield* site.purchasesFor(customerId)).toMatchObject([pending]);
+					expect(yield* site.checkoutFor(customerId)).toBeUndefined();
+					const active = { ...delivery, updatedOn: "2027-02-01T00:00:00Z" };
+					expect((yield* deliver(site.origin, { ...active, kind: "resumed" })).status).toBe(200);
+					expect(yield* site.purchasesFor(customerId)).toMatchObject([
+						{ ...pending, isTrial: false },
+					]);
+					expect((yield* deliver(site.origin, active)).status).toBe(200);
+					expect(yield* site.purchasesFor(customerId)).toMatchObject([
+						{ acquisition: null, awaitingFirstPayment: false },
+					]);
+				}
+			}),
+	);
 	test.effect("manual Pro grants allow one reusable Cloud checkout on either provider", () =>
 		Effect.gen(function* () {
 			for (const provider of ["paddle", "polar"] as const) {
@@ -48,17 +119,8 @@ websiteTest((test) => {
 				const cookie = yield* signInThroughWebsite(site, email);
 				const customerId = yield* site.customerIdFor(email);
 				yield* site.giveProGrant(customerId);
-				const priceFor = (product: string, plan: string) => {
-					const priceId = getActivePaymentCatalog(provider, "sandbox")
-						.find((p) => p.type === product)
-						?.prices.find((price) => price.name === plan)?.priceId;
-					if (!priceId) {
-						throw new Error("Expected checkout price");
-					}
-					return priceId;
-				};
 				const checkout = (product: string, plan = "monthly") => {
-					const priceId = priceFor(product, plan);
+					const priceId = priceFor(provider, product, plan);
 					return webRequest(
 						new URL("/me?intent=" + (polar ? "checkoutPolar" : "checkoutPaddle"), site.origin),
 						{
@@ -103,7 +165,7 @@ websiteTest((test) => {
 						site.subscriptions.requests.filter((r) => r.path === "/transactions"),
 					).toHaveLength(1);
 					expect(site.subscriptions.requests.at(-1)?.body).toMatchObject({
-						items: [{ price_id: priceFor("cloud", "yearly") }],
+						items: [{ price_id: priceFor(provider, "cloud", "yearly") }],
 					});
 				}
 				expect((yield* site.customerFor(customerId)).unkeyKeyId).toBe("key_manual");

@@ -260,6 +260,8 @@ export const startWebsite = Effect.fn(function* (
 		reportTotals: fromPromise(() =>
 			db.select().from(responseReportTotal).orderBy(responseReportTotal.reason),
 		),
+		checkoutFor: (customerId: string) =>
+			fromPromise(() => db.query.checkoutSession.findFirst({ where: { customerId } })),
 		replaceDeletionOperation: (id: string, deletionOperation: string) =>
 			fromPromise(() => db.update(customer).set({ deletionOperation }).where(eq(customer.id, id))),
 		setCheckoutStatus(id: string, status: "expired" | "succeeded") {

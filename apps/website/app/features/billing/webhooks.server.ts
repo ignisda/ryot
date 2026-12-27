@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import { getServerVariables, paddleCustomDataSchema } from "~/server/config.server";
 import { fromPromise } from "~/server/effect.server";
 
+import { charge } from "./conversion";
 import { processPaymentEvent } from "./events.server";
 import { getPaddleServerClient } from "./providers.server";
 import type { PaymentEvent } from "./purchase";
@@ -80,6 +81,7 @@ export const handlePaddleWebhook = Effect.fn(function* (request: Request) {
 			providerCustomerId: data.customerId,
 			websiteCustomerId: customData.data?.customerId,
 			subscriptionId: data.subscriptionId ?? undefined,
+			charge: charge(Number(data.details?.totals?.grandTotal), data.currencyCode),
 		});
 	}
 	if (
@@ -166,5 +168,6 @@ export const handlePolarWebhook = Effect.fn(function* (request: Request) {
 		subscriptionId: subscription_id ?? undefined,
 		checkoutId: event.data.checkout_id ?? undefined,
 		priceId: items?.[0]?.product_price_id ?? undefined,
+		charge: charge(event.data.total_amount, event.data.currency),
 	});
 });

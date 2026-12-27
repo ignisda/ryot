@@ -9,7 +9,9 @@ import {
 import { getDb, getPrices, getServerVariables } from "~/server/config.server";
 import { fromPromise, WebsiteFailure } from "~/server/effect.server";
 
+import { checkoutPrice } from "./catalog";
 import { setCancellation } from "./checkout-status.server";
+import { checkoutAcquisition } from "./conversion";
 import type { Customer } from "./provisioning.server";
 import { endSubscription, providerId, requestProvider } from "./subscriptions.server";
 
@@ -116,15 +118,14 @@ export const pendingPayment = (customerId: string, productType: TProductTypes) =
 export const startCheckout = Effect.fn(function* (
 	customer: Customer & { purchases: readonly { productType: TProductTypes }[] },
 	priceId: string,
+	source: null | FormDataEntryValue,
 ) {
 	const provider = customer.paymentProvider;
-	const product = getPrices(provider).find((p) =>
-		p.prices.some((price) => price.priceId === priceId),
-	);
-	const price = product?.prices.find((p) => p.priceId === priceId);
-	if (!product || !price) {
+	const selected = checkoutPrice(getPrices(provider), priceId);
+	if (!selected) {
 		return undefined;
 	}
+	const { price, product } = selected;
 	const productType = product.type;
 	const customerId = customer.id;
 	if (
@@ -155,12 +156,13 @@ export const startCheckout = Effect.fn(function* (
 		return undefined;
 	}
 	const { id } = result;
+	const acquisition = checkoutAcquisition(previous, id, source);
 	yield* fromPromise(() =>
 		db
 			.insert(checkoutSession)
-			.values({ id, provider, customerId, productType })
+			.values({ id, provider, customerId, productType, acquisition })
 			.onConflictDoUpdate({
-				set: { id },
+				set: { id, acquisition },
 				target: [checkoutSession.customerId, checkoutSession.productType],
 			}),
 	);

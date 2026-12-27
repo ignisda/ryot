@@ -16,6 +16,8 @@ import { sendEmail } from "~/server/mail.server";
 import { transact, type Transaction } from "~/server/transaction.server";
 
 import { findPaymentPlan } from "./catalog";
+import { initialConversion, trialAttribution } from "./conversion";
+import { reportConversion } from "./conversion.server";
 import { withCustomerLock } from "./customer-lock.server";
 import { openNotice, sealNotice } from "./notice.server";
 import { issueProKey } from "./pro-key.server";
@@ -216,7 +218,10 @@ const processEvent = Effect.fn(function* (account: Customer, incoming: PaymentEv
 	) {
 		return undefined;
 	}
+	const enabled = !values.cancelledOn && !values.isSuspended;
+	const conversion = enabled ? initialConversion(purchase, event, values.isTrial) : undefined;
 	if (
+		!conversion &&
 		!seen &&
 		purchase &&
 		state &&
@@ -245,7 +250,7 @@ const processEvent = Effect.fn(function* (account: Customer, incoming: PaymentEv
 		}
 		return yield* new WebsiteFailure({ cause: "Another purchase is active for this product" });
 	}
-	const enabled = !values.cancelledOn && !values.isSuspended;
+
 	if (!purchase && !seen && !enabled) {
 		return undefined;
 	}
@@ -302,38 +307,45 @@ const processEvent = Effect.fn(function* (account: Customer, incoming: PaymentEv
 			db.update(billingEvent).set({ notifiedOn, notice: null }).where(eventFilter(event)),
 		);
 	}
-	yield* transact((tx) =>
+	const source = yield* transact((tx) =>
 		Effect.gen(function* () {
+			const checkoutId = event.checkoutId;
+			const checkout = checkoutId
+				? (yield* fromPromise(() =>
+						tx
+							.delete(checkoutSession)
+							.where(
+								and(
+									eq(checkoutSession.id, checkoutId),
+									eq(checkoutSession.customerId, account.id),
+									eq(checkoutSession.provider, event.provider),
+									eq(checkoutSession.productType, productType),
+								),
+							)
+							.returning({ acquisition: checkoutSession.acquisition }),
+					)).at(0)
+				: undefined;
+			const attribution = trialAttribution(purchase, checkout, conversion, values.cancelledOn);
+			const sale = { ...values, ...attribution.fields };
 			if (purchase) {
 				yield* fromPromise(() =>
 					tx
 						.update(customerPurchase)
-						.set({ ...values, updatedOn: now })
+						.set({ ...sale, updatedOn: now })
 						.where(eq(customerPurchase.id, purchase.id)),
 				);
 			} else if (enabled) {
 				yield* fromPromise(() =>
-					tx.insert(customerPurchase).values({ ...values, customerId: account.id }),
-				);
-			}
-			const checkoutId = event.checkoutId;
-			if (checkoutId) {
-				yield* fromPromise(() =>
-					tx
-						.delete(checkoutSession)
-						.where(
-							and(
-								eq(checkoutSession.id, checkoutId),
-								eq(checkoutSession.customerId, account.id),
-								eq(checkoutSession.provider, event.provider),
-								eq(checkoutSession.productType, productType),
-							),
-						),
+					tx.insert(customerPurchase).values({ ...sale, customerId: account.id }),
 				);
 			}
 			yield* completeEvent(tx, event, now);
+			return attribution.source;
 		}),
 	);
+	if (conversion) {
+		yield* reportConversion(conversion, event, productType, planType, source);
+	}
 	if (purchase && values.cancelledOn) {
 		revokeCancellation(purchase.id);
 	}

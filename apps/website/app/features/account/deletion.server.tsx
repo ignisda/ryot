@@ -74,7 +74,12 @@ const resume = Effect.fn(function* (id: string) {
 	const recipient = yield* sealValue(account.email);
 	yield* transact((tx) =>
 		Effect.gen(function* () {
-			yield* fromPromise(() => tx.update(customerPurchase).set({ retired: true }).where(cloud));
+			yield* fromPromise(() =>
+				tx
+					.update(customerPurchase)
+					.set({ retired: true, acquisition: null, awaitingFirstPayment: false })
+					.where(cloud),
+			);
 			yield* fromPromise(() =>
 				tx
 					.update(customerPurchase)
