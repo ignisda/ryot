@@ -51,16 +51,14 @@
 	"scripts": {
 		"fix": "turbo fix",
 		"generate": "turbo run generate",
-		"build": "bun tooling/repository/development/build.ts",
-		"doctor": "bun tooling/repository/development/doctor.ts",
 		"check": "bun run check:repo && turbo run check",
 		"dev:docs": "turbo run dev --filter=@ryot-io/docs",
-		"services:up": "bun tooling/repository/development/services.ts up",
+		"build": "bun tooling/repository/development/build.ts",
+		"doctor": "bun tooling/repository/development/doctor.ts",
 		"dev:website": "turbo run dev --filter=@ryot-io/website",
-		"services:down": "bun tooling/repository/development/services.ts down",
 		"dev:emails": "turbo run dev --filter=@ryot-io/email-templates",
-		"dev": "turbo run dev --filter=@ryot-io/server --filter=@ryot-io/kernel-client",
-		"setup": "bun run doctor && bun tooling/repository/development/configure.ts && bun run services:up && bun run generate",
+		"dev": "bun run doctor && bun tooling/repository/development/dev.ts",
+		"services:down": "docker compose -f infrastructure/development/docker-compose.yml down",
 		"check:repo": "turbo run check:repo && bun tooling/repository/duplicate-functions.ts && bun tooling/repository/unused-code.ts && fallow --only-analyses dead-code,architecture"
 	},
 	"devDependencies": {
