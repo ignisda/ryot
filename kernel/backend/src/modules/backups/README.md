@@ -159,9 +159,8 @@ from current metadata. An inconsistent group rolls back the restore as an invali
 `restore/writer.ts` validates and maps archive records and writes them through the owning
 repositories inside the restore's transaction. Restore is its own command over the same writes as
 `ChangeSets`, not a second writer: each table's rows go through its repository's `insertMany`,
-keeping their archived IDs and timestamps. Entities, dependency translations, relationships,
-reminders and events are inserted once per staged page (events in batches of
-`RESTORE_EVENT_BATCH_SIZE`); other records one at a time. Entities whose IDs
+keeping their archived IDs and timestamps. Entities, relationships, reminders
+and events are inserted once per staged page (events in batches of `RESTORE_EVENT_BATCH_SIZE`); other records one at a time. Entities whose IDs
 were allocated before their snapshot is rewritten (`EntitiesRepository.reserveGlobalEntity` and
 `replaceGlobalEntity`), installation state with its config revision and client projection
 (`PluginInstallationRepository.restoreState` and `activateRestored`), the profile
@@ -204,9 +203,7 @@ Manifest configuration and integration settings may be redacted. Managed assets 
 
 Account restore retains user-owned canonical data, relationships, event facts, and required snapshot
 dependencies. Enrichment requests, generated translations, resolved user plugins, and job and workflow state are not exported.
-Snapshot translation overlays supplied by an archive bind their source generation to the destination
-entity's current canonical generation. Dependencies have no related-completion stamp; foreground
-interest rechecks them lazily. The archive version remains 1.
+Dependencies have no related-completion stamp; foreground interest rechecks them lazily. The archive version remains 1.
 
 A restore target is clean only when every existing entity looks bootstrap-created: no provider, no external ID, and at most one such entity per entity schema, which is what a user-bootstrap ensure produces. Archived bootstrap entities match destination rows by schema and plugin ownership, never by name or initial properties. Every archived entity schema must exist in the current kernel or declared-plugin definition snapshot.
 

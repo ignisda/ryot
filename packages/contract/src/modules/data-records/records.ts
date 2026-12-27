@@ -57,15 +57,6 @@ const bootstrapIdentity = strictStruct({
 	kind: Schema.Literal("bootstrap"),
 });
 
-const restoredTranslation = strictStruct({
-	language: Schema.String,
-	createdAt: DataRecordTimestamp,
-	updatedAt: DataRecordTimestamp,
-	name: Schema.NullOr(Schema.String),
-	properties: Schema.NullOr(DataRecordProperties),
-	populatedAt: Schema.NullOr(DataRecordTimestamp),
-});
-
 /**
  * A data record's `restore` fields carry what only a backup restores; a data document refuses them.
  * In a backup, schema owners name the archive's plugin keys rather than installed plugins.
@@ -85,7 +76,6 @@ export const DataEntityRecord = Schema.Union([
 				dependency: Schema.optionalKey(
 					strictStruct({
 						kind: Schema.Literal("snapshot"),
-						translations: Schema.Array(restoredTranslation),
 						identity: Schema.Union([
 							strictStruct({ kind: Schema.Literal("unmanaged") }),
 							providerIdentity,

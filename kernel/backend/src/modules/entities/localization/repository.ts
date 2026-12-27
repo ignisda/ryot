@@ -2,9 +2,7 @@ import { DbError } from "@ryot-io/contract/errors";
 import { EntityId } from "@ryot-io/contract/schema/brands";
 import { sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { chunksOf } from "effect/Array";
 
-import { INSERT_BATCH_ROWS, insertRows } from "#platform/db/insert-many";
 import { DatabaseSession } from "#platform/db/session";
 import * as schema from "#schema/tables/combined";
 
@@ -22,15 +20,6 @@ export class TranslationsRepository extends Context.Service<TranslationsReposito
 	{
 		make: Effect.gen(function* () {
 			const session = yield* DatabaseSession;
-			const insertMany = Effect.fn("TranslationsRepository.insertMany")(function* (
-				rows: ReadonlyArray<typeof schema.entityTranslation.$inferInsert>,
-			) {
-				yield* Effect.forEach(
-					chunksOf(rows, INSERT_BATCH_ROWS),
-					(chunk) => session.run((db) => insertRows(db, schema.entityTranslation, chunk)),
-					{ discard: true },
-				);
-			});
 			const upsertOverlay = Effect.fn("TranslationsRepository.upsertOverlay")(function* (
 				input: TranslationOverlayInput,
 			) {
@@ -66,7 +55,7 @@ export class TranslationsRepository extends Context.Service<TranslationsReposito
 				return { language: row.language, entityId: EntityId.make(row.entityId) };
 			});
 
-			return { insertMany, upsertOverlay };
+			return { upsertOverlay };
 		}),
 	},
 ) {

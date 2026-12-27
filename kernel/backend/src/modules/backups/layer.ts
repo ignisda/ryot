@@ -5,7 +5,6 @@ import { ObjectStorageServiceLive, UploadServicesLive } from "#modules/assets/la
 import { CalendarSourcesRepository } from "#modules/calendar-sources/repository";
 import { DefinitionRepository } from "#modules/definitions/repository";
 import { FoldMarks } from "#modules/derived-values/marks";
-import { TranslationsRepository } from "#modules/entities/localization/repository";
 import { EntitiesRepositoryLive } from "#modules/entities/repository";
 import { EventsRepository } from "#modules/events/repository";
 import { IntegrationsRepository } from "#modules/integrations/repository";
@@ -65,7 +64,6 @@ export const BackupRestoreWriterLive = BackupRestoreWriter.layer.pipe(
 			EntitiesRepositoryLive,
 			RemindersRepository.layer,
 			IntegrationsRepository.layer,
-			TranslationsRepository.layer,
 			RelationshipsRepository.layer,
 			ClientArtifactsRepository.layer,
 			CalendarSourcesRepository.layer,

@@ -584,30 +584,6 @@ layer(BunFileSystem.layer)((test) => {
 			}).pipe(Effect.scoped),
 	);
 
-	test.effect("round-trips dependency translations by entity and language", () =>
-		Effect.gen(function* () {
-			const dependency = {
-				...entity(),
-				kind: "snapshot" as const,
-				identity: { kind: "unmanaged" as const },
-				translations: [
-					{
-						language: "es",
-						name: "Entidad",
-						createdAt: timestamp,
-						updatedAt: timestamp,
-						populatedAt: timestamp,
-						properties: { description: "Traducida" },
-					},
-				],
-			};
-			const validated = yield* validateArchive(
-				yield* archiveBytes(input({ records: { ...records, entityDependencies: [dependency] } })),
-			);
-			expect((yield* collectFixtureRecords(validated)).entityDependencies).toEqual([dependency]);
-		}).pipe(Effect.scoped),
-	);
-
 	test.effect(
 		"restores backups from this or an earlier release and asks for a newer Ryot otherwise",
 		() =>

@@ -24,7 +24,6 @@ import { AuthRepository } from "#modules/accounts/auth/repository";
 import { ApplicationsRepository } from "#modules/applications/repository";
 import { CalendarSourcesRepository } from "#modules/calendar-sources/repository";
 import { FoldMarks } from "#modules/derived-values/marks";
-import { TranslationsRepository } from "#modules/entities/localization/repository";
 import { EntitiesRepository } from "#modules/entities/repository";
 import { EventsRepository } from "#modules/events/repository";
 import { IntegrationsRepository } from "#modules/integrations/repository";
@@ -334,7 +333,6 @@ const provenanceRecords = (
 		{
 			properties: {},
 			provider: null,
-			translations: [],
 			externalId: null,
 			kind: "snapshot",
 			populatedAt: null,
@@ -596,8 +594,8 @@ const restoreWriterLayer = (
 									restoredPublishers: Ref.get(restoredPublishers),
 								}),
 								Layer.mock(EntitiesRepository, {
+									replaceGlobalEntity: () => Effect.void,
 									findUserEntitiesWithoutProvenance: () => Effect.succeed(new Map()),
-									replaceGlobalEntity: () => Effect.succeed({ contentGeneration: 1 }),
 									reserveGlobalEntity: (input) => Effect.succeed({ id: input.id, inserted: true }),
 									insertMany: (inserted) =>
 										Ref.update(restoredEntities, (all) => [...all, ...inserted]).pipe(
@@ -621,12 +619,6 @@ const restoreWriterLayer = (
 							);
 						}),
 					),
-					Layer.mock(TranslationsRepository, {
-						insertMany: (translations) =>
-							options.assetOwnerUserId === undefined || translations.length === 0
-								? Effect.void
-								: Effect.die("A rejected translation must not be restored"),
-					}),
 					Layer.mock(RelationshipsRepository, { insertMany: () => Effect.succeed([]) }),
 					Layer.mock(FoldMarks, {}),
 					Layer.mock(RemindersRepository, {}),
@@ -752,14 +744,6 @@ layer(restoreWriterLayer())((test) => {
 				);
 			yield* preflight({});
 			const provider = { pluginKey: "owner-key", providerSlug: "undeclared" };
-			const translation = {
-				properties,
-				createdAt: at,
-				updatedAt: at,
-				language: "de",
-				populatedAt: null,
-				name: "Übersetzt",
-			};
 			const broken = {
 				event: preflight({}, { ...provenanceEvent(), properties }),
 				entity: preflight({ entities: [{ ...entity, properties }] }),
@@ -771,9 +755,6 @@ layer(restoreWriterLayer())((test) => {
 				}),
 				"user settings": preflight({
 					installations: [{ ...installation, userSettings: properties }],
-				}),
-				translation: preflight({
-					entityDependencies: [{ ...dependency, translations: [translation] }],
 				}),
 			};
 			for (const [record, refused] of Object.entries(broken)) {
@@ -1161,12 +1142,8 @@ const assetDefinitions: DefinitionSnapshot = {
 };
 type EntitySnapshot = Extract<ArchiveEntityDependency, { readonly kind: "snapshot" }>;
 
-const assetDependency = (
-	properties: EntitySnapshot["properties"],
-	translations: EntitySnapshot["translations"] = [],
-): EntitySnapshot => ({
+const assetDependency = (properties: EntitySnapshot["properties"]): EntitySnapshot => ({
 	properties,
-	translations,
 	provider: null,
 	kind: "snapshot",
 	populatedAt: null,
@@ -1204,29 +1181,6 @@ layer(
 				yield* restoreAssetRecords({
 					...emptyArchiveRecords(),
 					entityDependencies: [assetDependency({ title: "Shared", image: archivedAsset })],
-				}),
-				assetForbidden,
-			);
-		}),
-	);
-
-	test.effect("rejects a restored global-dependency translation that carries a managed asset", () =>
-		Effect.gen(function* () {
-			assertExitFails(
-				yield* restoreAssetRecords({
-					...emptyArchiveRecords(),
-					entityDependencies: [
-						assetDependency({ title: "Shared" }, [
-							{
-								language: "es",
-								populatedAt: null,
-								name: "Compartido",
-								properties: { image: archivedAsset },
-								createdAt: "2026-08-23T12:00:00.000Z",
-								updatedAt: "2026-08-23T12:00:00.000Z",
-							},
-						]),
-					],
 				}),
 				assetForbidden,
 			);

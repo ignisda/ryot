@@ -39,7 +39,6 @@ import { ApplicationsRepository } from "#modules/applications/repository";
 import { ManagedAssetsService } from "#modules/assets/storage/managed-assets";
 import { CalendarSourcesRepository } from "#modules/calendar-sources/repository";
 import { FoldMarks } from "#modules/derived-values/marks";
-import { TranslationsRepository } from "#modules/entities/localization/repository";
 import { EntitiesRepository } from "#modules/entities/repository";
 import { EventsRepository } from "#modules/events/repository";
 import { IntegrationsRepository } from "#modules/integrations/repository";
@@ -176,7 +175,6 @@ describe("account backup restore in PostgreSQL", () => {
 		EntitiesRepository.layer,
 		PluginRepository.layer,
 		IntegrationsRepository.layer,
-		TranslationsRepository.layer,
 		RelationshipsRepository.layer,
 		PluginInstallationRepository.layer,
 		BackupStaging.layer,
@@ -472,7 +470,6 @@ describe("account backup restore in PostgreSQL", () => {
 					...emptyArchiveRecords(),
 					entityDependencies: [
 						{
-							translations: [],
 							kind: "snapshot",
 							populatedAt: null,
 							id: "archived-shared",

@@ -58,7 +58,6 @@ import {
 	rewritePropertyReferences,
 } from "#modules/data-records/references";
 import { FoldMarks } from "#modules/derived-values/marks";
-import { TranslationsRepository } from "#modules/entities/localization/repository";
 import {
 	EntitiesRepository,
 	type InsertEntityInput,
@@ -93,7 +92,6 @@ import { RemindersRepository } from "#modules/reminders/repository";
 import { ServerRelease } from "#platform/build-info";
 import { DatabaseSession } from "#platform/db/session";
 import type { reminder } from "#schema/tables/reminders";
-import type { entityTranslation } from "#schema/tables/translations";
 
 import type { ValidatedArchiveBinary } from "../archive/archive";
 import { archiveError } from "../archive/error";
@@ -418,6 +416,12 @@ const archiveReferences = (
 		...directReference("entity", value.parentEntityId),
 		...directReference("reminder", value.replacementId),
 	],
+	dependency: (value: ArchiveEntityDependency) => {
+		if (value.kind !== "snapshot") {
+			return [];
+		}
+		return collectPropertyReferences(value.properties, schemas.entity(value)?.propertiesSchema);
+	},
 	relationship: (value: ArchiveRelationship) => [
 		...directReference("entity", value.sourceEntityId),
 		...directReference("entity", value.targetEntityId),
@@ -450,18 +454,6 @@ const archiveReferences = (
 			),
 		),
 	],
-	dependency: (value: ArchiveEntityDependency) => {
-		if (value.kind !== "snapshot") {
-			return [];
-		}
-		const schema = schemas.entity(value)?.propertiesSchema;
-		return [
-			...collectPropertyReferences(value.properties, schema),
-			...value.translations.flatMap(({ properties }) =>
-				collectPropertyReferences(properties, schema),
-			),
-		];
-	},
 });
 
 const sectionCodecs: { [P in StreamedSectionPath]: Schema.Decoder<ArchiveSectionRecord<P>> } =
@@ -855,15 +847,6 @@ const makeProvenanceValidators = (
 				schema.propertiesSchema,
 				"Entity properties",
 			);
-			for (const translation of dependency.translations) {
-				if (translation.properties !== null) {
-					yield* validateProperties(
-						translation.properties,
-						schema.propertiesSchema,
-						"Translation properties",
-					);
-				}
-			}
 		}
 		return yield* Effect.void;
 	});
@@ -994,7 +977,6 @@ export class BackupRestoreWriter extends Context.Service<BackupRestoreWriter>()(
 			const eventRepository = yield* EventsRepository;
 			const reminders = yield* RemindersRepository;
 			const integrations = yield* IntegrationsRepository;
-			const translations = yield* TranslationsRepository;
 			const relationships = yield* RelationshipsRepository;
 			const calendarSources = yield* CalendarSourcesRepository;
 			const installations = yield* PluginInstallationRepository;
@@ -1078,20 +1060,14 @@ export class BackupRestoreWriter extends Context.Service<BackupRestoreWriter>()(
 						const namespace = archiveSectionNamespace(path);
 						let batch: Array<{ readonly id: string; readonly value: unknown }> = [];
 						let batchBytes = 0;
-						let auxiliaryBatch: Array<{ readonly id: string; readonly value: unknown }> = [];
 						let dependencyIdentityBatch: Array<{ readonly id: string; readonly value: unknown }> =
 							[];
-						const auxiliaryNamespace = "entity-translation";
 
 						const flush = Effect.gen(function* () {
 							if (batch.length > 0) {
 								yield* staging.putRecords(runId, namespace, path, batch);
 								batch = [];
 								batchBytes = 0;
-							}
-							if (auxiliaryBatch.length > 0) {
-								yield* staging.putRecords(runId, auxiliaryNamespace, "auxiliary", auxiliaryBatch);
-								auxiliaryBatch = [];
 							}
 							if (dependencyIdentityBatch.length > 0) {
 								yield* staging.putRecords(
@@ -1119,25 +1095,6 @@ export class BackupRestoreWriter extends Context.Service<BackupRestoreWriter>()(
 								}
 								batch.push({ id, value });
 								batchBytes += valueBytes;
-								if (
-									path === "entity-dependencies.ndjson" &&
-									isObjectRecord(value) &&
-									value["kind"] === "snapshot" &&
-									typeof value["id"] === "string" &&
-									Array.isArray(value["translations"])
-								) {
-									for (const translation of value["translations"]) {
-										if (
-											isObjectRecord(translation) &&
-											typeof translation["language"] === "string"
-										) {
-											auxiliaryBatch.push({
-												id: identityTupleKey(value["id"], translation["language"]),
-												value: { entityId: value["id"], language: translation["language"] },
-											});
-										}
-									}
-								}
 								if (path === "entity-dependencies.ndjson") {
 									const dependency =
 										yield* Schema.decodeUnknownEffect(ArchiveEntityDependency)(value);
@@ -1989,7 +1946,6 @@ export class BackupRestoreWriter extends Context.Service<BackupRestoreWriter>()(
 							rows.flatMap(({ value }) => references.dependency(value)),
 							assetLocators,
 						);
-						const translationRows: Array<typeof entityTranslation.$inferInsert> = [];
 						for (const { inserted, destinationId, value: dependency } of rows) {
 							const schema = schemas.entity(dependency);
 							if (!schema || destinationId === null) {
@@ -2011,7 +1967,7 @@ export class BackupRestoreWriter extends Context.Service<BackupRestoreWriter>()(
 									])
 									.pipe(Effect.catchTag("ManagedAssetReferenceRejected", assetForbidden));
 								const provider = yield* resolveProvider(pluginIdByKey, dependency.provider);
-								const { contentGeneration } = yield* entities.replaceGlobalEntity({
+								yield* entities.replaceGlobalEntity({
 									id,
 									properties,
 									name: dependency.name,
@@ -2026,38 +1982,8 @@ export class BackupRestoreWriter extends Context.Service<BackupRestoreWriter>()(
 											? null
 											: (pluginIdByKey.get(dependency.entitySchemaPluginKey) ?? null),
 								});
-								for (const translation of dependency.translations) {
-									const translationProperties =
-										translation.properties === null
-											? null
-											: yield* rewriteProperties(translation.properties, schema.propertiesSchema);
-									if (translationProperties !== null) {
-										yield* assetReferences
-											.lock([
-												{
-													ownerUserId: null,
-													properties: translationProperties,
-													propertiesSchema: schema.propertiesSchema,
-												},
-											])
-											.pipe(Effect.catchTag("ManagedAssetReferenceRejected", assetForbidden));
-									}
-									translationRows.push({
-										entityId: id,
-										name: translation.name,
-										language: translation.language,
-										properties: translationProperties,
-										sourceContentGeneration: contentGeneration,
-										createdAt: parseDate(translation.createdAt),
-										updatedAt: parseDate(translation.updatedAt),
-										populatedAt: translation.populatedAt
-											? parseDate(translation.populatedAt)
-											: null,
-									});
-								}
 							}
 						}
-						yield* translations.insertMany(translationRows);
 						return yield* Effect.void;
 					}),
 				);

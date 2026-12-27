@@ -351,7 +351,7 @@ export const ArchiveEntityDependency = archiveRecordRow(
 				restore: { provider, externalId, dependency: { kind, identity } },
 			};
 		}
-		const { createdAt, updatedAt, populatedAt, translations, ...snapshot } = fields;
+		const { createdAt, updatedAt, populatedAt, ...snapshot } = fields;
 		return {
 			...snapshot,
 			...reference,
@@ -362,7 +362,7 @@ export const ArchiveEntityDependency = archiveRecordRow(
 				updatedAt,
 				externalId,
 				populatedAt,
-				dependency: { kind, identity, translations },
+				dependency: { kind, identity },
 			},
 		};
 	},
@@ -390,7 +390,6 @@ export const ArchiveEntityDependency = archiveRecordRow(
 			kind: dependency.kind,
 			properties: record.properties,
 			populatedAt: restore.populatedAt,
-			translations: dependency.translations,
 		};
 	},
 );

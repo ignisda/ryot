@@ -595,12 +595,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 									externalId: entity.externalId,
 								} satisfies ArchiveEntityDependency;
 							}
-							return {
-								...portable,
-								identity,
-								kind: "snapshot",
-								translations: [],
-							} satisfies ArchiveEntityDependency;
+							return { ...portable, identity, kind: "snapshot" } satisfies ArchiveEntityDependency;
 						}),
 				);
 				const relationshipRecords: ArchiveRelationship[] = yield* Effect.forEach(
@@ -773,17 +768,6 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 					const propertiesSchema = getEntitySchema(entity)?.propertiesSchema;
 					if (propertiesSchema) {
 						propertyRecords.push({ propertiesSchema, properties: entity.properties });
-					}
-				}
-				for (const translation of entityDependencies.flatMap((dependency) =>
-					dependency.kind === "snapshot"
-						? dependency.translations.map((record) => ({ record, dependency }))
-						: [],
-				)) {
-					const stored = dependencies.find((entity) => entity.id === translation.dependency.id);
-					const propertiesSchema = stored ? getEntitySchema(stored)?.propertiesSchema : undefined;
-					if (propertiesSchema && translation.record.properties) {
-						propertyRecords.push({ propertiesSchema, properties: translation.record.properties });
 					}
 				}
 				for (const relationship of relationshipRecords) {
@@ -1115,23 +1099,8 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 							`Backup references unavailable entity schema '${dependency.entitySchemaSlug}'`,
 						);
 					}
-					const entityTranslations = [];
-					for (const [index, translation] of dependency.translations.entries()) {
-						entityTranslations.push({
-							...translation,
-							properties:
-								translation.properties === null
-									? null
-									: yield* transformProperties(
-											translation.properties,
-											propertiesSchema,
-											`/entity-dependencies/${dependency.id}/translations/${index}/properties`,
-										),
-						});
-					}
 					entityDependencies.push({
 						...dependency,
-						translations: entityTranslations,
 						properties: yield* transformProperties(
 							dependency.properties,
 							propertiesSchema,

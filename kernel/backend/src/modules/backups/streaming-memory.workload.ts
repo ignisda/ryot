@@ -15,7 +15,6 @@ import { BackupStaging } from "#modules/backups/staging";
 import { CalendarSourcesRepository } from "#modules/calendar-sources/repository";
 import { DefinitionRepository } from "#modules/definitions/repository";
 import { FoldMarks } from "#modules/derived-values/marks";
-import { TranslationsRepository } from "#modules/entities/localization/repository";
 import { EntitiesRepository } from "#modules/entities/repository";
 import { EventsRepository } from "#modules/events/repository";
 import { IntegrationsRepository } from "#modules/integrations/repository";
@@ -145,7 +144,6 @@ const dependencies = Layer.mergeAll(
 	EntitiesRepository.layer,
 	RemindersRepository.layer,
 	IntegrationsRepository.layer,
-	TranslationsRepository.layer,
 	RelationshipsRepository.layer,
 	CalendarSourcesRepository.layer,
 	PluginInstallationRepository.layer,

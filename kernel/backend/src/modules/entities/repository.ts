@@ -823,11 +823,12 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 						.update(schema.entity)
 						.set(input)
 						.where(and(eq(schema.entity.id, input.id), isNull(schema.entity.userId)))
-						.returning({ contentGeneration: schema.entity.contentGeneration }),
+						.returning({ id: schema.entity.id }),
 				);
-				return (
-					row ?? (yield* new DbError({ message: "Global entity replacement returned no row" }))
-				);
+				if (!row) {
+					return yield* new DbError({ message: "Global entity replacement returned no row" });
+				}
+				return yield* Effect.void;
 			});
 
 			const hasUserCollectionNamed = Effect.fn("EntitiesRepository.hasUserCollectionNamed")(
