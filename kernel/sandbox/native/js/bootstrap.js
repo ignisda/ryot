@@ -1,24 +1,14 @@
 ((globalThis) => {
 	"use strict";
 
-	const core = globalThis.Deno.core;
-	const {
-		op_ryot_now,
-		op_ryot_console,
-		op_ryot_url_parse,
-		op_ryot_host_call,
-		op_ryot_inline_batch,
-		op_ryot_last_resolution_rejection,
-		op_ryot_utf8_length,
-		op_ryot_random_fill,
-		op_ryot_utf8_decode,
-		op_ryot_utf8_encode_into,
-	} = core.ops;
+	const native = globalThis.__ryotNative;
 
 	const ArrayBufferIsView = ArrayBuffer.isView;
 	const ArrayIsArray = Array.isArray;
 	const JSONParse = JSON.parse;
 	const JSONStringify = JSON.stringify;
+	const MathFloor = Math.floor;
+	const MathMax = Math.max;
 	const ObjectDefineProperty = Object.defineProperty;
 	const ObjectFreeze = Object.freeze;
 	const ObjectGetPrototypeOf = Object.getPrototypeOf;
@@ -45,7 +35,7 @@
 	};
 
 	let coarseTime = false;
-	const now = () => (coarseTime ? Math.floor(op_ryot_now()) : op_ryot_now());
+	const now = () => (coarseTime ? MathFloor(native.elapsedMs()) : native.elapsedMs());
 
 	const toBytes = (input) => {
 		if (input === undefined) {
@@ -58,6 +48,22 @@
 			return new Uint8Array_(input.buffer, input.byteOffset, input.byteLength);
 		}
 		throw new TypeError_("Expected an ArrayBuffer or ArrayBufferView");
+	};
+
+	const framePattern = /^\s+at /;
+
+	// QuickJS records only the frames, at positions in the compiled script.
+	const describeStack = (error) => {
+		const { stack } = error;
+		const header = error.message === "" ? `${error.name}` : `${error.name}: ${error.message}`;
+		if (typeof stack !== "string") {
+			return header;
+		}
+		if (stack === "") {
+			return header;
+		}
+		const mapped = native.mapStack(stack.trimEnd());
+		return framePattern.test(stack) ? `${header}\n${mapped}` : mapped;
 	};
 
 	const inspect = (value, seen) => {
@@ -77,7 +83,7 @@
 			return "null";
 		}
 		if (value instanceof Error) {
-			return value.stack ?? `${value.name}: ${value.message}`;
+			return describeStack(value);
 		}
 		if (seen.has(value)) {
 			return "[Circular]";
@@ -120,7 +126,8 @@
 		return message;
 	};
 
-	const emit = (level, args) => op_ryot_console(level, format(args));
+	const levels = { debug: 0, info: 1, log: 2, warn: 3, error: 4 };
+	const emit = (level, args) => native.console(levels[level], format(args));
 	const counts = new Map();
 	const timers = new Map();
 	const consoleMethods = {
@@ -175,8 +182,8 @@
 		}
 		encode(input = "") {
 			const text = String_(input);
-			const bytes = new Uint8Array_(op_ryot_utf8_length(text));
-			op_ryot_utf8_encode_into(text, bytes);
+			const bytes = new Uint8Array_(native.utf8Length(text));
+			native.utf8EncodeInto(text, bytes);
 			return bytes;
 		}
 		encodeInto(input, destination) {
@@ -280,7 +287,7 @@
 			if (!stream) {
 				this.#started = false;
 			}
-			return op_ryot_utf8_decode(bytes, this.#fatal, stripBOM);
+			return native.utf8Decode(bytes, this.#fatal, stripBOM);
 		}
 	}
 
@@ -420,7 +427,7 @@
 		try {
 			const text =
 				error instanceof Error_
-					? String_(error.stack ?? `${error.name}: ${error.message}`)
+					? describeStack(error)
 					: String_(error);
 			return ReflectApply(StringPrototypeSlice, text, [0, MESSAGE_LENGTH]);
 		} catch {
@@ -428,16 +435,10 @@
 		}
 	};
 
-	// Uncaught errors are described here, bounded, so deno_core never copies a script-sized
-	// exception into native memory.
 	let uncaught = null;
 	const recordUncaught = (error) => {
 		uncaught ??= describe(error);
 	};
-	core.setUnhandledPromiseRejectionHandler((_promise, reason) => {
-		recordUncaught(reason);
-		return true;
-	});
 
 	const queueMicrotask = (callback) => {
 		if (typeof callback !== "function") {
@@ -457,20 +458,14 @@
 			throw new TypeError_("setTimeout requires a function");
 		}
 		const id = nextTimerId++;
-		const timer = core.createTimer(
-			() => {
-				timerHandles.delete(id);
-				try {
-					ReflectApply(callback, globalThis, args);
-				} catch (error) {
-					recordUncaught(error);
-				}
-			},
-			Math.max(0, Number(delay) || 0),
-			undefined,
-			false,
-			true,
-		);
+		const timer = native.createTimer(() => {
+			timerHandles.delete(id);
+			try {
+				ReflectApply(callback, globalThis, args);
+			} catch (error) {
+				recordUncaught(error);
+			}
+		}, MathMax(0, Number(delay) || 0));
 		timerHandles.set(id, timer);
 		return id;
 	};
@@ -481,7 +476,7 @@
 			return;
 		}
 		timerHandles.delete(id);
-		core.cancelTimer(timer);
+		native.cancelTimer(timer);
 	};
 
 	const abortError = () => {
@@ -610,7 +605,7 @@
 		if (text.length > URL_LENGTH || (baseText !== null && baseText.length > URL_LENGTH)) {
 			return null;
 		}
-		return op_ryot_url_parse(text, baseText);
+		return native.urlParse(text, baseText);
 	};
 
 	const parseUrl = (input, base) => {
@@ -893,7 +888,7 @@
 			error.name = "QuotaExceededError";
 			throw error;
 		}
-		op_ryot_random_fill(new Uint8Array_(array.buffer, array.byteOffset, array.byteLength));
+		native.randomFill(new Uint8Array_(array.buffer, array.byteOffset, array.byteLength));
 		return array;
 	};
 
@@ -912,6 +907,7 @@
 
 	const performance = {};
 	define(performance, { now });
+	define(Math, { random: native.random });
 
 	define(globalThis, {
 		URL,
@@ -944,11 +940,11 @@
 		if (name.length > HOST_NAME_LENGTH || encoded.length > HOST_ARGS_BYTES) {
 			return Promise.reject(new TypeError_("Host call name or arguments are too large"));
 		}
-		return op_ryot_host_call(name, encoded).then(JSONParse);
+		return native.hostCall(name, encoded);
 	};
 
 	const inlineBatch = (args) =>
-		JSONParse(op_ryot_inline_batch(JSONStringify(args === undefined ? null : args)));
+		native.inlineBatch(JSONStringify(args === undefined ? null : args));
 
 	const host = ObjectFreeze({ inlineBatch, call: hostCall });
 
@@ -956,15 +952,15 @@
 		if (!(error instanceof TypeError_)) {
 			return false;
 		}
-		const rejection = op_ryot_last_resolution_rejection();
-		return rejection !== null && error.message === rejection;
+		return error.message === native.lastResolutionRejection();
 	};
 
 	const failure = (error, status) => `${isResolutionError(error) ? "d" : status}${describe(error)}`;
 
 	// Results cross into Rust as one primitive string, which no script can make thenable: a
 	// status letter followed by the payload.
-	const run = async (specifier, input) => {
+	const run = async (userTrust, specifier, input) => {
+		coarseTime = userTrust;
 		let parsedInput;
 		try {
 			parsedInput = JSONParse(input);
@@ -1010,7 +1006,7 @@
 			if (encoded === undefined) {
 				return "rResult is not JSON-serializable";
 			}
-			return op_ryot_utf8_length(encoded) > RESULT_BYTES
+			return native.utf8Length(encoded) > RESULT_BYTES
 				? `rResult exceeds ${RESULT_BYTES} bytes`
 				: `c${encoded}`;
 		} catch (error) {
@@ -1018,32 +1014,75 @@
 		}
 	};
 
-	const extensions = [];
+	const blockCodeGeneration = () => {
+		const refuse = () => {
+			throw new EvalError("Code generation from strings disallowed for this context");
+		};
+		const constructors = [
+			function () {},
+			async function () {},
+			function* () {},
+			async function* () {},
+		].map((example) => ObjectGetPrototypeOf(example));
+		for (const prototype of constructors) {
+			const { name } = prototype.constructor;
+			const blocked = function () {
+				refuse();
+			};
+			ObjectDefineProperty(blocked, "name", { value: name });
+			ObjectDefineProperty(blocked, "prototype", { value: prototype, writable: false });
+			define(prototype, { constructor: blocked });
+			if (name === "Function") {
+				define(globalThis, { Function: blocked });
+			}
+		}
+		define(globalThis, { eval: (source) => (typeof source === "string" ? refuse() : source) });
+	};
+
+	let browserGlobals = {};
+	const installBrowserGlobals = () => {
+		const { subtle, ...globals } = browserGlobals;
+		define(crypto, { subtle });
+		define(globalThis, globals);
+	};
 
 	ObjectDefineProperty(globalThis, "__ryotExtend", {
 		configurable: true,
-		value: (install) => extensions.push(install({ define, toBytes, hostCall, ops: core.ops })),
+		value: (install) => {
+			browserGlobals = install({ define, toBytes, hostCall, digest: native.digest });
+			installBrowserGlobals();
+		},
 	});
 
+	ObjectDefineProperty(globalThis, "__ryotDescribeStack", {
+		configurable: true,
+		value: describeStack,
+	});
+
+	// Called once, after the runtime modules have loaded. Scripts only ever see what is left.
 	ObjectDefineProperty(globalThis, "__ryotLockdown", {
 		configurable: true,
-		value: (userTier) => {
-			coarseTime = userTier;
+		value: () => {
 			Error.stackTraceLimit = Infinity;
 			definitionRunner = globalThis["__ryotDefinitionRunner"];
+			blockCodeGeneration();
 			for (const name of [
+				"__ryotDefinitionRunner",
+				"__ryotDescribeStack",
 				"__ryotLockdown",
 				"__ryotExtend",
-				"__ryotDefinitionRunner",
-				"Deno",
-				"__bootstrap",
-				"WebAssembly",
-				"Atomics",
+				"__ryotNative",
 				"SharedArrayBuffer",
+				"DOMException",
+				"WebAssembly",
+				"navigator",
+				"Atomics",
+				...Reflect.ownKeys(browserGlobals),
 			]) {
 				delete globalThis[name];
 			}
-			return run;
+			delete crypto.subtle;
+			return ObjectFreeze({ run, recordUncaught, installBrowserGlobals });
 		},
 	});
 })(globalThis);

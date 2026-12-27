@@ -1,12 +1,8 @@
 mod support;
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
-use deno_core::{JsRuntime, RuntimeOptions, v8};
-use ryot_sandboxd::protocol::{Level, Tier};
-use ryot_sandboxd::snapshots::Snapshot;
-use ryot_sandboxd::surface::{op_inventory, ryot};
+use ryot_sandboxd::protocol::Level;
 use serde_json::{Value, json};
 
 const LANGUAGE_GLOBALS: &[&str] = &[
@@ -51,7 +47,6 @@ const LANGUAGE_GLOBALS: &[&str] = &[
     "SuppressedError",
     "Symbol",
     "SyntaxError",
-    "Temporal",
     "TypeError",
     "URIError",
     "Uint16Array",
@@ -94,7 +89,7 @@ const SURFACE_GLOBALS: &[&str] = &[
     "console",
 ];
 
-const FULL_GLOBALS: &[&str] = &[
+const BROWSER_GLOBALS: &[&str] = &[
     "CustomEvent",
     "Event",
     "EventTarget",
@@ -106,10 +101,14 @@ const FULL_GLOBALS: &[&str] = &[
 ];
 
 const ABSENT_GLOBALS: &[&str] = &[
-    "Deno",
-    "__bootstrap",
-    "__ryotLockdown",
+    "__ryotNative",
     "__ryotExtend",
+    "__ryotLockdown",
+    "__ryotDescribeStack",
+    "__ryotDefinitionRunner",
+    "Temporal",
+    "navigator",
+    "DOMException",
     "Blob",
     "File",
     "FormData",
@@ -124,62 +123,35 @@ const ABSENT_GLOBALS: &[&str] = &[
     "TransformStream",
 ];
 
-#[test]
-fn denied_ops_are_not_callable() {
-    ryot_sandboxd::init_v8();
-    let snapshot = Snapshot::load(Path::new(support::snapshots()), Tier::Full).expect("snapshot");
-    let tokio = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("tokio");
-    let _enter = tokio.enter();
-    let mut runtime = JsRuntime::new(RuntimeOptions {
-        startup_snapshot: Some(snapshot.bytes),
-        extensions: vec![ryot::init()],
-        ..Default::default()
-    });
-    let denied: Vec<&str> = op_inventory()
-        .filter_map(|(allowed, name)| (!allowed).then_some(name))
-        .collect();
-    let script = format!(
-        "(async () => {{ const callable = []; for (const name of {denied:?}) {{ try {{ await Deno.core.ops[name](); callable.push(name); }} catch (error) {{ if (error.message !== 'op is disabled') callable.push(name); }} }} return callable; }})()"
-    );
-    let promise = runtime.execute_script("probe", script).expect("probe");
-    let resolved = runtime.resolve(promise);
-    let callable = tokio
-        .block_on(runtime.with_event_loop_promise(resolved, Default::default()))
-        .expect("probe result");
-    deno_core::scope!(scope, &mut runtime);
-    let callable = v8::Local::new(scope, callable);
-    let callable: Value = deno_core::serde_v8::from_v8(scope, callable).expect("names");
-    assert_eq!(callable, json!([]), "denied ops that still run");
-}
-
-fn globals(tier: Tier) -> BTreeSet<String> {
-    let mut sidecar = support::spawn(tier, &[]);
-    let done = sidecar.execute(
-        tier,
-        "export default () => Reflect.ownKeys(globalThis).map(String)",
+fn globals(imports: &str) -> BTreeSet<String> {
+    let done = support::spawn(&[]).execute(
+        &format!("{imports}export default () => Reflect.ownKeys(globalThis).map(String)"),
         Value::Null,
     );
     serde_json::from_value(done.value()).expect("names")
 }
 
 #[test]
-fn absent_globals_are_absent() {
+fn scripts_see_only_the_listed_globals() {
     let base: BTreeSet<String> = LANGUAGE_GLOBALS
         .iter()
         .chain(SURFACE_GLOBALS)
         .map(|name| (*name).to_owned())
         .collect();
-    let full: BTreeSet<String> = base
+    let browser: BTreeSet<String> = base
         .iter()
         .cloned()
-        .chain(FULL_GLOBALS.iter().map(|name| (*name).to_owned()))
+        .chain(BROWSER_GLOBALS.iter().map(|name| (*name).to_owned()))
         .collect();
-    assert_eq!(globals(Tier::Core), base);
-    assert_eq!(globals(Tier::Data), base);
-    assert_eq!(globals(Tier::Full), full);
+    assert_eq!(globals(""), base);
+    assert_eq!(
+        globals("import '@ryot-io/plugin-backend-sdk/cheerio';\n"),
+        base
+    );
+    assert_eq!(
+        globals("import '@ryot-io/plugin-backend-sdk/youtubei';\n"),
+        browser
+    );
 
     let probe = format!(
         r#"
@@ -190,26 +162,27 @@ fn absent_globals_are_absent() {
                 present,
                 eval: blocked(() => eval("1")),
                 functionConstructor: blocked(() => new Function("return 1")),
+                otherConstructors: [async () => {{}}, function* () {{}}, async function* () {{}}]
+                    .every((example) => blocked(() => new example.constructor("return 1"))),
                 createObjectURL: typeof URL.createObjectURL,
             }};
         }};
         "#
     );
-    for tier in Tier::ALL {
-        let done = support::spawn(tier, &[]).execute(tier, &probe, Value::Null);
+    for imports in ["", "import '@ryot-io/plugin-backend-sdk/youtubei';\n"] {
+        let done = support::spawn(&[]).execute(&format!("{imports}{probe}"), Value::Null);
         assert_eq!(
             done.value(),
-            json!({ "present": [], "eval": true, "functionConstructor": true, "createObjectURL": "undefined" }),
-            "{tier:?}"
+            json!({ "present": [], "eval": true, "functionConstructor": true, "otherConstructors": true, "createObjectURL": "undefined" }),
+            "{imports}"
         );
     }
 }
 
 #[test]
 fn every_console_method_reaches_the_collector() {
-    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let mut sidecar = support::spawn(&[]);
     let done = sidecar.execute(
-        Tier::Core,
         r#"
         export default () => {
             const methods = Object.getOwnPropertyNames(console).filter((name) => typeof console[name] === "function");
@@ -240,9 +213,8 @@ fn every_console_method_reaches_the_collector() {
 
 #[test]
 fn console_output_never_reaches_stderr() {
-    let mut sidecar = support::spawn(Tier::Full, &[]);
+    let mut sidecar = support::spawn(&[]);
     sidecar.execute(
-        Tier::Full,
         "export default () => { for (const method of Object.getOwnPropertyNames(console)) console[method]('stderr probe'); }",
         Value::Null,
     );
@@ -254,9 +226,8 @@ fn console_output_never_reaches_stderr() {
 }
 
 fn timings(trust: &str) -> Vec<f64> {
-    let mut sidecar = support::spawn(Tier::Core, &["--trust", trust]);
+    let mut sidecar = support::spawn(&["--trust", trust]);
     let done = sidecar.execute(
-        Tier::Core,
         "export default () => { const values = []; const start = Date.now(); while (Date.now() - start < 20) values.push(performance.now()); return values; }",
         Value::Null,
     );
@@ -264,33 +235,30 @@ fn timings(trust: &str) -> Vec<f64> {
 }
 
 #[test]
-fn performance_now_is_coarsened_in_the_user_tier() {
+fn performance_now_is_coarsened_for_user_trust() {
     let user = timings("user");
     assert!(user.len() > 100);
     assert!(
         user.iter().all(|value| value.fract() == 0.0),
-        "user tier exposed sub-millisecond time"
+        "user trust exposed sub-millisecond time"
     );
     let system = timings("system");
     assert!(
         system.iter().any(|value| value.fract() != 0.0),
-        "system tier should keep precise time"
+        "system trust should keep precise time"
     );
 }
 
 #[test]
-fn isolates_produce_different_random_sequences() {
-    let mut sidecar = support::spawn(Tier::Core, &[]);
+fn runs_produce_different_random_sequences() {
+    let mut sidecar = support::spawn(&[]);
     let source = "export default () => ({ math: [Math.random(), Math.random()], bytes: [...crypto.getRandomValues(new Uint8Array(16))], uuid: crypto.randomUUID() })";
-    let first = sidecar.execute(Tier::Core, source, Value::Null).value();
-    let second = sidecar.execute(Tier::Core, source, Value::Null).value();
-    let mut other = support::spawn(Tier::Core, &[]);
-    let third = other.execute(Tier::Core, source, Value::Null).value();
+    let first = sidecar.execute(source, Value::Null).value();
+    let second = sidecar.execute(source, Value::Null).value();
+    let mut other = support::spawn(&[]);
+    let third = other.execute(source, Value::Null).value();
     for field in ["math", "bytes", "uuid"] {
-        assert_ne!(
-            first[field], second[field],
-            "{field} repeated across isolates"
-        );
+        assert_ne!(first[field], second[field], "{field} repeated across runs");
         assert_ne!(
             first[field], third[field],
             "{field} repeated across processes"

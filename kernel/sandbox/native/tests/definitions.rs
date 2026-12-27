@@ -3,7 +3,7 @@ mod support;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::io::Read;
 
-use ryot_sandboxd::protocol::{ChunkedType, Limits, Tier};
+use ryot_sandboxd::protocol::{ChunkedType, Limits};
 use serde_json::{Map, Value, json};
 use support::MIB;
 
@@ -122,19 +122,17 @@ fn artifact_invocation(metadata: &Value, execution_id: &str) -> Value {
 fn large_limits() -> Limits {
     Limits {
         cpu_ms: 30_000,
-        heap_bytes: 256 * MIB,
         deadline_ms: 30_000,
-        external_bytes: 64 * MIB,
+        memory_bytes: 320 * MIB,
     }
 }
 
 #[test]
 fn definitions_preserve_validation_manifests_and_failure_phases() {
     let (source, metadata) = compiled_fixture_script("move.pokeapi", Some("details"));
-    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let mut sidecar = support::spawn(&[]);
     sidecar.send(&support::run_frame(
         "definition-success",
-        Tier::Core,
         &source,
         definition_invocation(
             metadata.clone(),
@@ -186,7 +184,6 @@ fn definitions_preserve_validation_manifests_and_failure_phases() {
 
     let invalid_input = support::run_frame(
         "definition-invalid-input",
-        Tier::Core,
         &source,
         definition_invocation(metadata.clone(), details_input(""), "invalid-input"),
         support::limits(),
@@ -207,7 +204,6 @@ fn definitions_preserve_validation_manifests_and_failure_phases() {
     let mut mismatched_metadata = metadata.clone();
     mismatched_metadata["slug"] = json!("operation.other");
     let mismatched = sidecar.execute(
-        Tier::Core,
         &source,
         definition_invocation(mismatched_metadata, details_input("1"), "manifest-mismatch"),
     );
@@ -223,7 +219,6 @@ fn definitions_preserve_validation_manifests_and_failure_phases() {
 
     sidecar.send(&support::run_frame(
         "definition-host-failure",
-        Tier::Core,
         &source,
         definition_invocation(metadata, details_input("1"), "host-failure"),
         support::limits(),
@@ -282,14 +277,13 @@ fn definition_envelopes_use_done_limit_while_values_keep_the_four_mib_limit() {
         "effect_entries": [{ "language": { "name": "en" }, "short_effect": effect }],
     }))
     .expect("move response body");
-    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let mut sidecar = support::spawn(&[]);
     let limits = Limits {
-        heap_bytes: 256 * MIB,
+        memory_bytes: 256 * MIB,
         ..support::limits()
     };
     sidecar.send(&support::run_frame(
         "definition-large-envelope",
-        Tier::Core,
         &source,
         definition_invocation(metadata, details_input("1"), "large-definition-output"),
         limits,
@@ -339,8 +333,7 @@ throw new Error("native workflow guard and dependency wrapper passed");
 "#,
     );
     source.push_str(&compiled);
-    let done = support::spawn(Tier::Core, &[]).execute(
-        Tier::Core,
+    let done = support::spawn(&[]).execute(
         &source,
         definition_invocation(metadata, Value::Null, "native-runner-determinism"),
     );
@@ -385,10 +378,9 @@ export default {
             "@ryot-io/plugin-kit/effect",
         ],
     );
-    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let mut sidecar = support::spawn(&[]);
     sidecar.send(&support::run_frame(
         "filesystem-granted",
-        Tier::Core,
         source,
         artifact_invocation(&metadata, "filesystem-granted"),
         support::limits(),
@@ -421,7 +413,6 @@ export default {
 "#;
     sidecar.send(&support::run_frame(
         "filesystem-range",
-        Tier::Core,
         range_source,
         artifact_invocation(&metadata, "filesystem-range"),
         support::limits(),
@@ -439,7 +430,6 @@ export default {
     let chunk = STANDARD.encode(vec![b'a'; 1024 * 1024]);
     sidecar.send(&support::run_frame(
         "filesystem-whole",
-        Tier::Core,
         &whole_source,
         artifact_invocation(&metadata, "filesystem-whole"),
         large_limits(),
@@ -458,7 +448,6 @@ export default {
     assert_eq!(whole_reads, 15);
     let ungranted = sidecar
         .execute(
-            Tier::Core,
             source,
             definition_invocation(metadata, Value::Null, "filesystem-ungranted"),
         )
@@ -491,13 +480,11 @@ export default {
         &["getCachedValue"],
         &["@ryot-io/plugin-kit/effect"],
     );
-    let mut sidecar = support::spawn(Tier::Core, &[]);
+    let mut sidecar = support::spawn(&[]);
     let mut invocation = definition_invocation(metadata, Value::Null, "large-journal");
     invocation["workflowExecutionId"] = json!("large-journal-workflow");
     invocation["journal"] = json!({ "length": 0, "totalBytes": 0, "offsets": [0] });
-    let pending = sidecar
-        .execute(Tier::Core, source, invocation.clone())
-        .value();
+    let pending = sidecar.execute(source, invocation.clone()).value();
     assert_eq!(pending["success"], true, "{pending}");
     assert_eq!(pending["value"]["state"], "pending", "{pending}");
     let requests = pending["value"]["requests"]
@@ -530,7 +517,6 @@ export default {
     invocation["journal"] = json!({ "length": 6, "totalBytes": entry.len(), "offsets": offsets });
     sidecar.send(&support::run_frame(
         "large-journal",
-        Tier::Core,
         source,
         invocation,
         large_limits(),

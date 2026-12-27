@@ -2,7 +2,7 @@ mod support;
 
 use std::time::Duration;
 
-use ryot_sandboxd::protocol::{DrainReason, Inbound, Lane, Limits, Outbound, Outcome, Phase, Tier};
+use ryot_sandboxd::protocol::{DrainReason, Inbound, Lane, Limits, Outbound, Outcome, Phase};
 use serde_json::{Value, json};
 use support::MIB;
 
@@ -28,9 +28,8 @@ fn thread_count(pid: u32) -> usize {
 
 #[test]
 fn v8_platform_pool_is_capped() {
-    let mut sidecar = support::spawn(Tier::Core, &["--threads", "1"]);
+    let mut sidecar = support::spawn(&["--threads", "1"]);
     sidecar.execute(
-        Tier::Core,
         "export default () => new Array(1e6).fill(1).length",
         Value::Null,
     );
@@ -45,7 +44,7 @@ fn v8_platform_pool_is_capped() {
 
 #[test]
 fn the_cpu_active_cap_queues_excess_runs_but_not_parked_ones() {
-    let mut capped = support::spawn(Tier::Core, &["--max-active", "1"]);
+    let mut capped = support::spawn(&["--max-active", "1"]);
     capped.start("busy", BUSY_AFTER_START);
     let started = parked_host_call(&mut capped, "busy");
     capped.reply("busy", started, Value::Null);
@@ -67,7 +66,7 @@ fn the_cpu_active_cap_queues_excess_runs_but_not_parked_ones() {
     let Outbound::HostCall { seq, .. } = capped.recv() else {
         panic!("expected the parked run's host call");
     };
-    let quick = capped.execute(Tier::Core, "export default () => 'quick'", Value::Null);
+    let quick = capped.execute("export default () => 'quick'", Value::Null);
     assert_eq!(
         quick.value(),
         json!("quick"),
@@ -76,7 +75,7 @@ fn the_cpu_active_cap_queues_excess_runs_but_not_parked_ones() {
     capped.reply("parked", seq, json!("released"));
     assert_eq!(capped.finish_plain("parked").value(), json!("released"));
 
-    let mut uncapped = support::spawn(Tier::Core, &["--max-active", "2"]);
+    let mut uncapped = support::spawn(&["--max-active", "2"]);
     uncapped.start("busy", BUSY);
     std::thread::sleep(Duration::from_millis(100));
     uncapped.start("starts", STARTS);
@@ -87,7 +86,7 @@ fn the_cpu_active_cap_queues_excess_runs_but_not_parked_ones() {
 }
 
 fn lane_frame(handle: &str, lane: Lane, source: &str) -> Inbound {
-    let mut run = support::run(handle, Tier::Core, source, Value::Null, support::limits());
+    let mut run = support::run(handle, source, Value::Null, support::limits());
     run.lane = lane;
     Inbound::Run(run)
 }
@@ -105,7 +104,7 @@ fn parked_host_call(sidecar: &mut support::Sidecar, handle: &str) -> u64 {
 
 #[test]
 fn cpu_admission_preserves_lane_priority_on_resume() {
-    let mut sidecar = support::spawn(Tier::Core, &["--max-active", "1", "--threads", "4"]);
+    let mut sidecar = support::spawn(&["--max-active", "1", "--threads", "4"]);
     sidecar.send(&lane_frame("parked", Lane::Interactive, HOLDS));
     let parked = parked_host_call(&mut sidecar, "parked");
     sidecar.send(&lane_frame("inline", Lane::Interactive, INLINE));
@@ -168,7 +167,7 @@ fn cpu_admission_preserves_lane_priority_on_resume() {
             "{handle} did not report its contended CPU wait"
         );
     }
-    let uncontended = sidecar.execute(Tier::Core, "export default () => 1", Value::Null);
+    let uncontended = sidecar.execute("export default () => 1", Value::Null);
     assert!(uncontended.usage.cpu_wait_ms < 100);
 
     sidecar.send(&lane_frame("cancelled", Lane::Interactive, INLINE));
@@ -201,11 +200,10 @@ fn cpu_admission_preserves_lane_priority_on_resume() {
 #[test]
 fn the_memory_budget_queues_excess_runs() {
     let limits = Limits {
-        heap_bytes: 64 * MIB,
-        external_bytes: 32 * MIB,
+        memory_bytes: 96 * MIB,
         ..support::limits()
     };
-    let mut sidecar = support::spawn(Tier::Core, &["--memory-budget", &(200 * MIB).to_string()]);
+    let mut sidecar = support::spawn(&["--memory-budget", &(200 * MIB).to_string()]);
     sidecar.start_limited("first", HOLDS, limits.clone());
     let Outbound::HostCall { seq, .. } = sidecar.recv() else {
         panic!("expected the first run's host call");
@@ -223,11 +221,10 @@ fn the_memory_budget_queues_excess_runs() {
     );
 
     let oversized = sidecar.execute_with(
-        Tier::Core,
         "export default () => 1",
         Value::Null,
         Limits {
-            heap_bytes: 1024 * MIB,
+            memory_bytes: 1024 * MIB,
             ..limits
         },
     );
@@ -263,7 +260,7 @@ fn worker_priorities(pid: u32) -> Vec<(String, i32)> {
 #[cfg(target_os = "linux")]
 #[test]
 fn background_lane_threads_run_at_lower_priority() {
-    let sidecar = support::spawn(Tier::Core, &["--threads", "2"]);
+    let sidecar = support::spawn(&["--threads", "2"]);
     let expected = vec![
         ("background-0".to_owned(), 10),
         ("background-1".to_owned(), 10),
@@ -281,9 +278,9 @@ fn background_lane_threads_run_at_lower_priority() {
 
 #[test]
 fn the_sidecar_drains_and_restarts_at_its_execution_count() {
-    let mut sidecar = support::spawn(Tier::Core, &["--max-executions", "2"]);
+    let mut sidecar = support::spawn(&["--max-executions", "2"]);
     for _ in 0..2 {
-        sidecar.execute(Tier::Core, "export default () => 1", Value::Null);
+        sidecar.execute("export default () => 1", Value::Null);
     }
     assert_eq!(sidecar.drain_reason(), DrainReason::Executions);
     let status = sidecar
@@ -291,10 +288,10 @@ fn the_sidecar_drains_and_restarts_at_its_execution_count() {
         .expect("drained sidecar exits");
     assert_eq!(status.code(), Some(0));
 
-    let mut restarted = support::spawn(Tier::Core, &["--max-executions", "2"]);
+    let mut restarted = support::spawn(&["--max-executions", "2"]);
     assert_eq!(
         restarted
-            .execute(Tier::Core, "export default () => 2", Value::Null)
+            .execute("export default () => 2", Value::Null)
             .value(),
         json!(2)
     );
@@ -302,14 +299,14 @@ fn the_sidecar_drains_and_restarts_at_its_execution_count() {
 
 #[test]
 fn the_sidecar_drains_and_restarts_at_its_rss_threshold() {
-    let mut sidecar = support::spawn(Tier::Core, &["--max-rss", "1"]);
+    let mut sidecar = support::spawn(&["--max-rss", "1"]);
     sidecar.start("held", HOLDS);
     let Outbound::HostCall { seq, .. } = sidecar.recv() else {
         panic!("expected the held run's host call");
     };
-    sidecar.execute(Tier::Core, "export default () => 1", Value::Null);
+    sidecar.execute("export default () => 1", Value::Null);
     assert_eq!(sidecar.drain_reason(), DrainReason::Memory);
-    let rejected = sidecar.execute(Tier::Core, "export default () => 1", Value::Null);
+    let rejected = sidecar.execute("export default () => 1", Value::Null);
     assert_eq!(
         rejected.failure().0,
         Phase::Admission,
@@ -322,10 +319,10 @@ fn the_sidecar_drains_and_restarts_at_its_rss_threshold() {
         .expect("drained sidecar exits");
     assert_eq!(status.code(), Some(0));
 
-    let mut restarted = support::spawn(Tier::Core, &[]);
+    let mut restarted = support::spawn(&[]);
     assert_eq!(
         restarted
-            .execute(Tier::Core, "export default () => 2", Value::Null)
+            .execute("export default () => 2", Value::Null)
             .value(),
         json!(2)
     );
