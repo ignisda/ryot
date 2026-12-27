@@ -14,7 +14,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import { AppConfig } from "#platform/config/service";
+import { AppConfig, type AppConfigValue } from "#platform/config/service";
 import { EgressDenied, RequirePublicHttps } from "#platform/egress/http-client";
 
 const PROJECT_NAME = "Ryot";
@@ -47,7 +47,7 @@ const emailContent = (body: string) => {
 };
 
 type NotificationMailerInput = {
-	credentials: { user: string; server: string; password: string };
+	smtp: Option.Option.Value<AppConfigValue["server"]["smtp"]>;
 	mail: { to: string; from: string; html: string; text: string; subject: string };
 };
 
@@ -91,19 +91,23 @@ export class NotificationMailer extends Context.Service<NotificationMailer>()(
 	"@ryot-io/kernel-backend/modules/notifications/delivery/NotificationMailer",
 	{
 		make: Effect.succeed({
-			send: Effect.fn("NotificationMailer.send")(function* (input: NotificationMailerInput) {
+			send: Effect.fn("NotificationMailer.send")(function* ({
+				smtp,
+				mail,
+			}: NotificationMailerInput) {
 				const { createTransport } = yield* Effect.promise(() => import("nodemailer"));
 				const transport = createTransport({
-					port: 465,
-					secure: true,
-					host: input.credentials.server,
+					port: smtp.port,
+					host: smtp.server,
+					secure: smtp.secure,
+					requireTLS: !smtp.secure,
 					socketTimeout: HTTP_TIMEOUT_MS,
 					greetingTimeout: HTTP_TIMEOUT_MS,
 					connectionTimeout: HTTP_TIMEOUT_MS,
-					auth: { user: input.credentials.user, pass: input.credentials.password },
+					auth: { user: Redacted.value(smtp.user), pass: Redacted.value(smtp.password) },
 				});
 				const result = yield* Effect.tryPromise({
-					try: () => transport.sendMail(input.mail),
+					try: () => transport.sendMail(mail),
 					catch: (cause) =>
 						Predicate.hasProperty(cause, "code") && cause.code === "EENVELOPE"
 							? new NotificationDeliveryError({
@@ -241,15 +245,14 @@ export class NotificationDeliveryService extends Context.Service<NotificationDel
 				recipient: string;
 				text: NotificationText;
 			}) {
-				const credentials = config.server.smtp;
-				if (Option.isNone(credentials)) {
+				const smtp = Option.getOrNull(config.server.smtp);
+				if (smtp === null) {
 					return yield* new NotificationDeliveryError({
 						outcome: "failed",
 						message: "SMTP is not configured",
 					});
 				}
 
-				const { user, server, mailbox, password } = credentials.value;
 				const [{ render }, { default: GenericEmail }] = yield* Effect.promise(() =>
 					Promise.all([
 						import("@react-email/render"),
@@ -276,8 +279,8 @@ export class NotificationDeliveryService extends Context.Service<NotificationDel
 				});
 
 				const prepared: NotificationMailerInput = {
-					mail: { html, subject, from: mailbox, to: input.recipient, text: input.text.body },
-					credentials: { server, user: Redacted.value(user), password: Redacted.value(password) },
+					smtp,
+					mail: { html, subject, from: smtp.mailbox, to: input.recipient, text: input.text.body },
 				};
 				return {
 					execute: mailer

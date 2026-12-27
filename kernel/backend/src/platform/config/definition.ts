@@ -185,11 +185,24 @@ const smtp = group(
 			defaultValue: "Ryot <no-reply@ryot.io>",
 			description: "Name and address Ryot's email is sent from",
 		}),
+		port: integerField({
+			defaultValue: 465,
+			label: "SMTP port",
+			envKey: "SERVER_SMTP_PORT",
+			description:
+				"Port your email provider uses for SMTP, usually 465 for implicit TLS or 587 for STARTTLS",
+		}),
 		server: stringField({
 			label: "SMTP server",
 			envKey: "SERVER_SMTP_SERVER",
 			description:
 				"Host name of the server that sends Ryot's email. Set the server, user and password together or not at all",
+		}),
+		secure: booleanField({
+			label: "Use implicit TLS",
+			envKey: "SERVER_SMTP_SECURE",
+			description:
+				"Set true to start with TLS or false to require STARTTLS. By default, Ryot starts with TLS on port 465 and requires STARTTLS on other ports",
 		}),
 	},
 );

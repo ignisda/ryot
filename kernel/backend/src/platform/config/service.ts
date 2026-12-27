@@ -320,7 +320,10 @@ export const validateSystemConfig = (system: SystemConfigValue) =>
 			);
 		}
 
-		const { user, server, password } = config.server.smtp;
+		const { user, port, server, secure, mailbox, password } = config.server.smtp;
+		if (port < 1 || port > 65_535) {
+			return yield* Effect.fail(configError("SERVER_SMTP_PORT must be between 1 and 65535."));
+		}
 		const hasServer = isNonEmpty(server);
 		const hasUser = isNonEmptyRedacted(user);
 		const hasPassword = isNonEmptyRedacted(password);
@@ -335,10 +338,12 @@ export const validateSystemConfig = (system: SystemConfigValue) =>
 		const smtp =
 			hasServer && hasUser && hasPassword
 				? Option.some({
+						port,
+						mailbox,
 						user: user.value,
 						server: server.value,
 						password: password.value,
-						mailbox: config.server.smtp.mailbox,
+						secure: Option.getOrElse(secure, () => port === 465),
 					})
 				: Option.none();
 		const { url, region, bucketName, accessKeyId, secretAccessKey } = config.fileStorage;

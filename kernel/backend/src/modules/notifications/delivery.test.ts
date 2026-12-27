@@ -117,16 +117,15 @@ const recordingMailerLayer = (
 		}),
 	);
 
-const smtpConfig = {
-	server: {
-		smtp: Option.some({
-			server: "smtp.example.com",
-			user: Redacted.make("user"),
-			mailbox: "Ryot <no-reply@ryot.io>",
-			password: Redacted.make("password"),
-		}),
-	},
+const smtp = {
+	port: 587,
+	secure: false,
+	server: "127.0.0.1",
+	user: Redacted.make("user"),
+	mailbox: "Ryot <no-reply@ryot.io>",
+	password: Redacted.make("password"),
 };
+const smtpConfig = { server: { smtp: Option.some(smtp) } };
 
 const deliveryTestLayer = (
 	options: {
@@ -408,7 +407,7 @@ withLayer(NotificationMailer.layer).effect(
 			assertExitFails(
 				yield* Effect.exit(
 					mailer.send({
-						credentials: { user: "user", server: "127.0.0.1", password: "password" },
+						smtp,
 						mail: {
 							html: "hello",
 							text: "hello",
