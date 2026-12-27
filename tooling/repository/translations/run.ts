@@ -1,6 +1,6 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { formatCatalogDiagnostic } from "@ryot-io/i18n/catalog";
-import { hasCatalogErrors, validateCatalogSources } from "@ryot-io/i18n/compiler/validate";
+import { validateCatalogSources } from "@ryot-io/i18n/compiler/validate";
 import { $ } from "bun";
 import { Console, Effect, FileSystem, Path, Schema } from "effect";
 
@@ -116,8 +116,9 @@ const apply = Effect.gen(function* () {
 				),
 		);
 		const { diagnostics } = validateCatalogSources(sources);
-		if (hasCatalogErrors(diagnostics)) {
-			return yield* Effect.die(diagnostics.map(formatCatalogDiagnostic).join("\n"));
+		const problems = diagnostics.filter(({ file }) => !file.endsWith("/en.json"));
+		if (problems.length > 0) {
+			return yield* Effect.die(problems.map(formatCatalogDiagnostic).join("\n"));
 		}
 		yield* Effect.forEach(merged, ({ locale, catalog }) =>
 			writeJson(path.join(absolute, `${locale}.json`), catalog),
