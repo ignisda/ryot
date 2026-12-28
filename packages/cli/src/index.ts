@@ -6,6 +6,7 @@ import { Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
 import { buildPluginMessages } from "./messages";
+import { readCliRelease } from "./release";
 
 const loadBuild = Effect.promise(() => import("./build"));
 const loadPush = Effect.promise(() => import("./push"));
@@ -68,7 +69,9 @@ const pluginCommand = Command.make("plugin").pipe(
 
 const cli = Command.make("ryot").pipe(Command.withSubcommands([pluginCommand]));
 
-const program = Command.run(cli, { version: "0.0.0" });
+const program = Effect.gen(function* () {
+	yield* Command.run(cli, { version: yield* readCliRelease() });
+});
 
 if (import.meta.main) {
 	BunRuntime.runMain(program.pipe(Effect.provide(BunServices.layer)));

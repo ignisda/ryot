@@ -202,13 +202,14 @@ let anything restart Ryot while it works.
 Everyone is signed out after the upgrade and old passwords no longer work.
 
 - **Email and password:** Usernames that weren't emails become `<username>@ryot.local`. Open
-  **Server administration → Users**, choose **Generate reset link** for each person, and send them
-  their link (the page also shows their login email).
+  `<FRONTEND_URL>/instance-admin`, enter your `SERVER_ADMIN_ACCESS_TOKEN`, and under **Users**
+  choose **Generate reset link** for each person, yourself included. Send them their link (the page
+  also shows their login email).
 - **OpenID Connect:** Update the redirect URL at your provider to
   `<FRONTEND_URL>/api/auth/callback/oidc` and allow the `openid email profile` scopes. See
   [Authentication](/self-hosting/authentication).
-- Administrator accounts no longer exist; use `SERVER_ADMIN_ACCESS_TOKEN` for Server
-  administration.
+- Administrator accounts no longer exist. Manage the server at `<FRONTEND_URL>/instance-admin` with
+  `SERVER_ADMIN_ACCESS_TOKEN` instead.
 
 #### Check integrations
 

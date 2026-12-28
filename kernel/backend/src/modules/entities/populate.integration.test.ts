@@ -1,8 +1,11 @@
 import { expect } from "bun:test";
 
+import { SandboxRunError } from "@ryot-io/contract/errors";
+import { EntityEnrichmentRefused } from "@ryot-io/contract/modules/entities/schemas";
 import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { EntityId, type SandboxProviderId, UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
+import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { layer } from "@ryot-io/testing/effect-test";
 import { Context, DateTime, Effect, Layer } from "effect";
 
@@ -200,6 +203,28 @@ layer(populateLayer)((test) => {
 			});
 			expect(assetsRequested).toEqual([cover]);
 			expect(requested.map(({ entityId }) => entityId)).toEqual([missing]);
+		}),
+	);
+
+	test.effect("refuses an ask the full provider backlog cannot take", () =>
+		Effect.gen(function* () {
+			const population = yield* makeEntityPopulation.pipe(
+				Effect.provideService(EntityPopulationTrigger, {
+					request: () =>
+						Effect.fail(
+							new SandboxRunError({
+								kind: "resource-unavailable",
+								data: { code: "execution-limit" },
+								message: "Provider population backlog is full",
+							}),
+						),
+				}),
+			);
+			const entityIds = [yield* seedPendingEntity("over-backlog", [])];
+			assertExitFails(
+				yield* Effect.exit(population.request(principal, { entityIds, interest: "visible" })),
+				new EntityEnrichmentRefused({ reason: { code: "backlog-full" } }),
+			);
 		}),
 	);
 });

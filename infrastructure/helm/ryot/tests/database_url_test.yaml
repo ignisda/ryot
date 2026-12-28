@@ -2,6 +2,8 @@ suite: DATABASE_URL creation
 release:
   name: ryot
   namespace: default
+set:
+  config.frontendUrl: https://ryot.example.com
 tests:
   # ---------- bundled postgres ----------
   - it: composes the URL against the bundled postgres service (defaults)

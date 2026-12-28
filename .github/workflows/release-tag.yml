@@ -4,7 +4,7 @@ on:
   pull_request:
     paths: ["releases/**"]
   push:
-    branches: [main, "release/v*"]
+    branches: [main, "release/v[0-9]+", "release/v[0-9]+.[0-9]+"]
     paths: ["releases/**"]
 
 permissions:

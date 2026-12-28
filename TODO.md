@@ -37,21 +37,6 @@ Open work for mobile releases, the browser extension, Pro keys and upstream depe
   count that a workout or measurement was saved, never its values. Confirm that
   [Apple 5.1.3](https://developer.apple.com/app-store/review/guidelines/#health-and-health-research) allows it.
 
-### Cloud rollout
-
-- [ ] **Verify deployment before enabling Cloud deletion.** Check a self-hosted VPS and manually
-  connect to Cloud. Stop rollout unless `https://app.ryot.io/api/system/config` returns
-  `"deployment": "cloud"`. Test both payment providers and confirm that deleting Cloud leaves
-  independent self-hosted purchases intact.
-- [ ] **Confirm retention and recovery.** Verify analytics retention and statutory billing periods.
-  Test the [deletion and restore procedures](apps/website/README.md#account-deletion) before publishing
-  the targets of 24 hours for live deletion and 30 days for recovery copy expiry. Check production
-  [Umami collection receipts](apps/docs/src/content/docs/self-hosting/telemetry.md) after deployment.
-- [ ] **Prepare moderation.** Deploy the [Ryo reporting endpoint](apps/website/README.md#ryo-reports),
-  configure trusted proxies and verify that request bodies stay out of logs. Assign Cloud reviewers,
-  escalation contacts and response targets. Document how to remove harmful plugins and verify
-  [content reports](kernel/backend/src/modules/content-reports/README.md) through resolution on Cloud.
-
 ### Review on signed devices
 
 - [ ] **Rehearse on clean Android and iOS devices.** Use ordinary disposable accounts with sample data
@@ -89,7 +74,6 @@ Open work for mobile releases, the browser extension, Pro keys and upstream depe
 ## Waiting on upstream
 
 - **Revisit Umami retries** only if [Umami adds event idempotency](https://github.com/umami-software/umami/issues/4923). Keep daily delivery best-effort to avoid double-counting totals.
-- **Upgrade `@fontsource-variable/geist` past 5.3.1** once a release draws the Vietnamese "ế" without its accents colliding. The 6.0.0 stylesheet assigns combining marks to the Latin files, which cannot stack them. See `packages/brand/package.json`. Tracked in [fontsource/fontsource#1986](https://github.com/fontsource/fontsource/issues/1986).
 - **Upgrade `fflate` past 0.8.3.** 0.8.4's streaming `Zip` clears the data-descriptor flag in the central directory but sets it in the local header, so `packages/plugin-archive` rejects every archive it writes. Upgrade once a release includes the fix. Tracked in [101arrowz/fflate#325](https://github.com/101arrowz/fflate/issues/325), fix in [#326](https://github.com/101arrowz/fflate/pull/326).
 - **Re-enable `experimentalApiUsage` for `kernel/backend/src/modules/agent-tools/declarations.ts`** in `tsconfig.effect.json` once Effect marks `Codegen` stable. Effect 4.2 removed `SchemaRepresentation.toCodeDocument`, and `Codegen` is the only API left that prints TypeScript types from a schema representation.
 - **Upgrade `deno_error` past 0.7.1** once `deno_core` stops pinning it exactly. `deno_core` 0.415 still requires `deno_error = "=0.7.1"` while 0.7.3 is out. See `kernel/sandbox/native/Cargo.toml`. No upstream issue found.
