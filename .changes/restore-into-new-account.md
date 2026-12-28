@@ -2,4 +2,5 @@
 kind: fix
 ---
 
-Backups can be restored into a new account again. Ryot refused every account that had been opened in the app, saying it already had data in it.
+You can restore a backup into a new account. Ryot 11.0.0 refused every account that had been opened in the
+app, saying it already had data in it.
