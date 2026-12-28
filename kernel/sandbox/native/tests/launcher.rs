@@ -324,6 +324,28 @@ fn launcher_rejects_untrusted_callers_paths_and_descriptors() {
         "real UID 1001",
     );
     assert_rejected(&launch_args(), BACKEND_UID, None, true, "no_new_privs");
+    thread::spawn(|| {
+        // SAFETY: PR_SET_SECUREBITS takes integer arguments and applies to this thread only.
+        let set = unsafe {
+            libc::prctl(
+                libc::PR_SET_SECUREBITS,
+                libc::SECBIT_NO_SETUID_FIXUP,
+                0,
+                0,
+                0,
+            )
+        };
+        assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+        assert_rejected(
+            &launch_args(),
+            BACKEND_UID,
+            None,
+            false,
+            "SECBIT_NO_SETUID_FIXUP",
+        );
+    })
+    .join()
+    .expect("reject a caller that keeps capabilities");
 
     for (flag, value) in [
         ("--snapshots", "/tmp"),

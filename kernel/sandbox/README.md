@@ -84,7 +84,7 @@ lanes, and the sidecar only orders CPU, between interactive runs and all others.
 
 Every execution carries a lane, `interactive`, `requested` or `background`, chosen by its initiating backend path and never by script kind, context, archive data or host-call arguments. Provider search, plugin operations, HTTP writes and imports, and population or translation for an entity a live session is viewing are interactive; imports a person starts, and the populations and folds they queue, are requested; integrations, cron, user bootstrap and plugin installation are background. Fold jobs run in the lane of the write that queued them, but never as interactive. A repeated request for queued work raises it to the later request's lane. A plugin build declares on the lane its caller passes to `PluginSourceBuilder`. Child and kernel-child workflows, durable host calls and lifecycle writes inherit their parent's lane; before-stage and required after-stage automation runs use the lane of the command that created their trigger, and async after-stage runs are background. The lane is part of every lifecycle command's causation (persisted on automation triggers) and of the sandbox workflow, queue and translation payloads, so replay, recovery and restart keep it. A missing lane fails decoding. The admission lease uses the lane the run was reserved with, and the Rust run frame carries every other lane than interactive as background; Rust runs background workers at lower thread priority. The backend frame writer sends control frames first, then alternates host-result frames between lanes, interactive first. Because the sidecar preallocates each chunked message at its first part, the writer starts a chunked message only while those still in flight fit the sidecar's 64 MiB per-connection cap. Non-interactive messages leave 12 MiB of that free for one maximum interactive host result.
 
-On Linux, the launcher path is fixed at `/usr/local/libexec/ryot-sandbox-launcher`. The launcher, executable, and snapshots are fixed and root-owned; runtime UIDs are 1001/1002, with isolates running as UID 1002. Isolates are non-dumpable, have core dumps disabled and no environment, and inherit only the socket. The daemon applies seccomp and Landlock unless the kernel does not implement them; a control that exists but fails stops startup. The launcher verifies process identity and attestation before terminating a child. On non-Linux systems, the sidecar runs from `dist/` and execution is explicitly unconfined.
+On Linux, the launcher path is fixed at `/usr/local/libexec/ryot-sandbox-launcher`. The launcher, executable, and snapshots are fixed and root-owned; runtime UIDs are 1001/1002, with isolates running as UID 1002. Isolates are non-dumpable, have core dumps disabled and no environment, and inherit only the socket. The daemon applies seccomp and Landlock unless the kernel reports that it does not implement them; a control that exists but fails stops startup. The launcher verifies process identity and attestation before terminating a child. On non-Linux systems, the sidecar runs from `dist/` and execution is explicitly unconfined.
 
 ## Capability Selection
 
@@ -166,10 +166,11 @@ ryot-sandboxd --generation <n> --snapshots <dir> --tier core|data|full [--trust 
 
 Startup verifies the tier snapshot against the digest manifest compiled into the binary, then on
 Linux applies Landlock and seccomp before V8 or any other thread starts. The daemon skips only what
-the kernel does not implement: Landlock when its ABI probe returns `ENOSYS`, and seccomp when
-`PR_GET_SECCOMP` returns `EINVAL`, which only a kernel built without seccomp does. It reports both in
-`ready.missingConfinement` and the supervisor logs a warning. Without seccomp, files and network are
-closed to an escaped isolate only as far as Landlock or UID 1002's permissions reach.
+the kernel reports as not implemented: Landlock when its ABI probe returns `ENOSYS`, and seccomp when
+`PR_GET_SECCOMP` returns `EINVAL`. A container policy that returns the same error has the same effect;
+any other failure stops startup. The daemon reports both in `ready.missingConfinement` and the
+supervisor logs a warning. Without seccomp, files and network are closed to an escaped isolate only
+as far as Landlock or UID 1002's permissions reach.
 Exit codes: 0 after the backend
 closes the socket or a drain completes, 64 usage, 65 protocol desync, 66 snapshot integrity, 70 an
 execution ignored termination (its handle is reported in a `fatal` frame first), 71 confinement.
@@ -224,9 +225,9 @@ CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID` acros
 Trace presence alone does not grant access: optional VMA naming and executable-path lookups remain denied.
 
 This tightens OS confinement. Source-built V8, its memory-corruption sandbox, pointer compression, and
-allocator replacement are not used; the syscall policy does not prevent every V8 exploit. An isolate
-escape reaches only the runs sharing its sidecar: one owner's runs for user trust, and trusted
-system code serving every user for system trust.
+allocator replacement are not used; the syscall policy does not prevent every V8 exploit. With
+seccomp, an isolate escape reaches only the runs sharing its sidecar: one owner's runs for user
+trust, and trusted system code serving every user for system trust.
 
 ## Launcher
 
@@ -235,7 +236,10 @@ On Linux the backend never runs `ryot-sandboxd` directly. The root-owned setuid
 clears the environment and other descriptors, sets `oom_score_adj` 1000, drops to UID/GID 1002, and
 executes the fixed installed sidecar and snapshots. `ryot-sandbox-launcher terminate <pid>` kills
 only a direct child of the caller that matches its root-owned launch attestation, through a pidfd.
-Linux before 5.3 has no pidfds, so there it rechecks the start time and signals the PID.
+Linux before 5.3 has no `pidfd_open`, so there it rechecks the start time and signals the PID with
+effective UID 1002 and real UID 1003. The kernel then allows only processes of those UIDs: 1002 is
+reserved for sidecars, and 1003 must be mapped in the user namespace and unused, so that no other
+process can stop the launcher.
 
 `native/provision.sh <launcher> <sidecar> <snapshots>` installs the release artifacts at the fixed paths and
 creates the 1001/1002 accounts; the release image runs it as root, and `infrastructure/images/run.sh --sandbox`

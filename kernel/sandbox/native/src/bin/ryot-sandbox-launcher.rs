@@ -331,6 +331,15 @@ mod linux {
         if no_new_privs != 0 {
             return Err("launcher cannot run with no_new_privs enabled".to_owned());
         }
+        // SAFETY: PR_GET_SECUREBITS takes no pointer arguments.
+        let securebits = unsafe { libc::prctl(libc::PR_GET_SECUREBITS, 0, 0, 0, 0) };
+        if securebits < 0 {
+            return Err(last_error("read securebits"));
+        }
+        // With this bit, leaving UID 0 would keep root's capabilities.
+        if securebits & libc::SECBIT_NO_SETUID_FIXUP != 0 {
+            return Err("launcher cannot run with SECBIT_NO_SETUID_FIXUP set".to_owned());
+        }
         let (uids, _) = credentials()?;
         if uids != [BACKEND_UID, 0, 0] {
             return Err(
@@ -1211,7 +1220,7 @@ mod linux {
         Err(error)
     }
 
-    /// Linux before 5.3 has no pidfds, so there the target is named by its PID alone.
+    /// Linux before 5.3 has no pidfd_open, so there the target is named by its PID alone.
     enum Target {
         Pidfd(OwnedFd),
         Pid(libc::pid_t),
@@ -1248,7 +1257,8 @@ mod linux {
 
         /// Kills the process that started at `start`, or succeeds if it has already exited. Without a
         /// pidfd the start time is read again right before the signal, because the PID can be reused
-        /// as soon as the backend reaps the target.
+        /// as soon as the backend reaps the target. A reuse after that check can only hit another
+        /// sidecar, because the signal is sent without root.
         fn kill(&self, start: u64) -> Result<(), String> {
             match self {
                 Self::Pidfd(pidfd) => {
@@ -1275,17 +1285,35 @@ mod linux {
                     if is_stale(process_stat(*pid), start)? {
                         return Ok(());
                     }
-                    // SAFETY: pid is positive, so it names one process, and signal is fixed to SIGKILL.
-                    if unsafe { libc::kill(*pid, libc::SIGKILL) } == 0 {
-                        return Ok(());
-                    }
-                    let error = io::Error::last_os_error();
-                    if error.raw_os_error() == Some(libc::ESRCH) {
-                        return Ok(());
-                    }
-                    Err(format!("kill(SIGKILL): {error}"))
+                    kill_as_sidecar(*pid)
                 }
             }
+        }
+    }
+
+    /// Sends SIGKILL with the sidecar's effective UID, so the kernel refuses any process that is not a
+    /// sidecar. Signals are also authorized by the real UID and received by the real and saved ones,
+    /// so the real UID is one that no process uses. The saved UID stays root to remove the record.
+    fn kill_as_sidecar(pid: libc::pid_t) -> Result<(), String> {
+        const UNUSED_UID: libc::uid_t = 1003;
+        // SAFETY: setresuid takes integer arguments only.
+        if unsafe { libc::setresuid(UNUSED_UID, SIDECAR_UID, 0) } != 0 {
+            return Err(last_error("drop root to signal"));
+        }
+        // SAFETY: pid is positive, so it names one process, and signal is fixed to SIGKILL.
+        let signalled = match unsafe { libc::kill(pid, libc::SIGKILL) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        };
+        // SAFETY: seteuid takes an integer argument only.
+        if unsafe { libc::seteuid(0) } != 0 {
+            return Err(last_error("regain root after signalling"));
+        }
+        match signalled {
+            Err(error) if error.raw_os_error() != Some(libc::ESRCH) => {
+                Err(format!("kill(SIGKILL): {error}"))
+            }
+            _ => Ok(()),
         }
     }
 
@@ -1643,42 +1671,51 @@ mod linux {
             .expect("check without syscall");
         }
 
-        #[test]
-        fn termination_kills_only_the_process_with_the_attested_start() {
-            check_termination();
-            without_syscall(libc::SYS_pidfd_open, check_termination);
+        fn spawn_as(uid: libc::uid_t) -> std::process::Child {
+            let mut command = std::process::Command::new("/bin/sleep");
+            std::os::unix::process::CommandExt::uid(command.arg("30"), uid)
+                .spawn()
+                .expect("spawn target")
         }
 
-        fn check_termination() {
-            let mut child = std::process::Command::new("/bin/sleep")
-                .arg("30")
-                .spawn()
-                .expect("spawn target");
-            let pid = child.id() as libc::pid_t;
-            let start = process_stat(pid)
+        fn start_time(child: &std::process::Child) -> u64 {
+            process_stat(child.id() as libc::pid_t)
                 .map_err(ProcessError::message)
-                .expect("target stat")
-                .start;
-            let target = Target::open(pid).expect("open target");
-            assert!(!target.exited());
-            if matches!(target, Target::Pid(_)) {
+                .expect("process stat")
+                .start
+        }
+
+        #[test]
+        fn termination_by_pid_spares_processes_that_are_not_the_sidecar() {
+            without_syscall(libc::SYS_pidfd_open, || {
+                // SAFETY: geteuid has no preconditions.
+                let mut child = spawn_as(unsafe { libc::geteuid() });
+                let target = Target::open(child.id() as libc::pid_t).expect("open target");
+                assert!(target.kill(start_time(&child)).is_err());
+                assert!(!target.exited(), "killed a process that is not a sidecar");
+                child.kill().expect("end unrelated process");
+                child.wait().expect("reap unrelated process");
+            });
+        }
+
+        #[test]
+        #[ignore = "requires root; run with --include-ignored"]
+        fn termination_by_pid_kills_only_the_sidecar_with_the_attested_start() {
+            without_syscall(libc::SYS_pidfd_open, || {
+                let mut child = spawn_as(SIDECAR_UID);
+                let start = start_time(&child);
+                let target = Target::open(child.id() as libc::pid_t).expect("open target");
                 assert_eq!(target.kill(start + 1), Ok(()));
-                assert!(!target.exited(), "killed a process that reused the PID");
-            }
-            assert_eq!(target.kill(start), Ok(()));
-            let status = child.wait().expect("wait for target");
-            assert_eq!(
-                std::os::unix::process::ExitStatusExt::signal(&status),
-                Some(libc::SIGKILL)
-            );
-            assert!(target.exited());
-            assert_eq!(target.kill(start), Ok(()));
-            assert_eq!(
-                Target::open(pid)
-                    .err()
-                    .and_then(|error| error.raw_os_error()),
-                Some(libc::ESRCH)
-            );
+                assert!(!target.exited(), "killed a sidecar that reused the PID");
+                assert_eq!(target.kill(start), Ok(()));
+                let status = child.wait().expect("wait for target");
+                assert_eq!(
+                    std::os::unix::process::ExitStatusExt::signal(&status),
+                    Some(libc::SIGKILL)
+                );
+                assert!(target.exited());
+                assert_eq!(target.kill(start), Ok(()));
+            });
         }
 
         #[test]

@@ -134,7 +134,7 @@ fn landlock_missing() -> Result<bool, String> {
     }
 }
 
-/// `prctl` reports EINVAL only on a kernel built without seccomp. The `seccomp` syscall is no
+/// `prctl` reports EINVAL on a kernel built without seccomp. The `seccomp` syscall is no
 /// evidence: a container policy can hide it on a kernel that has it.
 fn seccomp_missing() -> Result<bool, String> {
     // SAFETY: PR_GET_SECCOMP takes no arguments.

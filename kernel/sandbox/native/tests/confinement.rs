@@ -370,6 +370,11 @@ fn intercept_matching(
 
 /// Answers PR_GET_SECCOMP as a kernel built without seccomp does.
 fn hide_seccomp(command: &mut Command) {
+    fail_seccomp_query(command, libc::EINVAL);
+    intercept(command, libc::SYS_seccomp, libc::ENOSYS);
+}
+
+fn fail_seccomp_query(command: &mut Command, errno: i32) {
     let query = seccompiler::SeccompCondition::new(
         0,
         seccompiler::SeccompCmpArgLen::Dword,
@@ -378,7 +383,7 @@ fn hide_seccomp(command: &mut Command) {
     )
     .and_then(|condition| seccompiler::SeccompRule::new(vec![condition]))
     .expect("rule");
-    intercept_matching(command, libc::SYS_prctl, vec![query], libc::EINVAL);
+    intercept_matching(command, libc::SYS_prctl, vec![query], errno);
 }
 
 #[test]
@@ -389,8 +394,8 @@ fn serves_without_the_protections_its_kernel_lacks() {
             intercept(&mut command, SYS_landlock_create_ruleset, libc::ENOSYS);
         }
         if seccomp {
-            hide_seccomp(&mut command);
             intercept(&mut command, libc::SYS_close_range, libc::ENOSYS);
+            hide_seccomp(&mut command);
         }
         let mut sidecar = support::attach(command);
         assert_eq!(
@@ -412,11 +417,17 @@ fn startup_fails_when_confinement_cannot_be_applied() {
         (SYS_landlock_create_ruleset, libc::EPERM, "Landlock"),
         (SYS_landlock_create_ruleset, libc::EOPNOTSUPP, "Landlock"),
         (SYS_landlock_restrict_self, 0, "Landlock did not deny"),
+        (libc::SYS_prctl, libc::EPERM, "seccomp query failed"),
+        (libc::SYS_prctl, libc::ENOSYS, "seccomp query failed"),
         (libc::SYS_seccomp, libc::ENOSYS, "seccomp"),
         (libc::SYS_seccomp, 0, "seccomp did not deny"),
     ] {
         let mut command = support::command(Tier::Core, &[]);
-        intercept(&mut command, syscall, errno);
+        if syscall == libc::SYS_prctl {
+            fail_seccomp_query(&mut command, errno);
+        } else {
+            intercept(&mut command, syscall, errno);
+        }
         let (_ours, theirs) = std::os::unix::net::UnixStream::pair().expect("socketpair");
         let fd = std::os::fd::AsRawFd::as_raw_fd(&theirs);
         // SAFETY: dup2 only rewires the child's descriptor table.
