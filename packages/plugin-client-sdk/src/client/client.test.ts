@@ -495,6 +495,12 @@ describe("Effect-native client capabilities", () => {
 			expect(yield* Effect.flip(client.assets.resolve([asset]))).toMatchObject({
 				reason: "malformed-result",
 			});
+			const withMissing = createRyotClient(
+				createTestRyotAdapter({ resolveAssets: () => Effect.succeed([resolution]) }),
+			);
+			expect(
+				yield* withMissing.assets.resolve([{ type: "s3", key: "permanent/gone.png" }, asset]),
+			).toEqual([resolution]);
 		}),
 	);
 

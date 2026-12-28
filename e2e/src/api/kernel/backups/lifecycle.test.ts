@@ -185,12 +185,11 @@ describe("backup lifecycle", () => {
 				attachment: sourceLocator,
 			});
 
-			const sourceOwnershipError = yield* Effect.flip(
-				other.client.call((c) =>
+			expect(
+				yield* other.client.call((c) =>
 					c.uploads.resolveDownloads({ payload: { assets: [sourceLocator] } }),
 				),
-			);
-			assertTaggedError(sourceOwnershipError, "UploadBadRequest");
+			).toEqual([]);
 
 			const { bytes: archive } = yield* exportAndDownloadBackup(source.client);
 			const proof = yield* source.client.call((c) => c.account.deletionProof());
@@ -241,12 +240,11 @@ describe("backup lifecycle", () => {
 			expect(targetLocator.type).toBe("s3");
 			expect(targetLocator.key).not.toBe(sourceLocator.key);
 
-			const targetOwnershipError = yield* Effect.flip(
-				other.client.call((c) =>
+			expect(
+				yield* other.client.call((c) =>
 					c.uploads.resolveDownloads({ payload: { assets: [targetLocator] } }),
 				),
-			);
-			assertTaggedError(targetOwnershipError, "UploadBadRequest");
+			).toEqual([]);
 			const resolved = yield* target.client.call((c) =>
 				c.uploads.resolveDownloads({ payload: { assets: [targetLocator] } }),
 			);
