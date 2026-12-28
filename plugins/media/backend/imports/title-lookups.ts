@@ -164,7 +164,7 @@ export function* resolveSourceTitles(
 
 /**
  * Leaves out the plays that ended before the title could, for sources that list only openings. Reports
- * the plays of titles whose length is unknown.
+ * the plays of titles whose length is unknown or no longer available.
  */
 export function* finishedPlays(
 	step: WorkflowStep,
@@ -172,7 +172,7 @@ export function* finishedPlays(
 	groups: Groups,
 ): Generator<Lookup, { groups: Groups; failures: MediaImportFailure[] }, unknown> {
 	const leftOut = new Set<string>();
-	const unknown = new Set<string>();
+	const unjudged = new Map<string, Pick<MediaImportFailure, "stage" | "detail">>();
 	const failures: MediaImportFailure[] = [];
 	for (const providerSlug of Object.keys(videoFormats.references)) {
 		const items = groups.flatMap(({ events, entityRef }) =>
@@ -193,11 +193,17 @@ export function* finishedPlays(
 		for (const { seconds, externalId, operationId } of items) {
 			const format = formats.get(externalId);
 			if (format === undefined) {
-				unknown.add(operationId);
+				unjudged.set(operationId, {
+					stage: "source_fetch",
+					detail: catalogMessage("import-failure.fetch-failed"),
+				});
 				continue;
 			}
-			// A video that is gone stays in, so the import reports it.
 			if (format === null) {
+				unjudged.set(operationId, {
+					stage: "provider_resolution",
+					detail: catalogMessage("import-failure.video-gone"),
+				});
 				continue;
 			}
 			const { isShort, duration } = format;
@@ -211,13 +217,9 @@ export function* finishedPlays(
 		failures,
 		groups: groups.flatMap((group) =>
 			keepGroupEvents(group, (event) => {
-				if (unknown.has(event.operationId)) {
-					failures.push(
-						eventFailure(group, event, {
-							stage: "source_fetch",
-							detail: catalogMessage("import-failure.fetch-failed"),
-						}),
-					);
+				const reason = unjudged.get(event.operationId);
+				if (reason) {
+					failures.push(eventFailure(group, event, reason));
 					return false;
 				}
 				return !leftOut.has(event.operationId);
