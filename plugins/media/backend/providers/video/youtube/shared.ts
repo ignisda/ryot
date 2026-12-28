@@ -132,7 +132,7 @@ const videoPage = Effect.fn(function* (client: YoutubeActions, externalId: strin
 	return asRecord(asRecord(response?.["contents"])?.["twoColumnWatchNextResults"]);
 });
 
-/** What YouTube Music would play for a video, or null when it is gone. */
+/** What YouTube Music would play for a video, or null when it is gone or not on YouTube Music. */
 const queuedVideo = Effect.fn(function* (client: YoutubeActions, externalId: string) {
 	const response = yield* requestYoutube(client, "/next", { videoId: externalId }, "YTMUSIC");
 	const page = asRecord(
@@ -280,13 +280,20 @@ const existingVideo = (...input: Parameters<typeof readVideo>) =>
 /** Shorts last up to three minutes, and the queue may round a length up by a second. */
 const LONGEST_SHORT_SECONDS = 181;
 
-/** How long a video is and whether YouTube shows it as a Short, or null when it is gone. */
+/**
+ * How long a video is and whether YouTube shows it as a Short, or null when it is gone. Undefined when
+ * YouTube Music doesn't play the video and YouTube refuses to say more. Takes up to three requests.
+ */
 export const readVideoFormat = Effect.fn(function* (client: YoutubeActions, externalId: string) {
-	const queued = yield* queuedVideo(client, externalId);
-	if (queued === null) {
-		return null;
+	let video: null | Pick<VideoFacts, "duration"> = yield* queuedVideo(client, externalId);
+	if (video === null) {
+		const player = yield* requestYoutube(client, "/player", { videoId: externalId });
+		video = playerFacts(player);
+		if (video === null) {
+			return isGone(player) ? null : undefined;
+		}
 	}
-	const { duration } = queued;
+	const { duration } = video;
 	if (duration === null || duration > LONGEST_SHORT_SECONDS) {
 		return { duration, isShort: false };
 	}

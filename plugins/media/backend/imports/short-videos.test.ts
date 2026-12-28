@@ -174,7 +174,7 @@ it.live(
 					},
 				});
 			}
-			expect(asked).toEqual([25, 21]);
+			expect(asked).toEqual([16, 16, 14]);
 		}),
 );
 

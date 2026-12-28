@@ -41,37 +41,48 @@ const saved = (musicVideoType?: string) => ({
 
 const removed = { playabilityStatus: { status: "ERROR" } };
 
-it.live("tells short videos, ordinary ones, running streams and missing videos apart", () =>
-	Effect.gen(function* () {
-		const lengths = new Map([
-			["clip", "0:45"],
-			["short", "0:30"],
-			["video", "10:00"],
-			["live", undefined],
-		]);
-		const { output } = yield* youtubeFormats.run(
-			{ externalIds: ["short", "clip", "video", "gone", "live"] },
-			defineSandboxTestHost(youtubeFormats.manifest, {
-				httpCall: answering((endpoint, videoId) => {
-					if (endpoint === "resolve_url") {
-						return {
-							endpoint: videoId === "short" ? { reelWatchEndpoint: {} } : { urlEndpoint: {} },
-						};
-					}
-					return lengths.has(videoId)
-						? youtubeQueue(videoId, lengths.get(videoId))
-						: emptyYoutubeQueue;
+it.live(
+	"tells short videos, ordinary ones, running streams, missing and unknown videos apart",
+	() =>
+		Effect.gen(function* () {
+			const lengths = new Map([
+				["clip", "0:45"],
+				["short", "0:30"],
+				["video", "10:00"],
+				["live", undefined],
+			]);
+			const players = new Map<string, unknown>([
+				["gone", removed],
+				["refused", refusedYoutubePlayer],
+				["unlisted", { videoDetails: { title: "Title", lengthSeconds: "600" } }],
+			]);
+			const { output } = yield* youtubeFormats.run(
+				{ externalIds: ["short", "clip", "video", "gone", "live", "unlisted", "refused"] },
+				defineSandboxTestHost(youtubeFormats.manifest, {
+					httpCall: answering((endpoint, videoId) => {
+						if (endpoint === "resolve_url") {
+							return {
+								endpoint: videoId === "short" ? { reelWatchEndpoint: {} } : { urlEndpoint: {} },
+							};
+						}
+						if (endpoint === "player") {
+							return players.get(videoId);
+						}
+						return lengths.has(videoId)
+							? youtubeQueue(videoId, lengths.get(videoId))
+							: emptyYoutubeQueue;
+					}),
 				}),
-			}),
-		);
-		expect(output.formats).toEqual([
-			["short", { duration: 30, isShort: true }],
-			["clip", { duration: 45, isShort: false }],
-			["video", { duration: 600, isShort: false }],
-			["gone", null],
-			["live", { duration: null, isShort: false }],
-		]);
-	}),
+			);
+			expect(output.formats).toEqual([
+				["short", { duration: 30, isShort: true }],
+				["clip", { duration: 45, isShort: false }],
+				["video", { duration: 600, isShort: false }],
+				["gone", null],
+				["live", { duration: null, isShort: false }],
+				["unlisted", { duration: 600, isShort: false }],
+			]);
+		}),
 );
 
 it.live.each(["video-or-music", "video"])(

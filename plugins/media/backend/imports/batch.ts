@@ -119,11 +119,8 @@ export function* runMediaImportBatch(
 	},
 ): Generator<BatchStep, { readonly chunkHandles: readonly string[] }, unknown> {
 	const { batch, batchIndex, integrationId } = input;
-	const titles = yield* resolveSourceTitles(
-		step,
-		batchIndex,
-		onePlayPerSpan(yield* finishedPlays(step, batchIndex, batch.entityGroups)),
-	);
+	const plays = yield* finishedPlays(step, batchIndex, batch.entityGroups);
+	const titles = yield* resolveSourceTitles(step, batchIndex, onePlayPerSpan(plays.groups));
 	const resolutionItems = titles.groups.flatMap((group, index) =>
 		group.entityRef.kind === "unresolved" && !isSourceTitle(group.entityRef.identifierType)
 			? [
@@ -382,7 +379,7 @@ export function* runMediaImportBatch(
 		entityGroups: finalizedGroups,
 		recordedCopies: batch.recordedCopies,
 		populationResults: populationOutput.results,
-		failures: [...batch.failures, ...titles.failures, ...episodeFailures],
+		failures: [...batch.failures, ...plays.failures, ...titles.failures, ...episodeFailures],
 	});
 	return chunk;
 }

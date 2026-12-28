@@ -57,9 +57,23 @@ const videoFormats = defineExecutableAlternatives({
 	},
 });
 
-/** How many videos one activity looks up: a script may make 50 requests, and each video takes two. */
-const VIDEO_LOOKUPS = 25;
+/** How many videos one activity looks up: a script may make 50 requests, and each video takes up to three. */
+const VIDEO_LOOKUPS = 16;
 type VideoFormat = (typeof VideoFormatLookupOutput.Type)["formats"][number][1];
+
+const eventFailure = (
+	{ entityRef, itemIndex }: Groups[number],
+	{ attribution, operationId, sourceItemIndex }: Groups[number]["events"][number],
+	reason: Pick<MediaImportFailure, "stage" | "detail">,
+): MediaImportFailure => ({
+	...reason,
+	operationId,
+	recordKind: "complete",
+	unit: mediaEventUnit("complete"),
+	itemIndex: sourceItemIndex ?? itemIndex,
+	sourceLabel: attribution?.sourceLabel ?? entityRef.sourceLabel,
+	sourceIdentifier: attribution?.sourceIdentifier ?? importEntityRefIdentifier(entityRef),
+});
 
 /** Counts the short videos of each day among the videos its source did not sort. */
 export function* countShortVideos(
@@ -88,47 +102,6 @@ export function* countShortVideos(
 		...day,
 		count: day.count + (unsorted?.externalIds.filter((id) => found.has(id)).length ?? 0),
 	}));
-}
-
-/** Leaves out the plays that ended before the title could, for sources that list only openings. */
-export function* finishedPlays(
-	step: WorkflowStep,
-	batchIndex: number,
-	groups: Groups,
-): Generator<Lookup, Groups, unknown> {
-	const leftOut = new Set<string>();
-	for (const providerSlug of Object.keys(videoFormats.references)) {
-		const items = groups.flatMap(({ events, entityRef }) =>
-			entityRef.kind === "resolved" && entityRef.providerSlug === providerSlug
-				? events.flatMap(({ openFor, operationId }) =>
-						openFor === undefined
-							? []
-							: [{ operationId, seconds: openFor, externalId: entityRef.externalId }],
-					)
-				: [],
-		);
-		const formats = yield* lookupVideoFormats(
-			step,
-			providerSlug,
-			`plays-${providerSlug}-${batchIndex}`,
-			items.map(({ externalId }) => externalId),
-		);
-		for (const { seconds, externalId, operationId } of items) {
-			const format = formats.get(externalId);
-			// A video that is gone stays in, so the import reports it.
-			if (!format) {
-				continue;
-			}
-			const { isShort, duration } = format;
-			const finished = !isShort && duration !== null && (seconds === null || seconds >= duration);
-			if (!finished) {
-				leftOut.add(operationId);
-			}
-		}
-	}
-	return groups.flatMap((group) =>
-		keepGroupEvents(group, ({ operationId }) => !leftOut.has(operationId)),
-	);
 }
 
 /** Finds the titles behind identifiers only their source uses; the ones not found stay unresolved. */
@@ -177,20 +150,79 @@ export function* resolveSourceTitles(
 				if (entityRef.entitySchemaSlug !== "show" || event.eventSchemaSlug !== "complete") {
 					return true;
 				}
-				failures.push({
-					recordKind: "complete",
-					stage: "provider_resolution",
-					operationId: event.operationId,
-					unit: mediaEventUnit("complete"),
-					itemIndex: event.sourceItemIndex ?? group.itemIndex,
-					detail: catalogMessage("import-failure.no-episode"),
-					sourceLabel: event.attribution?.sourceLabel ?? group.entityRef.sourceLabel,
-					sourceIdentifier:
-						event.attribution?.sourceIdentifier ?? importEntityRefIdentifier(group.entityRef),
-				});
+				failures.push(
+					eventFailure(group, event, {
+						stage: "provider_resolution",
+						detail: catalogMessage("import-failure.no-episode"),
+					}),
+				);
 				return false;
 			});
 		}),
+	};
+}
+
+/**
+ * Leaves out the plays that ended before the title could, for sources that list only openings. Reports
+ * the plays of titles whose length is unknown.
+ */
+export function* finishedPlays(
+	step: WorkflowStep,
+	batchIndex: number,
+	groups: Groups,
+): Generator<Lookup, { groups: Groups; failures: MediaImportFailure[] }, unknown> {
+	const leftOut = new Set<string>();
+	const unknown = new Set<string>();
+	const failures: MediaImportFailure[] = [];
+	for (const providerSlug of Object.keys(videoFormats.references)) {
+		const items = groups.flatMap(({ events, entityRef }) =>
+			entityRef.kind === "resolved" && entityRef.providerSlug === providerSlug
+				? events.flatMap(({ openFor, operationId }) =>
+						openFor === undefined
+							? []
+							: [{ operationId, seconds: openFor, externalId: entityRef.externalId }],
+					)
+				: [],
+		);
+		const formats = yield* lookupVideoFormats(
+			step,
+			providerSlug,
+			`plays-${providerSlug}-${batchIndex}`,
+			items.map(({ externalId }) => externalId),
+		);
+		for (const { seconds, externalId, operationId } of items) {
+			const format = formats.get(externalId);
+			if (format === undefined) {
+				unknown.add(operationId);
+				continue;
+			}
+			// A video that is gone stays in, so the import reports it.
+			if (format === null) {
+				continue;
+			}
+			const { isShort, duration } = format;
+			const finished = !isShort && duration !== null && (seconds === null || seconds >= duration);
+			if (!finished) {
+				leftOut.add(operationId);
+			}
+		}
+	}
+	return {
+		failures,
+		groups: groups.flatMap((group) =>
+			keepGroupEvents(group, (event) => {
+				if (unknown.has(event.operationId)) {
+					failures.push(
+						eventFailure(group, event, {
+							stage: "source_fetch",
+							detail: catalogMessage("import-failure.fetch-failed"),
+						}),
+					);
+					return false;
+				}
+				return !leftOut.has(event.operationId);
+			}),
+		),
 	};
 }
 

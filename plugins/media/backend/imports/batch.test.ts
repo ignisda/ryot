@@ -289,12 +289,13 @@ it.live(
 			const journal: WorkflowReplayJournalEntry[] = [];
 			const input: typeof MediaImportAdapterBatch.Type = {
 				failures: [],
-				totalItems: 6,
+				totalItems: 7,
 				shortVideos: [],
 				recordedCopies: [],
 				entityGroups: [
 					watched("skipped", 60, null),
 					watched("live", 9000),
+					watched("unknown", 9000),
 					watched("rewatched", 59, 60, null),
 					saved("song"),
 					saved("unwanted"),
@@ -373,6 +374,9 @@ it.live(
 			expect(chunk.items.map(({ events }) => events.map(({ operationId }) => operationId))).toEqual(
 				[["rewatched-2"], []],
 			);
-			expect(chunk.failures.map(({ sourceIdentifier }) => sourceIdentifier)).toEqual(["gone"]);
+			expect(chunk.failures.map(({ sourceIdentifier }) => sourceIdentifier)).toEqual([
+				"video",
+				"gone",
+			]);
 		}),
 );

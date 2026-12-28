@@ -15,7 +15,10 @@ import { IntegrationWindowOutput, YankInput } from "../schemas";
 import { baseUrl } from "../shared";
 
 const definitionSlug = "integration.plex-yank";
-/** Records gathered before a window ends, leaving room beside its carry in the scratch space. */
+/**
+ * A window ends once its groups take this much. Its last step and copies go past that, for which the
+ * scratch space has room beside the largest carry.
+ */
 const WINDOW_BYTES = 256 * 1024;
 /** Leaves room in a run's 50 requests for the ones a last step makes. */
 const WINDOW_REQUESTS = 40;
