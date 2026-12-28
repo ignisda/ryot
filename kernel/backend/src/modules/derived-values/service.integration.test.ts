@@ -1424,24 +1424,46 @@ layer(testLayer)((test) => {
 			),
 	);
 
-	test.effect("waits for an entity its changes touch before it locks any of its results", () =>
+	test.effect.each([
+		{ change: "delete" as const, action: "delete an event of" },
+		{ change: "update" as const, action: "move an event to" },
+	])("waits for an entity its changes $action before it locks any of its results", ({ change }) =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const session = yield* DatabaseSession;
-				const target = yield* Ref.make<null | { subject: string; eventId: EventId }>(null);
+				const target = yield* Ref.make<null | {
+					subject: string;
+					other: EntityId;
+					eventId: EventId;
+				}>(null);
+				const takeTarget = (subject: { readonly subjectEntityId: string }) =>
+					Ref.modify(target, (wanted) =>
+						wanted?.subject === subject.subjectEntityId ? [wanted, null] : [null, wanted],
+					);
 				const { first, second, installed } = yield* setup((subject) =>
-					Effect.map(Effect.all([countingFold(subject), Ref.get(target)]), ([output, wanted]) => ({
-						...output,
-						changes:
-							wanted?.subject === subject.subjectEntityId
-								? [{ kind: "delete", eventId: wanted.eventId, itemIdentity: wanted.subject }]
+					Effect.map(
+						Effect.all([countingFold(subject), takeTarget(subject)]),
+						([output, wanted]) => ({
+							...output,
+							changes: wanted
+								? [
+										change === "delete"
+											? { kind: change, eventId: wanted.eventId, itemIdentity: wanted.subject }
+											: {
+													kind: change,
+													itemIdentity: wanted.subject,
+													item: { eventId: wanted.eventId, patch: { entityId: wanted.other } },
+												},
+									]
 								: [],
-					})),
+						}),
+					),
 				);
-				yield* createChanged(installed.pluginId, first, ["own"]);
-				const [event] = yield* createChanged(installed.pluginId, second, ["touched"]);
+				const [own] = yield* createChanged(installed.pluginId, first, ["own"]);
+				const [touched] = yield* createChanged(installed.pluginId, second, ["touched"]);
+				const event = change === "delete" ? touched : own;
 				assert(event);
-				yield* Ref.set(target, { subject: first, eventId: event.id });
+				yield* Ref.set(target, { other: second, subject: first, eventId: event.id });
 				yield* background((transaction) =>
 					Effect.flatMap(FoldMarks, (marks) =>
 						marks.markRelationshipSources(transaction, [{ userId, sourceEntityId: first }]),
@@ -1494,9 +1516,12 @@ layer(testLayer)((test) => {
 				yield* Fiber.join(fold);
 				expect(
 					yield* session.run((db) =>
-						db.select().from(tables.event).where(eq(tables.event.id, event.id)),
+						db
+							.select({ entityId: tables.event.entityId })
+							.from(tables.event)
+							.where(eq(tables.event.id, event.id)),
 					),
-				).toEqual([]);
+				).toEqual(change === "delete" ? [] : [{ entityId: second }]);
 			}),
 		),
 	);

@@ -998,16 +998,6 @@ export class EventMutations extends Context.Service<EventMutations>()(
 						yield* schemas.lockCatalog([input.userId], transaction);
 					}
 					yield* repository.lockMutationReferences({
-						entityIds: [
-							...input.entityIds,
-							...input.changes.flatMap((change) =>
-								change.kind === "create"
-									? [change.item.entityId, change.item.sessionEntityId ?? null].filter(
-											(id) => id !== null,
-										)
-									: [],
-							),
-						],
 						eventIds: input.changes.flatMap((change) => {
 							if (change.kind === "create") {
 								return change.item.orderAfter ? [change.item.orderAfter.eventId] : [];
@@ -1018,6 +1008,19 @@ export class EventMutations extends Context.Service<EventMutations>()(
 							const { patch, eventId } = change.item;
 							return patch.orderAfter ? [eventId, patch.orderAfter.eventId] : [eventId];
 						}),
+						entityIds: [
+							...input.entityIds,
+							...input.changes
+								.flatMap((change) => {
+									if (change.kind === "create") {
+										return [change.item.entityId, change.item.sessionEntityId];
+									}
+									return change.kind === "update"
+										? [change.item.patch.entityId, change.item.patch.sessionEntityId]
+										: [];
+								})
+								.filter((id) => id !== undefined && id !== null),
+						],
 					});
 				});
 			// Fold-owned writes skip before-policies and after-hooks: they derive from changes those already saw.
