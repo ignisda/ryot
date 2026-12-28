@@ -260,6 +260,37 @@ describe("application navigation", () => {
 		),
 	);
 
+	it.live("takes no edits while a save is running, since they would be lost", () =>
+		desktop(() =>
+			Effect.gen(function* () {
+				mountView(["/home", "/navigation"], {
+					...makeApplication(arrangement),
+					layer: makeRouteApiStubs({
+						plugins: pluginMessages(),
+						applications: {
+							replaceSelection: () => Effect.never,
+							arrangement: () => Effect.succeed(arrangement),
+						},
+					}),
+				});
+				const panel = yield* sidebar();
+				yield* Effect.promise(() => panel.findByRole("list", { name: "In navigation" }));
+
+				fireEvent.click(panel.getByRole("button", { name: "Remove Fixture" }));
+				fireEvent.click(panel.getByRole("button", { name: "Save navigation" }));
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(
+							["Remove Home", "Remove Fixture View", "Add Global View"].map((name) =>
+								panel.getByRole("button", { name }).hasAttribute("disabled"),
+							),
+						).toEqual([true, true, true]),
+					),
+				);
+			}),
+		),
+	);
+
 	it.live("resets to defaults and undoes the reset from the setup toast", () =>
 		desktop(() =>
 			Effect.gen(function* () {

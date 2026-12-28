@@ -68,6 +68,7 @@ export function NavigationEditorPanel(props: {
 	const topId = useId();
 	const { editor } = props;
 	const ready = editor.isReady;
+	const locked = props.readOnly || editor.isSaving;
 	const initialSection = props.initialSection;
 	const { others, trackers } = groupByTracker(editor.addable);
 
@@ -105,7 +106,7 @@ export function NavigationEditorPanel(props: {
 							<TopEntryRow
 								key={entry}
 								entry={entry}
-								readOnly={props.readOnly}
+								readOnly={locked}
 								shown={!editor.hidden.includes(entry)}
 								onToggle={() => editor.toggleEntry(entry)}
 							/>
@@ -136,7 +137,7 @@ export function NavigationEditorPanel(props: {
 									<ShownRow
 										row={item}
 										handle={handle}
-										readOnly={props.readOnly}
+										readOnly={locked}
 										onRemove={() => editor.remove(item.key)}
 										isLast={index === editor.rows.length - 1}
 									/>
@@ -161,8 +162,8 @@ export function NavigationEditorPanel(props: {
 						</p>
 					) : (
 						<AddableList
+							readOnly={locked}
 							onAdd={editor.add}
-							readOnly={props.readOnly}
 							destinations={trackers.length === 0 ? others : trackers}
 						/>
 					)}
@@ -175,7 +176,7 @@ export function NavigationEditorPanel(props: {
 								{t(kernelMessage("client.shell.customize.more-pages"))}
 							</DisclosureTrigger>
 							<DisclosurePanel>
-								<AddableList onAdd={editor.add} destinations={others} readOnly={props.readOnly} />
+								<AddableList readOnly={locked} onAdd={editor.add} destinations={others} />
 							</DisclosurePanel>
 						</Disclosure>
 					)}
@@ -201,9 +202,9 @@ export function NavigationEditorPanel(props: {
 					<Button
 						size="sm"
 						variant="ghost"
+						disabled={locked}
 						onClick={editor.reset}
 						className="self-start"
-						disabled={props.readOnly || editor.isSaving}
 					>
 						<AppIcon name="rotate-ccw" />
 						{t(kernelMessage("client.shell.customize.reset"))}
