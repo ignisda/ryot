@@ -229,7 +229,7 @@ describe("video.youtube sandbox script", () => {
 
 	it.live("reads the pages YouTube still shows a server it refuses the player", () =>
 		Effect.gen(function* () {
-			const text = "Tickets: https://zoo.example/ele...\n0:00 - Gate\n0:08 - Trunks\n0:15 - Exit";
+			const text = "\nTickets: https://zoo.example/ele...\n0:00 - Gate\n0:08 - Trunks\n0:15 - Exit";
 			const { client, requests } = yield* recordedYoutubeClient(
 				["player", "next", "next"],
 				[
@@ -321,6 +321,19 @@ describe("video.youtube sandbox script", () => {
 				buildVideoDetails(client, { level: "base", externalId: VIDEO_ID }),
 			);
 			expect(error.message).toContain("not found");
+		}),
+	);
+
+	it.live("fails when the page YouTube shows has no title", () =>
+		Effect.gen(function* () {
+			const { client } = yield* recordedYoutubeClient(
+				["player", "next"],
+				[refusedYoutubePlayer, videoPage([{ videoPrimaryInfoRenderer: {} }])],
+			);
+			const error = yield* Effect.flip(
+				buildVideoDetails(client, { level: "base", externalId: VIDEO_ID }),
+			);
+			expect(error.message).toBe("Unrecognized YouTube video title");
 		}),
 	);
 

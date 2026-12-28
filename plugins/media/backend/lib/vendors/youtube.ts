@@ -241,7 +241,7 @@ export const youtubeLockupVideo = (item: unknown) => {
 	};
 };
 
-export const nodeTitle = (value: unknown) => {
+export const nodeText = (value: unknown) => {
 	const record = asRecord(value);
 	const text = stringValue(record?.["text"]) ?? stringValue(record?.["simpleText"]);
 	if (text) {
@@ -253,6 +253,8 @@ export const nodeTitle = (value: unknown) => {
 			.map((run) => asRecord(run)?.["text"])
 			.filter((part) => typeof part === "string")
 			.join("")
-			.trim() || "N/A"
+			.trim() || null
 	);
 };
+
+export const nodeTitle = (value: unknown) => nodeText(value) ?? "N/A";

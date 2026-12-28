@@ -17,6 +17,7 @@ import {
 	getBestThumbnailUrl,
 	isYoutubeHost,
 	linkedUrl,
+	nodeText,
 	nodeTitle,
 	requestYoutube,
 	searchYoutube,
@@ -195,8 +196,8 @@ const pageLikes = (primary: UnknownRecord) => {
 /** The page shortens the links of a description, or shows a name instead, and keeps the address apart. */
 const pageDescription = (secondary: null | UnknownRecord) => {
 	const description = asRecord(secondary?.["attributedDescription"]);
-	const text = stringValue(description?.["content"]);
-	if (text === null) {
+	const text = description?.["content"];
+	if (typeof text !== "string") {
 		return null;
 	}
 	let end = 0;
@@ -212,7 +213,7 @@ const pageDescription = (secondary: null | UnknownRecord) => {
 		written += text.slice(end, start) + (new URL(address).searchParams.get("q") ?? address);
 		end = start + length;
 	}
-	return written + text.slice(end);
+	return stringValue(written + text.slice(end));
 };
 
 /** The same facts from the pages YouTube still shows a server it refuses the player. */
@@ -233,25 +234,26 @@ const pageFacts = Effect.fn(function* (
 	if (primary === null) {
 		return null;
 	}
+	const title = nodeText(primary["title"]);
+	if (title === null) {
+		return yield* new MediaSandboxError({ message: "Unrecognized YouTube video title" });
+	}
 	const views = asRecord(asRecord(primary["viewCount"])?.["videoViewCountRenderer"]);
 	const owner = asRecord(asRecord(secondary?.["owner"])?.["videoOwnerRenderer"]);
 	const channel = asRecord(asRecord(owner?.["navigationEndpoint"])?.["browseEndpoint"]);
 	const queued = yield* queuedVideo(client, externalId);
 	const facts: VideoFacts = {
+		title,
 		tags: [],
 		category: null,
 		likeCount: pageLikes(primary),
-		title: nodeTitle(primary["title"]),
 		imageUrl: queued?.imageUrl ?? null,
 		duration: queued?.duration ?? null,
 		description: pageDescription(secondary),
 		publishDate: pageDate(nodeTitle(primary["dateText"])),
 		// A running stream shows how many people watch it right now instead.
 		viewCount: views?.["isLive"] === true ? null : countIn(nodeTitle(views?.["viewCount"])),
-		creator: {
-			externalId: stringValue(channel?.["browseId"]),
-			name: owner === null ? null : nodeTitle(owner["title"]),
-		},
+		creator: { name: nodeText(owner?.["title"]), externalId: stringValue(channel?.["browseId"]) },
 	};
 	return facts;
 });
