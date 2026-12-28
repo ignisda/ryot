@@ -60,6 +60,7 @@ const archivedTracker: TrackerDefinition = {
 };
 
 const initial: Arrangement = {
+	hidden: [],
 	revision: 4,
 	selection: null,
 	pinnedActions: [],

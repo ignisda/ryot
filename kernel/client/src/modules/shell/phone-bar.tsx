@@ -7,7 +7,7 @@ import clsx from "clsx";
 import { useEffect } from "react";
 
 import { activateLink } from "#/modules/navigation/link-activation";
-import { HOME_HREF, type NavigationItem } from "#/modules/shell/destinations";
+import { HOME_HREF, type NavigationItem, type ShownEntries } from "#/modules/shell/destinations";
 import { bottomBar } from "#/modules/theme/bottom-bar";
 
 /** What the bar takes above the safe area, for content that floats over the page. */
@@ -23,6 +23,7 @@ const label = "max-w-24 truncate px-1 text-micro font-medium";
 
 export function PhoneBar(props: {
 	readonly homeActive: boolean;
+	readonly entries: ShownEntries;
 	readonly onOpenMore: () => void;
 	readonly onOpenSearch: () => void;
 	readonly activeKey: null | string;
@@ -30,6 +31,8 @@ export function PhoneBar(props: {
 	readonly destinations: readonly NavigationItem[];
 }) {
 	const t = useT();
+	const { entries } = props;
+	const pending = entries === null;
 	useEffect(() => bottomBar.show(), []);
 	return (
 		<nav
@@ -39,13 +42,16 @@ export function PhoneBar(props: {
 			className="ui-chrome shrink-0 pb-[env(safe-area-inset-bottom)] in-data-keyboard-open:hidden md:hidden"
 		>
 			<ul className="flex h-14 items-stretch">
-				<PhoneBarLink
-					icon="house"
-					href={HOME_HREF}
-					active={props.homeActive}
-					onNavigate={props.onNavigate}
-					name={kernelMessage("client.shell.home")}
-				/>
+				{(pending || entries.has("home")) && (
+					<PhoneBarLink
+						icon="house"
+						href={HOME_HREF}
+						pending={pending}
+						active={props.homeActive}
+						onNavigate={props.onNavigate}
+						name={kernelMessage("client.shell.home")}
+					/>
+				)}
 				{props.destinations.map((destination) => (
 					<PhoneBarLink
 						key={destination.key}
@@ -56,11 +62,14 @@ export function PhoneBar(props: {
 						active={props.activeKey === destination.key}
 					/>
 				))}
-				<PhoneBarButton
-					icon="search"
-					onClick={props.onOpenSearch}
-					name={kernelMessage("common.action.search")}
-				/>
+				{(pending || entries.has("search")) && (
+					<PhoneBarButton
+						icon="search"
+						pending={pending}
+						onClick={props.onOpenSearch}
+						name={kernelMessage("common.action.search")}
+					/>
+				)}
 				<PhoneBarButton
 					icon="menu"
 					onClick={props.onOpenMore}
@@ -73,12 +82,13 @@ export function PhoneBar(props: {
 
 function PhoneBarButton(props: {
 	readonly icon: string;
+	readonly pending?: boolean;
 	readonly name: DisplayText;
 	readonly onClick: () => void;
 }) {
 	const t = useT();
 	return (
-		<li className={cell}>
+		<li className={clsx(cell, props.pending && "invisible")}>
 			<button type="button" onClick={props.onClick} className={clsx(control, "text-text-muted")}>
 				<span className={icon}>
 					<AppIcon name={props.icon} />
@@ -93,12 +103,13 @@ function PhoneBarLink(props: {
 	readonly href: string;
 	readonly icon: string;
 	readonly active: boolean;
+	readonly pending?: boolean;
 	readonly name: DisplayText;
 	readonly onNavigate: (href: string) => void;
 }) {
 	const t = useT();
 	return (
-		<li className={cell}>
+		<li className={clsx(cell, props.pending && "invisible")}>
 			<a
 				href={props.href}
 				aria-current={props.active ? "page" : undefined}

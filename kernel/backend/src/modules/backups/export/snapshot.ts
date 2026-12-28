@@ -679,6 +679,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						key: portableDestination(key),
 					})),
 					presentation: {
+						...app.presentation,
 						forms: app.presentation.forms.map((form) => ({
 							...form,
 							key: portableDestination(form.key),

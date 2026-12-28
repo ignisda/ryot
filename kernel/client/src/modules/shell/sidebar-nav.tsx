@@ -1,3 +1,4 @@
+import type { NavigationEntry } from "@ryot-io/contract/modules/applications/schemas";
 import { formatDisplayText } from "@ryot-io/i18n/format";
 import type { DisplayText } from "@ryot-io/i18n/message";
 import { useT } from "@ryot-io/i18n/react";
@@ -15,7 +16,12 @@ import {
 	AssistantSprite,
 } from "#/modules/assistant/sprite";
 import { activateLink } from "#/modules/navigation/link-activation";
-import { HOME_HREF, navigationGroups, type NavigationItem } from "#/modules/shell/destinations";
+import {
+	HOME_HREF,
+	navigationGroups,
+	type NavigationItem,
+	type ShownEntries,
+} from "#/modules/shell/destinations";
 
 export type SidebarAssistant = {
 	readonly attention: number;
@@ -31,6 +37,7 @@ export type SidebarDestinations =
 export type SidebarNavProps = {
 	readonly onEdit: () => void;
 	readonly homeActive: boolean;
+	readonly entries: ShownEntries;
 	readonly appSwitcher: ReactNode;
 	readonly onOpenSearch: () => void;
 	readonly activeKey: null | string;
@@ -54,57 +61,13 @@ export function SidebarNav(props: SidebarNavProps) {
 			aria-label={t(kernelMessage("client.shell.sidebar.navigation"))}
 		>
 			{props.appSwitcher}
-			<div className="flex flex-col gap-0.5">
-				<SidebarLink
-					icon="house"
-					href={HOME_HREF}
-					active={props.homeActive}
-					onNavigate={props.onNavigate}
-					name={kernelMessage("client.shell.home")}
-				/>
-			</div>
-			<button
-				type="button"
-				onClick={props.onOpenSearch}
-				aria-label={t(kernelMessage("client.shell.sidebar.open-command-center"))}
-				aria-keyshortcuts={props.showSearchShortcut ? KERNEL_SHORTCUTS.commandCenter : undefined}
-				className="flex min-h-8 items-center gap-2.5 rounded-md px-2.5 text-left transition-colors duration-100 hover:bg-hover motion-reduce:transition-none"
+			<TopEntries {...props} />
+			<div
+				className={clsx(
+					"flex flex-col gap-0.5",
+					props.entries?.size !== 0 && "border-t border-border pt-3",
+				)}
 			>
-				<AppIcon name="search" className="text-text-muted" />
-				<span className="min-w-0 flex-1 text-body font-medium text-text-muted">
-					{t(kernelMessage("common.action.search"))}
-				</span>
-				{props.showSearchShortcut && <ShortcutHint shortcut={KERNEL_SHORTCUTS.commandCenter} />}
-			</button>
-
-			<button
-				type="button"
-				onClick={props.assistant.onOpen}
-				aria-keyshortcuts={props.showSearchShortcut ? KERNEL_SHORTCUTS.assistant : undefined}
-				className="flex h-10 items-center gap-2 rounded-md px-1.5 text-left transition-colors duration-100 hover:bg-hover motion-reduce:transition-none"
-			>
-				<AssistantSprite className="w-7" mood={props.assistant.mood} />
-				<span className="grid min-w-0 flex-1 leading-tight">
-					<span className="text-body font-medium text-text">
-						{t(kernelMessage("client.shell.sidebar.ask", { name: ASSISTANT_NAME }))}
-					</span>
-					{props.assistant.mood === "idle" ? null : (
-						<span className="truncate text-micro font-medium text-accent-text">
-							{props.assistant.attention > 1
-								? t(
-										kernelMessage("client.shell.sidebar.assistant-attention", {
-											count: props.assistant.attention,
-											status: assistantMoodLabels[props.assistant.mood],
-										}),
-									)
-								: t(assistantMoodLabels[props.assistant.mood])}
-						</span>
-					)}
-				</span>
-				{props.showSearchShortcut && <ShortcutHint shortcut={KERNEL_SHORTCUTS.assistant} />}
-			</button>
-
-			<div className="flex flex-col gap-0.5 border-t border-border pt-3">
 				<DestinationList {...props} />
 				<button
 					type="button"
@@ -269,5 +232,76 @@ function NavigationGroups(props: NavigationLinksProps) {
 				);
 			})}
 		</div>
+	);
+}
+
+function TopEntries(props: SidebarNavProps) {
+	const t = useT();
+	const { entries } = props;
+	const shows = (entry: NavigationEntry) => entries === null || entries.has(entry);
+	const pending = entries === null && "invisible";
+	return (
+		<>
+			{shows("home") && (
+				<div className={clsx("flex flex-col gap-0.5", pending)}>
+					<SidebarLink
+						icon="house"
+						href={HOME_HREF}
+						active={props.homeActive}
+						onNavigate={props.onNavigate}
+						name={kernelMessage("client.shell.home")}
+					/>
+				</div>
+			)}
+			{shows("search") && (
+				<button
+					type="button"
+					onClick={props.onOpenSearch}
+					aria-label={t(kernelMessage("client.shell.sidebar.open-command-center"))}
+					aria-keyshortcuts={props.showSearchShortcut ? KERNEL_SHORTCUTS.commandCenter : undefined}
+					className={clsx(
+						"flex min-h-8 items-center gap-2.5 rounded-md px-2.5 text-left transition-colors duration-100 hover:bg-hover motion-reduce:transition-none",
+						pending,
+					)}
+				>
+					<AppIcon name="search" className="text-text-muted" />
+					<span className="min-w-0 flex-1 text-body font-medium text-text-muted">
+						{t(kernelMessage("common.action.search"))}
+					</span>
+					{props.showSearchShortcut && <ShortcutHint shortcut={KERNEL_SHORTCUTS.commandCenter} />}
+				</button>
+			)}
+			{shows("assistant") && (
+				<button
+					type="button"
+					onClick={props.assistant.onOpen}
+					aria-keyshortcuts={props.showSearchShortcut ? KERNEL_SHORTCUTS.assistant : undefined}
+					className={clsx(
+						"flex h-10 items-center gap-2 rounded-md px-1.5 text-left transition-colors duration-100 hover:bg-hover motion-reduce:transition-none",
+						pending,
+					)}
+				>
+					<AssistantSprite className="w-7" mood={props.assistant.mood} />
+					<span className="grid min-w-0 flex-1 leading-tight">
+						<span className="text-body font-medium text-text">
+							{t(kernelMessage("client.shell.sidebar.ask", { name: ASSISTANT_NAME }))}
+						</span>
+						{props.assistant.mood === "idle" ? null : (
+							<span className="truncate text-micro font-medium text-accent-text">
+								{props.assistant.attention > 1
+									? t(
+											kernelMessage("client.shell.sidebar.assistant-attention", {
+												count: props.assistant.attention,
+												status: assistantMoodLabels[props.assistant.mood],
+											}),
+										)
+									: t(assistantMoodLabels[props.assistant.mood])}
+							</span>
+						)}
+					</span>
+					{props.showSearchShortcut && <ShortcutHint shortcut={KERNEL_SHORTCUTS.assistant} />}
+				</button>
+			)}
+		</>
 	);
 }

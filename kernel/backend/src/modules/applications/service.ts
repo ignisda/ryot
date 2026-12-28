@@ -331,12 +331,14 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 						? current?.selection
 						: current?.selection?.filter(visibleDestination(visible))) ?? null;
 				const { active, catalog } = destinations(data, installed, selection, visible);
+				const hidden = current?.presentation.hidden ?? [];
 				return {
 					active,
 					catalog,
 					revision,
 					selection,
 					applicationId,
+					...(hidden.length === 0 ? {} : { hidden }),
 					...(actor === "owner" ? { forms: current?.presentation.forms ?? [] } : {}),
 					pinnedActions:
 						current?.pinnedActions.filter(
@@ -1456,6 +1458,9 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 								let selection = current?.selection ?? null;
 								if ("selection" in body) {
 									selection = body.selection;
+									if (body.hidden) {
+										presentation = { ...priorPresentation, hidden: body.hidden };
+									}
 									change = { kind: "navigation" };
 								}
 								if (!proposal && "selection" in body && selection) {

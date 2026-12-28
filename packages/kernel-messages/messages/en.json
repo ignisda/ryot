@@ -3549,7 +3549,7 @@
 	"client.shell.customize.changed": "Navigation changed on another device.",
 	"client.shell.customize.close-label": "Close navigation editor",
 	"client.shell.customize.empty-available": "Everything available is already in navigation.",
-	"client.shell.customize.empty-shown": "Home and search stay available.",
+	"client.shell.customize.empty-shown": "No pages yet. Add one below.",
 	"client.shell.customize.keep-mine": "Keep my changes",
 	"client.shell.customize.more-pages": "More pages",
 	"client.shell.customize.manage-trackers": "Manage trackers",
@@ -3563,6 +3563,10 @@
 	"client.shell.customize.save-label": "Save navigation",
 	"client.shell.customize.shown": "In navigation",
 	"client.shell.customize.title": "Edit navigation",
+	"client.shell.customize.top": {
+		"message": "At the top",
+		"description": "Heading in the navigation editor above Home, Search and the assistant, which stay above the person's pages."
+	},
 	"client.shell.customize.trackers": "Trackers",
 	"client.shell.customize.unavailable": {
 		"message": "Unavailable",
