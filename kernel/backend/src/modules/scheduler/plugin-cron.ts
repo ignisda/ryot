@@ -277,24 +277,30 @@ export const PluginCronSchedulerLive = Layer.effectDiscard(
 		}
 
 		const crons = yield* PluginCronService;
-		yield* crons.dispatchMissed(yield* Clock.currentTimeMillis).pipe(
-			Effect.catchCauseIf(
-				(cause) => !Cause.hasInterruptsOnly(cause),
-				(cause) => Effect.logError("missed plugin cron dispatch failed", cause),
-			),
-			Effect.forkScoped,
-		);
-		const tick = Effect.gen(function* () {
-			const nowMs = yield* Clock.currentTimeMillis;
-			const scheduledAt = (Math.floor(nowMs / MINUTE_MS) + 1) * MINUTE_MS;
-			yield* Effect.sleep(Duration.millis(scheduledAt - nowMs));
-			yield* crons.dispatchDue(scheduledAt).pipe(
+		const startedAt = yield* Clock.currentTimeMillis;
+		// One minute at a time and none left out: a cron never returns to a slot before its last one.
+		yield* Effect.gen(function* () {
+			yield* crons.dispatchMissed(startedAt).pipe(
 				Effect.catchCauseIf(
 					(cause) => !Cause.hasInterruptsOnly(cause),
-					(cause) => Effect.logError("plugin cron dispatch failed", cause),
+					(cause) => Effect.logError("missed plugin cron dispatch failed", cause),
 				),
 			);
-		});
-		yield* tick.pipe(Effect.forever, Effect.forkScoped);
+			for (
+				let scheduledAt = Math.ceil(startedAt / MINUTE_MS) * MINUTE_MS;
+				;
+				scheduledAt += MINUTE_MS
+			) {
+				yield* Effect.sleep(
+					Duration.millis(Math.max(0, scheduledAt - (yield* Clock.currentTimeMillis))),
+				);
+				yield* crons.dispatchDue(scheduledAt).pipe(
+					Effect.catchCauseIf(
+						(cause) => !Cause.hasInterruptsOnly(cause),
+						(cause) => Effect.logError("plugin cron dispatch failed", cause),
+					),
+				);
+			}
+		}).pipe(Effect.forkScoped);
 	}),
 );

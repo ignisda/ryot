@@ -12,6 +12,7 @@ import { assert } from "@ryot-io/testing/assert";
 import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
 import { Context, Deferred, Effect, Fiber, Layer, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
@@ -22,6 +23,7 @@ import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
 
 import {
 	pluginCronExecutionId,
+	PluginCronSchedulerLive,
 	PluginCronService,
 	privatePluginCronExecutionId,
 } from "./plugin-cron";
@@ -345,6 +347,38 @@ withLayer(() =>
 			slotOf("missing"),
 		]);
 	}),
+);
+
+it.effect("dispatches the minutes that pass while missed slots are dispatched", () =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const release = yield* Deferred.make<void>();
+			const dispatched: number[] = [];
+			yield* TestClock.setTime(90_000);
+			yield* Layer.build(
+				PluginCronSchedulerLive.pipe(
+					Layer.provide(
+						Layer.merge(
+							makeAppConfigLayer({}),
+							Layer.mock(PluginCronService)({
+								dispatchDue: (scheduledAt) => Effect.sync(() => void dispatched.push(scheduledAt)),
+								dispatchMissed: (now) =>
+									Effect.andThen(
+										Effect.sync(() => dispatched.push(now)),
+										Deferred.await(release),
+									),
+							}),
+						),
+					),
+				),
+			);
+			yield* TestClock.adjust("100 seconds");
+			expect(dispatched).toEqual([90_000]);
+			yield* Deferred.succeed(release, undefined);
+			yield* TestClock.adjust("60 seconds");
+			expect(dispatched).toEqual([90_000, 120_000, 180_000, 240_000]);
+		}),
+	),
 );
 
 withLayer(() =>
