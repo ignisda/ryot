@@ -12,7 +12,6 @@ import type { MediaIntegrationConfirmation } from "../integrations/schemas";
 import { MediaWorkflowError, runMediaImportBatch } from "./batch";
 import type { MediaApplicationInput, MediaApplicationOutput } from "./process";
 import { MediaReadBatchInput, MediaReadBatchResult } from "./process";
-import { appendMediaIssues } from "./reports";
 
 const reader = defineOperationReference({
 	input: MediaReadBatchInput,
@@ -33,7 +32,6 @@ export function* applyMediaSegment(
 > {
 	let { page, batch, offset, openDay, ordinal, dedupKey, itemIndex } = input;
 	const attribution = { runId: input.runId, command: input.command };
-	const issues: Array<(typeof MediaApplicationOutput.Type)["issues"][number]> = [];
 	let incomplete = false;
 	for (let iteration = 0; iteration < 48 && page < input.run.pages; iteration++) {
 		const prepared = yield* step.activity(`prepare:${batch}`, reader, {
@@ -111,7 +109,6 @@ export function* applyMediaSegment(
 				inputFingerprint: captured.inputFingerprint,
 			},
 		});
-		appendMediaIssues(issues, applied.issues, input.issueLimit);
 		incomplete ||= applied.issues.some(
 			({ reason }) =>
 				reason.code === "source-fetch-failed" || reason.code === "database-commit-failed",
@@ -167,7 +164,6 @@ export function* applyMediaSegment(
 		page,
 		batch,
 		offset,
-		issues,
 		openDay,
 		ordinal,
 		dedupKey,
