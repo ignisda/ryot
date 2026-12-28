@@ -46,7 +46,7 @@ export const self = { kind: "self" } as const;
 const asTrue = (predicate: Parameters<typeof conditional>[0]) =>
 	conditional(predicate, literal(true), literal(false));
 
-const nonEmpty = <Item>(items: readonly Item[]): [Item, ...Item[]] => {
+export const nonEmpty = <Item>(items: readonly Item[]): [Item, ...Item[]] => {
 	const [first, ...rest] = items;
 	if (first === undefined) {
 		throw new Error("Expected at least one item");
@@ -75,7 +75,6 @@ export const episodeSource = (
 		episode,
 		seasonNumber,
 		episodeNumber,
-		parentJoins: scope.parentJoins,
 		time: episodeReleaseTime(episode),
 		state: episodeDisplayStateExpression(episode, parent, "calendarEpisodeState"),
 		query: {
