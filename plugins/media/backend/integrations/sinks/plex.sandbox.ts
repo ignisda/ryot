@@ -76,6 +76,16 @@ export default defineOperation({
 				if (payload._tag === "Failure") {
 					return payload.failure;
 				}
+				const eventName = textValue(payload.success["event"]);
+				if (!eventName) {
+					return failureResult(
+						catalogMessage("integration.webhook.invalid-payload", { provider: "Plex" }),
+					);
+				}
+				const event = eventName.toLowerCase().replace(/^media\./, "");
+				if (!["play", "stop", "pause", "resume", "scrobble"].includes(event)) {
+					return emptyResult();
+				}
 				const metadata = asRecord(payload.success["Metadata"]);
 				if (!metadata) {
 					return failureResult(
@@ -92,16 +102,6 @@ export default defineOperation({
 						const username =
 							typeof settings?.["username"] === "string" ? settings["username"].trim() : "";
 						if (username && asRecord(payload.success["Account"])?.["title"] !== username) {
-							return emptyResult();
-						}
-						const eventName = textValue(payload.success["event"]);
-						if (!eventName) {
-							return failureResult(
-								catalogMessage("integration.webhook.invalid-payload", { provider: "Plex" }),
-							);
-						}
-						const event = eventName.toLowerCase().replace(/^media\./, "");
-						if (!["play", "stop", "pause", "resume", "scrobble"].includes(event)) {
 							return emptyResult();
 						}
 						if (metadata["viewOffset"] == null && !["play", "scrobble"].includes(event)) {
