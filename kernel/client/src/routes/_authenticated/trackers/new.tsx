@@ -23,7 +23,7 @@ function NewTrackerRoute() {
 	return (
 		<AppScreen
 			width="readable"
-			backFallbackHref="/trackers"
+			backFallbackHref="/settings/trackers"
 			title={t(kernelMessage("client.trackers.create.title"))}
 		>
 			{query.data === undefined && !query.isError ? (

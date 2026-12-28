@@ -17,7 +17,7 @@ export const START_HREF = "/";
 
 export const HOME_HREF = "/home";
 
-export const TRACKERS_HREF = "/trackers";
+export const TRACKERS_HREF = "/settings/trackers";
 
 export type NavigationItem = Pick<
 	ApplicationDestination,

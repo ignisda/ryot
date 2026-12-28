@@ -10,14 +10,11 @@ import { changeAppMutation, directoryQuery, launchHref } from "#/modules/applica
 import { arrangementQuery } from "#/modules/applications/service";
 import { AuthService } from "#/modules/auth/service";
 import { useIsDemoSession } from "#/modules/demo-protection";
-import { AppScreen } from "#/modules/shell/app-screen";
-import { START_HREF } from "#/modules/shell/destinations";
+import { SettingsFrame } from "#/modules/settings/settings-frame";
 
-export const Route = createFileRoute("/_authenticated/applications")({
-	component: ApplicationsRoute,
-});
+export const Route = createFileRoute("/_authenticated/settings/apps")({ component: AppsRoute });
 
-function ApplicationsRoute() {
+function AppsRoute() {
 	const t = useT();
 	const { server, runtime } = Route.useRouteContext();
 	const demo = useIsDemoSession(runtime.runSync(AuthService).session(server));
@@ -59,12 +56,8 @@ function ApplicationsRoute() {
 		);
 	}
 	return (
-		<AppScreen
-			width="readable"
-			backFallbackHref={START_HREF}
-			title={t(kernelMessage("client.apps.title"))}
-		>
+		<SettingsFrame backFallbackHref="/settings" title={t(kernelMessage("client.apps.title"))}>
 			{content}
-		</AppScreen>
+		</SettingsFrame>
 	);
 }

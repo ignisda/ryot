@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { AppScreen } from "#/modules/shell/app-screen";
 
 const recoveryLinks = [
-	{ to: "/trackers", label: kernelMessage("client.trackers.title") },
+	{ to: "/settings/trackers", label: kernelMessage("client.trackers.title") },
 	{ to: "/settings/backups", label: kernelMessage("client.settings.section.backups") },
 ] as const;
 

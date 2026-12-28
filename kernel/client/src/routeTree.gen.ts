@@ -20,7 +20,6 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as UpdateRequiredRouteImport } from './routes/update-required'
 import { Route as AtChar123handleChar125PathRouteImport } from './routes/@{$handle}_.$path'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
-import { Route as AuthenticatedApplicationsRouteImport } from './routes/_authenticated/applications'
 import { Route as AuthenticatedAssistantRouteRouteImport } from './routes/_authenticated/assistant/route'
 import { Route as AuthenticatedHomeRouteImport } from './routes/_authenticated/home'
 import { Route as AuthenticatedNavigationRouteImport } from './routes/_authenticated/navigation'
@@ -49,6 +48,7 @@ import { Route as AuthenticatedSettingsSplatRouteImport } from './routes/_authen
 import { Route as AuthenticatedSettingsAccessRouteImport } from './routes/_authenticated/settings/access'
 import { Route as AuthenticatedSettingsAccountRouteImport } from './routes/_authenticated/settings/account'
 import { Route as AuthenticatedSettingsAdministrationRouteImport } from './routes/_authenticated/settings/administration'
+import { Route as AuthenticatedSettingsAppsRouteImport } from './routes/_authenticated/settings/apps'
 import { Route as AuthenticatedSettingsAssistantRouteImport } from './routes/_authenticated/settings/assistant'
 import { Route as AuthenticatedSettingsBackupsRouteImport } from './routes/_authenticated/settings/backups'
 import { Route as AuthenticatedSettingsHiddenItemsRouteImport } from './routes/_authenticated/settings/hidden-items'
@@ -57,11 +57,11 @@ import { Route as AuthenticatedSettingsOauthReturnRouteImport } from './routes/_
 import { Route as AuthenticatedSettingsPluginsRouteImport } from './routes/_authenticated/settings/plugins'
 import { Route as AuthenticatedSettingsPreferencesRouteImport } from './routes/_authenticated/settings/preferences'
 import { Route as AuthenticatedSettingsRemindersRouteImport } from './routes/_authenticated/settings/reminders'
+import { Route as AuthenticatedSettingsTrackersRouteImport } from './routes/_authenticated/settings/trackers'
 import { Route as AuthenticatedSettingsUpgradeReportRouteImport } from './routes/_authenticated/settings/upgrade-report'
 import { Route as AuthenticatedSettingsWhatsNewRouteImport } from './routes/_authenticated/settings/whats-new'
 import { Route as AuthenticatedSharedPagesIndexRouteImport } from './routes/_authenticated/shared-pages/index'
 import { Route as AuthenticatedSharedPagesIdRouteImport } from './routes/_authenticated/shared-pages/$id'
-import { Route as AuthenticatedTrackersIndexRouteImport } from './routes/_authenticated/trackers/index'
 import { Route as AuthenticatedTrackersNewRouteImport } from './routes/_authenticated/trackers/new'
 import { Route as AuthLogoutCallbackRouteImport } from './routes/auth_.logout.callback'
 import { Route as AuthenticatedPPublisherNameRouteRouteImport } from './routes/_authenticated/p/$publisher/$name/route'
@@ -132,12 +132,6 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const AuthenticatedApplicationsRoute =
-  AuthenticatedApplicationsRouteImport.update({
-    id: '/applications',
-    path: '/applications',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
 const AuthenticatedAssistantRouteRoute =
   AuthenticatedAssistantRouteRouteImport.update({
     id: '/assistant',
@@ -290,6 +284,12 @@ const AuthenticatedSettingsAdministrationRoute =
     path: '/administration',
     getParentRoute: () => AuthenticatedSettingsRouteRoute,
   } as any)
+const AuthenticatedSettingsAppsRoute =
+  AuthenticatedSettingsAppsRouteImport.update({
+    id: '/apps',
+    path: '/apps',
+    getParentRoute: () => AuthenticatedSettingsRouteRoute,
+  } as any)
 const AuthenticatedSettingsAssistantRoute =
   AuthenticatedSettingsAssistantRouteImport.update({
     id: '/assistant',
@@ -338,6 +338,12 @@ const AuthenticatedSettingsRemindersRoute =
     path: '/reminders',
     getParentRoute: () => AuthenticatedSettingsRouteRoute,
   } as any)
+const AuthenticatedSettingsTrackersRoute =
+  AuthenticatedSettingsTrackersRouteImport.update({
+    id: '/trackers',
+    path: '/trackers',
+    getParentRoute: () => AuthenticatedSettingsRouteRoute,
+  } as any)
 const AuthenticatedSettingsUpgradeReportRoute =
   AuthenticatedSettingsUpgradeReportRouteImport.update({
     id: '/upgrade-report',
@@ -360,12 +366,6 @@ const AuthenticatedSharedPagesIdRoute =
   AuthenticatedSharedPagesIdRouteImport.update({
     id: '/shared-pages/$id',
     path: '/shared-pages/$id',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedTrackersIndexRoute =
-  AuthenticatedTrackersIndexRouteImport.update({
-    id: '/trackers/',
-    path: '/trackers/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedTrackersNewRoute =
@@ -464,7 +464,6 @@ export interface FileRoutesByFullPath {
   '/assistant': typeof AuthenticatedAssistantRouteRouteWithChildren
   '/settings': typeof AuthenticatedSettingsRouteRouteWithChildren
   '/@{$handle}/$path': typeof AtChar123handleChar125PathRoute
-  '/applications': typeof AuthenticatedApplicationsRoute
   '/home': typeof AuthenticatedHomeRoute
   '/navigation': typeof AuthenticatedNavigationRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -489,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/settings/access': typeof AuthenticatedSettingsAccessRoute
   '/settings/account': typeof AuthenticatedSettingsAccountRoute
   '/settings/administration': typeof AuthenticatedSettingsAdministrationRoute
+  '/settings/apps': typeof AuthenticatedSettingsAppsRoute
   '/settings/assistant': typeof AuthenticatedSettingsAssistantRoute
   '/settings/backups': typeof AuthenticatedSettingsBackupsRoute
   '/settings/hidden-items': typeof AuthenticatedSettingsHiddenItemsRoute
@@ -497,6 +497,7 @@ export interface FileRoutesByFullPath {
   '/settings/plugins': typeof AuthenticatedSettingsPluginsRoute
   '/settings/preferences': typeof AuthenticatedSettingsPreferencesRoute
   '/settings/reminders': typeof AuthenticatedSettingsRemindersRoute
+  '/settings/trackers': typeof AuthenticatedSettingsTrackersRoute
   '/settings/upgrade-report': typeof AuthenticatedSettingsUpgradeReportRoute
   '/settings/whats-new': typeof AuthenticatedSettingsWhatsNewRoute
   '/shared-pages/$id': typeof AuthenticatedSharedPagesIdRoute
@@ -505,7 +506,6 @@ export interface FileRoutesByFullPath {
   '/assistant/': typeof AuthenticatedAssistantIndexRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/shared-pages/': typeof AuthenticatedSharedPagesIndexRoute
-  '/trackers/': typeof AuthenticatedTrackersIndexRoute
   '/p/$publisher/$name': typeof AuthenticatedPPublisherNameRouteRouteWithChildren
   '/settings/import-data/$runId': typeof AuthenticatedSettingsImportDataRunIdRoute
   '/settings/integrations/$integrationId': typeof AuthenticatedSettingsIntegrationsIntegrationIdRoute
@@ -528,7 +528,6 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/update-required': typeof UpdateRequiredRoute
   '/@{$handle}/$path': typeof AtChar123handleChar125PathRoute
-  '/applications': typeof AuthenticatedApplicationsRoute
   '/home': typeof AuthenticatedHomeRoute
   '/navigation': typeof AuthenticatedNavigationRoute
   '/auth/callback': typeof AuthCallbackRoute
@@ -554,6 +553,7 @@ export interface FileRoutesByTo {
   '/settings/access': typeof AuthenticatedSettingsAccessRoute
   '/settings/account': typeof AuthenticatedSettingsAccountRoute
   '/settings/administration': typeof AuthenticatedSettingsAdministrationRoute
+  '/settings/apps': typeof AuthenticatedSettingsAppsRoute
   '/settings/assistant': typeof AuthenticatedSettingsAssistantRoute
   '/settings/backups': typeof AuthenticatedSettingsBackupsRoute
   '/settings/hidden-items': typeof AuthenticatedSettingsHiddenItemsRoute
@@ -562,6 +562,7 @@ export interface FileRoutesByTo {
   '/settings/plugins': typeof AuthenticatedSettingsPluginsRoute
   '/settings/preferences': typeof AuthenticatedSettingsPreferencesRoute
   '/settings/reminders': typeof AuthenticatedSettingsRemindersRoute
+  '/settings/trackers': typeof AuthenticatedSettingsTrackersRoute
   '/settings/upgrade-report': typeof AuthenticatedSettingsUpgradeReportRoute
   '/settings/whats-new': typeof AuthenticatedSettingsWhatsNewRoute
   '/shared-pages/$id': typeof AuthenticatedSharedPagesIdRoute
@@ -570,7 +571,6 @@ export interface FileRoutesByTo {
   '/assistant': typeof AuthenticatedAssistantIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/shared-pages': typeof AuthenticatedSharedPagesIndexRoute
-  '/trackers': typeof AuthenticatedTrackersIndexRoute
   '/settings/import-data/$runId': typeof AuthenticatedSettingsImportDataRunIdRoute
   '/settings/integrations/$integrationId': typeof AuthenticatedSettingsIntegrationsIntegrationIdRoute
   '/settings/plugin-preferences/$installationId': typeof AuthenticatedSettingsPluginPreferencesInstallationIdRoute
@@ -597,7 +597,6 @@ export interface FileRoutesById {
   '/_authenticated/assistant': typeof AuthenticatedAssistantRouteRouteWithChildren
   '/_authenticated/settings': typeof AuthenticatedSettingsRouteRouteWithChildren
   '/@{$handle}_/$path': typeof AtChar123handleChar125PathRoute
-  '/_authenticated/applications': typeof AuthenticatedApplicationsRoute
   '/_authenticated/home': typeof AuthenticatedHomeRoute
   '/_authenticated/navigation': typeof AuthenticatedNavigationRoute
   '/auth_/callback': typeof AuthCallbackRoute
@@ -623,6 +622,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/access': typeof AuthenticatedSettingsAccessRoute
   '/_authenticated/settings/account': typeof AuthenticatedSettingsAccountRoute
   '/_authenticated/settings/administration': typeof AuthenticatedSettingsAdministrationRoute
+  '/_authenticated/settings/apps': typeof AuthenticatedSettingsAppsRoute
   '/_authenticated/settings/assistant': typeof AuthenticatedSettingsAssistantRoute
   '/_authenticated/settings/backups': typeof AuthenticatedSettingsBackupsRoute
   '/_authenticated/settings/hidden-items': typeof AuthenticatedSettingsHiddenItemsRoute
@@ -631,6 +631,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/plugins': typeof AuthenticatedSettingsPluginsRoute
   '/_authenticated/settings/preferences': typeof AuthenticatedSettingsPreferencesRoute
   '/_authenticated/settings/reminders': typeof AuthenticatedSettingsRemindersRoute
+  '/_authenticated/settings/trackers': typeof AuthenticatedSettingsTrackersRoute
   '/_authenticated/settings/upgrade-report': typeof AuthenticatedSettingsUpgradeReportRoute
   '/_authenticated/settings/whats-new': typeof AuthenticatedSettingsWhatsNewRoute
   '/_authenticated/shared-pages/$id': typeof AuthenticatedSharedPagesIdRoute
@@ -639,7 +640,6 @@ export interface FileRoutesById {
   '/_authenticated/assistant/': typeof AuthenticatedAssistantIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/_authenticated/shared-pages/': typeof AuthenticatedSharedPagesIndexRoute
-  '/_authenticated/trackers/': typeof AuthenticatedTrackersIndexRoute
   '/_authenticated/p/$publisher/$name': typeof AuthenticatedPPublisherNameRouteRouteWithChildren
   '/_authenticated/settings/import-data/$runId': typeof AuthenticatedSettingsImportDataRunIdRoute
   '/_authenticated/settings/integrations/$integrationId': typeof AuthenticatedSettingsIntegrationsIntegrationIdRoute
@@ -668,7 +668,6 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/settings'
     | '/@{$handle}/$path'
-    | '/applications'
     | '/home'
     | '/navigation'
     | '/auth/callback'
@@ -693,6 +692,7 @@ export interface FileRouteTypes {
     | '/settings/access'
     | '/settings/account'
     | '/settings/administration'
+    | '/settings/apps'
     | '/settings/assistant'
     | '/settings/backups'
     | '/settings/hidden-items'
@@ -701,6 +701,7 @@ export interface FileRouteTypes {
     | '/settings/plugins'
     | '/settings/preferences'
     | '/settings/reminders'
+    | '/settings/trackers'
     | '/settings/upgrade-report'
     | '/settings/whats-new'
     | '/shared-pages/$id'
@@ -709,7 +710,6 @@ export interface FileRouteTypes {
     | '/assistant/'
     | '/settings/'
     | '/shared-pages/'
-    | '/trackers/'
     | '/p/$publisher/$name'
     | '/settings/import-data/$runId'
     | '/settings/integrations/$integrationId'
@@ -732,7 +732,6 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/update-required'
     | '/@{$handle}/$path'
-    | '/applications'
     | '/home'
     | '/navigation'
     | '/auth/callback'
@@ -758,6 +757,7 @@ export interface FileRouteTypes {
     | '/settings/access'
     | '/settings/account'
     | '/settings/administration'
+    | '/settings/apps'
     | '/settings/assistant'
     | '/settings/backups'
     | '/settings/hidden-items'
@@ -766,6 +766,7 @@ export interface FileRouteTypes {
     | '/settings/plugins'
     | '/settings/preferences'
     | '/settings/reminders'
+    | '/settings/trackers'
     | '/settings/upgrade-report'
     | '/settings/whats-new'
     | '/shared-pages/$id'
@@ -774,7 +775,6 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/settings'
     | '/shared-pages'
-    | '/trackers'
     | '/settings/import-data/$runId'
     | '/settings/integrations/$integrationId'
     | '/settings/plugin-preferences/$installationId'
@@ -800,7 +800,6 @@ export interface FileRouteTypes {
     | '/_authenticated/assistant'
     | '/_authenticated/settings'
     | '/@{$handle}_/$path'
-    | '/_authenticated/applications'
     | '/_authenticated/home'
     | '/_authenticated/navigation'
     | '/auth_/callback'
@@ -826,6 +825,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/access'
     | '/_authenticated/settings/account'
     | '/_authenticated/settings/administration'
+    | '/_authenticated/settings/apps'
     | '/_authenticated/settings/assistant'
     | '/_authenticated/settings/backups'
     | '/_authenticated/settings/hidden-items'
@@ -834,6 +834,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/plugins'
     | '/_authenticated/settings/preferences'
     | '/_authenticated/settings/reminders'
+    | '/_authenticated/settings/trackers'
     | '/_authenticated/settings/upgrade-report'
     | '/_authenticated/settings/whats-new'
     | '/_authenticated/shared-pages/$id'
@@ -842,7 +843,6 @@ export interface FileRouteTypes {
     | '/_authenticated/assistant/'
     | '/_authenticated/settings/'
     | '/_authenticated/shared-pages/'
-    | '/_authenticated/trackers/'
     | '/_authenticated/p/$publisher/$name'
     | '/_authenticated/settings/import-data/$runId'
     | '/_authenticated/settings/integrations/$integrationId'
@@ -957,13 +957,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/applications': {
-      id: '/_authenticated/applications'
-      path: '/applications'
-      fullPath: '/applications'
-      preLoaderRoute: typeof AuthenticatedApplicationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/assistant': {
@@ -1162,6 +1155,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsAdministrationRouteImport
       parentRoute: typeof AuthenticatedSettingsRouteRoute
     }
+    '/_authenticated/settings/apps': {
+      id: '/_authenticated/settings/apps'
+      path: '/apps'
+      fullPath: '/settings/apps'
+      preLoaderRoute: typeof AuthenticatedSettingsAppsRouteImport
+      parentRoute: typeof AuthenticatedSettingsRouteRoute
+    }
     '/_authenticated/settings/assistant': {
       id: '/_authenticated/settings/assistant'
       path: '/assistant'
@@ -1218,6 +1218,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsRemindersRouteImport
       parentRoute: typeof AuthenticatedSettingsRouteRoute
     }
+    '/_authenticated/settings/trackers': {
+      id: '/_authenticated/settings/trackers'
+      path: '/trackers'
+      fullPath: '/settings/trackers'
+      preLoaderRoute: typeof AuthenticatedSettingsTrackersRouteImport
+      parentRoute: typeof AuthenticatedSettingsRouteRoute
+    }
     '/_authenticated/settings/upgrade-report': {
       id: '/_authenticated/settings/upgrade-report'
       path: '/upgrade-report'
@@ -1244,13 +1251,6 @@ declare module '@tanstack/react-router' {
       path: '/shared-pages/$id'
       fullPath: '/shared-pages/$id'
       preLoaderRoute: typeof AuthenticatedSharedPagesIdRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/trackers/': {
-      id: '/_authenticated/trackers/'
-      path: '/trackers'
-      fullPath: '/trackers/'
-      preLoaderRoute: typeof AuthenticatedTrackersIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/trackers/new': {
@@ -1378,6 +1378,7 @@ interface AuthenticatedSettingsRouteRouteChildren {
   AuthenticatedSettingsAccessRoute: typeof AuthenticatedSettingsAccessRoute
   AuthenticatedSettingsAccountRoute: typeof AuthenticatedSettingsAccountRoute
   AuthenticatedSettingsAdministrationRoute: typeof AuthenticatedSettingsAdministrationRoute
+  AuthenticatedSettingsAppsRoute: typeof AuthenticatedSettingsAppsRoute
   AuthenticatedSettingsAssistantRoute: typeof AuthenticatedSettingsAssistantRoute
   AuthenticatedSettingsBackupsRoute: typeof AuthenticatedSettingsBackupsRoute
   AuthenticatedSettingsHiddenItemsRoute: typeof AuthenticatedSettingsHiddenItemsRoute
@@ -1386,6 +1387,7 @@ interface AuthenticatedSettingsRouteRouteChildren {
   AuthenticatedSettingsPluginsRoute: typeof AuthenticatedSettingsPluginsRoute
   AuthenticatedSettingsPreferencesRoute: typeof AuthenticatedSettingsPreferencesRoute
   AuthenticatedSettingsRemindersRoute: typeof AuthenticatedSettingsRemindersRoute
+  AuthenticatedSettingsTrackersRoute: typeof AuthenticatedSettingsTrackersRoute
   AuthenticatedSettingsUpgradeReportRoute: typeof AuthenticatedSettingsUpgradeReportRoute
   AuthenticatedSettingsWhatsNewRoute: typeof AuthenticatedSettingsWhatsNewRoute
   AuthenticatedSettingsIndexRoute: typeof AuthenticatedSettingsIndexRoute
@@ -1403,6 +1405,7 @@ const AuthenticatedSettingsRouteRouteChildren: AuthenticatedSettingsRouteRouteCh
     AuthenticatedSettingsAccountRoute: AuthenticatedSettingsAccountRoute,
     AuthenticatedSettingsAdministrationRoute:
       AuthenticatedSettingsAdministrationRoute,
+    AuthenticatedSettingsAppsRoute: AuthenticatedSettingsAppsRoute,
     AuthenticatedSettingsAssistantRoute: AuthenticatedSettingsAssistantRoute,
     AuthenticatedSettingsBackupsRoute: AuthenticatedSettingsBackupsRoute,
     AuthenticatedSettingsHiddenItemsRoute:
@@ -1415,6 +1418,7 @@ const AuthenticatedSettingsRouteRouteChildren: AuthenticatedSettingsRouteRouteCh
     AuthenticatedSettingsPreferencesRoute:
       AuthenticatedSettingsPreferencesRoute,
     AuthenticatedSettingsRemindersRoute: AuthenticatedSettingsRemindersRoute,
+    AuthenticatedSettingsTrackersRoute: AuthenticatedSettingsTrackersRoute,
     AuthenticatedSettingsUpgradeReportRoute:
       AuthenticatedSettingsUpgradeReportRoute,
     AuthenticatedSettingsWhatsNewRoute: AuthenticatedSettingsWhatsNewRoute,
@@ -1457,7 +1461,6 @@ const AuthenticatedPPublisherNameRouteRouteWithChildren =
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAssistantRouteRoute: typeof AuthenticatedAssistantRouteRouteWithChildren
   AuthenticatedSettingsRouteRoute: typeof AuthenticatedSettingsRouteRouteWithChildren
-  AuthenticatedApplicationsRoute: typeof AuthenticatedApplicationsRoute
   AuthenticatedHomeRoute: typeof AuthenticatedHomeRoute
   AuthenticatedNavigationRoute: typeof AuthenticatedNavigationRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
@@ -1466,7 +1469,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSharedPagesIdRoute: typeof AuthenticatedSharedPagesIdRoute
   AuthenticatedTrackersNewRoute: typeof AuthenticatedTrackersNewRoute
   AuthenticatedSharedPagesIndexRoute: typeof AuthenticatedSharedPagesIndexRoute
-  AuthenticatedTrackersIndexRoute: typeof AuthenticatedTrackersIndexRoute
   AuthenticatedPPublisherNameRouteRoute: typeof AuthenticatedPPublisherNameRouteRouteWithChildren
   AuthenticatedTrackersTrackerIdEditRoute: typeof AuthenticatedTrackersTrackerIdEditRoute
   AuthenticatedVKSlugRoute: typeof AuthenticatedVKSlugRoute
@@ -1478,7 +1480,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAssistantRouteRoute:
     AuthenticatedAssistantRouteRouteWithChildren,
   AuthenticatedSettingsRouteRoute: AuthenticatedSettingsRouteRouteWithChildren,
-  AuthenticatedApplicationsRoute: AuthenticatedApplicationsRoute,
   AuthenticatedHomeRoute: AuthenticatedHomeRoute,
   AuthenticatedNavigationRoute: AuthenticatedNavigationRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
@@ -1488,7 +1489,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSharedPagesIdRoute: AuthenticatedSharedPagesIdRoute,
   AuthenticatedTrackersNewRoute: AuthenticatedTrackersNewRoute,
   AuthenticatedSharedPagesIndexRoute: AuthenticatedSharedPagesIndexRoute,
-  AuthenticatedTrackersIndexRoute: AuthenticatedTrackersIndexRoute,
   AuthenticatedPPublisherNameRouteRoute:
     AuthenticatedPPublisherNameRouteRouteWithChildren,
   AuthenticatedTrackersTrackerIdEditRoute:

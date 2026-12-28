@@ -145,7 +145,7 @@ it.live(
 			yield* page.goto(getFrontendUrl() + "/p/fixture/missing");
 			yield* page.getByRole("main").getByRole("link", { exact: true, name: "Home" }).click();
 			yield* page.waitForURL((url) => url.pathname === "/home");
-			yield* page.goto(getFrontendUrl() + "/trackers");
+			yield* page.goto(getFrontendUrl() + "/settings/trackers");
 			yield* page
 				.getByRole("link", { name: /Dining diary/ })
 				.first()

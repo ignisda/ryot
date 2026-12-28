@@ -226,36 +226,30 @@ describe("settings navigation", () => {
 		}),
 	);
 
-	it.live(
-		"replaces between desktop sidebar sections but returns to settings from the apps page",
-		() =>
-			Effect.gen(function* () {
-				const view = mountView(["/p/test/plugin-1", "/settings/preferences"]);
-				const sidebar = yield* Effect.promise(() => screen.findByTestId("settings-sidebar"));
+	it.live("replaces between desktop sidebar sections and keeps the sidebar on each", () =>
+		Effect.gen(function* () {
+			const view = mountView(["/p/test/plugin-1", "/settings/preferences"]);
+			yield* Effect.promise(() => screen.findByTestId("settings-sidebar"));
 
-				fireEvent.click(within(sidebar).getByRole("link", { name: "Account" }));
+			for (const [name, pathname] of [
+				["Trackers", "/settings/trackers"],
+				["Your Ryot apps", "/settings/apps"],
+			] as const) {
+				const section = () =>
+					within(screen.getByTestId("settings-sidebar")).getByRole("link", { name });
+				fireEvent.click(section());
 				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/settings/account")),
+					waitFor(() => expect(view.router.state.location.pathname).toBe(pathname)),
 				);
+				yield* Effect.promise(() => screen.findByRole("heading", { name, level: 1 }));
+				expect(section().getAttribute("aria-current")).toBe("page");
+			}
 
-				fireEvent.click(
-					within(screen.getByTestId("settings-sidebar")).getByRole("link", {
-						name: "Your Ryot apps",
-					}),
-				);
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/applications")),
-				);
-				view.router.history.back();
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/settings/account")),
-				);
-
-				view.router.history.back();
-				yield* Effect.promise(() =>
-					waitFor(() => expect(view.router.state.location.pathname).toBe("/p/test/plugin-1")),
-				);
-			}),
+			view.router.history.back();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(view.router.state.location.pathname).toBe("/p/test/plugin-1")),
+			);
+		}),
 	);
 
 	it.live(

@@ -15,7 +15,7 @@ export function TrackerMissing() {
 			title={t(kernelMessage("client.trackers.not-found"))}
 			icon={<AppIcon size="xl" name="search-x" className="text-text-muted" />}
 			action={
-				<Link to="/trackers" className={buttonClassName("secondary", "md")}>
+				<Link to="/settings/trackers" className={buttonClassName("secondary", "md")}>
 					{t(kernelMessage("client.trackers.all"))}
 				</Link>
 			}
@@ -34,7 +34,7 @@ export function useLeaveTrackerEditor() {
 			if (router.history.canGoBack()) {
 				onBack();
 			} else {
-				void navigate({ replace: true, to: "/trackers" });
+				void navigate({ replace: true, to: "/settings/trackers" });
 			}
 		},
 	};

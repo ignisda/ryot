@@ -12,7 +12,7 @@ import { directoryQuery, launchHref } from "#/modules/applications/profiles";
 import { appManifest, installAppManifest } from "#/modules/shell/app-manifest";
 import type { ThemeStore } from "#/modules/theme/store";
 
-const MANAGE_APPS_HREF = "/applications";
+const MANAGE_APPS_HREF = "/settings/apps";
 
 type ActiveApp =
 	| { readonly status: "loading" }
