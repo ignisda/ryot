@@ -10,6 +10,7 @@ export const enrichmentRequestRow = (
 	failureKind: null,
 	completedAt: null,
 	baseCheckedAt: null,
+	attemptStartedAt: null,
 	createdAt: new Date(0),
 	state: "queued" as const,
 	retryOf: input.retryOf ?? null,

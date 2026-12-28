@@ -856,6 +856,7 @@ const runPopulationRequest = Effect.fnUntraced(function* (
 	stored: ProviderEntityPopulationPayload,
 	requestId: string,
 	attempt: number,
+	startedAt: Date,
 ) {
 	const requests = yield* EnrichmentRequests;
 	const lane = yield* CurrentJobLane;
@@ -868,7 +869,7 @@ const runPopulationRequest = Effect.fnUntraced(function* (
 			requestAttempt: attempt,
 			command: {
 				...stored.command,
-				occurredAt: IsoUtcString.make((yield* DateTime.nowAsDate).toISOString()),
+				occurredAt: IsoUtcString.make(startedAt.toISOString()),
 				causation: {
 					...stored.command.causation,
 					lane,
@@ -891,7 +892,8 @@ export const runEntityPopulationJob = Effect.fn("EntityPopulationJob")(function*
 		requestId,
 		kind: EntityPopulationJob,
 		payload: ProviderEntityPopulationPayload,
-		run: (payload, attempt) => runPopulationRequest(payload, requestId, attempt),
+		run: (payload, attempt, startedAt) =>
+			runPopulationRequest(payload, requestId, attempt, startedAt),
 	});
 	const account = populated?.payload.command.accountUserId ?? null;
 	if (populated === null || account === null || !populated.payload.translationLanguage) {

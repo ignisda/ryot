@@ -32,7 +32,7 @@ A later details result advances `assetGeneration`, so availability returns to `p
 
 Admission persists the request and queues its job in the same transaction. The request retains operation, target, requester, and captured execution data; each attempt keeps the request's causation linkage. `enrichment-updated` is a status/progress refresh hint. It does not trigger translation progression or settle client progress; `populated` is the progression signal.
 
-Automatic retry is bounded to three attempts total. Only `infrastructure` or `timeout` failures with no boundary code/data are retried, 5 and then 10 seconds apart. Other failures are terminal for that request.
+Automatic retry is bounded to three attempts total. Only `infrastructure` or `timeout` failures with no boundary code/data are retried, 5 and then 10 seconds apart. Other failures are terminal for that request. An attempt the server stopped during runs again as the same attempt and keeps its `attempt_started_at`, so population it resumes never overrides a newer one.
 
 `POST /entities/:entityId/enrichment` selects `operation: "population" | "translation" | "assets"`,
 and `action: "refresh" | "retry"`. It returns `enrichmentRequestId`, or null when no work is

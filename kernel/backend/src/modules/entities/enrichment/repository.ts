@@ -20,6 +20,7 @@ export type SettledEnrichmentRequest = {
 
 export type EnrichmentRequestPatch = {
 	readonly attempt?: number;
+	readonly attemptStartedAt?: Date;
 	readonly failureKind?: null | SandboxFailureKind;
 	readonly state: string & (typeof table.$inferInsert)["state"];
 };

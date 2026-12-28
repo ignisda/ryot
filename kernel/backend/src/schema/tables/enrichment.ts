@@ -43,6 +43,8 @@ export const entityEnrichmentRequest = snakeCase.table(
 		sequence: serial().notNull(),
 		baseCheckedAt: timestamptz(),
 		externalId: text().notNull(),
+		/** When `attempt` first ran; the same attempt running again after a restart keeps it. */
+		attemptStartedAt: timestamptz(),
 		entitySchemaSlug: text().notNull(),
 		level: text().$type<"base" | "full">(),
 		attempt: integer().notNull().default(0),
