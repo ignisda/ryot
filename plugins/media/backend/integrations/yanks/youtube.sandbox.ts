@@ -8,6 +8,7 @@ import { defineOperation, OperationRejectedError } from "@ryot-io/plugin-backend
 import { DateTime, Effect, Result, Schema } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
 
+import { catalogMessage } from "../../../shared/messages.generated";
 import { shortVideoApps } from "../../../shared/short-videos";
 import { localDayOf } from "../../lib/local-day";
 import {
@@ -77,6 +78,11 @@ const collect = Effect.fn(function* (
 		yield* Schema.decodeUnknownEffect(YoutubeSettings)(integration.providerSpecifics);
 	const client = yield* signIn(authCookie, timezone);
 	const music = syncMusic ? yield* Effect.result(buildHistory(client, timezone, startedAt)) : null;
+	if (music !== null && Result.isSuccess(music) && music.success.isOff) {
+		return yield* new OperationRejectedError({
+			reason: catalogMessage("service-failure.history-off"),
+		});
+	}
 	const videos =
 		syncVideos || countShorts
 			? yield* Effect.result(readVideoHistory(client, integration.lastFinishedAt === null ? 1 : 2))

@@ -8,7 +8,11 @@ type Video = {
 	readonly percent?: number;
 };
 
-export const musicHistoryResponse = (day: string, songs: readonly Song[]) => ({
+export const musicHistoryResponse = (
+	day: string,
+	songs: readonly Song[],
+	notices: readonly unknown[] = [],
+) => ({
 	contents: {
 		singleColumnBrowseResultsRenderer: {
 			tabs: [
@@ -17,6 +21,7 @@ export const musicHistoryResponse = (day: string, songs: readonly Song[]) => ({
 						content: {
 							sectionListRenderer: {
 								contents: [
+									...notices,
 									{
 										musicShelfRenderer: {
 											title: { runs: [{ text: day }] },
@@ -43,6 +48,25 @@ export const musicHistoryResponse = (day: string, songs: readonly Song[]) => ({
 		},
 	},
 });
+
+/** The notice YouTube Music shows, above any older plays, while the watch history is off. */
+export const historyOffNotice = {
+	musicNotifierShelfRenderer: {
+		title: {
+			runs: [{ text: "Turn on your YouTube watch history to keep personalized music up to date." }],
+		},
+		buttons: [
+			{
+				buttonRenderer: {
+					command: {
+						urlEndpoint: { url: "https://support.google.com/youtubemusic/answer/6364666" },
+					},
+				},
+			},
+			{ buttonRenderer: { navigationEndpoint: { accountPrivacySettingsEndpoint: {} } } },
+		],
+	},
+};
 
 const videoCard = ({ title, length, videoId, percent }: Video) => ({
 	lockupViewModel: {

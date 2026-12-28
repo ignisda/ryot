@@ -5,6 +5,7 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 import { UTC } from "@ryot-io/plugin-kit/schema";
 import { it } from "@ryot-io/testing/effect-test";
 
+import { historyOffNotice } from "../../../../tests/backend/youtube-history-fixtures";
 import { mediaFailureMessage } from "../../../lib/error-message";
 import { buildHistory, buildTrackDetails } from "./shared";
 
@@ -146,6 +147,7 @@ describe("music.youtube-music sandbox script", () => {
 			};
 			const result = yield* buildHistory(client, UTC, "2026-08-05T12:00:00.000Z");
 			expect(result).toEqual({
+				isOff: false,
 				videoIds: ["v1", "v2", "old"],
 				songs: [
 					{ videoId: "v1", title: "First" },
@@ -201,7 +203,23 @@ describe("music.youtube-music sandbox script", () => {
 					Effect.succeed(historyResponse([historyShelf("Yesterday", [historyItem("old", "Old")])])),
 			};
 			const result = yield* buildHistory(client, UTC, "2026-08-05T12:00:00.000Z");
-			expect(result).toEqual({ songs: [], videoIds: ["old"] });
+			expect(result).toEqual({ songs: [], isOff: false, videoIds: ["old"] });
+		}),
+	);
+	it.effect("reads a watch history that is off and has no older plays", () =>
+		Effect.gen(function* () {
+			const client = { getMusicHistory: () => Effect.succeed(historyResponse([historyOffNotice])) };
+			const result = yield* buildHistory(client, UTC, "2026-08-05T12:00:00.000Z");
+			expect(result).toEqual({ songs: [], isOff: true, videoIds: [] });
+		}),
+	);
+
+	it.effect("takes no other notice for a watch history that is off", () =>
+		Effect.gen(function* () {
+			const notice = { musicNotifierShelfRenderer: { buttons: [{ buttonRenderer: {} }] } };
+			const client = { getMusicHistory: () => Effect.succeed(historyResponse([notice])) };
+			const error = yield* Effect.flip(buildHistory(client, UTC, "2026-08-05T12:00:00.000Z"));
+			expect(error.message).toBe("Unrecognized YouTube Music history sections");
 		}),
 	);
 });
