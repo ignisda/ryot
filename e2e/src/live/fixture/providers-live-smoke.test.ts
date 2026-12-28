@@ -3,8 +3,9 @@ import {
 	type EntitySchemaReference,
 	ownerIdentityReference,
 } from "@ryot-io/contract/modules/plugins/references";
+import { entityBrowserFields } from "@ryot-io/contract/modules/saved-views/entity-browser-fields";
 import { EntitySchemaSlug } from "@ryot-io/contract/schema/brands";
-import { entitySchemaPredicate, table } from "@ryot-io/ryotql";
+import { column, entitySchemaPredicate, field, table } from "@ryot-io/ryotql";
 import { providerSearchRecipe } from "@ryot-io/ryotql-recipes/provider-search";
 import { arrayContaining, objectContaining, stringContaining } from "@ryot-io/testing/matchers";
 import { randomUuid } from "@ryot-io/testing/random";
@@ -36,6 +37,13 @@ const SAVED_VIEW_SLUG = "all-pokemon";
 const MOVE_PROVIDER_SLUG = "move.pokeapi";
 const MOVE_SAVED_VIEW_SLUG = "all-moves";
 
+const entity = table("entity", "entity");
+const savedViewIdentityFields = arrayContaining([
+	field(entityBrowserFields.id, column(entity, "id")),
+	field(entityBrowserFields.owner, column(entity, "entitySchemaPluginId")),
+	field(entityBrowserFields.schema, column(entity, "entitySchemaSlug")),
+]);
+
 const savedViewScope = ({ slug, owner }: EntitySchemaReference) =>
 	objectContaining({
 		type: "and",
@@ -43,7 +51,7 @@ const savedViewScope = ({ slug, owner }: EntitySchemaReference) =>
 			objectContaining({
 				type: "and",
 				predicates: arrayContaining([
-					entitySchemaPredicate(table("entity", "entity"), slug, ownerIdentityReference(owner)),
+					entitySchemaPredicate(entity, slug, ownerIdentityReference(owner)),
 				]),
 			}),
 		]),
@@ -154,28 +162,11 @@ describe("live fixture provider smoke (real external APIs)", () => {
 					schemas: [{ slug: schema.id, owner: definitionOwner(pluginId) }],
 				},
 			});
-			expect(source.output.fields).toEqual<unknown>(
-				arrayContaining([
-					objectContaining({
-						key: "entityId",
-						expr: { field: "id", type: "column", tableAlias: "entity" },
-					}),
-					objectContaining({
-						key: "ownerPluginId",
-						expr: { type: "column", tableAlias: "entity", field: "entitySchemaPluginId" },
-					}),
-					objectContaining({
-						key: "entitySchemaSlug",
-						expr: { type: "column", tableAlias: "entity", field: "entitySchemaSlug" },
-					}),
-				]),
-			);
+			expect(source.output.fields).toEqual<unknown>(savedViewIdentityFields);
 			expect(source.where).toEqual<unknown>(savedViewScope(schema.reference));
 			expect(
 				source.output.fields.map((selection) => "key" in selection && selection.key),
-			).toEqual<unknown>(
-				arrayContaining(["entityId", "name", "image", "ownerPluginId", "entitySchemaSlug"]),
-			);
+			).toEqual<unknown>(arrayContaining(["name", "image"]));
 		}),
 	);
 
@@ -299,28 +290,11 @@ describe("live fixture provider smoke (real external APIs)", () => {
 					schemas: [{ slug: schema.id, owner: definitionOwner(pluginId) }],
 				},
 			});
-			expect(source.output.fields).toEqual<unknown>(
-				arrayContaining([
-					objectContaining({
-						key: "entityId",
-						expr: { field: "id", type: "column", tableAlias: "entity" },
-					}),
-					objectContaining({
-						key: "ownerPluginId",
-						expr: { type: "column", tableAlias: "entity", field: "entitySchemaPluginId" },
-					}),
-					objectContaining({
-						key: "entitySchemaSlug",
-						expr: { type: "column", tableAlias: "entity", field: "entitySchemaSlug" },
-					}),
-				]),
-			);
+			expect(source.output.fields).toEqual<unknown>(savedViewIdentityFields);
 			expect(source.where).toEqual<unknown>(savedViewScope(schema.reference));
 			expect(
 				source.output.fields.map((selection) => "key" in selection && selection.key),
-			).toEqual<unknown>(
-				arrayContaining(["entityId", "name", "ownerPluginId", "entitySchemaSlug"]),
-			);
+			).toEqual<unknown>(arrayContaining(["name", "type"]));
 		}),
 	);
 });
