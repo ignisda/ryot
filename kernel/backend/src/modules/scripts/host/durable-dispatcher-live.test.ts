@@ -645,6 +645,7 @@ const runHttpDispatch = (
 	url = `${providerOrigin}/private?token=secret`,
 	args: ReadonlyArray<JsonValue> = ["GET", url],
 	progress?: SandboxHttpProgress,
+	caller: ScriptExecutionPrincipal = principal,
 ) =>
 	Effect.gen(function* () {
 		const dispatcher = yield* SandboxDurableHostDispatcher;
@@ -655,11 +656,11 @@ const runHttpDispatch = (
 				input: {},
 				lane: "background",
 				resolutionMode: "exact",
-				subject: principal.subject,
+				subject: caller.subject,
 				executionId: httpExecutionId,
 				startedAt: "2026-01-01T00:00:00.000Z",
 			},
-			principal,
+			caller,
 			httpExecutionId,
 			progress,
 		);
@@ -988,6 +989,37 @@ describe("HTTP transient failures retry requests that are safe to repeat", () =>
 				]);
 			}),
 	);
+	for (const { run, name, expected } of [
+		{ run: {}, expected: ["Warn"], name: "warns that a server is unreachable" },
+		{
+			expected: ["Debug"],
+			run: { integrationRunId: ImportRunId.make("integration-run") },
+			name: "leaves an unreachable server to the integration run that records it",
+		},
+	]) {
+		httpCase(name, { outcomes: ["transport-failure"] }, () =>
+			Effect.gen(function* () {
+				const harness = yield* HttpDispatchHarness;
+				const fiber = yield* Effect.forkChild(
+					runHttpDispatch(undefined, undefined, undefined, {
+						...principal,
+						subject: { ...run, type: "user", userId: UserId.make("user-1") },
+					}),
+				);
+				yield* TestClock.adjust("1 minute");
+				expect(yield* Fiber.join(fiber)).toMatchObject({ state: "failure" });
+				for (const message of [
+					"sandbox HTTP request failed transiently",
+					"sandbox HTTP network attempt completed",
+				]) {
+					const levels = (yield* harness.logs)
+						.filter((entry) => entry.message === message)
+						.map(({ logLevel }) => logLevel);
+					expect([...new Set(levels)]).toEqual(expected);
+				}
+			}),
+		);
+	}
 	httpCase(
 		"waits for a gateway's Retry-After",
 		{ outcomes: [{ status: 503, headers: { "Retry-After": "5" } }, { status: 200 }] },

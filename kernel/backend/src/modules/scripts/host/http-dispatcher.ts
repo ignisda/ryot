@@ -24,6 +24,7 @@ import type {
 	ScriptHostImplementationMap,
 	ScriptRunInput,
 } from "#modules/scripts/authorization/capabilities";
+import type { ScriptExecutionPrincipal } from "#modules/scripts/authorization/principal";
 import {
 	dispatchSandboxHttpHop,
 	durableHostFailure,
@@ -105,6 +106,7 @@ type HttpCall = {
 	readonly index: number;
 	readonly lane: ExecutionLane;
 	readonly executionId: string;
+	readonly principal: ScriptExecutionPrincipal;
 	readonly prepare: ReturnType<typeof prepareSandboxDurableHttpHop>;
 	readonly send: (
 		current: SandboxHttpHop,
@@ -237,18 +239,19 @@ const coordinator = <PauseE, PauseR>(
 		});
 };
 
-const networkAttemptLogLevel = (result: WorkflowDurableResult) => {
+/** An integration run saves its own failures for its owner, who alone can fix the server they entered. */
+const failureLogLevel = ({ principal: { subject } }: HttpCall) =>
+	subject.type === "user" && subject.integrationRunId !== undefined ? "Debug" : "Warn";
+
+const networkAttemptLogLevel = (call: HttpCall, result: WorkflowDurableResult) => {
 	if (result.state === "success") {
-		return "Debug" as const;
+		return "Debug";
 	}
 	const status: unknown =
 		result.error.data && typeof result.error.data === "object"
 			? Reflect.get(result.error.data, "status")
 			: undefined;
-	if (typeof status === "number") {
-		return status >= 500 ? ("Warn" as const) : ("Debug" as const);
-	}
-	return "Error" as const;
+	return typeof status === "number" && status < 500 ? "Debug" : failureLogLevel(call);
 };
 
 const IDEMPOTENT_HTTP_METHODS = new Set(["GET", "PUT", "HEAD", "DELETE", "OPTIONS"]);
@@ -493,7 +496,7 @@ const makeHttpCalls = Effect.gen(function* () {
 					const responseTimeMs = yield* Clock.currentTimeMillis;
 					const durationMs = Math.max(0, responseTimeMs - startedAtMs);
 					yield* Effect.logWithLevel(
-						outcome._tag === "completed" ? networkAttemptLogLevel(outcome.result) : "Debug",
+						outcome._tag === "completed" ? networkAttemptLogLevel(call, outcome.result) : "Debug",
 					)("sandbox HTTP network attempt completed").pipe(
 						Effect.annotateLogs({
 							attempt,
@@ -562,7 +565,9 @@ const makeHttpCalls = Effect.gen(function* () {
 					return result;
 				}
 				failure = result;
-				yield* Effect.logWarning("sandbox HTTP request failed transiently").pipe(
+				yield* Effect.logWithLevel(failureLogLevel(call))(
+					"sandbox HTTP request failed transiently",
+				).pipe(
 					Effect.annotateLogs({
 						attempt: retry,
 						waitMs: delayMs,
@@ -615,6 +620,7 @@ const makeHttpCalls = Effect.gen(function* () {
 		return {
 			lane: scope.lane,
 			index: request.index,
+			principal: scope.principal,
 			executionId: scope.executionId,
 			prepare: prepareSandboxDurableHttpHop(request, scope),
 			send: (current) =>
@@ -630,6 +636,7 @@ const makeHttpCalls = Effect.gen(function* () {
 	): HttpCall => ({
 		index: 0,
 		lane: input.lane,
+		principal: input.principal,
 		executionId: input.executionId,
 		prepare: settleHttpPreparation(prepareSandboxHttpRequest(method, url, options)),
 		send: (current) =>
