@@ -49,9 +49,12 @@ describe("shell destinations", () => {
 
 	it("starts on the first available page only once Home is removed", () => {
 		const pages = { catalog, active: ["v:gone:items", beds.key, calendar.key] };
-		expect(startPage({ ...pages, hidden: ["search"] })).toBe("/home");
-		expect(startPage({ ...pages, hidden: ["home"] })).toBe("/v/k/beds");
-		expect(startPage({ catalog, hidden: ["home"], active: ["v:gone:items"] })).toBe("/home");
+		expect(startPage({ ...pages, hidden: ["search"] }, "home")).toBe("/home");
+		expect(startPage({ ...pages, hidden: ["home"] }, "home")).toBe("/v/k/beds");
+		expect(startPage({ catalog, hidden: ["home"], active: ["v:gone:items"] }, "home")).toBe(
+			"/home",
+		);
+		expect(startPage({ ...pages, hidden: ["home"] }, "photos")).toBe("/home");
 	});
 
 	it("lists chosen pages in order, Calendar included, and skips unavailable ones", () => {

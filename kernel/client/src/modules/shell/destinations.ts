@@ -1,3 +1,4 @@
+import type { AppProfile } from "@ryot-io/contract/modules/applications/profiles";
 import type {
 	ApplicationArrangement,
 	ApplicationDestination,
@@ -65,11 +66,14 @@ export const navigationItems = (
 		destination === null ? [] : [destination],
 	);
 
+/** Home also shows the session and photo pages an app can open on, so only a plain Home is skipped. */
 export const startPage = (
 	arrangement: Pick<Arrangement, "active" | "hidden" | "catalog">,
+	start: undefined | AppProfile["start"],
 ): string =>
-	(arrangement.hidden.includes("home") ? navigationItems(arrangement)[0]?.href : undefined) ??
-	HOME_HREF;
+	(start === "home" && arrangement.hidden?.includes("home")
+		? navigationItems(arrangement)[0]?.href
+		: undefined) ?? HOME_HREF;
 
 /** Which of Home, Search and the assistant to show, or null until the saved choice is known. */
 export type ShownEntries = null | ReadonlySet<NavigationEntry>;

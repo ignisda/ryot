@@ -1,12 +1,10 @@
 import { useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
 
-import { readAppId } from "#/api/application-id";
-import { directoryQuery } from "#/modules/applications/profiles";
+import { currentApp, directoryQuery } from "#/modules/applications/profiles";
 
 export const useHomeProfile = (readOnly: boolean) => {
 	const directory = useRyotQuery(directoryQuery);
-	const id = readAppId();
-	const profile = directory.data?.apps.find((app) => (id === null ? app.isDefault : app.id === id));
+	const profile = directory.data && currentApp(directory.data);
 	return {
 		id: profile?.id,
 		start: profile?.start,
