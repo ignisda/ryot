@@ -30,8 +30,8 @@ fullnameOverride: ""
 # =====================================================================
 config:
   timezone: "GMT"
-  # Public URL the frontend is served on (FRONTEND_URL). Used for share
-  # links etc. Example: https://ryot.your-domain.com
+  # REQUIRED: the exact address people open Ryot at (FRONTEND_URL).
+  # Example: https://ryot.your-domain.com
   frontendUrl: ""
   # Disable optional usage analytics (DISABLE_TELEMETRY).
   disableTelemetry: false

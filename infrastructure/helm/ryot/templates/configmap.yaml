@@ -9,9 +9,7 @@ data:
   TZ: {{ .Values.config.timezone | quote }}
   DISABLE_TELEMETRY: {{ .Values.config.disableTelemetry | quote }}
   USERS_ALLOW_REGISTRATION: {{ .Values.config.usersAllowRegistration | quote }}
-  {{- with .Values.config.frontendUrl }}
-  FRONTEND_URL: {{ . | quote }}
-  {{- end }}
+  FRONTEND_URL: {{ .Values.config.frontendUrl | quote }}
   {{- range $key, $val := .Values.config.extraEnv }}
   {{ $key }}: {{ $val | quote }}
   {{- end }}

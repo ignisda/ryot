@@ -297,6 +297,9 @@ Validation: fail fast on missing or inconsistent required configuration.
 {{- if eq $security.readOnlyRootFilesystem true -}}
 {{- fail "securityContext.readOnlyRootFilesystem must be false for launcher records and application files" -}}
 {{- end -}}
+{{- if not .Values.config.frontendUrl -}}
+{{- fail "config.frontendUrl is required: set it to the exact address people open Ryot at" -}}
+{{- end -}}
 {{- /* SERVER_ADMIN_ACCESS_TOKEN (required) */ -}}
 {{- include "ryot.assertSecretRef" (dict "field" "secret.adminAccessToken" "cfg" .Values.secret.adminAccessToken "required" true) -}}
 {{- /* SERVER_PRO_KEY (optional, but secret ref must be consistent) */ -}}

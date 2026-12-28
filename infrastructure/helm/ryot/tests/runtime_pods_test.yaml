@@ -2,6 +2,8 @@ suite: runtime test pods
 release:
   name: ryot
   namespace: default
+set:
+  config.frontendUrl: https://ryot.example.com
 tests:
   - it: defines the http connection test as a helm test hook
     templates:

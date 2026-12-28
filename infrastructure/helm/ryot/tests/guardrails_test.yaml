@@ -4,6 +4,8 @@ templates:
 release:
   name: ryot
   namespace: default
+set:
+  config.frontendUrl: https://ryot.example.com
 tests:
   # ---- image / service ----
   - it: fails when image.repository is empty
@@ -59,6 +61,15 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "securityContext.readOnlyRootFilesystem must be false for launcher records and application files"
+
+  - it: fails when the address people open Ryot at is missing
+    set:
+      config.frontendUrl: ""
+      secret.adminAccessToken.value: tok
+      postgres.auth.password: pw
+    asserts:
+      - failedTemplate:
+          errorPattern: "config.frontendUrl is required"
 
   # ---- admin token / pro key ----
   - it: fails when admin access token is missing
