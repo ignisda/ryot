@@ -283,12 +283,19 @@ const rewritePropertyAssets = (
 					rewritten.push(next);
 				}
 			}
+			const minimum = definition.validation?.minItems ?? 0;
+			if (rewritten.length < value.length && rewritten.length < minimum) {
+				return yield* new DataReferenceError({
+					code: "missing_reference_mapping",
+					message: `Missing asset reference mappings leave fewer than ${minimum} items in a list`,
+				});
+			}
 			return rewritten;
 		}
 		return value;
 	});
 
-/** `omit` leaves out an optional asset without a mapping instead of failing. */
+/** `omit` leaves out an optional asset without a mapping instead of failing, unless its list needs it. */
 export const rewriteManagedAssetLocators = Effect.fn(function* (
 	value: JsonObject,
 	schema: PropertySchema<unknown>,

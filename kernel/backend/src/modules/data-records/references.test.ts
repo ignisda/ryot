@@ -210,5 +210,26 @@ it.effect("leaves out only optional images without a mapping when asked to", () 
 			yield* Effect.exit(rewriteManagedAssetLocators(properties, requiredSchema, mapping, "omit")),
 			unmapped,
 		);
+
+		const list = (minItems: number, images = properties.details.images) =>
+			rewriteManagedAssetLocators(
+				{ images },
+				{
+					fields: {
+						images: { ...imagesSchema.fields.details.properties.images, validation: { minItems } },
+					},
+				},
+				mapping,
+				"omit",
+			);
+		expect((yield* list(2))["images"]).toHaveLength(2);
+		expect((yield* list(3, [remote]))["images"]).toEqual([remote]);
+		assertExitFails(
+			yield* Effect.exit(list(3)),
+			new DataReferenceError({
+				code: "missing_reference_mapping",
+				message: "Missing asset reference mappings leave fewer than 3 items in a list",
+			}),
+		);
 	}),
 );
