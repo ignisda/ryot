@@ -64,6 +64,7 @@ type HoistedSource = {
 type AggregateGroup = {
 	readonly alias: string;
 	readonly scope: PlannedScope;
+	readonly readsOwnTables: boolean;
 	readonly query: CorrelatedQuerySet;
 	readonly guard: undefined | Predicate;
 	readonly measures: ReadonlyMap<
@@ -75,6 +76,7 @@ type AggregateGroup = {
 type FirstGroup = {
 	readonly alias: string;
 	readonly scope: PlannedScope;
+	readonly readsOwnTables: boolean;
 	readonly query: CorrelatedQuerySet;
 	readonly guard: undefined | Predicate;
 	readonly orderBy: FirstExpression["orderBy"];
@@ -542,6 +544,14 @@ const planScope = (
 				] as const,
 		),
 	]);
+	const readsOwnTables = (query: CorrelatedQuerySet, extras: readonly Node[], reads: Reads) => {
+		const guard = readsGuard(reads);
+		const read = new Map<string, Set<string>>();
+		for (const node of [...querySetNodes(query), ...extras, ...(guard ? [guard] : [])]) {
+			collectColumns(node, read);
+		}
+		return [...tables.keys()].some((alias) => read.has(alias));
+	};
 	scope.groups = new Map(
 		[...fused].map(([key, group], index) => [
 			key,
@@ -549,6 +559,11 @@ const planScope = (
 				query: group.query,
 				guard: readsGuard(group.reads),
 				alias: `aggregate${id}_${index}`,
+				readsOwnTables: readsOwnTables(
+					group.query,
+					[...group.measures.values()].flatMap(aggregationNodes),
+					group.reads,
+				),
 				measures: new Map(
 					[...group.measures].map(([measureKey, aggregation], measure) => [
 						measureKey,
@@ -582,6 +597,11 @@ const planScope = (
 						valueKey,
 						{ select, alias: `v${value}` },
 					]),
+				),
+				readsOwnTables: readsOwnTables(
+					group.expr.query,
+					[...group.values.values(), ...group.expr.orderBy.map((order) => order.expr)],
+					group.reads,
 				),
 				scope: planScope(
 					planner,
