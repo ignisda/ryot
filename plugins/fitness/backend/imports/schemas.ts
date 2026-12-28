@@ -1,7 +1,6 @@
 import { sandboxScratchManifestSchema } from "@ryot-io/plugin-backend-sdk/filesystem";
 import {
 	genericImportFailureSchema,
-	genericImportWorkflowResultSchema,
 	genericImportWriteItemSchema,
 	importSortedRunSchema,
 	ingestionArtifactsSchema,
@@ -81,7 +80,6 @@ export const FitnessApplicationInput = Schema.Struct({
 	offset: count,
 	ordinal: count,
 	completed: count,
-	issueLimit: count,
 	runId: Schema.String,
 	command: LifecycleCommand,
 	run: importSortedRunSchema,
@@ -97,7 +95,6 @@ export const FitnessApplicationOutput = Schema.Struct({
 	completed: count,
 	done: Schema.Boolean,
 	advancedAt: Schema.String,
-	issues: genericImportWorkflowResultSchema.fields.issues,
 });
 
 export const FitnessMergeInput = Schema.Struct({
