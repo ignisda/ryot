@@ -119,13 +119,14 @@ const sections = [
 				<p>
 					Paddle or Polar processes payments. We keep your email, purchase references and
 					subscription status to manage access and meet billing obligations. Our email provider
-					delivers sign-in codes and receipts.
+					delivers sign-in codes, receipts and support notifications.
 				</p>
 				<p>
 					Support tickets include your email, product, subject and messages. We send email
-					notifications with a link to the conversation. We delete tickets 90 days after closure.
-					Reopening a ticket restarts that period when you close it again. Keep passwords, access
-					keys and private records out of requests.
+					notifications with the subject, the new message and a link to the conversation. We delete
+					tickets 90 days after closure, but emails we already sent aren’t deleted. Reopening a
+					ticket restarts that period when you close it again. Keep passwords, access keys and
+					private records out of requests.
 				</p>
 				<p>
 					The Ryot team reviews reports about shared titles and plugins on Cloud. On a self-hosted

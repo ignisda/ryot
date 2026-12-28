@@ -19,8 +19,8 @@ and support admin sessions and prevents decryption of pending billing and deleti
 Support tickets live on the website. Customers sign in to open and answer tickets at `/support`. The
 support admin unlocks `/admin` with `SERVER_ADMIN_ACCESS_TOKEN`. Customers select Cloud, self-hosted
 or general when opening a ticket. The form defaults to the only product in their purchase history,
-or general otherwise. Notification emails contain a ticket number and a link. Subjects and messages
-stay on the website. Closed tickets disappear after 90 days. Cleanup runs at startup and hourly.
+or general otherwise. Notification emails contain the ticket number, its subject, the new message
+and a link. Closed tickets disappear after 90 days. Cleanup runs at startup and hourly.
 Reopening stops expiry until the next close.
 
 ## Independent purchases
