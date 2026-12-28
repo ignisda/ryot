@@ -679,6 +679,10 @@ impl Executor {
                 .external
                 .load(Ordering::SeqCst)
                 .max(budget.peak.load(Ordering::SeqCst)) as u64,
+            cpu_ms: state
+                .meter
+                .as_ref()
+                .map_or(0, |meter| meter.cpu().as_millis() as u64),
             cpu_wait_ms: lease.waited_ms(),
         };
         (outcome, console, usage)

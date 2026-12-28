@@ -30,8 +30,8 @@ import { SANDBOX_LIMITS, sandboxWorkflowJournalByteError } from "@ryot-io/sandbo
 import { sha256Base64Url, sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { jsonByteLength, jsonValueEquals, stableStringify } from "@ryot-io/ts-utils/json";
 import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
-import { Cause, Context, DateTime, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
-import { DurableClock, DurableDeferred, Workflow } from "effect/workflow";
+import { Cause, Context, DateTime, Effect, Exit, Layer, Option, Schema } from "effect";
+import { DurableDeferred, Workflow } from "effect/workflow";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import type { DurableSchema } from "#boot/workflow-engine";
@@ -66,12 +66,7 @@ import {
 	SandboxWorkflowReferenceRegistrationError,
 	SandboxWorkflowReferenceRepository,
 } from "../registry/workflow-references";
-import {
-	recordedSandboxReplay,
-	sandboxRecoveryExecutionId,
-	type SandboxReplayInput,
-	type SandboxReplayResult,
-} from "./replay";
+import { replayPinnedSandbox, type SandboxReplayInput, type SandboxReplayResult } from "./replay";
 import {
 	type SandboxExecutionResult,
 	SandboxExecutionResult as SandboxExecutionResultSchema,
@@ -366,25 +361,6 @@ export class SandboxWorkflowPinning extends Context.Service<SandboxWorkflowPinni
 ) {
 	static readonly layer = Layer.effect(this, this.make);
 }
-
-const replayPinnedSandbox = Effect.fn("replayPinnedSandbox")(function* (
-	payload: SandboxReplayInput,
-) {
-	for (let attempt = 0; ; attempt++) {
-		const result = yield* recordedSandboxReplay({ ...payload, recoveryAttempt: attempt }).pipe(
-			Effect.asSome,
-			Effect.catchTag("SandboxRecoverySuspended", () => Effect.succeedNone),
-		);
-		if (Option.isSome(result)) {
-			return result.value;
-		}
-		yield* DurableClock.sleep({
-			duration: "60 seconds",
-			inMemoryThreshold: Duration.millis(1),
-			name: sandboxRecoveryExecutionId(payload.executionId, attempt),
-		});
-	}
-});
 
 export const sandboxWorkflowChildExecutionId = (executionId: string, name: string, index: number) =>
 	`${executionId}-child-${name.replaceAll(/[^a-zA-Z0-9._-]/g, "-")}-${index}`;

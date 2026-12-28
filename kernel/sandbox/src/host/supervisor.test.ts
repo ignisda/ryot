@@ -306,7 +306,7 @@ const makeRecordingHarness = Effect.gen(function* () {
 				generation: run.generation,
 				console: { entries: [], truncated: false },
 				outcome: { value: null, status: "completed" },
-				usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
+				usage: { cpuMs: 0, cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 			} satisfies DoneFrame).pipe(Effect.asVoid),
 		emit: (generation, frame) => {
 			const record = recordFor(generation);
@@ -1294,7 +1294,7 @@ supervisorTest(
 					generation: run.generation,
 					outcome: { status: "cancelled" },
 					console: { entries: [], truncated: false },
-					usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
+					usage: { cpuMs: 0, cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 				});
 				expect((yield* Fiber.join(runFiber)).done.outcome).toEqual({ status: "cancelled" });
 				expect(connection.finalized).toBe(false);
@@ -1335,7 +1335,7 @@ supervisorTest("admits honest maximum concurrency under per-handle bounds", () =
 				generation: run.generation,
 				outcome: { status: "cancelled" },
 				console: { entries: [], truncated: false },
-				usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
+				usage: { cpuMs: 0, cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 			});
 			const failure = yield* Effect.flip(Fiber.join(runFiber));
 			expect(failure.message).toBe("Sandbox sidecar returned an invalid execution payload");

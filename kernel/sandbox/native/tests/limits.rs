@@ -204,8 +204,16 @@ fn array_buffers_a_script_has_let_go_of_do_not_count_against_it() {
 }
 
 #[test]
-fn execution_usage_reports_peak_heap_and_external_memory() {
+fn execution_usage_reports_cpu_time_and_peak_heap_and_external_memory() {
     let mut sidecar = support::spawn(Tier::Core, &[]);
+    let looping = sidecar.execute_with(
+        Tier::Core,
+        "export default () => { for (;;); }",
+        Value::Null,
+        tight(),
+    );
+    assert_eq!(limit_of(&looping.outcome), Some(LimitKind::Cpu));
+    assert!(looping.usage.cpu_ms >= 500, "{:?}", looping.usage);
     let idle = sidecar.execute(Tier::Core, "export default () => 1", Value::Null);
     let allocating = sidecar.execute(
         Tier::Core,
@@ -282,6 +290,7 @@ fn ordinary_host_waits_count_toward_script_deadline() {
         limits.clone(),
     );
     assert_eq!(idle.limit(), LimitKind::Deadline);
+    assert!(idle.usage.cpu_ms < 200, "{:?}", idle.usage);
 
     sidecar.start_limited(
         "waits",

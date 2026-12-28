@@ -73,7 +73,10 @@ The current step's private call driver runs from the start on each activation. E
 inside the activation: it reserves a sandbox lease on the step's lane, runs over the journal the
 execution has recorded so far, and records its outcome as a `workflow_step` deferred, so a later
 activation reuses the outcome instead of running the script again. A defect or interruption records
-nothing, and the next activation runs the replay again. Sandbox admission decides which run goes
+nothing, and the next activation runs the replay again. A replay that ran out of time after using less
+than half of its processor time was kept from running by a busy server: it is tried again after 15
+seconds, up to three times, each attempt recorded as its own step. A replay that used its processor
+time itself fails at once. Sandbox admission decides which run goes
 first. Recovery state is cleared once the outcome is recorded. A step's script logs and replay metric
 are recorded once, by the activation that first observes its result; the metric's duration is the
 run's own.

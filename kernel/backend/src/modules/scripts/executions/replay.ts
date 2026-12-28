@@ -1,4 +1,4 @@
-import { SandboxRunError } from "@ryot-io/contract/errors";
+import { SandboxRunError, TimeoutError } from "@ryot-io/contract/errors";
 import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecycle";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import {
@@ -12,8 +12,8 @@ import { memorySandboxJournal } from "@ryot-io/sandbox/host/pinned-journal";
 import { SandboxRecoveryIdentity } from "@ryot-io/sandbox/host/recovery-store";
 import { SidecarRecoverySuspended } from "@ryot-io/sandbox/host/supervisor";
 import { encodeUnknownJson } from "@ryot-io/ts-utils/json";
-import { Cause, Effect, Exit, Option, Schema } from "effect";
-import { DurableDeferred } from "effect/workflow";
+import { Cause, Duration, Effect, Exit, Option, Schema } from "effect";
+import { DurableClock, DurableDeferred } from "effect/workflow";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import type { ScriptExecutionPrincipal } from "#modules/scripts/authorization/principal";
@@ -54,20 +54,34 @@ const SandboxReplayResult = Schema.Struct({
 });
 export type SandboxReplayResult = Schema.Schema.Type<typeof SandboxReplayResult>;
 
+/** The script ran out of time with little work done, so another attempt may succeed. */
+class SandboxReplayStalled extends Schema.TaggedError<
+	SandboxReplayStalled,
+	{ readonly brand: unique symbol }
+>()("SandboxReplayStalled", { message: Schema.String }) {}
+
 export class SandboxRecoverySuspended extends Schema.TaggedError<
 	SandboxRecoverySuspended,
 	{ readonly brand: unique symbol }
 >()("SandboxRecoverySuspended", { instance: Schema.String }) {}
 
-export const sandboxRecoveryExecutionId = (executionId: string, attempt: number) =>
+const sandboxRecoveryExecutionId = (executionId: string, attempt: number) =>
 	`${executionId}-recovery-${attempt}`;
 
-const SandboxReplayError = Schema.Union([SandboxRunError, SandboxRecoverySuspended]);
+const SandboxReplayError = Schema.Union([
+	SandboxRunError,
+	SandboxReplayStalled,
+	SandboxRecoverySuspended,
+]);
 
-const toReplayError = (error: unknown) =>
-	error instanceof SandboxRunError || error instanceof SandboxRecoverySuspended
+const toReplayError = (error: unknown) => {
+	if (error instanceof TimeoutError) {
+		return new SandboxReplayStalled({ message: error.message });
+	}
+	return error instanceof SandboxRunError || error instanceof SandboxRecoverySuspended
 		? error
 		: infrastructureRunError(error);
+};
 
 const replayKey = ({ executionId, recoveryAttempt }: SandboxReplayInput) =>
 	recoveryAttempt === undefined || recoveryAttempt === 0
@@ -217,4 +231,38 @@ export const recordedSandboxReplay = Effect.fn("recordedSandboxReplay")(function
 		yield* sandbox.completeRecovery(result.recovery);
 	}
 	return result;
+});
+
+const STALLED_REPLAY_RETRIES = 3;
+
+/**
+ * Runs a replay until it has an outcome. Each attempt is its own step, so an activation that
+ * follows a pause continues with the next one.
+ */
+export const replayPinnedSandbox = Effect.fn("replayPinnedSandbox")(function* (
+	input: SandboxReplayInput,
+) {
+	let stalls = 0;
+	for (let attempt = 0; ; attempt++) {
+		const outcome = yield* recordedSandboxReplay({ ...input, recoveryAttempt: attempt }).pipe(
+			Effect.map((result) => ({ result })),
+			Effect.catchTags({
+				SandboxRecoverySuspended: () => Effect.succeed({ pause: Duration.seconds(60) }),
+				SandboxReplayStalled: ({ message }) => {
+					stalls += 1;
+					return stalls > STALLED_REPLAY_RETRIES
+						? Effect.fail(new SandboxRunError({ message, kind: "timeout" }))
+						: Effect.succeed({ pause: Duration.seconds(15) });
+				},
+			}),
+		);
+		if ("result" in outcome) {
+			return outcome.result;
+		}
+		yield* DurableClock.sleep({
+			duration: outcome.pause,
+			inMemoryThreshold: Duration.millis(1),
+			name: sandboxRecoveryExecutionId(input.executionId, attempt),
+		});
+	}
 });

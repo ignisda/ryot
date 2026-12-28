@@ -82,6 +82,17 @@ export const selectSandboxHostFunctions = (
 	return selected;
 };
 
+/** A `TimeoutError` means that the script hardly got to run, so running it again may succeed. */
+export const timeBudgetFailure = ({
+	cpuMs,
+}: Pick<(typeof SidecarDoneFrame.Type)["usage"], "cpuMs">) =>
+	cpuMs * 2 < SANDBOX_LIMITS.isolate.cpuMs
+		? new TimeoutError({ message: "Sandbox execution exceeded its time budget" })
+		: new SandboxRunError({
+				kind: "timeout",
+				message: "Sandbox execution used up its processor time",
+			});
+
 export class SandboxExecutor extends Context.Service<SandboxExecutor>()(
 	"@ryot-io/sandbox/host/executor/SandboxExecutor",
 	{
@@ -243,9 +254,7 @@ export class SandboxExecutor extends Context.Service<SandboxExecutor>()(
 												(outcome.status === "limit" &&
 													(outcome.limit === "cpu" || outcome.limit === "deadline"))
 											) {
-												return yield* new TimeoutError({
-													message: "Sandbox execution exceeded its time budget",
-												});
+												return yield* timeBudgetFailure(done.usage);
 											}
 											if (outcome.status !== "completed") {
 												return yield* new SandboxRunError({
@@ -327,7 +336,9 @@ export class SandboxExecutor extends Context.Service<SandboxExecutor>()(
 									responseBytes: 0,
 									durationMs: Math.max(1, (yield* Clock.currentTimeMillis) - executionStartedAt),
 									outcome:
-										Option.isSome(error) && error.value instanceof TimeoutError
+										Option.isSome(error) &&
+										(error.value instanceof TimeoutError ||
+											(error.value instanceof SandboxRunError && error.value.kind === "timeout"))
 											? "timeout"
 											: "failure",
 								}),

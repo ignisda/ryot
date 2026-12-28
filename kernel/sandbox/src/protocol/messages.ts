@@ -330,11 +330,6 @@ export const SidecarDoneFrame = Schema.Struct({
 	...envelope,
 	outcome: SidecarOutcome,
 	type: Schema.Literal("done"),
-	usage: Schema.Struct({
-		heapBytes: boundedInt({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
-		cpuWaitMs: boundedInt({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
-		externalBytes: boundedInt({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
-	}),
 	console: Schema.Struct({
 		truncated: Schema.Boolean,
 		entries: Schema.Array(
@@ -343,6 +338,12 @@ export const SidecarDoneFrame = Schema.Struct({
 				level: Schema.Literals(["debug", "info", "log", "warn", "error"]),
 			}),
 		).check(Schema.isMaxLength(SIDECAR_PROTOCOL_LIMITS.consoleEntries)),
+	}),
+	usage: Schema.Struct({
+		cpuMs: boundedInt({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+		heapBytes: boundedInt({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+		cpuWaitMs: boundedInt({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+		externalBytes: boundedInt({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
 	}),
 });
 
