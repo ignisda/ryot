@@ -89,7 +89,7 @@ describe("classifyAccountCleanliness", () => {
 		).toBeNull();
 	});
 
-	it("ignores the reporting zone chosen at account creation", () => {
+	it("ignores the time zone and language taken from the device at account creation", () => {
 		expect(
 			classifyAccountCleanliness(
 				cleanState({
@@ -99,6 +99,7 @@ describe("classifyAccountCleanliness", () => {
 						pluginPublisher: null,
 						preferences: {
 							...defaultUserPreferences,
+							interfaceLocale: "en-US",
 							reportingTimeZone: TimeZone.make("America/New_York"),
 						},
 					},

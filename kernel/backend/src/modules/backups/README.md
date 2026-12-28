@@ -64,9 +64,9 @@ snapshots. Non-reconstructible unmanaged dependencies also retain snapshots. Sou
 never select destination rows. Generated translation overlays, properties/assets belonging only
 to compact references, and events declared as transient user-state evidence are omitted.
 
-The timezone preference is restored like any other preference. The zone chosen at account creation
-does not make a restore target unclean; the archived preference replaces it. Other non-default
-account preferences still make the target unclean.
+The timezone and interface language are restored like any other preference. The app sets both from the
+device when an account is created or first opened, so they do not make a restore target unclean; the
+archived preferences replace them. Other non-default account preferences still make the target unclean.
 
 ## Streaming
 
