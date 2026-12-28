@@ -2,6 +2,7 @@ import { SandboxRunError } from "@ryot-io/contract/errors";
 import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecycle";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import {
+	workflowHostRequestSchema,
 	type WorkflowReplayJournalEntry,
 	workflowReplayJournalEntrySchema,
 } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
@@ -51,6 +52,8 @@ const SandboxReplayResult = Schema.Struct({
 	...SandboxExecutionResult.fields,
 	pendingInline: Schema.Array(ScriptInlineProgress),
 	inline: Schema.Array(workflowReplayJournalEntrySchema),
+	/** Set when the sidecar stopped mid-run: the batch that was settling, for the workflow to settle. */
+	interrupted: Schema.optional(Schema.Array(workflowHostRequestSchema)),
 });
 export type SandboxReplayResult = Schema.Schema.Type<typeof SandboxReplayResult>;
 
@@ -162,6 +165,7 @@ export const executeSandboxReplay = Effect.fn("executeSandboxReplay")(function* 
 				harvest: result.harvest,
 				recovery: result.recovery,
 				status: "completed" as const,
+				...("interrupted" in result ? { interrupted: result.interrupted } : {}),
 				error:
 					result.error === null ? null : stampSandboxExecutionError(input.principal, result.error),
 			};

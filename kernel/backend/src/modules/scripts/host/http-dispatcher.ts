@@ -7,6 +7,7 @@ import {
 	workflowDurableResultSchema,
 } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
 import { SandboxExecutionAuthority } from "@ryot-io/sandbox/host/authority";
+import { isRepeatableHttpCall } from "@ryot-io/sandbox/host/host-execution-policy";
 import { toSandboxHostError } from "@ryot-io/sandbox/host/invocation";
 import type { SandboxShortWait } from "@ryot-io/sandbox/host/short-wait";
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
@@ -252,8 +253,6 @@ const networkAttemptLogLevel = (choice: SandboxHttpServerChoice, result: Workflo
 	return typeof status === "number" && status < 500 ? "Debug" : "Warn";
 };
 
-const IDEMPOTENT_HTTP_METHODS = new Set(["GET", "PUT", "HEAD", "DELETE", "OPTIONS"]);
-
 const retryAfterMs = (headers: Readonly<Record<string, string>>, responseTimeMs: number) => {
 	const retryAfter = Object.entries(headers).find(
 		([name]) => name.toLowerCase() === "retry-after",
@@ -299,9 +298,6 @@ const transientDelayMs = (
 			exponentialBackoffMs(retry, limit),
 	);
 };
-
-const retriesTransientFailures = (hop: SandboxHttpHop) =>
-	hop.idempotent ?? IDEMPOTENT_HTTP_METHODS.has(hop.method);
 
 const makeHttpCalls = Effect.gen(function* () {
 	const httpClient = yield* HttpClient.HttpClient;
@@ -565,7 +561,7 @@ const makeHttpCalls = Effect.gen(function* () {
 			if (
 				Schema.is(SandboxHttpTransientResult)(result) &&
 				retry <= SANDBOX_LIMITS.http.transientRetries &&
-				retriesTransientFailures(current)
+				isRepeatableHttpCall(current.method, current.idempotent)
 			) {
 				const delayMs = transientDelayMs(result, attempted.responseTimeMs, retry);
 				if (!settlement.retriesAfter(delayMs)) {

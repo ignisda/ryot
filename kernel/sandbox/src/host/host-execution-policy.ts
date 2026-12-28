@@ -6,6 +6,7 @@ import type { SandboxHostCapability } from "@ryot-io/contract/modules/scripts/wi
 import { isSandboxHostCapability } from "@ryot-io/contract/modules/scripts/wire";
 import type { sandboxHostContracts } from "@ryot-io/plugin-backend-sdk/core";
 import { PAGE_BUDGET_BYTES } from "@ryot-io/ryotql/paging";
+import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
 
 import { KiB, MiB, SANDBOX_LIMITS } from "../protocol/limits";
 import { SANDBOX_JSON_GRAPH_FACTOR } from "./json-bytes";
@@ -103,6 +104,24 @@ export const sandboxHostPermit = (capability: SandboxHostCapability) => {
 	const policy = policyFor(capability);
 	return policy !== null && "permit" in policy ? policy.permit : "ordinary";
 };
+
+const IDEMPOTENT_HTTP_METHODS = new Set(["GET", "PUT", "HEAD", "DELETE", "OPTIONS"]);
+
+export const isRepeatableHttpCall = (method: string, idempotent: boolean | undefined) =>
+	idempotent ?? IDEMPOTENT_HTTP_METHODS.has(method.trim().toUpperCase());
+
+export const isRepeatableHostCall = (
+	capability: string,
+	[method, , options]: ReadonlyArray<unknown>,
+) =>
+	capability !== "httpCall" ||
+	typeof method !== "string" ||
+	isRepeatableHttpCall(
+		method,
+		isObjectRecord(options) && typeof options["idempotent"] === "boolean"
+			? options["idempotent"]
+			: undefined,
+	);
 
 // An inline batch settles while its run keeps its lease, so it takes only activities, which run no script.
 export const sandboxInlineDurableCapabilities = (principal: SandboxPrincipal) =>

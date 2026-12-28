@@ -9,7 +9,7 @@ import { layer } from "@ryot-io/testing/effect-test";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { Clock, Deferred, Effect, Fiber, Layer, Queue, Schema } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Schema } from "effect";
 
 import { SANDBOX_LIMITS } from "../protocol/limits";
 import { SandboxInvocationSchema, type SidecarRunFrame } from "../protocol/messages";
@@ -416,16 +416,13 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 				Effect.gen(function* () {
 					const store = yield* SandboxRecoveryStore;
 					const track = yield* trackNativeKeys;
-					const parked = yield* Queue.unbounded<void>();
-					const release = yield* Deferred.make<void>();
 					let committedDispatches = 0;
-					let interrupted = 0;
 					const compiled = yield* compileTestScript(
 						definition(
 							testExecutionId("victim"),
 							`(input, host) => Effect.gen(function* () {
   const committed = yield* host.getCachedValue("committed");
-  if (input.mode === "park") yield* host.getCachedValue("park");
+  if (input.mode === "park") yield* Effect.sleep("3 seconds");
   return committed;
 })`,
 						),
@@ -478,20 +475,7 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 								replayJournal: yield* memoryPinnedJournal(prefix),
 								inlineDurableHost: {
 									capabilities: ["getCachedValue"],
-									settle: (requests) => {
-										expect(requests).toMatchObject([
-											{ index: 1, name: "getCachedValue", args: { args: ["park"] } },
-										]);
-										return Queue.offer(parked, undefined).pipe(
-											Effect.andThen(Deferred.await(release)),
-											Effect.as(requests.map(() => ({ value: null, state: "success" as const }))),
-											Effect.onInterrupt(() =>
-												Effect.sync(() => {
-													interrupted++;
-												}),
-											),
-										);
-									},
+									settle: () => Effect.die("the committed prefix is replayed"),
 								},
 							},
 						),
@@ -533,11 +517,20 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 					let instance = "";
 					yield* Effect.scoped(
 						Effect.gen(function* () {
+							const evidence = yield* NativeRecoveryEvidence;
 							const supervisor = yield* SandboxSidecarSupervisor.make;
 							instance = (yield* supervisor.locate(victim.principal)).instance;
+							const before = evidence.sent.length;
+							const victimRuns = () =>
+								evidence.sent
+									.slice(before)
+									.filter(
+										({ frame }) =>
+											frame.type === "run" && frame.module.sha256 === victim.principal.contentHash,
+									);
 							const fiber = yield* runSupervisedNative(supervisor, victim).pipe(Effect.forkScoped);
 							for (const [index, culprit] of culprits.entries()) {
-								yield* Queue.take(parked);
+								yield* awaitSent(evidence, () => victimRuns().length > index);
 								if (index === 3) {
 									yield* expireQuarantine(ownerIdentity);
 								}
@@ -550,7 +543,6 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 							expect(
 								yield* store.read({ pinHash, instance, executionId: victim.executionId }),
 							).toEqual({ recoveries: 3, suspended: true });
-							expect(interrupted).toBe(4);
 						}),
 					);
 					yield* expireQuarantine(ownerIdentity);
@@ -565,7 +557,6 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 							);
 							expect(evidence.sent).toHaveLength(before);
 							yield* runSupervisedNative(reconstructed, healthy);
-							yield* Deferred.succeed(release, undefined);
 							const result = yield* runSupervisedNative(reconstructed, victim);
 							expect(result).toMatchObject({
 								success: true,
@@ -590,6 +581,84 @@ layer(Layer.provideMerge(nativeRecoveryLayer, BunCrypto.layerSecureRandom), {
 					expect((yield* SandboxSidecarAdmission).snapshot().runs).toBe(0);
 				}),
 			),
+	);
+
+	test.effect("keeps what the host did for a run whose sidecar stops", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const evidence = yield* NativeRecoveryEvidence;
+				const track = yield* trackNativeKeys;
+				const supervisor = yield* SandboxSidecarSupervisor.make;
+				const parked = yield* Deferred.make<void>();
+				const release = yield* Deferred.make<void>();
+				const sent: Array<unknown> = [];
+				const compiled = yield* compileTestScript(
+					definition(
+						testExecutionId("writer"),
+						`(_input, host) => Effect.gen(function* () {
+  yield* host.setCachedValue("first", 1, 60);
+  yield* host.setCachedValue("second", 2, 60);
+  return "written";
+})`,
+					),
+				);
+				const owner = UserId.make(testExecutionId("writer-owner"));
+				const writer = (journal: Parameters<typeof memoryPinnedJournal>[0]) =>
+					Effect.map(memoryPinnedJournal(journal), (replayJournal) =>
+						asPlugin(
+							nativeInput(
+								compiled,
+								testExecutionId("writer"),
+								{ mode: "write" },
+								{
+									replayJournal,
+									lane: "background",
+									workflowExecutionId: "native-writer-workflow",
+									inlineDurableHost: {
+										capabilities: ["setCachedValue"],
+										settle: (requests) =>
+											Effect.gen(function* () {
+												sent.push(...requests.map(({ args }) => args.args[0]));
+												if (sent.length === 2) {
+													yield* Deferred.succeed(parked, undefined);
+													yield* Deferred.await(release);
+												}
+												return requests.map(() => ({ value: null, state: "success" as const }));
+											}),
+									},
+								},
+							),
+							owner,
+						),
+					);
+				const first = yield* writer([]);
+				yield* track(first);
+				const fiber = yield* runSupervisedNative(supervisor, first).pipe(Effect.forkScoped);
+				yield* Deferred.await(parked);
+				const located = yield* supervisor.locate(first.principal);
+				const connection = evidence.connections.findLast(
+					({ sidecar }) => sidecar === sandboxSidecarKind(located),
+				);
+				assert(connection !== undefined);
+				yield* Effect.flip(killNativeConnection(connection.connection));
+				yield* Deferred.succeed(release, undefined);
+				const stopped = yield* Fiber.join(fiber);
+				expect(stopped).toMatchObject({
+					interrupted: [],
+					pendingInline: [],
+					recovery: undefined,
+					inline: [{ request: { index: 0 } }, { request: { index: 1 } }],
+				});
+
+				const resumed = yield* writer(stopped.inline);
+				yield* track(resumed);
+				expect(yield* runSupervisedNative(supervisor, resumed)).toMatchObject({
+					success: true,
+					value: { state: "completed", output: { output: "written" } },
+				});
+				expect(sent).toEqual(["first", "second"]);
+			}),
+		),
 	);
 
 	test.effect(

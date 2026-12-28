@@ -107,6 +107,12 @@ Artifact reads use 1 MiB slices; scratch writes are limited to 256 KiB. Before d
 
 ## Recovery
 
+A run that was not at fault when its process stopped never makes the host repeat work. A workflow run
+returns as interrupted, with its settled inline entries and the batch that was still settling, which
+the host finishes first; the workflow continues from them. A run without a journal fails as
+`external-uncertain` once it sent a request that is not safe to repeat. Only a run that had its host do
+nothing of the kind runs again, as described below.
+
 Recovery state, restart backoff and the healthy epoch belong to one process key, so a user-trust
 process failing affects only its owner's runs. `SandboxStateStore` holds sidecar recovery state with
 a failure count capped at three. State exists only once a collateral failure is recorded: reads of a

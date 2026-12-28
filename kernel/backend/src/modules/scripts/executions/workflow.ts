@@ -1091,15 +1091,18 @@ export const runScriptExecutionWorkflowBody = Effect.fn("ScriptExecutionWorkflow
 					`${replay.error.phase}: ${replay.error.message}`,
 				);
 			}
-			const observed = yield* observeWorkflowReplay(
-				replay.value,
-				journal.entries,
-				replay.inline,
-				pin.principal,
-				pin.principal.metadata,
-				step,
-				(state) => recordObservedReplay(replay, step, state === "checkpoint" ? "completed" : state),
-			);
+			const observed: ObservedWorkflowReplay = replay.interrupted
+				? { state: "pending", requests: replay.interrupted.map((request) => ({ request })) }
+				: yield* observeWorkflowReplay(
+						replay.value,
+						journal.entries,
+						replay.inline,
+						pin.principal,
+						pin.principal.metadata,
+						step,
+						(state) =>
+							recordObservedReplay(replay, step, state === "checkpoint" ? "completed" : state),
+					);
 			const pending = yield* validatePendingInline(replay, observed);
 			if (journal.entries.length + replay.inline.length > SANDBOX_WORKFLOW_MAX_STEPS) {
 				break;

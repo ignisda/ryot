@@ -209,6 +209,65 @@ layer(gateLayer)((test) => {
 		),
 	);
 
+	test.effect("hands over the batch a detached run left unfinished", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const gate = yield* SandboxHostCallGate;
+				const started = yield* Deferred.make<void>();
+				const release = yield* Deferred.make<void>();
+				const input = settlementInput((requests, _wait, checkpoint) =>
+					Effect.gen(function* () {
+						const [request] = requests;
+						assert(request !== undefined);
+						if (request.index === 0) {
+							return [{ value: "settled", state: "success" as const }];
+						}
+						yield* checkpoint({ request, _tag: "Completed", value: "half-settled" });
+						yield* Deferred.succeed(started, undefined);
+						yield* Deferred.await(release);
+						return null;
+					}),
+				);
+				const registration = yield* gate.register(makeOptions(input));
+				yield* registration.dispatch(yield* singleInlineBatch(0));
+				const requests = [yield* cachedValueRequest(1), yield* cachedValueRequest(2)];
+				yield* registration
+					.dispatch(yield* makeFrame(1, "inlineBatch", { requests }))
+					.pipe(Effect.forkScoped);
+				yield* Deferred.await(started);
+				yield* registration.detach;
+				const refused = yield* registration.dispatch(yield* makeFrame(2, "getCachedValue", []));
+				expect(frameValue(refused)).toMatchObject({ success: false });
+				const interrupted = yield* registration.interrupted.pipe(Effect.forkScoped);
+				yield* Deferred.succeed(release, undefined);
+				expect(yield* Fiber.join(interrupted)).toMatchObject({
+					requests,
+					inline: [{ request: { index: 0 }, value: { value: "settled" } }],
+					pendingInline: [{ request: { index: 1 }, value: "half-settled" }],
+				});
+			}),
+		),
+	);
+
+	test.effect("knows which host calls may run twice", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const gate = yield* SandboxHostCallGate;
+				const registration = yield* gate.register(
+					makeOptions(makeInput(["httpCall"]), { httpCall: successHostFunction() }),
+				);
+				const url = "https://example.com/submit";
+				yield* registration.dispatch(yield* makeFrame(0, "httpCall", ["GET", url]));
+				yield* registration.dispatch(
+					yield* makeFrame(1, "httpCall", ["POST", url, { idempotent: true }]),
+				);
+				expect(registration.repeatable()).toBe(true);
+				yield* registration.dispatch(yield* makeFrame(2, "httpCall", ["POST", url]));
+				expect(registration.repeatable()).toBe(false);
+			}),
+		),
+	);
+
 	test.effect("preserves host call session protections", () =>
 		Effect.gen(function* () {
 			const gate = yield* SandboxHostCallGate;

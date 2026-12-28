@@ -34,7 +34,11 @@ import type { HostResultProgress } from "./client";
 import { SandboxHostConfig } from "./config";
 import type { SandboxFileAccess } from "./file-access";
 import { type HostCallPermit, makeHostCallMemory } from "./host-call-memory";
-import { sandboxHostResultBytes, sandboxHostResultWireBytes } from "./host-execution-policy";
+import {
+	isRepeatableHostCall,
+	sandboxHostResultBytes,
+	sandboxHostResultWireBytes,
+} from "./host-execution-policy";
 import { SandboxInlineProgress } from "./inline-progress";
 import type { BoundHostFunction, SandboxRunInput } from "./invocation";
 import { encodedJsonBytes } from "./json-bytes";
@@ -112,9 +116,22 @@ export type SandboxHostCallGateOptions = {
 	readonly parentSpan: Tracer.AnySpan;
 	readonly apiFunctions: Readonly<Record<string, BoundHostFunction>>;
 };
+/** What the host did for a run whose sidecar stopped before the run could report it. */
+export type SandboxInterruptedRun = {
+	/** The batch that started but did not settle; `pendingInline` holds how far it came. */
+	readonly requests: ReadonlyArray<WorkflowHostRequest>;
+	readonly inline: ReadonlyArray<WorkflowReplayJournalEntry>;
+	readonly pendingInline: ReadonlyArray<SandboxInlineProgress>;
+};
 export type SandboxHostCallGateRegistration = {
+	/** False once a host call started that would do its work twice if the script ran again. */
+	readonly repeatable: () => boolean;
 	readonly close: Effect.Effect<void>;
+	/** Ends host calls like `close`, but keeps the evidence and lets a started inline batch settle. */
+	readonly detach: Effect.Effect<void>;
 	readonly journal: SandboxInvocationJournal;
+	/** Waits for the batch a detached run left behind. */
+	readonly interrupted: Effect.Effect<SandboxInterruptedRun>;
 	readonly pendingEntries: Effect.Effect<ReadonlyArray<SandboxInlineProgress>>;
 	readonly inlineEntries: Effect.Effect<ReadonlyArray<WorkflowReplayJournalEntry>>;
 	/** This run's part of the memory all host calls share. */
@@ -237,6 +254,7 @@ type RunState = {
 	readBytes: number;
 	readCount: number;
 	outstanding: number;
+	repeatable: boolean;
 	readonly expiresAt: number;
 	readonly pinnedCount: number;
 	totalJournalJsonBytes: number;
@@ -247,7 +265,9 @@ type RunState = {
 	readonly closed: Deferred.Deferred<void>;
 	gateFiles: undefined | SandboxFileAccess;
 	readonly drained: Deferred.Deferred<void>;
+	readonly detached: Deferred.Deferred<void>;
 	readonly inlineEncodedEntries: Uint8Array[];
+	unsettled: ReadonlyArray<WorkflowHostRequest>;
 	readonly hostCallBudget: SandboxHostCallBudget;
 	readonly journal: undefined | SandboxInvocationJournal;
 	readonly pendingEncodedEntries: Map<number, Uint8Array>;
@@ -269,18 +289,22 @@ const makeRunState = Effect.fnUntraced(function* (
 	const closed = yield* Deferred.make<void>();
 	const semaphore = yield* Semaphore.make(SANDBOX_LIMITS.bridge.concurrentHostCalls);
 	const drained = yield* Deferred.make<void>();
+	const detached = yield* Deferred.make<void>();
 	const state: RunState = {
 		closed,
 		drained,
 		journal,
+		detached,
 		semaphore,
 		waiting: 0,
 		readBytes: 0,
 		readCount: 0,
 		evidence: [],
+		unsettled: [],
 		journalSource,
 		outstanding: 0,
 		isClosed: false,
+		repeatable: true,
 		seenSequences: new Set(),
 		inlineEncodedEntries: [],
 		gateInput: options.input,
@@ -305,6 +329,7 @@ const clearBuffers = (state: RunState) => {
 		bytes.fill(0);
 	}
 	state.pendingEncodedEntries.clear();
+	state.unsettled = [];
 	state.seenSequences.clear();
 	state.gateInput = undefined;
 	state.gateFiles = undefined;
@@ -358,7 +383,13 @@ const raceClosed = (
 	state: RunState,
 	frame: SidecarHostCallFrameType,
 	effect: Effect.Effect<SidecarHostResultFrameType, GateError>,
-) => Effect.raceFirst(effect, Deferred.await(state.closed).pipe(Effect.as(closeResult(frame))));
+) =>
+	Effect.raceFirst(
+		effect,
+		Deferred.await(frame.name === "inlineBatch" ? state.closed : state.detached).pipe(
+			Effect.as(closeResult(frame)),
+		),
+	);
 
 const boundedHostCall = (
 	options: SandboxHostCallGateOptions,
@@ -540,6 +571,7 @@ const dispatchInlineBatch: GateAction = (state, options, frame, frameArgs, { gro
 				});
 			});
 
+		state.unsettled = requests;
 		const settled = yield* inline.settle(requests, state.shortWait, checkpoint).pipe(
 			Effect.timeoutOrElse({
 				orElse: () => Effect.succeed(null),
@@ -599,6 +631,7 @@ const dispatchInlineBatch: GateAction = (state, options, frame, frameArgs, { gro
 		}
 
 		state.inlineEncodedEntries.push(...encodedEntries);
+		state.unsettled = [];
 		for (const request of requests) {
 			state.pendingEncodedEntries.get(request.index)?.fill(0);
 			state.pendingEncodedEntries.delete(request.index);
@@ -643,6 +676,7 @@ const ordinaryDispatch: GateAction = (state, options, frame, frameArgs) =>
 		) {
 			return frameFailure(frame, "Sandbox host function is not available");
 		}
+		state.repeatable &&= isRepeatableHostCall(frame.name, parsed);
 		return yield* boundedHostCall(options, frame, frame.name, fn(parsed));
 	});
 
@@ -702,7 +736,9 @@ export class SandboxHostCallGate extends Context.Service<SandboxHostCallGate>()(
 						decodeProgressJson(decoder.decode(bytes)),
 					),
 				).pipe(Effect.orDie);
+				const detach = Effect.asVoid(Deferred.succeed(state.detached, undefined));
 				const close: Effect.Effect<void> = Effect.sync(() => {
+					Deferred.doneUnsafe(state.detached, Effect.void);
 					if (!state.isClosed) {
 						state.isClosed = true;
 						Deferred.doneUnsafe(state.closed, Effect.void);
@@ -721,7 +757,7 @@ export class SandboxHostCallGate extends Context.Service<SandboxHostCallGate>()(
 						if (frame.handle !== handle || frame.generation !== generation) {
 							return frameFailure(frame, "Sandbox host call identity does not match");
 						}
-						if (state.isClosed) {
+						if (yield* Deferred.isDone(state.detached)) {
 							return closeResult(frame);
 						}
 						if ((yield* Clock.currentTimeMillis) > state.expiresAt) {
@@ -889,6 +925,16 @@ export class SandboxHostCallGate extends Context.Service<SandboxHostCallGate>()(
 					),
 				).pipe(Effect.orDie);
 
+				const interrupted = state.semaphore.withPermits(SANDBOX_LIMITS.bridge.concurrentHostCalls)(
+					Effect.gen(function* () {
+						return {
+							requests: state.unsettled,
+							inline: yield* inlineEntries,
+							pendingInline: yield* pendingEntries,
+						};
+					}),
+				);
+
 				yield* Effect.acquireRelease(
 					Effect.gen(function* () {
 						const previous = registrations.get(key);
@@ -911,11 +957,14 @@ export class SandboxHostCallGate extends Context.Service<SandboxHostCallGate>()(
 				);
 				return {
 					close,
+					detach,
 					journal,
 					dispatch,
+					interrupted,
 					inlineEntries,
 					pendingEntries,
 					transientMemory: pool.snapshot,
+					repeatable: () => state.repeatable,
 				};
 			});
 

@@ -310,7 +310,9 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 					}
 				}
 				for (const run of generation.runs.values()) {
-					yield* run.gate.close;
+					yield* terminalFailure === undefined || terminalFailure.reason === "shutdown"
+						? run.gate.close
+						: run.gate.detach;
 				}
 				yield* generation.connection.close.pipe(
 					Effect.tapError(() =>
@@ -804,13 +806,32 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 							}),
 						);
 						yield* cancel.pipe(Effect.delay(SANDBOX_LIMITS.sidecar.absoluteMs), Effect.forkScoped);
-						const result = yield* Deferred.await(active.result).pipe(
+						const settled = yield* Deferred.await(active.result).pipe(
 							Effect.onInterrupt(() =>
 								Effect.sync(() => {
 									logical.cancelled = true;
 								}),
 							),
+							Effect.result,
 						);
+						if (Result.isFailure(settled)) {
+							const failure = settled.failure;
+							if (failure.reason === "shutdown" || failure.culprit === handle) {
+								return yield* failure;
+							}
+							if (!prepared.gate.repeatable()) {
+								return yield* new SandboxRunError({
+									kind: "external-uncertain",
+									message:
+										"Sandbox execution stopped after it sent a request that is not safe to repeat",
+								});
+							}
+							const interrupted = yield* prepared.gate.interrupted;
+							return interrupted.inline.length === 0 && interrupted.requests.length === 0
+								? yield* failure
+								: { ...interrupted, _tag: "Interrupted" as const };
+						}
+						const result = settled.success;
 						const usage = {
 							...result.done.usage,
 							tier: key.tier,
@@ -837,7 +858,7 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 						}
 						const finished = yield* prepared.finish(result.done);
 						yield* prepared.gate.close;
-						return { ...result, finished };
+						return { ...result, finished, _tag: "Finished" as const };
 					}),
 				).pipe(
 					Effect.ensuring(
@@ -933,20 +954,30 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 							}
 							const probing = entry.recovery?.candidates[0] === logical;
 							const result = yield* Effect.result(attempt(options, key, entry, logical));
+							const finished = Result.isSuccess(result) && result.success._tag === "Finished";
 							if (probing) {
 								yield* recordSandboxSidecarEvent({
 									...key,
 									event: "probe",
-									reason: Result.isSuccess(result) ? "survived" : "failed",
+									reason: finished ? "survived" : "failed",
 								});
 							}
 							if (Result.isSuccess(result)) {
+								// Only a recorded collateral failure stores recovery state for the caller to clear.
+								const stored = state.recoveries > 0 ? recovery : undefined;
+								if (result.success._tag === "Interrupted") {
+									yield* recordSandboxSidecarEvent({
+										...key,
+										event: "collateral",
+										reason: "interrupted",
+									});
+									return { ...result.success, recovery: stored };
+								}
 								if (result.success.done.outcome.status === "completed") {
 									yield* markHealthy(entry);
 								}
 								yield* protectedLease.protection.survived;
-								// Only a recorded collateral failure stores recovery state for the caller to clear.
-								return { ...result.success, recovery: state.recoveries > 0 ? recovery : undefined };
+								return { ...result.success, recovery: stored };
 							}
 							const failure = result.failure;
 							if (!(failure instanceof SidecarGenerationError)) {

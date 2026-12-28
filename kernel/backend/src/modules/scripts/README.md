@@ -150,8 +150,10 @@ seconds before its reservation is refunded.
 - Idempotent service operations run as activities; workflow-owning services compose deterministic
   children. Workflow code uses neither ambient time/randomness nor ordinary host functions.
 - `Effect.fail` is expected workflow failure; a throw is an execute-phase defect.
-- Each HTTP network attempt is durable, but external mutations remain at-least-once across the
-  crash-before-result-persistence window. Inline results persist with the replay's recorded outcome.
+- Each HTTP network attempt is durable, but external mutations remain at-least-once when the backend
+  stops before their result persists. Inline results persist with the replay's recorded outcome,
+  including a replay whose sidecar stopped (see
+  [Recovery](../../../../sandbox/README.md#recovery)).
 - Payloads grant stored files by reference, never by local path; working copies are written before each
   replay and kept until completion/cancellation. Generated handles are workflow-scoped;
   TTL is leak cleanup, not normal ownership. Logs/spans/console output are diagnostics, not journal.

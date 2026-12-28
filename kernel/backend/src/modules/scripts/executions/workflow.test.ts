@@ -1495,6 +1495,53 @@ withLayer(() => inlineWorkflowLayer(inlineIds.ordering)).effect(
 	},
 );
 
+const interruptedId = testExecutionId("interrupted-workflow");
+
+withLayer(() => inlineWorkflowLayer(interruptedId)).effect(
+	"continues from what the host did for a replay whose sidecar stopped",
+	() =>
+		Effect.gen(function* () {
+			const calls = yield* WorkflowTestCalls;
+			const result = yield* runInlineWorkflow(interruptedId, (sandboxPayload) =>
+				calls
+					.record("replay-journal", sandboxPayload.journal)
+					.pipe(
+						Effect.as(
+							sandboxPayload.journal.length === 0
+								? {
+										...replayBase,
+										value: null,
+										inline: [cachedEntry(inlineFirst)],
+										interrupted: [inlineSecond, inlineThird],
+										pendingInline: [{ _tag: "Completed" as const, ...cachedEntry(inlineSecond) }],
+									}
+								: {
+										...replayBase,
+										inline: [],
+										pendingInline: [],
+										value: {
+											journalLength: 3,
+											output: { done: true },
+											state: "completed" as const,
+											requests: [inlineFirst, inlineSecond, inlineThird],
+										},
+									},
+						),
+					),
+			);
+			expect(result).toEqual({ done: true });
+			expect(yield* calls.entries("dispatched")).toEqual([2]);
+			expect(yield* calls.entries("replay-journal")).toEqual([
+				[],
+				[
+					cachedEntry(inlineFirst),
+					cachedEntry(inlineSecond),
+					{ request: inlineThird, value: { value: "written", state: "success" } },
+				],
+			]);
+		}),
+);
+
 const batchedScriptId = SandboxScriptId.make("workflow-script");
 const batchedActivityScriptId = SandboxScriptId.make("activity-script");
 

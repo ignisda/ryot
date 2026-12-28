@@ -513,7 +513,11 @@ const makePrincipal = (
 	});
 
 const makePrepare =
-	(harness: HarnessService, input: RunFrame["input"] = null): SandboxSidecarRun["prepare"] =>
+	(
+		harness: HarnessService,
+		input: RunFrame["input"] = null,
+		repeatable = true,
+	): SandboxSidecarRun["prepare"] =>
 	(identity) =>
 		Effect.sync(() => {
 			harness.prepareInputs.push({
@@ -525,9 +529,12 @@ const makePrepare =
 			let closed = false;
 			const gate: SandboxHostCallGateRegistration = {
 				journal: undefined,
+				detach: Effect.void,
+				repeatable: () => repeatable,
 				inlineEntries: Effect.succeed([]),
 				pendingEntries: Effect.succeed([]),
 				transientMemory: () => ({ used: 0, waiting: 0, capacity: 0 }),
+				interrupted: Effect.succeed({ inline: [], requests: [], pendingInline: [] }),
 				close: Effect.sync(() => {
 					if (!closed) {
 						closed = true;
@@ -1283,7 +1290,9 @@ supervisorTest(
 					console: { entries: [], truncated: false },
 					usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 				});
-				expect((yield* Fiber.join(runFiber)).done.outcome).toEqual({ status: "cancelled" });
+				expect(yield* Fiber.join(runFiber)).toMatchObject({
+					done: { outcome: { status: "cancelled" } },
+				});
 				expect(connection.finalized).toBe(false);
 			}),
 		).pipe(Effect.withSpan("sandbox.supervisor.inline-budget-test")),
@@ -1434,6 +1443,36 @@ supervisorTest("dispatches host calls only for runs admitted to the sending proc
 			yield* harness.complete(other, otherRun);
 			yield* Fiber.join(ownerFiber);
 			yield* Fiber.join(otherFiber);
+		}),
+	),
+);
+
+supervisorTest("reruns a run whose sidecar stopped only when its host calls are repeatable", () =>
+	withSupervisor(({ harness, supervisor }) =>
+		Effect.gen(function* () {
+			const run = (repeatable: boolean) =>
+				startRun(supervisor, harness, [], {
+					prepare: makePrepare(harness, { marker: repeatable }, repeatable),
+				}).pipe(Effect.forkScoped({ startImmediately: true }));
+			const stopped = yield* run(false);
+			const connection = yield* awaitConnection(harness, "user/core");
+			yield* Queue.take(connection.nextRun);
+			const rerun = yield* run(true);
+			yield* Queue.take(connection.nextRun);
+			yield* harness.emit(connection.generation, {
+				type: "fatal",
+				handle: "unknown",
+				reason: "termination-ignored",
+				generation: connection.generation,
+			});
+			yield* Deferred.await(connection.exitConfirmed);
+			expect(yield* Effect.flip(Fiber.join(stopped))).toMatchObject({ kind: "external-uncertain" });
+			yield* TestClock.adjust("1 second");
+			const replacement = yield* awaitConnection(harness, "user/core", connection.generation);
+			const second = yield* Queue.take(replacement.nextRun);
+			expect(runMarker(second)).toBe(true);
+			yield* harness.complete(replacement, second);
+			yield* Fiber.join(rerun);
 		}),
 	),
 );
