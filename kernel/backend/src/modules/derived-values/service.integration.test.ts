@@ -257,6 +257,15 @@ type SubjectFold = (
 	readonly relationships?: ReadonlyArray<LinkProjected>;
 }>;
 
+const rollupOnly = (subjectEntityId: EntityId) => ({
+	events: [],
+	changes: [],
+	subjectEntityId,
+	relationships: [],
+	value: { runs: 1 },
+	rollups: { row: {} },
+});
+
 const countingFold: SubjectFold = (subject) =>
 	Effect.succeed({
 		value: { runs: runsOf(subject) + 1 },
@@ -1334,6 +1343,67 @@ layer(testLayer)((test) => {
 							.flatMap(({ kind, value }) => (kind === "event" ? [JSON.stringify(value)] : []))
 							.sort(),
 					).toEqual(listed.values.map((value) => JSON.stringify({ value })));
+				}),
+			),
+	);
+
+	test.effect(
+		"keeps what a subject had when a later part names another subject or repeats a row",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { first, second, installed } = yield* setup(listingFold(yield* DatabaseSession));
+					const { pluginId } = installed;
+					yield* background((transaction) => createValues(transaction, pluginId, first, ["one"]));
+					yield* runFoldJob(pluginId, [first]);
+					const before = yield* derived(first);
+					expect(before.filter(({ kind }) => kind === "event")).toHaveLength(1);
+					const refold = (later: EntityId) =>
+						Effect.gen(function* () {
+							yield* Ref.set(yield* InstalledFold, (call) =>
+								Effect.map(
+									Schema.decodeUnknownEffect(FoldInput)(call.input).pipe(Effect.orDie),
+									({ after }) => ({
+										logs: [],
+										error: null,
+										status: "completed" as const,
+										value: after
+											? { subjects: [rollupOnly(later)] }
+											: {
+													subjects: [rollupOnly(first)],
+													next: { key: "row", subjectEntityId: first },
+												},
+									}),
+								),
+							);
+							yield* background((transaction) =>
+								createValues(transaction, pluginId, first, ["two"]),
+							);
+							return yield* Effect.exit(
+								(yield* Folds).fold(
+									{
+										userId,
+										lane: "background",
+										entityIds: [first],
+										pluginId: PluginId.make(pluginId),
+									},
+									yield* writer(() => Effect.die("Applied changes from invalid parts")),
+								),
+							);
+						});
+					const events = Effect.map(derived(first), (rows) =>
+						rows.filter(({ kind }) => kind === "event"),
+					);
+					assertExitFails(
+						yield* refold(second),
+						new DbError({ message: "Fold must return one result per subject" }),
+					);
+					expect(yield* events).toEqual(before.filter(({ kind }) => kind === "event"));
+					assertExitFails(
+						yield* refold(first),
+						new DbError({ message: "Fold returned a rollup row in more than one part" }),
+					);
+					expect(yield* events).toEqual(before.filter(({ kind }) => kind === "event"));
 				}),
 			),
 	);

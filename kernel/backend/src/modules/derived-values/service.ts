@@ -848,8 +848,12 @@ export class Folds extends Context.Service<Folds>()(
 						(part) => part.get(prepared.entry.subject.entityId) ?? [],
 					);
 					const [item] = items;
-					if (item === undefined) {
+					if (item === undefined || items.length !== parts.length) {
 						return failure("Fold must return one result per subject");
+					}
+					const rollups = items.flatMap(({ rollups: rows = {} }) => Object.entries(rows));
+					if (new Set(rollups.map(([key]) => key)).size !== rollups.length) {
+						return failure("Fold returned a rollup row in more than one part");
 					}
 					return Effect.succeed({
 						prepared,
@@ -857,10 +861,8 @@ export class Folds extends Context.Service<Folds>()(
 						disagrees: new Set(items.map(repeatedOutput)).size > 1,
 						item: {
 							...item,
+							rollups: Object.fromEntries(rollups),
 							events: items.flatMap(({ events }) => events),
-							rollups: Object.fromEntries(
-								items.flatMap(({ rollups = {} }) => Object.entries(rollups)),
-							),
 						},
 					});
 				});
