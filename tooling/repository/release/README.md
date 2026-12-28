@@ -48,7 +48,7 @@ is published. For a stable tag it fails when `.changes/` still has fragments, wh
 `releases/<version>/` is missing or invalid, or when the version is not the next major, minor, or
 patch release after the previous release tag reachable from the tagged commit, or is smaller than
 the fragments need. The rendered notes, followed by a link to the full diff, become the GitHub
-release body.
+release body, with wrapped lines joined because GitHub shows a release's line breaks as written.
 
 `channel.ts` decides which moving pointers the release may update, so a fix for an older line never
 moves them backwards:

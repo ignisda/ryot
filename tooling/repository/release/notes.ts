@@ -1,5 +1,6 @@
 import { formatVersion, parseVersion } from "@ryot-io/contract/modules/system/version";
 import {
+	joinWrappedLines,
 	parseFragments,
 	parseRelease,
 	renderReleaseNotes,
@@ -67,5 +68,7 @@ const notes = () => {
 
 const comparison = `**Full diff**: ${repositoryUrl}/compare/${previousTag(base, { stable: version.prerelease === undefined })}...${tag}`;
 console.log(
-	[renderReleaseNotes(notes()), comparison].filter((block) => block.length > 0).join("\n\n"),
+	[joinWrappedLines(renderReleaseNotes(notes())), comparison]
+		.filter((block) => block.length > 0)
+		.join("\n\n"),
 );
