@@ -23,7 +23,7 @@ struct SlotState {
 }
 
 impl SlotState {
-    fn grant(&mut self, woken: &mut Vec<Waker>) {
+    fn grant(&mut self, woken: &mut Vec<(u64, Waker)>) {
         while self.free > 0 {
             let interactive = !self.queues[Lane::Interactive.index()].is_empty();
             let background = !self.queues[Lane::Background.index()].is_empty();
@@ -55,7 +55,7 @@ impl SlotState {
                 }
             }
             self.granted.insert(id);
-            woken.push(waker);
+            woken.push((id, waker));
         }
     }
 
@@ -97,7 +97,7 @@ impl LaneSlots {
         let mut woken = Vec::new();
         state.grant(&mut woken);
         drop(state);
-        woken.into_iter().for_each(Waker::wake);
+        woken.into_iter().for_each(|(_, waker)| waker.wake());
     }
 
     pub(crate) fn acquire(self: &Arc<Self>, lane: Lane) -> Acquire {
@@ -162,7 +162,12 @@ impl Future for Acquire {
             waker.clone_from(context.waker());
         }
         drop(state);
-        woken.into_iter().for_each(Waker::wake);
+        // This poll already returns the slot granted to it. A wake would poll an idle execution again,
+        // which takes the slot again, without end.
+        woken
+            .into_iter()
+            .filter(|(woken_id, _)| *woken_id != id)
+            .for_each(|(_, waker)| waker.wake());
         if !granted {
             return Poll::Pending;
         }
