@@ -27,7 +27,7 @@ const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
 const movies = Array.from({ length: 10 }, (_, index) => `movie-${index}`);
 const books = Array.from({ length: 10 }, (_, index) => `book-${index}`);
 const shows = Array.from({ length: 5 }, (_, index) => `show-${index}`);
-const longEpisodes = Array.from({ length: 150 }, (_, index) => `show-long-e${index}`);
+const longEpisodes = Array.from({ length: 1050 }, (_, index) => `show-long-e${index}`);
 const subjects = [...movies, ...books, ...shows];
 const properties = { consumptionBasis: { total: 120, unit: "minutes", property: "runtime" } };
 
@@ -202,7 +202,7 @@ layer(
 	test.effect("judges coverage over an inventory of more than a page, read on alone", () =>
 		Effect.gen(function* () {
 			const { calls, subjects: folded } = yield* compare(["show-0", "show-long"]);
-			expect(calls).toMatchObject({ episodes: 1, inventories: 1 });
+			expect(calls).toMatchObject({ episodes: 2, inventories: 1 });
 			expect(
 				folded
 					.find(({ subjectEntityId }) => subjectEntityId === "show-long")

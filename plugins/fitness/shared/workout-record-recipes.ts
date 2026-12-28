@@ -180,7 +180,7 @@ export const workoutRecordCountsRecipe = (() => {
 	});
 })();
 
-/** The exercises' sets, each with the exercises it belongs to, in record order and pages of up to 100. */
+/** The exercises' sets, each with the exercises it belongs to, in record order, page by page. */
 export const workoutRecordsRecipe = (() => {
 	const inputParameters = parameters({ fields: { exerciseIds: exercisesParameter } });
 	return defineRecipe({
