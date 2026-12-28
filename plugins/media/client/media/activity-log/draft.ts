@@ -192,7 +192,7 @@ export const amountFields = (
 };
 
 /** A title already under way is more often updated than finished. */
-const initialIntent = (logger: MediaActivityProfile, context: MediaActivityLogContext) =>
+export const initialIntent = (logger: MediaActivityProfile, context: MediaActivityLogContext) =>
 	logger.family === "flat" && context.state === "in_progress"
 		? "progress"
 		: (INTENT_ORDER[logger.family][0] ?? "finished");
