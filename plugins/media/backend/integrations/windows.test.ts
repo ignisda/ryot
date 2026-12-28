@@ -137,7 +137,7 @@ it.live(
 				const records = fs.scratch.get("records.jsonl");
 				assert(records);
 				total += records.length;
-				expect(records.length).toBeLessThan(256 * 1024);
+				expect(records.length).toBeLessThan(512 * 1024);
 				windows++;
 				if (!output.carryFile) {
 					break;
@@ -149,7 +149,7 @@ it.live(
 				fs.files.set("carry", carry.slice());
 			}
 			expect(total).toBeGreaterThan(5 * 1024 * 1024);
-			expect(windows).toBe(60);
+			expect(windows).toBe(20);
 			expect(requests).toEqual([
 				"https://plex.test/library/sections",
 				"https://plex.test/library/sections/movies/all?includeGuids=1",

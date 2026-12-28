@@ -5,6 +5,7 @@ import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-bac
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
 import { it } from "@ryot-io/testing/effect-test";
+import { sortBy } from "@ryot-io/ts-utils/lodash";
 
 import { catalogMessage } from "../../../shared/messages.generated";
 import {
@@ -42,7 +43,7 @@ const episode = (index: number): Record<string, JsonValue> => ({
 	ratingKey: `episode-${index}`,
 });
 
-const setup = (routes: Record<string, JsonValue>) => {
+const setup = (routes: Record<string, JsonValue>, syncCopies = false) => {
 	const fs = mediaFilesystem({});
 	const requests: string[] = [];
 	const host = defineSandboxTestHost(manifest, {
@@ -50,7 +51,7 @@ const setup = (routes: Record<string, JsonValue>) => {
 			hostSuccess(
 				integrationRecord({
 					provider: "plex_yank",
-					providerSpecifics: { token: "token", baseUrl: "https://plex.test" },
+					providerSpecifics: { syncCopies, token: "token", baseUrl: "https://plex.test" },
 				}),
 			),
 		httpCall: (_method, url) => {
@@ -70,9 +71,10 @@ const setup = (routes: Record<string, JsonValue>) => {
 			host,
 			execution,
 		);
-		const records = yield* Schema.decodeUnknownEffect(Schema.Array(MediaNormalizedSourceRecord))(
+		const written = yield* Schema.decodeUnknownEffect(Schema.Array(MediaNormalizedSourceRecord))(
 			yield* fs.records(),
 		);
+		const records = sortBy(written, ["itemIndex", "eventIndex"]);
 		if (!output.carryFile) {
 			return { records, carry: undefined };
 		}
@@ -104,10 +106,19 @@ for (const count of [128, 129, 300]) {
 					},
 				},
 			});
-			let carry: undefined | Uint8Array;
+			let window = yield* run();
 			for (let offset = 0; offset < count; offset += 128) {
-				const window = yield* run(carry);
-				const events = window.records.filter((record) => record.group?.events.length);
+				if (offset > 0) {
+					const { carry } = window;
+					assert(carry);
+					window = yield* run(carry);
+					const fetched = requests.length;
+					expect(yield* run(carry)).toEqual(window);
+					expect(requests).toHaveLength(fetched);
+				}
+				const events = window.records.filter(
+					(record) => record.itemIndex === 0 && record.group?.events.length,
+				);
 				expect(events).toMatchObject(
 					Array.from({ length: Math.min(128, count - offset) }, (_, index) => ({
 						itemIndex: 0,
@@ -133,27 +144,20 @@ for (const count of [128, 129, 300]) {
 						},
 					})),
 				);
-				assert(window.carry);
-				if (carry) {
-					const fetched = requests.length;
-					expect(yield* run(carry)).toEqual(window);
-					expect(requests).toHaveLength(fetched);
-				}
-				carry = window.carry;
 			}
-			const nextShow = yield* run(carry);
-			expect(nextShow.records.filter((record) => record.group?.events.length)).toMatchObject([
+			if (count > 128) {
+				window = yield* run(window.carry);
+			}
+			expect(window.carry).toBeUndefined();
+			expect(
+				window.records.filter((record) => record.itemIndex > 0 && record.group?.events.length),
+			).toMatchObject([
 				{
 					itemIndex: 1,
 					eventIndex: 0,
 					group: { entityRef: { externalId: "43" } },
 					operationId: '["integration-plex-event",1,0]',
 				},
-			]);
-			assert(nextShow.carry);
-			const movie = yield* run(nextShow.carry);
-			expect(movie.carry).toBeUndefined();
-			expect(movie.records.filter((record) => record.group?.events.length)).toMatchObject([
 				{
 					itemIndex: 2,
 					eventIndex: 0,
@@ -294,54 +298,29 @@ it.live(
 					show("45"),
 				]),
 			});
-			const skipped = yield* run();
-			expect(skipped.records).toEqual([]);
-			assert(skipped.carry);
-			const empty = yield* run(skipped.carry);
-			expect(empty.records).toEqual([]);
-			assert(empty.carry);
-			const failedLibrary = yield* run(empty.carry);
-			expect(failedLibrary.records).toMatchObject([
+			const { carry, records } = yield* run();
+			expect(carry).toBeUndefined();
+			expect(records).toMatchObject([
 				{
 					itemIndex: 0,
 					operationId: '["media-source",0,0,0]',
 					failure: { stage: "source_fetch", detail: catalogMessage("import-failure.fetch-failed") },
 				},
-			]);
-			assert(failedLibrary.carry);
-			const failedShow = yield* run(failedLibrary.carry);
-			expect(failedShow.records).toMatchObject([
 				{
 					itemIndex: 1,
 					operationId: '["media-source",1,0,0]',
 					failure: { stage: "source_fetch", detail: catalogMessage("import-failure.fetch-failed") },
 				},
-			]);
-			assert(failedShow.carry);
-			const missingKey = yield* run(failedShow.carry);
-			expect(missingKey.records).toMatchObject([
 				{
 					itemIndex: 2,
 					operationId: '["media-source",2,0,0]',
 					failure: { detail: catalogMessage("import-failure.malformed-item") },
 				},
-			]);
-			assert(missingKey.carry);
-			const unwatched = yield* run(missingKey.carry);
-			expect(unwatched.records).toMatchObject([]);
-			assert(unwatched.carry);
-			const missingId = yield* run(unwatched.carry);
-			expect(missingId.records).toMatchObject([
 				{
 					itemIndex: 4,
 					operationId: '["media-source",4,0,0]',
 					failure: { stage: "input_transformation" },
 				},
-			]);
-			assert(missingId.carry);
-			const final = yield* run(missingId.carry);
-			expect(final.carry).toBeUndefined();
-			expect(final.records.filter((record) => record.group?.events.length)).toMatchObject([
 				{ itemIndex: 5, eventIndex: 0, operationId: '["integration-plex-event",5,0]' },
 			]);
 			expect(requests).toEqual([
@@ -352,5 +331,57 @@ it.live(
 				"/library/metadata/42/allLeaves",
 				"/library/metadata/45/allLeaves",
 			]);
+		}),
+);
+
+it.live(
+	"reads the copies of many owned items with few requests and reports only missing ones",
+	() =>
+		Effect.gen(function* () {
+			const movies = Array.from({ length: 120 }, (_, index) => ({
+				title: `Movie ${index}`,
+				ratingKey: `movie-${index}`,
+				Guid: [{ id: `tmdb://${index}` }],
+			}));
+			const details = (from: number, to: number) => {
+				const batch = movies.slice(from, to);
+				return [
+					`/library/metadata/${batch.map(({ ratingKey }) => ratingKey).join(",")}`,
+					metadata(
+						batch
+							.filter(({ ratingKey }) => ratingKey !== "movie-70")
+							.map((movie) =>
+								Object.assign(
+									{
+										Media:
+											movie.ratingKey === "movie-3"
+												? "unreadable"
+												: [{ id: `v-${movie.ratingKey}` }],
+									},
+									movie,
+								),
+							),
+					),
+				] as const;
+			};
+			const { run, requests } = setup(
+				{
+					...Object.fromEntries([details(0, 50), details(50, 100), details(100, 120)]),
+					"/library/sections/movies/all?includeGuids=1": metadata(movies),
+					"/library/sections": {
+						MediaContainer: { Directory: [{ key: "movies", type: "movie" }] },
+					},
+				},
+				true,
+			);
+			const { carry, records } = yield* run();
+			expect(carry).toBeUndefined();
+			expect(requests).toHaveLength(5);
+			expect(records.filter(({ failure }) => failure).map(({ itemIndex }) => itemIndex)).toEqual([
+				3, 70,
+			]);
+			expect(
+				records.flatMap(({ group }) => group?.copies?.map(({ sourceId }) => sourceId) ?? []),
+			).toHaveLength(118);
 		}),
 );

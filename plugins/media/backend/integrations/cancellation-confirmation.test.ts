@@ -29,7 +29,11 @@ import { PluginUserSettingsReader } from "@ryot-io/kernel-backend/modules/plugin
 import { ScriptExecutionService } from "@ryot-io/kernel-backend/modules/scripts/executions/service";
 import { SandboxPluginScriptResolver } from "@ryot-io/kernel-backend/modules/scripts/registry/plugin-script-resolver";
 import { WorkflowExecutionNotifications } from "@ryot-io/kernel-backend/platform/workflow/execution-notifications";
-import { makeWorkflowEngine, uncountedUsageLayer } from "@ryot-io/kernel-backend/testing/effect";
+import {
+	deferredCompletionsTestLayer,
+	makeWorkflowEngine,
+	uncountedUsageLayer,
+} from "@ryot-io/kernel-backend/testing/effect";
 import {
 	defineSandboxTestHost,
 	makeWorkflowReplayHost,
@@ -171,6 +175,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 				Layer.succeed(WorkflowEngine, makeWorkflowEngine()),
 				WorkflowExecutionNotifications.layer,
 				uncountedUsageLayer,
+				deferredCompletionsTestLayer,
 				Layer.mock(IngestionReadinessService)({}),
 				Layer.mock(PluginUserSettingsReader)({}),
 				Layer.mock(SandboxPluginScriptResolver)({}),
@@ -195,6 +200,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 					getBatchIssues: () => Effect.succeed([]),
 					getOutcomes: () => Effect.succeed(new Map()),
 					hasStartedBatch: () => Effect.succeed(false),
+					takeIntegrationTurns: () => Effect.succeed([]),
 					finishActivities: () => Effect.succeed("cancelled"),
 					getIngestionRunControl: () => Effect.sync(() => run),
 					listBatches: () => Effect.sync(() => [{ data: batch, result: null }]),

@@ -16,6 +16,7 @@ import { IntegrationWindowOutput, YankInput } from "../schemas";
 import { baseUrl } from "../shared";
 
 const definitionSlug = "integration.audiobookshelf";
+const WINDOW_SIZE = 100;
 
 const Metadata = Schema.Struct({
 	title: Schema.String,
@@ -43,6 +44,10 @@ const Progress = Schema.Struct({
 	isFinished: Schema.Boolean,
 	ebookProgress: Schema.optional(Schema.NullOr(Schema.Finite)),
 });
+const ProgressOwner = Schema.Struct({
+	libraryItemId: Schema.String,
+	episodeId: Schema.optional(Schema.NullOr(Schema.String)),
+});
 const InProgressResponse = Schema.Struct({ libraryItems: Schema.Array(Item) });
 const MeResponse = Schema.Struct({ mediaProgress: Schema.Array(Schema.Unknown) });
 const LibrariesResponse = Schema.Struct({
@@ -52,19 +57,16 @@ const ListingResponse = Schema.Struct({ results: Schema.Array(Item) });
 const Cursor = Schema.Union([
 	Schema.Struct({
 		offset: Schema.Int,
-		itemIndex: Schema.Int,
 		occurredAt: Schema.String,
-		items: Schema.Array(Item),
 		kind: Schema.Literal("progress"),
+		items: Schema.Array(Schema.Struct({ item: Item, progress: Schema.NullOr(Progress) })),
 	}),
 	Schema.Struct({
 		page: Schema.Int,
-		offset: Schema.Int,
 		itemIndex: Schema.Int,
 		libraryIndex: Schema.Int,
 		occurredAt: Schema.String,
 		kind: Schema.Literal("ownership"),
-		listing: Schema.NullOr(ListingResponse),
 		libraries: Schema.NullOr(LibrariesResponse),
 	}),
 ]);
@@ -110,6 +112,21 @@ const itemRef = (item: typeof Item.Type, ownership: boolean): null | ImportEntit
 		: null;
 };
 
+const progressId = (itemId: string, episodeId?: null | string) =>
+	episodeId ? `${itemId}/${episodeId}` : itemId;
+
+/** An account's progress by item or episode; entries that cannot be read are left out. */
+const readProgress = (entries: typeof MeResponse.Type.mediaProgress) =>
+	new Map(
+		entries.flatMap((entry) => {
+			const owner = Option.getOrNull(Schema.decodeUnknownOption(ProgressOwner)(entry));
+			const progress = Option.getOrNull(Schema.decodeUnknownOption(Progress)(entry));
+			return owner && progress
+				? [[progressId(owner.libraryItemId, owner.episodeId), progress] as const]
+				: [];
+		}),
+	);
+
 export default defineOperation({
 	input: YankInput,
 	slug: definitionSlug,
@@ -139,22 +156,26 @@ export default defineOperation({
 				const snapshot = yield* fetch(
 					`me/items-in-progress?limit=${Math.max(1, me.mediaProgress.length)}`,
 				).pipe(Effect.flatMap(Schema.decodeUnknownEffect(InProgressResponse)));
+				const progress = readProgress(me.mediaProgress);
 				cursor = {
 					offset: 0,
-					itemIndex: 0,
 					kind: "progress",
 					occurredAt: startedAt,
-					items: snapshot.libraryItems,
+					items: snapshot.libraryItems.map((item) => ({
+						item,
+						progress: progress.get(progressId(item.id, item.recentEpisode?.id)) ?? null,
+					})),
 				};
 			}
 			const failures: Array<MediaIntegrationAdapterResult["failures"][number]> = [];
 			const entityGroups: Array<MediaIntegrationAdapterResult["entityGroups"][number]> = [];
 			let next: null | typeof Cursor.Type = null;
-			let itemIndex = cursor.itemIndex;
 			if (cursor.kind === "progress") {
-				const item = cursor.items[cursor.offset];
-				if (item) {
-					const currentIndex = itemIndex++;
+				const end = Math.min(cursor.offset + WINDOW_SIZE, cursor.items.length);
+				for (const [index, { item, progress }] of cursor.items
+					.slice(cursor.offset, end)
+					.entries()) {
+					const itemIndex = cursor.offset + index;
 					const ref = itemRef(item, false);
 					const episode = ref?.entitySchemaSlug === "podcast" ? item.recentEpisode : null;
 					if (
@@ -169,77 +190,66 @@ export default defineOperation({
 						}
 						failures.push({
 							detail,
-							itemIndex: currentIndex,
+							itemIndex,
 							sourceIdentifier: item.id,
 							stage: "input_transformation",
 							sourceLabel: item.media?.metadata?.title ?? item.name,
 						});
-					} else {
-						const progressId = episode ? `${item.id}/${episode.id}` : item.id;
-						const path = episode
-							? `${encodeURIComponent(item.id)}/${encodeURIComponent(episode.id)}`
-							: encodeURIComponent(item.id);
-						const result = yield* fetch(`me/progress/${path}`).pipe(
-							Effect.flatMap(Schema.decodeUnknownEffect(Progress)),
-							Effect.option,
-						);
-						if (Option.isNone(result)) {
-							failures.push(
-								sourceFetchFailure({
-									itemIndex: currentIndex,
-									sourceIdentifier: progressId,
-									sourceLabel: ref.sourceLabel,
-									detail: catalogMessage("import-failure.fetch-failed"),
-								}),
-							);
-						} else {
-							const progress = Math.max(result.value.progress, result.value.ebookProgress ?? 0);
-							if (progress > 0 && !(progress === 1 && result.value.isFinished)) {
-								entityGroups.push({
-									entityRef: ref,
-									itemIndex: currentIndex,
-									collectionMemberships: [],
-									events: [
-										{
-											continuousProgress: true,
-											eventSchemaSlug: "progress",
-											occurredAt: cursor.occurredAt,
-											properties: {
-												consumedOn: ["Audiobookshelf"],
-												progressPercent: progress * 100,
-											},
-											...(episode
-												? {
-														unresolvedEpisode: {
-															episodeTitle: episode.title,
-															type: "podcast-title" as const,
-														},
-													}
-												: {}),
-											attribution: {
-												sourceIdentifier: progressId,
-												sourceLabel: ref.sourceLabel,
-												recordId: yield* integrationRecordId(["audiobookshelf", progressId]),
-											},
-										},
-									],
-								});
-							}
-						}
+						continue;
 					}
+					const sourceIdentifier = progressId(item.id, episode?.id);
+					if (progress === null) {
+						failures.push(
+							sourceFetchFailure({
+								itemIndex,
+								sourceIdentifier,
+								sourceLabel: ref.sourceLabel,
+								detail: catalogMessage("import-failure.fetch-failed"),
+							}),
+						);
+						continue;
+					}
+					const reached = Math.max(progress.progress, progress.ebookProgress ?? 0);
+					if (reached <= 0 || (reached === 1 && progress.isFinished)) {
+						continue;
+					}
+					entityGroups.push({
+						itemIndex,
+						entityRef: ref,
+						collectionMemberships: [],
+						events: [
+							{
+								continuousProgress: true,
+								eventSchemaSlug: "progress",
+								occurredAt: cursor.occurredAt,
+								properties: { consumedOn: ["Audiobookshelf"], progressPercent: reached * 100 },
+								...(episode
+									? {
+											unresolvedEpisode: {
+												episodeTitle: episode.title,
+												type: "podcast-title" as const,
+											},
+										}
+									: {}),
+								attribution: {
+									sourceIdentifier,
+									sourceLabel: ref.sourceLabel,
+									recordId: yield* integrationRecordId(["audiobookshelf", sourceIdentifier]),
+								},
+							},
+						],
+					});
 				}
-				if (cursor.offset + 1 < cursor.items.length) {
-					next = { ...cursor, itemIndex, offset: cursor.offset + 1 };
+				if (end < cursor.items.length) {
+					next = { ...cursor, offset: end };
 				} else if (integration.providerSpecifics["syncCopies"] === true) {
 					next = {
 						page: 0,
-						itemIndex,
-						offset: 0,
-						listing: null,
 						libraryIndex: 0,
 						libraries: null,
 						kind: "ownership",
 						occurredAt: cursor.occurredAt,
+						itemIndex: cursor.items.length,
 					};
 				}
 			} else {
@@ -250,12 +260,11 @@ export default defineOperation({
 					));
 				const library = libraries.libraries[cursor.libraryIndex];
 				if (library) {
-					const result = cursor.listing
-						? Option.some(cursor.listing)
-						: yield* fetch(
-								`libraries/${encodeURIComponent(library.id)}/items?expanded=1&limit=100&page=${cursor.page}`,
-							).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ListingResponse)), Effect.option);
-					if (Option.isNone(result)) {
+					let { itemIndex } = cursor;
+					const listing = yield* fetch(
+						`libraries/${encodeURIComponent(library.id)}/items?expanded=1&limit=${WINDOW_SIZE}&page=${cursor.page}`,
+					).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ListingResponse)), Effect.option);
+					if (Option.isNone(listing)) {
 						failures.push(
 							sourceFetchFailure({
 								itemIndex: itemIndex++,
@@ -264,42 +273,30 @@ export default defineOperation({
 							}),
 						);
 					}
-					const listing = Option.getOrElse(result, () => ({ results: [] }));
-					const item = listing.results[cursor.offset];
-					if (item) {
-						const currentIndex = itemIndex++;
+					const items = Option.isSome(listing) ? listing.value.results : [];
+					for (const item of items) {
 						const ref = itemRef(item, true);
 						if (ref) {
 							entityGroups.push({
+								itemIndex,
 								events: [],
 								entityRef: ref,
-								itemIndex: currentIndex,
 								collectionMemberships: [],
 								copies: [
 									{ sourceId: item.id, source: "audiobookshelf", details: { format: "digital" } },
 								],
 							});
 						}
+						itemIndex++;
 					}
-					if (cursor.offset + 1 < listing.results.length) {
-						next = { ...cursor, listing, libraries, itemIndex, offset: cursor.offset + 1 };
-					} else if (listing.results.length === 100) {
-						next = {
-							...cursor,
-							libraries,
-							itemIndex,
-							offset: 0,
-							listing: null,
-							page: cursor.page + 1,
-						};
+					if (items.length === WINDOW_SIZE) {
+						next = { ...cursor, libraries, itemIndex, page: cursor.page + 1 };
 					} else if (cursor.libraryIndex + 1 < libraries.libraries.length) {
 						next = {
 							...cursor,
 							page: 0,
 							libraries,
 							itemIndex,
-							offset: 0,
-							listing: null,
 							libraryIndex: cursor.libraryIndex + 1,
 						};
 					}

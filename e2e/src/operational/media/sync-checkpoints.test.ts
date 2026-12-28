@@ -51,7 +51,13 @@ describe("Media sync checkpoints at scale", () => {
 				);
 				const upstream = yield* startFakeHttpServerScoped((url) => {
 					if (url.pathname === "/api/me") {
-						return Response.json({ mediaProgress: books.map(() => ({})) });
+						return Response.json({
+							mediaProgress: books.map((book) => ({
+								progress: 0.42,
+								isFinished: false,
+								libraryItemId: book.sourceId,
+							})),
+						});
 					}
 					if (url.pathname === "/api/me/items-in-progress") {
 						return Response.json({
@@ -60,9 +66,6 @@ describe("Media sync checkpoints at scale", () => {
 								media: { metadata: { title: book.name, asin: book.externalId } },
 							})),
 						});
-					}
-					if (url.pathname.startsWith("/api/me/progress/")) {
-						return Response.json({ progress: 0.42, isFinished: false });
 					}
 					return new Response(null, { status: 404 });
 				});
@@ -124,12 +127,11 @@ describe("Media sync checkpoints at scale", () => {
 					} else {
 						expect(eventIds).toEqual(firstEventIds);
 					}
-					expect(
-						upstream.requests.filter((request) => request.path.startsWith("/api/me/progress/")),
-					).toHaveLength(ITEM_COUNT * (round + 1));
-					expect(
-						upstream.requests.filter((request) => request.path === "/api/me/items-in-progress"),
-					).toHaveLength(round + 1);
+					for (const snapshot of ["/api/me", "/api/me/items-in-progress"]) {
+						expect(upstream.requests.filter(({ path }) => path === snapshot)).toHaveLength(
+							round + 1,
+						);
+					}
 					yield* Console.log(
 						yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
 							round,

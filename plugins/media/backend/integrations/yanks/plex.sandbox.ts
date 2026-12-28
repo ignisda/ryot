@@ -15,6 +15,14 @@ import { IntegrationWindowOutput, YankInput } from "../schemas";
 import { baseUrl } from "../shared";
 
 const definitionSlug = "integration.plex-yank";
+/** Records gathered before a window ends, leaving room beside its carry in the scratch space. */
+const WINDOW_BYTES = 256 * 1024;
+/** Leaves room in a run's 50 requests for the ones a last step makes. */
+const WINDOW_REQUESTS = 40;
+const WINDOW_LEAVES = 128;
+const COPY_BATCH = 50;
+
+const encodedBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
 const StringOrNumber = Schema.Union([Schema.String, Schema.Finite]);
 
@@ -53,6 +61,10 @@ const Item = Schema.Struct({
 			}),
 		),
 	),
+});
+
+const CopiesResponse = Schema.Struct({
+	MediaContainer: Schema.Struct({ Metadata: Schema.optional(Schema.Array(Schema.Unknown)) }),
 });
 
 const MediaContainer = Schema.Struct({ Metadata: Schema.optional(Schema.Array(Item)) });
@@ -94,6 +106,13 @@ const Cursor = Schema.Struct({
 });
 const cursorJson = Schema.fromJsonString(Cursor);
 
+type OwnedItem = {
+	readonly itemIndex: number;
+	readonly item: typeof Item.Type;
+	readonly entityRef: ImportEntityRef;
+	readonly unresolvedEpisode?: { type: "show"; seasonNumber: number; episodeNumber: number };
+};
+
 const refFor = (item: typeof Item.Type, lot: "show" | "movie"): null | ImportEntityRef => {
 	const ids = Object.fromEntries(
 		(item.Guid ?? []).map(({ id }): readonly [string, string | undefined] => {
@@ -123,6 +142,17 @@ export default defineOperation({
 			const token = typeof settings?.["token"] === "string" ? settings["token"] : "";
 			const url = baseUrl(settings?.["baseUrl"]);
 			const headers = { "X-Plex-Token": token, Accept: "application/json" };
+			let requests = 0;
+			const fetchLibrary = (path: string) =>
+				Effect.suspend(() => {
+					requests++;
+					return httpCallJson(host, "Plex", "GET", `${url}/library/${path}`, { headers });
+				});
+			const fetchItems = (path: string) =>
+				fetchLibrary(path).pipe(
+					Effect.flatMap(Schema.decodeUnknownEffect(ItemsResponse)),
+					Effect.option,
+				);
 			const cursor: typeof Cursor.Type = input.ingestionArtifacts
 				? yield* Schema.decodeEffect(cursorJson)(
 						new TextDecoder().decode(yield* readImportCapture("carry")),
@@ -139,32 +169,16 @@ export default defineOperation({
 					};
 			const failures: Array<MediaIntegrationAdapterResult["failures"][number]> = [];
 			const entityGroups: Array<MediaIntegrationAdapterResult["entityGroups"][number]> = [];
-			let itemIndex = cursor.itemIndex;
-			let continuation = cursor.continuation;
-			let eventIndexBase = 0;
+			let { itemIndex, continuation, directoryIndex } = cursor;
+			// Numbers every event of the window, so later leaves of a show get a window of their own.
+			const eventIndexBase = continuation.phase === "episodes" ? continuation.leafOffset : 0;
 			const syncCopies = settings?.["syncCopies"] === true;
-			const addCopies = Effect.fnUntraced(function* (
-				entityRef: ImportEntityRef,
-				currentIndex: number,
-				item: typeof Item.Type,
-				unresolvedEpisode?: { type: "show"; seasonNumber: number; episodeNumber: number },
-			) {
-				if (!syncCopies) {
-					return;
-				}
+			const owned: OwnedItem[] = [];
+			const addCopies = (
+				{ item, entityRef, unresolvedEpisode, itemIndex: ownedIndex }: OwnedItem,
+				versions: (typeof Item.Type)["Media"],
+			) => {
 				const itemId = item.ratingKey;
-				const apiUrl =
-					itemId === undefined
-						? undefined
-						: `${url}/library/metadata/${encodeURIComponent(String(itemId))}`;
-				const detail =
-					apiUrl === undefined
-						? Option.none()
-						: yield* httpCallJson(host, "Plex", "GET", apiUrl, { headers }).pipe(
-								Effect.flatMap(Schema.decodeUnknownEffect(ItemsResponse)),
-								Effect.option,
-							);
-				const versions = Option.getOrUndefined(detail)?.MediaContainer?.Metadata?.[0]?.Media;
 				if (
 					itemId === undefined ||
 					!versions?.length ||
@@ -172,7 +186,7 @@ export default defineOperation({
 				) {
 					failures.push(
 						sourceFetchFailure({
-							itemIndex: currentIndex,
+							itemIndex: ownedIndex,
 							sourceLabel: item.title,
 							sourceIdentifier: item.key,
 							detail: catalogMessage("import-failure.fetch-failed"),
@@ -184,7 +198,7 @@ export default defineOperation({
 				entityGroups.push({
 					entityRef,
 					events: [],
-					itemIndex: currentIndex,
+					itemIndex: ownedIndex,
 					collectionMemberships: [],
 					copies: versions.map((version) => {
 						const streams = version.Part?.[0]?.Stream ?? [];
@@ -221,17 +235,39 @@ export default defineOperation({
 						};
 					}),
 				});
+			};
+			const readCopies = Effect.fnUntraced(function* (leastItems: number) {
+				while (owned.length >= leastItems) {
+					const batch = owned.splice(0, COPY_BATCH);
+					const ids = batch.flatMap(({ item }) =>
+						item.ratingKey === undefined ? [] : [encodeURIComponent(String(item.ratingKey))],
+					);
+					const details =
+						ids.length === 0
+							? []
+							: yield* fetchLibrary(`metadata/${ids.join(",")}`).pipe(
+									Effect.flatMap(Schema.decodeUnknownEffect(CopiesResponse)),
+									Effect.map(({ MediaContainer: { Metadata } }) =>
+										(Metadata ?? []).flatMap((detail) =>
+											Option.toArray(Schema.decodeUnknownOption(Item)(detail)),
+										),
+									),
+									Effect.orElseSucceed(() => []),
+								);
+					const versions = new Map(
+						details.map((detail) => [String(detail.ratingKey), detail.Media]),
+					);
+					for (const entry of batch) {
+						addCopies(entry, versions.get(String(entry.item.ratingKey)));
+					}
+				}
 			});
-			const directory = cursor.directories[cursor.directoryIndex];
-			if (directory && (directory.type === "movie" || directory.type === "show")) {
+			const step = Effect.fnUntraced(function* (directory: typeof Directory.Type) {
+				if (directory.type !== "movie" && directory.type !== "show") {
+					return;
+				}
 				if (continuation.phase === "directory") {
-					const listingResult = yield* httpCallJson(
-						host,
-						"Plex",
-						"GET",
-						`${url}/library/sections/${directory.key}/all?includeGuids=1`,
-						{ headers },
-					).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ItemsResponse)), Effect.option);
+					const listingResult = yield* fetchItems(`sections/${directory.key}/all?includeGuids=1`);
 					if (Option.isNone(listingResult)) {
 						failures.push(
 							sourceFetchFailure({
@@ -305,13 +341,7 @@ export default defineOperation({
 								(item.lastViewedAt || syncCopies) &&
 								item.ratingKey
 							) {
-								const leavesResult = yield* httpCallJson(
-									host,
-									"Plex",
-									"GET",
-									`${url}/library/metadata/${item.ratingKey}/allLeaves`,
-									{ headers },
-								).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ItemsResponse)), Effect.option);
+								const leavesResult = yield* fetchItems(`metadata/${item.ratingKey}/allLeaves`);
 								if (Option.isNone(leavesResult)) {
 									failures.push(
 										sourceFetchFailure({
@@ -341,26 +371,30 @@ export default defineOperation({
 									collectionMemberships: [],
 								});
 							}
-							if (directory.type === "movie") {
-								yield* addCopies(ref, currentIndex, item);
+							if (syncCopies && directory.type === "movie") {
+								owned.push({ item, entityRef: ref, itemIndex: currentIndex });
 							}
 						}
 					}
 				}
 				if (continuation.phase === "episodes") {
 					const active = continuation;
-					eventIndexBase = active.leafOffset;
 					const events: Array<
 						MediaIntegrationAdapterResult["entityGroups"][number]["events"][number]
 					> = [];
 					for (const [eventIndex, leaf] of (active.leaves.MediaContainer?.Metadata ?? [])
-						.slice(active.leafOffset, active.leafOffset + (syncCopies ? 12 : 128))
+						.slice(active.leafOffset, active.leafOffset + WINDOW_LEAVES)
 						.entries()) {
 						if (syncCopies && leaf.parentIndex != null && leaf.index != null) {
-							yield* addCopies(active.entityRef, active.itemIndex, leaf, {
-								type: "show",
-								episodeNumber: leaf.index,
-								seasonNumber: leaf.parentIndex,
+							owned.push({
+								item: leaf,
+								entityRef: active.entityRef,
+								itemIndex: active.itemIndex,
+								unresolvedEpisode: {
+									type: "show",
+									episodeNumber: leaf.index,
+									seasonNumber: leaf.parentIndex,
+								},
 							});
 						} else if (syncCopies) {
 							failures.push(
@@ -410,29 +444,46 @@ export default defineOperation({
 							itemIndex: active.itemIndex,
 						});
 					}
-					const leafOffset = active.leafOffset + (syncCopies ? 12 : 128);
+					const leafOffset = active.leafOffset + WINDOW_LEAVES;
 					if (leafOffset < (active.leaves.MediaContainer?.Metadata?.length ?? 0)) {
 						continuation = { ...active, leafOffset };
 					} else {
 						continuation = active.resume;
 					}
 				}
-			}
-			let next: null | typeof Cursor.Type = null;
-			if (
-				continuation.phase === "episodes" ||
-				(continuation.phase === "listing" &&
-					continuation.offset < (continuation.snapshot.MediaContainer?.Metadata?.length ?? 0))
+			});
+			let bytes = 0;
+			for (
+				let directory = cursor.directories[directoryIndex];
+				directory;
+				directory = cursor.directories[directoryIndex]
 			) {
-				next = { ...cursor, itemIndex, continuation };
-			} else if (cursor.directoryIndex + 1 < cursor.directories.length) {
-				next = {
-					...cursor,
-					itemIndex,
-					continuation: { phase: "directory" },
-					directoryIndex: cursor.directoryIndex + 1,
-				};
+				const recorded = [entityGroups.length, failures.length] as const;
+				yield* step(directory);
+				yield* readCopies(COPY_BATCH);
+				bytes += encodedBytes([entityGroups.slice(recorded[0]), failures.slice(recorded[1])]);
+				if (
+					continuation.phase === "directory" ||
+					(continuation.phase === "listing" &&
+						continuation.offset >= (continuation.snapshot.MediaContainer?.Metadata?.length ?? 0))
+				) {
+					directoryIndex++;
+					continuation = { phase: "directory" };
+				}
+				if (
+					eventIndexBase > 0 ||
+					bytes > WINDOW_BYTES ||
+					requests > WINDOW_REQUESTS ||
+					continuation.phase === "episodes"
+				) {
+					break;
+				}
 			}
+			yield* readCopies(1);
+			const next: null | typeof Cursor.Type =
+				directoryIndex < cursor.directories.length
+					? { ...cursor, itemIndex, continuation, directoryIndex }
+					: null;
 			return yield* captureIntegrationWindow(
 				definitionSlug,
 				{ failures, entityGroups },
