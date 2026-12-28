@@ -117,5 +117,5 @@ neighbors that lost a reference get a null `relatedPopulatedAt`, so foreground i
 related data again. Managed assets they used become unreferenced and follow the asset collector.
 
 A batch locks unit members `FOR UPDATE SKIP LOCKED` and skips any unit with a member a writer holds,
-so a writer either commits its reference before the check or fails on the deleted row. Collection
-waits while any backup export or restore is pending or running.
+so a writer either commits its reference before the check or fails on the deleted row. It reads each
+unit's members again under the lock and leaves a unit that changed for a later tick. Collection waits while any backup export or restore is pending or running.

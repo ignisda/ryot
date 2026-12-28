@@ -223,6 +223,56 @@ layer(testLayer)((test) => {
 				);
 			}),
 	);
+	test.effect("leaves entities whose unit changes while the batch is being locked", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const session = yield* DatabaseSession;
+			const retention = yield* makeEntityRetentionRepository;
+			const collectDuring = Effect.fnUntraced(function* (
+				change: Effect.Effect<unknown, unknown, DatabaseSession>,
+			) {
+				let changed = false;
+				const collector = yield* makeEntityGraphCollector({
+					lockMembers: (ids) =>
+						Effect.gen(function* () {
+							if (ids.length > 0 && !changed) {
+								changed = true;
+								yield* change.pipe(Effect.provideService(DatabaseSession, session), Effect.orDie);
+							}
+							return yield* retention.lockMembers(ids);
+						}),
+				});
+				yield* collector.runBatch({ limit: 500, after: null });
+			});
+			const keptShow = Effect.gen(function* () {
+				const show = yield* graph.entity(future);
+				yield* graph.link("anchor", show, show, owner);
+				return show;
+			});
+
+			const show = yield* keptShow;
+			const episode = yield* graph.entity();
+			yield* collectDuring(graph.link("part", show, episode));
+			expect((yield* stored([episode])).size).toBe(1);
+
+			const [season, extra] = [yield* graph.entity(), yield* graph.entity()];
+			yield* graph.link("part", season, extra);
+			yield* collectDuring(graph.link("part", yield* keptShow, season));
+			expect((yield* stored([season, extra])).size).toBe(2);
+
+			const [album, track] = [yield* graph.entity(), yield* graph.entity()];
+			yield* graph.link("part", album, track);
+			const newShow = yield* keptShow;
+			yield* collectDuring(
+				session
+					.run((db) =>
+						db.delete(tables.relationship).where(eq(tables.relationship.sourceEntityId, album)),
+					)
+					.pipe(Effect.andThen(graph.link("part", newShow, album))),
+			);
+			expect((yield* stored([album])).size).toBe(1);
+		}),
+	);
 	test.effect("retains reminder-only targets and parent scopes, but not terminal history", () =>
 		Effect.gen(function* () {
 			const graph = yield* installGraphPlugin();

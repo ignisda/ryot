@@ -19,7 +19,10 @@ export const makeEntityGraphCollector = (
 
 		type Catalog = Effect.Success<ReturnType<typeof repository.loadCatalog>>;
 
-		/** Locks whole units until the batch is full. A unit with a member another writer holds is left for later. */
+		/**
+		 * Locks whole units until the batch is full. A lock stops new relationships to its entity, so only
+		 * what is read under it is certain: a unit that another writer holds or changed is left for later.
+		 */
 		const lockUnits = Effect.fnUntraced(function* (
 			catalog: Catalog,
 			seeds: ReadonlyArray<DueEntity>,
@@ -30,7 +33,9 @@ export const makeEntityGraphCollector = (
 				seeds.map(({ id }) => id),
 			);
 			const singles = seeds.flatMap(({ id }) => (composed.has(id) ? [] : [id]));
-			const units = [...(yield* repository.lockMembers(singles))].map((id) => [id]);
+			const lockedSingles = [...(yield* repository.lockMembers(singles))];
+			const joined = yield* repository.composedIds(catalog, lockedSingles);
+			const units = lockedSingles.flatMap((id) => (joined.has(id) ? [] : [[id]]));
 			const seen = new Set<string>();
 			let size = units.length;
 			let last: null | DueEntity = null;
@@ -44,7 +49,8 @@ export const makeEntityGraphCollector = (
 						seen.add(id);
 					}
 					const locked = yield* repository.lockMembers(members);
-					if (locked.size === members.length) {
+					const current = new Set(yield* repository.compositionUnit(catalog, seed.id));
+					if (locked.size === members.length && locked.symmetricDifference(current).size === 0) {
 						units.push(members);
 						size += members.length;
 					}
