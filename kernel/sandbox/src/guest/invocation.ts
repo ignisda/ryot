@@ -821,6 +821,7 @@ const createHost = (
 };
 
 type DurableCall = {
+	read: boolean;
 	started: boolean;
 	settled: boolean;
 	readonly request: Schema.Schema.Type<typeof workflowDurableCallRequestSchema>;
@@ -902,26 +903,37 @@ const createDurableHost = (
 			return Effect.fail(decodedRequest.failure);
 		}
 		const request = decodedRequest.success;
-		const call: DurableCall = { request, started: false, settled: false };
+		const call: DurableCall = { request, read: false, started: false, settled: false };
 		pushArray(calls, call);
 		pushArray(requests, request);
 		return Effect.gen(function* () {
 			call.started = true;
 			let value: JsonValue | undefined;
-			if (index < journal.length) {
-				const entry = yield* journal.read(index);
-				if (stableJson(entry.request) !== stableJson(request)) {
-					return yield* Effect.fail(
-						createFailure("Sandbox durable journal identity mismatch at index " + index),
-					);
-				}
-				value = entry.value;
-			} else {
-				value = inlineValues[index];
-				if (value === undefined) {
-					yield* settleInline();
+			if (!call.read) {
+				if (index < journal.length) {
+					const entry = yield* journal.read(index);
+					if (stableJson(entry.request) !== stableJson(request)) {
+						return yield* Effect.fail(
+							createFailure("Sandbox durable journal identity mismatch at index " + index),
+						);
+					}
+					value = entry.value;
+				} else {
+					if (inlineValues[index] === undefined) {
+						yield* settleInline();
+					}
 					value = inlineValues[index];
+					inlineValues[index] = undefined;
 				}
+			}
+			// Checked after waiting, because another fiber can run the same Effect meanwhile. Recorded
+			// results are refused too, so a replay takes the same path as the run it repeats.
+			if (call.read) {
+				return yield* Effect.fail(
+					createFailure(
+						`The result of this "${request.name}" call was already read. Keep the result, or call the host function again for a new one`,
+					),
+				);
 			}
 			if (value === undefined) {
 				pendingObserved = true;
@@ -929,6 +941,7 @@ const createDurableHost = (
 				yield* Effect.yieldNow;
 				return yield* Effect.interrupt;
 			}
+			call.read = true;
 			const result = yield* decodeDurableResult(value).pipe(
 				Effect.mapError((error) =>
 					createFailure("Recorded sandbox durable result is invalid: " + nativeString(error)),

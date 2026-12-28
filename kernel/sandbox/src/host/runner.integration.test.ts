@@ -9,7 +9,7 @@ import { anyOf, objectContaining, stringContaining } from "@ryot-io/testing/matc
 import { Effect, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 
-import { SANDBOX_LIMITS } from "../protocol/limits";
+import { MiB, SANDBOX_LIMITS } from "../protocol/limits";
 import { SandboxInvocationResponseSchema, SandboxInvocationSchema } from "../protocol/messages";
 import { type HostResultProgress, SandboxSidecarClient } from "./client";
 import { compileTestScript } from "./compile.test-support";
@@ -1346,6 +1346,86 @@ export default defineOperation({ name: "Mapped plugin defect", slug: "mapped-plu
 				{ value, state: "success" },
 				{ value, state: "success" },
 			]);
+		}),
+	);
+
+	test.effect("releases each inline result once the script has read it", () =>
+		Effect.gen(function* () {
+			const answerBytes = 8 * MiB;
+			const answers = SANDBOX_LIMITS.isolate.heapBytes / answerBytes + 1;
+			const compiled = yield* compileTestScript(
+				defineNativeScript(
+					`(_input, host) => Effect.forEach(Array.from({ length: ${answers} }, (_, index) => index), (index) =>
+						host.httpCall("GET", "https://example.com/" + index).pipe(Effect.map((response) => response.body.length)))`,
+					{ kind: "operation" },
+				),
+			);
+			const { response } = yield* runNative(
+				compiled,
+				{},
+				{
+					workflowExecutionId: "released-inline",
+					inlineDurableHost: {
+						capabilities: ["httpCall"],
+						settle: (requests) =>
+							Effect.succeed(
+								requests.map(() => ({
+									state: "success" as const,
+									value: { status: 200, headers: {}, body: "x".repeat(answerBytes) },
+								})),
+							),
+					},
+				},
+			);
+			expect(response).toMatchObject({
+				success: true,
+				value: {
+					state: "completed",
+					output: { output: Array.from({ length: answers }, () => answerBytes) },
+				},
+			});
+		}),
+	);
+
+	test.effect("fails a second read of one call whether its result is inline or recorded", () =>
+		Effect.gen(function* () {
+			const compiled = yield* compileTestScript(
+				defineNativeScript(
+					`(input, host) => {
+						const call = host.getCachedValue("first");
+						const read = call.pipe(Effect.catch((error) => Effect.succeed(error.message)));
+						return Effect.all([read, read], { concurrency: input.concurrency });
+					}`,
+					{ kind: "operation", input: "Schema.Struct({ concurrency: Schema.Number })" },
+				),
+			);
+			const inlineDurableHost: SandboxInlineDurableHost = {
+				capabilities: ["getCachedValue"],
+				settle: (requests) =>
+					Effect.succeed(requests.map(() => ({ value: "answer", state: "success" as const }))),
+			};
+			const replayJournal = yield* memoryPinnedJournal([
+				{ request: cachedRequest(0, "first"), value: { value: "answer", state: "success" } },
+			]);
+			for (const concurrency of [1, 2]) {
+				for (const source of [{ inlineDurableHost }, { replayJournal }]) {
+					const { response } = yield* runNative(
+						compiled,
+						{ concurrency },
+						{ ...source, workflowExecutionId: "read-twice" },
+					);
+					expect(response).toMatchObject({
+						success: true,
+						value: {
+							state: "completed",
+							requests: [cachedRequest(0, "first")],
+							output: {
+								output: ["answer", stringContaining('"getCachedValue" call was already read')],
+							},
+						},
+					});
+				}
+			}
 		}),
 	);
 

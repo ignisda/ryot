@@ -58,6 +58,9 @@ See [Script writes](https://github.com/IgnisDa/ryot/blob/main/kernel/backend/src
 
 - Prefer bounded batch host calls. Do not hide N+1 bridge traffic behind concurrency: each execution
   has a host-call budget and at most four calls may be in flight.
+- Run the Effect a host method returns once. In a run the kernel can replay, such as a workflow
+  activity or a provider's `details`, its result is freed once the script reads it, so running the
+  same Effect again fails. Keep the value, share it with `Effect.cached`, or call the method again.
 - A provider's operations, and operations in its directory, share one cache namespace by provider
   ID. Other scripts use their own script. Both are isolated by executing user, not plugin owner.
 
