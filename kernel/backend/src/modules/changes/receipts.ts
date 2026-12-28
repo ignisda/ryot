@@ -9,7 +9,10 @@ import { Effect, Schema } from "effect";
 
 import type { LifecyclePlan } from "#modules/automations/lifecycle/planning";
 import type { ClearedUserData, MergedUserData } from "#modules/entities/user-data/service";
-import type { RelationshipWriteResult } from "#modules/relationships/mutation-support";
+import type {
+	PlannedRelationshipReconciliationResult,
+	RelationshipWriteResult,
+} from "#modules/relationships/mutation-support";
 
 import { toCreateEventsResponse } from "./outcomes";
 
@@ -17,7 +20,8 @@ import { toCreateEventsResponse } from "./outcomes";
  * What a commit wrote; `outcomes` lists every event create by position in independent-items mode,
  * `cleared` and `merged` each entity data clear and merge in order, `relationships` each user
  * relationship change, `entities` each saved root entity, entity create, update, reference and global
- * upsert, `signals` each planned signal under its item identity, and `deleted` every deleted entity.
+ * upsert, `signals` each planned signal under its item identity, `deleted` every deleted entity, and
+ * `globalRelationships` the counts of each global relationship group in order.
  */
 export type CommitResult = {
 	readonly committed: CommittedChanges;
@@ -25,6 +29,7 @@ export type CommitResult = {
 	readonly merged: ReadonlyArray<MergedUserData>;
 	readonly cleared: ReadonlyArray<ClearedUserData>;
 	readonly outcomes: ReadonlyArray<EventCreateItemOutcome>;
+	readonly globalRelationships: PlannedRelationshipReconciliationResult;
 	readonly signals: ReadonlyArray<{ readonly plan: LifecyclePlan; readonly itemIdentity: string }>;
 	readonly relationships: ReadonlyArray<
 		RelationshipWriteResult & { readonly itemIdentity: string }
@@ -43,6 +48,7 @@ export const emptyCommitResult: CommitResult = {
 	entities: [],
 	outcomes: [],
 	relationships: [],
+	globalRelationships: [],
 	committed: { events: [] },
 };
 

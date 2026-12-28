@@ -49,6 +49,7 @@ import {
 	type RelationshipIdentityInput,
 	relationshipMutationLockKey,
 	type RelationshipsRepository,
+	type RelationshipSweep,
 } from "./repository";
 
 export type UserRelationshipWrite = UserRelationshipInput & { readonly properties: unknown };
@@ -84,11 +85,10 @@ export type ReconcileGlobalRelationshipGroup = {
 	preserveExisting?: boolean;
 	relationshipSchema: RelationshipSchemaReference;
 	/**
-	 * Paged synchronization: a "page" upserts only its relationships and deletes nothing; a "sweep" deletes the
-	 * relationships whose other end is not in `kept`.
+	 * Paged synchronization: a "page" upserts only its relationships and deletes nothing; a "sweep" deletes at
+	 * most `limit` relationships whose other end is not in `kept`.
 	 */
-	paging?:
-		{ readonly kind: "page" } | { readonly kind: "sweep"; readonly kept: ReadonlySet<string> };
+	paging?: { readonly kind: "page" } | (RelationshipSweep & { readonly kind: "sweep" });
 	relationships: ReadonlyArray<{
 		properties: unknown;
 		sourceEntityId: EntityId;

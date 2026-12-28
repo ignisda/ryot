@@ -85,7 +85,7 @@ const oriented = (
 		? { source: primary, target: related }
 		: { source: related, target: primary };
 
-/** Deletes the authoritative group's relationships whose other end no page kept. */
+/** Deletes the authoritative group's relationships whose other end no page kept, in short commits. */
 export const sweepRelatedEntityGroup = Effect.fn("sweepRelatedEntityGroup")(function* (input: {
 	generation: string;
 	groupIndex: number;
@@ -105,7 +105,7 @@ export const sweepRelatedEntityGroup = Effect.fn("sweepRelatedEntityGroup")(func
 		input.group.relationshipSchemaSlug,
 	);
 	const primary = { kind: "existing" as const, entityId: input.primaryEntityId };
-	const swept = yield* commitRelatedPopulation({
+	const commit = commitRelatedPopulation({
 		owner: input.owner,
 		writer: kernelWriter(input.userId, definitionOwner(input.pluginId)),
 		generation: { generation: input.generation, entityId: input.primaryEntityId },
@@ -118,14 +118,22 @@ export const sweepRelatedEntityGroup = Effect.fn("sweepRelatedEntityGroup")(func
 			globalRelationships: [
 				{
 					relationships: [],
-					paging: { kind: "sweep", kept: input.kept },
 					relationshipSchemaSlug: relationshipSchema.id,
+					paging: { kind: "sweep", kept: input.kept, limit: RELATED_ENTITIES_PER_COMMIT },
 					selector: { anchor: primary, type: "anchored", direction: input.group.direction },
 				},
 			],
 		},
 	});
-	return { superseded: swept === null };
+	let deleted = RELATED_ENTITIES_PER_COMMIT;
+	while (deleted === RELATED_ENTITIES_PER_COMMIT) {
+		const swept = yield* commit;
+		if (swept === null) {
+			return { superseded: true };
+		}
+		deleted = swept.globalRelationships.reduce((total, group) => total + group.deleted, 0);
+	}
+	return { superseded: false };
 });
 
 /** Writes one page, in several commits when it is long. */

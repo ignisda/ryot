@@ -1702,6 +1702,7 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 					deleted,
 					outcomes,
 					signals: [],
+					globalRelationships: [],
 					entities: sources.entities,
 					committed: sources.committed,
 					relationships: sources.relationships,
@@ -1816,10 +1817,18 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 							};
 						}),
 					);
-					if (groups.length > 0) {
-						yield* relationships.persistPlannedReconciliation(transaction, groups, command, scope);
-					}
-					return saved;
+					return {
+						entities: saved,
+						globalRelationships:
+							groups.length > 0
+								? yield* relationships.persistPlannedReconciliation(
+										transaction,
+										groups,
+										command,
+										scope,
+									)
+								: [],
+					};
 				});
 				const writeAll = Effect.fnUntraced(function* (
 					transaction: WriteTransaction,
@@ -1952,7 +1961,8 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 					const result: CommitResult = {
 						...written,
 						signals: planned,
-						entities: [...written.entities, ...global],
+						globalRelationships: global.globalRelationships,
+						entities: [...written.entities, ...global.entities],
 					};
 					if (precondition && wroteAnything(result)) {
 						yield* precondition.written(result).pipe(

@@ -64,8 +64,10 @@ export const relationshipMutationLockKey = (input: RelationshipIdentityInput) =>
 		input.key === undefined ? input.targetEntityId : ["key", input.key],
 	]);
 
+export type RelationshipSweep = { readonly limit: number; readonly kept: ReadonlySet<string> };
 export type RelationshipReconciliationListInput = RelationshipVisibility &
 	GlobalRelationshipListInput;
+
 type GlobalRelationshipListInput = Pick<
 	RelationshipIdentityInput,
 	"relationshipSchemaSlug" | "relationshipSchemaPluginId"
@@ -197,6 +199,16 @@ const relationshipReconciliationWhere = (input: RelationshipReconciliationListIn
 					input.anchorEntityId,
 				),
 	);
+
+const relationshipSweepWhere = (
+	input: RelationshipReconciliationListInput,
+	kept: ReadonlySet<string>,
+) =>
+	sql`${
+		schema.relationship[
+			`${input.type === "self" ? "source" : relationshipEnds(input.direction).related}EntityId`
+		]
+	} <> all(${sql.param([...kept])}::text[])`;
 
 const relationshipReconciliationLockKey = (input: RelationshipReconciliationListInput) =>
 	JSON.stringify([
@@ -547,28 +559,46 @@ export class RelationshipsRepository extends Context.Service<RelationshipsReposi
 
 			const listRelationshipsForReconciliation = Effect.fn(
 				"RelationshipsRepository.listRelationshipsForReconciliation",
+			)(function* (input: RelationshipReconciliationListInput, sweep?: RelationshipSweep) {
+				const rows = yield* session.run((db) => {
+					const query = db
+						.select(relationshipSnapshotSelection)
+						.from(schema.relationship)
+						.where(
+							and(
+								relationshipReconciliationWhere(input),
+								sweep && relationshipSweepWhere(input, sweep.kept),
+							),
+						)
+						.orderBy(asc(schema.relationship.id))
+						.for("update");
+					return sweep ? query.limit(sweep.limit) : query;
+				});
+
+				return rows.map(toRelationship);
+			});
+			const countRelationshipsForReconciliation = Effect.fn(
+				"RelationshipsRepository.countRelationshipsForReconciliation",
 			)(function* (input: RelationshipReconciliationListInput) {
+				return yield* session.run((db) =>
+					db.$count(schema.relationship, relationshipReconciliationWhere(input)),
+				);
+			});
+			const lockReconciliation = Effect.fn("RelationshipsRepository.lockReconciliation")(function* (
+				input: RelationshipReconciliationListInput,
+			) {
 				yield* session.run((db) =>
 					db.execute(
 						sql`select pg_advisory_xact_lock(hashtextextended(${relationshipReconciliationLockKey(input)}, 0))`,
 					),
 				);
-				const rows = yield* session.run((db) =>
-					db
-						.select(relationshipSnapshotSelection)
-						.from(schema.relationship)
-						.where(relationshipReconciliationWhere(input))
-						.orderBy(asc(schema.relationship.id))
-						.for("update"),
-				);
-
-				return rows.map(toRelationship);
 			});
 
 			return {
 				insertMany,
 				findRelationship,
 				findRelationships,
+				lockReconciliation,
 				createRelationship,
 				createRelationships,
 				updateRelationshipsById,
@@ -580,6 +610,7 @@ export class RelationshipsRepository extends Context.Service<RelationshipsReposi
 				listUserRelationshipsForEntity,
 				listUserRelationshipsForBackup,
 				listRelationshipsForReconciliation,
+				countRelationshipsForReconciliation,
 				lockCollectionOrders: collectionOrder.lock,
 				moveCollectionMember: collectionOrder.move,
 				listUserRelationshipsForEntitiesWithProvenance,

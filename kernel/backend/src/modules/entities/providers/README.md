@@ -133,20 +133,22 @@ boundary. Every group shares the entity's generation, so a newer population supe
 paged work for the whole entity.
 
 The job calls the provider's `related` operation once per page, each in its own sandbox execution,
-and writes each page in commits of at most 100 entities, so that a long page never holds more locks
-than Postgres can keep track of:
+and writes each page, and removes what is left over, in commits of at most 100 entities, so that a long
+group never holds more locks than Postgres can keep track of:
 
 - A page upserts only its own entries and deletes nothing. Authoritative groups replace the
   properties of existing relationships; additive groups keep them. A relationship that is otherwise
   unchanged only has its stamp written, directly, with no lifecycle request or change evidence.
 - The page index and the commit's place in the page are part of the item and batch identity, so a
-  retried attempt derives the same entity IDs. The sweep has its own identity.
-- Every commit and the sweep lock the entity row in their precondition and write nothing, with
+  retried attempt derives the same entity IDs. A sweep commit is identified by the relationships it
+  deletes: a repeated batch identity keeps its first trigger, so an attempt that restarts partway through a
+  sweep would otherwise lose the evidence of the rest.
+- Every commit locks the entity row in its precondition and writes nothing, with
   an explicit superseded outcome, unless the stored generation is still their own. A newer
   population therefore supersedes an older one without interleaved writes.
 - After a page declares complete coverage, an authoritative group is swept: relationships whose other
   end no page of this run kept are deleted through the normal planned-reconciliation delete path
-  (triggers, change evidence). Additive groups are never swept.
+  (triggers, change evidence), until a commit finds fewer than 100. Additive groups are never swept.
 - A source-limited page writes its entries and ends that group without a sweep. The request can
   succeed, but related availability stays partial or missing until every group has complete coverage.
 - A failed page, repeated continuation or the 200-page limit skips the sweep and fails the group. A
