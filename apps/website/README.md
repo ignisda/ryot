@@ -33,7 +33,7 @@ products have no payment details. Checkout reuses an unpaid session for the same
 Startup applies migrations before serving requests and starts reconciliation. Every six hours
 the website retries pending events and refreshes subscriptions from Paddle and
 Polar. Subscription webhooks use the same provider lookup. A scheduled cancellation keeps access
-through the provider's end date. Check provider read and cancellation permissions before rollout.
+through the provider's end date.
 
 ## Website analytics
 
@@ -64,11 +64,11 @@ best effort after commit. Use the provider records for accounting.
 
 ## Documentation feedback
 
-Publish the website before the docs so startup can migrate the database and serve
-`POST /api/documentation-feedback`. Only the docs origin can submit through the browser. The form
-sends no credentials and its contents stay out of Umami. Open **Docs feedback** from the support
-admin to see pages with the most negative ratings first. Filter by page or reason and mark items
-reviewed to remove them from the queue. All ratings still count toward the page totals.
+The docs submit ratings to `POST /api/documentation-feedback`. Only the docs origin can submit
+through the browser. The form sends no credentials and its contents stay out of Umami. Open **Docs
+feedback** from the support admin to see pages with the most negative ratings first. Filter by page
+or reason and mark items reviewed to remove them from the queue. All ratings still count toward the
+page totals.
 
 ## Tests
 
@@ -101,10 +101,7 @@ history and Pro keys. Otherwise all tickets are removed and the website identity
 The same transaction queues the encrypted recipient for confirmation. The email worker retries
 delivery for up to 24 hours. Delivery failures cannot undo deletion or prevent a new Cloud purchase.
 
-Before rollout, verify the official instance reports Cloud deployment, test both payment providers,
-and confirm the operational targets of live deletion within 24 hours and disaster recovery backup
-expiry within 30 days. Confirm actual rotation and restoration procedures before publishing those
-times. Restores must reapply completed deletions before serving traffic.
+Restores must reapply completed deletions before serving traffic.
 
 ## Ryo reports
 

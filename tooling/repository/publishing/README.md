@@ -84,25 +84,7 @@ created.
 short-lived publish token and attaches a provenance attestation. It needs `id-token: write` and npm
 11.5.1 or later, which Node.js 24 provides.
 
-npm can configure a trusted publisher only for a package that already exists, so the first release
-of each package needs a token:
-
-1. Create a granular access token on npmjs.com with read and write access to the `@ryot-io` scope,
-   and save it as the `NPM_TOKEN` secret of the `release` environment. When the secret is set, the
-   job writes it to an npm user config; npm still tries OIDC first.
-2. Merge to `main`. `publish-packages` publishes every package under the `develop` tag. Because these
-   are the first versions, npm also points `latest` at them until the first release replaces it.
-3. With npm 11.15.0 or later and two-factor authentication, trust the workflow for every package:
-
-   ```sh
-   for name in $(jq -r '.[].name' packages.json); do
-     npm trust github "$name" --repo ignisda/ryot --file main.yml --env release --allow-publish --yes
-   done
-   ```
-
-   `packages.json` is in the `npm-packages` artifact of that run, or from a local `pack.ts`.
-
-4. Delete the `NPM_TOKEN` secret and revoke the token. Optionally, set each package to require
-   two-factor authentication and disallow tokens, so only the workflow can publish.
-
-A new published package repeats steps 1 to 4 for that package.
+npm can trust a workflow only for a package that already exists. Publish a new package's first version
+with a token saved as the `release` environment's `NPM_TOKEN` secret, run
+`npm trust github <package> --repo ignisda/ryot --file main.yml --env release --allow-publish`, then
+delete the secret and revoke the token.

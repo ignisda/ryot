@@ -110,13 +110,3 @@ successful PR Validation run for the current same-repository PR and downloads bo
 from that run by artifact ID. The workflow verifies archive integrity, rechecks the current merge
 revision, and promotes the images to `ghcr.io/ignisda/ryot-preview:pr-<number>`. Preview code runs
 during PR Validation. The publishing runner handles the archived images as data.
-
-## Repository settings
-
-- Use GitHub rulesets to require a pull request before merging to `main` and `release/v*` branches,
-  and restrict matching release tag creation and updates to release maintainers.
-- Require the `validate / Validation result` status check before merging to `main`. It fails when
-  any validation job fails or is cancelled and passes when the plan skips a job.
-- Publishing jobs log in to GHCR with the workflow token and request `packages: write`; they run
-  only for protected refs. Grant this repository's Actions write access to the release, preview,
-  and chart packages. Set the `DOCKER_TOKEN` secret for Docker Hub.

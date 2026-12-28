@@ -42,10 +42,8 @@ release, a later minor and the next major, checking the profile, private plugin 
 health, entities, event, relationships, and reminder, and refuses on an earlier release.
 The same file's export test writes it when run with
 `RYOT_WRITE_GOLDEN_BACKUP=1 bun run --cwd kernel/backend test:integration src/modules/backups/golden.integration.test.ts`,
-and refuses to replace an existing file: delete it first. Regenerate it only on purpose, never to
-make a failing restore pass: until `v11.0.0` ships, when the archive format deliberately changes;
-afterwards it is frozen, a change that breaks it adds an upgrade step, and a release that changes the
-format adds its own fixture beside it.
+and refuses to replace an existing file. The fixture is frozen: a change that breaks it adds an
+upgrade step, and a release that changes the format adds its own fixture beside it.
 
 `profile.json` contains the name, image, plugin publisher and complete canonical user preferences. Export decodes the stored value; archive validation and historical restore reject malformed or incomplete preferences instead of filling missing fields.
 

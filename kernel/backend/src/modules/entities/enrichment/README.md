@@ -72,11 +72,7 @@ finished. Last successful check evidence survives later failed requests and requ
 
 Successful data whose schema declares a refresh interval is refreshed when a page asks for it after
 that interval, at most once per day while the provider keeps failing. Other data refreshes only on
-explicit request or through a plugin workflow. Future alert delivery must require
-a successful canonical/inventory check within its declared freshness window and completed inventory
-work when that inventory is needed. Translation and generic update times cannot satisfy that gate.
-An alert producer must refresh or defer stale candidates and define its window/catch-up policy before
-shipping; display queries can continue to show cached data. This feature sends no alerts.
+explicit request or through a plugin workflow.
 
 The job settles its request and releases its retained actor/script registration. The transaction
 that settles a request, its joined requests or a cancelled one completes each waiting workflow's
@@ -91,6 +87,6 @@ so their waiters fail instead of waiting. An entity deletion, by a change set or
 collection, cancels its entities' active requests the same way. An inactive private plugin is not deleted while any of its
 providers' requests is active.
 
-## Coordinated rollout
+## Imports and restores
 
-The schema is shipped as a generated fresh baseline. Rebuild shipped and private plugin artifacts for the same release; mixed-release script replay is unsupported. Legacy imports follow the [server migration guide](../../../../../../apps/server/src/migrations/README.md). Restored dependencies start without a related-completion stamp and are rechecked lazily when a page asks for them interactively; see [backups](../../backups/README.md).
+Legacy imports follow the [server migration guide](../../../../../../apps/server/src/migrations/README.md). Restored dependencies start without a related-completion stamp and are rechecked lazily when a page asks for them interactively; see [backups](../../backups/README.md).
