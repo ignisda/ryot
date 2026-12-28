@@ -10,6 +10,7 @@ import { Socket } from "effect/socket";
 
 import { parseEgressAllowedNetworks } from "./address-policy";
 import { withEgressPolicy } from "./http-client";
+import { EgressProbe, makeReachableAddress } from "./reachability";
 
 const OPENSSL_CONFIG = `[req]
 distinguished_name = dn
@@ -173,8 +174,12 @@ const setProxyEnvironment = (proxyUrl: string) => {
 
 const guardedClient = Effect.gen(function* () {
 	return withEgressPolicy(yield* HttpClient.HttpClient, {
-		resolver: { resolve: () => Effect.succeed(["127.0.0.1"]) },
-		allowedNetworks: Result.getOrThrow(parseEgressAllowedNetworks("127.0.0.1/32")),
+		reachableAddress: yield* makeReachableAddress,
+		allowedNetworks: Result.getOrThrow(parseEgressAllowedNetworks("127.0.0.1/32,::1/128")),
+		resolver: {
+			resolve: (hostname) =>
+				Effect.succeed(hostname === "refused.test" ? ["::1", "127.0.0.1"] : ["127.0.0.1"]),
+		},
 	});
 });
 
@@ -193,7 +198,18 @@ const outcome = (client: HttpClient.HttpClient, url: string, tls?: BunFetchReque
 	);
 };
 
-layer(Layer.merge(BunServices.layer, FetchHttpClient.layer))((test) => {
+layer(Layer.mergeAll(BunServices.layer, EgressProbe.layer, FetchHttpClient.layer), {
+	excludeTestServices: true,
+})((test) => {
+	test.effect("skips an address that refuses connections", () =>
+		Effect.gen(function* () {
+			const { port, hosts } = yield* serveOrigin();
+			const client = yield* guardedClient;
+			expect(yield* outcome(client, `http://refused.test:${port}/`)).toBe("200 origin");
+			expect(hosts).toEqual([`refused.test:${port}`]);
+		}),
+	);
+
 	test.effect("verifies each pinned request against its hostname on pooled connections", () =>
 		Effect.gen(function* () {
 			const { ca, key, cert } = yield* testCertificates;

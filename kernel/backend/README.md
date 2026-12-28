@@ -93,7 +93,8 @@ Detailed behavior belongs to [automations](src/modules/automations/README.md),
 
 The platform HTTP composition layer binds the validated AppConfig allowlist to the egress
 client. Address policy owns both allowlist validation and destination classification. The egress
-client receives its networks and resolver through the layer constructor.
+client receives its networks and resolver through the layer constructor. When several of a hostname's
+addresses pass the policy, it pins the first that accepts a connection, before sending anything.
 
 Assets split upload intents in `modules/assets/uploads/`, permanent storage and managed records in
 `modules/assets/storage/`, and file delivery in `modules/assets/routes.ts`. Temporary storage is

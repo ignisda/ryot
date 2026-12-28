@@ -2,11 +2,13 @@ import { expect } from "bun:test";
 
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { withLayer } from "@ryot-io/testing/effect-test";
-import { Context, Effect, Layer, Ref } from "effect";
+import { Context, Effect, Fiber, Layer, Ref } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { IpNetwork } from "effect/net";
+import { TestClock } from "effect/testing";
 
 import { EgressDenied, egressHttpClientLayer, RequirePublicHttps } from "./http-client";
+import { EgressProbe } from "./reachability";
 import { EgressResolutionError, EgressResolver } from "./resolver";
 
 type CapturedFetch = Readonly<{
@@ -24,6 +26,7 @@ type CapturedFetch = Readonly<{
 class Recorded extends Context.Service<
 	Recorded,
 	{
+		readonly probes: Effect.Effect<ReadonlyArray<string>>;
 		readonly lookups: Effect.Effect<ReadonlyArray<string>>;
 		readonly fetches: Effect.Effect<ReadonlyArray<CapturedFetch>>;
 	}
@@ -37,11 +40,13 @@ const RESOLUTIONS: Readonly<Record<string, ReadonlyArray<string>>> = {
 	"v6-first.test": ["fd00::1", "127.0.0.1"],
 	"mixed.test": ["93.184.215.14", "10.0.0.1"],
 	"v6.test": ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"],
+	"silent-first.test": ["10.0.0.1", "93.184.215.14", "93.184.215.15"],
 };
 
 const recordingLayer = Layer.effectContext(
 	Effect.gen(function* () {
 		const fetches = yield* Ref.make<ReadonlyArray<CapturedFetch>>([]);
+		const probes = yield* Ref.make<ReadonlyArray<string>>([]);
 		const lookups = yield* Ref.make<ReadonlyArray<string>>([]);
 		const run = Effect.runPromiseWith(yield* Effect.context());
 		const recordingFetch = (input: URL | string | Request, init?: BunFetchRequestInit) =>
@@ -79,7 +84,17 @@ const recordingLayer = Layer.effectContext(
 						),
 					),
 			}),
-			Context.add(Recorded, { lookups: Ref.get(lookups), fetches: Ref.get(fetches) }),
+			Context.add(EgressProbe, {
+				connect: (address, port) =>
+					Ref.update(probes, (all) => [...all, `${address} ${port}`]).pipe(
+						Effect.andThen(address === "93.184.215.14" ? Effect.never : Effect.void),
+					),
+			}),
+			Context.add(Recorded, {
+				probes: Ref.get(probes),
+				lookups: Ref.get(lookups),
+				fetches: Ref.get(fetches),
+			}),
 		);
 	}),
 );
@@ -259,6 +274,24 @@ harness.effect("denies special-purpose and unresolvable destinations without fet
 		).toBe("address");
 
 		expect(yield* (yield* Recorded).fetches).toEqual([]);
+	}),
+);
+
+harness.effect("sends once, to an allowed address that accepts connections", () =>
+	Effect.gen(function* () {
+		const client = yield* HttpClient.HttpClient;
+		const submit = client.execute(HttpClientRequest.post("https://silent-first.test/submit"));
+		const submitted = yield* Effect.forkChild(submit);
+		yield* TestClock.adjust("250 millis");
+		yield* Fiber.join(submitted);
+		yield* submit;
+
+		const recorded = yield* Recorded;
+		expect(yield* recorded.probes).toEqual(["93.184.215.14 443", "93.184.215.15 443"]);
+		expect((yield* recorded.fetches).map(({ url }) => url)).toEqual([
+			"https://93.184.215.15/submit",
+			"https://93.184.215.15/submit",
+		]);
 	}),
 );
 

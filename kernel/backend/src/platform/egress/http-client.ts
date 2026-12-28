@@ -9,11 +9,13 @@ import {
 import { type IpNetwork, NetAddress } from "effect/net";
 
 import { classifyAddress } from "./address-policy";
+import { makeReachableAddress } from "./reachability";
 import { EgressResolver } from "./resolver";
 
 export type EgressPolicy = Readonly<{
 	resolver: EgressResolver["Service"];
 	allowedNetworks: ReadonlyArray<IpNetwork.IpNetwork>;
+	reachableAddress: Effect.Success<typeof makeReachableAddress>;
 }>;
 
 type PinnedDestination = Readonly<{ host: string; serverName: string }>;
@@ -108,12 +110,18 @@ export const withEgressPolicy = (
 			}
 			const secureMode = target.protocol === "http:" ? "private" : "public-or-private";
 			const mode = requirePublicHttps ? secureMode : "standard";
-			const pinned = addresses.find(
+			const [allowed, ...alternatives] = addresses.filter(
 				(address) => classifyAddress(address, policy.allowedNetworks, mode) !== "denied",
 			);
-			if (pinned === undefined) {
+			if (allowed === undefined) {
 				return yield* denied(request, "address", family(first));
 			}
+			const defaultPort = target.protocol === "http:" ? 80 : 443;
+			const pinned = yield* policy.reachableAddress(
+				allowed,
+				alternatives,
+				Number(target.port) || defaultPort,
+			);
 			const pinnedUrl = new URL(target);
 			if (!literal) {
 				pinnedUrl.hostname = family(pinned) === 6 ? `[${pinned}]` : pinned;
@@ -136,6 +144,7 @@ export const egressHttpClientLayer = (allowedNetworks: EgressPolicy["allowedNetw
 			return withEgressPolicy(yield* HttpClient.HttpClient, {
 				allowedNetworks,
 				resolver: yield* EgressResolver,
+				reachableAddress: yield* makeReachableAddress,
 			});
 		}),
 	).pipe(Layer.provide(FetchHttpClient.layer));

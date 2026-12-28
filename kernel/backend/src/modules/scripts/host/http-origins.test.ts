@@ -295,6 +295,7 @@ withLayer(() => originsLayer({ providers: systemProviders })).effect(
 						HttpClient.HttpClient,
 						withEgressPolicy(client, {
 							allowedNetworks: [],
+							reachableAddress: Effect.succeed,
 							resolver: { resolve: () => Effect.succeed(addresses) },
 						}),
 					),

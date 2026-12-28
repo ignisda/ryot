@@ -28,7 +28,7 @@ Provider refreshes own their canonical name and properties, including the source
 Existing workout sets retain their recorded `exerciseKind`; a provider correction does not rewrite
 historical set meaning or measurements.
 
-The weekly `exercise-library` cron writes the Fitness Catalog targets and equipment and every Free
+The daily `exercise-library` cron writes the Fitness Catalog targets and equipment and every Free
 Exercise DB exercise as global entities, then the links each of those exercises has. A link write is
 anchored on the exercise, because writing from the muscle would drop the links other exercises gained
 meanwhile. The refresh only adds entries the server lacks. Pickers search these entities, so an exercise

@@ -43,7 +43,7 @@ export const fitnessPlugin = definePlugin({
 		{
 			slug: "exercise-library",
 			scriptSlug: "exercise-library",
-			schedule: { cron: "0 3 * * 1" },
+			schedule: { cron: "0 3 * * *" },
 			description: "Keep the free exercise library on the server",
 		},
 	],

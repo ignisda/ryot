@@ -75,6 +75,7 @@ import { SandboxHttpProgress } from "./http-progress";
 
 const publicEgressPolicy: EgressPolicy = {
 	allowedNetworks: [],
+	reachableAddress: Effect.succeed,
 	resolver: { resolve: () => Effect.succeed(["93.184.215.14"]) },
 };
 
