@@ -86,5 +86,6 @@ short-lived publish token and attaches a provenance attestation. It needs `id-to
 
 npm can trust a workflow only for a package that already exists. Publish a new package's first version
 with a token saved as the `release` environment's `NPM_TOKEN` secret, run
-`npm trust github <package> --repo ignisda/ryot --file main.yml --env release --allow-publish`, then
-delete the secret and revoke the token.
+`npm trust github <package> --repo ignisda/ryot --file main.yml --env release --allow-publish` with npm
+11.15.0 or later and two-factor authentication on your npm account, then delete the secret and revoke the
+token.
