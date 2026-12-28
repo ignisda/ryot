@@ -10,7 +10,7 @@ import { HmacSigner } from "./hmac-signer";
 const DOWNLOAD_URL_EXPIRY_SECONDS = 15 * 60;
 const localDownloadPath = "/uploads/local/download";
 
-const hasSystemErrorReason = (error: unknown, reason: "AlreadyExists") =>
+const hasSystemErrorReason = (error: unknown, reason: "NotFound" | "AlreadyExists") =>
 	error instanceof PlatformError.PlatformError &&
 	error.reason instanceof PlatformError.SystemError &&
 	error.reason._tag === reason;
@@ -33,6 +33,10 @@ const isLocalObjectKind = (value: string): value is "permanent" | "temporary" =>
 
 const invalidKey = () => badRequest(kernelMessage("error.storage.object-key-invalid"));
 const invalidTarget = () => badRequest(kernelMessage("error.storage.target-invalid"));
+
+const missingWhenNotFound = Effect.mapError((error: PlatformError.PlatformError) =>
+	hasSystemErrorReason(error, "NotFound") ? missingObject() : error,
+);
 
 export class LocalStorageService extends Context.Service<LocalStorageService>()(
 	"@ryot-io/kernel-backend/platform/storage/local-storage/LocalStorageService",
@@ -163,7 +167,7 @@ export class LocalStorageService extends Context.Service<LocalStorageService>()(
 			const existingPath = (key: string) =>
 				Effect.gen(function* () {
 					const { root, target } = yield* resolvePath(key);
-					const canonicalTarget = yield* fs.realPath(target).pipe(Effect.mapError(missingObject));
+					const canonicalTarget = yield* fs.realPath(target).pipe(missingWhenNotFound);
 					if (!isContained(paths, root, canonicalTarget)) {
 						return yield* invalidKey();
 					}
@@ -234,7 +238,7 @@ export class LocalStorageService extends Context.Service<LocalStorageService>()(
 
 			const statObject = Effect.fn("LocalStorageService.statObject")(function* (key: string) {
 				const target = yield* existingPath(key);
-				return yield* fs.stat(target).pipe(Effect.mapError(missingObject));
+				return yield* fs.stat(target).pipe(missingWhenNotFound);
 			});
 
 			const resolveObjectPath = Effect.fn("LocalStorageService.resolveObjectPath")(function* (

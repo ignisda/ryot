@@ -8,7 +8,18 @@ import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { CryptoHasher } from "bun";
 import type { FileSystem } from "effect";
-import { ByteSize, Clock, Context, DateTime, Effect, Layer, Option, Ref, Stream } from "effect";
+import {
+	ByteSize,
+	Clock,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Option,
+	PlatformError,
+	Ref,
+	Stream,
+} from "effect";
 
 import { LifecycleWriteGuard } from "#modules/accounts/auth/lifecycle-write-guard";
 import { mapDatabaseErrors } from "#platform/db/errors";
@@ -227,6 +238,7 @@ const downloadLocators = [
 ];
 
 const lostFile = { type: "local" as const, key: "permanent/lost.png" };
+const unreadableFile = { type: "local" as const, key: "permanent/unreadable.png" };
 
 const downloadLayer = ManagedAssetsService.layer.pipe(
 	Layer.provideMerge(
@@ -234,8 +246,20 @@ const downloadLayer = ManagedAssetsService.layer.pipe(
 			databaseLayer,
 			mockLocalStorage({
 				createDownloadTarget: (key) => Effect.succeed(`uploads/local/download?key=${key}`),
-				statObject: (key) =>
-					key === lostFile.key ? Effect.fail(missingObject()) : Effect.succeed(localFileInfo),
+				statObject: (key) => {
+					if (key === unreadableFile.key) {
+						return Effect.fail(
+							PlatformError.systemError({
+								method: "stat",
+								module: "FileSystem",
+								_tag: "PermissionDenied",
+							}),
+						);
+					}
+					return key === lostFile.key
+						? Effect.fail(missingObject())
+						: Effect.succeed(localFileInfo);
+				},
 			}),
 			mockObjectStorage({}),
 			recordingPresignerLayer,
@@ -243,7 +267,7 @@ const downloadLayer = ManagedAssetsService.layer.pipe(
 			mockManagedAssetsRepository({
 				listByOwnerAndLocators: (ownerUserId) =>
 					Effect.succeed(
-						[...downloadLocators, lostFile].map(({ key, type }) => ({
+						[...downloadLocators, lostFile, unreadableFile].map(({ key, type }) => ({
 							key,
 							size: 1,
 							ownerUserId,
@@ -291,6 +315,16 @@ withLayer(downloadLayer).effect(
 				},
 			]);
 		}),
+);
+
+withLayer(downloadLayer).effect("fails instead of leaving out a file it couldn't check", () =>
+	Effect.gen(function* () {
+		const service = yield* ManagedAssetsService;
+		assertExitFails(
+			yield* Effect.exit(service.resolveDownloads(user, [...downloadLocators, unreadableFile])),
+			new UploadBadRequest({ reason: { code: "invalid-download-target" } }),
+		);
+	}),
 );
 
 const concurrentStagingLayer = ManagedAssetsService.layer.pipe(

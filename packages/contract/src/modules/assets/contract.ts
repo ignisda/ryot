@@ -38,7 +38,7 @@ export const UploadsGroup = HttpApiGroup.make("uploads")
 			.annotate(MutationPolicy, "read")
 			.annotate(
 				OpenApi.Description,
-				"Resolves download URLs for stored files, leaving out files that are missing or belong to someone else",
+				"Resolves download URLs for stored files, leaving out files that belong to someone else or are missing from local storage",
 			),
 	)
 	.middleware(AuthMiddleware);

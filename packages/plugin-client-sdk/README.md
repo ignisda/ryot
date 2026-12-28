@@ -245,7 +245,7 @@ start and deadline timestamps. Optional fields are detail, secondary value, prog
 staleness date/message. Content is limited to 3072 UTF-8 bytes; the native host also checks that the
 combined attributes and content remain below 4096 bytes.
 
-`assets.resolve` accepts 1 to 64 managed local or S3 locators and returns signed URLs with expiry, leaving out files that are missing or belong to someone else.
+`assets.resolve` accepts 1 to 64 managed local or S3 locators and returns signed URLs with expiry, leaving out files that belong to someone else or are missing from local storage.
 Remote images do not use it. `AssetArtWell` resolves a locator through the nearest provider and
 renders it with the shared artwork component. `ManagedAssetProvider` owns stable sorting, deduplication, batches of at
 most 64, retained URLs during refresh, and renewal before the earliest expiry. Nested providers

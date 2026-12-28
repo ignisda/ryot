@@ -223,17 +223,16 @@ export class ManagedAssetsService extends Context.Service<ManagedAssetsService>(
 							);
 							return [{ asset, expiresAt, downloadUrl }];
 						}
-						return yield* localStorage
-							.statObject(asset.key)
-							.pipe(
-								Effect.andThen(
-									localStorage.createDownloadTarget(asset.key, managed.contentType, now),
-								),
-								Effect.match({
-									onFailure: () => [],
-									onSuccess: (downloadUrl) => [{ asset, expiresAt, downloadUrl }],
-								}),
-							);
+						return yield* localStorage.statObject(asset.key).pipe(
+							Effect.andThen(
+								localStorage.createDownloadTarget(asset.key, managed.contentType, now),
+							),
+							Effect.map((downloadUrl) => [{ asset, expiresAt, downloadUrl }]),
+							Effect.catchTag("BadRequest", () => Effect.succeed([])),
+							Effect.mapError(
+								() => new UploadBadRequest({ reason: { code: "invalid-download-target" } }),
+							),
+						);
 					}),
 				);
 				return downloads.flat();
