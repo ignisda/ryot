@@ -1031,7 +1031,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 				collectManagedAssetLocatorsInto(data.propertyRecords, collectedLocators);
 				collectManagedAssetLocatorsInto(additionalPropertyRecords, collectedLocators);
 				const requestedLocators = sortedManagedAssetLocators(collectedLocators);
-				const managedAssets = yield* uploads.verifyManagedAssetOwnership(userId, requestedLocators);
+				const managedAssets = yield* uploads.listOwnedManagedAssets(userId, requestedLocators);
 				const archiveLocators = new Map<string, AssetLocator>(
 					managedAssets.map((asset) => [
 						managedAssetLocatorKey({ key: asset.key, type: asset.provider }),
@@ -1067,6 +1067,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 						redacted.redacted,
 						propertiesSchema,
 						locators,
+						"omit",
 					).pipe(Effect.mapError(archiveReferenceError));
 				});
 				const exportedEntities: ArchiveUserEntity[] = [];
@@ -1147,7 +1148,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 								}),
 								pageLocators,
 							);
-							const pageAssets = yield* uploads.verifyManagedAssetOwnership(
+							const pageAssets = yield* uploads.listOwnedManagedAssets(
 								userId,
 								sortedManagedAssetLocators(pageLocators),
 							);
@@ -1460,7 +1461,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 					let metadata: undefined | ArchiveMetadata;
 					const assetsBySha = new Map<
 						string,
-						Effect.Success<ReturnType<typeof uploads.verifyManagedAssetOwnership>>[number]
+						Effect.Success<ReturnType<typeof uploads.listOwnedManagedAssets>>[number]
 					>();
 					const requiredByPackage = new Map<
 						string,
@@ -1636,9 +1637,7 @@ export class BackupExportSnapshot extends Context.Service<BackupExportSnapshot>(
 							lastPage = id;
 							const photos = new Map<string, ManagedAssetLocator>();
 							for (const photo of draftPhotos(draft)) {
-								const [asset] = yield* uploads
-									.verifyManagedAssetOwnership(userId, [photo])
-									.pipe(Effect.orElseSucceed(() => []));
+								const [asset] = yield* uploads.listOwnedManagedAssets(userId, [photo]);
 								if (asset) {
 									assetsBySha.set(asset.sha256, asset);
 									photos.set(managedAssetLocatorKey(photo), {

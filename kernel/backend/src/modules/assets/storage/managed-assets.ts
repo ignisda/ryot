@@ -244,6 +244,7 @@ export class ManagedAssetsService extends Context.Service<ManagedAssetsService>(
 				cleanupStagedPermanentAsset,
 				stageContentAddressedPermanentAsset,
 				registerManagedAssetInLockedTransaction,
+				listOwnedManagedAssets: repository.listByOwnerAndLocators,
 			};
 		}),
 	},

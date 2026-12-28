@@ -2034,6 +2034,40 @@ describe("EntitiesService committed lifecycle", () => {
 			}),
 		);
 
+		test.effect("saves an item that already names an image without a file", () =>
+			Effect.gen(function* () {
+				const changeSets = yield* ChangeSets;
+				const session = yield* DatabaseSession;
+				const created = yield* changeSets
+					.commit(ownerCreate(), command("missing-image-base"), { writer: kernelWriter(owner) })
+					.pipe(Effect.flatMap(savedEntity));
+				const properties = { title: "original", image: { type: "s3", key: "legacy/missing.png" } };
+				yield* session.run((db) =>
+					db
+						.update(tables.entity)
+						.set({ properties, updatedAt: sql`${tables.entity.updatedAt}` })
+						.where(eq(tables.entity.id, created.id)),
+				);
+				const saved = yield* changeSets
+					.commit(
+						{
+							entities: {
+								updates: [
+									entityUpdate({ ...created, properties }, "Changed", {
+										...properties,
+										title: "changed",
+									}),
+								],
+							},
+						},
+						command("missing-image-update"),
+						{ writer: kernelWriter(owner, definitionOwner(created.entitySchemaPluginId)) },
+					)
+					.pipe(Effect.flatMap(savedEntity));
+				expect(saved.properties).toEqual({ ...properties, title: "changed" });
+			}),
+		);
+
 		test.effect("rejects the owner's own managed asset on a global entity", () =>
 			Effect.gen(function* () {
 				const own = yield* insertManagedAsset(owner);

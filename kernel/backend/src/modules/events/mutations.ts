@@ -605,6 +605,7 @@ export class EventMutations extends Context.Service<EventMutations>()(
 											ownerUserId: input.userId,
 											properties: result.success.draft.properties,
 											propertiesSchema: result.success.propertiesSchema,
+											before: result.success.source?.snapshot.properties,
 										},
 									]
 								: [],
@@ -839,6 +840,7 @@ export class EventMutations extends Context.Service<EventMutations>()(
 					assetOwners.push({
 						ownerUserId: input.userId,
 						properties: draft.properties,
+						before: row.source?.snapshot.properties,
 						propertiesSchema: schema.propertiesSchema,
 					});
 					validatedRows.push({ row, index, draft, schema, command });
