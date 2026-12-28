@@ -5,7 +5,7 @@ import {
 	sandboxSubjectUserId,
 } from "@ryot-io/contract/modules/scripts/schemas";
 import type { PluginId } from "@ryot-io/contract/schema/brands";
-import { Cause, Clock, Context, Cron, Duration, Effect, Layer, Result } from "effect";
+import { Cause, Clock, Context, Cron, DateTime, Duration, Effect, Layer, Result } from "effect";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { makeAccountAdmission } from "#modules/mutations/account-admission";
@@ -194,9 +194,9 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 								: [
 										{
 											...target(entry),
-											slot: new Date(slot),
 											target: executionId(entry, ""),
 											executionId: executionId(entry, slot),
+											slot: DateTime.toDateUtc(DateTime.makeUnsafe(slot)),
 										} satisfies DueDispatch,
 									];
 						}),

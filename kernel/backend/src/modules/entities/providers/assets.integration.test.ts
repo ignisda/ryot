@@ -300,6 +300,8 @@ layer(services)((test) => {
 			yield* h.details(artwork("one"), artwork("two"));
 			yield* h.details(artwork("three"), artwork("two"));
 			expect(yield* h.images()).toEqual(["three*", "two"]);
+			yield* h.details(artwork("three"), artwork("two", "backdrop"));
+			expect(yield* h.images()).toEqual(["three*", "two*"]);
 			yield* h.details();
 			expect(yield* h.images()).toEqual([]);
 		}),

@@ -1701,12 +1701,12 @@ describe("EntitiesService committed lifecycle", () => {
 			const changes = (yield* changeTriggers).length;
 			const before = yield* row;
 			assert(before);
-			expect(before.populatedAt).toEqual(new Date("2026-10-01T00:00:00.000Z"));
+			expect(before.populatedAt?.toISOString()).toBe("2026-10-01T00:00:00.000Z");
 
 			const [confirmed] = yield* confirm("confirmed-again", 2, "Same");
 			const stored = {
-				populatedAt: new Date("2026-10-02T00:00:00.000Z"),
 				properties: { title: "Same", checkedAt: "2026-10-02T00:00:00.000Z" },
+				populatedAt: DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-02T00:00:00.000Z")),
 			};
 			expect(yield* row).toEqual({ ...before, ...stored });
 			expect(confirmed).toMatchObject({

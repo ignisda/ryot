@@ -7,7 +7,7 @@ import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { layer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { eq, inArray, sql } from "drizzle-orm";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer } from "effect";
 
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
 import { EntitiesRepository } from "#modules/entities/repository";
@@ -47,6 +47,7 @@ const testLayer = RemindersServiceLive.pipe(
 );
 
 const owner = UserId.make("owner");
+const started = Date.now();
 const due = new Date("2026-01-01T00:00:00.000Z");
 const populated = new Date("2026-01-02T00:00:00.000Z");
 const future = new Date("2999-01-01T00:00:00.000Z");
@@ -341,7 +342,7 @@ layer(testLayer)((test) => {
 			const rows = yield* stored([linked, logged, anchored]);
 			expect(rows.size).toBe(3);
 			for (const row of rows.values()) {
-				expect(row.checkAfter.getTime()).toBeGreaterThan(Date.now() + 13 * 86_400_000);
+				expect(row.checkAfter.getTime()).toBeGreaterThan(started + 13 * 86_400_000);
 			}
 		}),
 	);
@@ -362,7 +363,9 @@ layer(testLayer)((test) => {
 			const graph = yield* installGraphPlugin();
 			const collector = yield* makeEntityGraphCollector();
 			const live = yield* graph.entity(future);
-			const neighbor = yield* graph.entity(new Date(due.getTime() - 1));
+			const neighbor = yield* graph.entity(
+				DateTime.toDateUtc(DateTime.makeUnsafe(due.getTime() - 1)),
+			);
 			const distant = yield* graph.entity();
 			yield* graph.link("reference", live, live, owner);
 			yield* graph.link("reference", neighbor, live);
@@ -373,7 +376,7 @@ layer(testLayer)((test) => {
 
 			const rows = yield* stored([neighbor, distant]);
 			expect([...rows.keys()]).toEqual([neighbor]);
-			expect(rows.get(neighbor)?.checkAfter.getTime()).toBeGreaterThan(Date.now());
+			expect(rows.get(neighbor)?.checkAfter.getTime()).toBeGreaterThan(started);
 		}),
 	);
 
@@ -381,7 +384,7 @@ layer(testLayer)((test) => {
 		Effect.gen(function* () {
 			const graph = yield* installGraphPlugin();
 			const collector = yield* makeEntityGraphCollector();
-			const earliest = new Date(due.getTime() - 1);
+			const earliest = DateTime.toDateUtc(DateTime.makeUnsafe(due.getTime() - 1));
 			const undecided = yield* graph.entity(earliest);
 			const parts = yield* Effect.forEach([1, 2], () =>
 				Effect.gen(function* () {
@@ -418,7 +421,7 @@ layer(testLayer)((test) => {
 			);
 			yield* collector.runBatch({ limit: 1, after: null });
 			expect((yield* stored([undecided])).get(undecided)?.checkAfter.getTime()).toBeGreaterThan(
-				Date.now(),
+				started,
 			);
 		}),
 	);
@@ -570,7 +573,7 @@ layer(testLayer)((test) => {
 				),
 			);
 			yield* Deferred.await(locked);
-			const later = yield* graph.entity(new Date(due.getTime() + 1));
+			const later = yield* graph.entity(DateTime.toDateUtc(DateTime.makeUnsafe(due.getTime() + 1)));
 
 			const collector = yield* makeEntityGraphCollector();
 			const { next } = yield* collector.runBatch({ limit: 1, after: null });

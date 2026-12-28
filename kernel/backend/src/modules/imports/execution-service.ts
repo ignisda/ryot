@@ -80,9 +80,10 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 							owner.executionId === current?.executionId &&
 							owner.workflowName === current.workflow._tag
 						) &&
-						!(yield* isExecutionSettled(owner, new Date(run.acceptedAt)).pipe(
-							Effect.provideService(WorkflowExecutionStatus, statuses),
-						))
+						!(yield* isExecutionSettled(
+							owner,
+							DateTime.toDateUtc(DateTime.makeUnsafe(run.acceptedAt)),
+						).pipe(Effect.provideService(WorkflowExecutionStatus, statuses)))
 					) {
 						return false;
 					}
@@ -112,9 +113,10 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 				return (
 					run !== null &&
 					["pending", "running", "cancelling"].includes(run.status) &&
-					(yield* isExecutionSettled(ingestionRootIdentity(run), new Date(run.acceptedAt)).pipe(
-						Effect.provideService(WorkflowExecutionStatus, statuses),
-					))
+					(yield* isExecutionSettled(
+						ingestionRootIdentity(run),
+						DateTime.toDateUtc(DateTime.makeUnsafe(run.acceptedAt)),
+					).pipe(Effect.provideService(WorkflowExecutionStatus, statuses)))
 				);
 			});
 			const cleanup = Effect.fn("IngestionExecution.cleanup")(function* (scope: IngestionScope) {

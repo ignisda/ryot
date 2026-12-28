@@ -6,7 +6,7 @@ import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { asc } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { DateTime, Effect, Layer } from "effect";
 
 import { revisionDatabaseLayer } from "#modules/plugins/packages/revision.test-support";
 import { ScriptGarbageCollector } from "#modules/plugins/packages/script-garbage-collector";
@@ -146,7 +146,7 @@ describe("AutomationRetention", () => {
 									id: "unexpired-run",
 									triggerId: "unexpired",
 									artifactsExpireAt: unexpiredUntil,
-									finishedAt: new Date("2026-09-15T01:00:00.000Z"),
+									finishedAt: DateTime.toDateUtc(DateTime.makeUnsafe("2026-09-15T01:00:00.000Z")),
 								}),
 								run({
 									queuedAt: old,

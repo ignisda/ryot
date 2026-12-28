@@ -20,8 +20,8 @@ import { ScriptGarbageCollector } from "#modules/plugins/packages/script-garbage
 import { PageRefresh } from "#modules/publishing/refresh";
 import { ReminderWorker } from "#modules/reminders/worker";
 import { runTasks } from "#modules/scheduler/cron-tasks";
-import { drainBatches } from "#modules/scheduler/drain";
 import { FrequentCronJob, scheduleFrequentCron } from "#modules/scheduler/frequent-cron";
+import { drainBatches } from "#modules/scheduler/service";
 import type { CronTask } from "#modules/scheduler/types";
 import { SignalScheduleWorker } from "#modules/signal-schedules/worker";
 import { JobQueue } from "#platform/jobs/queue";

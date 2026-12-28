@@ -1,3 +1,4 @@
+import { stableStringify } from "@ryot-io/ts-utils/json";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -75,7 +76,7 @@ export const makeWorkflowGarbageCollectionRepository = Effect.gen(function* () {
 		identities: ReadonlyArray<WorkflowIdentity>,
 		now: Date,
 	) {
-		const cleared = sql`jsonb_to_recordset(${JSON.stringify(identities)}::jsonb)
+		const cleared = sql`jsonb_to_recordset(${stableStringify(identities)}::jsonb)
 			as cleared("workflowName" text, "executionId" text)`;
 		yield* session.run((db) =>
 			db.execute(sql`delete from ${step} using ${cleared}

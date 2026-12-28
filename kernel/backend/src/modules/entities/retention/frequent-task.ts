@@ -1,6 +1,6 @@
 import { Effect, Ref } from "effect";
 
-import { drainBatches } from "#modules/scheduler/drain";
+import { drainBatches } from "#modules/scheduler/service";
 import type { CronTask } from "#modules/scheduler/types";
 
 import { makeEntityGraphCollector } from "./collector";
