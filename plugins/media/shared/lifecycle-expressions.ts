@@ -576,8 +576,7 @@ const airingFilters = {
  * The aired set is the required set that coverage, counts, and next-up are judged over. `position`
  * orders the episodes: `(seasonNumber, episodeNumber)` for a show, `episodeNumber` for a podcast.
  * `seasons: "all"` also selects season-zero specials; `parentId` links each episode to its parent.
- * `joins` start from the episode; `parentJoins` start from `parent` and end at the episode. Either
- * holds the links' endpoints, so `where` must be read with one of them.
+ * `joins` start from the episode and hold the links' endpoints, so `where` must be read with them.
  */
 export const episodicEpisodeQuery = (
 	config: EpisodicKindConfig,
@@ -602,14 +601,6 @@ export const episodicEpisodeQuery = (
 					relationship,
 					eq(column(relationship, "targetEntityId"), column(episode, "id")),
 				),
-			],
-			parentJoins: [
-				join(
-					"inner",
-					relationship,
-					eq(column(relationship, "sourceEntityId"), column(parent, "id")),
-				),
-				join("inner", episode, eq(column(relationship, "targetEntityId"), column(episode, "id"))),
 			],
 			where: and(
 				entitySchemaIs(episode, config.episodeSchemaSlug),
@@ -641,16 +632,6 @@ export const episodicEpisodeQuery = (
 			),
 			join("inner", season, eq(column(seasonEpisode, "sourceEntityId"), column(season, "id"))),
 			join("inner", showSeason, eq(column(showSeason, "targetEntityId"), column(season, "id"))),
-		],
-		parentJoins: [
-			join("inner", showSeason, eq(column(showSeason, "sourceEntityId"), column(parent, "id"))),
-			join("inner", season, eq(column(showSeason, "targetEntityId"), column(season, "id"))),
-			join(
-				"inner",
-				seasonEpisode,
-				eq(column(seasonEpisode, "sourceEntityId"), column(season, "id")),
-			),
-			join("inner", episode, eq(column(seasonEpisode, "targetEntityId"), column(episode, "id"))),
 		],
 		where: and(
 			entitySchemaIs(episode, config.episodeSchemaSlug),

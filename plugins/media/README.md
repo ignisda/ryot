@@ -242,9 +242,10 @@ library through the subject's `in-media-library` link:
 ### Signal Schedules
 
 `manifest/signal-schedules.ts` reuses the Calendar source queries and the stored library summary.
-Each schedule starts at the user's Media library and follows its `media-monitoring` links (releases)
-or `in-media-library` links (stale progress, availability) to the titles, so an evaluation reads only
-the user's linked titles and their episodes:
+Release schedules start at the titles and episodes that come out in the window they read and keep the
+ones whose title has a `media-monitoring` link, because the shows a user monitors can hold a hundred
+thousand episodes. Stale progress and availability start at the user's Media library and follow its
+`in-media-library` links:
 
 - `show-episode-releases`, `podcast-episode-releases`, `anime-airing-releases`, and `flat-releases`
   emit `media.released` for monitored library media once the release instant or date is due. Season-0
