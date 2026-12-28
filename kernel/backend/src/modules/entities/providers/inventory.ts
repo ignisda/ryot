@@ -14,6 +14,7 @@ export const consumeProviderInventory = Effect.fnUntraced(function* <
 	WriteContext,
 >(input: {
 	readonly name: string;
+	readonly maxPages?: number;
 	readonly pageLabel: string;
 	readonly firstPage: Effect.Effect<Page, E, R>;
 	readonly nextPage: (continuation: JsonValue, index: number) => Effect.Effect<Page, E, R>;
@@ -35,7 +36,7 @@ export const consumeProviderInventory = Effect.fnUntraced(function* <
 		if (coverage.status !== "more") {
 			return coverage.status;
 		}
-		if (index + 1 >= PROVIDER_INVENTORY_MAX_PAGES) {
+		if (index + 1 >= (input.maxPages ?? PROVIDER_INVENTORY_MAX_PAGES)) {
 			return yield* new SandboxRunError({
 				kind: "invalid-output",
 				message: `${input.pageLabel} reached the page limit`,

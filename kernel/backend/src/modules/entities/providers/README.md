@@ -50,6 +50,11 @@ sweeps and the related stamp, and also requires the entity to still hold the wri
 generation; a superseded generation writes nothing and returns null. Dispatch and live updates follow
 each commit.
 
+A details result with `childContinuation` holds only part of the child entities. The job calls
+`details` again at `base` with that continuation until none is left, each in its own sandbox execution,
+and joins the parts before its first write (`readChildEntities`). A failed part therefore changes
+nothing, and a child is only taken for removed when no part holds it.
+
 ### Population levels
 
 A population payload carries a required `level`, passed to the `details` operation as `level`.

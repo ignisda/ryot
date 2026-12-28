@@ -9,7 +9,8 @@ sandbox entrypoint's default export is one definition: `defineOperation` (`/oper
 targets, options and `inputProjection`, from which `ryot plugin build` derives the hook. A provider's
 `operations` map each supported operation to a `run` typed by that operation's contract in
 `providerOperationContracts`; `defineProviderOperation(operation, run)` types a `run` written in
-another module. The kernel calls a provider with `{ operation, input }`.
+another module. The kernel calls a provider with `{ operation, input }`. `defineProvider` returns a
+`details` result whose children don't fit one result in parts, running `details` once for each.
 
 `declarationFragment(defaultExport)` from `/declaration` is the build's view of a module: the
 authored manifest, or what a definition contributes to the manifest, as plain JSON. A public
