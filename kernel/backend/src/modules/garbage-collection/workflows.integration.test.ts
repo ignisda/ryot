@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 
 import { BunCrypto, BunServices } from "@effect/platform-bun";
+import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { layer } from "@ryot-io/testing/effect-test";
 import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Deferred, Effect, Fiber, Layer } from "effect";
@@ -9,6 +10,10 @@ import { TestClock } from "effect/testing";
 import { DatabaseSession } from "#platform/db/session";
 import { WorkflowEngineStore } from "#platform/workflow/engine-store";
 import type { WorkflowIdentity } from "#platform/workflow/identity";
+import { user } from "#schema/tables/auth";
+import { plugin } from "#schema/tables/core";
+import { importRun } from "#schema/tables/imports";
+import { pluginCronSlot } from "#schema/tables/plugin-crons";
 import { workflowExecution } from "#schema/tables/workflow-executions";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
@@ -116,6 +121,61 @@ layer(
 			expect(yield* collectExpiredWorkflows()).toMatchObject({ deletedTrees: 1 });
 			expect(yield* storedRow(parent)).toBeUndefined();
 			expect(yield* storedRow(child)).toBeUndefined();
+		}),
+	);
+
+	test.effect("keeps the records an open import or a claimed cron slot still asks about", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(Date.parse("2026-01-01T00:00:00Z"));
+			const slot = DateTime.toDate(DateTime.makeUnsafe("2026-01-01T00:00:00.123Z"));
+			const identities = [
+				{ executionId: "open-import", workflowName: "ProcessImportRunWorkflow" },
+				{ executionId: "open-integration", workflowName: "ProcessIntegrationRunWorkflow" },
+				{ executionId: `cron-${slot.getTime()}`, workflowName: "ScriptExecutionWorkflow" },
+				{ executionId: "ended-import", workflowName: "ProcessImportRunWorkflow" },
+			];
+			for (const identity of identities) {
+				yield* admit(identity);
+				yield* finish(identity, false);
+			}
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db.insert(user).values({ id: "owner", name: "Owner", email: "owner@example.test" }),
+			);
+			yield* session.run((db) =>
+				db.insert(importRun).values([
+					{ userId: "owner", source: "fixture", id: "open-import", status: "running" },
+					{ userId: "owner", source: "fixture", status: "pending", id: "open-integration" },
+					{ userId: "owner", status: "failed", source: "fixture", id: "ended-import" },
+				]),
+			);
+			yield* session.run((db) =>
+				db
+					.insert(plugin)
+					.values({ id: "cron-plugin", status: "inactive", packageId: testPluginPackageId() }),
+			);
+			yield* session.run((db) =>
+				db
+					.insert(pluginCronSlot)
+					.values({ slot, pending: true, target: "cron-", pluginId: "cron-plugin" }),
+			);
+			yield* TestClock.adjust("24 hours");
+			yield* collectExpiredWorkflows();
+			yield* TestClock.adjust("30 days");
+			const now = DateTime.toDate(yield* DateTime.now);
+			const { deleteTrees } = yield* makeWorkflowGarbageCollectionRepository;
+			// The kept trees are cleared first, so a limit taken before leaving them out deletes nothing.
+			expect(yield* deleteTrees(now, 1)).toBe(1);
+			expect(yield* deleteTrees(now, 10)).toBe(0);
+			expect(
+				yield* Effect.forEach(identities, (identity) =>
+					Effect.map(storedRow(identity), (row) => row !== undefined),
+				),
+			).toEqual([true, true, true, false]);
+
+			yield* session.run((db) => db.update(importRun).set({ status: "failed" }));
+			yield* session.run((db) => db.update(pluginCronSlot).set({ pending: false }));
+			expect(yield* deleteTrees(now, 10)).toBe(3);
 		}),
 	);
 

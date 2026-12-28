@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import type { IngestionRun } from "@ryot-io/contract/modules/imports/ingestion";
 import { IntegrationId, PluginId } from "@ryot-io/contract/schema/brands";
 import { it } from "@ryot-io/testing/effect-test";
-import { Context, DateTime, Deferred, Effect, Fiber, Layer } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
@@ -69,7 +69,7 @@ for (const mode of ["removal", "quarantine"] as const) {
 						Effect.gen(function* () {
 							if (mode === "quarantine") {
 								events.push(`${workflowName}:${executionId}`);
-								return completed.has(executionId) ? "settled" : "active";
+								return completed.has(executionId) ? "missing" : "active";
 							}
 							if (!polled) {
 								polled = true;
@@ -237,16 +237,12 @@ it.effect("counts only an open run whose workflow ended as abandoned", () =>
 			const execution = yield* executionOf(run, { status });
 			return yield* execution.isAbandoned(ingestionTestScope);
 		});
-		const now = yield* DateTime.now;
-		const acceptedAt = DateTime.formatIso(now);
-		const longAgo = DateTime.formatIso(DateTime.subtract(now, { days: 31 }));
 		for (const status of ["pending", "running", "cancelling"] as const) {
-			expect(yield* isAbandoned({ status, acceptedAt }, "settled")).toBe(true);
-			expect(yield* isAbandoned({ status, acceptedAt }, "missing")).toBe(false);
-			expect(yield* isAbandoned({ status, acceptedAt: longAgo }, "active")).toBe(false);
-			expect(yield* isAbandoned({ status, acceptedAt: longAgo }, "missing")).toBe(true);
+			expect(yield* isAbandoned({ status }, "settled")).toBe(true);
+			expect(yield* isAbandoned({ status }, "missing")).toBe(false);
+			expect(yield* isAbandoned({ status }, "active")).toBe(false);
 		}
-		expect(yield* isAbandoned({ acceptedAt, status: "completed" }, "settled")).toBe(false);
+		expect(yield* isAbandoned({ status: "completed" }, "settled")).toBe(false);
 	}),
 );
 

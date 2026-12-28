@@ -1,10 +1,14 @@
+import { terminalImportRunStatuses } from "@ryot-io/contract/modules/imports/schemas";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { ingestionRootWorkflows } from "#modules/imports/root-identity";
+import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
 import { DatabaseSession } from "#platform/db/session";
-import { WORKFLOW_RECORD_DAYS } from "#platform/workflow/execution-status";
 import type { WorkflowIdentity } from "#platform/workflow/identity";
+import { importRun } from "#schema/tables/imports";
+import { pluginCronSlot } from "#schema/tables/plugin-crons";
 import {
 	workflowExecution as table,
 	workflowStep as step,
@@ -14,7 +18,7 @@ const treeFilter = (root: WorkflowIdentity) =>
 	and(eq(table.rootWorkflowName, root.workflowName), eq(table.rootExecutionId, root.executionId));
 
 const contentRetention = sql`interval '24 hours'`;
-const recordRetention = sql`make_interval(days => ${WORKFLOW_RECORD_DAYS})`;
+const recordRetention = sql`interval '30 days'`;
 
 export const makeWorkflowGarbageCollectionRepository = Effect.gen(function* () {
 	const session = yield* DatabaseSession;
@@ -89,7 +93,10 @@ export const makeWorkflowGarbageCollectionRepository = Effect.gen(function* () {
 				where workflow_name = cleared."workflowName" and execution_id = cleared."executionId"`),
 		);
 	});
-	/** Whole trees only: admission and step writes find an execution's root through its row. */
+	/**
+	 * Whole trees only: admission and step writes find an execution's root through its row. An open
+	 * import and a claimed cron slot still ask whether their execution ran, so its tree stays.
+	 */
 	const deleteTrees = Effect.fn("WorkflowGarbageCollectionRepository.deleteTrees")(function* (
 		now: Date,
 		limit: number,
@@ -106,6 +113,23 @@ export const makeWorkflowGarbageCollectionRepository = Effect.gen(function* () {
 									and member.root_execution_id = root.execution_id
 									and (member.cleared_at is null
 										or member.cleared_at > ${now.toISOString()}::timestamptz - ${recordRetention})
+							)
+							and not exists (
+								select 1 from ${importRun} where ${and(
+									eq(importRun.id, sql`root.execution_id`),
+									inArray(sql`root.workflow_name`, ingestionRootWorkflows),
+									not(inArray(importRun.status, terminalImportRunStatuses)),
+								)}
+							)
+							and not exists (
+								select 1 from ${pluginCronSlot} where ${and(
+									pluginCronSlot.pending,
+									eq(sql`root.workflow_name`, ScriptExecutionWorkflow._tag),
+									eq(
+										sql`root.execution_id`,
+										sql`${pluginCronSlot.target} || (extract(epoch from ${pluginCronSlot.slot}) * 1000)::bigint`,
+									),
+								)}
 							)
 						order by root.cleared_at limit ${limit} for update of root skip locked
 					), deleted as (
