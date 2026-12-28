@@ -15,6 +15,8 @@ mod linux {
     const BACKEND_UID: libc::uid_t = 1001;
     const SIDECAR_UID: libc::uid_t = 1002;
     const SIDECAR_GID: libc::gid_t = 1002;
+    /// No process may run as this UID, because it can signal the launcher during a termination.
+    const SIGNAL_UID: libc::uid_t = 1003;
     const SOCKET_FD: RawFd = 3;
     const EXECUTABLE_FD: RawFd = 4;
     const ATTESTATION_FD: RawFd = 5;
@@ -1193,6 +1195,7 @@ mod linux {
         validate_snapshots()?;
         let (executable, (executable_dev, executable_ino)) = sidecar_identity()?;
         let child_pid = unsafe { libc::getpid() };
+        check_termination(child_pid)?;
         let child_start = process_stat(child_pid)
             .map_err(ProcessError::message)?
             .start;
@@ -1220,7 +1223,8 @@ mod linux {
         Err(error)
     }
 
-    /// Linux before 5.3 has no pidfd_open, so there the target is named by its PID alone.
+    /// Linux before 5.3 has no pidfd_open, and a container policy can refuse it with ENOSYS or EPERM.
+    /// The target is then named by its PID alone.
     enum Target {
         Pidfd(OwnedFd),
         Pid(libc::pid_t),
@@ -1235,7 +1239,7 @@ mod linux {
                 return Ok(Self::Pidfd(unsafe { OwnedFd::from_raw_fd(pidfd) }));
             }
             let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(libc::ENOSYS) {
+            if !matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
                 return Err(error);
             }
             // SAFETY: signal zero only checks that the process exists.
@@ -1295,9 +1299,8 @@ mod linux {
     /// sidecar. Signals are also authorized by the real UID and received by the real and saved ones,
     /// so the real UID is one that no process uses. The saved UID stays root to remove the record.
     fn kill_as_sidecar(pid: libc::pid_t) -> Result<(), String> {
-        const UNUSED_UID: libc::uid_t = 1003;
         // SAFETY: setresuid takes integer arguments only.
-        if unsafe { libc::setresuid(UNUSED_UID, SIDECAR_UID, 0) } != 0 {
+        if unsafe { libc::setresuid(SIGNAL_UID, SIDECAR_UID, 0) } != 0 {
             return Err(last_error("drop root to signal"));
         }
         // SAFETY: pid is positive, so it names one process, and signal is fixed to SIGKILL.
@@ -1315,6 +1318,27 @@ mod linux {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Refuses to launch a sidecar that `kill_as_sidecar` could not stop, because the user namespace
+    /// has no `SIGNAL_UID`.
+    fn check_termination(pid: libc::pid_t) -> Result<(), String> {
+        let target =
+            Target::open(pid).map_err(|error| format!("open launcher process: {error}"))?;
+        if matches!(target, Target::Pidfd(_)) {
+            return Ok(());
+        }
+        // SAFETY: seteuid takes an integer argument only.
+        if unsafe { libc::seteuid(SIGNAL_UID) } != 0 {
+            return Err(last_error(
+                "pidfd_open is unavailable, so UID 1003 must be mapped in the user namespace",
+            ));
+        }
+        // SAFETY: seteuid takes an integer argument only.
+        if unsafe { libc::seteuid(0) } != 0 {
+            return Err(last_error("regain root after checking UID 1003"));
+        }
+        Ok(())
     }
 
     fn pidfd_exited(pidfd: RawFd) -> Result<bool, String> {
@@ -1702,6 +1726,7 @@ mod linux {
         #[ignore = "requires root; run with --include-ignored"]
         fn termination_by_pid_kills_only_the_sidecar_with_the_attested_start() {
             without_syscall(libc::SYS_pidfd_open, || {
+                assert_eq!(check_termination(std::process::id() as libc::pid_t), Ok(()));
                 let mut child = spawn_as(SIDECAR_UID);
                 let start = start_time(&child);
                 let target = Target::open(child.id() as libc::pid_t).expect("open target");

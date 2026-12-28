@@ -113,7 +113,7 @@ If you see a warning although your kernel has the feature, check whether your co
 it. Ryot stops if a feature is there but doesn't work, for example when Landlock is disabled at boot.
 
 - Keep the image's users. The server runs as UID/GID 1001 and plugin processes as UID/GID 1002.
-  On Linux before 5.3, Ryot also uses UID 1003, so don't run anything else as that user in the
+  Ryot can also use UID 1003 to stop plugin processes, so don't run anything else as that user in the
   container. If you set up a user namespace yourself, map UID 1003 too.
 - Allow the image's setuid launcher. Do not enable `no-new-privileges` and do not mount the
   launcher with `nosuid`.

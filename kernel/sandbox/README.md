@@ -236,10 +236,11 @@ On Linux the backend never runs `ryot-sandboxd` directly. The root-owned setuid
 clears the environment and other descriptors, sets `oom_score_adj` 1000, drops to UID/GID 1002, and
 executes the fixed installed sidecar and snapshots. `ryot-sandbox-launcher terminate <pid>` kills
 only a direct child of the caller that matches its root-owned launch attestation, through a pidfd.
-Linux before 5.3 has no `pidfd_open`, so there it rechecks the start time and signals the PID with
-effective UID 1002 and real UID 1003. The kernel then allows only processes of those UIDs: 1002 is
-reserved for sidecars, and 1003 must be mapped in the user namespace and unused, so that no other
-process can stop the launcher.
+When `pidfd_open` is unavailable, on Linux before 5.3 or under a container policy that refuses it, the
+launcher rechecks the start time and signals the PID with effective UID 1002 and real UID 1003. The
+kernel then allows only processes of those UIDs: 1002 is reserved for sidecars, and 1003 must be unused,
+so that no other process can stop the launcher. The launcher refuses to start a sidecar there when the
+user namespace does not map UID 1003.
 
 `native/provision.sh <launcher> <sidecar> <snapshots>` installs the release artifacts at the fixed paths and
 creates the 1001/1002 accounts; the release image runs it as root, and `infrastructure/images/run.sh --sandbox`
