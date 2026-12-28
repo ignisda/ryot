@@ -1,9 +1,9 @@
 import { expect } from "bun:test";
 
 import { stampExecutionSource } from "@ryot-io/contract/modules/ryotql/request";
-import { PluginRevisionId } from "@ryot-io/contract/schema/brands";
+import { EntityId, EventId, PluginRevisionId } from "@ryot-io/contract/schema/brands";
 import { RyotQLService } from "@ryot-io/kernel-backend/modules/ryotql/service";
-import { FoldInput } from "@ryot-io/plugin-backend-sdk/folds";
+import { type FoldEventChange, FoldInput } from "@ryot-io/plugin-backend-sdk/folds";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Schema } from "effect";
@@ -28,6 +28,7 @@ const movies = Array.from({ length: 10 }, (_, index) => `movie-${index}`);
 const books = Array.from({ length: 10 }, (_, index) => `book-${index}`);
 const shows = Array.from({ length: 5 }, (_, index) => `show-${index}`);
 const longEpisodes = Array.from({ length: 1050 }, (_, index) => `show-long-e${index}`);
+const runningEpisodes = Array.from({ length: 50 }, (_, index) => `show-running-e${index}`);
 const subjects = [...movies, ...books, ...shows];
 const properties = { consumptionBasis: { total: 120, unit: "minutes", property: "runtime" } };
 
@@ -47,6 +48,11 @@ const seed = Effect.gen(function* () {
 		"show",
 		longEpisodes.map((id) => ({ id, days: -30 })),
 		{ productionStatus: "Ended" },
+	);
+	yield* insertEpisodicTitle(
+		"show-running",
+		"show",
+		runningEpisodes.map((id) => ({ id, days: -30 })),
 	);
 	yield* linkToLibrary("owner", "in-media-library", [...movies.slice(0, 5), ...shows]);
 	yield* insertEvents([
@@ -74,14 +80,19 @@ const seed = Effect.gen(function* () {
 			id: "book-0-library-progress",
 			sessionEntityId: libraryId("owner"),
 		},
-		...longEpisodes.map((id, index): MediaEvent => ({
-			properties,
-			entityId: id,
-			slug: "complete",
-			id: `${id}-complete`,
-			occurredAt: at(index),
-			sessionEntityId: "show-long",
-		})),
+		...[
+			{ show: "show-long", episodes: longEpisodes },
+			{ show: "show-running", episodes: runningEpisodes },
+		].flatMap(({ show, episodes }) =>
+			episodes.map((id, index): MediaEvent => ({
+				properties,
+				entityId: id,
+				slug: "complete",
+				id: `${id}-complete`,
+				sessionEntityId: show,
+				occurredAt: at(index),
+			})),
+		),
 		...shows.flatMap((show): ReadonlyArray<MediaEvent> => [
 			{
 				properties,
@@ -100,6 +111,7 @@ const run = Effect.fnUntraced(function* (
 	subjectEntityIds: ReadonlyArray<string>,
 	updating: ReadonlySet<string> = new Set(),
 	replayed: null | MediaFoldValue = null,
+	changes: ReadonlyArray<FoldEventChange> = [],
 ) {
 	const service = yield* RyotQLService;
 	const calls: Record<string, number> = {};
@@ -127,13 +139,32 @@ const run = Effect.fnUntraced(function* (
 			absorbed: [],
 			subjectEntityId,
 			...(updating.has(subjectEntityId)
-				? { changes: [], value: { occurrences: [] } }
+				? { changes, value: { occurrences: [] } }
 				: { changes: null, value: replayed }),
 		})),
 	});
 	const output = yield* definition.run(input, host);
 	return { calls, subjects: output.subjects };
 });
+
+const watched = (count: number) =>
+	runningEpisodes
+		.slice(-count)
+		.map((id, index): FoldEventChange => ({
+			before: null,
+			after: {
+				properties,
+				revision: 1,
+				orderKey: `${id}-complete`,
+				eventSchemaSlug: "complete",
+				entityId: EntityId.make(id),
+				entitySchemaSlug: "show-episode",
+				id: EventId.make(`${id}-complete`),
+				sessionEntityId: EntityId.make("show-running"),
+				occurredAt: at(runningEpisodes.length - count + index).toISOString(),
+				orderCreatedAt: at(runningEpisodes.length - count + index).toISOString(),
+			},
+		}));
 
 const compare = Effect.fnUntraced(function* (
 	subjectEntityIds: ReadonlyArray<string>,
@@ -210,6 +241,16 @@ layer(
 					.find(({ subjectEntityId }) => subjectEntityId === "show-long")
 					?.changes.flatMap((change) => (change.kind === "create" ? [change.entity] : [])),
 			).toHaveLength(1);
+		}),
+	);
+
+	test.effect("updates a show after many episodes change in as many reads as after one", () =>
+		Effect.gen(function* () {
+			const updated = yield* run(["show-running"], new Set(["show-running"]), null, watched(50));
+			expect(updated.subjects[0]?.events).toHaveLength(50);
+			expect(updated.calls).toEqual(
+				(yield* run(["show-running"], new Set(["show-running"]), null, watched(1))).calls,
+			);
 		}),
 	);
 

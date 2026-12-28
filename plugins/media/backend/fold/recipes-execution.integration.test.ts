@@ -206,7 +206,7 @@ layer(Layer.effectDiscard(seed).pipe(Layer.provideMerge(mediaDatabaseLayer("medi
 
 		test.effect("narrows the subject's events by each set parameter", () =>
 			Effect.gen(function* () {
-				expect(yield* ids({ entityId: "episode" })).toEqual<unknown>(["episode-complete"]);
+				expect(yield* ids({ entityIds: ["episode"] })).toEqual<unknown>(["episode-complete"]);
 				expect(yield* ids({ slugs: ["progress"] })).toEqual<unknown>([
 					"show-in-library-session",
 					"show-progress",

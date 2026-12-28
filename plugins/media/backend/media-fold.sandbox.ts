@@ -78,9 +78,9 @@ const terminalStatuses = new Set(["ended", "canceled", "cancelled"]);
 type EventFilter = {
 	readonly from?: string;
 	readonly until?: string;
-	readonly entityId?: string;
 	readonly runs?: ReadonlyArray<string>;
 	readonly slugs?: ReadonlyArray<string>;
+	readonly entityIds?: ReadonlyArray<string>;
 };
 
 const eventsRead = (host: ScriptHost, filter: EventFilter) => ({
@@ -245,14 +245,14 @@ const foldSubject = (
 			changes: input.changes,
 			subject: historySubject(subject),
 			reads: {
-				runs: ({ runs, entityId }) => events({ runs, entityId, slugs: consumptionEventSlugs }),
-				completions: ({ until, entityId }) => events({ until, entityId, slugs: ["complete"] }),
+				runs: ({ runs, entityIds }) => events({ runs, entityIds, slugs: consumptionEventSlugs }),
+				completions: ({ until, entityIds }) => events({ until, entityIds, slugs: ["complete"] }),
 				history:
 					input.changes === null
 						? Effect.succeed(run.history.get(subjectEntityId) ?? [])
 						: events({}),
-				entity: ({ from, entityId }) =>
-					events({ entityId, slugs: consumptionEventSlugs, ...(from === null ? {} : { from }) }),
+				consumption: ({ from, entityIds }) =>
+					events({ entityIds, slugs: consumptionEventSlugs, ...(from === null ? {} : { from }) }),
 				inventory:
 					inventory !== undefined || episodic === undefined
 						? Effect.succeed(inventory ?? [])

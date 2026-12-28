@@ -117,6 +117,7 @@ const foldEventRecipes = (() => {
 			subjectEntityIds: subjectsParameter,
 			excluded: listed("query-parameter.events", "Events to leave out"),
 			slugs: listed("query-parameter.event-schemas", "Event schemas to read"),
+			entityIds: listed("query-parameter.entities", "Entities whose events to read"),
 			ids: listed("query-parameter.events", "Events to read, all of them when unset"),
 			runs: listed("query-parameter.source-runs", "Source runs the events came from"),
 			from: {
@@ -128,11 +129,6 @@ const foldEventRecipes = (() => {
 				type: "datetime",
 				description: "Latest occurrence to read",
 				label: catalogMessage("query-parameter.until"),
-			},
-			entityId: {
-				type: "string",
-				description: "Entity whose events to read",
-				label: catalogMessage("query-parameter.entity"),
 			},
 		},
 	});
@@ -150,8 +146,8 @@ const foldEventRecipes = (() => {
 			inArray(column(event, "eventSchemaSlug"), inputParameters.list("slugs")),
 		),
 		inputParameters.whenSet(
-			"entityId",
-			eq(column(event, "entityId"), inputParameters.value("entityId")),
+			"entityIds",
+			inArray(column(event, "entityId"), inputParameters.list("entityIds")),
 		),
 		inputParameters.whenSet(
 			"from",

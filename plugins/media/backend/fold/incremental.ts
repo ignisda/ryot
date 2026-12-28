@@ -41,16 +41,16 @@ export type MediaHistoryReads<E, R> = {
 	}) => Effect.Effect<undefined | FoldEvent, E, R>;
 	readonly completions: (input: {
 		readonly until: string;
-		readonly entityId: string;
+		readonly entityIds: ReadonlyArray<string>;
 	}) => Effect.Effect<ReadonlyArray<FoldEvent>, E, R>;
-	/** An entity's consumption events that occurred at or after `from`, or all of them. */
-	readonly entity: (input: {
-		readonly entityId: string;
+	/** The entities' consumption events that occurred at or after `from`, or all of them. */
+	readonly consumption: (input: {
 		readonly from: null | string;
+		readonly entityIds: ReadonlyArray<string>;
 	}) => Effect.Effect<ReadonlyArray<HistoryEvent>, E, R>;
 	readonly runs: (input: {
-		readonly entityId: string;
 		readonly runs: ReadonlyArray<string>;
+		readonly entityIds: ReadonlyArray<string>;
 	}) => Effect.Effect<ReadonlyArray<HistoryEvent>, E, R>;
 	/** At most `limit` consumption events other than `excluded` that occurred at or after `from`. */
 	readonly since: (input: {
@@ -133,6 +133,111 @@ export const replayMediaHistory = Effect.fn("replayMediaHistory")(function* <E, 
 	};
 });
 
+const entityIdsOf = (of: ReadonlyArray<{ readonly entityId: string }>) =>
+	of.map(({ entityId }) => entityId);
+
+/**
+ * Each touched entity's source runs in full and its consumption since `start`, the completion before
+ * its earliest change, or all of it. One read serves every entity, because a sandbox run may make
+ * only so many.
+ */
+const readTouchedEntities = Effect.fnUntraced(function* <E, R>(
+	reads: MediaHistoryReads<E, R>,
+	added: ReadonlyArray<FoldEvent>,
+	retracted: ReadonlyArray<FoldEvent>,
+	changedIds: ReadonlySet<string>,
+) {
+	const changed = [...added, ...retracted];
+	const entities = [...new Set(changed.map(({ entityId }) => entityId))].sort().map((entityId) => {
+		const touched = changed.filter((event) => event.entityId === entityId);
+		return {
+			touched,
+			entityId,
+			oldest: touched.some((event) => recordsPlatforms(event.entitySchemaSlug))
+				? undefined
+				: earliest(touched),
+			items: added.filter(
+				(event) => event.entityId === entityId && event.eventSchemaSlug === "item-complete",
+			),
+			runs: new Set(
+				touched.flatMap((event) => {
+					const run = sourceRunOf(event);
+					return run === null ? [] : [run];
+				}),
+			),
+		};
+	});
+	const sourcedEntities = entities.filter(({ runs }) => runs.size > 0);
+	const sourced =
+		sourcedEntities.length === 0
+			? []
+			: yield* reads.runs({
+					entityIds: entityIdsOf(sourcedEntities),
+					runs: [...new Set(sourcedEntities.flatMap(({ runs }) => Array.from(runs)))],
+				});
+	const oldest = entities.flatMap((entity) => (entity.oldest ? [entity.oldest] : []));
+	const until = oldest.reduce<undefined | FoldEvent>(
+		(last, event) => (last === undefined || compareHistory(event, last) > 0 ? event : last),
+		undefined,
+	);
+	const completions =
+		until === undefined
+			? []
+			: yield* reads.completions({ until: until.occurredAt, entityIds: entityIdsOf(oldest) });
+	const started = entities.map(({ runs, items, touched, entityId, oldest: first }) => {
+		const positional =
+			touched.some((event) => isPositional(event.entitySchemaSlug)) &&
+			touched.some((event) => event.eventSchemaSlug === "complete" && isUnsourced(event));
+		return {
+			runs,
+			items,
+			entityId,
+			start:
+				first === undefined
+					? undefined
+					: completions
+							.filter(
+								(event) =>
+									event.entityId === entityId &&
+									!changedIds.has(event.id) &&
+									isUnsourced(event) &&
+									compareHistory(event, first) < 0 &&
+									(!positional || isExplicitCompletion(event)),
+							)
+							.reduce<undefined | FoldEvent>(
+								(last, event) =>
+									last === undefined || compareHistory(event, last) > 0 ? event : last,
+								undefined,
+							),
+		};
+	});
+	const whole = started.filter(({ start }) => start === undefined);
+	const bounded = started.filter(({ start }) => start !== undefined);
+	const from = earliest(bounded.flatMap(({ start }) => (start ? [start] : [])));
+	const consumption = [
+		...(whole.length === 0
+			? []
+			: yield* reads.consumption({ from: null, entityIds: entityIdsOf(whole) })),
+		...(from === undefined
+			? []
+			: yield* reads.consumption({ from: from.occurredAt, entityIds: entityIdsOf(bounded) })),
+	];
+	return started.map(({ runs, items, start, entityId }) => ({
+		runs,
+		items,
+		start,
+		sourced: sourced.filter((event) => {
+			const run = sourceRunOf(event);
+			return event.entityId === entityId && run !== null && runs.has(run);
+		}),
+		consumed: consumption.filter(
+			(event) =>
+				event.entityId === entityId &&
+				(start === undefined || Date.parse(event.occurredAt) >= Date.parse(start.occurredAt)),
+		),
+	}));
+});
+
 /**
  * Folds a subject's whole history, or with `changes` only the runs they touch:
  *
@@ -167,46 +272,12 @@ export const foldMediaHistory = Effect.fn("foldMediaHistory")(function* <E, R>(
 	) {
 		return yield* replayMediaHistory(input);
 	}
-	const entities = [...new Set([...added, ...retracted].map(({ entityId }) => entityId))].sort();
+	const touchedEntities = yield* readTouchedEntities(input.reads, added, retracted, changedIds);
 	const read = new Map<string, HistoryEvent>();
 	const window = new Map<string, FoldEvent>();
 	const context = new Set<string>();
-	for (const entityId of entities) {
-		const touched = [...added, ...retracted].filter((event) => event.entityId === entityId);
-		const runs = [
-			...new Set(
-				touched.flatMap((event) => {
-					const run = sourceRunOf(event);
-					return run === null ? [] : [run];
-				}),
-			),
-		];
-		const sourced = runs.length === 0 ? [] : yield* input.reads.runs({ runs, entityId });
-		const items = added.filter(
-			(event) => event.entityId === entityId && event.eventSchemaSlug === "item-complete",
-		);
-		const oldest = earliest(touched);
-		const positional =
-			touched.some((event) => isPositional(event.entitySchemaSlug)) &&
-			touched.some((event) => event.eventSchemaSlug === "complete" && isUnsourced(event));
-		const start =
-			oldest === undefined || touched.some((event) => recordsPlatforms(event.entitySchemaSlug))
-				? undefined
-				: (yield* input.reads.completions({ entityId, until: oldest.occurredAt }))
-						.filter(
-							(event) =>
-								!changedIds.has(event.id) &&
-								isUnsourced(event) &&
-								compareHistory(event, oldest) < 0 &&
-								(!positional || isExplicitCompletion(event)),
-						)
-						.reduce<undefined | FoldEvent>(
-							(last, event) =>
-								last === undefined || compareHistory(event, last) > 0 ? event : last,
-							undefined,
-						);
-		const touchedRuns = new Set(runs);
-		for (const event of yield* input.reads.entity({ entityId, from: start?.occurredAt ?? null })) {
+	for (const { runs, items, start, sourced, consumed } of touchedEntities) {
+		for (const event of consumed) {
 			read.set(event.id, event);
 			window.set(event.id, event);
 			const run = sourceRunOf(event);
@@ -215,7 +286,7 @@ export const foldMediaHistory = Effect.fn("foldMediaHistory")(function* <E, R>(
 					isUnsourced(event) &&
 					start !== undefined &&
 					compareHistory(event, start) <= 0) ||
-				(run !== null && !touchedRuns.has(run))
+				(run !== null && !runs.has(run))
 			) {
 				context.add(event.id);
 			}
