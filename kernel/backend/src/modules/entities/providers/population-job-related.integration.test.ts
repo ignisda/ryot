@@ -16,7 +16,7 @@ import type { ProviderDetailsRelatedEntityGroup } from "@ryot-io/plugin-backend-
 import { assert } from "@ryot-io/testing/assert";
 import { layer } from "@ryot-io/testing/effect-test";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, like, sql } from "drizzle-orm";
 import { DateTime, Deferred, Effect, Fiber, Layer, Ref, Schema } from "effect";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
@@ -290,6 +290,16 @@ const harness = Effect.fnUntraced(function* (
 						.where(eq(tables.entity.id, entityId)),
 				)
 				.pipe(Effect.map(([row]) => row)),
+		commitSizes: (externalIdPrefix: string) =>
+			session
+				.run((db) =>
+					db
+						.select({ size: count() })
+						.from(tables.entity)
+						.where(like(tables.entity.externalId, `${externalIdPrefix}%`))
+						.groupBy(sql`${tables.entity}.xmin::text`),
+				)
+				.pipe(Effect.map((rows) => rows.map(({ size }) => size).sort((a, b) => a - b))),
 	};
 });
 
@@ -482,6 +492,24 @@ layer(
 			expect((yield* h.status(anchor.id))?.relatedPopulatedAt).toEqual(
 				DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-14T00:00:00.000Z")),
 			);
+		}),
+	);
+
+	test.effect("writes a long page in short commits and sweeps once after all of them", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("long-page");
+			const anchor = yield* seedRoot(h);
+			const cast = Array.from({ length: 249 }, (_, index) =>
+				related(`cast-${String(index).padStart(3, "0")}`),
+			);
+			yield* h.populate("refresh", "refresh", rootDetails([group([...cast, related("keep")])]));
+
+			expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual([
+				...cast.map(({ externalId }) => externalId),
+				"keep",
+			]);
+			expect(yield* h.commitSizes("cast-")).toEqual([49, 100, 100]);
+			expect((yield* h.stored("cast-248"))?.properties).toEqual({ title: "cast-248" });
 		}),
 	);
 

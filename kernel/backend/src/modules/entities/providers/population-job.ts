@@ -565,7 +565,7 @@ const fetchRelatedPage = Effect.fn("fetchRelatedPage")(function* (
 	);
 });
 
-/** Writes a group's pages, one transaction each, and sweeps an authoritative group once they are all in. */
+/** Writes a group's pages and sweeps an authoritative group once they are all in. */
 const synchronizeRelatedGroup = Effect.fn("synchronizeRelatedGroup")(function* (
 	payload: PopulationWritePayload,
 	definitions: EntityRelationshipDefinitions,

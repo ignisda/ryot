@@ -133,14 +133,15 @@ boundary. Every group shares the entity's generation, so a newer population supe
 paged work for the whole entity.
 
 The job calls the provider's `related` operation once per page, each in its own sandbox execution,
-and writes each page in one commit:
+and writes each page in commits of at most 100 entities, so that a long page never holds more locks
+than Postgres can keep track of:
 
 - A page upserts only its own entries and deletes nothing. Authoritative groups replace the
   properties of existing relationships; additive groups keep them. A relationship that is otherwise
   unchanged only has its stamp written, directly, with no lifecycle request or change evidence.
-- The page index is part of the item and batch identity, so a retried attempt derives the same
-  entity IDs. The sweep has its own identity.
-- Every page write and the sweep lock the entity row in their precondition and write nothing, with
+- The page index and the commit's place in the page are part of the item and batch identity, so a
+  retried attempt derives the same entity IDs. The sweep has its own identity.
+- Every commit and the sweep lock the entity row in their precondition and write nothing, with
   an explicit superseded outcome, unless the stored generation is still their own. A newer
   population therefore supersedes an older one without interleaved writes.
 - After a page declares complete coverage, an authoritative group is swept: relationships whose other
