@@ -1901,8 +1901,22 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				);
 				return rows.length > 0;
 			});
+			type RecoveryPage = { before: Date; limit: number; after: null | IngestionRecoveryCursor };
+			const onRecoveryPage = ({ after, before }: RecoveryPage) =>
+				and(
+					lte(schema.importRun.createdAt, before),
+					after
+						? or(
+								gt(schema.importRun.createdAt, new Date(after.createdAt)),
+								and(
+									eq(schema.importRun.createdAt, new Date(after.createdAt)),
+									gt(schema.importRun.id, after.id),
+								),
+							)
+						: undefined,
+				);
 			const listRecoveryRuns = Effect.fn("ImportsRepository.listRecoveryRuns")(function* (
-				limit: number,
+				page: RecoveryPage,
 			) {
 				return yield* database.run((db) =>
 					db
@@ -1911,56 +1925,59 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 							userId: schema.importRun.userId,
 							source: schema.importRun.source,
 							status: schema.importRun.status,
-							acceptedAt: schema.importRun.createdAt,
+							createdAt: schema.importRun.createdAt,
 							pluginInstallationId: schema.importRun.pluginInstallationId,
 							admitted: sql<boolean>`${schema.importRun.plan} is not null and ${schema.importRun.pins} is not null`,
 						})
 						.from(schema.importRun)
 						.innerJoin(schema.user, eq(schema.user.id, schema.importRun.userId))
 						.where(
-							or(
-								and(
-									isNull(schema.importRun.integrationId),
-									inArray(schema.importRun.status, ["pending", "running", "cancelling"]),
-									isNotNull(schema.importRun.plan),
-									isNotNull(schema.importRun.pins),
-								),
-								and(
-									isNull(schema.importRun.integrationId),
-									inArray(schema.importRun.status, ["pending", "cancelling"]),
-									isNull(schema.importRun.plan),
-									sql`${schema.importRun.createdAt} < now() - interval '5 minutes'`,
-								),
-								and(
-									inArray(schema.importRun.status, terminalImportRunStatuses),
-									or(
+							and(
+								onRecoveryPage(page),
+								or(
+									and(
+										isNull(schema.importRun.integrationId),
+										inArray(schema.importRun.status, ["pending", "running", "cancelling"]),
+										isNotNull(schema.importRun.plan),
 										isNotNull(schema.importRun.pins),
-										sql`exists (select 1 from ${schema.importItem} where ${schema.importItem.kind} = 'payload' and ${schema.importItem.runId} = ${schema.importRun.id} and not ${schema.importItem.released})`,
+									),
+									and(
+										isNull(schema.importRun.integrationId),
+										inArray(schema.importRun.status, ["pending", "cancelling"]),
+										isNull(schema.importRun.plan),
+										sql`${schema.importRun.createdAt} < now() - interval '5 minutes'`,
+									),
+									and(
+										inArray(schema.importRun.status, terminalImportRunStatuses),
+										or(
+											isNotNull(schema.importRun.pins),
+											sql`exists (select 1 from ${schema.importItem} where ${schema.importItem.kind} = 'payload' and ${schema.importItem.runId} = ${schema.importRun.id} and not ${schema.importItem.released})`,
+										),
 									),
 								),
 							),
 						)
-						.orderBy(asc(schema.importRun.createdAt))
-						.limit(Math.min(100, Math.max(1, limit))),
+						.orderBy(asc(schema.importRun.createdAt), asc(schema.importRun.id))
+						.limit(page.limit),
 				);
 			});
-			const captureIntegrationRecoveryCutoff = Effect.fn(
-				"ImportsRepository.captureIntegrationRecoveryCutoff",
-			)(function* () {
-				const [row] = yield* database.run((db) =>
-					db.execute<{ cutoff: string }>(
-						sql`select to_char(statement_timestamp()::timestamptz(3) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as cutoff`,
-						"objects",
-					),
-				);
-				if (!row) {
-					return yield* new DbError({ message: "Integration recovery cutoff returned no row" });
-				}
-				return row.cutoff;
-			});
+			const captureRecoveryCutoff = Effect.fn("ImportsRepository.captureRecoveryCutoff")(
+				function* () {
+					const [row] = yield* database.run((db) =>
+						db.execute<{ cutoff: string }>(
+							sql`select to_char(statement_timestamp()::timestamptz(3) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as cutoff`,
+							"objects",
+						),
+					);
+					if (!row) {
+						return yield* new DbError({ message: "Integration recovery cutoff returned no row" });
+					}
+					return row.cutoff;
+				},
+			);
 			const listIntegrationRecoveryRuns = Effect.fn(
 				"ImportsRepository.listIntegrationRecoveryRuns",
-			)(function* (input: { before: Date; limit: number; after: null | IngestionRecoveryCursor }) {
+			)(function* (page: RecoveryPage) {
 				return yield* database.run((db) =>
 					db
 						.select({ run: schema.importRun })
@@ -1970,20 +1987,11 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 							and(
 								isNotNull(schema.importRun.integrationId),
 								inArray(schema.importRun.status, ["blocked", "pending", "running", "cancelling"]),
-								lte(schema.importRun.createdAt, input.before),
-								input.after
-									? or(
-											gt(schema.importRun.createdAt, new Date(input.after.createdAt)),
-											and(
-												eq(schema.importRun.createdAt, new Date(input.after.createdAt)),
-												gt(schema.importRun.id, input.after.id),
-											),
-										)
-									: undefined,
+								onRecoveryPage(page),
 							),
 						)
 						.orderBy(asc(schema.importRun.createdAt), asc(schema.importRun.id))
-						.limit(Math.min(100, Math.max(1, input.limit))),
+						.limit(page.limit),
 				);
 			});
 			const listCleanupPins = Effect.fn("ImportsRepository.listCleanupPins")(function* (input: {
@@ -2383,6 +2391,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				putSettlementActivity,
 				deleteIngestionReport,
 				getPayloadReservation,
+				captureRecoveryCutoff,
 				getIngestionRunControl,
 				assertPayloadsReleased,
 				recordTransferredEvents,
@@ -2391,7 +2400,6 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				releasePayloadReservation,
 				createIntegrationRunIfIdle,
 				listIntegrationRecoveryRuns,
-				captureIntegrationRecoveryCutoff,
 			};
 		}),
 	},

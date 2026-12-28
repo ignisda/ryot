@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import type { CurrentUserValue } from "@ryot-io/contract/auth-middleware";
-import { SandboxRunError } from "@ryot-io/contract/errors";
+import { DbError, SandboxRunError } from "@ryot-io/contract/errors";
 import { ImportRunId, PluginId, SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { fixtureManifest } from "@ryot-io/contract/testing";
@@ -27,6 +27,7 @@ import {
 	ingestionTestRun,
 	ingestionTestScope,
 } from "./ingestion.test-support";
+import { RECOVERY_PAGE_SIZE } from "./runtime/recovery-cursor";
 import type { ImportSourceState } from "./runtime/source-state";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 import { ImportRunError } from "./runtime/workflow-errors";
@@ -103,19 +104,28 @@ const script = {
 	updatedAt: new Date(ingestionTestNow),
 	metadata: { runtimeImports: [], kind: "workflow" as const },
 };
+const underway = Array.from(
+	{ length: RECOVERY_PAGE_SIZE - 2 },
+	(_, index) => [`underway-${index}`, "running"] as const,
+);
 const recoveryRuns = (
 	[
 		["lost", "running"],
-		["underway", "running"],
+		["broken", "running"],
+		...underway,
 		["stopping", "cancelling"],
+		["underway-waiting", "pending"],
+		["unplanned", "pending"],
+		["unplanned-stopping", "cancelling"],
+		["finished", "completed"],
 	] as const
 ).map(([id, status]) => ({
 	id,
 	status,
-	admitted: true,
 	source: "fixture",
 	userId: ingestionTestScope.userId,
-	acceptedAt: new Date(ingestionTestNow),
+	admitted: !id.startsWith("unplanned"),
+	createdAt: new Date(ingestionTestNow),
 	pluginInstallationId: "installation-1",
 }));
 const serviceCase = (
@@ -157,7 +167,7 @@ const serviceCase = (
 			Layer.mock(UploadIntentsService)({}),
 			Layer.mock(DataImportAdmission)({}),
 			makeImportsRepositoryTestLayer({
-				listRecoveryRuns: () => Effect.succeed(recoveryRuns),
+				captureRecoveryCutoff: () => Effect.succeed(ingestionTestNow),
 				getIngestionRunControl: () =>
 					Effect.succeed(ingestionTestRun({ plan: null, pins: null, status: "pending" })),
 				findRunByAdmissionKey: () =>
@@ -177,6 +187,11 @@ const serviceCase = (
 						summaries.push(input.inputSummary);
 						admissionKeys.push(input.admissionKey);
 						return listed;
+					}),
+				listRecoveryRuns: ({ after, limit }) =>
+					Effect.sync(() => {
+						const start = recoveryRuns.findIndex(({ id }) => id === after?.id) + 1;
+						return recoveryRuns.slice(start, start + limit);
 					}),
 			}),
 			Layer.mock(SourceCatalog)({ resolveUpload: () => Effect.succeed({ source, script }) }),
@@ -246,16 +261,22 @@ const serviceCase = (
 			}),
 			Layer.mock(IngestionCaptures)({}),
 			Layer.mock(IngestionExecution)({
-				isAbandoned: ({ runId }) => Effect.succeed(runId !== "underway"),
+				isAbandoned: ({ runId }) => Effect.succeed(!runId.startsWith("underway")),
+				cleanup: ({ runId }) =>
+					Effect.sync(() => {
+						events.push(`${runId} cleaned`);
+					}),
 				abortAdmission: () =>
 					Effect.sync(() => {
 						events.push("abort");
 						return true;
 					}),
 				settle: ({ scope, status }) =>
-					Effect.sync(() => {
+					Effect.suspend(() => {
 						events.push(`${scope.runId} ${status}`);
-						return true;
+						return scope.runId === "broken"
+							? Effect.fail(new DbError({ message: "settlement failed" }))
+							: Effect.succeed(true);
 					}),
 			}),
 			makeWorkflowEngineTestLayer({
@@ -379,11 +400,19 @@ it.effect(
 			expect(result.admissionKeys).toEqual(["part"]);
 		}),
 );
-it.effect("settles only the imports whose workflow ended without settling them", () =>
+it.effect("brings every unfinished import on or to its end, however many are underway", () =>
 	Effect.gen(function* () {
 		const result = yield* serviceCase("success", {}, undefined, source.reference, (service) =>
 			service.recoverRuns(),
 		);
-		expect(result.events).toEqual(["lost failed", "stopping cancelled"]);
+		expect(result.events).toEqual([
+			"lost failed",
+			"broken failed",
+			"stopping cancelled",
+			"dispatch",
+			"abort",
+			"abort",
+			"finished cleaned",
+		]);
 	}),
 );

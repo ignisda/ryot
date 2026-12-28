@@ -15,7 +15,6 @@ import type { IntegrationLot } from "@ryot-io/contract/modules/integrations/type
 import { resolveStoredPluginUserSettings } from "@ryot-io/contract/modules/plugins/user-settings";
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
 import { JsonValue } from "@ryot-io/contract/schema/json";
-import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import {
 	genericImportChunkSchema,
@@ -39,7 +38,11 @@ import { genericIngestionBatchResult, reconcileGenericIngestionBatch } from "./b
 import { IngestionCaptures } from "./capture-service";
 import { IngestionExecution, type IngestionSettlementStatus } from "./execution-service";
 import { ImportsRepository } from "./repository";
-import type { IngestionRecoveryCursor } from "./runtime/recovery-cursor";
+import {
+	type IngestionRecoveryCursor,
+	nextRecoveryCursor,
+	RECOVERY_PAGE_SIZE,
+} from "./runtime/recovery-cursor";
 import { ImportIntegrationExecutionSettings } from "./runtime/source-state";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 import { ImportRunError } from "./runtime/workflow-errors";
@@ -537,19 +540,12 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				after: null | IngestionRecoveryCursor;
 			}) {
 				const rows = yield* repository.listIntegrationRecoveryRuns({
-					limit: 100,
 					after: input.after,
+					limit: RECOVERY_PAGE_SIZE,
 					before: DateTime.toDateUtc(DateTime.makeUnsafe(input.before)),
 				});
-				const last = rows.at(-1)?.run;
 				return {
-					next:
-						rows.length === 100 && last
-							? {
-									id: ImportRunId.make(last.id),
-									createdAt: IsoUtcString.make(last.createdAt.toISOString()),
-								}
-							: null,
+					next: nextRecoveryCursor(rows.map(({ run }) => run)),
 					runs: rows.flatMap(({ run }) =>
 						run.integrationId
 							? [
@@ -584,7 +580,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				cancel: repository.cancelIngestion,
 				runControl: repository.getIngestionRunControl,
 				preparedRelease: repository.getPreparedRelease,
-				captureRecoveryCutoff: repository.captureIntegrationRecoveryCutoff,
+				captureRecoveryCutoff: repository.captureRecoveryCutoff,
 			};
 		}),
 	},

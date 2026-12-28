@@ -8,10 +8,10 @@ Only yank admission is idle-gated.
 ## Sync Worklist
 
 Sync first commits yank admission, then journals a database-clock cutoff. It pages the persisted
-blocked, pending, and cancelling integration runs through that cutoff in creation-time then ID order.
-New yank runs and recovery runs share this worklist; unreleasable owners do not stop cursor progress.
-Release retains expiry, cancellation, account, readiness, and pinned-input checks. Child
-workflows retain each run's original execution ID.
+blocked, pending, running, and cancelling integration runs through that cutoff in creation-time then
+ID order. New yank runs and recovery runs share this worklist; unreleasable owners do not stop cursor progress.
+A running run is only touched when its workflow ended without settling it. Release retains expiry,
+cancellation, account, readiness, and pinned-input checks. Child workflows retain each run's original execution ID.
 
 Yank admission excludes disabled accounts and rechecks the account under its transaction lock.
 Recovery cancels disabled accounts' outstanding runs before pinning or dispatch and uses normal
@@ -24,7 +24,8 @@ make that read bounded. Deliveries created after the cutoff wait for a later syn
 
 An integration that opts in is disabled after five source failures in a row. Saving it restarts the
 count: only runs created after `failuresCountedFrom` count, and only such a run can disable it, so a
-run that began before the save cannot undo it.
+run that began before the save cannot undo it. A run that recovery settles counts too, but only a run
+that ends on its own disables the integration.
 
 `integrationsRecipe` derives each integration's `health` from the same runs, so the list counts
 failures as this rule does. `pausedItself` tells an integration this rule disabled from one a person

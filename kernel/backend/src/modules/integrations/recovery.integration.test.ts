@@ -395,7 +395,7 @@ layer(
 						.returning(),
 				);
 				assert(owner);
-				const before = yield* repository.captureIntegrationRecoveryCutoff();
+				const before = yield* repository.captureRecoveryCutoff();
 				expect(before >= owner.createdAt.toISOString()).toBe(true);
 				expect(before > (yield* DateTime.nowAsDate).toISOString()).toBe(true);
 				const recovered = [];

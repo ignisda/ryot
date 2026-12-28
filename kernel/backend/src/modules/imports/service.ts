@@ -20,7 +20,7 @@ import {
 } from "@ryot-io/contract/schema/brands";
 import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { Context, Effect, Exit, Layer, Result } from "effect";
+import { Context, DateTime, Effect, Exit, Layer, Result } from "effect";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { AuthRepository } from "#modules/accounts/auth/repository";
@@ -42,6 +42,11 @@ import { ProcessImportRunWorkflow } from "./import-run-workflow";
 import { createIssuesExport } from "./issue-export";
 import { ImportsRepository } from "./repository";
 import { validateFileExtension } from "./runtime/import-files";
+import {
+	type IngestionRecoveryCursor,
+	nextRecoveryCursor,
+	RECOVERY_PAGE_SIZE,
+} from "./runtime/recovery-cursor";
 import {
 	buildImportInputSummary,
 	buildImportSourcePayload,
@@ -557,56 +562,71 @@ export class ImportsService extends Context.Service<ImportsService>()(
 				inputSummary: Record<string, unknown>;
 			}) => database.transaction(repository.createIntegrationRunIfIdle(input));
 
-			const recoverRuns = Effect.fn("ImportsService.recoverRuns")(function* () {
-				for (const run of yield* repository.listRecoveryRuns(100)) {
-					const runId = ImportRunId.make(run.id);
-					const scope = { runId, userId: UserId.make(run.userId) };
-					if (!run.admitted && (run.status === "pending" || run.status === "cancelling")) {
-						yield* execution.abortAdmission(scope);
-						continue;
-					}
-					if (isTerminalImportRunStatus(run.status)) {
-						yield* execution.cleanup(scope);
-						continue;
-					}
-					if (yield* execution.isAbandoned(scope)) {
-						yield* execution
-							.settle({
-								scope,
-								status: run.status === "cancelling" ? "cancelled" : "failed",
-								reconcile: (batch) => reconcileGenericIngestionBatch(scope, batch),
-							})
-							.pipe(
-								Effect.provideService(DatabaseSession, database),
-								Effect.provideService(ImportsRepository, repository),
-								Effect.provideService(IngestionCaptures, captures),
-								Effect.catchCause((cause) =>
-									Effect.logError("abandoned ingestion settlement failed", cause).pipe(
-										Effect.annotateLogs({ runId }),
-									),
-								),
-							);
-						continue;
-					}
-					if (run.status === "running") {
-						continue;
-					}
-					const command = rootLifecycleCommand({
-						source: "import",
-						lane: "requested",
-						importRunId: runId,
-						accountUserId: scope.userId,
-						initiator: { kind: "user", id: scope.userId },
-						executionId: AutomationExecutionId.make(runId),
-						itemIdentity: stableStringify(["import-run", runId]),
-						occurredAt: IsoUtcString.make(run.acceptedAt.toISOString()),
-					});
-					yield* dispatchAdmittedWorkflow(engine, ProcessImportRunWorkflow, scope.userId, {
-						discard: true,
-						executionId: runId,
-						payload: { runId, command, userId: scope.userId },
-					});
+			const recoverRun = Effect.fnUntraced(function* (
+				run: Effect.Success<ReturnType<typeof repository.listRecoveryRuns>>[number],
+			) {
+				const runId = ImportRunId.make(run.id);
+				const scope = { runId, userId: UserId.make(run.userId) };
+				if (!run.admitted && (run.status === "pending" || run.status === "cancelling")) {
+					yield* execution.abortAdmission(scope);
+					return;
 				}
+				if (isTerminalImportRunStatus(run.status)) {
+					yield* execution.cleanup(scope);
+					return;
+				}
+				if (yield* execution.isAbandoned(scope)) {
+					yield* execution
+						.settle({
+							scope,
+							status: run.status === "cancelling" ? "cancelled" : "failed",
+							reconcile: (batch) => reconcileGenericIngestionBatch(scope, batch),
+						})
+						.pipe(
+							Effect.provideService(DatabaseSession, database),
+							Effect.provideService(ImportsRepository, repository),
+							Effect.provideService(IngestionCaptures, captures),
+						);
+					return;
+				}
+				if (run.status === "running") {
+					return;
+				}
+				const command = rootLifecycleCommand({
+					source: "import",
+					lane: "requested",
+					importRunId: runId,
+					accountUserId: scope.userId,
+					initiator: { kind: "user", id: scope.userId },
+					executionId: AutomationExecutionId.make(runId),
+					itemIdentity: stableStringify(["import-run", runId]),
+					occurredAt: IsoUtcString.make(run.createdAt.toISOString()),
+				});
+				yield* dispatchAdmittedWorkflow(engine, ProcessImportRunWorkflow, scope.userId, {
+					discard: true,
+					executionId: runId,
+					payload: { runId, command, userId: scope.userId },
+				});
+			});
+
+			const recoverRuns = Effect.fn("ImportsService.recoverRuns")(function* () {
+				const cutoff = yield* repository.captureRecoveryCutoff();
+				const before = DateTime.toDateUtc(DateTime.makeUnsafe(cutoff));
+				let after: null | IngestionRecoveryCursor = null;
+				do {
+					const runs: Effect.Success<ReturnType<typeof repository.listRecoveryRuns>> =
+						yield* repository.listRecoveryRuns({ after, before, limit: RECOVERY_PAGE_SIZE });
+					for (const run of runs) {
+						yield* recoverRun(run).pipe(
+							Effect.catchCause((cause) =>
+								Effect.logError("ingestion run recovery failed", cause).pipe(
+									Effect.annotateLogs({ runId: run.id }),
+								),
+							),
+						);
+					}
+					after = nextRecoveryCursor(runs);
+				} while (after !== null);
 			});
 
 			return {
