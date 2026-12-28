@@ -81,6 +81,16 @@ describe("sandbox capacity", () => {
 });
 
 describe("FRONTEND_URL validation", () => {
+	withLayer(() => makeRequiredConfigLayer({ FRONTEND_URL: undefined })).effect(
+		"refuses to start without an address",
+		() =>
+			Effect.gen(function* () {
+				const result = yield* loaded;
+				assert(Exit.isFailure(result));
+				expect(Cause.pretty(result.cause)).toContain("FRONTEND_URL");
+			}),
+	);
+
 	withLayer(() => makeRequiredConfigLayer({ FRONTEND_URL: "https://ryot.example/" })).effect(
 		"normalizes an absolute HTTP origin",
 		() =>

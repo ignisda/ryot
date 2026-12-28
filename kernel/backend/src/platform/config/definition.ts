@@ -423,7 +423,6 @@ export const appConfigDefinition = defineConfig(
 			label: "Frontend URL",
 			envKey: "FRONTEND_URL",
 			validation: { required: true },
-			defaultValue: "https://app.ryot.io",
 			description:
 				"Exact origin users browse to; defines OAuth issuer and callbacks. HTTPS strongly recommended",
 		}),
