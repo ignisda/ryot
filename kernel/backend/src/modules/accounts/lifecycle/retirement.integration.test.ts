@@ -60,15 +60,17 @@ const runRetirement = Effect.fnUntraced(function* (calls: Array<string>) {
 			},
 		},
 	};
-	const engineLayer = makeWorkflowEngineTestLayer({
-		poll: () => Effect.succeedNone,
-		interrupt: (workflow, executionId) =>
-			Effect.sync(() => {
-				expect(workflow._tag).toBe(ownerWorkflow._tag);
-				expect(executionId).toBe("suspended-before-write");
-				calls.push("interrupt");
-			}),
-	});
+	const engineLayer = makeWorkflowEngineTestLayer(
+		{
+			interrupt: (workflow, executionId) =>
+				Effect.sync(() => {
+					expect(workflow._tag).toBe(ownerWorkflow._tag);
+					expect(executionId).toBe("suspended-before-write");
+					calls.push("interrupt");
+				}),
+		},
+		() => Effect.succeed("settled"),
+	);
 	const context = yield* Layer.build(
 		UserLifecycleJobOperationsLive.pipe(
 			Layer.provide(ingestionRetirementTestLayer),

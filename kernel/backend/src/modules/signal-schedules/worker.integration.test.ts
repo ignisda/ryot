@@ -188,6 +188,7 @@ const recordedQueries = Layer.effectContext(
 
 const owner = UserId.make("owner");
 const subject = table("entity", "subject");
+const unheardSignal = SignalSchemaSlug.make("fixture.unheard");
 const schedule: PluginSignalSchedule = {
 	properties: {},
 	dueAt: "dueAt",
@@ -236,7 +237,31 @@ const fixture = Layer.effect(
 			...plugin,
 			manifest: {
 				...plugin.manifest,
-				signalSchedules: [schedule, { ...schedule, entitlement: "pro", slug: "pro-schedule" }],
+				signalSchedules: [
+					schedule,
+					{ ...schedule, entitlement: "pro", slug: "pro-schedule", signal: unheardSignal },
+				],
+				signalSchemas: plugin.manifest.signalSchemas.flatMap((schema) => [
+					schema,
+					{ ...schema, slug: unheardSignal, notificationHookSlug: "unheard.notify" },
+				]),
+				// Its only hook runs for no user, so nothing listens for the signal.
+				hooks: plugin.manifest.hooks.flatMap((hook) => [
+					hook,
+					{
+						...hook,
+						slug: "unheard.notify",
+						executionScope: "global" as const,
+						targets: [
+							{
+								operation: "emit" as const,
+								resource: "signal" as const,
+								signalSchemaSlug: unheardSignal,
+								owner: { kind: "self" as const },
+							},
+						],
+					},
+				]),
 			},
 		});
 		yield* (yield* DefinitionRepository).replaceKernelDefinitions(kernelDefinitionSource());
@@ -320,6 +345,15 @@ const runAt = Effect.fn(function* (at: number) {
 	};
 });
 
+const signalPayloads = Effect.flatMap(DatabaseSession, (session) =>
+	session.run((db) =>
+		db
+			.select({ payload: tables.automationTrigger.payload })
+			.from(tables.automationTrigger)
+			.where(eq(tables.automationTrigger.resourceKind, "signal")),
+	),
+);
+
 // On the test clock, the connection pool's idle reaper would wake once a minute from 1970 to `start`.
 layer(Layer.effectContext(TestClock.withLive(Layer.build(services))))((test) => {
 	test.effect("skips an unchanged target until its next occurrence is due", () =>
@@ -348,21 +382,24 @@ layer(Layer.effectContext(TestClock.withLive(Layer.build(services))))((test) => 
 			);
 			yield* insertEntity("second", start - hours(1));
 			expect(yield* runAt(start + 60_000)).toEqual({ queries: 1, delivered: ["first", "second"] });
-			const deliveries = yield* session.run((db) =>
-				db
-					.select({ triggerId: tables.signalScheduleDelivery.triggerId })
-					.from(tables.signalScheduleDelivery),
-			);
-			const triggers = yield* session.run((db) =>
-				db
-					.select({ id: tables.automationTrigger.id })
-					.from(tables.automationTrigger)
-					.where(eq(tables.automationTrigger.resourceKind, "signal")),
-			);
-			const delivered = new Set(deliveries.map(({ triggerId }) => triggerId));
+			const triggers = yield* signalPayloads;
+			expect(
+				triggers.map(({ payload }) => payload?.resource === "signal" && payload.subjectEntityId),
+			).toEqual<unknown>(expect.arrayContaining(["first", "second"]));
 			expect(triggers).toHaveLength(2);
-			expect(new Set(triggers.map(({ id }) => id))).toEqual(delivered);
 		}),
+	);
+
+	test.effect("records a delivery whose signal no hook listens for without storing it", () =>
+		Effect.gen(function* () {
+			yield* reset;
+			yield* Ref.set(yield* HeldEntitlements, ["pro"]);
+			yield* insertEntity("due", start - hours(1));
+			expect(yield* runAt(start)).toEqual({ queries: 2, delivered: ["due", "due"] });
+			expect(yield* signalPayloads).toMatchObject([
+				{ payload: { signalSchemaSlug: schedule.signal } },
+			]);
+		}).pipe(Effect.ensuring(Effect.flatMap(HeldEntitlements, (held) => Ref.set(held, [])))),
 	);
 
 	test.effect("evaluates again after a change to global data but not to another user's", () =>

@@ -1,22 +1,10 @@
-import { Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { Workflow } from "effect/workflow";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { awaitWorkflowSettled } from "./execution-notifications";
+import { WORKFLOW_RECORD_DAYS, WorkflowExecutionStatus } from "./execution-status";
 import type { WorkflowIdentity } from "./identity";
-import { makeWorkflowCodecs, WorkflowCodecs } from "./scope";
-
-// Reads only the completion state, so it decodes without the workflow being registered here.
-const completionWorkflow = (workflow: Workflow.Any, executionId: string) => {
-	const completion = Workflow.make(workflow._tag, {
-		error: Schema.Unknown,
-		success: Schema.Unknown,
-		payload: Schema.Struct({}),
-		annotations: workflow.annotations,
-		idempotencyKey: () => executionId,
-	});
-	return completion.annotate(WorkflowCodecs, makeWorkflowCodecs(completion));
-};
 
 // An execution known only by name, whose workflow may not be registered in this process.
 const namedWorkflow = (identity: WorkflowIdentity) =>
@@ -27,14 +15,20 @@ const namedWorkflow = (identity: WorkflowIdentity) =>
 		idempotencyKey: () => identity.executionId,
 	});
 
+/**
+ * Whether nothing will run the execution any more. A missing one may not have been admitted yet, unless
+ * its owner is older than the records kept of past executions.
+ */
 export const isExecutionSettled = Effect.fn("workflow.isSettled")(function* (
 	identity: WorkflowIdentity,
+	ownerCreatedAt: Date,
 ) {
-	const result = yield* (yield* WorkflowEngine).poll(
-		completionWorkflow(namedWorkflow(identity), identity.executionId),
-		identity.executionId,
-	);
-	return Option.isSome(result) && result.value._tag === "Complete";
+	const status = yield* (yield* WorkflowExecutionStatus).find(identity);
+	if (status !== "missing") {
+		return status === "settled";
+	}
+	const forgotten = DateTime.subtract(yield* DateTime.now, { days: WORKFLOW_RECORD_DAYS });
+	return DateTime.isLessThan(DateTime.makeUnsafe(ownerCreatedAt), forgotten);
 });
 
 export const interruptWorkflowAndWait = Effect.fn("workflow.interruptAndWait")(function* (
@@ -43,14 +37,14 @@ export const interruptWorkflowAndWait = Effect.fn("workflow.interruptAndWait")(f
 	options: { readonly requireReply?: boolean } = {},
 ) {
 	const engine = yield* WorkflowEngine;
-	const completion = completionWorkflow(workflow, executionId);
+	const identity = { executionId, workflowName: workflow._tag };
 	yield* engine.interrupt(workflow, executionId);
 	yield* awaitWorkflowSettled({
 		backstop: "1 second",
-		read: engine.poll(completion, executionId),
-		identities: [{ executionId, workflowName: workflow._tag }],
-		isSettled: (result) =>
-			Option.isSome(result) ? result.value._tag === "Complete" : options.requireReply !== true,
+		identities: [identity],
+		read: (yield* WorkflowExecutionStatus).find(identity),
+		isSettled: (status) =>
+			status === "settled" || (status === "missing" && options.requireReply !== true),
 	});
 });
 

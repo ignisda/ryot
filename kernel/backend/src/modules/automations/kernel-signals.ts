@@ -11,14 +11,12 @@ import { kernelWriter } from "#modules/changes/changes";
 import { ChangeSets } from "#modules/changes/service";
 import type { WriteTransaction } from "#platform/db/write-transaction";
 
-import type { LifecyclePlan } from "./lifecycle/planning";
-
 /**
  * The durable state that decides whether a signal commits: `check` is the commit's precondition, and
- * `record` stores the planned signal in the commit transaction.
+ * `record` stores in the commit transaction what makes it false on a replay.
  */
 type KernelSignalLedger = {
-	readonly record: (plan: LifecyclePlan) => Effect.Effect<void, DbError>;
+	readonly record: Effect.Effect<void, DbError>;
 	readonly check: (transaction: WriteTransaction) => Effect.Effect<boolean, DbError>;
 };
 
@@ -63,6 +61,7 @@ export const makeKernelSignals = Effect.gen(function* () {
 					? {}
 					: {
 							precondition: {
+								recorded: true,
 								check: ledger.check,
 								written: Effect.fnUntraced(function* (result) {
 									const [signal] = result.signals;
@@ -73,7 +72,7 @@ export const makeKernelSignals = Effect.gen(function* () {
 									if (blockedReason !== null) {
 										return yield* new KernelSignalBlocked({ reason: blockedReason });
 									}
-									return yield* ledger.record(signal.plan);
+									return yield* ledger.record;
 								}),
 							},
 						}),

@@ -143,6 +143,7 @@ recipe its backend or client runs inline, is a `PluginRyotQLDocument`.
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mergeIdentityProperties` | Unique top-level entity properties whose persisted JSON values must match before user state can merge. Omission means no property-based merge restriction.                                                     |
 | `occursAtProperties`      | Top-level date, datetime or string properties, in order, used as the entity's date (see below)                                                                                                                 |
+| `freshnessProperties`     | Top-level date or datetime properties that only say when a source last confirmed the entity (see [Freshness](#freshness))                                                                                      |
 | `artworkShape`            | `portrait`, `square`, `wide` or `logo` (whole, on a light square): the shape search results show artwork in. Omission means `portrait`                                                                         |
 | `editor`                  | Opts the schema into the kernel entity editor (see below)                                                                                                                                                      |
 | `refreshIntervalDays`     | Provider refresh interval; see [Population levels](/plugins/reference/package-layout#population-levels)                                                                                                        |
@@ -161,6 +162,18 @@ the indexed `occursAt` column of the `entity` table, or null when none does.
   instead of casting the property for date windows.
 - A revision can add, change or remove the declaration, and existing rows are recomputed when it
   activates.
+
+### Freshness
+
+Providers often return the same details again with only a new "last confirmed" date. List such
+properties in `freshnessProperties`. When a write changes nothing else, the kernel stores the new
+value without treating it as a change: no hooks or folds run, and `updatedAt` stays as it was. The
+same holds for a write that only moves `populatedAt` of an entity that already had one.
+
+- A listed property cannot be `immutable`, or be in `mergeIdentityProperties` or
+  `occursAtProperties`.
+- A fold cannot read one through `entityProperties`.
+- Queries and signal schedules read the stored value as they read any other property.
 
 ### Restricted entities
 
@@ -337,6 +350,8 @@ Crons target one script or workflow script by `scriptSlug` and use either `{ cro
 - They run with system subject through durable execution.
 - When the server starts, each cron's latest slot that did not run, for example because the server
   was stopped, runs once. A slot that already ran is not repeated.
+- One run of a cron is active at a time. A slot that comes up while an earlier run is still active is
+  skipped, not queued. Crons of other plugins do not wait for it.
 - Dispatch is skipped when `scheduler.disableDispatchers` is enabled.
 - The kernel does not commit changes a cron script returns, so a cron that writes targets a workflow,
   whose steps and activities commit theirs.

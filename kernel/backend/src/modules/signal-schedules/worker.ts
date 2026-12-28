@@ -166,12 +166,7 @@ export class SignalScheduleWorker extends Context.Service<SignalScheduleWorker>(
 						initiator: { id: userId, kind: "user" },
 					}),
 					ledger: {
-						record: (plan) =>
-							repository.record({
-								...ledger,
-								triggerId: plan.trigger.id,
-								occurrenceKey: candidate.occurrence,
-							}),
+						record: repository.record({ ...ledger, occurrenceKey: candidate.occurrence }),
 						check: Effect.fnUntraced(function* (transaction) {
 							yield* admission.admitAccount(userId, transaction);
 							return yield* repository.lockUndelivered(ledger, candidate.occurrence);

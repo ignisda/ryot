@@ -50,9 +50,11 @@ const encode = <Response>(
 /**
  * Durable state that records a commit's result in its transaction. `load` runs first and returns the
  * value a previous commit recorded, which ends the commit without writing; `record` runs after every
- * write. `peek` reads the same value without a transaction or lock, before preparation.
+ * write. `peek` reads the same value without a transaction or lock, before preparation. A receipt that
+ * is not `durable` keeps nothing, so a replay writes again.
  */
 export type CommitReceipt<Result, A> = {
+	readonly durable: boolean;
 	readonly load: Effect.Effect<A | null, DbError>;
 	readonly peek?: Effect.Effect<A | null, DbError>;
 	readonly record: (result: Result) => Effect.Effect<A, DbError>;
@@ -61,6 +63,7 @@ export type CommitReceipt<Result, A> = {
 export const unrecorded = <Result, A>(
 	toResponse: (result: Result) => A,
 ): CommitReceipt<Result, A> => ({
+	durable: false,
 	load: Effect.succeed(null),
 	record: (result) => Effect.succeed(toResponse(result)),
 });
@@ -220,6 +223,7 @@ export const keyedReceipt = <Result, A>(
 			Effect.map((value) => value?.response ?? null),
 		);
 	return {
+		durable: true,
 		peek: stored(keys.read(identity, response)),
 		load: stored(keys.lockedRead(identity, response)),
 		record: (result) => {

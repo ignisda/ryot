@@ -12,6 +12,7 @@ export const automationTrigger = snakeCase.table(
 		parentRunId: text(),
 		importRunId: text(),
 		integrationId: text(),
+		payloadDigest: text(),
 		parentTriggerId: text(),
 		id: text().primaryKey(),
 		depth: integer().notNull(),
@@ -37,6 +38,9 @@ export const automationTrigger = snakeCase.table(
 		index("automation_trigger_parent_trigger_idx").on(table.parentTriggerId),
 		index("automation_trigger_scope_idx").on(table.scopeUserId),
 		index("automation_trigger_retention_idx").on(table.createdAt, table.id),
+		index("automation_trigger_payload_idx")
+			.on(table.createdAt, table.id)
+			.where(sql`${table.payload} is not null`),
 		check(
 			"automation_trigger_kind_check",
 			sql`(${table.category} = 'change' and ${table.resourceKind} in ('entity', 'event', 'relationship') and ${table.operation} in ('create', 'update', 'delete', 'batch')) or (${table.category} = 'change' and ${table.resourceKind} = 'provider-entity-import' and ${table.operation} = 'complete') or (${table.category} = 'signal' and ${table.resourceKind} = 'signal' and ${table.operation} = 'emit')`,

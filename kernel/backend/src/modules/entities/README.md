@@ -20,6 +20,11 @@ steps take the commit's `WritePreparation` and persist steps its `WriteTransacti
 read once per preparation and reused by the commit while it stays current, and the user's installed
 plugins are read once per preparation and once per transaction.
 
+An update that changes only when the entity was last confirmed, meaning `populatedAt` between two
+dates or properties its schema lists in `freshnessProperties`, is stored in place: no trigger, batch
+item or fold, and `updatedAt`, `content_generation` and `interest_until` stay as they are. So checking
+a title that has nothing new costs one small write.
+
 # Provider ownership
 
 Provider-backed entity ownership follows the provider's plugin: system-plugin providers write global
@@ -87,24 +92,27 @@ availability check tells `invalid` from `stale`.
 
 # Graph retention
 
-Provider entities carry `check_after`, initially seven days after creation. Provider updates and
-entity interest push it to at least seven days from now. The frequent cron collects due provider
-entities in bounded batches; user-owned entities without a provider are never collected.
+Provider entities carry two times. `interest_until` starts seven days after creation, and provider
+changes and entity interest push it to at least seven days from now. `check_after` only says when the
+entity is examined next; it never keeps anything. The frequent cron examines due provider entities in
+batches until none are left or its share of the tick is used, continuing past units it had to leave;
+user-owned entities without a provider are never collected.
 
 Composition links (relationship schemas declaring `retention: composition` in the active plugin
 revision) join entities into units that are kept or deleted together. A unit is live when any member:
 
-- has no provider or is not yet due;
+- has no provider, or `interest_until` has not passed;
 - is an event's entity or session entity;
 - has a user-scoped relationship or a link whose schema declares `retention: root`;
 - has a queued, running or retrying enrichment request, or a pending provider-import admission;
 - is the target or parent scope of a Scheduled, Processing or Needs scheduling reminder;
 - is named by an `entity-id` property of an event, a relationship, or an entity without a provider;
-- appears in the trigger payload of a queued or running automation run, or in a saved view.
+- appears in the trigger payload of a queued or running automation run.
 
 Other global links are references. A dead unit stays when a reference links it to a live unit, but
-units kept this way do not keep their own references. Kept units are deferred seven days. The rest are
-deleted, and foreign keys remove their relationships, translations and enrichment requests. Surviving
+units kept this way do not keep their own references. Kept units are examined again 14 to 21 days
+later, all members at the same time. A unit whose neighbors take more reads than a batch allows stays
+due. The rest are deleted, and foreign keys remove their relationships, translations and enrichment requests. Surviving
 neighbors that lost a reference get a null `relatedPopulatedAt`, so foreground interest fetches their
 related data again. Managed assets they used become unreferenced and follow the asset collector.
 

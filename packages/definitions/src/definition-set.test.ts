@@ -142,6 +142,53 @@ it("rejects invalid entity merge identity properties", () => {
 	).toThrow(/merge identity property 'missing' is not defined/);
 });
 
+it("rejects freshness properties that carry content or identity", () => {
+	const owner = systemPlugin("a");
+	const entitySchema = owner.manifest.entitySchemas[0];
+	assert(entitySchema);
+	const declare = (freshnessProperties: ReadonlyArray<string>, declared = {}) =>
+		validateDefinitionSet(emptySource, [
+			{
+				...owner,
+				manifest: {
+					...owner.manifest,
+					entitySchemas: [
+						{
+							...entitySchema,
+							freshnessProperties,
+							propertiesSchema: {
+								fields: {
+									title: { type: "string", description: "Title", label: { key: "test.label" } },
+									checkedAt: {
+										type: "datetime",
+										description: "Checked",
+										label: { key: "test.label" },
+									},
+									addedAt: {
+										immutable: true,
+										type: "datetime",
+										description: "Added",
+										label: { key: "test.label" },
+									},
+								},
+							},
+							...declared,
+						},
+					],
+				},
+			},
+		]);
+	expect(() => declare(["checkedAt"])).not.toThrow();
+	expect(() => declare([])).toThrow(/declares no freshness/);
+	expect(() => declare(["checkedAt", "checkedAt"])).toThrow(/duplicate freshness/);
+	for (const property of ["missing", "title", "addedAt"]) {
+		expect(() => declare([property])).toThrow(/freshness property/);
+	}
+	for (const other of ["mergeIdentityProperties", "occursAtProperties"]) {
+		expect(() => declare(["checkedAt"], { [other]: ["checkedAt"] })).toThrow(/freshness property/);
+	}
+});
+
 it("validates declared query owners against the complete ingestion authority", () => {
 	const owner = systemPlugin("a");
 	expect(() =>

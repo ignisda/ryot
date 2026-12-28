@@ -35,6 +35,8 @@ import { makeAutomationTriggerRepository } from "./trigger-repository";
 
 export type EmitSignalInput = {
 	properties: unknown;
+	/** A durable record ends a repeat of the commit before it plans, so an unheard signal isn't stored. */
+	replaysGuarded: boolean;
 	subjectEntityId?: EntityId;
 	command: DomainLifecycleCommand;
 	reference: SignalSchemaReference;
@@ -186,7 +188,12 @@ export class SignalEmissionService extends Context.Service<SignalEmissionService
 						});
 					}
 				}
-				const plan = yield* planner.plan({ trigger, recipients, transaction });
+				const plan = yield* planner.plan({
+					trigger,
+					recipients,
+					transaction,
+					discardUnheard: input.replaysGuarded,
+				});
 				if (plan.trigger === null) {
 					return yield* new DbError({ message: "Signal planning did not retain its trigger" });
 				}

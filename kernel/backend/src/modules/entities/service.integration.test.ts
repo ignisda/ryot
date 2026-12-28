@@ -1116,8 +1116,16 @@ describe("EntitiesService committed lifecycle", () => {
 			...source,
 			entitySchemas: Array.from(source.entitySchemas, (definition) => ({
 				...definition,
-				propertiesSchema: mapPropertySchemaText(kernelSchema.propertiesSchema, (text) =>
-					typeof text === "string" ? { key: "test.kernel-property" } : text,
+				freshnessProperties: ["checkedAt"],
+				propertiesSchema: mapPropertySchemaText(
+					{
+						...kernelSchema.propertiesSchema,
+						fields: {
+							...kernelSchema.propertiesSchema.fields,
+							checkedAt: { type: "datetime", label: "Checked", description: "Checked" },
+						},
+					},
+					(text) => (typeof text === "string" ? { key: "test.kernel-property" } : text),
 				),
 			})).flatMap((definition) => [
 				definition,
@@ -1665,6 +1673,55 @@ describe("EntitiesService committed lifecycle", () => {
 			expect(changes).toBeGreaterThan(initialChanges);
 			expect(yield* commitUpserts([newer], command("planned-noop"))).toEqual(updated);
 			expect(yield* changeTriggers).toHaveLength(changes);
+		}),
+	);
+
+	const confirm = (id: string, day: number, title: string, isPopulated = true) => {
+		const confirmed = `2026-10-0${day}T00:00:00.000Z`;
+		return commitUpserts(
+			[
+				{
+					...providerUpsert("confirmed"),
+					properties: { title, checkedAt: confirmed },
+					populatedAt: isPopulated ? confirmed : null,
+				},
+			],
+			command(id),
+		);
+	};
+	harness.effect("stores when an entity was last confirmed without treating it as a change", () =>
+		Effect.gen(function* () {
+			yield* seedProvider;
+			const session = yield* DatabaseSession;
+			const row = session
+				.run((db) => db.select().from(tables.entity))
+				.pipe(Effect.map(([stored]) => stored));
+			yield* confirm("confirmed-stub", 1, "Same", false);
+			yield* confirm("confirmed-populated", 1, "Same");
+			const changes = (yield* changeTriggers).length;
+			const before = yield* row;
+			assert(before);
+			expect(before.populatedAt).toEqual(new Date("2026-10-01T00:00:00.000Z"));
+
+			const [confirmed] = yield* confirm("confirmed-again", 2, "Same");
+			const stored = {
+				populatedAt: new Date("2026-10-02T00:00:00.000Z"),
+				properties: { title: "Same", checkedAt: "2026-10-02T00:00:00.000Z" },
+			};
+			expect(yield* row).toEqual({ ...before, ...stored });
+			expect(confirmed).toMatchObject({
+				...stored,
+				populatedAt: "2026-10-02T00:00:00.000Z",
+				updatedAt: before.updatedAt.toISOString(),
+			});
+			expect(yield* changeTriggers).toHaveLength(changes);
+
+			yield* confirm("confirmed-changed", 3, "Changed");
+			expect((yield* changeTriggers).length).toBeGreaterThan(changes);
+			expect(yield* row).toMatchObject({
+				contentGeneration: before.contentGeneration + 1,
+				properties: { title: "Changed", checkedAt: "2026-10-03T00:00:00.000Z" },
+			});
 		}),
 	);
 

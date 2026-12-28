@@ -203,6 +203,7 @@ export const writeChildEntitySet = Effect.fn("writeChildEntitySet")(function* (i
 			globalEntities: input.childEntities.map((child) => ({
 				entitySchemaSlug,
 				name: child.name,
+				preservePopulatedAt: true,
 				externalId: child.externalId,
 				properties: child.properties,
 				itemIdentity: childIdentity(child),

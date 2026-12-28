@@ -109,6 +109,7 @@ export const LifecyclePlannerLive = Layer.effect(
 			return { wasCreated: false, trigger: persistedTrigger, runs: orderedRuns(existing) };
 		});
 		const plan = Effect.fn("LifecyclePlanner.plan")(function* (input: {
+			discardUnheard?: boolean;
 			trigger: AutomationTrigger;
 			transaction: WriteTransaction;
 			recipients?: ReadonlyArray<UserId>;
@@ -259,6 +260,9 @@ export const LifecyclePlannerLive = Layer.effect(
 			const blocked =
 				trigger.causation.depth > limits.maxDepth ||
 				(trigger.causation.depth > 0 && (accepted?.count ?? 0) + ordered.length > limits.maxRuns);
+			if (ordered.length === 0 && !blocked && input.discardUnheard) {
+				return { trigger, runs: [], wasCreated: false };
+			}
 			const omittedHooks = [
 				...new Map(
 					ordered.map(({ pluginId, hookSlug }) => [

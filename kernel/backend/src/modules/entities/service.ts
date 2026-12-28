@@ -465,6 +465,7 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 							slug: draft.entitySchemaSlug,
 							pluginId: entitySchemaPluginId,
 							propertiesSchema: activeDeclaration.propertiesSchema,
+							freshnessProperties: activeDeclaration.freshnessProperties,
 						}
 					: yield* entitySchema(scopeUserId, { owner, slug: draft.entitySchemaSlug }, scope);
 				if (draft.providerId !== null) {
@@ -479,7 +480,11 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 					return yield* conflict("Entity schema is not declared by the pinned writer");
 				}
 				const definition = pinnedDeclaration
-					? { ...activeDefinition, propertiesSchema: pinnedDeclaration.propertiesSchema }
+					? {
+							...activeDefinition,
+							propertiesSchema: pinnedDeclaration.propertiesSchema,
+							freshnessProperties: pinnedDeclaration.freshnessProperties,
+						}
 					: activeDefinition;
 				const name = trimToNull(draft.name);
 				if (!name) {
@@ -529,6 +534,7 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 					draft: validated,
 					propertiesSchema: definition.propertiesSchema,
 					entitySchemaPluginId: definition.pluginId ?? null,
+					freshnessProperties: definition.freshnessProperties ?? [],
 					entitySchemaFingerprint: catalogDefinitionFingerprint(definition),
 					immutableProperties: [
 						...new Set([
@@ -590,6 +596,7 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 					propertiesSchema: validated.propertiesSchema,
 					mutation: { ...decided, draft: validated.draft },
 					immutableProperties: validated.immutableProperties,
+					freshnessProperties: validated.freshnessProperties,
 				};
 			});
 			const persistence = {
@@ -900,6 +907,7 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 						batchIndex: index,
 						pin: pins(preparedWriteCheck(mutation)),
 						propertiesSchema: write.propertiesSchema,
+						freshnessProperties: write.freshnessProperties,
 						...(entry.preservePopulatedAt ? { preservePopulatedAt: true } : {}),
 					});
 				}
@@ -1342,6 +1350,7 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 								input: mutation,
 								propertiesSchema,
 								batchIndex: index,
+								freshnessProperties: [],
 							}));
 							yield* attachments.removeEntities(persisted.map(({ input }) => input.entityId));
 							yield* persistDeletes.persistMany(transaction, persisted, decision, rows);
@@ -1482,6 +1491,7 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 								input: decided.mutation,
 								batchIndex: entry.index,
 								propertiesSchema: decided.propertiesSchema,
+								freshnessProperties: decided.freshnessProperties,
 							});
 						}
 						const written = yield* persistEnsures.persistMany(transaction, persisted, decision);

@@ -33,6 +33,7 @@ import {
 } from "#modules/definitions/catalog";
 import { publishDerivedDataUpdated } from "#modules/live-updates/publish";
 import { INSERT_BATCH_ROWS, insertRows } from "#platform/db/insert-many";
+import { jsonbDigest } from "#platform/db/jsonb-digest";
 import { DatabaseSession } from "#platform/db/session";
 import { writeState, type WriteTransaction } from "#platform/db/write-transaction";
 import { JobQueue, LANE_PRIORITY, makeJobKind } from "#platform/jobs/queue";
@@ -880,21 +881,21 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 				const changed = yield* session.run((db) =>
 					db.execute<{ pluginId: string }>(
 						sql`with computed as (
-							select * from jsonb_to_recordset(${JSON.stringify(
+							select c."pluginId", ${jsonbDigest(sql`c.signature`)} as hash from jsonb_to_recordset(${JSON.stringify(
 								pluginIds.map((pluginId) => ({
 									pluginId,
 									signature: foldSignature(userCatalog, pluginId, scriptHashes),
 								})),
 							)}::jsonb) as c("pluginId" text, signature jsonb)
 						), recorded as (
-							insert into derived_fold_signature as d (user_id, plugin_id, signature)
-							select ${userCatalog.userId}, c."pluginId", c.signature from computed c order by 2
-							on conflict (user_id, plugin_id) do update set signature = excluded.signature
-							where d.signature is distinct from excluded.signature
+							insert into derived_fold_signature as d (user_id, plugin_id, signature_hash)
+							select ${userCatalog.userId}, c."pluginId", c.hash from computed c order by 2
+							on conflict (user_id, plugin_id) do update set signature_hash = excluded.signature_hash
+							where d.signature_hash <> excluded.signature_hash
 						)
 						select c."pluginId" from computed c
 						left join derived_fold_signature d on d.user_id = ${userCatalog.userId} and d.plugin_id = c."pluginId"
-						where coalesce(d.signature, ${JSON.stringify(EMPTY_FOLD_SIGNATURE)}::jsonb) is distinct from c.signature
+						where coalesce(d.signature_hash, ${jsonbDigest(sql`${JSON.stringify(EMPTY_FOLD_SIGNATURE)}::jsonb`)}) <> c.hash
 						order by 1`,
 						"objects",
 					),

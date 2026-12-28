@@ -2,22 +2,18 @@ import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
+import { WORKFLOW_RECORD_DAYS } from "#platform/workflow/execution-status";
 import type { WorkflowIdentity } from "#platform/workflow/identity";
 import {
 	workflowExecution as table,
 	workflowStep as step,
 } from "#schema/tables/workflow-executions";
 
-const identityFilter = (identity: WorkflowIdentity) =>
-	and(eq(table.workflowName, identity.workflowName), eq(table.executionId, identity.executionId));
-
 const treeFilter = (root: WorkflowIdentity) =>
 	and(eq(table.rootWorkflowName, root.workflowName), eq(table.rootExecutionId, root.executionId));
 
-const succeededRetention = sql`interval '24 hours'`;
-const failedRetention = sql`interval '168 hours'`;
-const retentionInterval = sql`case when bool_or(member.status = 'failed')
-	then ${failedRetention} else ${succeededRetention} end`;
+const contentRetention = sql`interval '24 hours'`;
+const recordRetention = sql`make_interval(days => ${WORKFLOW_RECORD_DAYS})`;
 
 export const makeWorkflowGarbageCollectionRepository = Effect.gen(function* () {
 	const session = yield* DatabaseSession;
@@ -36,12 +32,10 @@ export const makeWorkflowGarbageCollectionRepository = Effect.gen(function* () {
 				where root.workflow_name = root.root_workflow_name
 					and root.execution_id = root.root_execution_id
 					and root.expired_at is null and root.completed_at is not null
-					and root.completed_at <= ${now.toISOString()}::timestamptz - ${succeededRetention}
-					and (root.status <> 'failed'
-						or root.completed_at <= ${now.toISOString()}::timestamptz - ${failedRetention})
+					and root.completed_at <= ${now.toISOString()}::timestamptz - ${contentRetention}
 					and (
 						select case when bool_and(member.status <> 'active') then
-							max(member.completed_at) + ${retentionInterval} end
+							max(member.completed_at) + ${contentRetention} end
 						from workflow_execution member
 						where member.root_workflow_name = root.workflow_name
 							and member.root_execution_id = root.execution_id
@@ -69,7 +63,7 @@ export const makeWorkflowGarbageCollectionRepository = Effect.gen(function* () {
 		function* (limit: number) {
 			return yield* session.run((db) =>
 				db
-					.select()
+					.select({ executionId: table.executionId, workflowName: table.workflowName })
 					.from(table)
 					.where(and(isNotNull(table.expiredAt), isNull(table.clearedAt)))
 					.orderBy(asc(table.expiredAt), asc(table.workflowName), asc(table.executionId))
@@ -78,25 +72,51 @@ export const makeWorkflowGarbageCollectionRepository = Effect.gen(function* () {
 		},
 	);
 	const clear = Effect.fn("WorkflowGarbageCollectionRepository.clear")(function* (
-		identity: WorkflowIdentity,
+		identities: ReadonlyArray<WorkflowIdentity>,
 		now: Date,
 	) {
+		const cleared = sql`jsonb_to_recordset(${JSON.stringify(identities)}::jsonb)
+			as cleared("workflowName" text, "executionId" text)`;
 		yield* session.run((db) =>
-			db
-				.delete(step)
-				.where(
-					and(
-						eq(step.workflowName, identity.workflowName),
-						eq(step.executionId, identity.executionId),
-					),
-				),
+			db.execute(sql`delete from ${step} using ${cleared}
+				where workflow_name = cleared."workflowName" and execution_id = cleared."executionId"`),
 		);
 		yield* session.run((db) =>
-			db
-				.update(table)
-				.set({ result: null, payload: null, clearedAt: now, checkpoint: null })
-				.where(identityFilter(identity)),
+			db.execute(sql`update ${table}
+				set result = null, payload = null, checkpoint = null, cleared_at = ${now.toISOString()}::timestamptz
+				from ${cleared}
+				where workflow_name = cleared."workflowName" and execution_id = cleared."executionId"`),
 		);
 	});
-	return { clear, expireTrees, listPendingCleanup };
+	/** Whole trees only: admission and step writes find an execution's root through its row. */
+	const deleteTrees = Effect.fn("WorkflowGarbageCollectionRepository.deleteTrees")(function* (
+		now: Date,
+		limit: number,
+	) {
+		const [deleted] = yield* session.run((db) =>
+			db.execute<{ trees: number }>(
+				sql`with root as (
+						select root.workflow_name, root.execution_id from ${table} root
+						where root.workflow_name = root.root_workflow_name and root.execution_id = root.root_execution_id
+							and root.cleared_at <= ${now.toISOString()}::timestamptz - ${recordRetention}
+							and not exists (
+								select 1 from ${table} member
+								where member.root_workflow_name = root.workflow_name
+									and member.root_execution_id = root.execution_id
+									and (member.cleared_at is null
+										or member.cleared_at > ${now.toISOString()}::timestamptz - ${recordRetention})
+							)
+						order by root.cleared_at limit ${limit} for update of root skip locked
+					), deleted as (
+						delete from ${table} member using root
+						where member.root_workflow_name = root.workflow_name
+							and member.root_execution_id = root.execution_id
+					)
+					select count(*)::integer as trees from root`,
+				"objects",
+			),
+		);
+		return deleted?.trees ?? 0;
+	});
+	return { clear, deleteTrees, expireTrees, listPendingCleanup };
 });

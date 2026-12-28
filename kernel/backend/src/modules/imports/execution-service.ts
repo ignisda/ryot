@@ -16,6 +16,7 @@ import { DatabaseSession } from "#platform/db/session";
 import { DeferredCompletions } from "#platform/jobs/completion";
 import { UsageObserver } from "#platform/usage";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
+import { WorkflowExecutionStatus } from "#platform/workflow/execution-status";
 import { interruptWorkflowAndWait, isExecutionSettled } from "#platform/workflow/interruption";
 
 import { IngestionCaptures } from "./capture-service";
@@ -46,6 +47,7 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 			const engine = yield* WorkflowEngine;
 			const usage = yield* UsageObserver;
 			const completions = yield* DeferredCompletions;
+			const statuses = yield* WorkflowExecutionStatus;
 			const notifications = yield* WorkflowExecutionNotifications;
 			// A plugin's chunks are written by its script, which only exists once a chunk has started.
 			const chunkWriter = Effect.fnUntraced(function* (
@@ -78,7 +80,9 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 							owner.executionId === current?.executionId &&
 							owner.workflowName === current.workflow._tag
 						) &&
-						!(yield* isExecutionSettled(owner).pipe(Effect.provideService(WorkflowEngine, engine)))
+						!(yield* isExecutionSettled(owner, new Date(run.acceptedAt)).pipe(
+							Effect.provideService(WorkflowExecutionStatus, statuses),
+						))
 					) {
 						return false;
 					}
@@ -108,8 +112,8 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 				return (
 					run !== null &&
 					["pending", "running", "cancelling"].includes(run.status) &&
-					(yield* isExecutionSettled(ingestionRootIdentity(run)).pipe(
-						Effect.provideService(WorkflowEngine, engine),
+					(yield* isExecutionSettled(ingestionRootIdentity(run), new Date(run.acceptedAt)).pipe(
+						Effect.provideService(WorkflowExecutionStatus, statuses),
 					))
 				);
 			});
@@ -164,6 +168,7 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 									requireReply: true,
 								}).pipe(
 									Effect.provideService(WorkflowEngine, engine),
+									Effect.provideService(WorkflowExecutionStatus, statuses),
 									Effect.provideService(WorkflowExecutionNotifications, notifications),
 								);
 					}

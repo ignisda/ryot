@@ -252,7 +252,11 @@ export const makeAutomationRunOperations = Effect.gen(function* () {
 			),
 		finalize: (settlement, written?: AutomationRunChanges) =>
 			Effect.gen(function* () {
-				const receipt = { record: () => settle(settlement), load: settledWithin(settlement.runId) };
+				const receipt = {
+					durable: true,
+					record: () => settle(settlement),
+					load: settledWithin(settlement.runId),
+				};
 				if (written === undefined) {
 					yield* session.transaction(
 						Effect.filterOrElse(receipt.load, (stored) => stored !== null, receipt.record),

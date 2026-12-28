@@ -29,6 +29,7 @@ import { PluginUserSettingsReader } from "@ryot-io/kernel-backend/modules/plugin
 import { ScriptExecutionService } from "@ryot-io/kernel-backend/modules/scripts/executions/service";
 import { SandboxPluginScriptResolver } from "@ryot-io/kernel-backend/modules/scripts/registry/plugin-script-resolver";
 import { WorkflowExecutionNotifications } from "@ryot-io/kernel-backend/platform/workflow/execution-notifications";
+import { WorkflowExecutionStatus } from "@ryot-io/kernel-backend/platform/workflow/execution-status";
 import {
 	deferredCompletionsTestLayer,
 	makeWorkflowEngine,
@@ -173,6 +174,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 				ingestionTestDatabase(() => [receipt]),
 				Layer.succeed(AdmittedWorkflowCatalogue, []),
 				Layer.succeed(WorkflowEngine, makeWorkflowEngine()),
+				Layer.succeed(WorkflowExecutionStatus, { find: () => Effect.succeed("missing") }),
 				WorkflowExecutionNotifications.layer,
 				uncountedUsageLayer,
 				deferredCompletionsTestLayer,

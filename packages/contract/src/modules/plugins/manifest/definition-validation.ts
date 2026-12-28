@@ -38,6 +38,20 @@ export const hasValidFoldSubjects = (manifest: typeof PluginManifestFields.Type)
 	);
 };
 
+/** A change to a freshness property alone recomputes nothing, so no fold may read one. */
+export const foldsReadNoFreshness = (manifest: typeof PluginManifestFields.Type) =>
+	manifest.folds.every(({ entityProperties }) =>
+		entityProperties.every(
+			({ owner, properties, entitySchemaSlug }) =>
+				owner.kind !== "self" ||
+				!manifest.entitySchemas.some(
+					({ slug, freshnessProperties = [] }) =>
+						slug === entitySchemaSlug &&
+						freshnessProperties.some((property) => properties.includes(property)),
+				),
+		),
+	);
+
 const authoredPackageReferences = (
 	manifest: Pick<typeof PluginManifestFields.Type, "queries"> &
 		Partial<Pick<typeof PluginManifestFields.Type, "hooks" | "folds">> &

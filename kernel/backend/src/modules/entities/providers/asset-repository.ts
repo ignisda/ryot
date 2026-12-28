@@ -89,6 +89,7 @@ export class ProviderAssetRepository extends Context.Service<ProviderAssetReposi
 					from ${detail} order by detail.entity_id, detail.source_id, detail.position
 					on conflict (entity_id, source_id, published)
 						do update set purpose = excluded.purpose, asset = excluded.asset
+						where (${assets.purpose}, ${assets.asset}) is distinct from (excluded.purpose, excluded.asset)
 				`),
 				);
 				yield* session.run((db) =>

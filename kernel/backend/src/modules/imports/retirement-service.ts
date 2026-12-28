@@ -5,6 +5,7 @@ import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 import type { PluginIngestionRetirementPolicy } from "#modules/plugins/packages/ingestion-retirement";
 import { DatabaseSession } from "#platform/db/session";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
+import { WorkflowExecutionStatus } from "#platform/workflow/execution-status";
 import { interruptExecution, interruptExecutionAndWait } from "#platform/workflow/interruption";
 
 import { reconcileGenericIngestionBatch } from "./batch-results";
@@ -23,6 +24,7 @@ export class IngestionRetirement extends Context.Service<IngestionRetirement>()(
 			const execution = yield* IngestionExecution;
 			const captures = yield* IngestionCaptures;
 			const engine = yield* WorkflowEngine;
+			const statuses = yield* WorkflowExecutionStatus;
 			const notifications = yield* WorkflowExecutionNotifications;
 			const retire = Effect.fn("IngestionRetirement.retire")(function* (input: {
 				userId: UserId;
@@ -48,6 +50,7 @@ export class IngestionRetirement extends Context.Service<IngestionRetirement>()(
 						input.policy.kind === "quarantine"
 							? interruptExecution(root)
 							: interruptExecutionAndWait(root).pipe(
+									Effect.provideService(WorkflowExecutionStatus, statuses),
 									Effect.provideService(WorkflowExecutionNotifications, notifications),
 								)
 					).pipe(Effect.provideService(WorkflowEngine, engine));

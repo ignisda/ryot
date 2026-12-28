@@ -156,6 +156,9 @@ and writes each page in one commit:
   from a population that later fails. The final related stamp checks the generation again under the
   entity row lock before it publishes the related-level update.
 
+A child entity keeps the `populatedAt` of its first population: its parent's says when the set was last
+checked. Provider assets that come back unchanged are not rewritten.
+
 A `details` result that declares more coverage for a provider with no `related` operation fails the
 population before anything is written.
 

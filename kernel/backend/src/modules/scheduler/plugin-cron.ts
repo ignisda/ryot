@@ -13,10 +13,10 @@ import { dispatchAdmittedWorkflow } from "#modules/mutations/workflow-dispatch";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
 import { AppConfig } from "#platform/config/service";
-import { WorkflowEngineStore } from "#platform/workflow/engine-store";
-import { WorkflowExecutionExpired } from "#platform/workflow/identity";
 
-type DueDispatch = readonly [PluginCronTarget, string];
+import { type PluginCronSlot, PluginCronSlots } from "./plugin-cron-slots";
+
+type DueDispatch = PluginCronSlot & { readonly cronSlug: string };
 
 type PluginCronTarget = {
 	readonly cronSlug: string;
@@ -47,6 +47,7 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 		make: Effect.gen(function* () {
 			const config = yield* AppConfig;
 			const engine = yield* WorkflowEngine;
+			const slots = yield* PluginCronSlots;
 			const runtime = yield* PluginRuntimeResolver;
 			const admission = yield* makeAccountAdmission;
 
@@ -77,10 +78,9 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 				);
 			});
 
-			const dispatch = Effect.fn("PluginCronService.dispatch")(function* (
-				entry: PluginCronTarget,
-				executionId: string,
-			) {
+			const dispatch = Effect.fn("PluginCronService.dispatch")(function* <
+				const Discard extends boolean,
+			>(entry: PluginCronTarget, executionId: string, discard: Discard) {
 				const resolved = yield* resolveTarget(entry);
 				if (!resolved) {
 					yield* Effect.logError("plugin cron target unavailable").pipe(
@@ -98,6 +98,7 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 						ScriptExecutionWorkflow,
 						sandboxSubjectUserId(resolved.subject),
 						{
+							discard,
 							executionId,
 							payload: {
 								input: {},
@@ -126,39 +127,30 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 					result,
 					cron: resolved.cron,
 					status: execution._tag === "Failure" ? ("failed" as const) : ("executed" as const),
-					// An expired execution completed long ago; dispatching its slot again changes nothing.
-					expired:
-						execution._tag === "Failure" &&
-						Cause.squash(execution.cause) instanceof WorkflowExecutionExpired,
 				};
 			});
 
+			// Starts each run without waiting for it, so a long one never holds up other schedules.
 			const dispatchAll = (entries: ReadonlyArray<DueDispatch>) =>
 				Effect.forEach(
 					entries,
-					([entry, executionId]) =>
-						dispatch(entry, executionId).pipe(
-							Effect.tap((result) =>
-								result.status === "failed" && !result.expired
-									? Effect.logError("plugin cron execution failed").pipe(
-											Effect.annotateLogs({
-												executionId,
-												cronSlug: entry.cronSlug,
-												pluginId: entry.pluginId,
-											}),
-										)
-									: Effect.void,
-							),
-							Effect.catchCause((cause) =>
-								Effect.logError("plugin cron dispatch failed", cause).pipe(
-									Effect.annotateLogs({
-										executionId,
-										cronSlug: entry.cronSlug,
-										pluginId: entry.pluginId,
-									}),
-								),
-							),
-						),
+					(entry) => {
+						const { cronSlug, pluginId, executionId } = entry;
+						return Effect.gen(function* () {
+							if (!(yield* slots.claim(entry))) {
+								return;
+							}
+							const { status } = yield* dispatch(entry, executionId, true);
+							if (status === "executed") {
+								yield* slots.admitted(entry);
+							} else if (status === "failed") {
+								yield* Effect.logError("plugin cron execution failed");
+							}
+						}).pipe(
+							Effect.catchCause((cause) => Effect.logError("plugin cron dispatch failed", cause)),
+							Effect.annotateLogs({ cronSlug, pluginId, executionId }),
+						);
+					},
 					{ discard: true, concurrency: PLUGIN_CRON_DISPATCH_CONCURRENCY },
 				);
 
@@ -191,7 +183,7 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 				>(
 					entries: ReadonlyArray<Entry>,
 					target: (entry: Entry) => PluginCronTarget,
-					executionId: (entry: Entry, slot: number) => string,
+					executionId: (entry: Entry, slot: number | string) => string,
 				) =>
 					Effect.forEach(
 						entries,
@@ -199,7 +191,14 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 							const slot = yield* slotFor(entry);
 							return slot === null
 								? []
-								: [[target(entry), executionId(entry, slot)] as DueDispatch];
+								: [
+										{
+											...target(entry),
+											slot: new Date(slot),
+											target: executionId(entry, ""),
+											executionId: executionId(entry, slot),
+										} satisfies DueDispatch,
+									];
 						}),
 					).pipe(Effect.map((dispatches) => dispatches.flat()));
 				const system = yield* dispatchesOf(
@@ -236,19 +235,8 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 				);
 			});
 
-			const dispatchMissed = Effect.fn("PluginCronService.dispatchMissed")(function* (
-				now: number,
-				settledExecutionIds: WorkflowEngineStore["Service"]["settledExecutionIds"],
-			) {
-				const entries = yield* slotDispatches((schedule) => Cron.prev(schedule, now).getTime());
-				if (!entries.length) {
-					return;
-				}
-				const settled = yield* settledExecutionIds(
-					ScriptExecutionWorkflow._tag,
-					entries.map(([, id]) => id),
-				);
-				yield* dispatchAll(entries.filter(([, id]) => !settled.has(id)));
+			const dispatchMissed = Effect.fn("PluginCronService.dispatchMissed")(function* (now: number) {
+				yield* dispatchAll(yield* slotDispatches((schedule) => Cron.prev(schedule, now).getTime()));
 			});
 
 			const trigger = Effect.fn("PluginCronService.trigger")(function* (
@@ -260,6 +248,7 @@ export class PluginCronService extends Context.Service<PluginCronService>()(
 				const dispatched = yield* dispatch(
 					{ cronSlug, pluginId, installationId: null },
 					executionId,
+					false,
 				);
 				return dispatched.status === "notFound"
 					? { cronSlug, pluginId, status: "notFound" as const }
@@ -288,8 +277,7 @@ export const PluginCronSchedulerLive = Layer.effectDiscard(
 		}
 
 		const crons = yield* PluginCronService;
-		const store = yield* WorkflowEngineStore;
-		yield* crons.dispatchMissed(yield* Clock.currentTimeMillis, store.settledExecutionIds).pipe(
+		yield* crons.dispatchMissed(yield* Clock.currentTimeMillis).pipe(
 			Effect.catchCauseIf(
 				(cause) => !Cause.hasInterruptsOnly(cause),
 				(cause) => Effect.logError("missed plugin cron dispatch failed", cause),

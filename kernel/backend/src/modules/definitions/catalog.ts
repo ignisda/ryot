@@ -249,8 +249,13 @@ const unresolvedFold = (
 				foldOwnedRows(fold, eventSchemas, owner, eventSchemaSlug).length > 0,
 		) &&
 		fold.entityProperties.every(({ owner, properties, entitySchemaSlug }) =>
-			foldOwnedRows(fold, entitySchemas, owner, entitySchemaSlug).some(({ propertiesSchema }) =>
-				properties.every((property) => Object.hasOwn(propertiesSchema.fields, property)),
+			foldOwnedRows(fold, entitySchemas, owner, entitySchemaSlug).some(
+				({ propertiesSchema, freshnessProperties }) =>
+					properties.every(
+						(property) =>
+							Object.hasOwn(propertiesSchema.fields, property) &&
+							!freshnessProperties?.includes(property),
+					),
 			),
 		);
 	return declared ? null : "schema";

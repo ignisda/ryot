@@ -595,6 +595,7 @@ export const mediaEntitySchemas = () => [
 	{
 		icon: "play-square",
 		slug: "show-episode",
+		freshnessProperties: ["airingConfirmedAt"],
 		propertiesSchema: showEpisodePropertiesSchema,
 		occursAtProperties: ["airingAt", "publishDate"],
 		name: catalogMessage("entity-schema.show-episode.name"),

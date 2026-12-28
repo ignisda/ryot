@@ -17,6 +17,7 @@ export type EntitySchemaScope = {
 	readonly userId: null | UserId;
 	readonly propertiesSchema: PropertySchema;
 	readonly pluginId?: null | string | undefined;
+	readonly freshnessProperties?: undefined | ReadonlyArray<string>;
 };
 
 type EntityRow = Pick<

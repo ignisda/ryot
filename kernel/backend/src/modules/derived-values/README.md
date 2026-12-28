@@ -136,7 +136,7 @@ it again.
 
 ## Revisions and replays
 
-`derived_fold_signature` records each user's fold signature per plugin: each fold the plugin can run
+`derived_fold_signature` records a hash of each user's fold signature per plugin: each fold the plugin can run
 for the user with its declaration and rollups, script hash, the definitions of the event schemas it
 folds and of the entity properties it reads, whatever their owner, resolved among the user's plugins,
 plus the plugin's projected relationship schemas with their keys. Event projections count only for

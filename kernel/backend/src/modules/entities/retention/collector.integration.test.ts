@@ -77,7 +77,7 @@ const installGraphPlugin = Effect.fn(function* () {
 			.where(eq(tables.sandboxProvider.pluginId, pluginId)),
 	);
 	assert(provider);
-	const entity = Effect.fn(function* (checkAfter: Date = due) {
+	const entity = Effect.fn(function* (checkAfter: Date = due, interestUntil: Date = checkAfter) {
 		const id = yield* randomUuid;
 		yield* (yield* DatabaseSession).run((db) =>
 			db
@@ -86,6 +86,7 @@ const installGraphPlugin = Effect.fn(function* () {
 					id,
 					name: id,
 					checkAfter,
+					interestUntil,
 					externalId: id,
 					providerId: provider.id,
 					relatedPopulatedAt: populated,
@@ -130,7 +131,9 @@ const stored = Effect.fn(function* (ids: ReadonlyArray<string>) {
 	return new Map(rows.map((row) => [row.id, row]));
 });
 
-const collect = Effect.flatMap(makeEntityGraphCollector(), (collector) => collector.runBatch(500));
+const collect = Effect.flatMap(makeEntityGraphCollector(), (collector) =>
+	collector.runBatch({ limit: 500, after: null }),
+);
 
 layer(testLayer)((test) => {
 	test.effect("a reminder creation that holds the target lock wins against graph collection", () =>
@@ -188,7 +191,9 @@ layer(testLayer)((test) => {
 							return members;
 						}),
 				});
-				const collecting = yield* collector.runBatch(500).pipe(Effect.forkChild);
+				const collecting = yield* collector
+					.runBatch({ limit: 500, after: null })
+					.pipe(Effect.forkChild);
 				yield* Deferred.await(locked);
 				const entities = yield* EntitiesRepository;
 				const service = yield* withReminderStore(RemindersService.make).pipe(
@@ -336,8 +341,85 @@ layer(testLayer)((test) => {
 			const rows = yield* stored([linked, logged, anchored]);
 			expect(rows.size).toBe(3);
 			for (const row of rows.values()) {
-				expect(row.checkAfter.getTime()).toBeGreaterThan(populated.getTime());
+				expect(row.checkAfter.getTime()).toBeGreaterThan(Date.now() + 13 * 86_400_000);
 			}
+		}),
+	);
+
+	test.effect("keeps a due entity someone looked at recently", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const viewed = yield* graph.entity(due, future);
+
+			yield* collect;
+
+			expect((yield* stored([viewed])).has(viewed)).toBe(true);
+		}),
+	);
+
+	test.effect("does not keep an entity for a neighbor an earlier batch only deferred", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const collector = yield* makeEntityGraphCollector();
+			const live = yield* graph.entity(future);
+			const neighbor = yield* graph.entity(new Date(due.getTime() - 1));
+			const distant = yield* graph.entity();
+			yield* graph.link("reference", live, live, owner);
+			yield* graph.link("reference", neighbor, live);
+			yield* graph.link("reference", neighbor, distant);
+
+			const { next } = yield* collector.runBatch({ limit: 1, after: null });
+			yield* collector.runBatch({ limit: 1, after: next });
+
+			const rows = yield* stored([neighbor, distant]);
+			expect([...rows.keys()]).toEqual([neighbor]);
+			expect(rows.get(neighbor)?.checkAfter.getTime()).toBeGreaterThan(Date.now());
+		}),
+	);
+
+	test.effect("leaves an entity due while its neighbors take more reads than a batch allows", () =>
+		Effect.gen(function* () {
+			const graph = yield* installGraphPlugin();
+			const collector = yield* makeEntityGraphCollector();
+			const earliest = new Date(due.getTime() - 1);
+			const undecided = yield* graph.entity(earliest);
+			const parts = yield* Effect.forEach([1, 2], () =>
+				Effect.gen(function* () {
+					const whole = yield* graph.entity(future, due);
+					yield* graph.link("reference", undecided, whole);
+					return yield* Effect.forEach(Array.from({ length: 10 }), () =>
+						Effect.gen(function* () {
+							const part = yield* graph.entity(future, due);
+							yield* graph.link("part", whole, part);
+							return part;
+						}),
+					);
+				}),
+			);
+
+			yield* collector.runBatch({ limit: 1, after: null });
+			expect((yield* stored([undecided])).get(undecided)?.checkAfter).toEqual(earliest);
+
+			yield* (yield* DatabaseSession).run((db) =>
+				db
+					.insert(tables.event)
+					.values(
+						parts.flatMap((members) =>
+							members
+								.slice(-1)
+								.map((entityId) => ({
+									entityId,
+									userId: owner,
+									occurredAt: due,
+									eventSchemaSlug: "logged",
+								})),
+						),
+					),
+			);
+			yield* collector.runBatch({ limit: 1, after: null });
+			expect((yield* stored([undecided])).get(undecided)?.checkAfter.getTime()).toBeGreaterThan(
+				Date.now(),
+			);
 		}),
 	);
 
@@ -367,6 +449,7 @@ layer(testLayer)((test) => {
 
 			const rows = yield* stored([keptWhole, keptPart, keptSubpart, lostWhole, lostPart]);
 			expect(new Set(rows.keys())).toEqual(new Set([keptPart, keptWhole, keptSubpart]));
+			expect(new Set([...rows.values()].map((row) => row.checkAfter.getTime())).size).toBe(1);
 		}),
 	);
 
@@ -487,9 +570,12 @@ layer(testLayer)((test) => {
 				),
 			);
 			yield* Deferred.await(locked);
+			const later = yield* graph.entity(new Date(due.getTime() + 1));
 
-			yield* collect;
-			expect((yield* stored([orphan])).has(orphan)).toBe(true);
+			const collector = yield* makeEntityGraphCollector();
+			const { next } = yield* collector.runBatch({ limit: 1, after: null });
+			yield* collector.runBatch({ limit: 1, after: next });
+			expect([...(yield* stored([orphan, later])).keys()]).toEqual([orphan]);
 
 			yield* Deferred.succeed(release, undefined);
 			yield* Fiber.join(writer);

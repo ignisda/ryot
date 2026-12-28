@@ -18,6 +18,7 @@ import { DatabaseSession } from "#platform/db/session";
 import { type JobContext, registerJobHandler } from "#platform/jobs/worker";
 import { WorkflowAccounts } from "#platform/workflow/account";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
+import { WorkflowExecutionStatus } from "#platform/workflow/execution-status";
 import { interruptExecutionAndWait } from "#platform/workflow/interruption";
 
 import { UserLifecycleRepository } from "./repository";
@@ -32,6 +33,7 @@ export class UserLifecycleJobOperations extends Context.Service<UserLifecycleJob
 			const repository = yield* UserLifecycleRepository;
 			const objectStorage = yield* ObjectStorageService;
 			const engine = yield* WorkflowEngine;
+			const statuses = yield* WorkflowExecutionStatus;
 			const notifications = yield* WorkflowExecutionNotifications;
 			const admission = yield* makeAccountAdmission;
 			const bootstrap = yield* UserBootstrap;
@@ -74,6 +76,7 @@ export class UserLifecycleJobOperations extends Context.Service<UserLifecycleJob
 						for (const identity of yield* accounts.listActive(operation.operation.userId)) {
 							yield* interruptExecutionAndWait(identity).pipe(
 								Effect.provideService(WorkflowEngine, engine),
+								Effect.provideService(WorkflowExecutionStatus, statuses),
 								Effect.provideService(WorkflowExecutionNotifications, notifications),
 							);
 						}

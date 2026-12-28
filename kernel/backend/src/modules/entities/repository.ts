@@ -38,9 +38,16 @@ import {
 	entityVisibleToUserClause,
 	toListedEntity,
 } from "./repository-support";
-import { retainedCheckAfter } from "./retention/repository";
+import { renewedInterest } from "./retention/repository";
 
 export type InsertEntityInput = InsertEntityInputBase & { properties: Record<string, unknown> };
+
+/** Null `properties` are unchanged. */
+export type EntityConfirmation = {
+	readonly entityId: EntityId;
+	readonly populatedAt: null | string;
+	readonly properties: null | Readonly<Record<string, unknown>>;
+};
 
 type StoredEntity = ReturnType<typeof toListedEntity>;
 
@@ -434,6 +441,7 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 								isBuiltin: definition.pluginId === null,
 								id: EntitySchemaSlug.make(definition.slug),
 								propertiesSchema: definition.propertiesSchema,
+								freshnessProperties: definition.freshnessProperties,
 							}
 						: null;
 					return scope;
@@ -741,6 +749,7 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 							? {
 									slug: definition.slug,
 									propertiesSchema: definition.propertiesSchema,
+									freshnessProperties: definition.freshnessProperties,
 									...(definition.pluginId == null ? {} : { pluginId: definition.pluginId }),
 								}
 							: null;
@@ -890,7 +899,7 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 							...(contentChanged
 								? { contentGeneration: sql`${schema.entity.contentGeneration} + 1` }
 								: {}),
-							checkAfter: sql`greatest(${schema.entity.checkAfter}, ${retainedCheckAfter})`,
+							interestUntil: renewedInterest,
 							populatedAt: input.preservePopulatedAt
 								? sql`coalesce(${schema.entity.populatedAt}, ${input.populatedAt?.toISOString() ?? null}::timestamptz)`
 								: sql`case when ${schema.entity.providerId} is not null and ${input.populatedAt?.toISOString() ?? null}::timestamptz is not null then greatest(${schema.entity.populatedAt}, ${input.populatedAt?.toISOString() ?? null}::timestamptz) else ${input.populatedAt?.toISOString() ?? null}::timestamptz end`,
@@ -910,6 +919,28 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 				});
 
 				return toListedEntity(updated);
+			});
+
+			/** Stores when entities were last confirmed. Their content, `updatedAt` and interest stay as they are. */
+			const confirmEntities = Effect.fn("EntitiesRepository.confirmEntities")(function* (
+				confirmations: ReadonlyArray<EntityConfirmation>,
+			) {
+				yield* session.requireTransaction;
+				yield* Effect.forEach(
+					chunksOf(confirmations, INSERT_BATCH_ROWS),
+					(chunk) =>
+						session.run((db) =>
+							db.execute(sql`
+								update ${schema.entity} set
+									populated_at = confirmed."populatedAt",
+									properties = coalesce(confirmed.properties, ${schema.entity.properties})
+								from jsonb_to_recordset(${stableStringify(chunk)}::jsonb)
+									as confirmed("entityId" text, "populatedAt" timestamptz, properties jsonb)
+								where ${schema.entity.id} = confirmed."entityId"
+							`),
+						),
+					{ discard: true },
+				);
 			});
 
 			const stampRelatedPopulated = Effect.fn("EntitiesRepository.stampRelatedPopulated")(
@@ -1071,6 +1102,7 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 				deleteByIds,
 				updateEntity,
 				getByIdForUser,
+				confirmEntities,
 				getByIdsForUser,
 				findImportMatch,
 				getEntityScopes,

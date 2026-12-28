@@ -97,7 +97,7 @@ export const derivedChange = snakeCase.table(
 export const derivedFoldSignature = snakeCase.table(
 	"derived_fold_signature",
 	{
-		signature: jsonb().$type<JsonValue>().notNull(),
+		signatureHash: text().notNull(),
 		userId: text()
 			.notNull()
 			.references(() => user.id, { onDelete: "cascade" }),

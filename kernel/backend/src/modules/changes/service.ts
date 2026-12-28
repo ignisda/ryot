@@ -228,19 +228,6 @@ type ReceiptOptions<A> = {
 	readonly idempotency?: { readonly key: string; readonly kind: IdempotencyKind };
 };
 
-/**
- * Durable state the commit consults: `check` runs before preparation and again in the commit
- * transaction after its catalog lock, each time given that transaction's `WriteTransaction`, where
- * false records an empty result and a failure fails the commit; `lock` runs first in each of those
- * transactions, before the catalog lock; `written` runs after every write of a commit that wrote
- * anything, with what it wrote, and its failure rolls the commit back.
- */
-type CommitPrecondition<E> = {
-	readonly written: (result: CommitResult) => Effect.Effect<void, E | DbError>;
-	readonly lock?: (transaction: WriteTransaction) => Effect.Effect<void, DbError>;
-	readonly check: (transaction: WriteTransaction) => Effect.Effect<boolean, E | DbError>;
-};
-
 type CommitWriter = {
 	readonly owner: DefinitionOwner;
 	readonly actorUserId: null | UserId;
@@ -250,6 +237,21 @@ type CommitWriter = {
 		readonly authority: ChangeSetAuthority;
 		readonly principal: ScriptExecutionPrincipal;
 	};
+};
+
+/**
+ * Durable state the commit consults: `check` runs before preparation and again in the commit
+ * transaction after its catalog lock, each time given that transaction's `WriteTransaction`, where
+ * false records an empty result and a failure fails the commit; `lock` runs first in each of those
+ * transactions, before the catalog lock; `written` runs after every write of a commit that wrote
+ * anything, with what it wrote, and its failure rolls the commit back. `recorded` declares that
+ * `written` stores what makes `check` false on a replay.
+ */
+type CommitPrecondition<E> = {
+	readonly recorded?: true;
+	readonly written: (result: CommitResult) => Effect.Effect<void, E | DbError>;
+	readonly lock?: (transaction: WriteTransaction) => Effect.Effect<void, DbError>;
+	readonly check: (transaction: WriteTransaction) => Effect.Effect<boolean, E | DbError>;
 };
 
 class WrittenRefusal<E> {
@@ -1893,10 +1895,12 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 						);
 					}
 					const planned: Array<CommitResult["signals"][number]> = [];
+					const replaysGuarded = receipt.durable || precondition?.recorded === true;
 					for (const signal of input.signals ?? []) {
 						const itemIdentity = `signal:${signal.discriminator}`;
 						const plan = yield* signals.planSignal(
 							{
+								replaysGuarded,
 								properties: signal.properties,
 								command: itemCommand(command, itemIdentity),
 								reference: { owner: writer.owner, slug: SignalSchemaSlug.make(signal.schemaSlug) },
@@ -1910,6 +1914,12 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 							},
 							transaction,
 						);
+						const earlier = planned.find((other) => other.itemIdentity === itemIdentity);
+						if (earlier && !jsonValueEquals(earlier.plan.trigger, plan.trigger)) {
+							return yield* new DbError({
+								message: `Two signals of one commit share an identity: ${itemIdentity}`,
+							});
+						}
 						planned.push({ plan, itemIdentity });
 					}
 					if (script) {
@@ -2201,7 +2211,6 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 				command: DomainLifecycleCommand,
 				options: CommitOptions<E>,
 				receipt: CommitReceipt<CommitResult, A>,
-				durable: boolean,
 				lock: undefined | ((transaction: WriteTransaction) => Effect.Effect<void, DbError>),
 			): Effect.fn.Return<A, E | ChangeSetError> {
 				const { precondition } = options;
@@ -2241,7 +2250,7 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 				}
 				const unconditional = precondition === undefined && lock === undefined;
 				if (unconditional && isEmpty(input)) {
-					return durable
+					return receipt.durable
 						? yield* session.transaction(
 								Effect.gen(function* () {
 									return (yield* receipt.load) ?? (yield* receipt.record(emptyCommitResult));
@@ -2249,7 +2258,7 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 							)
 						: yield* receipt.record(emptyCommitResult);
 				}
-				if (durable) {
+				if (receipt.durable) {
 					const stopped = yield* unconditional && receipt.peek
 						? Effect.map(receipt.peek, (value) => (value === null ? null : { value }))
 						: session.transaction(
@@ -2327,7 +2336,7 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 			): Effect.Effect<unknown, E | ChangeSetError> {
 				const { receipt, importItem, idempotency, precondition } = options;
 				if (receipt) {
-					return commitWith(changes, command, options, receipt, true, precondition?.lock);
+					return commitWith(changes, command, options, receipt, precondition?.lock);
 				}
 				if (importItem) {
 					return Effect.flatMap(
@@ -2342,7 +2351,6 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 									...keyed,
 									record: (result) => Effect.tap(keyed.record(result), importItem.recorded),
 								},
-								true,
 								(transaction) =>
 									Effect.andThen(
 										importItem.lock(transaction),
@@ -2363,7 +2371,6 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 								keyedReceipt(keys, identity, CreateEventsResponse, (result: CommitResult) =>
 									toCreateEventsResponse(result.outcomes),
 								),
-								true,
 								precondition?.lock,
 							),
 					);
@@ -2373,7 +2380,6 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 					command,
 					options,
 					unrecorded(Function.identity<CommitResult>),
-					false,
 					precondition?.lock,
 				);
 			}

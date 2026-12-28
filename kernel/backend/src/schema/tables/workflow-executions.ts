@@ -52,6 +52,11 @@ export const workflowExecution = snakeCase.table(
 		index("workflow_execution_cleanup_idx")
 			.on(table.expiredAt)
 			.where(sql`${table.expiredAt} is not null and ${table.clearedAt} is null`),
+		index("workflow_execution_record_idx")
+			.on(table.clearedAt)
+			.where(
+				sql`${table.clearedAt} is not null and ${table.workflowName} = ${table.rootWorkflowName} and ${table.executionId} = ${table.rootExecutionId}`,
+			),
 		check(
 			"workflow_execution_status_check",
 			sql`${table.status} in ('active', 'succeeded', 'failed')`,

@@ -1,6 +1,6 @@
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { encodeJsonOrDie } from "@ryot-io/ts-utils/json";
-import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
@@ -82,23 +82,13 @@ export class WorkflowEngineStore extends Context.Service<WorkflowEngineStore>()(
 			const session = yield* DatabaseSession;
 			const execute = (statement: SQL) => session.run((db) => db.execute(statement, "objects"));
 
-			const settledExecutionIds = Effect.fnUntraced(function* (
-				workflowName: string,
-				ids: readonly string[],
-			) {
-				const rows = yield* session.run((db) =>
-					db
-						.select({ id: execution.executionId })
-						.from(execution)
-						.where(
-							and(
-								eq(execution.workflowName, workflowName),
-								inArray(execution.executionId, ids),
-								ne(execution.status, "active"),
-							),
-						),
+			const hasActive = Effect.fnUntraced(function* (workflowName: string, idPrefix: string) {
+				const rows = yield* execute(
+					sql`select 1 from ${execution}
+						where workflow_name = ${workflowName} and status = 'active' and starts_with(execution_id, ${idPrefix})
+						limit 1`,
 				);
-				return new Set(rows.map(({ id }) => id));
+				return rows.length > 0;
 			});
 
 			const find = Effect.fnUntraced(function* (identity: WorkflowIdentity) {
@@ -228,6 +218,8 @@ export class WorkflowEngineStore extends Context.Service<WorkflowEngineStore>()(
 				return rows.length > 0;
 			});
 
+			// A step of a completed execution is dropped, since nothing will replay it. Locking the row makes
+			// a write that races completion see which came first.
 			const writeStep = Effect.fnUntraced(function* (input: {
 				readonly name: string;
 				readonly exit: unknown;
@@ -239,16 +231,16 @@ export class WorkflowEngineStore extends Context.Service<WorkflowEngineStore>()(
 				const { identity } = input;
 				const rows = yield* execute(
 					sql`with target as (
-							select e.workflow_name, e.execution_id, r.expired_at is not null as root_expired
+							select e.workflow_name, e.execution_id, e.status, r.expired_at is not null as root_expired
 							from ${execution} e
 							join ${execution} r on r.workflow_name = e.root_workflow_name and r.execution_id = e.root_execution_id
 							where e.workflow_name = ${identity.workflowName} and e.execution_id = ${identity.executionId}
-							for key share of r
+							for key share of r for no key update of e
 						), written as (
 							insert into ${step} (workflow_name, execution_id, kind, name, attempt, exit, fire_at)
 							select workflow_name, execution_id, ${input.kind}, ${input.name}, ${input.attempt},
 								${input.exit === undefined ? null : yield* encodeJsonOrDie(input.exit)}::json, ${input.fireAt ?? null}
-							from target where not root_expired
+							from target where not root_expired and status = 'active'
 							on conflict do nothing
 							returning 1
 						)
@@ -290,6 +282,13 @@ export class WorkflowEngineStore extends Context.Service<WorkflowEngineStore>()(
 				);
 			});
 
+			const clearSteps = Effect.fnUntraced(function* (identity: WorkflowIdentity) {
+				yield* execute(
+					sql`delete from ${step}
+						where workflow_name = ${identity.workflowName} and execution_id = ${identity.executionId}`,
+				);
+			});
+
 			const suspend = Effect.fnUntraced(function* (
 				identity: WorkflowIdentity,
 				suspension: null | Suspension,
@@ -327,8 +326,9 @@ export class WorkflowEngineStore extends Context.Service<WorkflowEngineStore>()(
 				if (rows.length === 0) {
 					return false;
 				}
-				// A completed execution never fires a clock a race left armed, and it would keep the tree from expiring.
-				yield* clearClocks(identity);
+				// Only an active execution replays its steps. A failed execution keeps its finished ones to show what happened,
+				// but not a clock a race left armed, which would keep the tree from expiring.
+				yield* input.succeeded ? clearSteps(identity) : clearClocks(identity);
 				return true;
 			});
 
@@ -339,6 +339,7 @@ export class WorkflowEngineStore extends Context.Service<WorkflowEngineStore>()(
 				steps,
 				suspend,
 				complete,
+				hasActive,
 				nextClock,
 				writeStep,
 				clearClocks,
@@ -346,7 +347,6 @@ export class WorkflowEngineStore extends Context.Service<WorkflowEngineStore>()(
 				fireDueClocks,
 				saveCheckpoint,
 				forgetActivities,
-				settledExecutionIds,
 				listAccountExecutions,
 			};
 		}),

@@ -113,6 +113,7 @@ const PluginEntitySchemaFields = {
 	userState: Schema.optional(PluginEntityUserStatePolicy),
 	library: Schema.optional(AuthoredProviderLibraryMembership),
 	occursAtProperties: Schema.optional(Schema.Array(Schema.String)),
+	freshnessProperties: Schema.optional(Schema.Array(Schema.String)),
 	mergeIdentityProperties: Schema.optional(Schema.Array(Schema.String)),
 	refreshIntervalDays: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
 };

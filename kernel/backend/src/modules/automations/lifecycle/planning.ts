@@ -50,6 +50,7 @@ export type LifecycleBatchChange = {
 	readonly payload: AutomationBatchChangePayload["items"][number];
 };
 
+/** A trigger is stored except when the plan discarded an unheard signal, which has no runs. */
 export type LifecyclePlan = {
 	readonly wasCreated: boolean;
 	readonly trigger: AutomationTrigger;
@@ -120,14 +121,16 @@ export class LifecyclePlanner extends Context.Service<
 			id: string,
 			change: LifecycleBatchChange & { readonly index: number },
 		) => Effect.Effect<void, DbError>;
-		plan: (input: {
-			trigger: AutomationTrigger;
-			transaction: WriteTransaction;
-			recipients?: ReadonlyArray<UserId>;
-		}) => Effect.Effect<LifecyclePlanningResult, DbError>;
 		prepareBatch: (
 			transaction: WriteTransaction,
 			input: LifecycleBatchInput & { scopes: ReadonlyArray<null | UserId> },
 		) => Effect.Effect<{ id: string; hasCandidates: boolean }, DbError>;
+		/** `discardUnheard` stores nothing for an unblocked signal that no hook matches. */
+		plan: (input: {
+			discardUnheard?: boolean;
+			trigger: AutomationTrigger;
+			transaction: WriteTransaction;
+			recipients?: ReadonlyArray<UserId>;
+		}) => Effect.Effect<LifecyclePlanningResult, DbError>;
 	}
 >()("@ryot-io/kernel-backend/modules/automations/lifecycle/planning/LifecyclePlanner") {}

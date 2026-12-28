@@ -1109,7 +1109,11 @@ layer(
 							{ ...fixture.command, itemIdentity: name },
 							{
 								writer: kernelWriter(fixture.userId, owned),
-								receipt: { load: Effect.succeed(null), record: () => Effect.succeed("recorded") },
+								receipt: {
+									durable: true,
+									load: Effect.succeed(null),
+									record: () => Effect.succeed("recorded"),
+								},
 								precondition: {
 									written: () => Effect.void,
 									check: () => Effect.succeed(true),

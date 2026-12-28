@@ -2111,6 +2111,7 @@ layer(testLayer(false))((test) => {
 							writer: { kind: "script", principal: input.command.writeContext },
 							receipt: {
 								...unrecorded(Function.identity<CommitResult>),
+								durable: true,
 								load: Effect.gen(function* () {
 									if ((yield* Ref.updateAndGet(count, (value) => value + 1)) === 1) {
 										if (
@@ -2725,6 +2726,49 @@ const notificationInput = (executionUserId: UserId) =>
 	});
 
 layer(ScriptChangesLayer.pipe(Layer.provideMerge(testLayer(false))))((test) => {
+	test.effect(
+		"stores no unheard signal of a keyed commit, and refuses two that share an identity",
+		() =>
+			Effect.gen(function* () {
+				const source = revisionPackage("atomic", "fixture", "record");
+				const input = yield* fixture({
+					...source,
+					manifest: {
+						...source.manifest,
+						signalSchemas: source.manifest.signalSchemas.flatMap((schema) => [
+							schema,
+							{ ...schema, slug: "atomic.unheard" },
+						]),
+					},
+				});
+				const signal = { properties: {}, discriminator: "same", schemaSlug: "atomic.unheard" };
+				const commitKeyed = (executionId: string, changes: ChangeSet) =>
+					Effect.flatMap(ScriptChanges, (scripts) =>
+						scripts.commitKeyed({
+							changes,
+							executionId,
+							lane: "background",
+							principal: automationRun(input),
+							occurredAt: input.command.occurredAt,
+						}),
+					);
+				yield* commitKeyed("unheard", { signals: [signal, signal] });
+				const conflicting = { ...signal, subjectEntityId: targetOf(input) };
+				assertExitFails(
+					yield* Effect.exit(commitKeyed("conflicting", { signals: [signal, conflicting] })),
+					new DbError({ message: "Two signals of one commit share an identity: signal:same" }),
+				);
+				expect(
+					yield* input.session.run((db) =>
+						db
+							.select({ id: tables.automationTrigger.id })
+							.from(tables.automationTrigger)
+							.where(eq(tables.automationTrigger.category, "signal")),
+					),
+				).toEqual([]);
+			}),
+	);
+
 	test.effect("commits a keyed script execution's changes once and replays its result", () =>
 		Effect.gen(function* () {
 			const input = yield* fixture();

@@ -7,6 +7,7 @@ import { httpOriginAllows, httpRequestOrigin } from "../http-origins";
 import { pluginConfigEnvironmentKey } from "../plugin-config";
 import { acceptsNumericAction, hasValidClientManifestReferences } from "./client-validation";
 import {
+	foldsReadNoFreshness,
 	hasValidFoldSubjects,
 	hasValidLocalDeclarations,
 	uniqueSlugs,
@@ -167,6 +168,7 @@ export const hasValidPluginManifestReferences = (manifest: typeof PluginManifest
 		!hasValidAuthoredPluginManifestReferences(manifest) ||
 		!hasValidHookTargets(manifest) ||
 		!hasValidFoldSubjects(manifest) ||
+		!foldsReadNoFreshness(manifest) ||
 		!hasValidIntegrationProviderConnections(manifest) ||
 		manifest.operations.some((operation) => {
 			if (!operation.numericAction) {

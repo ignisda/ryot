@@ -28,7 +28,7 @@ import type { CatalogDefinitionFingerprint } from "#modules/plugins/catalog/runt
 import { isUniqueConstraintError } from "#platform/db/errors";
 import type { WriteScope, WriteTransaction } from "#platform/db/write-transaction";
 
-import type { EntitiesRepository, MutationEntity } from "./repository";
+import type { EntitiesRepository, EntityConfirmation, MutationEntity } from "./repository";
 import type { DomainLifecycleCommand, DomainWritePin } from "./write-context";
 
 export type PreparedMutation = {
@@ -81,6 +81,7 @@ export type PersistItem = {
 	readonly preservePopulatedAt?: boolean;
 	readonly propertiesSchema: PropertySchema;
 	readonly pin: null | undefined | DomainWritePin;
+	readonly freshnessProperties: ReadonlyArray<string>;
 };
 type PersistBatch = { readonly id: string; readonly hasCandidates: boolean };
 
@@ -92,6 +93,22 @@ const effectiveDraft = (item: PersistItem, before: AutomationEntitySnapshot) =>
 			item.input.draft.populatedAt < before.populatedAt))
 		? { ...item.input.draft, populatedAt: before.populatedAt }
 		: item.input.draft;
+
+/** Only when the entity was last confirmed differs, which changes nothing a reader would act on. */
+const isConfirmation = (
+	before: AutomationEntitySnapshot,
+	after: AutomationEntityDraft,
+	freshnessProperties: ReadonlyArray<string>,
+) => {
+	const content = ({ properties, populatedAt, ...draft }: AutomationEntityDraft) => ({
+		...draft,
+		isPopulated: populatedAt !== null,
+		properties: Object.fromEntries(
+			Object.entries(properties).filter(([key]) => !freshnessProperties.includes(key)),
+		),
+	});
+	return jsonValueEquals(content(draftOf(before)), content(after));
+};
 
 export const makePersistMutation = <E, R, Result>({
 	keys,
@@ -266,8 +283,10 @@ export const makePersistMutation = <E, R, Result>({
 			);
 		}
 		const results: Result[] = [];
+		const confirmations: EntityConfirmation[] = [];
 		for (const { item, before } of writes) {
 			const { input } = item;
+			const draft = before ? effectiveDraft(item, before) : input.draft;
 			let entity: null | ListedEntity = before;
 			let change: undefined | AutomationEntityChangePayload;
 			if (input.operation === "delete") {
@@ -285,31 +304,41 @@ export const makePersistMutation = <E, R, Result>({
 						after: yield* snapshot(created),
 					};
 				}
-			} else if (before && !jsonValueEquals(draftOf(before), effectiveDraft(item, before))) {
-				entity = yield* repository
-					.updateEntity(transaction, {
-						name: input.draft.name,
+			} else if (before && !jsonValueEquals(draftOf(before), draft)) {
+				if (isConfirmation(before, draft, item.freshnessProperties)) {
+					const { properties, populatedAt } = draft;
+					confirmations.push({
+						populatedAt,
 						entityId: input.entityId,
-						properties: input.draft.properties,
-						populatedAt:
-							input.draft.populatedAt === null
-								? null
-								: DateTime.toDateUtc(DateTime.makeUnsafe(input.draft.populatedAt)),
-						...(item.preservePopulatedAt ? { preservePopulatedAt: true } : {}),
-					})
-					.pipe(
-						Effect.catchIf(
-							isUniqueConstraintError("entity_collection_name_unique"),
-							duplicateCollectionName,
-						),
-					);
-				change = {
-					before,
-					category: "change",
-					resource: "entity",
-					operation: "update",
-					after: yield* snapshot(entity),
-				};
+						properties: jsonValueEquals(properties, before.properties) ? null : properties,
+					});
+					entity = { ...before, properties, populatedAt };
+				} else {
+					entity = yield* repository
+						.updateEntity(transaction, {
+							name: input.draft.name,
+							entityId: input.entityId,
+							properties: input.draft.properties,
+							populatedAt:
+								input.draft.populatedAt === null
+									? null
+									: DateTime.toDateUtc(DateTime.makeUnsafe(input.draft.populatedAt)),
+							...(item.preservePopulatedAt ? { preservePopulatedAt: true } : {}),
+						})
+						.pipe(
+							Effect.catchIf(
+								isUniqueConstraintError("entity_collection_name_unique"),
+								duplicateCollectionName,
+							),
+						);
+					change = {
+						before,
+						category: "change",
+						resource: "entity",
+						operation: "update",
+						after: yield* snapshot(entity),
+					};
+				}
 			}
 			if (!entity) {
 				return yield* conflict("Entity changed while policies ran; resubmit with a new command");
@@ -342,6 +371,7 @@ export const makePersistMutation = <E, R, Result>({
 				});
 			}
 		}
+		yield* repository.confirmEntities(confirmations);
 		return { results };
 	});
 	return { lockRows, persistMany };

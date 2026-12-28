@@ -1,6 +1,9 @@
 import { describe, expect } from "bun:test";
 
-import { SignalSchemaSlug } from "@ryot-io/contract/schema/brands";
+import { DbError } from "@ryot-io/contract/errors";
+import { AutomationTriggerId, SignalSchemaSlug } from "@ryot-io/contract/schema/brands";
+import { assert } from "@ryot-io/testing/assert";
+import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { asc } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -13,6 +16,7 @@ import * as tables from "#schema/tables/combined";
 import { makeAppConfigLayer } from "#testing/effect";
 
 import { makeAutomationRetention } from "./retention";
+import { makeAutomationTriggerRepository } from "./trigger-repository";
 
 const now = new Date("2026-09-16T00:00:00.000Z");
 const old = new Date("2026-08-01T00:00:00.000Z");
@@ -34,6 +38,7 @@ const run = (input: {
 	id: string;
 	queuedAt: Date;
 	triggerId: string;
+	finishedAt?: Date;
 	artifactsExpireAt: Date;
 	status: "queued" | "failed" | "running" | "succeeded";
 }) => ({
@@ -70,7 +75,7 @@ const harness = withLayer(retentionLayer);
 
 describe("AutomationRetention", () => {
 	harness.effect(
-		"prunes expired artifacts and history, fails and deletes a run whose job is gone, without touching queued or unexpired runs",
+		"prunes day-old payloads, expired artifacts and history, fails and deletes a run whose job is gone, without touching queued or unexpired runs",
 		() =>
 			Effect.gen(function* () {
 				yield* (yield* DatabaseSession).run((db) =>
@@ -123,6 +128,7 @@ describe("AutomationRetention", () => {
 								run({
 									id: "recent-run",
 									queuedAt: recent,
+									finishedAt: recent,
 									status: "succeeded",
 									triggerId: "shared",
 									artifactsExpireAt: expired,
@@ -140,6 +146,7 @@ describe("AutomationRetention", () => {
 									id: "unexpired-run",
 									triggerId: "unexpired",
 									artifactsExpireAt: unexpiredUntil,
+									finishedAt: new Date("2026-09-15T01:00:00.000Z"),
 								}),
 								run({
 									queuedAt: old,
@@ -172,6 +179,7 @@ describe("AutomationRetention", () => {
 
 						expect(results).toMatchObject([
 							{
+								more: true,
 								deletedRuns: 1,
 								failedOrphans: 1,
 								prunedTriggers: 1,
@@ -179,6 +187,7 @@ describe("AutomationRetention", () => {
 								clearedScriptPins: 1,
 							},
 							{
+								more: true,
 								deletedRuns: 1,
 								failedOrphans: 0,
 								prunedTriggers: 1,
@@ -205,9 +214,23 @@ describe("AutomationRetention", () => {
 							.orderBy(asc(tables.automationTrigger.id));
 						expect(triggers.map(({ id, payloadPrunedAt }) => ({ id, payloadPrunedAt }))).toEqual([
 							{ id: "queued", payloadPrunedAt: null },
-							{ id: "shared", payloadPrunedAt: null },
+							{ id: "shared", payloadPrunedAt: now },
 							{ id: "unexpired", payloadPrunedAt: null },
 						]);
+						const repository = yield* makeAutomationTriggerRepository;
+						const cleared = yield* repository.findById(AutomationTriggerId.make("shared"));
+						assert(cleared);
+						const repeated = { ...cleared, payload, payloadPrunedAt: null };
+						expect(yield* repository.insert(repeated)).toEqual(cleared);
+						assertExitFails(
+							yield* Effect.exit(
+								repository.insert({
+									...repeated,
+									payload: { ...payload, properties: { value: "different" } },
+								}),
+							),
+							new DbError({ message: "Automation trigger identity conflict: shared" }),
+						);
 					}),
 				);
 			}),
@@ -246,6 +269,7 @@ describe("AutomationRetention", () => {
 								rootWorkflowName: "ScriptExecutionWorkflow",
 							});
 						expect(yield* (yield* makeAutomationRetention).runBatch(now, 10)).toMatchObject({
+							more: false,
 							deletedRuns: 2,
 						});
 						expect(yield* db.select({ id: tables.scriptRun.id }).from(tables.scriptRun)).toEqual([

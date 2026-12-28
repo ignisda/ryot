@@ -1,8 +1,10 @@
-import { Effect } from "effect";
+import { Effect, Ref } from "effect";
 
+import { drainBatches } from "#modules/scheduler/drain";
 import type { CronTask } from "#modules/scheduler/types";
 
 import { makeEntityGraphCollector } from "./collector";
+import type { DueEntity } from "./repository";
 
 export const entityGraphFrequentTask: CronTask<
 	never,
@@ -12,7 +14,14 @@ export const entityGraphFrequentTask: CronTask<
 	run: () =>
 		Effect.gen(function* () {
 			const collector = yield* makeEntityGraphCollector();
-			yield* collector.runBatch(50);
+			const cursor = yield* Ref.make<null | DueEntity>(null);
+			yield* drainBatches(
+				Effect.gen(function* () {
+					const { next } = yield* collector.runBatch({ limit: 500, after: yield* Ref.get(cursor) });
+					yield* Ref.set(cursor, next);
+					return { more: next !== null };
+				}),
+			);
 		}).pipe(
 			Effect.catchCause((cause) =>
 				Effect.logWarning("entity graph collection batch failed", cause),

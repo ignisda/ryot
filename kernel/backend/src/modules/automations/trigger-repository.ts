@@ -6,9 +6,10 @@ import {
 import type { AutomationTriggerId, UserId } from "@ryot-io/contract/schema/brands";
 import { decodeStoredSchema } from "@ryot-io/contract/schema/core";
 import { jsonValueEquals } from "@ryot-io/ts-utils/json";
-import { and, asc, eq, gt, inArray, isNotNull, lte, notExists, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, lte, notExists, or, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 
+import { jsonbDigest } from "#platform/db/jsonb-digest";
 import { DatabaseSession } from "#platform/db/session";
 import {
 	automationTrigger as table,
@@ -85,6 +86,24 @@ export const makeAutomationTriggerRepository = Effect.gen(function* () {
 				.onConflictDoNothing({ target: table.id }),
 		);
 		const stored = yield* findById(value.id);
+		const { payload } = value;
+		if (stored?.payloadPrunedAt && payload !== null) {
+			const [retained] = yield* session.run((db) =>
+				db
+					.select({ id: table.id })
+					.from(table)
+					.where(
+						and(
+							eq(table.id, value.id),
+							eq(table.payloadDigest, jsonbDigest(sql`${JSON.stringify(payload)}::jsonb`)),
+						),
+					),
+			);
+			const pruned = { payload: null, payloadPrunedAt: stored.payloadPrunedAt };
+			if (retained && jsonValueEquals(stored, { ...value, ...pruned })) {
+				return stored;
+			}
+		}
 		if (!stored || !jsonValueEquals(stored, value)) {
 			return yield* new DbError({ message: `Automation trigger identity conflict: ${value.id}` });
 		}
@@ -118,6 +137,10 @@ export const makeAutomationTriggerRepository = Effect.gen(function* () {
 		}
 		return yield* listRecipients(triggerId);
 	});
+	/**
+	 * Clears the payloads of triggers created before the cutoff, except one whose runs may still read it
+	 * or finished after the cutoff. The digest left behind still tells a changed repeat from an equal one.
+	 */
 	const prunePayloads = Effect.fn(function* (input: {
 		before: Date;
 		limit: number;
@@ -140,7 +163,7 @@ export const makeAutomationTriggerRepository = Effect.gen(function* () {
 										eq(scriptRun.triggerId, table.id),
 										or(
 											inArray(scriptRun.status, ["queued", "running"]),
-											gt(scriptRun.artifactsExpireAt, input.prunedAt),
+											gt(scriptRun.finishedAt, input.before),
 										),
 									),
 								),
@@ -151,7 +174,11 @@ export const makeAutomationTriggerRepository = Effect.gen(function* () {
 				.limit(input.limit);
 			return db
 				.update(table)
-				.set({ payload: null, payloadPrunedAt: input.prunedAt })
+				.set({
+					payload: null,
+					payloadPrunedAt: input.prunedAt,
+					payloadDigest: jsonbDigest(table.payload),
+				})
 				.where(inArray(table.id, candidates))
 				.returning({ id: table.id });
 		});

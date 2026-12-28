@@ -32,6 +32,7 @@ import {
 	settledNotificationStatement,
 	WorkflowExecutionNotifications,
 } from "./execution-notifications";
+import { WorkflowExecutionStatus } from "./execution-status";
 import { WorkflowExecutionExpired, WorkflowIdentity } from "./identity";
 import {
 	provideForgetWorkflowSteps,
@@ -730,8 +731,19 @@ const makePostgresWorkflowEngine = Effect.gen(function* () {
 			).pipe(Effect.asVoid),
 	});
 
+	const statuses = WorkflowExecutionStatus.of({
+		find: (identity) =>
+			Effect.map(own(store.find(identity)), (row) => {
+				if (row === undefined) {
+					return "missing";
+				}
+				return row.status === "active" ? "active" : "settled";
+			}),
+	});
+
 	return Context.make(WorkflowEngine, engine).pipe(
 		Context.add(WorkflowAccounts, accounts),
+		Context.add(WorkflowExecutionStatus, statuses),
 		Context.add(DeferredCompletions, completions),
 	);
 });
