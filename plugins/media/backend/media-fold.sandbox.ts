@@ -23,7 +23,11 @@ import {
 	librarySummaryRefresh,
 	librarySummarySourceRecipe,
 } from "../shared/library-summary";
-import { podcastEpisodicKindConfig, showEpisodicKindConfig } from "../shared/lifecycle-expressions";
+import {
+	endedProductionStatuses,
+	podcastEpisodicKindConfig,
+	showEpisodicKindConfig,
+} from "../shared/lifecycle-expressions";
 import {
 	builtinMediaEntitySchemaSlugs,
 	mediaFoldEventSchemaSlugs,
@@ -73,7 +77,7 @@ const subjectProperties = (slug: (typeof mediaLibraryMemberEntitySchemaSlugs)[nu
 		: [];
 };
 
-const terminalStatuses = new Set(["ended", "canceled", "cancelled"]);
+const terminalStatuses = new Set<string>(endedProductionStatuses);
 
 type EventFilter = {
 	readonly from?: string;

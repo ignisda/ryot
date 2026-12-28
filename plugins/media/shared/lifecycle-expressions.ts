@@ -128,6 +128,9 @@ export const podcastEpisodicKindConfig = {
 	parentEpisodeRelationshipSlug: "podcast-to-podcast-episode",
 } as const satisfies EpisodicKindConfig;
 
+/** The production statuses, in lower case, of a title that gets no new episodes. */
+export const endedProductionStatuses = ["ended", "canceled", "cancelled"] as const;
+
 type EventOrderExpressions = {
 	readonly id: ScalarExpression;
 	readonly createdAt: ScalarExpression;

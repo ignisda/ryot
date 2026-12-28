@@ -48,17 +48,17 @@ export default defineWorkflow({
 		batchIndex: Schema.Int,
 		targetCount: Schema.Int,
 		failedCount: Schema.Int,
+		startedAt: Schema.String,
 	}),
 	run: (_input, step, checkpoint) =>
 		Effect.gen(function* () {
-			const after = checkpoint?.after;
 			let pageIndex = checkpoint?.pageIndex ?? 0;
 			let batchIndex = checkpoint?.batchIndex ?? 0;
 			let targetCount = checkpoint?.targetCount ?? 0;
 			let failedCount = checkpoint?.failedCount ?? 0;
 			const result = yield* step.activity(`targets-${pageIndex}`, listTargets, {
 				limit: BATCH_SIZE,
-				...(after === undefined ? {} : { after }),
+				...(checkpoint ? { after: checkpoint.after, startedAt: checkpoint.startedAt } : {}),
 			});
 			targetCount += result.items.length;
 			for (let start = 0; start < result.items.length; start += BATCH_SIZE) {
@@ -85,6 +85,7 @@ export default defineWorkflow({
 				failedCount,
 				targetCount,
 				after: result.nextCursor,
+				startedAt: result.startedAt,
 			});
 		}),
 });

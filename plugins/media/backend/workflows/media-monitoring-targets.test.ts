@@ -12,10 +12,11 @@ import { ryotqlDocumentNodes } from "../../tests/ryotql-test-utils";
 import definition from "./media-monitoring-targets.sandbox";
 
 const { manifest } = definition;
+const startedAt = "2026-12-28T00:00:00.000Z";
 
 describe("media monitoring targets", () => {
 	it.live(
-		"extracts provider ids from global monitorable roots and preserves cursor pagination",
+		"extracts provider ids from global monitorable roots and pages them from the sweep's start",
 		() =>
 			Effect.gen(function* () {
 				const documents: unknown[] = [];
@@ -45,12 +46,13 @@ describe("media monitoring targets", () => {
 				expect(
 					yield* runSandboxTestScript(
 						definition,
-						{ limit: 100, after: "targets-cursor" },
+						{ startedAt, limit: 100, after: "targets-cursor" },
 						host,
 						execution,
 					),
 				).toEqual({
 					output: {
+						startedAt,
 						nextCursor: "next-targets",
 						items: [
 							{
@@ -68,13 +70,7 @@ describe("media monitoring targets", () => {
 						targets: {
 							where: { type: "and" },
 							from: { table: "entity", alias: "entity" },
-							output: {
-								type: "rows",
-								pagination: { limit: 100, after: "targets-cursor" },
-								orderBy: [
-									{ direction: "asc", expr: { field: "id", type: "column", tableAlias: "entity" } },
-								],
-							},
+							output: { type: "rows", pagination: { limit: 100, after: "targets-cursor" } },
 						},
 					},
 				});
@@ -85,7 +81,6 @@ describe("media monitoring targets", () => {
 				expect(nodes).not.toContainEqual(
 					objectContaining({ table: "entity", alias: "mediaLibrary" }),
 				);
-				expect(nodes).not.toContain("show-season");
 			}),
 	);
 });

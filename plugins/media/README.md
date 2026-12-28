@@ -541,9 +541,13 @@ switch disables during a write, reports failures inline, and refreshes queries o
 targets return aligned misses. Demo sessions can read monitoring status and resolve episodes through
 these queries, but monitoring changes, ownership changes, and custom saves are protected.
 
-The monitoring cron pages the live target query in stable entity-ID order and retains each target-page
-result as durable workflow activity evidence before refreshing bounded provider batches with
-deterministic child IDs. Individual refresh failures count toward `failedCount` across all pages.
+The monitoring cron checks each monitored title about once a day, and a show whose status is ended or
+cancelled about once a week, unless one of its episodes came out in the last four days or is still to
+come. A title is due 12 hours, or six and a half days, after its last successful check: less than a
+full day or week, so one checked late in a long sweep is still due in the sweep a day or week later.
+A title never checked is always due. The sweep pages the due titles, longest unchecked first, measures
+them all from the time its first page was read, and retains each target-page result as durable workflow
+activity evidence before refreshing bounded provider batches with deterministic child IDs. Individual refresh failures count toward `failedCount` across all pages.
 Other targets continue, and `targetCount` includes failed targets. It does not build a global in-memory snapshot or deduplicate across the sweep;
 user-owned fields are not exposed by the global query.
 

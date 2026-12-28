@@ -22,6 +22,7 @@ import {
 	enableMediaMonitoring,
 	findMediaEntitySchema,
 	getMediaMonitoringStatus,
+	makeMonitoringDue,
 	queryInMediaLibraryRelationship,
 	seedMediaEntity,
 	triggerCronAndWaitForEntity,
@@ -404,6 +405,7 @@ describe("media monitoring infrequent refresh", () => {
 			yield* enableMediaMonitoring(owner.client, cronEntityId);
 			yield* enableMediaMonitoring(owner.client, discoveryEntityId);
 			yield* media.update(provider.providerSlug, { detailsFailure: "Provider unavailable" });
+			yield* makeMonitoringDue(owner.client, cronEntityId);
 			const result = yield* triggerCronAndWaitForEntity(owner, discoveryEntityId);
 			expect(result).toMatchObject({ failedCount: 1 });
 		}),

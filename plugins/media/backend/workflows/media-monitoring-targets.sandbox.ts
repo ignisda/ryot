@@ -1,6 +1,6 @@
 import { executeRyotqlRecipe } from "@ryot-io/plugin-backend-sdk/core";
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
-import { Effect } from "@ryot-io/plugin-kit/effect";
+import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 
 import {
 	MediaMonitoringTargetsActivityInput,
@@ -14,10 +14,14 @@ export default defineOperation({
 	input: MediaMonitoringTargetsActivityInput,
 	output: MediaMonitoringTargetsActivityOutput,
 	run: (input, host) =>
-		executeRyotqlRecipe(
-			host.executeRyotql,
-			mediaMonitoringSweepRecipe({ kind: "self" }),
-			{},
-			{ pages: { targets: { after: input.after, limit: input.limit } } },
-		).pipe(Effect.map((output) => ({ output }))),
+		Effect.gen(function* () {
+			const startedAt = input.startedAt ?? DateTime.formatIso(yield* DateTime.now);
+			const page = yield* executeRyotqlRecipe(
+				host.executeRyotql,
+				mediaMonitoringSweepRecipe({ kind: "self" }),
+				{ startedAt },
+				{ pages: { targets: { after: input.after, limit: input.limit } } },
+			);
+			return { output: { ...page, startedAt } };
+		}),
 });
