@@ -345,11 +345,9 @@ export default defineWorkflow({
 						recordKind,
 						run: writes,
 						completed: 0,
-						issueLimit: 1000,
 						parser: parser.operationSlug,
 					})
 				: null;
-			const issues = applied?.issues ?? [];
 			if (applied) {
 				advancedAt = applied.advancedAt;
 			}
@@ -359,6 +357,6 @@ export default defineWorkflow({
 			});
 			const completed = importSummaryRecordCount(sealed.summary, recordKind);
 			yield* activity("application", "writing", completed, "completed", unit);
-			return { output: { issues, summary: sealed.summary } };
+			return { output: { issues: [], summary: sealed.summary } };
 		}),
 });

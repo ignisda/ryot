@@ -45,7 +45,6 @@ it.live.each([
 				runId: "run",
 				openDay: null,
 				dedupKey: null,
-				issueLimit: 1000,
 				run: { pages: 2, prefix: "source" },
 				command: mediaImportTestCommand("provider"),
 				integrationScriptSlug: "integration.spotify",

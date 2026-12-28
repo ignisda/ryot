@@ -7,7 +7,6 @@ import { defineWorkflow, Effect } from "@ryot-io/plugin-backend-sdk/workflow";
 import { catalogMessage } from "../../shared/messages.generated";
 import { applyMediaSegment } from "../imports/application-segment";
 import { MediaApplicationInput, MediaApplicationOutput } from "../imports/process";
-import { appendMediaIssues } from "../imports/reports";
 
 export default defineWorkflow({
 	input: MediaApplicationInput,
@@ -20,13 +19,8 @@ export default defineWorkflow({
 			if (input.integrationScriptSlug !== null) {
 				throw new Error("Media source application cannot select an integration adapter");
 			}
-			const issues = [...(checkpoint?.issues ?? [])];
-			const result = yield* applyMediaSegment(
-				{ ...input, ...checkpoint, issueLimit: input.issueLimit - issues.length },
-				step,
-			);
-			appendMediaIssues(issues, result.issues, input.issueLimit);
-			const next = { ...result, issues, incomplete: result.incomplete || !!checkpoint?.incomplete };
+			const result = yield* applyMediaSegment({ ...input, ...checkpoint }, step);
+			const next = { ...result, incomplete: result.incomplete || !!checkpoint?.incomplete };
 			yield* step.child("progress", genericImportActivityReference, {
 				runId: input.runId,
 				command: input.command,

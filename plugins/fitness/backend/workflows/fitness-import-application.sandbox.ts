@@ -34,7 +34,6 @@ export default defineWorkflow({
 			let ordinal = input.ordinal;
 			let completed = input.completed;
 			let advancedAt = input.command.occurredAt;
-			let issues: (typeof FitnessApplicationOutput.Type)["issues"] = checkpoint?.issues ?? [];
 			for (let iteration = 0; iteration < 32 && page < input.run.pages; iteration++) {
 				const captureId = `${input.run.prefix}-${page}`;
 				const prepared = yield* step.activity(`application:${batch}`, parser, {
@@ -72,7 +71,6 @@ export default defineWorkflow({
 						inputFingerprint: captured.inputFingerprint,
 					},
 				});
-				issues = [...issues, ...applied.issues].slice(0, input.issueLimit);
 				completed += importSummaryRecordCount(applied.summary, input.recordKind);
 				advancedAt = prepared.advancedAt;
 				yield* step.child(`activity:application:${batch}`, genericImportActivityReference, {
@@ -98,7 +96,6 @@ export default defineWorkflow({
 				page,
 				batch,
 				offset,
-				issues,
 				ordinal,
 				completed,
 				advancedAt,
