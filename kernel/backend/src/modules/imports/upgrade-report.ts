@@ -81,7 +81,9 @@ export const makeUpgradeReportService = Effect.gen(function* () {
 					entityId: entity.id,
 					status: outcome.status,
 					reason: outcome.reason,
+					detail: outcome.detail,
 					category: outcome.category,
+					occurredAt: outcome.occurredAt,
 				})
 				.from(outcome)
 				.leftJoin(
@@ -100,10 +102,12 @@ export const makeUpgradeReportService = Effect.gen(function* () {
 			.slice(0, pageSize)
 			.map((row): UpgradeRow => ({
 				status: row.status,
+				detail: row.detail,
 				key: String(row.seq),
 				remedy: remedyFor(row),
 				label: labels[row.category](row.name),
 				reason: row.reason ? reasons[row.reason] : null,
+				occurredAt: row.occurredAt?.toISOString() ?? null,
 				entityId: row.entityId ? EntityId.make(row.entityId) : null,
 			}));
 		return {

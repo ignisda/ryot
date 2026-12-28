@@ -431,6 +431,6 @@ BEGIN
 	})}
 
 	${buildReportSql("review -> event", [{ count: "rows_inserted", message: "row(s) migrated total" }])}
-${historyOutcomeSql("review")}
+${historyOutcomeSql("review", "s.posted_on")}
 END $$;
 `;

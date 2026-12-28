@@ -3,7 +3,7 @@ import type {
 	UpgradeRow,
 	UpgradeStatus,
 } from "@ryot-io/contract/modules/upgrade-report/contract";
-import { useT } from "@ryot-io/i18n/react";
+import { useFormatters, useT } from "@ryot-io/i18n/react";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { paginationItems, useRyotInfiniteQuery } from "@ryot-io/plugin-client-sdk/react";
 import {
@@ -17,6 +17,7 @@ import {
 	RowGroup,
 	StatusMessage,
 } from "@ryot-io/plugin-ui-sdk";
+import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -147,45 +148,6 @@ function OutcomeNotice(props: { readonly totals: Totals }) {
 	);
 }
 
-function UpgradeRowItem(props: { readonly row: UpgradeRow; readonly showStatus: boolean }) {
-	const t = useT();
-	const { row } = props;
-	const badge = statusPresentation[row.status].badge;
-	const label = t(row.label);
-	return (
-		<div
-			role="listitem"
-			className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4"
-		>
-			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-					<span className="text-body font-medium text-text">{label}</span>
-					{props.showStatus && badge !== null ? (
-						<Badge variant={badge}>{t(statusPresentation[row.status].label)}</Badge>
-					) : null}
-				</div>
-				{row.reason === null ? null : <p className="text-label text-text-muted">{t(row.reason)}</p>}
-			</div>
-			{row.entityId === null && row.remedy === null ? null : (
-				<div className="flex flex-wrap items-center gap-2">
-					{row.remedy === null ? null : <RemedyLink remedy={row.remedy} />}
-					{row.entityId === null ? null : (
-						<Link
-							to="/e/$entityId"
-							params={{ entityId: row.entityId }}
-							className={buttonClassName("secondary", "sm")}
-							aria-label={t(kernelMessage("client.upgrade-report.open-item", { name: label }))}
-						>
-							{t(kernelMessage("client.upgrade-report.open"))}
-							<AppIcon name="arrow-right" />
-						</Link>
-					)}
-				</div>
-			)}
-		</div>
-	);
-}
-
 function OutcomeFilters(props: {
 	readonly totals: Totals;
 	readonly status: undefined | UpgradeStatus;
@@ -226,6 +188,52 @@ function OutcomeFilters(props: {
 					</button>
 				);
 			})}
+		</div>
+	);
+}
+
+function UpgradeRowItem(props: { readonly row: UpgradeRow; readonly showStatus: boolean }) {
+	const t = useT();
+	const formatters = useFormatters();
+	const { row } = props;
+	const badge = statusPresentation[row.status].badge;
+	const label = t(row.label);
+	return (
+		<div
+			role="listitem"
+			className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4"
+		>
+			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+					<span className="text-body font-medium text-text">{label}</span>
+					{row.occurredAt === null ? null : (
+						<time dateTime={row.occurredAt} className="text-label text-text-muted">
+							{formatDate(formatters, "date", row.occurredAt)}
+						</time>
+					)}
+					{props.showStatus && badge !== null ? (
+						<Badge variant={badge}>{t(statusPresentation[row.status].label)}</Badge>
+					) : null}
+				</div>
+				{row.detail === null ? null : <p className="text-label text-text">{t(row.detail)}</p>}
+				{row.reason === null ? null : <p className="text-label text-text-muted">{t(row.reason)}</p>}
+			</div>
+			{row.entityId === null && row.remedy === null ? null : (
+				<div className="flex flex-wrap items-center gap-2">
+					{row.remedy === null ? null : <RemedyLink remedy={row.remedy} />}
+					{row.entityId === null ? null : (
+						<Link
+							to="/e/$entityId"
+							params={{ entityId: row.entityId }}
+							className={buttonClassName("secondary", "sm")}
+							aria-label={t(kernelMessage("client.upgrade-report.open-item", { name: label }))}
+						>
+							{t(kernelMessage("client.upgrade-report.open"))}
+							<AppIcon name="arrow-right" />
+						</Link>
+					)}
+				</div>
+			)}
 		</div>
 	);
 }

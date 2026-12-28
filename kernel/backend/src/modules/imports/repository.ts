@@ -32,6 +32,7 @@ import {
 	RelationshipId,
 	type UserId,
 } from "@ryot-io/contract/schema/brands";
+import type { Message } from "@ryot-io/i18n/message";
 import { jsonValueEquals, stableStringify } from "@ryot-io/ts-utils/json";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, not, or, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer, Schema, Struct } from "effect";
@@ -1445,10 +1446,14 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 						.insert(schema.importItem)
 						.values({ data, kind: "outcome", runId: scope.runId, id: data.operationId }),
 				);
+				let detail: null | Message = null;
+				if (data.reason !== null) {
+					detail = "message" in data.reason ? data.reason.message : (data.reason.detail ?? null);
+				}
 				yield* database.run((db) =>
 					db
 						.update(schema.upgradeOutcome)
-						.set({ reason: "missing", status: "attention" })
+						.set({ detail, reason: "missing", status: "attention" })
 						.where(
 							and(
 								eq(schema.upgradeOutcome.userId, scope.userId),

@@ -11,8 +11,10 @@ export const UpgradeRow = Schema.Struct({
 	label: Message,
 	key: Schema.String,
 	status: UpgradeStatus,
+	detail: Schema.NullOr(Message),
 	reason: Schema.NullOr(Message),
 	entityId: Schema.NullOr(EntityId),
+	occurredAt: Schema.NullOr(Schema.String),
 	remedy: Schema.NullOr(Schema.Literals(["imports", "preferences"])),
 });
 export type UpgradeRow = typeof UpgradeRow.Type;

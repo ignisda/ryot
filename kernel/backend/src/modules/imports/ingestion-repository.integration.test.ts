@@ -178,6 +178,7 @@ layer(
 								operationId: String(index),
 								category: "activity" as const,
 								userId: index === 52 ? other : userId,
+								occurredAt: index === 1 ? acceptedAt : null,
 								entityId: index === 0 || index === 51 ? "parent" : null,
 							})),
 						),
@@ -199,11 +200,27 @@ layer(
 				);
 				yield* transfer;
 				yield* transfer;
-				expect((yield* report.list(userId, {})).totals).toEqual({
-					omitted: 0,
-					pending: 51,
-					attention: 0,
-					transferred: 1,
+				const detail = { namespace: "fixture", params: { position: 2 }, key: "failure.unmatched" };
+				yield* session.transaction(
+					repository.recordOutcome(scope, {
+						operationId: "1",
+						recordKind: "entry",
+						result: "unsuccessful",
+						inputFingerprint: "input",
+						unit: { key: "unit.entry", namespace: "fixture" },
+						reason: { detail, key: null, code: "provider-resolution-failed" },
+						attribution: { recordId: "1", sourceLabel: null, sourceIdentifier: null },
+					}),
+				);
+				expect(yield* report.list(userId, { status: "attention" })).toMatchObject({
+					totals: { omitted: 0, pending: 50, attention: 1, transferred: 1 },
+					rows: [
+						{
+							detail,
+							occurredAt: acceptedAt.toISOString(),
+							reason: { key: "upgrade.reason.missing" },
+						},
+					],
 				});
 				yield* repository.cancelIngestion(scope);
 				yield* session.transaction(
