@@ -8,7 +8,8 @@ import type { PluginFoldRollup } from "../plugins/manifest/folds";
 import { EventChange } from "./mutations";
 
 export const FOLD_LIMITS = {
-	parts: 64,
+	parts: 16,
+	reruns: 3,
 	rollups: 4,
 	changes: 500,
 	runSubjects: 25,

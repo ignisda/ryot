@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 
 import type { FoldCursor, FoldSubjectOutput } from "@ryot-io/contract/modules/events/folds";
-import { EntityId, EventId } from "@ryot-io/contract/schema/brands";
+import { EntityId, EventId, RelationshipId } from "@ryot-io/contract/schema/brands";
 import {
 	defineFold,
 	FOLD_LIMITS,
@@ -120,6 +120,7 @@ it.effect("returns outputs too large for one result in parts that hold every row
 	Effect.gen(function* () {
 		const ids = Array.from({ length: 7 }, (_, index) => `row-${index}`);
 		const text = "x".repeat(FOLD_LIMITS.partBytes / 6);
+		const repeated = { text: "x".repeat(FOLD_LIMITS.partBytes / 4) };
 		const large = defineFold({
 			value: Value,
 			slug: "large",
@@ -131,9 +132,14 @@ it.effect("returns outputs too large for one result in parts that hold every row
 			replay: ({ subjectEntityId }) =>
 				Effect.succeed({
 					changes: [],
-					relationships: [],
 					value: { folds: 1 },
 					rollups: { "no-event": {}, [`${subjectEntityId}-row-0`]: {} },
+					relationships: [
+						{
+							properties: repeated,
+							relationshipId: RelationshipId.make(`${subjectEntityId}-link`),
+						},
+					],
 					events: ids
 						.toReversed()
 						.map((id) => ({
@@ -172,9 +178,9 @@ it.effect("returns outputs too large for one result in parts that hold every row
 			"second:no-event",
 			"second:second-row-0",
 		]);
-		expect(parts).toHaveLength(3);
+		expect(parts).toHaveLength(7);
 		expect(
-			parts.every((output) => (jsonByteLength(output) ?? Infinity) < FOLD_LIMITS.partBytes * 1.1),
+			parts.every((output) => (jsonByteLength(output) ?? Infinity) < FOLD_LIMITS.partBytes * 1.01),
 		).toBe(true);
 	}),
 );

@@ -63,15 +63,16 @@ type FoldedSubject<Value> = {
 };
 
 /**
- * The part of a run's outputs after `after` that one result can carry. Rows go in key order within
- * each subject, so parts of the same history neither repeat nor skip one, and an event's projection
- * stays with the rollup rows of its key.
+ * The part of a run's outputs after `after` that one result can carry, beside what every part repeats.
+ * Rows go in key order within each subject, so parts of the same history neither repeat nor skip one,
+ * and an event's projection stays with the rollup rows of its key.
  */
 const outputPart = (
 	subjects: ReadonlyArray<FoldSubjectOutput>,
 	after: undefined | FoldCursor,
 ): FoldOutput => {
-	let bytes = 0;
+	const withoutRows = subjects.map((subject) => ({ ...subject, events: [], rollups: {} }));
+	let bytes = jsonByteLength(withoutRows) ?? 0;
 	let last: undefined | FoldCursor;
 	let next: undefined | FoldCursor;
 	const start = after
