@@ -145,8 +145,9 @@ export function useNavigationEditor(props: {
 						if (state !== null) {
 							setSession((current) => ({
 								...current,
+								hidden: [],
+								initialHidden: [],
 								keys: current.initial,
-								hidden: current.initialHidden,
 							}));
 						}
 					}),
