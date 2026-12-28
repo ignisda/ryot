@@ -227,7 +227,8 @@ Trace presence alone does not grant access: optional VMA naming and executable-p
 This tightens OS confinement. Source-built V8, its memory-corruption sandbox, pointer compression, and
 allocator replacement are not used; the syscall policy does not prevent every V8 exploit. With
 seccomp, an isolate escape reaches only the runs sharing its sidecar: one owner's runs for user
-trust, and trusted system code serving every user for system trust.
+trust, and trusted system code serving every user for system trust. Without it, the escape can also
+signal the other sidecars, which share UID 1002.
 
 ## Launcher
 
