@@ -337,7 +337,7 @@ const mediaReads = Effect.fn("mediaReads")(function* (
 		"plugin-messages": read((pageClient) =>
 			pageClient.call((c) =>
 				c.plugins.messages({
-					params: { clientBuild: "e2e", catalogVersion: "", locale: LocaleTag.make("en") },
+					params: { clientBuild: "e2e", catalogVersion: "e2e", locale: LocaleTag.make("en") },
 				}),
 			),
 		),
