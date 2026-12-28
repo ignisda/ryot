@@ -41,6 +41,7 @@ const RESOLUTIONS: Readonly<Record<string, ReadonlyArray<string>>> = {
 	"mixed.test": ["93.184.215.14", "10.0.0.1"],
 	"v6.test": ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"],
 	"silent-first.test": ["10.0.0.1", "93.184.215.14", "93.184.215.15"],
+	"mostly-silent.test": [...Array.from({ length: 13 }, () => "93.184.215.14"), "93.184.215.15"],
 };
 
 const recordingLayer = Layer.effectContext(
@@ -291,6 +292,20 @@ harness.effect("sends once, to an allowed address that accepts connections", () 
 		expect((yield* recorded.fetches).map(({ url }) => url)).toEqual([
 			"https://93.184.215.15/submit",
 			"https://93.184.215.15/submit",
+		]);
+	}),
+);
+
+harness.effect("reaches the last address when many before it never answer", () =>
+	Effect.gen(function* () {
+		const client = yield* HttpClient.HttpClient;
+		const request = HttpClientRequest.get("https://mostly-silent.test/");
+		const sent = yield* Effect.forkChild(client.execute(request));
+		yield* TestClock.adjust("3250 millis");
+		yield* Fiber.join(sent);
+
+		expect((yield* (yield* Recorded).fetches).map(({ url }) => url)).toEqual([
+			"https://93.184.215.15/",
 		]);
 	}),
 );

@@ -120,7 +120,7 @@ export const withEgressPolicy = (
 			const pinned = yield* policy.reachableAddress(
 				allowed,
 				alternatives,
-				Number(target.port) || defaultPort,
+				target.port === "" ? defaultPort : Number(target.port),
 			);
 			const pinnedUrl = new URL(target);
 			if (!literal) {

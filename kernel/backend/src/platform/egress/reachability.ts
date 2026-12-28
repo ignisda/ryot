@@ -44,13 +44,15 @@ export const makeReachableAddress = Effect.gen(function* () {
 				addresses.map((address, index) =>
 					probe
 						.connect(address, Number(port))
-						.pipe(Effect.as(address), Effect.delay(Duration.times(ATTEMPT_DELAY, index))),
+						.pipe(
+							Effect.as(address),
+							Effect.timeoutOrElse({
+								duration: PROBE_TIMEOUT,
+								orElse: () => Effect.fail(new EgressUnreachable()),
+							}),
+							Effect.delay(Duration.times(ATTEMPT_DELAY, index)),
+						),
 				),
-			).pipe(
-				Effect.timeoutOrElse({
-					duration: PROBE_TIMEOUT,
-					orElse: () => Effect.fail(new EgressUnreachable()),
-				}),
 			);
 		},
 		{
