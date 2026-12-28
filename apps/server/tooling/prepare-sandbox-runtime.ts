@@ -87,13 +87,16 @@ const SandboxSmokeConfigProviderLive = Layer.effectContext(
 		const root = yield* fs.makeTempDirectoryScoped({ prefix: "ryot-native-sandbox-smoke-" });
 		const workDirectory = path.join(root, "work");
 		yield* fs.makeDirectory(workDirectory, { recursive: true });
-		const [localTempDirKey, adminAccessTokenKey, databaseUrlKey] = yield* Effect.all([
-			configEnvironmentKey(appConfigDefinition.fields.fileStorage.fields.localTempDir),
-			configEnvironmentKey(appConfigDefinition.fields.server.fields.adminAccessToken),
-			configEnvironmentKey(appConfigDefinition.fields.database.fields.url),
-		]);
+		const [frontendUrlKey, localTempDirKey, adminAccessTokenKey, databaseUrlKey] =
+			yield* Effect.all([
+				configEnvironmentKey(appConfigDefinition.fields.frontendUrl),
+				configEnvironmentKey(appConfigDefinition.fields.fileStorage.fields.localTempDir),
+				configEnvironmentKey(appConfigDefinition.fields.server.fields.adminAccessToken),
+				configEnvironmentKey(appConfigDefinition.fields.database.fields.url),
+			]);
 		const values = {
 			[localTempDirKey]: workDirectory,
+			[frontendUrlKey]: "http://127.0.0.1",
 			[adminAccessTokenKey]: "sandbox-smoke-build-placeholder",
 			[databaseUrlKey]: "postgres://sandbox-smoke:sandbox-smoke@127.0.0.1:5432/sandbox-smoke",
 		};
