@@ -2156,6 +2156,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				scope: IngestionScope,
 			) {
 				yield* database.requireTransaction;
+				yield* database.acquireUserWriteLock(scope.userId);
 				const [run] = yield* database.run((db) =>
 					db
 						.select({ id: schema.importRun.id })

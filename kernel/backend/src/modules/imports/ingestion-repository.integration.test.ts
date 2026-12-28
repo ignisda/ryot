@@ -526,6 +526,52 @@ layer(
 			).toBe(true);
 		}),
 	);
+	test.effect("aborts an admission while the account's writer goes on to its run", () =>
+		Effect.gen(function* () {
+			const database = yield* DatabaseSession;
+			const repository = yield* ImportsRepository;
+			const scope = yield* blockedRun();
+			const held = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			expect(yield* repository.cancelIngestion(scope)).toBe(true);
+			const writer = yield* Effect.forkChild(
+				database.transaction(
+					Effect.gen(function* () {
+						yield* database.acquireUserWriteLock(userId);
+						yield* Deferred.succeed(held, undefined);
+						yield* Deferred.await(release);
+						yield* database.run((db) =>
+							db
+								.select({ id: tables.importRun.id })
+								.from(tables.importRun)
+								.where(eq(tables.importRun.id, scope.runId))
+								.for("update"),
+						);
+					}),
+				),
+			);
+			yield* Deferred.await(held);
+			const abort = yield* Effect.forkChild(
+				database.transaction(
+					repository
+						.abortAdmission(scope)
+						.pipe(Effect.tap(() => repository.takeIntegrationTurns({ userId, integrationId }))),
+				),
+			);
+			yield* database
+				.run((db) =>
+					db.execute<{ waiting: boolean }>(
+						sql`select exists(select 1 from pg_locks where locktype = 'advisory' and not granted
+							and database = (select oid from pg_database where datname = current_database())) as waiting`,
+						"objects",
+					),
+				)
+				.pipe(Effect.repeat({ until: ([row]) => row?.waiting === true }));
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(writer);
+			expect(yield* Fiber.join(abort)).toBe(true);
+		}),
+	);
 	test.effect("accepts a delivery while another admission holds the account's row", () =>
 		Effect.gen(function* () {
 			const database = yield* DatabaseSession;
