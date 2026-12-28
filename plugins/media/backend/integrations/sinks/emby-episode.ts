@@ -71,7 +71,7 @@ export const findEmbyShow = Effect.fnUntraced(function* (payload: unknown, host:
 		host,
 		cacheKey,
 		false,
-		Effect.gen(function* () {
+		Effect.fnUntraced(function* () {
 			const access = yield* getTmdbAccess(host);
 			let showId = yield* searchTmdbShow(host, access, {
 				seriesName,

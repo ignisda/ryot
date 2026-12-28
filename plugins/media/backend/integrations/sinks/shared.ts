@@ -29,7 +29,7 @@ export const cachedShow = Effect.fnUntraced(function* <Failure>(
 	host: Pick<ScriptHost, "getCachedValue" | "setCachedValue">,
 	cacheKey: string,
 	rememberMiss: boolean,
-	lookup: Effect.Effect<null | string | undefined, Failure>,
+	lookup: () => Effect.Effect<null | string | undefined, Failure>,
 ) {
 	const cached = asRecord(
 		yield* host.getCachedValue(cacheKey).pipe(Effect.orElseSucceed(() => null)),
@@ -38,7 +38,7 @@ export const cachedShow = Effect.fnUntraced(function* <Failure>(
 	if (cachedId || (cached && rememberMiss)) {
 		return cachedId;
 	}
-	const showId = yield* lookup;
+	const showId = yield* lookup();
 	if (rememberMiss || showId) {
 		yield* host
 			.setCachedValue(cacheKey, { showId: showId ?? null }, 24 * 60 * 60)

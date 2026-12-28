@@ -983,6 +983,33 @@ it.effect("rejects divergence beyond index zero before a replay's generic script
 	});
 });
 
+it.effect("names the script's own failure when a replay ends before its journal does", () =>
+	Effect.gen(function* () {
+		const request = {
+			index: 0,
+			kind: "host" as const,
+			name: "getPluginConfig",
+			args: { args: [], capability: "getPluginConfig" as const },
+		};
+		const error = yield* Effect.flip(
+			validateWorkflowReplayEnvelope(
+				{
+					requests: [],
+					state: "failed",
+					journalLength: 1,
+					kind: "script-failure",
+					error: "Sandbox body returned with detached work",
+				},
+				[{ request, value: null }],
+				[],
+			),
+		);
+		expect(error.message).toContain(
+			"host:getPluginConfig: Sandbox body returned with detached work",
+		);
+	}),
+);
+
 it.effect("fails as infrastructure when the replay loaded a different journal length", () => {
 	const first = {
 		index: 0,

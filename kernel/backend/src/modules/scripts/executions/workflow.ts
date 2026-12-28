@@ -448,12 +448,13 @@ export const validateWorkflowReplayEnvelope = (
 		}
 	}
 
+	const failure = envelope.state === "failed" ? `: ${envelope.error}` : "";
 	if (envelope.requests.length < recorded.length) {
 		const entry = recorded[envelope.requests.length];
 		return Effect.fail(
 			sandboxFailure(
 				"script-failure",
-				`SandboxWorkflowNondeterminism: replay ended before recorded journal[${envelope.requests.length}] ${entry?.request.kind}:${entry?.request.name}`,
+				`SandboxWorkflowNondeterminism: replay ended before recorded journal[${envelope.requests.length}] ${entry?.request.kind}:${entry?.request.name}${failure}`,
 			),
 		);
 	}
@@ -472,7 +473,6 @@ export const validateWorkflowReplayEnvelope = (
 				);
 	}
 	if (envelope.requests.length !== recorded.length) {
-		const failure = envelope.state === "failed" ? `: ${envelope.error}` : "";
 		return Effect.fail(
 			sandboxFailure(
 				"script-failure",

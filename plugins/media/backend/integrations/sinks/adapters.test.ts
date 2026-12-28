@@ -336,6 +336,18 @@ const jellyfinLookupHost = (
 		hostSuccess(key === "tvdb_access_token" ? "Bearer token" : (cache.get(key) ?? null)),
 });
 
+// The sandbox fails a run that makes a host call and never uses it, so even the call itself is wrong.
+const unexpectedCall = () => {
+	throw new Error("Looked up a show that is remembered");
+};
+
+const onlyRemembers = (cache: ReadonlyMap<string, JsonValue>) => ({
+	httpCall: unexpectedCall,
+	setCachedValue: unexpectedCall,
+	getCachedValue: (key: string) =>
+		cache.has(key) ? hostSuccess(cache.get(key) ?? null) : unexpectedCall(),
+});
+
 describe("Jellyfin episode show resolution", () => {
 	it.live.each(["tmdb", "tvdb"])(
 		"resolves nested episode IDs through the parent show on %s",
@@ -399,7 +411,7 @@ describe("Jellyfin episode show resolution", () => {
 			const cached = yield* runJellyfin(
 				officialEpisode,
 				{ metadataProvider },
-				jellyfinLookupHost({}, cache),
+				{ ...onlyRemembers(cache), getPluginConfig: unexpectedCall },
 			);
 			for (const value of [result, cached]) {
 				expect(value.failures).toEqual([]);
@@ -510,6 +522,7 @@ const runPlex = (
 		contentType?: string;
 		routes?: Record<string, Route>;
 		cache?: Map<string, JsonValue>;
+		lookupHost?: Partial<PlexHost>;
 	} = {},
 ) => {
 	const cache = options.cache ?? new Map<string, JsonValue>();
@@ -527,6 +540,7 @@ const runPlex = (
 					},
 					getPluginConfig: ({ required: keys = [] }) =>
 						hostSuccess(Object.fromEntries(keys.map((key) => [key, "token"]))),
+					...options.lookupHost,
 					getCurrentIntegration: () =>
 						hostSuccess(
 							integrationRecord({
@@ -689,7 +703,9 @@ describe("Plex sink", () => {
 					"/3/search/tv?query=Foundation": { results: [{ id: 1 }, { id: 2 }, { id: 93740 }] },
 				},
 			});
-			const cached = yield* runPlex(episode, { cache });
+			const cached = yield* runPlex(episode, {
+				lookupHost: { ...onlyRemembers(cache), getPluginConfig: unexpectedCall },
+			});
 			expect(result.failures).toEqual([]);
 			expect(result.entityGroups[0]?.entityRef).toMatchObject({ externalId: "93740" });
 			expect(cached.entityGroups[0]?.entityRef).toMatchObject({ externalId: "93740" });

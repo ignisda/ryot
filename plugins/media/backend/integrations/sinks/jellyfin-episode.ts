@@ -33,10 +33,7 @@ export const findJellyfinTvdbShow = Effect.fnUntraced(function* (
 	if (showId || !episodeId) {
 		return showId;
 	}
-	return yield* cachedShow(
-		host,
-		`tvdb-episode-show:${episodeId}`,
-		true,
+	return yield* cachedShow(host, `tvdb-episode-show:${episodeId}`, true, () =>
 		tvdbGet(host, `/episodes/${encodeURIComponent(episodeId)}`).pipe(
 			Effect.catchIf(isNotFound, () => Effect.succeed(null)),
 			Effect.map((response) => textValue(asRecord(response?.["data"])?.["seriesId"])),
@@ -58,10 +55,7 @@ export const findJellyfinTmdbShow = Effect.fnUntraced(function* (
 	const cacheKey = episodeId
 		? `tmdb-episode-show:${episodeId}`
 		: `tmdb-episode-show-external:${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([imdbId ?? null, tvdbId ?? null])}`;
-	return yield* cachedShow(
-		host,
-		cacheKey,
-		episodeId !== undefined,
+	return yield* cachedShow(host, cacheKey, episodeId !== undefined, () =>
 		getTmdbAccess(host).pipe(
 			Effect.flatMap((access) =>
 				searchTmdbShow(host, access, {

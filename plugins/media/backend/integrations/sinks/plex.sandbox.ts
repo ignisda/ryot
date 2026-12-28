@@ -203,10 +203,7 @@ export default defineOperation({
 					});
 				}
 				const { label, episode, locator, percent } = parsed;
-				return yield* cachedShow(
-					host,
-					`tmdb-episode-show:${episode.episodeId}`,
-					true,
+				return yield* cachedShow(host, `tmdb-episode-show:${episode.episodeId}`, true, () =>
 					getTmdbAccess(host).pipe(
 						Effect.flatMap((access) => searchTmdbShow(host, access, episode)),
 					),
