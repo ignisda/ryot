@@ -104,8 +104,9 @@ A fold, from a commit or a job:
 2. Runs the script with no transaction open.
 3. In a short transaction, locks the subjects' entity rows (as every event write does first) and
    subject rows, and writes each subject whose `value_version` is unchanged; of two folds that read a
-   subject together, one writes and the other runs again. A result that came in parts also needs an
-   unchanged `revision`. A written subject consumes exactly the absorbed values and changes it read;
+   subject together, one writes and the other runs again. A result that came in parts or asks for `changes` also needs
+   an unchanged `revision`. After `FOLD_LIMITS.reruns` such reruns the fold fails and leaves the subject
+   `pending` for its job. A written subject consumes exactly the absorbed values and changes it read;
    changes written since stay pending. It becomes `ready` only if no write marked it since the read,
    and otherwise replays next, since its host reads may have seen part of that write.
 4. Applies the changes the results ask for in that transaction and folds the subjects they changed.

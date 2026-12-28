@@ -1339,6 +1339,51 @@ layer(testLayer)((test) => {
 	);
 
 	test.effect(
+		"applies no changes asked for from a history a write has changed since, and gives up after a few reruns",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const eventId = EventId.make(yield* randomUuid);
+					const during = yield* Ref.make<Effect.Effect<void>>(Effect.void);
+					const { runs, first, installed } = yield* setup((subject) =>
+						Effect.andThen(
+							Effect.flatten(Ref.get(during)),
+							Effect.map(countingFold(subject), (output) => ({
+								...output,
+								changes: [{ eventId, kind: "delete", itemIdentity: subject.subjectEntityId }],
+							})),
+						),
+					);
+					const { pluginId } = installed;
+					const services = yield* Effect.context<
+						EventMutations | EventsRepository | SecureRandom.SecureRandom
+					>();
+					const add = background((transaction) =>
+						createValues(transaction, pluginId, first, ["one"]),
+					).pipe(Effect.asVoid, Effect.provideContext(services), Effect.orDie);
+					yield* add;
+					yield* Ref.set(during, add);
+					assertExitFails(
+						yield* Effect.exit(
+							(yield* Folds).fold(
+								{
+									userId,
+									lane: "background",
+									entityIds: [first],
+									pluginId: PluginId.make(pluginId),
+								},
+								yield* writer(() => Effect.die("Applied changes from an outdated history")),
+							),
+						),
+						new DbError({ message: "Fold subjects changed every time they folded" }),
+					);
+					expect(runs).toHaveLength(4);
+					expect(yield* subjectState(first)).toEqual([{ replay: true, status: "pending" }]);
+				}),
+			),
+	);
+
+	test.effect(
 		"lets a subject ask for changes again when another write marked it after the fold wrote it",
 		() =>
 			Effect.scoped(
