@@ -89,8 +89,9 @@ export const makeIngestionLifecycle = <EB, RB, ER, RR, EC = never, RC = never>(i
 					if (instance.suspended && Cause.hasInterruptsOnly(cause)) {
 						return yield* Effect.failCause(cause);
 					}
-					yield* Effect.logError(input.failureMessage, cause);
-					return yield* finish("failed", toWorkflowError(Cause.squash(cause)).reason);
+					const { reason, refused } = toWorkflowError(Cause.squash(cause));
+					yield* Effect.logWithLevel(refused ? "Debug" : "Error")(input.failureMessage, cause);
+					return yield* finish("failed", reason);
 				}),
 			),
 		);

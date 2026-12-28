@@ -62,7 +62,10 @@ import {
 	ProviderHttpAdmissionUnavailable,
 } from "#modules/scripts/host/http-admission";
 import { ScriptHttpOrigins } from "#modules/scripts/host/http-origins";
-import type { SandboxHttpPermit } from "#modules/scripts/host/runtime-host-functions";
+import type {
+	SandboxHttpPermit,
+	SandboxHttpServerChoice,
+} from "#modules/scripts/host/runtime-host-functions";
 import { makeSandboxRepositoryTestLayer } from "#modules/scripts/registry/repository.test-support";
 import { type EgressPolicy, withEgressPolicy } from "#platform/egress/http-client";
 import { makeWorkflowActivityEngine } from "#testing/effect";
@@ -193,7 +196,9 @@ const dispatcherLayer = (options: {
 					resolve: options.resolve ?? (() => Effect.die("unused")),
 				}),
 				Layer.mock(ProviderHttpAdmissionService)({ ...unusedAdmission, ...options.admission }),
-				Layer.mock(ScriptHttpOrigins)({ permit: options.permit ?? (() => Effect.void) }),
+				Layer.mock(ScriptHttpOrigins)({
+					permit: options.permit ?? (() => Effect.succeed("plugin")),
+				}),
 			),
 		),
 	);
@@ -481,6 +486,7 @@ const httpDispatchLayer = (options: {
 	readonly blockFailures?: number;
 	readonly uncertainPermits?: number;
 	readonly outcomes: ReadonlyArray<HttpOutcome>;
+	readonly serverChoice?: SandboxHttpServerChoice;
 	readonly undeclaredOrigins?: ReadonlyArray<string>;
 	/** What each reservation waits for; a slot further off than the call may take is refused. */
 	readonly reserves?: ReadonlyArray<"fail" | number>;
@@ -601,7 +607,7 @@ const httpDispatchLayer = (options: {
 									message: "undeclared",
 									data: { origin: new URL(url).origin, code: "origin-not-declared" },
 								})
-							: Effect.void;
+							: Effect.succeed(options.serverChoice ?? "plugin");
 					},
 					admission: {
 						sending: () => Effect.void,
@@ -988,6 +994,31 @@ describe("HTTP transient failures retry requests that are safe to repeat", () =>
 				]);
 			}),
 	);
+	for (const { name, expected, serverChoice } of [
+		{
+			expected: "Warn",
+			serverChoice: "plugin",
+			name: "warns that a plugin's server is unreachable",
+		},
+		{
+			expected: "Debug",
+			serverChoice: "user",
+			name: "leaves an unreachable server to the user who entered it",
+		},
+	] as const) {
+		httpCase(name, { serverChoice, outcomes: ["transport-failure"] }, () =>
+			Effect.gen(function* () {
+				const harness = yield* HttpDispatchHarness;
+				const fiber = yield* Effect.forkChild(runHttpDispatch());
+				yield* TestClock.adjust("1 minute");
+				expect(yield* Fiber.join(fiber)).toMatchObject({ state: "failure" });
+				const levels = (yield* harness.logs)
+					.filter(({ message }) => message === "sandbox HTTP network attempt completed")
+					.map(({ logLevel }) => logLevel);
+				expect([...new Set(levels)]).toEqual([expected]);
+			}),
+		);
+	}
 	httpCase(
 		"waits for a gateway's Retry-After",
 		{ outcomes: [{ status: 503, headers: { "Retry-After": "5" } }, { status: 200 }] },

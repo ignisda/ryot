@@ -254,6 +254,10 @@ decoded manifest and read through `SandboxRepository`'s revision cache. A refusa
 failure with `data: { code: "origin-not-declared", origin }`; a failure to read a source fails the
 call with `external-uncertain`, so the durable dispatcher retries a request that is safe to repeat.
 
+A permitted hop also learns who chose its server. A declared or configured one is the plugin's, and
+one from a run's input or an integration is the user's. An unreachable or failing server logs a
+warning only when the plugin chose it: the run already tells the user about their own.
+
 ## Global HTTP Admission
 
 Manifest `httpRateLimits` apply deployment-wide. Origins normalize host/default port/IP/trailing dot;

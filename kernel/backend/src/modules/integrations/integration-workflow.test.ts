@@ -9,7 +9,7 @@ import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
 import { it } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer, Logger, References } from "effect";
 import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
 import { makeUnsafe, WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
@@ -54,9 +54,9 @@ const rootCase = (
 		disables?: true;
 		runId?: ImportRunId;
 		settle?: () => void;
-		execute?: Effect.Effect<void>;
 		engine?: WorkflowEngine["Service"];
 		issues?: readonly IngestionIssue[];
+		execute?: Effect.Effect<void, SandboxRunError>;
 		start?: (runId: ImportRunId) => Effect.Effect<boolean>;
 		beforeSettle?: () => Effect.Effect<void, IntegrationConfirmationError>;
 	} = {},
@@ -76,6 +76,7 @@ const rootCase = (
 		const finished: unknown[] = [];
 		const storedInputs: Array<{ owner: string; outputs: ReadonlyArray<Uint8Array> }> = [];
 		const commits: unknown[] = [];
+		const logged: string[] = [];
 		const instance = WorkflowInstance.initial(ProcessIntegrationRunWorkflow, payload.runId);
 		instance.suspended = failure === "suspend";
 		const dependencies = Layer.mergeAll(
@@ -195,8 +196,13 @@ const rootCase = (
 			Effect.scoped,
 			Effect.exit,
 			Effect.provideContext(yield* Layer.build(dependencies)),
+			Effect.provideService(References.MinimumLogLevel, "Trace"),
+			Effect.provideService(
+				Logger.CurrentLoggers,
+				new Set([Logger.make<unknown, void>(({ logLevel }) => void logged.push(logLevel))]),
+			),
 		);
-		return { issues, commits, reasons, finished, executions, settlements, storedInputs };
+		return { logged, issues, commits, reasons, finished, executions, settlements, storedInputs };
 	});
 
 it.effect(
@@ -255,6 +261,26 @@ it.effect("recovers health finalization after settlement without replaying the s
 		expect(result.executions).toEqual([]);
 		expect(result.settlements).toEqual([]);
 		expect(result.finished).toHaveLength(1);
+	}),
+);
+
+it.effect("logs a failure as an error only when the run cannot explain it to its owner", () =>
+	Effect.gen(function* () {
+		const reason = unavailableMessage;
+		const explained = yield* rootCase("pending", "none", {
+			execute: Effect.fail(
+				new SandboxRunError({
+					kind: "script-failure",
+					message: "server is unreachable",
+					data: { reason, code: "operation-rejected" },
+				}),
+			),
+		});
+		expect(explained.reasons).toEqual([{ detail: reason, code: "input-transformation-failed" }]);
+		expect(explained.logged).toEqual(["Debug"]);
+		const unexplained = yield* rootCase("pending", "source");
+		expect(unexplained.reasons).toEqual([undefined]);
+		expect(unexplained.logged).toEqual(["Error"]);
 	}),
 );
 

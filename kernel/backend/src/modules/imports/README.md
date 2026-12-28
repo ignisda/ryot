@@ -139,7 +139,8 @@ confirmation part is a sandbox workflow; an unconfirmed settlement retries after
 interrupted root settles `cancelled` and releases its retained artifacts; a body failure other than a
 suspension logs the cause, settles `failed` with the failure's reason and releases them. A plugin
 workflow or activity that rejects the run (`operation-rejected`) settles it as
-`input-transformation-failed` with the plugin's stamped message as `detail`.
+`input-transformation-failed` with the plugin's stamped message as `detail`, marked `refused`, and
+logs the cause only for debugging.
 
 ## Integration surface
 
