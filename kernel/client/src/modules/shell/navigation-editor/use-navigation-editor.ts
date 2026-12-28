@@ -174,7 +174,7 @@ export function useNavigationEditor(props: {
 		},
 		move: (fromIndex: number, toIndex: number) => edit((keys) => moveKey(keys, fromIndex, toIndex)),
 		canReset:
-			latest !== undefined && (latest.selection !== null || latest.hidden.length > 0 || isDirty),
+			latest !== undefined && (latest.selection !== null || latest.hidden !== undefined || isDirty),
 		toggleEntry: (entry: NavigationEntry) => {
 			setSession((current) => ({ ...current, hidden: toggleEntry(current.hidden, entry) }));
 		},

@@ -136,11 +136,12 @@ export const ApplicationDestination = strictStruct({
 export type ApplicationDestination = typeof ApplicationDestination.Type;
 export const ApplicationArrangement = strictStruct({
 	revision: Revision,
-	hidden: HiddenEntries,
 	selection: ApplicationSelection,
 	forms: Schema.optionalKey(FormSets),
 	applicationId: Schema.NonEmptyString,
 	active: Schema.Array(destinationKey),
+	/** Left out when nothing is hidden, so apps older than the field can still read the arrangement. */
+	hidden: Schema.optionalKey(HiddenEntries),
 	catalog: Schema.Array(ApplicationDestination),
 	pinnedActions: Schema.optionalKey(DestinationKeys),
 });
