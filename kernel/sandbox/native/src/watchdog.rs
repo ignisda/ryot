@@ -55,7 +55,7 @@ pub fn run(registry: Registry, grace: Duration, escalate: impl Fn(&Entry)) {
                     ),
                 ))
             } else if meter
-                .paused_since
+                .settling_since
                 .is_some_and(|since| now - since > INLINE_SETTLEMENT_LIMIT)
             {
                 Some((

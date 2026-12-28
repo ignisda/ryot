@@ -12,22 +12,34 @@ pub struct Meter {
     pub clock: ThreadClock,
     pub cpu_start: Duration,
     pub started: Instant,
-    pub paused: Duration,
-    pub paused_since: Option<Instant>,
+    pub settling_since: Option<Instant>,
+    idle: Duration,
+    idle_since: Option<Instant>,
 }
 
 impl Meter {
+    pub fn start(clock: ThreadClock) -> Self {
+        Self {
+            clock,
+            cpu_start: clock.elapsed(),
+            started: Instant::now(),
+            settling_since: None,
+            idle: Duration::ZERO,
+            idle_since: None,
+        }
+    }
+
     pub fn cpu(&self) -> Duration {
         self.clock.elapsed().saturating_sub(self.cpu_start)
     }
 
-    /// Wall time spent running script code: inline settlement pauses the deadline.
+    /// Time the script used: running, or idle with nothing asked of the host. Waiting for a processor
+    /// or for the host does not count, however busy the server is.
     pub fn script_time(&self, now: Instant) -> Duration {
-        let paused = self.paused
-            + self
-                .paused_since
-                .map_or(Duration::ZERO, |since| now - since);
-        (now - self.started).saturating_sub(paused)
+        let idling = self
+            .idle_since
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        self.cpu() + self.idle + idling
     }
 }
 
@@ -114,10 +126,27 @@ impl Entry {
 
     pub(crate) fn inline_settlement_finished(&self) {
         let mut state = self.state();
+        if let Some(meter) = state.meter.as_mut() {
+            meter.settling_since = None;
+        }
+    }
+
+    pub(crate) fn idle_started(&self) {
+        let mut state = self.state();
+        let waits_for_host = !self.pending.lock().expect("pending calls").is_empty();
         if let Some(meter) = state.meter.as_mut()
-            && let Some(since) = meter.paused_since.take()
+            && !waits_for_host
         {
-            meter.paused += since.elapsed();
+            meter.idle_since = Some(Instant::now());
+        }
+    }
+
+    pub(crate) fn idle_ended(&self) {
+        let mut state = self.state();
+        if let Some(meter) = state.meter.as_mut()
+            && let Some(since) = meter.idle_since.take()
+        {
+            meter.idle += since.elapsed();
         }
     }
 

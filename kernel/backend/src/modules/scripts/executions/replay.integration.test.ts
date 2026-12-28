@@ -1,6 +1,5 @@
 import { expect } from "bun:test";
 
-import { SandboxRunError, TimeoutError } from "@ryot-io/contract/errors";
 import { SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { SandboxExecutor } from "@ryot-io/sandbox/host/executor";
 import { stubRuntimeSandboxExecutor } from "@ryot-io/sandbox/host/executor.test-support";
@@ -21,12 +20,7 @@ import {
 	scriptRepositoryLayer,
 	unusedKernelWorkflowReferencesLayer,
 } from "./fixtures.test-support";
-import {
-	executeSandboxReplay,
-	recordedSandboxReplay,
-	replayPinnedSandbox,
-	SandboxRecoverySuspended,
-} from "./replay";
+import { executeSandboxReplay, recordedSandboxReplay, SandboxRecoverySuspended } from "./replay";
 import { ScriptExecutionWorkflow } from "./workflow";
 
 const queuedReplay = {
@@ -227,10 +221,6 @@ const recordingEngine = Effect.sync(() => {
 	const engine = makeWorkflowEngine({
 		deferredResult: (deferred) =>
 			Effect.sync(() => Option.fromUndefinedOr(steps.get(deferred.name))),
-		scheduleClock: (_workflow, { clock }) =>
-			Effect.sync(() => {
-				steps.set(clock.deferred.name, Exit.void);
-			}),
 		deferredDone: (_deferred, completion) =>
 			Effect.sync(() => {
 				steps.set(completion.deferredName, completion.exit);
@@ -249,19 +239,6 @@ const recordingEngine = Effect.sync(() => {
 	};
 });
 
-const recordedResult = ({ executionId }: RuntimeRunInput): RuntimeRunResult => ({
-	logs: [],
-	inline: [],
-	executionId,
-	error: null,
-	success: true,
-	harvest: null,
-	pendingInline: [],
-	value: "recorded",
-	timing: { totalMs: 1, executionMs: 1 },
-	recovery: recoveryIdentity(executionId),
-});
-
 const recordedInput = {
 	lane: "background" as const,
 	...queuedReplay,
@@ -276,7 +253,19 @@ layer(
 		dispatcherLayer,
 		unusedKernelWorkflowReferencesLayer,
 		inlineArtifactsLayer,
-		runtimeSandboxLayer((input) => Effect.succeed(recordedResult(input))),
+		runtimeSandboxLayer((input) =>
+			Effect.succeed({
+				logs: [],
+				inline: [],
+				error: null,
+				success: true,
+				harvest: null,
+				pendingInline: [],
+				value: "recorded",
+				executionId: input.executionId,
+				timing: { totalMs: 1, executionMs: 1 },
+			}),
+		),
 	),
 )((test) => {
 	test.effect("records a replay's outcome and reads it instead of running the script again", () =>
@@ -334,44 +323,6 @@ layer(
 			}
 			expect(runs).toBe(3);
 			expect([...engine.steps.keys()]).toEqual(["sandbox-replay/recorded-workflow-replay-0"]);
-		}),
-	);
-
-	test.effect("runs a replay that got no processor time again, up to three times", () =>
-		Effect.gen(function* () {
-			const engine = yield* recordingEngine;
-			const attempts: Array<string> = [];
-			const starvedFor = (starved: number) =>
-				stubRuntimeSandboxExecutor((input) =>
-					Effect.suspend(() => {
-						attempts.push(input.executionId);
-						return attempts.length <= starved
-							? Effect.fail(new TimeoutError({ message: "Out of time" }))
-							: Effect.succeed(recordedResult(input));
-					}),
-				);
-			const replay = (executionId: string, starved: number) =>
-				engine.run(
-					replayPinnedSandbox({ ...recordedInput, executionId }).pipe(
-						Effect.provideService(SandboxExecutor, starvedFor(starved)),
-						Effect.exit,
-					),
-				);
-
-			const recovered = yield* replay("recovers", 3);
-			assert(Exit.isSuccess(recovered));
-			expect(recovered.value.value).toBe("recorded");
-			expect(attempts).toHaveLength(4);
-			expect(
-				[...engine.steps.keys()].filter((name) => name.startsWith("DurableClock/")),
-			).toHaveLength(3);
-
-			attempts.length = 0;
-			assertExitFails(
-				yield* replay("stays-starved", 10),
-				new SandboxRunError({ kind: "timeout", message: "Out of time" }),
-			);
-			expect(attempts).toHaveLength(4);
 		}),
 	);
 });

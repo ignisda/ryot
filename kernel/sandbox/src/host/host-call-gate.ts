@@ -47,7 +47,7 @@ import {
 	sandboxTransientPermitBytes,
 } from "./transient-memory";
 
-const initialExpiryMs = SANDBOX_LIMITS.execution.timeoutMs + SANDBOX_LIMITS.sidecar.disposalMs;
+const expiryMs = SANDBOX_LIMITS.sidecar.absoluteMs + SANDBOX_LIMITS.sidecar.disposalMs;
 // The sidecar times settlement from sending the batch and ends the isolate at its limit, so the gate
 // defers early enough for that reply to arrive first.
 const inlineSettlementMarginMs = 2_000;
@@ -115,13 +115,8 @@ export type SandboxHostCallGateOptions = {
 export type SandboxHostCallGateRegistration = {
 	readonly close: Effect.Effect<void>;
 	readonly journal: SandboxInvocationJournal;
-	readonly extend: (ms: number) => Effect.Effect<void, GateError>;
 	readonly pendingEntries: Effect.Effect<ReadonlyArray<SandboxInlineProgress>>;
 	readonly inlineEntries: Effect.Effect<ReadonlyArray<WorkflowReplayJournalEntry>>;
-	readonly scriptBudget: Effect.Effect<{
-		readonly settledMs: number;
-		readonly remainingMs: number;
-	}>;
 	/** This run's part of the memory all host calls share. */
 	readonly transientMemory: () => {
 		readonly used: number;
@@ -238,21 +233,17 @@ type GateAction = (
 
 type RunState = {
 	waiting: number;
-	expiresAt: number;
 	isClosed: boolean;
 	readBytes: number;
 	readCount: number;
-	settledMs: number;
 	outstanding: number;
-	pendingExtensionMs: number;
+	readonly expiresAt: number;
 	readonly pinnedCount: number;
 	totalJournalJsonBytes: number;
-	readonly scriptStartedAt: number;
 	readonly seenSequences: Set<number>;
 	readonly evidence: HostCallPermit[];
 	gateInput: undefined | SandboxRunInput;
 	readonly semaphore: Semaphore.Semaphore;
-	settlementStartedAt: number | undefined;
 	readonly closed: Deferred.Deferred<void>;
 	gateFiles: undefined | SandboxFileAccess;
 	readonly drained: Deferred.Deferred<void>;
@@ -277,7 +268,6 @@ const makeRunState = Effect.fnUntraced(function* (
 	const journalSource = options.input.replayJournal;
 	const closed = yield* Deferred.make<void>();
 	const semaphore = yield* Semaphore.make(SANDBOX_LIMITS.bridge.concurrentHostCalls);
-	const scriptStartedAt = yield* Clock.currentTimeMillis;
 	const drained = yield* Deferred.make<void>();
 	const state: RunState = {
 		closed,
@@ -287,25 +277,21 @@ const makeRunState = Effect.fnUntraced(function* (
 		waiting: 0,
 		readBytes: 0,
 		readCount: 0,
-		settledMs: 0,
 		evidence: [],
 		journalSource,
 		outstanding: 0,
-		scriptStartedAt,
 		isClosed: false,
-		pendingExtensionMs: 0,
 		seenSequences: new Set(),
 		inlineEncodedEntries: [],
 		gateInput: options.input,
 		gateFiles: options.files,
-		settlementStartedAt: undefined,
 		pendingEncodedEntries: new Map(),
 		shortWait: makeSandboxShortWait(),
 		gateFunctions: options.apiFunctions,
 		hostCallBudget: { http: 0, total: 0 },
 		pinnedCount: journalSource?.entries.length ?? 0,
 		totalJournalJsonBytes: journalSource?.bytes ?? 2,
-		expiresAt: (yield* Clock.currentTimeMillis) + initialExpiryMs,
+		expiresAt: (yield* Clock.currentTimeMillis) + expiryMs,
 	};
 	return state;
 });
@@ -323,7 +309,6 @@ const clearBuffers = (state: RunState) => {
 	state.gateInput = undefined;
 	state.gateFiles = undefined;
 	state.gateFunctions = undefined;
-	state.pendingExtensionMs = 0;
 };
 
 const sequenceFailure = (state: RunState, frame: SidecarHostCallFrameType) => {
@@ -555,8 +540,6 @@ const dispatchInlineBatch: GateAction = (state, options, frame, frameArgs, { gro
 				});
 			});
 
-		const settledAtStart = yield* Clock.currentTimeMillis;
-		state.settlementStartedAt = settledAtStart;
 		const settled = yield* inline.settle(requests, state.shortWait, checkpoint).pipe(
 			Effect.timeoutOrElse({
 				orElse: () => Effect.succeed(null),
@@ -564,23 +547,11 @@ const dispatchInlineBatch: GateAction = (state, options, frame, frameArgs, { gro
 					0,
 					SANDBOX_LIMITS.sidecar.settlementMs -
 						inlineSettlementMarginMs -
-						(settledAtStart - receivedAt),
+						((yield* Clock.currentTimeMillis) - receivedAt),
 				),
 			}),
 			Effect.match({ onFailure: () => null, onSuccess: (value) => value }),
 			catchNonInterrupt(() => Effect.succeed(null)),
-			Effect.ensuring(
-				Clock.currentTimeMillis.pipe(
-					Effect.flatMap((endedAt) =>
-						Effect.sync(() => {
-							const elapsed = Math.max(0, endedAt - settledAtStart);
-							state.settledMs += elapsed;
-							state.pendingExtensionMs += elapsed;
-							state.settlementStartedAt = undefined;
-						}),
-					),
-				),
-			),
 		);
 		if (settled === null || settled.length !== requests.length || state.isClosed) {
 			return hostResultFrame(frame, { defer: true });
@@ -918,18 +889,6 @@ export class SandboxHostCallGate extends Context.Service<SandboxHostCallGate>()(
 					),
 				).pipe(Effect.orDie);
 
-				const extend: SandboxHostCallGateRegistration["extend"] = (ms) =>
-					Effect.gen(function* () {
-						if (state.isClosed || !Number.isFinite(ms) || ms < 0 || ms > state.pendingExtensionMs) {
-							return yield* gateError(
-								"Sandbox session extension is not validated inline settlement time",
-							);
-						}
-						state.expiresAt += ms;
-						state.pendingExtensionMs -= ms;
-						return yield* Effect.void;
-					});
-
 				yield* Effect.acquireRelease(
 					Effect.gen(function* () {
 						const previous = registrations.get(key);
@@ -950,27 +909,10 @@ export class SandboxHostCallGate extends Context.Service<SandboxHostCallGate>()(
 							),
 						),
 				);
-				const scriptBudget = Effect.map(Clock.currentTimeMillis, (now) => ({
-					settledMs: state.settledMs,
-					remainingMs: state.isClosed
-						? 0
-						: Math.max(
-								0,
-								SANDBOX_LIMITS.execution.timeoutMs -
-									(now -
-										state.scriptStartedAt -
-										state.settledMs -
-										(state.settlementStartedAt === undefined
-											? 0
-											: Math.max(0, now - state.settlementStartedAt))),
-							),
-				}));
 				return {
 					close,
-					extend,
 					journal,
 					dispatch,
-					scriptBudget,
 					inlineEntries,
 					pendingEntries,
 					transientMemory: pool.snapshot,

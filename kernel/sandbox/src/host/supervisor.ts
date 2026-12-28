@@ -124,7 +124,6 @@ type ActiveRun = {
 	sent: boolean;
 	pending: number;
 	invalid: boolean;
-	extendedMs: number;
 	completed: boolean;
 	readonly scope: Scope.Scope;
 	cancel: Effect.Effect<void>;
@@ -484,12 +483,6 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 						run.writes
 							.withPermits(1)(
 								Effect.gen(function* () {
-									const budget = yield* run.gate.scriptBudget;
-									const elapsed = budget.settledMs - run.extendedMs;
-									if (elapsed > 0) {
-										yield* run.gate.extend(elapsed);
-										run.extendedMs = budget.settledMs;
-									}
 									yield* settle;
 									if (generation.closing || (yield* Deferred.isDone(run.result))) {
 										progress.taken();
@@ -708,7 +701,6 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 							logical,
 							pending: 0,
 							sent: false,
-							extendedMs: 0,
 							invalid: false,
 							completed: false,
 							cancel: Effect.void,
@@ -779,7 +771,6 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 									.register(handle, lane)
 									.pipe(Effect.mapError(startupError));
 								generation.runs.set(handle, active);
-								const budget = yield* prepared.gate.scriptBudget;
 								active.sent = true;
 								executions.totalExecutions++;
 								executions.activeExecutions++;
@@ -799,7 +790,7 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 										generation: generation.connection.generation,
 										limits: {
 											...SANDBOX_LIMITS.isolate,
-											deadlineMs: Math.max(1, Math.ceil(budget.remainingMs)),
+											deadlineMs: SANDBOX_LIMITS.execution.timeoutMs,
 										},
 									})
 									.pipe(
@@ -812,20 +803,7 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 								return undefined;
 							}),
 						);
-						const startedAt = yield* Clock.currentTimeMillis;
-						yield* Effect.gen(function* () {
-							while (!(yield* Deferred.isDone(active.result))) {
-								const budget = yield* prepared.gate.scriptBudget;
-								const absolute =
-									SANDBOX_LIMITS.sidecar.absoluteMs -
-									((yield* Clock.currentTimeMillis) - startedAt);
-								if (budget.remainingMs <= 0 || absolute <= 0) {
-									return yield* cancel;
-								}
-								yield* Effect.sleep(Math.min(budget.remainingMs, absolute));
-							}
-							return undefined;
-						}).pipe(Effect.forkScoped);
+						yield* cancel.pipe(Effect.delay(SANDBOX_LIMITS.sidecar.absoluteMs), Effect.forkScoped);
 						const result = yield* Deferred.await(active.result).pipe(
 							Effect.onInterrupt(() =>
 								Effect.sync(() => {

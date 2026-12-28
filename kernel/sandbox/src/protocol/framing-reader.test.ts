@@ -29,7 +29,7 @@ const parts = (handle: string, size = logicalBytes, seq = 1) => {
 		generation: 7,
 		console: { entries: [], truncated: false },
 		outcome: { value: "", status: "completed" },
-		usage: { cpuMs: 0, cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
+		usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 	} satisfies SidecarOutboundFrame;
 	const overhead = encoder.encode(JSON.stringify(frame)).byteLength;
 	const payload = encoder.encode(

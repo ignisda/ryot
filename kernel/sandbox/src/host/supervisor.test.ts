@@ -37,7 +37,6 @@ import { SandboxSidecarAdmission } from "./admission";
 import { SandboxExecutionAuthority } from "./authority";
 import { SandboxSidecarClient } from "./client";
 import { SandboxHostConfig } from "./config";
-import { CRASH_WINDOW_MS } from "./crash-store";
 import { makeUserPluginRevision } from "./executor.test-support";
 import { idleBytes } from "./gate.test-support";
 import { hostCallFrame } from "./host-call-args.test-support";
@@ -306,7 +305,7 @@ const makeRecordingHarness = Effect.gen(function* () {
 				generation: run.generation,
 				console: { entries: [], truncated: false },
 				outcome: { value: null, status: "completed" },
-				usage: { cpuMs: 0, cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
+				usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 			} satisfies DoneFrame).pipe(Effect.asVoid),
 		emit: (generation, frame) => {
 			const record = recordFor(generation);
@@ -516,31 +515,19 @@ const makePrincipal = (
 const makePrepare =
 	(harness: HarnessService, input: RunFrame["input"] = null): SandboxSidecarRun["prepare"] =>
 	(identity) =>
-		Effect.gen(function* () {
+		Effect.sync(() => {
 			harness.prepareInputs.push({
 				input,
 				handle: identity.handle,
 				instance: identity.instance,
 				generation: identity.generation,
 			});
-			const startedAt = yield* Clock.currentTimeMillis;
-			let settledMs = 0;
 			let closed = false;
 			const gate: SandboxHostCallGateRegistration = {
 				journal: undefined,
 				inlineEntries: Effect.succeed([]),
 				pendingEntries: Effect.succeed([]),
 				transientMemory: () => ({ used: 0, waiting: 0, capacity: 0 }),
-				extend: (milliseconds) =>
-					Effect.sync(() => {
-						settledMs += milliseconds;
-					}),
-				scriptBudget: Clock.currentTimeMillis.pipe(
-					Effect.map((now) => ({
-						settledMs,
-						remainingMs: Math.max(0, CRASH_WINDOW_MS - (now - startedAt) + settledMs),
-					})),
-				),
 				close: Effect.sync(() => {
 					if (!closed) {
 						closed = true;
@@ -1294,7 +1281,7 @@ supervisorTest(
 					generation: run.generation,
 					outcome: { status: "cancelled" },
 					console: { entries: [], truncated: false },
-					usage: { cpuMs: 0, cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
+					usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 				});
 				expect((yield* Fiber.join(runFiber)).done.outcome).toEqual({ status: "cancelled" });
 				expect(connection.finalized).toBe(false);
@@ -1335,7 +1322,7 @@ supervisorTest("admits honest maximum concurrency under per-handle bounds", () =
 				generation: run.generation,
 				outcome: { status: "cancelled" },
 				console: { entries: [], truncated: false },
-				usage: { cpuMs: 0, cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
+				usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 			});
 			const failure = yield* Effect.flip(Fiber.join(runFiber));
 			expect(failure.message).toBe("Sandbox sidecar returned an invalid execution payload");

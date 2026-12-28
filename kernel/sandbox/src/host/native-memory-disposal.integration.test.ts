@@ -163,7 +163,6 @@ const assertDisposed = Effect.fnUntraced(function* (executionId: string) {
 	expect(evidence.done.has(run.handle)).toBe(true);
 	const gate = evidence.registrations.get(run.handle);
 	assert(gate !== undefined);
-	expect(yield* gate.scriptBudget).toMatchObject({ remainingMs: 0 });
 	expect(yield* gate.inlineEntries).toEqual([]);
 	const late = yield* gate.dispatch(yield* lateHostCall(run.handle, run.generation));
 	expect(late.result).toMatchObject({

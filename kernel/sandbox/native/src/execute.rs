@@ -594,16 +594,9 @@ impl Executor {
             })));
         }
         {
-            let clock = ThreadClock::current();
             let mut state = entry.state();
             state.isolate = Some(runtime.v8_isolate().thread_safe_handle());
-            state.meter = Some(Meter {
-                clock,
-                cpu_start: clock.elapsed(),
-                started: Instant::now(),
-                paused: Default::default(),
-                paused_since: None,
-            });
+            state.meter = Some(Meter::start(ThreadClock::current()));
             if state.stopping.is_some() {
                 state.terminate_isolate();
             }
@@ -679,10 +672,6 @@ impl Executor {
                 .external
                 .load(Ordering::SeqCst)
                 .max(budget.peak.load(Ordering::SeqCst)) as u64,
-            cpu_ms: state
-                .meter
-                .as_ref()
-                .map_or(0, |meter| meter.cpu().as_millis() as u64),
             cpu_wait_ms: lease.waited_ms(),
         };
         (outcome, console, usage)

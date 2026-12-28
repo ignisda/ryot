@@ -73,10 +73,7 @@ The current step's private call driver runs from the start on each activation. E
 inside the activation: it reserves a sandbox lease on the step's lane, runs over the journal the
 execution has recorded so far, and records its outcome as a `workflow_step` deferred, so a later
 activation reuses the outcome instead of running the script again. A defect or interruption records
-nothing, and the next activation runs the replay again. A replay that ran out of time after using less
-than half of its processor time was kept from running by a busy server: it is tried again after 15
-seconds, up to three times, each attempt recorded as its own step. A replay that used its processor
-time itself fails at once. Sandbox admission decides which run goes
+nothing, and the next activation runs the replay again. Sandbox admission decides which run goes
 first. Recovery state is cleared once the outcome is recorded. A step's script logs and replay metric
 are recorded once, by the activation that first observes its result; the metric's duration is the
 run's own.
@@ -141,9 +138,10 @@ its host-call memory until its host calls settle, so it offers only activity cap
 script. A replay's changes commit in the workflow body after the replay has released both, so the
 policies and folds of that commit take admission like any other phase, in every budget.
 
-Only validated inline waits pause the script timeout/extend session expiry. Settlement is bounded to
-30 seconds per wait and five minutes absolute; HTTP attempts remain eight seconds. The isolate must
-be disposed within two seconds before its reservation is refunded.
+The script timeout counts only time a script uses itself (see
+[Limits](../../../../sandbox/README.md#limits)). Settlement is bounded to 30 seconds per wait, a run to
+five minutes absolute; HTTP attempts remain eight seconds. The isolate must be disposed within two
+seconds before its reservation is refunded.
 
 ## Durable Ownership
 

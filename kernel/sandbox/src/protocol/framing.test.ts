@@ -40,7 +40,7 @@ const doneFrame = (handle: string, seq: number, text: string) =>
 		generation: 7,
 		console: { entries: [], truncated: false },
 		outcome: { value: { text }, status: "completed" },
-		usage: { cpuMs: 0, cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
+		usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 	}) satisfies OutboundFrame;
 
 const hostResultFrame = (handle: string, seq: number, text: string) =>
