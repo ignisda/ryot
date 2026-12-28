@@ -53,6 +53,7 @@ it.live(
 			yield* page.getByRole("radio", { name: "History" }).click();
 			const edit = page.getByRole("button", { name: /Edit Juniper,/ });
 			yield* edit.waitFor();
+			yield* page.getByText(/entry for Juniper/).waitFor({ state: "hidden" });
 			const saved = yield* apps.trackerPage({ query });
 			expect(saved.entries).toHaveLength(1);
 			const entry = requirePresent(saved.entries[0], "Expected the queued entry");

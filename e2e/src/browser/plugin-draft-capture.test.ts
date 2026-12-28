@@ -239,6 +239,7 @@ it.live("sends captures to Ryo from the draft dialog and from the full-screen pr
 			.waitFor({ state: "visible" });
 		const phone = yield* sendCapture(dialog, "And on a phone", 2);
 		expect(phone.layout).toBe("phone");
+		yield* panel.getByRole("img", { name: "Preview capture" }).nth(1).waitFor({ state: "visible" });
 		expect(yield* panel.getByRole("img", { name: "Preview capture" }).count).toBe(2);
 		expect(yield* lastImages()).toEqual([yield* jpegUrl(phone.captureId)]);
 
@@ -251,6 +252,7 @@ it.live("sends captures to Ryo from the draft dialog and from the full-screen pr
 			.getByText("No items yet", { exact: true })
 			.waitFor({ state: "visible" });
 		const fullScreen = yield* sendCapture(page, "Full screen check", 1);
+		yield* panel.getByRole("img", { name: "Preview capture" }).waitFor({ state: "visible" });
 		expect(yield* panel.getByRole("img", { name: "Preview capture" }).count).toBe(1);
 		expect(yield* panel.getByText("And on a phone", { exact: true }).count).toBe(0);
 		expect(yield* lastImages()).toEqual([yield* jpegUrl(fullScreen.captureId)]);
