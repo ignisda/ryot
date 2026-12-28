@@ -2,4 +2,5 @@
 kind: fix
 ---
 
-Large imports finish even when many records can't be matched. An import with more than about 1,200 records could stop partway once roughly 150 of them had a problem.
+Large imports finish even when Ryot can't match many of your records, and list the ones that need your
+attention. If an import stopped partway, start it again in **Settings → Import data**.

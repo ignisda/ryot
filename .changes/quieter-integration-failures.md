@@ -3,4 +3,5 @@ kind: fix
 audience: admins
 ---
 
-The server log no longer reports an error when an integration can't reach the service it connects to. The integration still shows its owner what went wrong, and unexpected failures are still logged as errors.
+The server log no longer fills with errors when someone's integration can't reach its service. The person
+still sees what went wrong in **Settings → Integrations**, and unexpected failures are still logged.
