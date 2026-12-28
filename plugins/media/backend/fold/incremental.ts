@@ -316,8 +316,12 @@ export const foldMediaHistory = Effect.fn("foldMediaHistory")(function* <E, R>(
 		inventory: input.reads.inventory,
 		...(input.subject.episodic ? { fresh: new Set(added.map(({ id }) => id)) } : {}),
 	});
-	// Deleting an explicit completion can let earlier progress complete, which coverage would count.
-	if (input.subject.episodic && deletion && derived.changes.some(({ kind }) => kind !== "delete")) {
+	// Deleting an explicit completion can let earlier progress complete, and adding one to a source run
+	// deletes the completion its progress derived. Coverage would count both.
+	if (
+		input.subject.episodic &&
+		derived.changes.some(({ kind }) => (kind === "delete") !== deletion)
+	) {
 		return yield* replayMediaHistory(input);
 	}
 	const contributions = yield* consumptionContributions({ ...derived, context });
