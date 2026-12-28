@@ -85,7 +85,7 @@ short-lived publish token and attaches a provenance attestation. It needs `id-to
 11.5.1 or later, which Node.js 24 provides.
 
 npm can trust a workflow only for a package that already exists. Publish a new package's first version
-with a token saved as the `release` environment's `NPM_TOKEN` secret, run
+with a granular access token that can read and write the `@ryot-io` scope, saved as the `release`
+environment's `NPM_TOKEN` secret. Then run
 `npm trust github <package> --repo ignisda/ryot --file main.yml --env release --allow-publish` with npm
-11.15.0 or later and two-factor authentication on your npm account, then delete the secret and revoke the
-token.
+11.15.0 or later and two-factor authentication on your npm account, delete the secret and revoke the token.
