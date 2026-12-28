@@ -3,4 +3,5 @@ kind: fix
 audience: admins
 ---
 
-Upgrading from v10 now carries over every uploaded picture when the same file was uploaded more than once. Only the first copy was moved before, and exercises or workouts using another copy showed none of their pictures.
+Upgrading from v10 keeps every picture when the same file was uploaded more than once. The upgrade to
+11.0.0 kept only the first, and exercises or workouts using another showed none of their pictures.
