@@ -57,8 +57,8 @@ const videoFormats = defineExecutableAlternatives({
 	},
 });
 
-/** How many videos one activity looks up; a script may make 50 requests. */
-const VIDEO_LOOKUPS = 40;
+/** How many videos one activity looks up: a script may make 50 requests, and each video takes two. */
+const VIDEO_LOOKUPS = 25;
 type VideoFormat = (typeof VideoFormatLookupOutput.Type)["formats"][number][1];
 
 /** Counts the short videos of each day among the videos its source did not sort. */

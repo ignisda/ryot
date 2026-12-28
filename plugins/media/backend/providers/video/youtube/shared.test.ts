@@ -3,8 +3,10 @@ import { describe, expect } from "bun:test";
 import { configureApprovedDependencyRuntime } from "@ryot-io/plugin-backend-sdk/dependency-runtime";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { it } from "@ryot-io/testing/effect-test";
+import { stringContaining } from "@ryot-io/testing/matchers";
 
 import { recordedYoutubeClient } from "../../../../tests/backend/recorded-youtube-client";
+import { refusedYoutubePlayer, youtubeQueue } from "../../../../tests/backend/youtube-responses";
 import { buildVideoDetails, buildVideoSearch, linkedVideoId } from "./shared";
 
 configureApprovedDependencyRuntime((operation) => operation());
@@ -60,6 +62,39 @@ const lockup = (contentId: string, contentType: string, content: string) => ({
 		contentType,
 		metadata: { lockupMetadataViewModel: { title: { content } } },
 	},
+});
+
+const videoPage = (contents: readonly unknown[]) => ({
+	contents: {
+		twoColumnWatchNextResults: {
+			results: { results: { contents } },
+			secondaryResults: {
+				secondaryResults: {
+					results: [lockup("aaaaaaaaaaa", "LOCKUP_CONTENT_TYPE_VIDEO", "Elephants")],
+				},
+			},
+		},
+	},
+});
+
+const likeButton = (accessibilityText: string) => ({
+	segmentedLikeDislikeButtonViewModel: {
+		likeButtonViewModel: {
+			likeButtonViewModel: {
+				toggleButtonViewModel: {
+					toggleButtonViewModel: {
+						defaultButtonViewModel: { buttonViewModel: { accessibilityText } },
+					},
+				},
+			},
+		},
+	},
+});
+
+const link = (text: string, linked: string, innertubeCommand: unknown) => ({
+	length: linked.length,
+	onTap: { innertubeCommand },
+	startIndex: text.indexOf(linked),
 });
 
 const searchResponse = {
@@ -192,9 +227,96 @@ describe("video.youtube sandbox script", () => {
 		}),
 	);
 
-	it.live("fails for a removed video", () =>
+	it.live("reads the pages YouTube still shows a server it refuses the player", () =>
 		Effect.gen(function* () {
-			const { client } = yield* recordedYoutubeClient("player", [missingResponse]);
+			const text = "Tickets: https://zoo.example/ele...\n0:00 - Gate\n0:08 - Trunks\n0:15 - Exit";
+			const { client, requests } = yield* recordedYoutubeClient(
+				["player", "next", "next"],
+				[
+					refusedYoutubePlayer,
+					videoPage([
+						{
+							videoPrimaryInfoRenderer: {
+								dateText: { simpleText: "Premiered Apr 3, 2005" },
+								title: { runs: [{ text: "Me at " }, { text: "the zoo" }] },
+								viewCount: {
+									videoViewCountRenderer: { viewCount: { simpleText: "400,000,000 views" } },
+								},
+								videoActions: {
+									menuRenderer: {
+										topLevelButtons: [
+											likeButton("like this video along with 19,604,121 other people"),
+										],
+									},
+								},
+							},
+						},
+						{
+							videoSecondaryInfoRenderer: {
+								owner: {
+									videoOwnerRenderer: {
+										title: { runs: [{ text: "jawed" }] },
+										navigationEndpoint: {
+											browseEndpoint: { browseId: "UC4QobU6STFB0P71PMvOGN5A" },
+										},
+									},
+								},
+								attributedDescription: {
+									content: text,
+									commandRuns: [
+										link(text, "https://zoo.example/ele...", {
+											urlEndpoint: {
+												url: "https://www.youtube.com/redirect?q=https%3A%2F%2Fzoo.example%2Felephants",
+											},
+										}),
+										link(text, "0:08", { watchEndpoint: { videoId: VIDEO_ID } }),
+									],
+								},
+							},
+						},
+					]),
+					youtubeQueue(VIDEO_ID, "0:19"),
+				],
+			);
+			const details = yield* buildVideoDetails(client, { level: "full", externalId: VIDEO_ID });
+			expect(details).toMatchObject({
+				name: "Me at the zoo",
+				properties: {
+					tags: [],
+					duration: 19,
+					publishYear: 2005,
+					creatorName: "jawed",
+					likeCount: 19_604_121,
+					viewCount: 400_000_000,
+					publishDate: "2005-04-03",
+					images: [{ url: "https://i.ytimg.com/queue.jpg" }],
+					description: stringContaining(String.raw`zoo\.example\/elephants`),
+					chapters: [{ name: "Gate" }, { name: "Trunks", startSeconds: 8 }, { name: "Exit" }],
+				},
+			});
+			expect(
+				details.relatedEntityGroups.map(({ entities, relationshipSchemaSlug }) => [
+					relationshipSchemaSlug,
+					entities.map(({ externalId }) => externalId),
+				]),
+			).toEqual([
+				["person-to-video", ["UC4QobU6STFB0P71PMvOGN5A"]],
+				["media-suggestion", ["aaaaaaaaaaa"]],
+			]);
+			expect(requests).toHaveLength(3);
+		}),
+	);
+
+	it.live.each([
+		{ removal: "removed", endpoints: ["player"], responses: [missingResponse] },
+		{
+			removal: "private",
+			endpoints: ["player", "next"],
+			responses: [refusedYoutubePlayer, videoPage([{ itemSectionRenderer: {} }])],
+		},
+	])("fails for a $removal video", ({ endpoints, responses }) =>
+		Effect.gen(function* () {
+			const { client } = yield* recordedYoutubeClient(endpoints, responses);
 			const error = yield* Effect.flip(
 				buildVideoDetails(client, { level: "base", externalId: VIDEO_ID }),
 			);
