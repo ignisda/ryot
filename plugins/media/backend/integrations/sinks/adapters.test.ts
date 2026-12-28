@@ -572,6 +572,13 @@ describe("Plex sink", () => {
 		}),
 	);
 
+	it.live("ignores server events, which name no media", () =>
+		Effect.gen(function* () {
+			const result = yield* runPlex({ Server: { title: "Home" }, event: "admin.database.backup" });
+			expect(result).toEqual({ failures: [], entityGroups: [] });
+		}),
+	);
+
 	it.live("starts play without an offset at zero", () =>
 		Effect.gen(function* () {
 			const result = yield* runPlex({
