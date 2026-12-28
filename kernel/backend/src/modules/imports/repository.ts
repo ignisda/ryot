@@ -215,17 +215,23 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					return yield* Schema.decodeEffect(PreparedIngestionRelease)({ ...encrypted, state });
 				},
 			);
+			const lockAdmission = Effect.fn("ImportsRepository.lockAdmission")(function* (input: {
+				userId: UserId;
+				pluginInstallationId: null | string;
+			}) {
+				yield* database.requireTransaction;
+				if (input.pluginInstallationId !== null) {
+					yield* lockPluginIngestionShared(database, [input.userId]);
+				}
+				yield* database.acquireUserWriteLock(input.userId);
+			});
 			const assertAdmissionOwner = Effect.fn("ImportsRepository.assertAdmissionOwner")(
 				function* (input: {
 					userId: UserId;
 					integrationId: null | IntegrationId;
 					pluginInstallationId: null | string;
 				}) {
-					yield* database.requireTransaction;
-					if (input.pluginInstallationId !== null) {
-						yield* lockPluginIngestionShared(database, [input.userId]);
-					}
-					yield* database.acquireUserWriteLock(input.userId);
+					yield* lockAdmission(input);
 					const integrationId = input.integrationId;
 					const pluginInstallationId = input.pluginInstallationId;
 					if (integrationId !== null) {
@@ -338,7 +344,7 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					pluginInstallationId: string;
 					inputSummary: Record<string, unknown>;
 				}) {
-					yield* database.requireTransaction;
+					yield* lockAdmission(input);
 					const [user] = yield* database.run((db) =>
 						db
 							.select({ id: schema.user.id })
@@ -904,8 +910,6 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 				inputSummary: Record<string, unknown>;
 				blockReasons: ReadonlyArray<IngestionBlockReason>;
 			}) {
-				yield* database.requireTransaction;
-				yield* database.acquireUserWriteLock(input.userId);
 				yield* assertAdmissionOwner(input);
 				const blockReasons = yield* Schema.decodeEffect(Schema.Array(IngestionBlockReason))(
 					input.blockReasons,

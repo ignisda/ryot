@@ -423,7 +423,6 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				const admitted = yield* database
 					.transaction(
 						Effect.gen(function* () {
-							yield* admission.admitAccount(integration.userId);
 							const createdRunId = yield* repository.createBlockedRun({
 								acceptedAt,
 								userId: integration.userId,
@@ -438,6 +437,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 									provider: integration.provider,
 								},
 							});
+							yield* admission.admitAccount(integration.userId);
 							if (delivery.submissionKey !== undefined) {
 								const claimed = yield* repository.claimSubmission({
 									digest,

@@ -73,8 +73,7 @@ export class PageRefresh extends Context.Service<PageRefresh>()(
 				yield* editions.encode(owner, page, undefined, [section]);
 				yield* db.transaction(
 					Effect.gen(function* () {
-						yield* db.acquireUserWriteLock(owner);
-						yield* admission.admitAccount(owner);
+						yield* admission.admitWriter(owner);
 						const rows = publishedRows(
 							id,
 							section,

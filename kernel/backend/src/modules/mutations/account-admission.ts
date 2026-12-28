@@ -64,6 +64,19 @@ export const makeAccountAdmission = Effect.gen(function* () {
 			}),
 		);
 	});
+	/**
+	 * Takes the account's write lock, then admits it. The write lock comes before the user row here and
+	 * everywhere: a restore holds the write lock when it changes that row. A transaction that also needs
+	 * the plugin ingestion or catalog lock takes that first.
+	 */
+	const admitWriter = Effect.fn("AccountAdmission.admitWriter")(function* (
+		userId: UserId,
+		transaction?: WriteTransaction,
+	) {
+		yield* requireTransaction;
+		yield* session.acquireUserWriteLock(userId);
+		yield* admitAccount(userId, transaction);
+	});
 	const admitCommand = Effect.fn("AccountAdmission.admitCommand")(function* (
 		command: LifecycleCommand,
 		scopeUserId: null | UserId,
@@ -96,5 +109,5 @@ export const makeAccountAdmission = Effect.gen(function* () {
 		);
 		return userId;
 	});
-	return { admitAccount, admitCommand, currentAccount };
+	return { admitWriter, admitAccount, admitCommand, currentAccount };
 });

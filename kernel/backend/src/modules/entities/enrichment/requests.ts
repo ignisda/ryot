@@ -63,8 +63,7 @@ export class EnrichmentRequests extends Context.Service<EnrichmentRequests>()(
 				function* (input: EnrichmentRequestInput) {
 					const admit = Effect.gen(function* () {
 						if (input.requester) {
-							yield* session.acquireUserWriteLock(input.requester);
-							yield* admission.admitAccount(input.requester);
+							yield* admission.admitWriter(input.requester);
 						}
 						const { row, cancelled } = yield* repository.ensure(input);
 						yield* settled(cancelled);

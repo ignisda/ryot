@@ -104,8 +104,9 @@ export class ImportsService extends Context.Service<ImportsService>()(
 			) {
 				return yield* database.transaction(
 					Effect.gen(function* () {
+						const run = yield* repository.createManualRun(input);
 						yield* admission.admitAccount(input.userId);
-						return yield* repository.createManualRun(input);
+						return run;
 					}),
 				);
 			});

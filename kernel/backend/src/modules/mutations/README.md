@@ -8,6 +8,11 @@ callers pass. Account retirement stamps `retiring_at` on that row under its excl
 deletes the account's jobs in the same transaction, so a waiting admission re-reads the stamp. A
 stamped account, or a command from a job that no longer exists, is refused.
 
+A transaction takes a user's locks in one order: the plugin ingestion fence, the write lock, then the
+user row. `admitWriter` takes the last two together. Taking the row before either of the others can
+deadlock with a restore, which changes the row while it holds them. A mutation that reaches the write
+lock after its admission holds the fence, which restores and account retirement take exclusively.
+
 The workflow engine records which account an execution works for (see
 [`platform/workflow`](../../platform/workflow/README.md)). `workflow-dispatch.ts` binds dispatch to it:
 
