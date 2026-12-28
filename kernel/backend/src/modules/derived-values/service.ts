@@ -90,13 +90,22 @@ export type ApplyFoldChanges = (
 
 /**
  * How a fold writes its results: `commit` runs a transaction that queues whatever its writes change
- * and returns the subjects it queued, and `apply` applies a fold's event changes in it.
+ * and returns the subjects it queued, and `apply` applies a fold's event changes in it. `lock` first
+ * takes the locks every event write takes before any subject row, for the subjects and all changes.
  */
 export type FoldWriter = {
 	readonly apply: ApplyFoldChanges;
 	readonly commit: <A>(
 		work: (transaction: WriteTransaction) => Effect.Effect<A, DbError>,
 	) => Effect.Effect<{ readonly value: A; readonly queued: ReadonlyArray<QueuedFold> }, DbError>;
+	readonly lock: (
+		transaction: WriteTransaction,
+		input: {
+			readonly userId: UserId;
+			readonly entityIds: ReadonlyArray<EntityId>;
+			readonly changes: ReadonlyArray<EventMutation>;
+		},
+	) => Effect.Effect<void, DbError>;
 };
 
 type Consumed = { readonly eventId: string; readonly version: number };
@@ -133,6 +142,7 @@ type Results = ReadonlyArray<{
 	readonly disagrees: boolean;
 	readonly prepared: Prepared;
 	readonly item: FoldSubjectOutput;
+	readonly mutations: ReadonlyArray<EventMutation>;
 }>;
 
 type Target = {
@@ -264,7 +274,9 @@ const applyChanges = (
 		({ subject, command, changes }) =>
 			apply(transaction, { command, changes, userId: subject.userId }).pipe(
 				Effect.mapError((error) =>
-					failure(`Fold changes could not be applied: ${unknownToMessage(error)}`),
+					error instanceof DbError
+						? error
+						: failure(`Fold changes could not be applied: ${unknownToMessage(error)}`),
 				),
 			),
 		{ discard: true },
@@ -436,17 +448,6 @@ export class Folds extends Context.Service<Folds>()(
 					},
 				);
 			});
-
-			/**
-			 * Locks the subjects' entity rows, as every write that changes their events does first, so
-			 * writing a fold's results waits behind those writes instead of deadlocking with them.
-			 */
-			const lockSubjects = (ids: ReadonlyArray<string>) =>
-				session.run((db) =>
-					db.execute(
-						sql`select 1 from entity where id in (${foldValuesSql(ids)}) order by id for no key update`,
-					),
-				);
 
 			const readStored = (userId: UserId, pluginId: PluginId, ids: ReadonlyArray<string>) =>
 				session.run((db) =>
@@ -855,16 +856,26 @@ export class Folds extends Context.Service<Folds>()(
 					if (new Set(rollups.map(([key]) => key)).size !== rollups.length) {
 						return failure("Fold returned a rollup row in more than one part");
 					}
-					return Effect.succeed({
-						prepared,
-						split: parts.length > 1,
-						disagrees: new Set(items.map(repeatedOutput)).size > 1,
-						item: {
-							...item,
-							rollups: Object.fromEntries(rollups),
-							events: items.flatMap(({ events }) => events),
-						},
-					});
+					return Effect.map(
+						Effect.forEach(item.changes, (change) =>
+							eventMutation(change, (reference) =>
+								reference.kind === "existing"
+									? Effect.succeed(reference.entityId)
+									: Effect.fail(failure("Fold event creates name existing entities")),
+							),
+						),
+						(mutations) => ({
+							prepared,
+							mutations,
+							split: parts.length > 1,
+							disagrees: new Set(items.map(repeatedOutput)).size > 1,
+							item: {
+								...item,
+								rollups: Object.fromEntries(rollups),
+								events: items.flatMap(({ events }) => events),
+							},
+						}),
+					);
 				});
 			});
 
@@ -886,7 +897,7 @@ export class Folds extends Context.Service<Folds>()(
 					results.map(({ item }) => item),
 				);
 				const writes = [];
-				for (const { item, prepared } of results) {
+				for (const { item, prepared, mutations } of results) {
 					const { subject, declaration } = prepared.entry;
 					if (
 						new TextEncoder().encode(stableStringify(item.value)).length > FOLD_LIMITS.valueBytes
@@ -916,13 +927,6 @@ export class Folds extends Context.Service<Folds>()(
 						)),
 					];
 					const rollups = yield* rolledUp(declaration, subject.entityId, item.rollups ?? {});
-					const changes = yield* Effect.forEach(item.changes, (change) =>
-						eventMutation(change, (reference) =>
-							reference.kind === "existing"
-								? Effect.succeed(reference.entityId)
-								: Effect.fail(failure("Fold event creates name existing entities")),
-						),
-					);
 					writes.push({
 						rows,
 						rollups,
@@ -931,10 +935,10 @@ export class Folds extends Context.Service<Folds>()(
 						refresh: item.refresh,
 						rollupKeys: Object.keys(item.rollups ?? {}),
 					});
-					if (changes.length > 0) {
+					if (mutations.length > 0) {
 						changed.push({
 							subject,
-							changes,
+							changes: mutations,
 							command: yield* commandOf(subject, run.pluginId, run.binding.principal, input.lane),
 						});
 					}
@@ -973,11 +977,15 @@ export class Folds extends Context.Service<Folds>()(
 				run: Run,
 				results: Results,
 				input: { readonly lane: ExecutionLane; readonly written: ReadonlyMap<string, number> },
-				apply: ApplyFoldChanges,
+				{ lock, apply }: Pick<FoldWriter, "lock" | "apply">,
 			) {
 				const ids = run.subjects.map(({ entry }) => entry.subject.entityId).sort();
 				const timeZone = yield* reportingTimeZone(run.userId);
-				yield* lockSubjects(ids);
+				yield* lock(transaction, {
+					entityIds: ids,
+					userId: run.userId,
+					changes: results.flatMap(({ mutations }) => mutations),
+				});
 				const stored = new Map(
 					(yield* session.run((db) =>
 						db.execute<{ version: number; revision: number; targetId: string }>(
@@ -1050,13 +1058,9 @@ export class Folds extends Context.Service<Folds>()(
 					for (const run of yield* runsOf(input.userId, input.pluginId, entityIds)) {
 						const results = yield* execute(run, input.lane);
 						const { value, queued } = yield* writer.commit((transaction) =>
-							commitRun(
-								transaction,
-								run,
-								results,
-								{ written, lane: input.lane },
-								writer.apply,
-							).pipe(asDbError),
+							commitRun(transaction, run, results, { written, lane: input.lane }, writer).pipe(
+								asDbError,
+							),
 						);
 						const own = new Set(
 							queued.flatMap(({ userId, pluginId, entityId }) =>

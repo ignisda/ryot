@@ -1431,7 +1431,10 @@ export class ChangeSets extends Context.Service<ChangeSets>()(
 						batches: main,
 						entityIds: references,
 					});
-					const lockedReferences = yield* entityRows.getMutationEntities(lockedEntityIds, true);
+					const lockedReferences = yield* entityRows.getMutationEntities(
+						lockedEntityIds,
+						userDataWrites.length > 0 ? "remove" : "change",
+					);
 					for (const userDataWrite of userDataWrites) {
 						yield* userDataWrite.lock(transaction);
 					}

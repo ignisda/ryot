@@ -992,6 +992,34 @@ export class EventMutations extends Context.Service<EventMutations>()(
 				Effect.suspend(() =>
 					repository.clearReferences(transaction, pendingReferenceClears(transaction).splice(0)),
 				);
+			const lockFoldWrites: FoldWriter["lock"] = (transaction, input) =>
+				Effect.gen(function* () {
+					if (input.changes.length > 0) {
+						yield* schemas.lockCatalog([input.userId], transaction);
+					}
+					yield* repository.lockMutationReferences({
+						entityIds: [
+							...input.entityIds,
+							...input.changes.flatMap((change) =>
+								change.kind === "create"
+									? [change.item.entityId, change.item.sessionEntityId ?? null].filter(
+											(id) => id !== null,
+										)
+									: [],
+							),
+						],
+						eventIds: input.changes.flatMap((change) => {
+							if (change.kind === "create") {
+								return change.item.orderAfter ? [change.item.orderAfter.eventId] : [];
+							}
+							if (change.kind !== "update") {
+								return [change.eventId];
+							}
+							const { patch, eventId } = change.item;
+							return patch.orderAfter ? [eventId, patch.orderAfter.eventId] : [eventId];
+						}),
+					});
+				});
 			// Fold-owned writes skip before-policies and after-hooks: they derive from changes those already saw.
 			const applyFoldChanges: ApplyFoldChanges = Effect.fnUntraced(function* (transaction, input) {
 				const prepared = yield* prepare(transaction, input);
@@ -1024,6 +1052,7 @@ export class EventMutations extends Context.Service<EventMutations>()(
 				);
 			const fold = (input: Parameters<Folds["Service"]["fold"]>[0]) =>
 				folds.fold(input, {
+					lock: lockFoldWrites,
 					apply: applyFoldChanges,
 					commit: (work) =>
 						commit(work, { eager: true, lane: input.lane }, null).pipe(

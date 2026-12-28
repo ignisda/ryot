@@ -209,7 +209,7 @@ export const makeEventGroupConstraints = Effect.gen(function* () {
 		) {
 			return yield* violation("an event reference changed before its session was locked");
 		}
-		yield* entities.getMutationEntities(entityIds, true);
+		yield* entities.getMutationEntities(entityIds, "change");
 		const currentRows = yield* readChanged(input.userId, readIds);
 		yield* assertRevisions(expected, currentRows);
 		const before = currentRows.filter((row) => eventIds.includes(row.id));

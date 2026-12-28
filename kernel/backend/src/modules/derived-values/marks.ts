@@ -779,14 +779,21 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 				const entityId = entity.id;
 				const rows = yield* session.run((db) =>
 					db.execute<{ userId: string; entityId: string }>(
-						sql`select distinct v.user_id as "userId", v.subject_entity_id as "entityId"
+						sql`with related as (
+							select user_id, entity_id, session_entity_id from event
+							where entity_id = ${entityId} or session_entity_id = ${entityId}
+						)
+						select v.user_id as "userId", v.subject_entity_id as "entityId"
 						from derived_value v
 						where v.kind = 'subject' and v.subject_entity_id = ${entityId}
 						union
-						select distinct v.user_id, v.subject_entity_id
-						from event e join derived_value v on v.subject_entity_id in (e.entity_id, e.session_entity_id)
-							and v.user_id = e.user_id and v.kind = 'subject'
-						where e.entity_id = ${entityId} or e.session_entity_id = ${entityId}`,
+						select v.user_id, v.subject_entity_id
+						from (
+							select user_id, entity_id as id from related
+							union
+							select user_id, session_entity_id from related
+						) subject join derived_value v on v.subject_entity_id = subject.id
+							and v.user_id = subject.user_id and v.kind = 'subject'`,
 						"objects",
 					),
 				);
@@ -912,7 +919,7 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 						select d.subject_entity_id from derived_value d
 						join ${input} r on d.user_id = r."userId" and d.plugin_id = r."pluginId"
 						where d.kind = 'subject'
-					) order by id for no key update`),
+					) order by id collate "C" for no key update`),
 				);
 				yield* session.run((db) =>
 					db.execute(sql`update derived_value v set status = 'pending', replay = true,

@@ -133,7 +133,10 @@ export const makePersistMutation = <E, R, Result>({
 		const entityIds = [...inputs.map(({ entityId }) => entityId), ...keptIds];
 		yield* repository.lockProviderEntityMutations(inputs.flatMap(provenanceOf));
 		yield* repository.lockMutationKeys(entityIds);
-		return yield* repository.getMutationEntities(entityIds, true);
+		return yield* repository.getMutationEntities(
+			entityIds,
+			inputs.some(({ operation }) => operation === "delete") ? "remove" : "change",
+		);
 	});
 	const persistMany = Effect.fnUntraced(function* (
 		transaction: WriteTransaction,

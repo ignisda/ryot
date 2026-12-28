@@ -614,7 +614,7 @@ layer(testLayer(false, false, true))((test) => {
 				const commit = yield* Effect.forkScoped(
 					input.session.transaction(
 						Effect.gen(function* () {
-							yield* entities.getMutationEntities([initial.entityId], true);
+							yield* entities.getMutationEntities([initial.entityId], "remove");
 							yield* Deferred.succeed(subjectLocked, undefined);
 							yield* Deferred.await(snapshotRead);
 							yield* events.lockEventRows({ userId, eventIds: [source.eventId] });

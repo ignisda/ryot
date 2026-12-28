@@ -39,7 +39,18 @@ import { partialFake } from "@ryot-io/testing/fakes";
 import { randomUuid } from "@ryot-io/testing/random";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
 import { and, eq, sql } from "drizzle-orm";
-import { Context, DateTime, Effect, Exit, Layer, Option, Ref, Schema } from "effect";
+import {
+	Context,
+	DateTime,
+	Deferred,
+	Effect,
+	Exit,
+	Fiber,
+	Layer,
+	Option,
+	Ref,
+	Schema,
+} from "effect";
 import type { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -67,6 +78,7 @@ import type { ScriptCall } from "#modules/scripts/executions/calls";
 import { scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
 import type { SandboxExecutionResult } from "#modules/scripts/executions/result";
 import { DatabaseSession } from "#platform/db/session";
+import { runRootTransaction } from "#platform/db/transaction";
 import { WriteTransaction } from "#platform/db/write-transaction";
 import { JobQueue } from "#platform/jobs/queue";
 import { JobHandlers } from "#platform/jobs/worker";
@@ -367,10 +379,14 @@ const writer = (apply: ApplyFoldChanges) =>
 	Effect.gen(function* () {
 		const session = yield* DatabaseSession;
 		const folds = yield* Folds;
+		const events = yield* EventsRepository;
 		return {
 			apply,
+			lock: (_transaction, { entityIds }) =>
+				events.lockMutationReferences({ entityIds, eventIds: [] }),
 			commit: (work) =>
-				session.transaction(
+				runRootTransaction(
+					session,
 					Effect.gen(function* () {
 						const transaction = new WriteTransaction();
 						const value = yield* work(transaction);
@@ -1406,6 +1422,120 @@ layer(testLayer)((test) => {
 					expect(yield* events).toEqual(before.filter(({ kind }) => kind === "event"));
 				}),
 			),
+	);
+
+	test.effect("waits for an entity its changes touch before it locks any of its results", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const target = yield* Ref.make<null | { subject: string; eventId: EventId }>(null);
+				const { first, second, installed } = yield* setup((subject) =>
+					Effect.map(Effect.all([countingFold(subject), Ref.get(target)]), ([output, wanted]) => ({
+						...output,
+						changes:
+							wanted?.subject === subject.subjectEntityId
+								? [{ kind: "delete", eventId: wanted.eventId, itemIdentity: wanted.subject }]
+								: [],
+					})),
+				);
+				yield* createChanged(installed.pluginId, first, ["own"]);
+				const [event] = yield* createChanged(installed.pluginId, second, ["touched"]);
+				assert(event);
+				yield* Ref.set(target, { subject: first, eventId: event.id });
+				yield* background((transaction) =>
+					Effect.flatMap(FoldMarks, (marks) =>
+						marks.markRelationshipSources(transaction, [{ userId, sourceEntityId: first }]),
+					),
+				);
+				const locked = yield* Deferred.make<void>();
+				const release = yield* Deferred.make<void>();
+				const edit = yield* Effect.forkScoped(
+					session.transaction(
+						Effect.gen(function* () {
+							yield* session.run((db) =>
+								db.execute(sql`select id from entity where id = ${second} for no key update`),
+							);
+							yield* Deferred.succeed(locked, undefined);
+							yield* Deferred.await(release);
+						}),
+					),
+				);
+				yield* Deferred.await(locked);
+				const fold = yield* Effect.forkScoped(
+					Effect.flatMap(EventMutations, (mutations) =>
+						mutations.fold({
+							userId,
+							lane: "background",
+							entityIds: [first],
+							pluginId: PluginId.make(installed.pluginId),
+						}),
+					),
+				);
+				yield* session
+					.run((db) =>
+						db.execute<{ waiting: boolean }>(
+							sql`select exists(select 1 from pg_locks
+								where locktype = 'tuple' and relation = 'entity'::regclass) as waiting`,
+							"objects",
+						),
+					)
+					.pipe(Effect.repeat({ until: ([row]) => row?.waiting === true }));
+				expect(
+					yield* session.run((db) =>
+						db.execute<{ id: string }>(
+							sql`select subject_entity_id as id from derived_value
+								where kind = 'subject' and subject_entity_id = ${first} for update nowait`,
+							"objects",
+						),
+					),
+				).toEqual([{ id: first }]);
+				yield* Deferred.succeed(release, undefined);
+				yield* Fiber.join(edit);
+				yield* Fiber.join(fold);
+				expect(
+					yield* session.run((db) =>
+						db.select().from(tables.event).where(eq(tables.event.id, event.id)),
+					),
+				).toEqual([]);
+			}),
+		),
+	);
+
+	test.effect("folds again after its changes ran into a deadlock", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const eventId = EventId.make(yield* randomUuid);
+				const { first, installed } = yield* setup((subject) =>
+					Effect.map(countingFold(subject), (output) => ({
+						...output,
+						changes: [{ eventId, kind: "delete", itemIdentity: subject.subjectEntityId }],
+					})),
+				);
+				yield* background((transaction) =>
+					Effect.flatMap(FoldMarks, (marks) =>
+						marks.markRelationshipSources(transaction, [{ userId, sourceEntityId: first }]),
+					),
+				);
+				let attempts = 0;
+				yield* (yield* Folds).fold(
+					{
+						userId,
+						lane: "background",
+						entityIds: [first],
+						pluginId: PluginId.make(installed.pluginId),
+					},
+					yield* writer(() =>
+						Effect.suspend(() =>
+							++attempts === 1
+								? Effect.fail(new DbError({ code: "40P01", message: "deadlock detected" }))
+								: Effect.void,
+						),
+					),
+				);
+				expect(attempts).toBe(2);
+				expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
+			}),
+		),
 	);
 
 	test.effect(

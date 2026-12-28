@@ -712,7 +712,7 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 				const rows =
 					lockedIds.length === 0
 						? new Map<EntityId, MutationEntity>()
-						: yield* repository.getMutationEntities(lockedIds, true);
+						: yield* repository.getMutationEntities(lockedIds, "change");
 				return yield* Effect.forEach(inputs, (input, index) =>
 					Effect.gen(function* () {
 						const foundId = foundIdOf(index);
@@ -1322,7 +1322,7 @@ export class EntitiesService extends Context.Service<EntitiesService>()(
 								}));
 							});
 							yield* repository.lockMutationKeys(orderedIds);
-							const rows = yield* repository.getMutationEntities(orderedIds, true);
+							const rows = yield* repository.getMutationEntities(orderedIds, "remove");
 							if ((yield* eventsRepository.listEventIdentitiesForEntities(orderedIds)).length > 0) {
 								if (preserveHistory) {
 									return yield* new EntityBadRequest({ reason: { code: "entity-has-history" } });

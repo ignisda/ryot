@@ -102,8 +102,8 @@ A fold, from a commit or a job:
    images are equal drops out. A subject replays when its row has `replay` set, it holds absorbed
    values, or its change list exceeds 500 events or the input bound.
 2. Runs the script with no transaction open.
-3. In a short transaction, locks the subjects' entity rows (as every event write does first) and
-   subject rows, and writes each subject whose `value_version` is unchanged; of two folds that read a
+3. In a short transaction, locks the entity rows of the subjects and of every change the results ask
+   for, then the subject rows, as every event write does, and writes each subject whose `value_version` is unchanged; of two folds that read a
    subject together, one writes and the other runs again. A result that came in parts or asks for `changes` also needs
    an unchanged `revision`. After `FOLD_LIMITS.reruns` such reruns the fold fails and leaves the subject
    `pending` for its job. A written subject consumes exactly the absorbed values and changes it read;

@@ -867,7 +867,7 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 						.from(schema.entity)
 						.where(eq(schema.entity.id, input.entityId))
 						.limit(1)
-						.for("update"),
+						.for("no key update"),
 				);
 				if (!current) {
 					return yield* new DbError({ message: "Entity update returned no row" });
@@ -1037,9 +1037,13 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 						}
 					: null;
 			});
+			/**
+			 * Reads entities, locked in ID order. A `"remove"` lock also keeps out new references to them; a
+			 * `"change"` lock lets those in, since folding a change writes rows that reference other entities.
+			 */
 			const getMutationEntities = Effect.fn("EntitiesRepository.getMutationEntities")(function* (
 				entityIds: ReadonlyArray<EntityId>,
-				lock?: boolean,
+				lock?: "change" | "remove",
 			) {
 				const rows = yield* Effect.forEach(
 					chunksOf([...new Set(entityIds)].sort(), STATEMENT_CHUNK_SIZE),
@@ -1050,7 +1054,7 @@ export class EntitiesRepository extends Context.Service<EntitiesRepository>()(
 								.from(schema.entity)
 								.where(inArray(schema.entity.id, ids))
 								.orderBy(sql`${schema.entity.id} collate "C"`);
-							return lock ? query.for("update") : query;
+							return lock ? query.for(lock === "remove" ? "update" : "no key update") : query;
 						}),
 				).pipe(Effect.map((chunks) => chunks.flat()));
 				return new Map(
