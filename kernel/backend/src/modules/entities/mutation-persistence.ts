@@ -162,6 +162,7 @@ export const makePersistMutation = <E, R, Result>({
 							{
 								propertiesSchema,
 								ownerUserId: input.scopeUserId,
+								before: input.before?.properties,
 								properties: input.draft.properties,
 							},
 						],

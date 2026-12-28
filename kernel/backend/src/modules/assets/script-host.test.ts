@@ -19,6 +19,7 @@ type AssetVerificationCall = {
 
 const makeManagedAssetsService = (calls: Ref.Ref<ReadonlyArray<AssetVerificationCall>>) =>
 	ManagedAssetsService.of({
+		listOwnedManagedAssets: () => Effect.die("Unexpected asset lookup"),
 		resolveDownloads: () => Effect.die("Unexpected download resolution"),
 		cleanupStagedPermanentAsset: () => Effect.die("Unexpected asset cleanup"),
 		stageContentAddressedPermanentAsset: () => Effect.die("Unexpected asset staging"),

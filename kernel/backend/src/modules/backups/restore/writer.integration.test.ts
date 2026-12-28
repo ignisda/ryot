@@ -563,9 +563,7 @@ describe("account backup restore in PostgreSQL", () => {
 				Layer.provideMerge(BunFileSystem.layer),
 				Layer.provide(
 					Layer.merge(
-						Layer.mock(ManagedAssetsService, {
-							verifyManagedAssetOwnership: () => Effect.succeed([]),
-						}),
+						Layer.mock(ManagedAssetsService, { listOwnedManagedAssets: () => Effect.succeed([]) }),
 						Layer.mock(PluginIngestionLock)({
 							reservedSystemPackageIds: () => Effect.succeed(new Set()),
 						}),

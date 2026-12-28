@@ -306,6 +306,7 @@ const hostFunctionsLayer = (
 				Layer.succeed(
 					ManagedAssetsService,
 					ManagedAssetsService.of({
+						listOwnedManagedAssets: () => Effect.die("Unexpected asset lookup"),
 						resolveDownloads: () => Effect.die("Unexpected download resolution"),
 						cleanupStagedPermanentAsset: () => Effect.die("Unexpected asset cleanup"),
 						stageContentAddressedPermanentAsset: () => Effect.die("Unexpected asset staging"),

@@ -126,6 +126,15 @@ describe("backup lifecycle", () => {
 						...managedAssetItemSchema,
 						label: manifestText("Attachment"),
 						description: "Managed attachment",
+						properties: {
+							...managedAssetItemSchema.properties,
+							purpose: {
+								description: "Purpose",
+								type: "string" as const,
+								label: manifestText("Purpose"),
+								validation: { required: true as const },
+							},
+						},
 					},
 				},
 			};
@@ -177,12 +186,12 @@ describe("backup lifecycle", () => {
 			const title = `Backup asset entity ${yield* randomUuid}`;
 			const sourceEntity = yield* createEntity(source.client, {
 				name: title,
-				properties: { title, attachment: sourceLocator },
+				properties: { title, attachment: { ...sourceLocator, purpose: "cover" } },
 				entitySchema: { slug: schemaId, owner: definitionOwner(installedPlugin.pluginId) },
 			});
 			expect((yield* getEntity(source.client, sourceEntity.id)).properties).toEqual({
 				title,
-				attachment: sourceLocator,
+				attachment: { ...sourceLocator, purpose: "cover" },
 			});
 
 			expect(
@@ -236,7 +245,10 @@ describe("backup lifecycle", () => {
 
 			expect(restoredEntity.name).toBe(sourceEntity.name);
 			expect(restoredEntity.entitySchemaSlug).toBe(schemaId);
-			expect(restoredEntity.properties).toEqual({ title, attachment: targetLocator });
+			expect(restoredEntity.properties).toEqual({
+				title,
+				attachment: { ...targetLocator, purpose: "cover" },
+			});
 			expect(targetLocator.type).toBe("s3");
 			expect(targetLocator.key).not.toBe(sourceLocator.key);
 

@@ -170,6 +170,9 @@ commits. Entity, relationship and event inserts skip conflicting rows, so a dupl
 returns fewer rows than were given and fails the restore (`duplicate_record_id` for events,
 `invalid_entry` otherwise); other tables fail on the unique violation.
 
+An export leaves out optional image and file locators that name no managed asset of the account, such as
+the files an upgrade from v10 could not copy. Restore still rejects a locator without an archived file.
+
 Export, restore, and Data import share property-reference and managed-asset handling from
 `modules/data-records`. Entity, entity-dependency, relationship, and event rows decode as the shared
 data records (`modules/data-records/decoder.ts`): `archive/schemas.ts` maps each row to its record,

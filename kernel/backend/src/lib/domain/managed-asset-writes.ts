@@ -14,6 +14,8 @@ import { managedAsset } from "#schema/tables/uploads";
 
 export type OwnedManagedAssetPropertyRecord = ManagedAssetPropertyRecord & {
 	readonly ownerUserId: null | UserId;
+	/** The saved properties an update replaces. */
+	readonly before?: undefined | ManagedAssetPropertyRecord["properties"];
 };
 
 export class ManagedAssetReferenceRejected extends Schema.TaggedError<
@@ -27,7 +29,8 @@ const locatorWhere = (locator: ManagedAssetLocator) =>
 export const makeManagedAssetReferenceLocker = Effect.gen(function* () {
 	const session = yield* DatabaseSession;
 	// Every locator is checked, not only newly added ones: managed_asset rows are removed only by
-	// the owner-account cascade, and only rows owned by that same owner may reference them.
+	// the owner-account cascade, and only rows owned by that same owner may reference them. A saved
+	// locator without a row names a file that the v10 upgrade could not copy, so an update may keep it.
 	const check = Effect.fnUntraced(function* (
 		records: ReadonlyArray<OwnedManagedAssetPropertyRecord>,
 		lock: boolean,
@@ -35,6 +38,14 @@ export const makeManagedAssetReferenceLocker = Effect.gen(function* () {
 		const recordLocators = records.map((record) => ({
 			ownerUserId: record.ownerUserId,
 			locators: collectManagedAssetLocators([record], true),
+			saved: new Set(
+				record.before === undefined
+					? []
+					: collectManagedAssetLocators(
+							[{ properties: record.before, propertiesSchema: record.propertiesSchema }],
+							true,
+						).map(managedAssetLocatorKey),
+			),
 		}));
 		const requested = sortedManagedAssetLocators(
 			new Map(
@@ -68,9 +79,13 @@ export const makeManagedAssetReferenceLocker = Effect.gen(function* () {
 			),
 		);
 		return new Set(
-			recordLocators.flatMap(({ locators, ownerUserId }, index) =>
+			recordLocators.flatMap(({ saved, locators, ownerUserId }, index) =>
 				locators.some((locator) => {
-					const asset = assets.get(managedAssetLocatorKey(locator));
+					const key = managedAssetLocatorKey(locator);
+					const asset = assets.get(key);
+					if (asset === undefined && saved.has(key)) {
+						return false;
+					}
 					return (
 						ownerUserId === null || asset?.retiredAt !== null || asset.ownerUserId !== ownerUserId
 					);
