@@ -1,11 +1,13 @@
 import { expect } from "bun:test";
 
 import type { FoldCursor, FoldSubjectOutput } from "@ryot-io/contract/modules/events/folds";
+import { SANDBOX_RESULT_MAX_BYTES } from "@ryot-io/contract/modules/scripts/wire";
 import { EntityId, EventId, RelationshipId } from "@ryot-io/contract/schema/brands";
 import {
 	defineFold,
 	FOLD_LIMITS,
 	FoldInput,
+	FoldOutputTooLargeError,
 	type FoldRun,
 	readFoldRows,
 } from "@ryot-io/plugin-backend-sdk/folds";
@@ -217,6 +219,64 @@ it.effect("returns a small result whole beside values that alone pass the size o
 		expect(jsonByteLength(output) ?? 0).toBeGreaterThan(FOLD_LIMITS.partBytes);
 		expect(output.next).toBeUndefined();
 		expect(output.subjects.flatMap(({ events }) => events)).toHaveLength(26);
+	}),
+);
+
+const withRows = (rowBytes: number) =>
+	defineFold({
+		value: Value,
+		slug: "wide",
+		name: "Wide",
+		load: () => Effect.void,
+		update: () => Effect.die("unused"),
+		events: [{ owner: { kind: "self" }, eventSchemaSlug: "progress" }],
+		subjects: [{ entityProperties: [], owner: { kind: "self" }, entitySchemaSlug: "bed" }],
+		replay: () =>
+			Effect.succeed({
+				changes: [],
+				value: { folds: 1 },
+				events: ["a", "b", "c"].map((id) => ({
+					eventId: EventId.make(id),
+					properties: { text: "x".repeat(rowBytes) },
+				})),
+				relationships: ["a", "b"].map((id) => ({
+					relationshipId: RelationshipId.make(id),
+					properties: { text: "x".repeat(SANDBOX_RESULT_MAX_BYTES * 0.46875) },
+				})),
+			}),
+	});
+
+const widePart = (rowBytes: number, after?: FoldCursor) => {
+	const fold = withRows(rowBytes);
+	return fold.run(
+		{
+			...(after ? { after } : {}),
+			subjects: [
+				{ value: null, absorbed: [], changes: null, subjectEntityId: EntityId.make("bed") },
+			],
+		},
+		defineSandboxTestHost(fold.manifest, {}),
+	);
+};
+
+it.effect("keeps every part within a sandbox result, and fails on a row that fits none", () =>
+	Effect.gen(function* () {
+		const rowBytes = 180 * 1024;
+		const parts = [yield* widePart(rowBytes)];
+		for (let next = parts[0]?.next; next && parts.length < 4; next = parts.at(-1)?.next) {
+			parts.push(yield* widePart(rowBytes, next));
+		}
+		expect(
+			parts.map(({ subjects }) =>
+				subjects.flatMap(({ events }) => events.map((row) => row.eventId)),
+			),
+		).toEqual([["a"], ["b"], ["c"]].map((ids) => ids.map((id) => EventId.make(id))));
+		expect(
+			parts.every((output) => (jsonByteLength(output) ?? Infinity) <= SANDBOX_RESULT_MAX_BYTES),
+		).toBe(true);
+
+		const failed = yield* Effect.flip(widePart(300 * 1024));
+		expect(failed).toBeInstanceOf(FoldOutputTooLargeError);
 	}),
 );
 

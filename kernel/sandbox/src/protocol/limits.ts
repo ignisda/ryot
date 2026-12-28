@@ -1,6 +1,7 @@
 import type { SandboxBoundaryReason } from "@ryot-io/contract/modules/scripts/boundary-reason";
 import {
 	SANDBOX_HOST_CAPABILITIES,
+	SANDBOX_RESULT_MAX_BYTES,
 	SANDBOX_SCRATCH_MAX_BYTES,
 } from "@ryot-io/contract/modules/scripts/wire";
 import { CACHE_SANDBOX_LIMITS } from "@ryot-io/plugin-backend-sdk/core";
@@ -28,10 +29,10 @@ export const SANDBOX_LIMITS = {
 	scratch: { maxEntries: 4_096, chunkBytes: 256 * KiB, totalBytes: SANDBOX_SCRATCH_MAX_BYTES },
 	execution: {
 		timeoutMs: 30_000,
-		resultBytes: 4 * MiB,
 		requestBytes: 2 * MiB,
 		contextBytes: 64 * KiB,
 		declarationResultBytes: 5 * MiB,
+		resultBytes: SANDBOX_RESULT_MAX_BYTES,
 	},
 	bridge: {
 		requestBytes: MiB,

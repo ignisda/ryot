@@ -17,6 +17,7 @@ import type {
 	PluginFoldRollup,
 } from "@ryot-io/contract/modules/plugins/manifest/folds";
 import type { RowsPageInfo } from "@ryot-io/contract/modules/ryotql/language";
+import { SANDBOX_RESULT_MAX_BYTES } from "@ryot-io/contract/modules/scripts/wire";
 import { Array, Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { type FoldSubjectFields, foldSubjectRows } from "@ryot-io/ryotql-recipes/fold-events";
 import { readAllPages } from "@ryot-io/ryotql/paging";
@@ -62,20 +63,31 @@ type FoldedSubject<Value> = {
 	}>;
 };
 
+/** What a result keeps free for its `next`. */
+const CURSOR_BYTES = 4096;
+
+export class FoldOutputTooLargeError extends Schema.TaggedError<
+	FoldOutputTooLargeError,
+	{ readonly brand: unique symbol }
+>()("FoldOutputTooLargeError", { message: Schema.String }) {}
+
 /**
  * The part of a run's outputs after `after` that one result can carry, beside what every part repeats.
  * Rows go in key order within each subject, so parts of the same history neither repeat nor skip one,
  * and an event's projection stays with the rollup rows of its key. However much is repeated, a part has
  * room for some rows, so large values do not split a small result into more parts than a run may have.
+ * Rows of one key that do not fit a result of their own fail the run.
  */
 const outputPart = (
 	subjects: ReadonlyArray<FoldSubjectOutput>,
 	after: undefined | FoldCursor,
-): FoldOutput => {
+): Effect.Effect<FoldOutput, FoldOutputTooLargeError> => {
 	const withoutRows = subjects.map((subject) => ({ ...subject, events: [], rollups: {} }));
-	const room = Math.max(
-		FOLD_LIMITS.partBytes - (jsonByteLength(withoutRows) ?? 0),
-		FOLD_LIMITS.partBytes / 8,
+	const repeated = jsonByteLength({ subjects: withoutRows }) ?? 0;
+	const most = SANDBOX_RESULT_MAX_BYTES - CURSOR_BYTES - repeated;
+	const room = Math.min(
+		most,
+		Math.max(FOLD_LIMITS.partBytes - repeated, FOLD_LIMITS.partBytes / 8),
 	);
 	let bytes = 0;
 	let last: undefined | FoldCursor;
@@ -105,6 +117,13 @@ const outputPart = (
 				next = last;
 				break;
 			}
+			if (size > most) {
+				return Effect.fail(
+					new FoldOutputTooLargeError({
+						message: `The outputs of '${key}' do not fit a result beside the ${repeated} bytes every part repeats`,
+					}),
+				);
+			}
 			bytes += size;
 			keys.add(key);
 			last = { key, subjectEntityId: subject.subjectEntityId };
@@ -121,7 +140,7 @@ const outputPart = (
 					}),
 		});
 	}
-	return { subjects: part, ...(next === undefined ? {} : { next }) };
+	return Effect.succeed({ subjects: part, ...(next === undefined ? {} : { next }) });
 };
 
 /**
@@ -156,7 +175,7 @@ export const defineFold = <Value extends Schema.Codec<unknown, unknown>, Loaded,
 		readonly run: (
 			input: FoldInput,
 			host: ScriptHost,
-		) => Effect.Effect<FoldOutput, E | Schema.SchemaError>;
+		) => Effect.Effect<FoldOutput, E | Schema.SchemaError | FoldOutputTooLargeError>;
 	} => {
 	const codec = Schema.toCodecJson(definition.value);
 	const decode = Schema.decodeUnknownEffect(codec);
@@ -207,7 +226,7 @@ export const defineFold = <Value extends Schema.Codec<unknown, unknown>, Loaded,
 						};
 					}),
 				);
-				return outputPart(folded, input.after);
+				return yield* outputPart(folded, input.after);
 			}),
 	};
 };
