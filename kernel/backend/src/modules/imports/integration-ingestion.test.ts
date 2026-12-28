@@ -13,6 +13,7 @@ import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-su
 import { IngestionReadinessService } from "#modules/plugins/catalog/readiness-service";
 import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-settings-reader";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
+import { DeferredCompletions } from "#platform/jobs/completion";
 import { uncountedUsageLayer } from "#testing/effect";
 
 import { IngestionCaptures } from "./capture-service";
@@ -47,6 +48,7 @@ const runCase = (
 		ready?: boolean;
 		expired?: boolean;
 		released?: boolean;
+		hasRunAhead?: boolean;
 		interruptPreparation?: boolean;
 		status?: IngestionRun["status"];
 		lot?: "sink" | "yank" | "browser";
@@ -73,6 +75,9 @@ const runCase = (
 			});
 		const dependencies = Layer.mergeAll(
 			uncountedUsageLayer,
+			Layer.succeed(DeferredCompletions, {
+				complete: ({ executionId }) => record("complete", executionId),
+			}),
 			Layer.mock(ScriptExecutionService)({}),
 			mutationAdmissionTestLayer,
 			Layer.mock(IngestionCaptures)({ recover: () => record("recover", null) }),
@@ -82,6 +87,7 @@ const runCase = (
 				getIngestionRun: () => Effect.sync(() => run),
 				getIngestionRunControl: () => Effect.sync(() => run),
 				getPreparedRelease: () => Effect.sync(() => prepared),
+				awaitIntegrationTurn: () => Effect.succeed(options.hasRunAhead ?? false),
 				expireBlocked: (input) => record("expire", input).pipe(Effect.as(options.expired ?? false)),
 				createBlockedRun: (input) =>
 					record("admit", input).pipe(Effect.as(ingestionTestScope.runId)),
@@ -272,6 +278,27 @@ const runCase = (
 		);
 		return { calls, context, getRun: () => run };
 	});
+
+it.effect.each([true, false])(
+	"wakes a delivery at once only when no run is ahead of it (run ahead: %s)",
+	(hasRunAhead) =>
+		Effect.gen(function* () {
+			const test = yield* runCase({ hasRunAhead });
+			const service = yield* Effect.provideContext(IntegrationIngestion, test.context);
+			yield* service.awaitTurn({
+				scope: ingestionTestScope,
+				integrationId: integration.id,
+				target: {
+					deferredName: "turn",
+					workflowName: "integration-run",
+					executionId: ingestionTestScope.runId,
+				},
+			});
+			expect(test.calls).toEqual(
+				hasRunAhead ? [] : [{ method: "complete", input: ingestionTestScope.runId }],
+			);
+		}),
+);
 
 it.effect.each(["blocked", "pending"] as const)(
 	"rejects a %s sink with no durable envelope",

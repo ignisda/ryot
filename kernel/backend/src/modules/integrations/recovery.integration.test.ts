@@ -22,7 +22,7 @@ import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-sett
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
-import { uncountedUsageLayer } from "#testing/effect";
+import { deferredCompletionsTestLayer, uncountedUsageLayer } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 import { makeIntegration } from "./test-support";
@@ -40,6 +40,7 @@ layer(
 				Layer.mock(ScriptExecutionService)({}),
 				ImportsRepository.layer,
 				uncountedUsageLayer,
+				deferredCompletionsTestLayer,
 			),
 		),
 		Layer.provideMerge(isolatedDatabaseLayer("integration_recovery")),

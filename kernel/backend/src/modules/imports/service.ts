@@ -34,6 +34,8 @@ import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-sett
 import { DatabaseSession } from "#platform/db/session";
 import { DOWNLOAD_TICKET_TTL, SignedTickets } from "#platform/storage/signed-tickets";
 
+import { reconcileGenericIngestionBatch } from "./batch-results";
+import { IngestionCaptures } from "./capture-service";
 import { DataImportAdmission } from "./data-admission";
 import { IngestionExecution } from "./execution-service";
 import { ProcessImportRunWorkflow } from "./import-run-workflow";
@@ -94,6 +96,7 @@ export class ImportsService extends Context.Service<ImportsService>()(
 			const admission = yield* makeAccountAdmission;
 			const readiness = yield* IngestionReadinessService;
 			const pluginSettings = yield* PluginUserSettingsReader;
+			const captures = yield* IngestionCaptures;
 			const execution = yield* IngestionExecution;
 
 			const createManualRun = Effect.fn("ImportsService.createManualRun")(function* (
@@ -563,6 +566,28 @@ export class ImportsService extends Context.Service<ImportsService>()(
 					}
 					if (isTerminalImportRunStatus(run.status)) {
 						yield* execution.cleanup(scope);
+						continue;
+					}
+					if (yield* execution.isAbandoned(scope)) {
+						yield* execution
+							.settle({
+								scope,
+								status: run.status === "cancelling" ? "cancelled" : "failed",
+								reconcile: (batch) => reconcileGenericIngestionBatch(scope, batch),
+							})
+							.pipe(
+								Effect.provideService(DatabaseSession, database),
+								Effect.provideService(ImportsRepository, repository),
+								Effect.provideService(IngestionCaptures, captures),
+								Effect.catchCause((cause) =>
+									Effect.logError("abandoned ingestion settlement failed", cause).pipe(
+										Effect.annotateLogs({ runId }),
+									),
+								),
+							);
+						continue;
+					}
+					if (run.status === "running") {
 						continue;
 					}
 					const command = rootLifecycleCommand({

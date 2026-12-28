@@ -17,6 +17,7 @@ import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-sett
 import { SignedTickets } from "#platform/storage/signed-tickets";
 import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
 
+import { IngestionCaptures } from "./capture-service";
 import { DataImportAdmission } from "./data-admission";
 import { IngestionExecution } from "./execution-service";
 import {
@@ -102,6 +103,21 @@ const script = {
 	updatedAt: new Date(ingestionTestNow),
 	metadata: { runtimeImports: [], kind: "workflow" as const },
 };
+const recoveryRuns = (
+	[
+		["lost", "running"],
+		["underway", "running"],
+		["stopping", "cancelling"],
+	] as const
+).map(([id, status]) => ({
+	id,
+	status,
+	admitted: true,
+	source: "fixture",
+	userId: ingestionTestScope.userId,
+	acceptedAt: new Date(ingestionTestNow),
+	pluginInstallationId: "installation-1",
+}));
 const serviceCase = (
 	mode: "success" | "not-ready" | "pin-failed" | "store-failed" | "dispatch-failed",
 	userSettings: Record<string, string> = {},
@@ -141,6 +157,7 @@ const serviceCase = (
 			Layer.mock(UploadIntentsService)({}),
 			Layer.mock(DataImportAdmission)({}),
 			makeImportsRepositoryTestLayer({
+				listRecoveryRuns: () => Effect.succeed(recoveryRuns),
 				getIngestionRunControl: () =>
 					Effect.succeed(ingestionTestRun({ plan: null, pins: null, status: "pending" })),
 				findRunByAdmissionKey: () =>
@@ -227,10 +244,17 @@ const serviceCase = (
 						),
 					),
 			}),
+			Layer.mock(IngestionCaptures)({}),
 			Layer.mock(IngestionExecution)({
+				isAbandoned: ({ runId }) => Effect.succeed(runId !== "underway"),
 				abortAdmission: () =>
 					Effect.sync(() => {
 						events.push("abort");
+						return true;
+					}),
+				settle: ({ scope, status }) =>
+					Effect.sync(() => {
+						events.push(`${scope.runId} ${status}`);
 						return true;
 					}),
 			}),
@@ -354,4 +378,12 @@ it.effect(
 			]);
 			expect(result.admissionKeys).toEqual(["part"]);
 		}),
+);
+it.effect("settles only the imports whose workflow ended without settling them", () =>
+	Effect.gen(function* () {
+		const result = yield* serviceCase("success", {}, undefined, source.reference, (service) =>
+			service.recoverRuns(),
+		);
+		expect(result.events).toEqual(["lost failed", "stopping cancelled"]);
+	}),
 );

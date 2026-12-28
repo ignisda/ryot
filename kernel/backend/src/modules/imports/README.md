@@ -276,7 +276,8 @@ recovery.
 
 Run status is persisted, workflow execution is durable, and roots and children have deterministic
 IDs. Server restart therefore resumes the same run rather than
-creating a replacement. Manual source state retains the exact plugin revision selected at
+creating a replacement. Recovery also settles an integration run whose workflow ended without
+settling it, so it doesn't hold up the deliveries behind it. Manual source state retains the exact plugin revision selected at
 admission. Before source code runs, the sandbox workflow registration also retains the matching
 plugin configuration revision. Replay and restart do not resolve current plugin code or
 configuration again. Changes after pinning affect later runs, not the retained run.
@@ -304,6 +305,11 @@ finalization, when the setting is enabled and the five most recent runs are all 
 `import_run.integration_lot` records whether an integration run came from yank or sink admission.
 The partial unique index on active yank runs makes concurrent admission choose one winner without a
 pre-read. Sink deliveries remain independent runs; one runs at a time per integration, and a released delivery starts only after every earlier-accepted released delivery has started, so deliveries apply in acceptance order.
+
+A delivery with another ahead of it stores a durable deferred of its workflow in
+`import_run.completes` and suspends. The transaction that settles a run of the integration wakes the
+next one, and every ended run that was still waiting. Both sides hold the user's write lock, so a run
+cannot settle between a delivery's check and its wait.
 
 ## Why status transitions, not flags or a registry
 

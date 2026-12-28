@@ -643,6 +643,7 @@ describe("releaseRecoveryRun", () => {
 					repository: { isUserDisabled: () => Effect.succeed(true) },
 					ingestion: {
 						expire: () => Effect.succeed(false),
+						isAbandoned: () => Effect.succeed(false),
 						cancel: (input) => record("cancel", input).pipe(Effect.as(status !== "cancelling")),
 						settle: (input, terminal) =>
 							record("settle", { scope: input, status: terminal }).pipe(Effect.as(true)),
@@ -676,6 +677,7 @@ describe("releaseRecoveryRun", () => {
 				ingestion: {
 					expire: () => Effect.succeed(false),
 					inputReady: () => Effect.succeed(true),
+					isAbandoned: () => Effect.succeed(false),
 					runControl: () => Effect.succeed(ingestionTestRun({ status: "pending" })),
 				},
 			}),
@@ -687,6 +689,35 @@ describe("releaseRecoveryRun", () => {
 			).toBe(true);
 		}),
 	);
+	for (const [status, abandoned, settled] of [
+		["running", false, []],
+		["running", true, ["failed"]],
+		["cancelling", true, ["cancelled"]],
+	] as const) {
+		withLayer(() =>
+			makeServiceLayer({
+				dependencies: ({ record }) => ({
+					ingestion: {
+						expire: () => Effect.succeed(false),
+						isAbandoned: () => Effect.succeed(abandoned),
+						runControl: () => Effect.succeed(ingestionTestRun({ status, integrationId })),
+						settle: (_scope, terminal) => record("settle", terminal).pipe(Effect.as(true)),
+					},
+				}),
+			}),
+		).effect(
+			`${abandoned ? "settles" : "leaves"} a ${status} run whose workflow ${abandoned ? "ended" : "is underway"}`,
+			() =>
+				Effect.gen(function* () {
+					expect(
+						yield* (yield* IntegrationsService).releaseRecoveryRun({ ...run, integrationId }),
+					).toBe(false);
+					expect(yield* (yield* FakeIntegrationDependencies).calls).toEqual(
+						settled.map((input) => ({ input, method: "settle" })),
+					);
+				}),
+		);
+	}
 });
 
 describe("handleWebhook", () => {

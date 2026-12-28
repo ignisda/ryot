@@ -33,7 +33,7 @@ import {
 	type UserId,
 } from "@ryot-io/contract/schema/brands";
 import { jsonValueEquals, stableStringify } from "@ryot-io/ts-utils/json";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, not, or, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer, Schema, Struct } from "effect";
 
 import { PluginConfigEncryptionKey } from "#modules/plugins/configuration/encryption-key";
@@ -44,6 +44,7 @@ import { isUniqueConstraintError } from "#platform/db/errors";
 import { DatabaseSession } from "#platform/db/session";
 import { activeUpgradeImport } from "#platform/db/upgrade-import";
 import type { WriteTransaction } from "#platform/db/write-transaction";
+import type { DeferredCompletion } from "#platform/jobs/completion";
 import * as schema from "#schema/tables/combined";
 
 import {
@@ -162,6 +163,12 @@ const submissionKey = (integrationId: null | IntegrationId, key: string) =>
 
 const owned = (scope: IngestionScope) =>
 	and(eq(schema.importRun.id, scope.runId), eq(schema.importRun.userId, scope.userId));
+
+const settledFrom = {
+	completed: ["running"],
+	cancelled: ["cancelling"],
+	failed: ["pending", "running"],
+} satisfies Record<string, ReadonlyArray<ImportRunRow["status"]>>;
 
 const preparedReleaseEncryptionPurpose = "ryot/ingestion/prepared-release";
 
@@ -332,8 +339,6 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					inputSummary: Record<string, unknown>;
 				}) {
 					yield* database.requireTransaction;
-					yield* lockPluginIngestionShared(database, [input.userId]);
-					yield* database.acquireUserWriteLock(input.userId);
 					const [user] = yield* database.run((db) =>
 						db
 							.select({ id: schema.user.id })
@@ -902,17 +907,6 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 				yield* database.requireTransaction;
 				yield* database.acquireUserWriteLock(input.userId);
 				yield* assertAdmissionOwner(input);
-				const [owner] = yield* database.run((db) =>
-					db
-						.select({ id: schema.user.id })
-						.from(schema.user)
-						.where(and(eq(schema.user.id, input.userId), eq(schema.user.id, input.userId)))
-						.for("update")
-						.limit(1),
-				);
-				if (!owner) {
-					return yield* new DbError({ message: "Blocked ingestion account has retired" });
-				}
 				const blockReasons = yield* Schema.decodeEffect(Schema.Array(IngestionBlockReason))(
 					input.blockReasons,
 				);
@@ -1025,6 +1019,34 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 				);
 				return rows.length > 0;
 			});
+			/** Finds a run the integration has underway, or one accepted before this run that has yet to start. */
+			const findRunAhead = Effect.fnUntraced(function* (input: {
+				scope: IngestionScope;
+				integrationId: IntegrationId;
+			}) {
+				const [ahead] = yield* database.run((db) =>
+					db
+						.select({ id: schema.importRun.id })
+						.from(schema.importRun)
+						.where(
+							and(
+								eq(schema.importRun.integrationId, input.integrationId),
+								eq(schema.importRun.userId, input.scope.userId),
+								ne(schema.importRun.id, input.scope.runId),
+								or(
+									inArray(schema.importRun.status, ["running", "cancelling"]),
+									and(
+										eq(schema.importRun.status, "pending"),
+										sql`(${schema.importRun.createdAt}, ${schema.importRun.id}) < (select accepted.created_at, accepted.id from ${schema.importRun} accepted where accepted.id = ${input.scope.runId})`,
+									),
+								),
+							),
+						)
+						.limit(1),
+				);
+				return ahead ?? null;
+			});
+			/** Starts a run whose turn it is; false when another is ahead of it or it is no longer pending. */
 			const startIntegrationIngestion = Effect.fn("ImportsRepository.startIntegrationIngestion")(
 				function* (input: {
 					startedAt: Date;
@@ -1032,40 +1054,98 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					integrationId: IntegrationId;
 				}) {
 					yield* database.acquireUserWriteLock(input.scope.userId);
-					const [active] = yield* database.run((db) =>
-						db
-							.select({ id: schema.importRun.id })
-							.from(schema.importRun)
-							.where(
-								and(
-									eq(schema.importRun.integrationId, input.integrationId),
-									eq(schema.importRun.userId, input.scope.userId),
-									inArray(schema.importRun.status, ["running", "cancelling"]),
-								),
-							)
-							.limit(1),
-					);
-					if (active) {
-						return active.id === input.scope.runId;
+					const readStatus = database
+						.run((db) =>
+							db
+								.select({ status: schema.importRun.status })
+								.from(schema.importRun)
+								.where(owned(input.scope)),
+						)
+						.pipe(Effect.map(([run]) => run?.status));
+					if ((yield* readStatus) === "running") {
+						return true;
 					}
-					const [earlier] = yield* database.run((db) =>
-						db
-							.select({ id: schema.importRun.id })
-							.from(schema.importRun)
-							.where(
-								and(
-									eq(schema.importRun.integrationId, input.integrationId),
-									eq(schema.importRun.userId, input.scope.userId),
-									eq(schema.importRun.status, "pending"),
-									sql`(${schema.importRun.createdAt}, ${schema.importRun.id}) < (select accepted.created_at, accepted.id from ${schema.importRun} accepted where accepted.id = ${input.scope.runId})`,
-								),
-							)
-							.limit(1),
-					);
-					if (earlier) {
+					if (yield* findRunAhead(input)) {
 						return false;
 					}
-					return yield* startIngestion(input);
+					const started = yield* startIngestion(input);
+					if (!started && (yield* readStatus) === "pending") {
+						return yield* new DbError({ message: "Integration can no longer run its delivery" });
+					}
+					return started;
+				},
+			);
+			/** Records the wait of a run that another is ahead of; false when it has nothing to wait for. */
+			const awaitIntegrationTurn = Effect.fn("ImportsRepository.awaitIntegrationTurn")(
+				function* (input: {
+					scope: IngestionScope;
+					target: DeferredCompletion;
+					integrationId: IntegrationId;
+				}) {
+					yield* database.requireTransaction;
+					yield* database.acquireUserWriteLock(input.scope.userId);
+					if ((yield* findRunAhead(input)) === null) {
+						return false;
+					}
+					const rows = yield* database.run((db) =>
+						db
+							.update(schema.importRun)
+							.set({ completes: input.target })
+							.where(and(owned(input.scope), eq(schema.importRun.status, "pending")))
+							.returning({ id: schema.importRun.id }),
+					);
+					return rows.length > 0;
+				},
+			);
+			/** Takes the waits of the integration's ended runs, and of its next run unless one is underway. */
+			const takeIntegrationTurns = Effect.fn("ImportsRepository.takeIntegrationTurns")(
+				function* (input: { userId: UserId; integrationId: IntegrationId }) {
+					yield* database.requireTransaction;
+					yield* database.acquireUserWriteLock(input.userId);
+					const isOpen = inArray(schema.importRun.status, ["running", "cancelling", "pending"]);
+					const ofIntegration = and(
+						eq(schema.importRun.integrationId, input.integrationId),
+						eq(schema.importRun.userId, input.userId),
+					);
+					const [next] = yield* database.run((db) =>
+						db
+							.select({ id: schema.importRun.id })
+							.from(schema.importRun)
+							.where(and(ofIntegration, isOpen))
+							.orderBy(
+								sql`${schema.importRun.status} = 'pending'`,
+								asc(schema.importRun.createdAt),
+								asc(schema.importRun.id),
+							)
+							.limit(1),
+					);
+					const waits = yield* database.run((db) =>
+						db
+							.select({ id: schema.importRun.id, completes: schema.importRun.completes })
+							.from(schema.importRun)
+							.where(
+								and(
+									ofIntegration,
+									isNotNull(schema.importRun.completes),
+									or(not(isOpen), next && eq(schema.importRun.id, next.id)),
+								),
+							),
+					);
+					if (waits.length === 0) {
+						return [];
+					}
+					yield* database.run((db) =>
+						db
+							.update(schema.importRun)
+							.set({ completes: null })
+							.where(
+								inArray(
+									schema.importRun.id,
+									waits.map(({ id }) => id),
+								),
+							),
+					);
+					return waits.flatMap(({ completes }) => completes ?? []);
 				},
 			);
 			const publishCapture = Effect.fn("ImportsRepository.publishCapture")(function* (
@@ -1594,13 +1674,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 								sql`case when ${schema.importRun.failureReason}->>'code' = 'package-identity-conflict' then ${schema.importRun.failureReason} else null end`,
 						})
 						.where(
-							and(
-								owned(input.scope),
-								eq(
-									schema.importRun.status,
-									input.status === "cancelled" ? "cancelling" : "running",
-								),
-							),
+							and(owned(input.scope), inArray(schema.importRun.status, settledFrom[input.status])),
 						)
 						.returning({ admissionKey: schema.importRun.admissionKey }),
 				);
@@ -1628,6 +1702,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				status: "failed" | "completed" | "cancelled",
 			) {
 				const run = yield* lockProjection(scope, [
+					"pending",
 					"running",
 					"cancelling",
 					"completed",
@@ -1842,7 +1917,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 							or(
 								and(
 									isNull(schema.importRun.integrationId),
-									inArray(schema.importRun.status, ["pending", "cancelling"]),
+									inArray(schema.importRun.status, ["pending", "running", "cancelling"]),
 									isNotNull(schema.importRun.plan),
 									isNotNull(schema.importRun.pins),
 								),
@@ -1890,7 +1965,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 						.where(
 							and(
 								isNotNull(schema.importRun.integrationId),
-								inArray(schema.importRun.status, ["blocked", "pending", "cancelling"]),
+								inArray(schema.importRun.status, ["blocked", "pending", "running", "cancelling"]),
 								lte(schema.importRun.createdAt, input.before),
 								input.after
 									? or(
@@ -2298,6 +2373,8 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				clearPayloadRecovery,
 				releaseIngestionPins,
 				getRunControlForUser,
+				takeIntegrationTurns,
+				awaitIntegrationTurn,
 				findRunByAdmissionKey,
 				putSettlementActivity,
 				deleteIngestionReport,

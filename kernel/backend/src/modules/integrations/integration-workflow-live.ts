@@ -11,7 +11,6 @@ import {
 import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { DateTime, Effect, Layer, Schema } from "effect";
-import { DurableClock } from "effect/workflow";
 
 import { makeKernelSignals } from "#modules/automations/kernel-signals";
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
@@ -21,6 +20,7 @@ import { IngestionExecutionLive, IntegrationIngestionLive } from "#modules/impor
 import { admitWorkflow } from "#modules/mutations/workflow-dispatch";
 import { SourceCatalog } from "#modules/plugins/catalog/sources";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
+import { awaitCompletion } from "#platform/workflow/await-job";
 import { implementWorkflow, makeActivity } from "#platform/workflow/scope";
 
 import { toIntegrationWorkflowError } from "./failure-workflow";
@@ -132,10 +132,9 @@ export const runIntegrationRunWorkflow = Effect.fn("ProcessIntegrationRunWorkflo
 					yield* lifecycle.settleIfCancelling(waiting ?? undefined);
 					return yield* Effect.void;
 				}
-				yield* DurableClock.sleep({
-					duration: "1 second",
-					name: `await-integration-application:${attempt}`,
-				});
+				yield* awaitCompletion(`integration-turn:${attempt}`, (target) =>
+					ingestion.awaitTurn({ scope, target, integrationId: integration.id }),
+				);
 			}
 			const run = yield* ingestion.runControl(scope);
 			if (run?.status !== "running") {

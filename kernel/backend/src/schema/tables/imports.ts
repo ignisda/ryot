@@ -36,6 +36,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import type { PreparedIngestionReleaseCiphertext } from "#modules/imports/runtime/prepared-release";
+import type { DeferredCompletion } from "#platform/jobs/completion";
 
 import { user } from "./auth";
 import { pluginInstallation } from "./core";
@@ -140,6 +141,8 @@ export const importRun = snakeCase.table(
 		plan: jsonb().$type<IngestionPlan>(),
 		pins: jsonb().$type<IngestionPins>(),
 		integrationLot: text().$type<IntegrationLot>(),
+		/** The deferred of the workflow waiting for this run's turn, completed when the run ahead of it settles. */
+		completes: jsonb().$type<DeferredCompletion>(),
 		createdAt: timestamptz().defaultNow().notNull(),
 		source: text().notNull().$type<ImportRunSource>(),
 		collectionSealed: boolean().notNull().default(false),

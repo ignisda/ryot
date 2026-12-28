@@ -1,12 +1,14 @@
 import { expect } from "bun:test";
 
+import type { IngestionRun } from "@ryot-io/contract/modules/imports/ingestion";
 import { IntegrationId, PluginId } from "@ryot-io/contract/schema/brands";
 import { it } from "@ryot-io/testing/effect-test";
-import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Workflow } from "effect/workflow";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
+import { DeferredCompletions } from "#platform/jobs/completion";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
 import { uncountedUsageLayer } from "#testing/effect";
 import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
@@ -49,6 +51,12 @@ for (const mode of ["removal", "quarantine"] as const) {
 			};
 			const dependencies = Layer.mergeAll(
 				uncountedUsageLayer,
+				Layer.succeed(DeferredCompletions, {
+					complete: ({ executionId }) =>
+						Effect.sync(() => {
+							events.push(`wake:${executionId}`);
+						}),
+				}),
 				WorkflowExecutionNotifications.layer,
 				ingestionTestDatabase(),
 				makeWorkflowEngineTestLayer({
@@ -78,6 +86,10 @@ for (const mode of ["removal", "quarantine"] as const) {
 					hasStartedBatch: () => Effect.succeed(true),
 					getIngestionRunControl: () => Effect.sync(() => run),
 					listBatches: () => Effect.succeed([{ data: batch, result: null }]),
+					takeIntegrationTurns: () =>
+						Effect.succeed([
+							{ deferredName: "turn", executionId: "next-run", workflowName: "integration-run" },
+						]),
 					releaseIngestionPins: () =>
 						Effect.sync(() => {
 							events.push("clear-pins");
@@ -159,6 +171,7 @@ for (const mode of ["removal", "quarantine"] as const) {
 						"reconcile",
 						"close-activities",
 						"cancelled",
+						"wake:next-run",
 						"ProcessIntegrationRunWorkflow:run-1",
 					]);
 					expect(run.pins).not.toBeNull();
@@ -182,3 +195,70 @@ for (const mode of ["removal", "quarantine"] as const) {
 		}),
 	);
 }
+
+const executionOf = Effect.fn(function* (
+	run: Partial<IngestionRun>,
+	options: { readonly ended: boolean; readonly woken?: string[] },
+) {
+	const context = yield* Layer.build(
+		Layer.effect(IngestionExecution, IngestionExecution.make).pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					uncountedUsageLayer,
+					Layer.succeed(DeferredCompletions, {
+						complete: ({ executionId }) => Effect.sync(() => options.woken?.push(executionId)),
+					}),
+					WorkflowExecutionNotifications.layer,
+					ingestionTestDatabase(),
+					Layer.mock(IngestionCaptures)({ retire: () => Effect.void }),
+					Layer.mock(ImportWorkflowPinning)({ release: () => Effect.void }),
+					makeImportsRepositoryTestLayer({
+						abortAdmission: () => Effect.succeed(true),
+						claimAdmissionAbort: () => Effect.succeed(true),
+						getIngestionRunControl: () => Effect.succeed(ingestionTestRun(run)),
+						takeIntegrationTurns: () =>
+							Effect.succeed([
+								{ deferredName: "turn", executionId: "next-run", workflowName: "integration-run" },
+							]),
+					}),
+					makeWorkflowEngineTestLayer({
+						poll: () =>
+							Effect.succeed(
+								options.ended
+									? Option.some(new Workflow.Complete({ exit: Exit.void }))
+									: Option.none(),
+							),
+					}),
+				),
+			),
+		),
+	);
+	return Context.get(context, IngestionExecution);
+});
+
+it.effect("counts only an open run whose workflow ended as abandoned", () =>
+	Effect.gen(function* () {
+		const isAbandoned = Effect.fn(function* (status: IngestionRun["status"], ended: boolean) {
+			const execution = yield* executionOf({ status }, { ended });
+			return yield* execution.isAbandoned(ingestionTestScope);
+		});
+		for (const status of ["pending", "running", "cancelling"] as const) {
+			expect(yield* isAbandoned(status, true)).toBe(true);
+			expect(yield* isAbandoned(status, false)).toBe(false);
+		}
+		expect(yield* isAbandoned("completed", true)).toBe(false);
+	}),
+);
+
+it.effect("wakes the next delivery when one that was never admitted is aborted", () =>
+	Effect.gen(function* () {
+		const woken: string[] = [];
+		const integrationId = IntegrationId.make("integration-1");
+		const execution = yield* executionOf(
+			{ plan: null, integrationId, status: "cancelling" },
+			{ woken, ended: false },
+		);
+		expect(yield* execution.abortAdmission(ingestionTestScope)).toBe(true);
+		expect(woken).toEqual(["next-run"]);
+	}),
+);

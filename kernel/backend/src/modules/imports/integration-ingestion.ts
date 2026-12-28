@@ -32,6 +32,7 @@ import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-sett
 import { samePluginPin } from "#modules/scripts/authorization/principal";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { DatabaseSession } from "#platform/db/session";
+import { type DeferredCompletion, DeferredCompletions } from "#platform/jobs/completion";
 import { UsageObserver } from "#platform/usage";
 
 import { genericIngestionBatchResult, reconcileGenericIngestionBatch } from "./batch-results";
@@ -89,6 +90,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 			const captures = yield* IngestionCaptures;
 			const usage = yield* UsageObserver;
 			const sandbox = yield* ScriptExecutionService;
+			const completions = yield* DeferredCompletions;
 			const inputReady = Effect.fn("IntegrationIngestion.inputReady")(function* (
 				scope: IngestionScope,
 			) {
@@ -259,11 +261,24 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 			}) {
 				return yield* database.transaction(repository.startIntegrationIngestion(input));
 			});
+			/** Completes the target when the run ahead of this one settles, or at once when none is. */
+			const awaitTurn = Effect.fn("IntegrationIngestion.awaitTurn")(function* (input: {
+				scope: IngestionScope;
+				target: DeferredCompletion;
+				integrationId: IntegrationId;
+			}) {
+				yield* database.transaction(
+					Effect.gen(function* () {
+						if (!(yield* repository.awaitIntegrationTurn(input))) {
+							yield* completions.complete(input.target, null);
+						}
+					}),
+				);
+			});
 			const fail = Effect.fn("IntegrationIngestion.fail")(function* (
 				scope: IngestionScope,
 				reason: ImportRunFailureReason,
 			) {
-				yield* repository.startIngestion({ scope, startedAt: yield* DateTime.nowAsDate });
 				return yield* settle(scope, "failed", reason);
 			});
 			const recordSourceIssue = Effect.fn("IntegrationIngestion.recordSourceIssue")(function* (
@@ -555,6 +570,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				settle,
 				expire,
 				release,
+				awaitTurn,
 				reconcile,
 				inputReady,
 				recoverable,
@@ -564,6 +580,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				recordSourceIssue,
 				cleanup: execution.cleanup,
 				findRun: repository.getRunById,
+				isAbandoned: execution.isAbandoned,
 				cancel: repository.cancelIngestion,
 				runControl: repository.getIngestionRunControl,
 				preparedRelease: repository.getPreparedRelease,

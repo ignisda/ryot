@@ -20,7 +20,7 @@ import { randomUuid } from "@ryot-io/testing/random";
 import { makeRecordingTracer, recordedStatements } from "@ryot-io/testing/recording-tracer";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { asc, eq, inArray, sql } from "drizzle-orm";
-import { DateTime, Effect, Layer, type Tracer } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, type Tracer } from "effect";
 
 import { IntegrationsRepository } from "#modules/integrations/repository";
 import { PluginConfigEncryptionKey } from "#modules/plugins/configuration/encryption-key";
@@ -97,6 +97,11 @@ const runningRun = Effect.fn(function* () {
 	return scope;
 });
 
+const turnTarget = (scope: IngestionScope) => ({
+	deferredName: "turn",
+	executionId: scope.runId,
+	workflowName: "integration-run",
+});
 const capture: IngestionCapture = {
 	ordinal: 0,
 	state: "captured",
@@ -439,6 +444,116 @@ layer(
 				}),
 			).toBe(true);
 			expect(yield* start(later)).toBe(true);
+			expect(
+				yield* repository.settleIngestion({
+					scope: later,
+					status: "completed",
+					finishedAt: acceptedAt,
+				}),
+			).toBe(true);
+		}),
+	);
+	test.effect("wakes waiting deliveries one at a time as the run ahead of them ends", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const database = yield* DatabaseSession;
+			const runs: IngestionScope[] = [];
+			for (const minute of [0, 1, 2]) {
+				const scope = yield* blockedRun();
+				expect(yield* repository.releaseBlocked({ plan, pins, scope, now: acceptedAt })).toBe(true);
+				yield* database.run((db) =>
+					db
+						.update(tables.importRun)
+						.set({ createdAt: new Date(acceptedAt.getTime() + minute * 60_000) })
+						.where(eq(tables.importRun.id, scope.runId)),
+				);
+				runs.push(scope);
+			}
+			const [first, second, third] = runs;
+			assert(first && second && third);
+			const wait = (scope: IngestionScope) =>
+				database.transaction(
+					repository.awaitIntegrationTurn({ scope, integrationId, target: turnTarget(scope) }),
+				);
+			const takeTurns = database.transaction(
+				repository.takeIntegrationTurns({ userId, integrationId }),
+			);
+			const settle = (scope: IngestionScope, status: "failed" | "cancelled") =>
+				repository.settleIngestion({ scope, status, finishedAt: acceptedAt });
+			expect(yield* wait(first)).toBe(false);
+			expect(
+				yield* repository.startIntegrationIngestion({
+					scope: first,
+					integrationId,
+					startedAt: acceptedAt,
+				}),
+			).toBe(true);
+			expect(yield* wait(second)).toBe(true);
+			expect(yield* wait(third)).toBe(true);
+			expect(yield* takeTurns).toEqual([]);
+			expect(yield* settle(first, "failed")).toBe(true);
+			expect(yield* takeTurns).toEqual([turnTarget(second)]);
+			expect(yield* takeTurns).toEqual([]);
+			expect(yield* settle(second, "failed")).toBe(true);
+			expect(yield* repository.cancelIngestion(third)).toBe(true);
+			expect(yield* settle(third, "cancelled")).toBe(true);
+			expect(yield* takeTurns).toEqual([turnTarget(third)]);
+		}),
+	);
+	test.effect("fails the start of a pending delivery whose integration is being removed", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const database = yield* DatabaseSession;
+			const scope = yield* blockedRun();
+			expect(yield* repository.releaseBlocked({ plan, pins, scope, now: acceptedAt })).toBe(true);
+			const setRetiring = (retiring: boolean) =>
+				database.run((db) =>
+					db
+						.update(tables.integration)
+						.set({ retiring })
+						.where(eq(tables.integration.id, integrationId)),
+				);
+			yield* setRetiring(true);
+			assertExitFails(
+				yield* Effect.exit(
+					repository.startIntegrationIngestion({ scope, integrationId, startedAt: acceptedAt }),
+				),
+				new DbError({ message: "Integration can no longer run its delivery" }),
+			);
+			yield* setRetiring(false);
+			expect(
+				yield* repository.settleIngestion({ scope, status: "failed", finishedAt: acceptedAt }),
+			).toBe(true);
+		}),
+	);
+	test.effect("accepts a delivery while another admission holds the account's row", () =>
+		Effect.gen(function* () {
+			const database = yield* DatabaseSession;
+			const held = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const admission = yield* Effect.forkChild(
+				database.transaction(
+					database
+						.run((db) =>
+							db
+								.select({ id: tables.user.id })
+								.from(tables.user)
+								.where(eq(tables.user.id, userId))
+								.for("share"),
+						)
+						.pipe(
+							Effect.andThen(Deferred.succeed(held, undefined)),
+							Effect.andThen(Deferred.await(release)),
+						),
+				),
+			);
+			yield* Deferred.await(held);
+			const scope = yield* blockedRun();
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(admission);
+			expect((yield* (yield* ImportsRepository).getIngestionRunControl(scope))?.status).toBe(
+				"blocked",
+			);
 		}),
 	);
 	test.effect(
