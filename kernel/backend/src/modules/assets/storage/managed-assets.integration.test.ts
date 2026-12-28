@@ -226,13 +226,16 @@ const downloadLocators = [
 	{ type: "s3" as const, key: "permanent/remote.svg" },
 ];
 
+const lostFile = { type: "local" as const, key: "permanent/lost.png" };
+
 const downloadLayer = ManagedAssetsService.layer.pipe(
 	Layer.provideMerge(
 		Layer.mergeAll(
 			databaseLayer,
 			mockLocalStorage({
-				statObject: () => Effect.succeed(localFileInfo),
 				createDownloadTarget: (key) => Effect.succeed(`uploads/local/download?key=${key}`),
+				statObject: (key) =>
+					key === lostFile.key ? Effect.fail(missingObject()) : Effect.succeed(localFileInfo),
 			}),
 			mockObjectStorage({}),
 			recordingPresignerLayer,
@@ -240,7 +243,7 @@ const downloadLayer = ManagedAssetsService.layer.pipe(
 			mockManagedAssetsRepository({
 				listByOwnerAndLocators: (ownerUserId) =>
 					Effect.succeed(
-						downloadLocators.map(({ key, type }) => ({
+						[...downloadLocators, lostFile].map(({ key, type }) => ({
 							key,
 							size: 1,
 							ownerUserId,
@@ -257,12 +260,16 @@ const downloadLayer = ManagedAssetsService.layer.pipe(
 );
 
 withLayer(downloadLayer).effect(
-	"returns one deterministic expiry for local and S3 download resolutions",
+	"resolves available files with one deterministic expiry and leaves out the others",
 	() =>
 		Effect.gen(function* () {
 			const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
 			const service = yield* ManagedAssetsService;
-			const result = yield* service.resolveDownloads(user, downloadLocators);
+			const result = yield* service.resolveDownloads(user, [
+				{ type: "s3", key: "uploads/never-registered.png" },
+				...downloadLocators,
+				lostFile,
+			]);
 			const expiresAt = DateTime.formatIso(DateTime.makeUnsafe((now + 15 * 60) * 1000));
 			expect(result).toEqual<unknown>([
 				{

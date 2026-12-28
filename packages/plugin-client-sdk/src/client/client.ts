@@ -658,6 +658,33 @@ export const createRyotClient = (adapter: RyotClientAdapter) => {
 			reorderMembership: (input: typeof ReorderMembershipBody.Encoded) =>
 				mutateCollection({ input, action: "reorder-membership" }, ReorderMembershipResponse),
 		},
+		assets: {
+			resolve: (assets: readonly ManagedAssetLocator[]) =>
+				Effect.gen(function* () {
+					const decodedAssets = Schema.decodeResult(ManagedAssetResolutionBatch)(assets);
+					if (Result.isFailure(decodedAssets)) {
+						return yield* new RyotClientError({ reason: "invalid-input" });
+					}
+					const resolve = adapter.resolveAssets;
+					if (!resolve) {
+						return yield* new RyotClientError({ reason: "unsupported-capability" });
+					}
+					const value = yield* adapterEffect(() => resolve(decodedAssets.success));
+					const decoded = decodeFromHost(Schema.Array(PluginManagedAssetResolution))(value);
+					if (
+						Result.isFailure(decoded) ||
+						decoded.success.some(
+							({ asset }) =>
+								!decodedAssets.success.some(
+									({ key, type }) => asset.key === key && asset.type === type,
+								),
+						)
+					) {
+						return yield* new RyotClientError({ reason: "malformed-result" });
+					}
+					return decoded.success;
+				}),
+		},
 		iosLiveActivities: {
 			end: (
 				request: Omit<Extract<PluginIosLiveActivityRequest, { readonly action: "end" }>, "action">,
@@ -684,36 +711,6 @@ export const createRyotClient = (adapter: RyotClientAdapter) => {
 				>,
 			) =>
 				invokeIosLiveActivity({ ...request, action: "availability" }, PluginIosLiveActivityResult),
-		},
-		assets: {
-			resolve: (assets: readonly ManagedAssetLocator[]) =>
-				Effect.gen(function* () {
-					const decodedAssets = Schema.decodeResult(ManagedAssetResolutionBatch)(assets);
-					if (Result.isFailure(decodedAssets)) {
-						return yield* new RyotClientError({ reason: "invalid-input" });
-					}
-					const resolve = adapter.resolveAssets;
-					if (!resolve) {
-						return yield* new RyotClientError({ reason: "unsupported-capability" });
-					}
-					const value = yield* adapterEffect(() => resolve(decodedAssets.success));
-					const decoded = decodeFromHost(Schema.Array(PluginManagedAssetResolution))(value);
-					if (
-						Result.isFailure(decoded) ||
-						decoded.success.length !== decodedAssets.success.length ||
-						decoded.success.some((resolution, index) => {
-							const requested = decodedAssets.success[index];
-							return (
-								requested === undefined ||
-								resolution.asset.type !== requested.type ||
-								resolution.asset.key !== requested.key
-							);
-						})
-					) {
-						return yield* new RyotClientError({ reason: "malformed-result" });
-					}
-					return decoded.success;
-				}),
 		},
 		entities: {
 			save: saveEntity,
