@@ -206,7 +206,8 @@ IDs to new ones.
 - Do not page one query over every subject: each page would scan every subject's events again. Count
   each replaying subject's events in one query, then pass the counts to `readFoldSubjects` from
   `@ryot-io/plugin-backend-sdk/folds`. It reads together the subjects whose rows share a page, and
-  alone each with more than a page.
+  alone each with more than a page. Page by `MAX_PAGE_ROWS` from `@ryot-io/plugin-kit/ryotql`, because
+  every page scans its subjects' events again.
 
 ### Time-dependent results
 

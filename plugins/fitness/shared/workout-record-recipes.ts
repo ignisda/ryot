@@ -16,6 +16,7 @@ import {
 	join,
 	literal,
 	lte,
+	MAX_PAGE_ROWS,
 	not,
 	or,
 	type ParameterExpression,
@@ -43,7 +44,6 @@ import {
 	personalBestTypes,
 } from "./workout-records";
 
-export const workoutRecordPageSize = 100;
 const unorderedLast = 2147483647;
 
 /** Sets after `from` whose personal-best candidate may lie in one of `bounds`; callers recheck by kind. */
@@ -111,7 +111,7 @@ const recordRows = <Selection extends typeof recordSelection>(
 ) =>
 	selectedRows(event, {
 		selection,
-		limit: workoutRecordPageSize,
+		limit: MAX_PAGE_ROWS,
 		joins: [
 			join("inner", exercise, eq(column(event, "entityId"), column(exercise, "id"))),
 			join("inner", workout, eq(column(event, "sessionEntityId"), column(workout, "id"))),
@@ -159,7 +159,7 @@ export const workoutRecordCountsRecipe = (() => {
 		map: ({ exercises }) => Result.succeed(exercises.items),
 		queries: {
 			exercises: selectedRows(exercise, {
-				limit: workoutRecordPageSize,
+				limit: MAX_PAGE_ROWS,
 				orderBy: [ascending(column(exercise, "id"))],
 				where: inArray(column(exercise, "id"), inputParameters.list("exerciseIds")),
 				selection: {
@@ -351,7 +351,7 @@ export const workoutStartsRecipe = (() => {
 		map: ({ workouts }) => Result.succeed(workouts),
 		queries: {
 			workouts: selectedRows(workout, {
-				limit: workoutRecordPageSize,
+				limit: MAX_PAGE_ROWS,
 				orderBy: [ascending(column(workout, "id"))],
 				selection: {
 					id: selectedField(column(workout, "id"), Schema.String),

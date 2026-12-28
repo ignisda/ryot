@@ -7,7 +7,12 @@ import {
 	readFoldSubjects,
 } from "@ryot-io/plugin-backend-sdk/folds";
 import { Array, Effect } from "@ryot-io/plugin-kit/effect";
-import { foldSubjectRows, readAllPages, type Recipe } from "@ryot-io/plugin-kit/ryotql";
+import {
+	foldSubjectRows,
+	MAX_PAGE_ROWS,
+	readAllPages,
+	type Recipe,
+} from "@ryot-io/plugin-kit/ryotql";
 
 import { consumptionEventSlugs } from "../shared/consumption-projection";
 import { consumptionRollup } from "../shared/consumption-rollup";
@@ -31,7 +36,6 @@ import {
 	mediaFoldLatestEpisodeCompletionRecipe,
 	mediaFoldLibraryLinksRecipe,
 	mediaFoldSubjectsRecipe,
-	pageSize,
 } from "./fold/recipes";
 import { MediaSandboxError } from "./lib/failures";
 
@@ -129,7 +133,7 @@ const loadRun = ({ replaying, subjectEntityIds }: FoldRun<MediaFoldValue>, host:
 		});
 		const subjects = new Map(rows.map((row) => [row.id, row]));
 		const history = yield* readFoldSubjects({
-			pageSize,
+			pageSize: MAX_PAGE_ROWS,
 			loadPage: (ids, after) => eventsPage(host, ids, {}, after),
 			counts: rows.map(({ id, events }) => ({ id, count: events })),
 		});

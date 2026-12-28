@@ -4,6 +4,7 @@ import type { RyotQLDocument } from "@ryot-io/contract/modules/ryotql/language";
 import { FoldInput, FoldOutput } from "@ryot-io/plugin-backend-sdk/folds";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
+import { MAX_PAGE_ROWS } from "@ryot-io/plugin-kit/ryotql";
 import { EventId } from "@ryot-io/plugin-kit/schema";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { it } from "@ryot-io/testing/effect-test";
@@ -45,7 +46,7 @@ const routed = (record: ReturnType<typeof workoutRecord>, exerciseId = "exercise
 const page = <Item>(items: ReadonlyArray<Item>, nextCursor: null | string) => ({
 	items,
 	type: "rows" as const,
-	pageInfo: { nextCursor, limit: 100, hasMore: nextCursor !== null },
+	pageInfo: { nextCursor, limit: MAX_PAGE_ROWS, hasMore: nextCursor !== null },
 });
 
 it.effect("replays every page of an exercise's sets when the kernel asks for a full replay", () =>
@@ -98,8 +99,8 @@ it.effect("replays every page of an exercise's sets when the kernel asks for a f
 			},
 		]);
 		expect(calls.map((document) => document.queries["records"]?.output)).toMatchObject([
-			{ pagination: { limit: 100 } },
-			{ pagination: { limit: 100, after: "next" } },
+			{ pagination: { limit: MAX_PAGE_ROWS } },
+			{ pagination: { after: "next", limit: MAX_PAGE_ROWS } },
 		]);
 	}),
 );
@@ -141,7 +142,7 @@ const replayRun = Effect.fnUntraced(function* (subjects: ReadonlyArray<string>, 
 				}
 				calls.records += 1;
 				const start = Number(request.pages?.["records"]?.after ?? 0);
-				const end = start + 100;
+				const end = start + MAX_PAGE_ROWS;
 				const matching = sets.filter(({ foldEntitySubject }) =>
 					requested.includes(foldEntitySubject),
 				);
@@ -166,9 +167,9 @@ const replayRun = Effect.fnUntraced(function* (subjects: ReadonlyArray<string>, 
 
 for (const { size, records } of [
 	{ size: 0, records: 0 },
-	{ size: 4, records: 1 },
-	{ size: 30, records: 9 },
-	{ size: 800, records: 200 },
+	{ size: 30, records: 1 },
+	{ size: 300, records: 9 },
+	{ size: 1500, records: 50 },
 ]) {
 	it.effect(
 		`replays a run of exercises with ${size} sets each as each replays alone, in ${records} set reads`,

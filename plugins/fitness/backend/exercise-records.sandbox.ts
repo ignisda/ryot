@@ -7,12 +7,11 @@ import {
 	readFoldSubjects,
 } from "@ryot-io/plugin-backend-sdk/folds";
 import { Array, Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { foldSubjectRows, readAllPages } from "@ryot-io/plugin-kit/ryotql";
+import { foldSubjectRows, MAX_PAGE_ROWS, readAllPages } from "@ryot-io/plugin-kit/ryotql";
 
 import { exerciseKindSchema } from "../shared/exercise-kinds";
 import {
 	workoutRecordCountsRecipe,
-	workoutRecordPageSize,
 	workoutRecordRangeArguments,
 	workoutRecordRangeRecipe,
 	type WorkoutRecordSet,
@@ -69,7 +68,7 @@ const loadSets = ({ replaying }: FoldRun<ExerciseRecordsValue>, host: ScriptHost
 	Effect.gen(function* () {
 		const exerciseIds = replaying.map(({ subjectEntityId }) => subjectEntityId);
 		return yield* readFoldSubjects({
-			pageSize: workoutRecordPageSize,
+			pageSize: MAX_PAGE_ROWS,
 			loadPage: (ids, after) => setsPage(host, ids, after),
 			counts:
 				exerciseIds.length === 0

@@ -19,6 +19,7 @@ import {
 	jsonPath,
 	literal,
 	lte,
+	MAX_PAGE_ROWS,
 	neq,
 	not,
 	parameters,
@@ -43,7 +44,6 @@ import { mediaFoldEvents, mediaFolds } from "../../shared/media-schema-slugs";
 import { catalogMessage } from "../../shared/messages.generated";
 import { ProgressCompletion } from "./events";
 
-export const pageSize = 100;
 const subjectsParameter = {
 	type: "array",
 	validation: { required: true },
@@ -71,7 +71,7 @@ export const mediaFoldSubjectsRecipe = (() => {
 		map: ({ subjects }) => Result.succeed(subjects.items),
 		queries: {
 			subjects: selectedRows(subject, {
-				limit: pageSize,
+				limit: MAX_PAGE_ROWS,
 				orderBy: [ascending(column(subject, "id"))],
 				where: inArray(column(subject, "id"), inputParameters.list("subjectEntityIds")),
 				selection: {
@@ -113,7 +113,7 @@ const listed = (label: Parameters<typeof catalogMessage>[0], description: string
 
 /**
  * The subjects' fold events with the subjects each belongs to and the completion each one's projection
- * records, each set parameter adding one condition, in pages of up to 100.
+ * records, each set parameter adding one condition, page by page.
  */
 export const mediaFoldEventsRecipe = (() => {
 	const inputParameters = parameters({
@@ -146,7 +146,7 @@ export const mediaFoldEventsRecipe = (() => {
 		map: ({ events }) => Result.succeed(events),
 		queries: {
 			events: selectedRows(event, {
-				limit: pageSize,
+				limit: MAX_PAGE_ROWS,
 				orderBy: [ascending(column(event, "id"))],
 				joins: [join("inner", entity, eq(column(entity, "id"), column(event, "entityId")))],
 				selection: {
@@ -234,6 +234,8 @@ export const mediaFoldLatestEpisodeCompletionRecipe = (() => {
 	});
 })();
 
+const inventoryIncludeRows = 100;
+
 const episodicRecipes = (config: EpisodicKindConfig) => {
 	const inventoryParameters = parameters({ fields: { subjectEntityId: subjectParameter } });
 	const inventoriesParameters = parameters({ fields: { subjectEntityIds: subjectsParameter } });
@@ -266,7 +268,7 @@ const episodicRecipes = (config: EpisodicKindConfig) => {
 			map: ({ episodes }) => Result.succeed(episodes),
 			queries: {
 				episodes: selectedRows(inventoryEpisode, {
-					limit: pageSize,
+					limit: MAX_PAGE_ROWS,
 					where: inventoryScope.where,
 					orderBy: [ascending(column(inventoryEpisode, "id"))],
 					selection: { id: selectedField(column(inventoryEpisode, "id"), Schema.String) },
@@ -281,13 +283,13 @@ const episodicRecipes = (config: EpisodicKindConfig) => {
 				}),
 			},
 		}),
-		/** The subjects, each with its first 100 required episodes and whether it has more. */
+		/** The subjects, each with its first required episodes and whether it has more. */
 		inventories: defineRecipe({
 			parameters: inventoriesParameters.schema,
 			map: ({ inventories }) => Result.succeed(inventories.items),
 			queries: {
 				inventories: selectedRows(inventoryParent, {
-					limit: pageSize,
+					limit: MAX_PAGE_ROWS,
 					orderBy: [ascending(column(inventoryParent, "id"))],
 					selection: { id: selectedField(column(inventoryParent, "id"), Schema.String) },
 					where: inArray(
@@ -296,7 +298,7 @@ const episodicRecipes = (config: EpisodicKindConfig) => {
 					),
 					include: {
 						episodes: selectedInclude(inventoryEpisode, {
-							limit: pageSize,
+							limit: inventoryIncludeRows,
 							joins: inventoryScope.joins,
 							where: inventoryScope.where,
 							orderBy: [ascending(column(inventoryEpisode, "id"))],
@@ -346,7 +348,7 @@ export const mediaFoldEpisodicRecipes = [showEpisodicKindConfig, podcastEpisodic
 	episodicRecipes,
 );
 
-/** The subjects' links into the user's media library, in pages of up to 100. */
+/** The subjects' links into the user's media library, page by page. */
 export const mediaFoldLibraryLinksRecipe = (() => {
 	const inputParameters = parameters({ fields: { subjectEntityIds: subjectsParameter } });
 	const subject = table("entity", "foldLibrarySubject");
@@ -356,7 +358,7 @@ export const mediaFoldLibraryLinksRecipe = (() => {
 		map: ({ links }) => Result.succeed(links),
 		queries: {
 			links: selectedRows(subject, {
-				limit: pageSize,
+				limit: MAX_PAGE_ROWS,
 				joins: [library.join],
 				orderBy: [ascending(column(library.link, "id"))],
 				where: inArray(column(subject, "id"), inputParameters.list("subjectEntityIds")),

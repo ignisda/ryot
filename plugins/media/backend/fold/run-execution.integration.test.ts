@@ -145,20 +145,22 @@ const compare = Effect.fnUntraced(function* (
 	return shared;
 });
 
-const heavy = Array.from({ length: 25 }, (_, index) => `heavy-${index}`);
+const heavy = Array.from({ length: 10 }, (_, index) => `heavy-${index}`);
 
 const seedHeavy = Effect.gen(function* () {
 	yield* insertEntities(heavy.map((id) => ({ id, slug: "movie" })));
 	for (const id of heavy) {
-		yield* insertEvents(
-			Array.from({ length: 1000 }, (_, event): MediaEvent => ({
-				properties,
-				entityId: id,
-				slug: "progress",
-				occurredAt: at(event),
-				id: `${id}-progress-${event}`,
-			})),
-		);
+		for (const start of [0, 1000]) {
+			yield* insertEvents(
+				Array.from({ length: 750 }, (_, event): MediaEvent => ({
+					properties,
+					entityId: id,
+					slug: "progress",
+					occurredAt: at(start + event),
+					id: `${id}-progress-${start + event}`,
+				})),
+			);
+		}
 	}
 });
 
@@ -176,7 +178,7 @@ layer(
 				expect(
 					folded.find(({ subjectEntityId }) => subjectEntityId === "movie-9")?.events,
 				).toHaveLength(165);
-				expect(calls).toEqual({ links: 1, items: 2, events: 14, subjects: 1, inventories: 1 });
+				expect(calls).toEqual({ links: 1, items: 2, events: 1, subjects: 1, inventories: 1 });
 			}),
 	);
 
@@ -187,20 +189,20 @@ layer(
 			expect(
 				folded.find(({ subjectEntityId }) => subjectEntityId === "movie-0")?.relationships,
 			).toHaveLength(1);
-			expect(calls).toEqual({ links: 1, items: 2, events: 6, subjects: 1, inventories: 1 });
+			expect(calls).toEqual({ links: 1, items: 2, events: 1, subjects: 1, inventories: 1 });
 		}),
 	);
 
 	test.effect("reads each subject with more than a page of history alone, page by page", () =>
 		Effect.gen(function* () {
-			expect((yield* run(heavy)).calls).toEqual({ links: 1, events: 250, subjects: 1 });
+			expect((yield* run(heavy)).calls).toEqual({ links: 1, events: 20, subjects: 1 });
 		}),
 	);
 
 	test.effect("judges coverage over an inventory of more than a page, read on alone", () =>
 		Effect.gen(function* () {
 			const { calls, subjects: folded } = yield* compare(["show-0", "show-long"]);
-			expect(calls).toMatchObject({ episodes: 2, inventories: 1 });
+			expect(calls).toMatchObject({ episodes: 1, inventories: 1 });
 			expect(
 				folded
 					.find(({ subjectEntityId }) => subjectEntityId === "show-long")
