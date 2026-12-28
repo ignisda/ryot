@@ -102,10 +102,10 @@ export const providerDetailsPart = Effect.fnUntraced(function* (
 	limitBytes: number,
 ) {
 	const details = yield* decodeDetails(value);
-	if (continuation === undefined && (jsonByteLength(details) ?? 0) <= limitBytes) {
+	const { childEntities = [], ...repeated } = details;
+	if (continuation === undefined && childEntities.length === 0) {
 		return details;
 	}
-	const { childEntities = [], ...repeated } = details;
 	const fingerprint = childrenFingerprint(childEntities);
 	const resumed =
 		continuation === undefined

@@ -631,7 +631,7 @@ export default defineProvider({
       key => host.getCachedValue(key),
     ).pipe(Effect.as({
       name: input.externalId, properties: {},
-      childEntities: Array.from({ length: 300 }, (_, index) => ({
+      childEntities: Array.from({ length: 1000 }, (_, index) => ({
         externalId: String(index), name: Object.keys(input).join(), entitySchemaSlug: "part",
         properties: { text: "a".repeat(20 * 1024) },
       })),
@@ -673,7 +673,7 @@ export default defineProvider({
 					expect(output.childEntities[0]?.name).toBe("externalId");
 					continuation = output.childContinuation;
 				} while (continuation !== undefined);
-				expect(sent).toEqual(Array.from({ length: 300 }, (_, index) => String(index)));
+				expect(sent).toEqual(Array.from({ length: 1000 }, (_, index) => String(index)));
 				for (const context of [
 					{ operation: "resolve", input: { value: "id" } },
 					{ query: "native result" },
