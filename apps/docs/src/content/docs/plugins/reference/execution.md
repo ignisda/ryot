@@ -216,6 +216,7 @@ them.
   page, and any other with `readFoldRows`. Rows come in no particular order.
 - Read one subject whose event count you don't know with `readFoldRows`. It lists the event IDs with
   `loadIds`, a query without the joins, and then loads each event once by passing IDs to `loadPage`.
+  Each row includes the event's `id`.
   `readFoldSubjects` passes `undefined` instead of IDs when the events fit on one page; load every event
   of the subjects then.
 
