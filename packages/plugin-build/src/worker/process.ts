@@ -19,10 +19,17 @@ export const preferAsOomVictim = (pid: number) =>
 			)
 		: Effect.void;
 
-const proportionalBytes = (memory: string) => {
-	const match = /^Pss:\s+(\d+)\s+kB$/m.exec(memory);
-	return match?.[1] ? Number(match[1]) * 2 ** 10 : 0;
-};
+const proportionalBytes = (memory: string) =>
+	[...memory.matchAll(/^Pss:\s+(\d+)\s+kB$/gm)].reduce(
+		(total, match) => total + Number(match[1]) * 2 ** 10,
+		0,
+	);
+
+// Linux before 4.14 lists each mapping in smaps but has no smaps_rollup with their sum.
+const readProportionalMemory = (fs: FileSystem.FileSystem, pid: number) =>
+	fs
+		.readFileString(`/proc/${pid}/smaps_rollup`)
+		.pipe(Effect.catch(() => fs.readFileString(`/proc/${pid}/smaps`)));
 
 const childPids = (fs: FileSystem.FileSystem, pid: number) =>
 	fs.readFileString(`/proc/${pid}/task/${pid}/children`).pipe(
@@ -59,20 +66,20 @@ const descendantsTotal = (
 		Effect.map((values) => values.reduce((total, value) => total + value, 0)),
 	);
 
-const processTreeTotal = (
+const processTreeTotal = <E>(
 	fs: FileSystem.FileSystem,
 	pid: number,
-	file: string,
+	read: (pid: number) => Effect.Effect<string, E>,
 	parse: (contents: string) => number,
 ) =>
-	fs.readFileString(`/proc/${pid}/${file}`).pipe(
+	read(pid).pipe(
 		Effect.option,
 		Effect.flatMap(
 			Option.match({
 				onNone: () => Effect.succeed(Option.none<number>()),
 				onSome: (contents) =>
 					descendantsTotal(fs, pid, new Set([pid]), (childPid) =>
-						fs.readFileString(`/proc/${childPid}/${file}`).pipe(
+						read(childPid).pipe(
 							Effect.map(parse),
 							Effect.orElseSucceed(() => 0),
 						),
@@ -91,11 +98,11 @@ const cpuMilliseconds = (stat: string) => {
 
 /** Linux proportional set size of a process tree; none when the root's procfs entry is gone. */
 export const processTreeMemoryBytes = (fs: FileSystem.FileSystem, pid: number) =>
-	processTreeTotal(fs, pid, "smaps_rollup", proportionalBytes);
+	processTreeTotal(fs, pid, (member) => readProportionalMemory(fs, member), proportionalBytes);
 
 /** Linux CPU time used by a process tree's live processes; none when the root's procfs entry is gone. */
 export const processTreeCpuMs = (fs: FileSystem.FileSystem, pid: number) =>
-	processTreeTotal(fs, pid, "stat", cpuMilliseconds);
+	processTreeTotal(fs, pid, (member) => fs.readFileString(`/proc/${member}/stat`), cpuMilliseconds);
 
 export const superviseProcessMemory = <E>(
 	fs: FileSystem.FileSystem,

@@ -7,7 +7,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Command;
 
 use libc::{SYS_landlock_create_ruleset, SYS_landlock_restrict_self};
-use ryot_sandboxd::protocol::Tier;
+use ryot_sandboxd::protocol::{MissingConfinement, Tier};
 use serde_json::{Value, json};
 
 const PROBE: &str = "RYOT_CONFINEMENT_PROBE";
@@ -45,10 +45,12 @@ fn confinement_probe_child() {
         assert_eq!(libc::getrlimit(libc::RLIMIT_CORE, &mut core), 0);
         report.insert("core_limit", json!(core.rlim_max));
     }
-    let fallback = std::env::var(PROBE).as_deref() == Ok("fallback");
     assert_eq!(
         ryot_sandboxd::confine::lock_down().expect("lock down"),
-        fallback
+        MissingConfinement {
+            seccomp: false,
+            landlock: std::env::var(PROBE).as_deref() == Ok("fallback"),
+        }
     );
     if std::env::var(PROBE).as_deref() == Ok("abort") {
         std::process::abort();
@@ -334,8 +336,17 @@ fn the_sidecar_serves_while_confined_with_an_empty_environment() {
 }
 
 fn intercept(command: &mut Command, syscall: i64, errno: i32) {
+    intercept_matching(command, syscall, Vec::new(), errno);
+}
+
+fn intercept_matching(
+    command: &mut Command,
+    syscall: i64,
+    rules: Vec<seccompiler::SeccompRule>,
+    errno: i32,
+) {
     let filter: seccompiler::BpfProgram = seccompiler::SeccompFilter::new(
-        BTreeMap::from([(syscall, Vec::new())]),
+        BTreeMap::from([(syscall, rules)]),
         seccompiler::SeccompAction::Allow,
         seccompiler::SeccompAction::Errno(errno as u32),
         if cfg!(target_arch = "x86_64") {
@@ -357,20 +368,40 @@ fn intercept(command: &mut Command, syscall: i64, errno: i32) {
     }
 }
 
+/// Answers PR_GET_SECCOMP as a kernel built without seccomp does.
+fn hide_seccomp(command: &mut Command) {
+    let query = seccompiler::SeccompCondition::new(
+        0,
+        seccompiler::SeccompCmpArgLen::Dword,
+        seccompiler::SeccompCmpOp::Eq,
+        libc::PR_GET_SECCOMP as u64,
+    )
+    .and_then(|condition| seccompiler::SeccompRule::new(vec![condition]))
+    .expect("rule");
+    intercept_matching(command, libc::SYS_prctl, vec![query], libc::EINVAL);
+}
+
 #[test]
-fn uses_seccomp_alone_only_when_landlock_is_missing() {
-    for missing in [false, true] {
+fn serves_without_the_protections_its_kernel_lacks() {
+    for (landlock, seccomp) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut command = support::command(Tier::Core, &[]);
-        if missing {
+        if landlock {
             intercept(&mut command, SYS_landlock_create_ruleset, libc::ENOSYS);
         }
+        if seccomp {
+            hide_seccomp(&mut command);
+            intercept(&mut command, libc::SYS_close_range, libc::ENOSYS);
+        }
         let mut sidecar = support::attach(command);
-        assert_eq!(sidecar.seccomp_only, missing);
+        assert_eq!(
+            sidecar.missing_confinement,
+            MissingConfinement { seccomp, landlock }
+        );
         assert_eq!(
             sidecar
-                .execute(Tier::Core, "export default () => 'confined'", Value::Null)
+                .execute(Tier::Core, "export default () => 'served'", Value::Null)
                 .value(),
-            json!("confined")
+            json!("served")
         );
     }
 }

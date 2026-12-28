@@ -78,7 +78,7 @@ layer(live, { excludeTestServices: true })((test) => {
 					expect(yield* connection.next).toEqual({
 						type: "ready",
 						generation: 7,
-						seccompOnly: false,
+						missingConfinement: { seccomp: false, landlock: false },
 						heapHeadroomBytes: SANDBOX_LIMITS.sidecar.heapHeadroomBytes,
 					});
 					const source = "export default async (input, host) => await host.call('echo', input);";
@@ -138,7 +138,7 @@ layer(live, { excludeTestServices: true })((test) => {
 				expect(yield* connection.next).toEqual({
 					type: "ready",
 					generation: 9,
-					seccompOnly: false,
+					missingConfinement: { seccomp: false, landlock: false },
 					heapHeadroomBytes: SANDBOX_LIMITS.sidecar.heapHeadroomBytes,
 				});
 				const start = Effect.fnUntraced(function* (
@@ -237,7 +237,7 @@ layer(live, { excludeTestServices: true })((test) => {
 				expect(yield* connection.next).toEqual({
 					type: "ready",
 					generation: 11,
-					seccompOnly: false,
+					missingConfinement: { seccomp: false, landlock: false },
 					heapHeadroomBytes: SANDBOX_LIMITS.sidecar.heapHeadroomBytes,
 				});
 				if (process.platform === "linux") {
@@ -325,13 +325,13 @@ layer(live, { excludeTestServices: true })((test) => {
 				expect(yield* first.next).toEqual({
 					type: "ready",
 					generation: 21,
-					seccompOnly: false,
+					missingConfinement: { seccomp: false, landlock: false },
 					heapHeadroomBytes: SANDBOX_LIMITS.sidecar.heapHeadroomBytes,
 				});
 				expect(yield* second.next).toEqual({
 					type: "ready",
 					generation: 22,
-					seccompOnly: false,
+					missingConfinement: { seccomp: false, landlock: false },
 					heapHeadroomBytes: SANDBOX_LIMITS.sidecar.heapHeadroomBytes,
 				});
 				expect(yield* liveUserCore).toBe(2);

@@ -13,8 +13,9 @@ use crate::execute::{Executor, HEAP_HEADROOM_BYTES, set_escalation, set_running}
 use crate::os::{ResidentMemory, lower_thread_priority};
 use crate::outbox::Outbox;
 use crate::protocol::{
-    Assembled, Assembly, ChunkedType, DrainReason, Finished, FramingError, Inbound, Lane, Outbound,
-    Outcome, Phase, Run, decode_inbound, inbound_type, read_frame, valid_handle,
+    Assembled, Assembly, ChunkedType, DrainReason, Finished, FramingError, Inbound, Lane,
+    MissingConfinement, Outbound, Outcome, Phase, Run, decode_inbound, inbound_type, read_frame,
+    valid_handle,
 };
 use crate::registry::{Entry, Registry, StopCause};
 use crate::snapshots::Snapshot;
@@ -366,7 +367,7 @@ pub fn serve(
     snapshot: Snapshot,
     resident: ResidentMemory,
     socket: UnixStream,
-    seccomp_only: bool,
+    missing_confinement: MissingConfinement,
 ) -> i32 {
     let outbox = Outbox::default();
     let writer = socket.try_clone().expect("clone socket");
@@ -424,7 +425,7 @@ pub fn serve(
     outbox.control(&Outbound::Ready {
         generation: shared.config.generation,
         heap_headroom_bytes: HEAP_HEADROOM_BYTES,
-        seccomp_only,
+        missing_confinement,
     });
     let reader = Reader {
         shared,

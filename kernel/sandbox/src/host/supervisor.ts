@@ -595,7 +595,11 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 											) {
 												return yield* startupError();
 											}
-											if (ready.seccompOnly) {
+											if (ready.missingConfinement.seccomp) {
+												yield* Effect.logWarning(
+													"This Linux kernel has no seccomp, so plugins run with much weaker isolation. See https://docs.ryot.io/self-hosting/deployment#plugin-runtime-requirements",
+												);
+											} else if (ready.missingConfinement.landlock) {
 												yield* Effect.logWarning(
 													"Landlock is unavailable. The sandbox is running with seccomp alone and has one fewer layer of isolation.",
 												);

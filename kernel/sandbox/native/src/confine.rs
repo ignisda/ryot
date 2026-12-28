@@ -1,10 +1,14 @@
 use std::collections::BTreeMap;
+use std::os::fd::RawFd;
 
 use landlock::{ABI, Access, AccessFs, AccessNet, Ruleset, RulesetAttr, RulesetStatus};
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
     SeccompRule, TargetArch,
 };
+
+use crate::descriptors::close_range;
+use crate::protocol::MissingConfinement;
 
 const ALLOWED_SYSCALLS: &[i64] = &[
     libc::SYS_brk,
@@ -87,19 +91,28 @@ pub fn harden_process() -> Result<(), String> {
             std::io::Error::last_os_error()
         ));
     }
-    // SAFETY: closing descriptors above the inherited socket has no memory-safety preconditions.
-    if unsafe { libc::syscall(libc::SYS_close_range, 4_u32, u32::MAX, 0_u32) } != 0 {
-        return Err(format!(
-            "closing inherited descriptors failed: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-    Ok(())
+    close_range(4, RawFd::MAX)
+        .map_err(|error| format!("closing inherited descriptors failed: {error}"))
 }
 
-/// Run before spawning threads so every worker inherits the restrictions. Returns true for seccomp alone.
-pub fn lock_down() -> Result<bool, String> {
-    // The crate maps unexpected ABI probe failures to NotImplemented. Only ENOSYS permits fallback.
+/// Applies every protection this kernel implements and returns the ones it lacks. Must run before
+/// any thread starts so every worker inherits the restrictions.
+pub fn lock_down() -> Result<MissingConfinement, String> {
+    let missing = MissingConfinement {
+        seccomp: seccomp_missing()?,
+        landlock: landlock_missing()?,
+    };
+    if !missing.landlock {
+        enforce_landlock()?;
+    }
+    if !missing.seccomp {
+        enforce_seccomp()?;
+    }
+    Ok(missing)
+}
+
+/// The crate maps unexpected ABI probe failures to NotImplemented. Only ENOSYS means missing.
+fn landlock_missing() -> Result<bool, String> {
     const LANDLOCK_CREATE_RULESET_VERSION: u32 = 1;
     // SAFETY: the version query takes a null attribute pointer and zero size.
     let abi = unsafe {
@@ -110,16 +123,30 @@ pub fn lock_down() -> Result<bool, String> {
             LANDLOCK_CREATE_RULESET_VERSION,
         )
     };
-    if abi < 0 {
-        let error = std::io::Error::last_os_error();
-        if error.raw_os_error() != Some(libc::ENOSYS) {
-            return Err(format!("Landlock ABI query failed: {error}"));
-        }
-    } else {
-        enforce_landlock()?;
+    if abi >= 0 {
+        return Ok(false);
     }
-    enforce_seccomp()?;
-    Ok(abi < 0)
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ENOSYS) {
+        Ok(true)
+    } else {
+        Err(format!("Landlock ABI query failed: {error}"))
+    }
+}
+
+/// `prctl` reports EINVAL only on a kernel built without seccomp. The `seccomp` syscall is no
+/// evidence: a container policy can hide it on a kernel that has it.
+fn seccomp_missing() -> Result<bool, String> {
+    // SAFETY: PR_GET_SECCOMP takes no arguments.
+    if unsafe { libc::prctl(libc::PR_GET_SECCOMP, 0, 0, 0, 0) } >= 0 {
+        return Ok(false);
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::EINVAL) {
+        Ok(true)
+    } else {
+        Err(format!("seccomp query failed: {error}"))
+    }
 }
 
 fn enforce_landlock() -> Result<(), String> {

@@ -259,7 +259,7 @@ struct GenerationFrame {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     heap_headroom_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    seccomp_only: Option<bool>,
+    missing_confinement: Option<MissingConfinement>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -415,12 +415,20 @@ pub enum Inbound {
     Part(Part),
 }
 
+/// Linux protections the host kernel does not implement, so the sidecar runs without them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MissingConfinement {
+    pub seccomp: bool,
+    pub landlock: bool,
+}
+
 #[derive(Debug)]
 pub enum Outbound {
     Ready {
         generation: u32,
         heap_headroom_bytes: u64,
-        seccomp_only: bool,
+        missing_confinement: MissingConfinement,
     },
     HostCall {
         generation: u32,
@@ -648,12 +656,12 @@ pub fn decode_outbound(payload: &[u8]) -> Result<Outbound, PayloadError> {
                 reason: None,
                 handle: None,
                 heap_headroom_bytes: Some(heap_headroom_bytes),
-                seccomp_only: Some(seccomp_only),
+                missing_confinement: Some(missing_confinement),
                 ..
             } => Ok(Outbound::Ready {
                 generation,
                 heap_headroom_bytes,
-                seccomp_only,
+                missing_confinement,
             }),
             _ => Err(invalid("ready carries unexpected fields")),
         },
@@ -663,7 +671,7 @@ pub fn decode_outbound(payload: &[u8]) -> Result<Outbound, PayloadError> {
                 reason: Some(reason),
                 handle: None,
                 heap_headroom_bytes: None,
-                seccomp_only: None,
+                missing_confinement: None,
                 ..
             } => {
                 let reason = match reason.as_str() {
@@ -681,7 +689,7 @@ pub fn decode_outbound(payload: &[u8]) -> Result<Outbound, PayloadError> {
                 reason: Some(reason),
                 handle: Some(handle),
                 heap_headroom_bytes: None,
-                seccomp_only: None,
+                missing_confinement: None,
                 ..
             } if reason == "termination-ignored" && valid_handle(&handle) => {
                 Ok(Outbound::Fatal { generation, handle })
@@ -813,14 +821,14 @@ pub fn encode_outbound(frame: &Outbound) -> Vec<u8> {
         Outbound::Ready {
             generation,
             heap_headroom_bytes,
-            seccomp_only,
+            missing_confinement,
         } => to_json(&GenerationFrame {
             kind: FrameType::Ready,
             generation: *generation,
             reason: None,
             handle: None,
             heap_headroom_bytes: Some(*heap_headroom_bytes),
-            seccomp_only: Some(*seccomp_only),
+            missing_confinement: Some(*missing_confinement),
         }),
         Outbound::Draining { generation, reason } => to_json(&GenerationFrame {
             kind: FrameType::Draining,
@@ -834,7 +842,7 @@ pub fn encode_outbound(frame: &Outbound) -> Vec<u8> {
             ),
             handle: None,
             heap_headroom_bytes: None,
-            seccomp_only: None,
+            missing_confinement: None,
         }),
         Outbound::Fatal { generation, handle } => to_json(&GenerationFrame {
             kind: FrameType::Fatal,
@@ -842,7 +850,7 @@ pub fn encode_outbound(frame: &Outbound) -> Vec<u8> {
             reason: Some("termination-ignored".to_owned()),
             handle: Some(handle.clone()),
             heap_headroom_bytes: None,
-            seccomp_only: None,
+            missing_confinement: None,
         }),
         Outbound::HostCall {
             generation,
