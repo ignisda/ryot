@@ -146,6 +146,7 @@ const unresolvedDetail = (
 };
 
 const migrateAsset = (
+	session: DatabaseSession["Service"],
 	s3: S3Service["Service"],
 	repository: ManagedAssetsRepository["Service"],
 	asset: LegacyS3AssetReference,
@@ -180,14 +181,16 @@ const migrateAsset = (
 		const key = `permanent/${ownerNamespace(asset.userId)}_${sha256}.${extension}`;
 
 		yield* s3.writeObject(key, yield* s3.openObject(asset.key), contentType);
-		yield* repository.registerPermanentOwnedObject({
-			key,
-			size,
-			sha256,
-			contentType,
-			provider: "s3",
-			ownerUserId: UserId.make(asset.userId),
-		});
+		yield* session.transaction(
+			repository.registerPermanentOwnedObject({
+				key,
+				size,
+				sha256,
+				contentType,
+				provider: "s3",
+				ownerUserId: UserId.make(asset.userId),
+			}),
+		);
 		return { key, reason: null };
 	}).pipe(Effect.catchCause(() => Effect.succeed(failed("copy-failed"))));
 
@@ -231,7 +234,7 @@ export const migrateLegacyS3Assets = Effect.gen(function* () {
 	const retainedKeys = new Set<string>();
 	const unresolved: MigrationReportDetail[] = [];
 	for (const asset of references.values()) {
-		const { reason, key: replacement } = yield* migrateAsset(s3, repository, asset);
+		const { reason, key: replacement } = yield* migrateAsset(session, s3, repository, asset);
 		if (replacement === null) {
 			retainedKeys.add(asset.key);
 			unresolved.push(unresolvedDetail(asset, reason));
