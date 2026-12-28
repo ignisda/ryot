@@ -4,10 +4,16 @@ import {
 	type FoldEventChange,
 	type FoldRun,
 	type FoldValueResult,
+	readFoldRows,
 	readFoldSubjects,
 } from "@ryot-io/plugin-backend-sdk/folds";
 import { Array, Effect } from "@ryot-io/plugin-kit/effect";
-import { foldSubjectRows, readAllPages, type Recipe } from "@ryot-io/plugin-kit/ryotql";
+import {
+	foldSubjectRows,
+	MAX_PAGE_ROWS,
+	readAllPages,
+	type Recipe,
+} from "@ryot-io/plugin-kit/ryotql";
 
 import { consumptionEventSlugs } from "../shared/consumption-projection";
 import { consumptionRollup } from "../shared/consumption-rollup";
@@ -27,11 +33,11 @@ import { absorbFoldValues, MediaFoldValue } from "./fold/history";
 import { foldMediaHistory, replayReadsInventory } from "./fold/incremental";
 import {
 	mediaFoldEpisodicRecipes,
+	mediaFoldEventIdsRecipe,
 	mediaFoldEventsRecipe,
 	mediaFoldLatestEpisodeCompletionRecipe,
 	mediaFoldLibraryLinksRecipe,
 	mediaFoldSubjectsRecipe,
-	pageSize,
 } from "./fold/recipes";
 import { MediaSandboxError } from "./lib/failures";
 
@@ -72,23 +78,32 @@ const terminalStatuses = new Set(["ended", "canceled", "cancelled"]);
 type EventFilter = {
 	readonly from?: string;
 	readonly until?: string;
-	readonly entityId?: string;
 	readonly runs?: ReadonlyArray<string>;
 	readonly slugs?: ReadonlyArray<string>;
+	readonly entityIds?: ReadonlyArray<string>;
 };
 
-const eventsPage = (
-	host: ScriptHost,
-	subjectEntityIds: ReadonlyArray<string>,
-	filter: EventFilter,
-	after: string | undefined,
-) =>
-	executeRyotqlRecipe(
-		host.executeRyotql,
-		mediaFoldEventsRecipe,
-		{ ...filter, subjectEntityIds },
-		{ pages: { events: { after } } },
-	);
+const eventsRead = (host: ScriptHost, filter: EventFilter) => ({
+	pageSize: MAX_PAGE_ROWS,
+	loadIds: (subjectEntityIds: ReadonlyArray<string>, after: string | undefined) =>
+		executeRyotqlRecipe(
+			host.executeRyotql,
+			mediaFoldEventIdsRecipe,
+			{ ...filter, subjectEntityIds },
+			{ pages: { eventIds: { after } } },
+		),
+	loadPage: (
+		subjectEntityIds: ReadonlyArray<string>,
+		ids: undefined | ReadonlyArray<string>,
+		after: string | undefined,
+	) =>
+		executeRyotqlRecipe(
+			host.executeRyotql,
+			mediaFoldEventsRecipe,
+			{ ...filter, subjectEntityIds, ...(ids === undefined ? {} : { ids }) },
+			{ pages: { events: { after } } },
+		),
+});
 
 type Subject = Recipe.Success<typeof mediaFoldSubjectsRecipe>[number];
 
@@ -129,8 +144,7 @@ const loadRun = ({ replaying, subjectEntityIds }: FoldRun<MediaFoldValue>, host:
 		});
 		const subjects = new Map(rows.map((row) => [row.id, row]));
 		const history = yield* readFoldSubjects({
-			pageSize,
-			loadPage: (ids, after) => eventsPage(host, ids, {}, after),
+			...eventsRead(host, {}),
 			counts: rows.map(({ id, events }) => ({ id, count: events })),
 		});
 		const { items: libraryLinks } = yield* readAllPages((after) =>
@@ -215,12 +229,9 @@ const foldSubject = (
 		if (!subject) {
 			return yield* new MediaSandboxError({ message: "Fold subject is unavailable" });
 		}
-		const ownRows = <Row extends Parameters<typeof foldSubjectRows>[1][number]>(
-			rows: ReadonlyArray<Row>,
-		) => foldSubjectRows([subjectEntityId], rows).get(subjectEntityId) ?? [];
 		const events = (filter: EventFilter) =>
-			readAllPages((after) => eventsPage(host, [subjectEntityId], filter, after)).pipe(
-				Effect.map(({ items }) => ownRows(items)),
+			readFoldRows({ ...eventsRead(host, filter), subjectEntityIds: [subjectEntityId] }).pipe(
+				Effect.map((rows) => rows.get(subjectEntityId) ?? []),
 			);
 		const episodic = episodicOf(subject);
 		const { renameId, value: previous } = absorbFoldValues(
@@ -234,14 +245,14 @@ const foldSubject = (
 			changes: input.changes,
 			subject: historySubject(subject),
 			reads: {
-				runs: ({ runs, entityId }) => events({ runs, entityId, slugs: consumptionEventSlugs }),
-				completions: ({ until, entityId }) => events({ until, entityId, slugs: ["complete"] }),
+				runs: ({ runs, entityIds }) => events({ runs, entityIds, slugs: consumptionEventSlugs }),
+				completions: ({ until, entityIds }) => events({ until, entityIds, slugs: ["complete"] }),
 				history:
 					input.changes === null
 						? Effect.succeed(run.history.get(subjectEntityId) ?? [])
 						: events({}),
-				entity: ({ from, entityId }) =>
-					events({ entityId, slugs: consumptionEventSlugs, ...(from === null ? {} : { from }) }),
+				consumption: ({ from, entityIds }) =>
+					events({ entityIds, slugs: consumptionEventSlugs, ...(from === null ? {} : { from }) }),
 				inventory:
 					inventory !== undefined || episodic === undefined
 						? Effect.succeed(inventory ?? [])
@@ -264,7 +275,11 @@ const foldSubject = (
 						mediaFoldEventsRecipe,
 						{ from, excluded, slugs: consumptionEventSlugs, subjectEntityIds: [subjectEntityId] },
 						{ pages: { events: { limit } } },
-					).pipe(Effect.map(({ items }) => ownRows(items))),
+					).pipe(
+						Effect.map(
+							({ items }) => foldSubjectRows([subjectEntityId], items).get(subjectEntityId) ?? [],
+						),
+					),
 			},
 		});
 		const summary = run.summaries.get(subjectEntityId);

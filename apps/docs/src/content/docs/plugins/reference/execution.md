@@ -190,6 +190,12 @@ IDs to new ones.
 
 `foldChangeImages` splits a change list into retracted and added images.
 
+You can return up to about 40 MB of `events` and `rollups`. When they do not fit one result, `defineFold`
+returns them in parts and the kernel runs the fold again for each part, so a very long history takes
+several runs. The kernel writes them together. Every run must therefore return the same `value`,
+`changes` and `relationships` for the same history, so don't put the current time or a random ID in
+them.
+
 ### Incremental correctness
 
 - Incremental results must equal a full replay of the same history, so keep in `value` what an
@@ -203,10 +209,13 @@ IDs to new ones.
   and bounds as parameters. A read over several subjects also selects
   `foldEventSubjectSelection(event, folds)`, and `foldSubjectRows(subjectEntityIds, rows)` from
   the same module groups its rows under each subject they belong to.
-- Do not page one query over every subject: each page would scan every subject's events again. Count
-  each replaying subject's events in one query, then pass the counts to `readFoldSubjects` from
-  `@ryot-io/plugin-backend-sdk/folds`. It reads together the subjects whose rows share a page, and
-  alone each with more than a page.
+- Do not page one query over every subject: each page would join and sort every subject's events
+  again. Count each replaying subject's events in one query, then pass the counts to
+  `readFoldSubjects` from `@ryot-io/plugin-backend-sdk/folds`, with `MAX_PAGE_ROWS` from
+  `@ryot-io/plugin-kit/ryotql` as the `pageSize`. It reads together the subjects whose rows share a
+  page, and any other with `readFoldRows`. Rows come in no particular order.
+- Read one subject whose event count you don't know with `readFoldRows`. It lists the event IDs with
+  `loadIds`, a query without the joins, and then loads each event once by passing IDs to `loadPage`.
 
 ### Time-dependent results
 

@@ -3,6 +3,7 @@ import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecy
 import {
 	FOLD_LIMITS,
 	FoldAbsorbed,
+	type FoldCursor,
 	FoldEventImage,
 	FoldOutput,
 	foldRollupSlots,
@@ -100,8 +101,6 @@ export type FoldWriter = {
 
 type Consumed = { readonly eventId: string; readonly version: number };
 
-type Results = ReadonlyArray<{ readonly prepared: Prepared; readonly item: FoldSubjectOutput }>;
-
 type Binding = NonNullable<
 	Effect.Success<ReturnType<Effect.Success<typeof makeFoldScripts>["resolve"]>>
 >;
@@ -124,6 +123,17 @@ type RollupRow = ReturnType<typeof foldRollupSlots> & {
 	readonly rowKey: string;
 	readonly subjectEntityId: string;
 };
+
+/**
+ * A `split` result came in several parts, each from its own read of the history. It `disagrees` when
+ * they differ in what each must repeat.
+ */
+type Results = ReadonlyArray<{
+	readonly split: boolean;
+	readonly disagrees: boolean;
+	readonly prepared: Prepared;
+	readonly item: FoldSubjectOutput;
+}>;
 
 type Target = {
 	readonly id: string;
@@ -204,6 +214,10 @@ const rollupRow = (prefix: string) =>
 const RUN_CAPACITY = FOLD_LIMITS.inputBytes - JSON.stringify({ subjects: [] }).length + 1;
 
 const failure = (message: string) => new FoldFailed({ message });
+
+/** What every part of a subject's result repeats. */
+const repeatedOutput = ({ value, changes, relationships }: FoldSubjectOutput) =>
+	stableStringify([value, changes, relationships]);
 
 const asDbError = Effect.mapError((error: { readonly message: string }) =>
 	error instanceof DbError ? error : new DbError({ message: error.message }),
@@ -785,14 +799,21 @@ export class Folds extends Context.Service<Folds>()(
 				} satisfies DomainLifecycleCommand;
 			});
 
-			const execute = Effect.fnUntraced(function* (run: Run, lane: ExecutionLane) {
+			const executePart = Effect.fnUntraced(function* (
+				run: Run,
+				lane: ExecutionLane,
+				after: undefined | FoldCursor,
+			) {
 				const result = yield* calls.run(
 					{
 						lane,
 						principal: run.binding.principal,
-						contextBytes: FOLD_LIMITS.inputBytes,
 						executionId: `fold-${yield* random.uuidV4()}`,
-						input: { subjects: run.subjects.map(({ input }) => input) },
+						contextBytes: FOLD_LIMITS.inputBytes + (after ? (jsonByteLength({ after }) ?? 0) : 0),
+						input: {
+							...(after ? { after } : {}),
+							subjects: run.subjects.map(({ input }) => input),
+						},
 					},
 					FoldOutput,
 				);
@@ -801,17 +822,47 @@ export class Folds extends Context.Service<Folds>()(
 						`Fold failed with ${result.error.kind} during ${result.error.phase}: ${result.error.message}`,
 					);
 				}
-				const { output } = result;
-				if (output.subjects.length !== run.subjects.length) {
+				return result.output;
+			});
+
+			/** Runs the script, again for each further part when its outputs do not fit one result. */
+			const execute = Effect.fnUntraced(function* (run: Run, lane: ExecutionLane) {
+				const parts = [yield* executePart(run, lane, undefined)];
+				for (let next = parts[0]?.next; next !== undefined; next = parts.at(-1)?.next) {
+					if (parts.length === FOLD_LIMITS.parts) {
+						return yield* failure(`Fold outputs exceed ${FOLD_LIMITS.parts} parts`);
+					}
+					parts.push(yield* executePart(run, lane, next));
+				}
+				const bySubject = parts.map(
+					({ subjects }) => new Map(subjects.map((item) => [item.subjectEntityId, item])),
+				);
+				if (
+					parts.some(({ subjects }) => subjects.length !== run.subjects.length) ||
+					bySubject.some((part) => part.size !== run.subjects.length)
+				) {
 					return yield* failure("Fold must return one result per subject");
 				}
 				return yield* Effect.forEach(run.subjects, (prepared) => {
-					const item = output.subjects.find(
-						({ subjectEntityId }) => subjectEntityId === prepared.entry.subject.entityId,
+					const items = bySubject.flatMap(
+						(part) => part.get(prepared.entry.subject.entityId) ?? [],
 					);
-					return item
-						? Effect.succeed({ item, prepared })
-						: failure("Fold must return one result per subject");
+					const [item] = items;
+					if (item === undefined) {
+						return failure("Fold must return one result per subject");
+					}
+					return Effect.succeed({
+						prepared,
+						split: parts.length > 1,
+						disagrees: new Set(items.map(repeatedOutput)).size > 1,
+						item: {
+							...item,
+							events: items.flatMap(({ events }) => events),
+							rollups: Object.fromEntries(
+								items.flatMap(({ rollups = {} }) => Object.entries(rollups)),
+							),
+						},
+					});
 				});
 			});
 
@@ -909,9 +960,11 @@ export class Folds extends Context.Service<Folds>()(
 			/**
 			 * Writes a run's results in the writer's transaction and applies the changes they ask for. A
 			 * subject whose value another fold wrote since the run read it is lost and runs again from the
-			 * new state. One that asks for changes again while only this fold's own writes marked it since
-			 * this fold wrote it, at the revision `written` expects, is marked failed. Returns the written
-			 * subjects' revisions.
+			 * new state. So is one that any write marked when its result is split, since its parts may have
+			 * read different histories, or asks for changes, since it may have read part of that write. One
+			 * that asks for changes again while only this fold's own writes marked it since this fold wrote
+			 * it, at the revision `written` expects, is marked failed. Returns the written subjects'
+			 * revisions.
 			 */
 			const commitRun = Effect.fnUntraced(function* (
 				transaction: WriteTransaction,
@@ -923,20 +976,28 @@ export class Folds extends Context.Service<Folds>()(
 				const ids = run.subjects.map(({ entry }) => entry.subject.entityId).sort();
 				const timeZone = yield* reportingTimeZone(run.userId);
 				yield* lockSubjects(ids);
-				const versions = new Map(
+				const stored = new Map(
 					(yield* session.run((db) =>
-						db.execute<{ version: number; targetId: string }>(
-							sql`select target_id as "targetId", value_version as version from derived_value
+						db.execute<{ version: number; revision: number; targetId: string }>(
+							sql`select target_id as "targetId", value_version as version, revision from derived_value
 							where user_id = ${run.userId} and plugin_id = ${run.pluginId} and kind = 'subject'
 								and target_id in (${foldValuesSql(ids)})
 							order by target_id for update`,
 							"objects",
 						),
-					)).map((row) => [row.targetId, row.version]),
+					)).map((row) => [row.targetId, row]),
 				);
-				const current = results.filter(
-					({ prepared }) => versions.get(prepared.entry.subject.entityId) === prepared.version,
-				);
+				const isCurrent = ({ item, split, prepared }: Results[number]) => {
+					const row = stored.get(prepared.entry.subject.entityId);
+					return (
+						row?.version === prepared.version &&
+						(row.revision === prepared.revision || (!split && item.changes.length === 0))
+					);
+				};
+				const current = results.filter(isCurrent);
+				if (current.some(({ disagrees }) => disagrees)) {
+					return yield* failure("Fold parts disagree about the same history");
+				}
 				const kept = current.filter(
 					({ item, prepared }) =>
 						item.changes.length > 0 &&
@@ -955,10 +1016,9 @@ export class Folds extends Context.Service<Folds>()(
 					revisions,
 					kept: subjectIds(kept),
 					lost: subjectIds(
-						results.filter(({ prepared }) => {
-							const version = versions.get(prepared.entry.subject.entityId);
-							return version !== undefined && version !== prepared.version;
-						}),
+						results.filter(
+							(result) => stored.has(result.prepared.entry.subject.entityId) && !isCurrent(result),
+						),
 					),
 				};
 			});
@@ -966,9 +1026,9 @@ export class Folds extends Context.Service<Folds>()(
 			/**
 			 * Folds the user's subjects that have work, with no transaction open while a script runs: each
 			 * run reads its subjects' stored state without locks, runs the script, and writes its results in
-			 * a short transaction. A subject another fold wrote meanwhile runs again from the new state, and
-			 * so does every subject the written changes queued, until none is left. Returns whether it wrote
-			 * any subject.
+			 * a short transaction. A lost subject runs again from the new state, at most `FOLD_LIMITS.reruns`
+			 * times before the fold fails and leaves it pending, and so does every subject the written changes
+			 * queued, until none is left. Returns whether it wrote any subject.
 			 */
 			const fold = Effect.fn("Folds.fold")(function* (
 				input: {
@@ -980,6 +1040,7 @@ export class Folds extends Context.Service<Folds>()(
 				writer: FoldWriter,
 			) {
 				const written = new Map<string, number>();
+				const lost = new Map<string, number>();
 				const kept: Array<string> = [];
 				let entityIds = input.entityIds;
 				while (entityIds.length > 0) {
@@ -1014,13 +1075,20 @@ export class Folds extends Context.Service<Folds>()(
 						}
 						kept.push(...value.kept);
 						for (const entityId of value.lost) {
-							next.add(EntityId.make(entityId));
+							const reruns = lost.get(entityId) ?? 0;
+							lost.set(entityId, reruns + 1);
+							if (reruns < FOLD_LIMITS.reruns) {
+								next.add(EntityId.make(entityId));
+							}
 						}
 					}
 					entityIds = [...next].sort();
 				}
 				if (kept.length > 0) {
 					return yield* failure("Fold kept changing its own events");
+				}
+				if ([...lost.values()].some((times) => times > FOLD_LIMITS.reruns)) {
+					return yield* failure("Fold subjects changed every time they folded");
 				}
 				return written.size > 0;
 			}, asDbError);

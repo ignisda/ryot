@@ -19,6 +19,7 @@ import {
 	jsonPath,
 	literal,
 	lte,
+	MAX_PAGE_ROWS,
 	neq,
 	not,
 	parameters,
@@ -43,7 +44,6 @@ import { mediaFoldEvents, mediaFolds } from "../../shared/media-schema-slugs";
 import { catalogMessage } from "../../shared/messages.generated";
 import { ProgressCompletion } from "./events";
 
-export const pageSize = 100;
 const subjectsParameter = {
 	type: "array",
 	validation: { required: true },
@@ -71,7 +71,7 @@ export const mediaFoldSubjectsRecipe = (() => {
 		map: ({ subjects }) => Result.succeed(subjects.items),
 		queries: {
 			subjects: selectedRows(subject, {
-				limit: pageSize,
+				limit: MAX_PAGE_ROWS,
 				orderBy: [ascending(column(subject, "id"))],
 				where: inArray(column(subject, "id"), inputParameters.list("subjectEntityIds")),
 				selection: {
@@ -111,16 +111,14 @@ const listed = (label: Parameters<typeof catalogMessage>[0], description: string
 	items: { description, type: "string" as const, label: catalogMessage("query-parameter.id") },
 });
 
-/**
- * The subjects' fold events with the subjects each belongs to and the completion each one's projection
- * records, each set parameter adding one condition, in pages of up to 100.
- */
-export const mediaFoldEventsRecipe = (() => {
+const foldEventRecipes = (() => {
 	const inputParameters = parameters({
 		fields: {
 			subjectEntityIds: subjectsParameter,
 			excluded: listed("query-parameter.events", "Events to leave out"),
 			slugs: listed("query-parameter.event-schemas", "Event schemas to read"),
+			entityIds: listed("query-parameter.entities", "Entities whose events to read"),
+			ids: listed("query-parameter.events", "Events to read, all of them when unset"),
 			runs: listed("query-parameter.source-runs", "Source runs the events came from"),
 			from: {
 				type: "datetime",
@@ -132,63 +130,80 @@ export const mediaFoldEventsRecipe = (() => {
 				description: "Latest occurrence to read",
 				label: catalogMessage("query-parameter.until"),
 			},
-			entityId: {
-				type: "string",
-				description: "Entity whose events to read",
-				label: catalogMessage("query-parameter.entity"),
-			},
 		},
 	});
 	const event = table("event", "foldEvent");
 	const entity = table("entity", "foldEventEntity");
-	return defineRecipe({
-		parameters: inputParameters.schema,
-		map: ({ events }) => Result.succeed(events),
-		queries: {
-			events: selectedRows(event, {
-				limit: pageSize,
-				orderBy: [ascending(column(event, "id"))],
-				joins: [join("inner", entity, eq(column(entity, "id"), column(event, "entityId")))],
-				selection: {
-					...foldEventImageSelection(event, entity),
-					...foldEventSubjectSelection(event, mediaFolds),
-					completion: selectedField(
-						castJson(jsonPath(column(event, "projection"), "completion")),
-						Schema.NullOr(ProgressCompletion),
-					),
-				},
-				where: and(
-					foldSubjectEventPredicate(event, {
-						folds: mediaFolds,
-						events: mediaFoldEvents,
-						subjects: inputParameters.list("subjectEntityIds"),
-					}),
-					inputParameters.whenSet(
-						"slugs",
-						inArray(column(event, "eventSchemaSlug"), inputParameters.list("slugs")),
-					),
-					inputParameters.whenSet(
-						"entityId",
-						eq(column(event, "entityId"), inputParameters.value("entityId")),
-					),
-					inputParameters.whenSet(
-						"from",
-						gte(column(event, "occurredAt"), inputParameters.value("from")),
-					),
-					inputParameters.whenSet(
-						"until",
-						lte(column(event, "occurredAt"), inputParameters.value("until")),
-					),
-					inputParameters.whenSet("runs", inArray(sourceRun(event), inputParameters.list("runs"))),
-					inputParameters.whenSet(
-						"excluded",
-						not(inArray(column(event, "id"), inputParameters.list("excluded"))),
-					),
-				),
-			}),
-		},
-	});
+	const where = and(
+		foldSubjectEventPredicate(event, {
+			folds: mediaFolds,
+			events: mediaFoldEvents,
+			subjects: inputParameters.list("subjectEntityIds"),
+		}),
+		inputParameters.whenSet("ids", inArray(column(event, "id"), inputParameters.list("ids"))),
+		inputParameters.whenSet(
+			"slugs",
+			inArray(column(event, "eventSchemaSlug"), inputParameters.list("slugs")),
+		),
+		inputParameters.whenSet(
+			"entityIds",
+			inArray(column(event, "entityId"), inputParameters.list("entityIds")),
+		),
+		inputParameters.whenSet(
+			"from",
+			gte(column(event, "occurredAt"), inputParameters.value("from")),
+		),
+		inputParameters.whenSet(
+			"until",
+			lte(column(event, "occurredAt"), inputParameters.value("until")),
+		),
+		inputParameters.whenSet("runs", inArray(sourceRun(event), inputParameters.list("runs"))),
+		inputParameters.whenSet(
+			"excluded",
+			not(inArray(column(event, "id"), inputParameters.list("excluded"))),
+		),
+	);
+	const page = { where, limit: MAX_PAGE_ROWS, orderBy: [ascending(column(event, "id"))] } as const;
+	return {
+		ids: defineRecipe({
+			parameters: inputParameters.schema,
+			map: ({ eventIds }) => Result.succeed(eventIds),
+			queries: {
+				eventIds: selectedRows(event, {
+					...page,
+					selection: { id: selectedField(column(event, "id"), Schema.String) },
+				}),
+			},
+		}),
+		events: defineRecipe({
+			parameters: inputParameters.schema,
+			map: ({ events }) => Result.succeed(events),
+			queries: {
+				events: selectedRows(event, {
+					...page,
+					joins: [join("inner", entity, eq(column(entity, "id"), column(event, "entityId")))],
+					selection: {
+						...foldEventImageSelection(event, entity),
+						...foldEventSubjectSelection(event, mediaFolds),
+						completion: selectedField(
+							castJson(jsonPath(column(event, "projection"), "completion")),
+							Schema.NullOr(ProgressCompletion),
+						),
+					},
+				}),
+			},
+		}),
+	};
 })();
+
+/**
+ * The subjects' fold events with the subjects each belongs to and the completion each one's projection
+ * records, each set parameter adding one condition, page by page.
+ */
+export const mediaFoldEventsRecipe = foldEventRecipes.events;
+
+/** The IDs of what `mediaFoldEventsRecipe` reads, without its joins. */
+export const mediaFoldEventIdsRecipe = foldEventRecipes.ids;
 
 const subjectParameter = {
 	type: "string",
@@ -234,6 +249,8 @@ export const mediaFoldLatestEpisodeCompletionRecipe = (() => {
 	});
 })();
 
+const inventoryIncludeRows = 100;
+
 const episodicRecipes = (config: EpisodicKindConfig) => {
 	const inventoryParameters = parameters({ fields: { subjectEntityId: subjectParameter } });
 	const inventoriesParameters = parameters({ fields: { subjectEntityIds: subjectsParameter } });
@@ -266,7 +283,7 @@ const episodicRecipes = (config: EpisodicKindConfig) => {
 			map: ({ episodes }) => Result.succeed(episodes),
 			queries: {
 				episodes: selectedRows(inventoryEpisode, {
-					limit: pageSize,
+					limit: MAX_PAGE_ROWS,
 					where: inventoryScope.where,
 					orderBy: [ascending(column(inventoryEpisode, "id"))],
 					selection: { id: selectedField(column(inventoryEpisode, "id"), Schema.String) },
@@ -281,13 +298,13 @@ const episodicRecipes = (config: EpisodicKindConfig) => {
 				}),
 			},
 		}),
-		/** The subjects, each with its first 100 required episodes and whether it has more. */
+		/** The subjects, each with its first required episodes and whether it has more. */
 		inventories: defineRecipe({
 			parameters: inventoriesParameters.schema,
 			map: ({ inventories }) => Result.succeed(inventories.items),
 			queries: {
 				inventories: selectedRows(inventoryParent, {
-					limit: pageSize,
+					limit: MAX_PAGE_ROWS,
 					orderBy: [ascending(column(inventoryParent, "id"))],
 					selection: { id: selectedField(column(inventoryParent, "id"), Schema.String) },
 					where: inArray(
@@ -296,7 +313,7 @@ const episodicRecipes = (config: EpisodicKindConfig) => {
 					),
 					include: {
 						episodes: selectedInclude(inventoryEpisode, {
-							limit: pageSize,
+							limit: inventoryIncludeRows,
 							joins: inventoryScope.joins,
 							where: inventoryScope.where,
 							orderBy: [ascending(column(inventoryEpisode, "id"))],
@@ -346,7 +363,7 @@ export const mediaFoldEpisodicRecipes = [showEpisodicKindConfig, podcastEpisodic
 	episodicRecipes,
 );
 
-/** The subjects' links into the user's media library, in pages of up to 100. */
+/** The subjects' links into the user's media library, page by page. */
 export const mediaFoldLibraryLinksRecipe = (() => {
 	const inputParameters = parameters({ fields: { subjectEntityIds: subjectsParameter } });
 	const subject = table("entity", "foldLibrarySubject");
@@ -356,7 +373,7 @@ export const mediaFoldLibraryLinksRecipe = (() => {
 		map: ({ links }) => Result.succeed(links),
 		queries: {
 			links: selectedRows(subject, {
-				limit: pageSize,
+				limit: MAX_PAGE_ROWS,
 				joins: [library.join],
 				orderBy: [ascending(column(library.link, "id"))],
 				where: inArray(column(subject, "id"), inputParameters.list("subjectEntityIds")),
