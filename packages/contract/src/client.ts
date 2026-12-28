@@ -1,16 +1,24 @@
 import type { Effect } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
-import { HttpApiClient, type HttpApiEndpoint, type HttpApiGroup } from "effect/http-api";
+import { HttpApi, HttpApiClient, type HttpApiEndpoint, type HttpApiGroup } from "effect/http-api";
 
 import { RyotHttpApi, type RyotHttpApiGroups } from "./contract";
 
 export type RequestHeaders = Record<string, string>;
 
+/** Minor releases add response fields, and an installed client must keep working with a newer server. */
+const newerServer = { onExcessProperty: "ignore" } as const;
+
+const ClientHttpApi = RyotHttpApi.annotate(HttpApi.SuccessParseOptions, newerServer).annotate(
+	HttpApi.ErrorParseOptions,
+	newerServer,
+);
+
 export const makeContractClient = (
 	baseUrl: string,
 	headers: RequestHeaders = {},
 ): ReturnType<typeof HttpApiClient.make<"ryot", RyotHttpApiGroups>> =>
-	HttpApiClient.make(RyotHttpApi, {
+	HttpApiClient.make(ClientHttpApi, {
 		baseUrl,
 		...(Object.keys(headers).length
 			? { transformClient: HttpClient.mapRequest(HttpClientRequest.setHeaders(headers)) }
