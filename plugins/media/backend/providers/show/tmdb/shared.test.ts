@@ -220,7 +220,7 @@ describe("show.tmdb sandbox script", () => {
 			}),
 	);
 
-	it.effect("fetches seasons through show appends in chunks of at most twenty", () =>
+	it.effect("fetches seasons through show appends in chunks of at most five", () =>
 		Effect.gen(function* () {
 			const requests: URL[] = [];
 			const host = makeTvHost(
@@ -229,15 +229,29 @@ describe("show.tmdb sandbox script", () => {
 					show: {
 						id: 1,
 						name: "Long Runner",
-						seasons: Array.from({ length: 25 }, (_, index) => ({
+						seasons: Array.from({ length: 12 }, (_, index) => ({
 							id: 100 + index,
 							season_number: index,
 						})),
 					},
 					appended: Object.fromEntries(
-						Array.from({ length: 25 }, (_, index) => [
+						Array.from({ length: 12 }, (_, index) => [
 							`season/${index}`,
-							{ episodes: [], season_number: index, name: `Season ${index}` },
+							{
+								season_number: index,
+								name: `Season ${index}`,
+								air_date: `20${10 + index}-01-01`,
+								episodes: [
+									{
+										runtime: 30,
+										id: 1000 + index,
+										episode_number: 1,
+										name: `Opener ${index}`,
+										air_date: `20${10 + index}-01-02`,
+									},
+									{ id: 0, episode_number: 2, name: "Without an ID" },
+								],
+							},
 						]),
 					),
 				},
@@ -258,11 +272,31 @@ describe("show.tmdb sandbox script", () => {
 					searchParams.get("append_to_response")?.split(","),
 				),
 			).toEqual([
-				Array.from({ length: 20 }, (_, index) => `season/${index}`),
-				Array.from({ length: 5 }, (_, index) => `season/${index + 20}`),
+				["season/0", "season/1", "season/2", "season/3", "season/4"],
+				["season/5", "season/6", "season/7", "season/8", "season/9"],
+				["season/10", "season/11"],
 			]);
-			expect(result.childEntities?.map(({ name, externalId }) => [name, externalId])).toEqual(
-				Array.from({ length: 25 }, (_, index) => [`Season ${index}`, String(100 + index)]),
+			expect(result.properties).toMatchObject({ totalSeasons: 12, totalEpisodes: 12 });
+			expect(result.childEntities).toMatchObject(
+				Array.from({ length: 12 }, (_, index) => ({
+					name: `Season ${index}`,
+					externalId: String(100 + index),
+					entitySchemaSlug: "show-season",
+					properties: { seasonNumber: index, releaseDate: `20${10 + index}-01-01` },
+					childEntities: [
+						{
+							name: `Opener ${index}`,
+							entitySchemaSlug: "show-episode",
+							externalId: String(1000 + index),
+							properties: {
+								runtime: 30,
+								episodeNumber: 1,
+								seasonNumber: index,
+								publishDate: `20${10 + index}-01-02`,
+							},
+						},
+					],
+				})),
 			);
 		}),
 	);
@@ -573,8 +607,11 @@ describe("show.tmdb sandbox script", () => {
 						networks: [],
 						name: "Series",
 						production_companies: [],
-						seasons: [{ id: 101, season_number: 1 }],
 						created_by: [{ id: 13, name: "Creator" }],
+						seasons: [1, 2, 3, 4, 5, 6].map((number) => ({
+							id: 100 + number,
+							season_number: number,
+						})),
 					},
 					appended: {
 						credits: { crew: [], cast: [{ id: 11, name: "Regular" }] },
@@ -586,9 +623,15 @@ describe("show.tmdb sandbox script", () => {
 									episode_number: 1,
 									guest_stars: [{ id: 9 }, { id: 10 }, { id: 10 }, { id: 11 }],
 								},
-								{ id: 1012, episode_number: 2, guest_stars: [{ id: 10 }, { id: 11 }] },
-								{ id: 1013, episode_number: 3, guest_stars: [{ id: 11 }] },
+								{ id: 1012, episode_number: 2, guest_stars: [{ id: 11 }] },
 							],
+						},
+						...Object.fromEntries(
+							[2, 3, 4, 5].map((number) => [`season/${number}`, { episodes: [] }]),
+						),
+						"season/6": {
+							season_number: 6,
+							episodes: [{ id: 1061, episode_number: 1, guest_stars: [{ id: 10 }, { id: 11 }] }],
 						},
 						aggregate_credits: {
 							crew: [
@@ -670,6 +713,42 @@ describe("show.tmdb sandbox script", () => {
 					relationshipProperties: { roles: [], creditKinds: ["crew"], roleCodes: ["creator"] },
 				});
 			}),
+	);
+
+	it.effect.each([
+		{
+			label: "an early season omits its guest stars",
+			episodes: (season: number) => [
+				{ id: 1000 + season, ...(season === 1 ? {} : { guest_stars: [] }) },
+			],
+		},
+		{ episodes: () => [], label: "no season has episodes" },
+	])("leaves a cast member unclassified when $label", ({ episodes }) =>
+		Effect.gen(function* () {
+			const seasons = [1, 2, 3, 4, 5, 6];
+			const host = makeTvHost("1", {
+				show: {
+					id: 1,
+					name: "Series",
+					seasons: seasons.map((season) => ({ id: 100 + season, season_number: season })),
+				},
+				appended: {
+					aggregate_credits: { crew: [], cast: [{ id: 9, name: "Actor", total_episode_count: 2 }] },
+					...Object.fromEntries(
+						seasons.map((season) => [`season/${season}`, { episodes: episodes(season) }]),
+					),
+				},
+			});
+			const result = yield* runProviderTest(
+				"details",
+				provider.operations.details,
+				{ externalId: "1" },
+				host,
+			);
+			const [actor] = relatedGroup(result, "person-to-show")?.entities ?? [];
+			expect(actor?.externalId).toBe("9");
+			expect(actor?.relationshipProperties).not.toHaveProperty("isGuest");
+		}),
 	);
 
 	it.effect("classifies localized show posters and episode stills", () =>
