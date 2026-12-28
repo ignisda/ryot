@@ -65,14 +65,19 @@ type FoldedSubject<Value> = {
 /**
  * The part of a run's outputs after `after` that one result can carry, beside what every part repeats.
  * Rows go in key order within each subject, so parts of the same history neither repeat nor skip one,
- * and an event's projection stays with the rollup rows of its key.
+ * and an event's projection stays with the rollup rows of its key. However much is repeated, a part has
+ * room for some rows, so large values do not split a small result into more parts than a run may have.
  */
 const outputPart = (
 	subjects: ReadonlyArray<FoldSubjectOutput>,
 	after: undefined | FoldCursor,
 ): FoldOutput => {
 	const withoutRows = subjects.map((subject) => ({ ...subject, events: [], rollups: {} }));
-	let bytes = jsonByteLength(withoutRows) ?? 0;
+	const room = Math.max(
+		FOLD_LIMITS.partBytes - (jsonByteLength(withoutRows) ?? 0),
+		FOLD_LIMITS.partBytes / 8,
+	);
+	let bytes = 0;
 	let last: undefined | FoldCursor;
 	let next: undefined | FoldCursor;
 	const start = after
@@ -96,7 +101,7 @@ const outputPart = (
 			if (after && index === start && compareCodeUnits(key, after.key) <= 0) {
 				continue;
 			}
-			if (last && bytes + size > FOLD_LIMITS.partBytes) {
+			if (last && bytes + size > room) {
 				next = last;
 				break;
 			}

@@ -185,6 +185,41 @@ it.effect("returns outputs too large for one result in parts that hold every row
 	}),
 );
 
+it.effect("returns a small result whole beside values that alone pass the size of a part", () =>
+	Effect.gen(function* () {
+		const text = "x".repeat(FOLD_LIMITS.valueBytes * 0.95);
+		const heavy = defineFold({
+			slug: "heavy",
+			name: "Heavy",
+			load: () => Effect.void,
+			update: () => Effect.die("unused"),
+			value: Schema.Struct({ text: Schema.String }),
+			events: [{ owner: { kind: "self" }, eventSchemaSlug: "progress" }],
+			subjects: [{ entityProperties: [], owner: { kind: "self" }, entitySchemaSlug: "bed" }],
+			replay: ({ subjectEntityId }) =>
+				Effect.succeed({
+					changes: [],
+					value: { text },
+					relationships: [],
+					events: ["a", "b"].map((id) => ({
+						properties: {},
+						eventId: EventId.make(`${subjectEntityId}-${id}`),
+					})),
+				}),
+		});
+		const subjects = Array.from({ length: 13 }, (_, index) => ({
+			value: null,
+			absorbed: [],
+			changes: null,
+			subjectEntityId: EntityId.make(`bed-${index}`),
+		}));
+		const output = yield* heavy.run({ subjects }, defineSandboxTestHost(heavy.manifest, {}));
+		expect(jsonByteLength(output) ?? 0).toBeGreaterThan(FOLD_LIMITS.partBytes);
+		expect(output.next).toBeUndefined();
+		expect(output.subjects.flatMap(({ events }) => events)).toHaveLength(26);
+	}),
+);
+
 const page = <Row>(items: ReadonlyArray<Row>, nextCursor: null | string) => ({
 	items,
 	pageInfo: { nextCursor, hasMore: nextCursor !== null },

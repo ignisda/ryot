@@ -190,7 +190,7 @@ IDs to new ones.
 
 `foldChangeImages` splits a change list into retracted and added images.
 
-You can return any number of `events` and `rollups`. When they do not fit one result, `defineFold`
+You can return up to about 40 MB of `events` and `rollups`. When they do not fit one result, `defineFold`
 returns them in parts and the kernel runs the fold again for each part, so a very long history takes
 several runs. The kernel writes them together. Every run must therefore return the same `value`,
 `changes` and `relationships` for the same history, so don't put the current time or a random ID in
