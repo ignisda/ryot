@@ -24,7 +24,7 @@ import { IngestionExecution } from "#modules/imports/execution-service";
 import {
 	ingestionTestRun,
 	ingestionTestScope,
-	ingestionTestSource,
+	ingestionTestState,
 } from "#modules/imports/ingestion.test-support";
 import {
 	IntegrationConfirmationError,
@@ -75,7 +75,6 @@ const rootCase = (
 		const reasons: Array<undefined | ImportRunFailureReason> = [];
 		const issues: IngestionIssue[] = [];
 		const finished: unknown[] = [];
-		const storedInputs: Array<{ owner: string; outputs: ReadonlyArray<Uint8Array> }> = [];
 		const commits: unknown[] = [];
 		const logged: string[] = [];
 		const instance = WorkflowInstance.initial(ProcessIntegrationRunWorkflow, payload.runId);
@@ -107,16 +106,12 @@ const rootCase = (
 				cleanup: () => Effect.void,
 				runControl: () => Effect.sync(() => run),
 				awaitTurn: options.awaitTurn ?? (() => Effect.void),
+				recoverInput: () => Effect.succeed(ingestionTestState),
 				confirmBatches: () => options.beforeSettle?.() ?? Effect.void,
 				recordSourceIssue: (_scope, issue) =>
 					Effect.sync(() => {
 						issues.push(issue);
 						return true;
-					}),
-				recoverInput: () =>
-					Effect.succeed({
-						...ingestionTestSource,
-						sourcePayload: { ...ingestionTestSource.sourcePayload, integrationContext: {} },
 					}),
 				findRun: () =>
 					Effect.sync(() => ({
@@ -163,17 +158,7 @@ const rootCase = (
 					}),
 				),
 			}),
-			Layer.mock(ExecutionFileStore)({
-				retain: () => Effect.void,
-				release: () => Effect.void,
-				materializeInputs: (artifactOwnerExecutionId) =>
-					Effect.succeed({ artifactOwnerExecutionId }),
-				materializeOutputs: (owner, outputs) =>
-					Effect.sync(() => {
-						storedInputs.push({ owner, outputs });
-						return ["durable-input-handle"];
-					}),
-			}),
+			Layer.mock(ExecutionFileStore)({ release: () => Effect.void }),
 			Layer.mock(ScriptExecutionService)({
 				executeWorkflow: (input) =>
 					Effect.sync(() => {
@@ -204,7 +189,7 @@ const rootCase = (
 				new Set([Logger.make<unknown, void>(({ logLevel }) => void logged.push(logLevel))]),
 			),
 		);
-		return { logged, issues, commits, reasons, finished, executions, settlements, storedInputs };
+		return { logged, issues, commits, reasons, finished, executions, settlements };
 	});
 
 it.effect(
@@ -212,22 +197,15 @@ it.effect(
 	() =>
 		Effect.gen(function* () {
 			const result = yield* rootCase("pending");
-			expect(result.storedInputs).toEqual([
-				{
-					owner: `${rootPayload.runId}-import`,
-					outputs: [
-						new TextEncoder().encode('{"apiKey":"private-credential","integrationContext":{}}'),
-					],
-				},
-			]);
 			expect(result.executions).toEqual([
 				objectContaining({
 					lane: "background",
 					executionId: `${rootPayload.runId}-import`,
-					scriptId: ingestionTestSource.workflowScriptId,
-					pluginRevision: ingestionTestSource.pluginRevision,
+					scriptId: ingestionTestState.workflowScriptId,
+					pluginRevision: ingestionTestState.pluginRevision,
+					grants: { files: {}, artifactOwnerExecutionId: `${rootPayload.runId}-import` },
 					input: objectContaining({
-						sourcePayloadHandle: "durable-input-handle",
+						sourcePayloadHandle: "source-payload",
 						plan: { selection: {}, operation: "fixture" },
 					}),
 				}),

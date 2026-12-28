@@ -32,10 +32,7 @@ import { AuthRepository } from "#modules/accounts/auth/repository";
 import { ManagedAssetsService } from "#modules/assets/storage/managed-assets";
 import { DefinitionCatalog } from "#modules/definitions/catalog";
 import { makeDefinitionRepositoryTestLayer } from "#modules/definitions/repository.test-support";
-import {
-	ingestionTestRevision,
-	ingestionTestSource,
-} from "#modules/imports/ingestion.test-support";
+import { ingestionTestRevision, ingestionTestState } from "#modules/imports/ingestion.test-support";
 import type { ImportSourceExecutionSettings } from "#modules/imports/runtime/source-state";
 import { ImportSourceStateStore } from "#modules/imports/runtime/source-state-store";
 import { ImportRunError } from "#modules/imports/runtime/workflow-errors";
@@ -368,15 +365,15 @@ const hostFunctionsLayer = (
 											new ImportRunError({ message: "Admitted source state is unavailable" }),
 										);
 									}
-									const { namedArtifactPaths: _namedArtifactPaths, ...source } =
-										ingestionTestSource;
 									return Effect.succeed({
-										...source,
-										files: {},
+										...ingestionTestState,
 										pluginRevision: ingestionTestRevision,
-										sourcePayload: { ...source.sourcePayload, integrationId: "int-trusted" },
 										executionSettings: options.executionSettings?.(scope.runId) ?? {
 											userSettings: {},
+										},
+										sourcePayload: {
+											...ingestionTestState.sourcePayload,
+											integrationId: "int-trusted",
 										},
 									});
 								}),

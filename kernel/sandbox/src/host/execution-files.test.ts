@@ -51,32 +51,6 @@ layer(artifactStoreLayer)((test) => {
 				);
 			}),
 	);
-
-	test.effect("materializes immutable content-addressed input grants", () =>
-		Effect.gen(function* () {
-			const root = yield* ArtifactRoot;
-			const path = yield* Path.Path;
-			const fs = yield* FileSystem.FileSystem;
-			const store = yield* ExecutionFileStore;
-			const first = path.join(root, "first.csv");
-			const second = path.join(root, "second.csv");
-			yield* fs.writeFileString(first, "same content");
-			yield* fs.writeFileString(second, "same content");
-
-			const grants = yield* store.materializeInputs("workflow-1", "orchestrator-1", {
-				artifactPath: first,
-				namedArtifactPaths: { history: second },
-			});
-
-			expect(grants.artifactOwnerExecutionId).toBe("workflow-1");
-			expect(grants.artifactPath).toBe(grants.namedArtifactPaths?.["history"]);
-			expect(grants.artifactPath).not.toBe(first);
-			if (grants.artifactPath === undefined) {
-				throw new Error("Artifact path was not materialized");
-			}
-			expect(yield* fs.readFileString(grants.artifactPath)).toBe("same content");
-		}),
-	);
 });
 
 const harness = withLayer(artifactStoreLayer);
@@ -110,42 +84,38 @@ harness.effect("keeps opaque output handles while any workflow reference remains
 	}),
 );
 
-harness.effect("rejects symlinked input artifacts before publishing grants", () =>
-	Effect.gen(function* () {
-		const root = yield* ArtifactRoot;
-		const path = yield* Path.Path;
-		const fs = yield* FileSystem.FileSystem;
-		const store = yield* ExecutionFileStore;
-		const source = path.join(root, "source.csv");
-		const linked = path.join(root, "linked.csv");
-		yield* fs.writeFileString(source, "content");
-		yield* fs.symlink(source, linked);
+harness.effect(
+	"loads a stored input once, and again after its file is lost, until its owner releases it",
+	() =>
+		Effect.gen(function* () {
+			const root = yield* ArtifactRoot;
+			const path = yield* Path.Path;
+			const fs = yield* FileSystem.FileSystem;
+			const store = yield* ExecutionFileStore;
+			let loads = 0;
+			const input = store.materializeInput(
+				"workflow-1",
+				"checksum",
+				Effect.sync(() => {
+					loads++;
+					return new TextEncoder().encode("records");
+				}),
+			);
 
-		const result = yield* Effect.exit(
-			store.materializeInputs("workflow-1", "orchestrator-1", { artifactPath: linked }),
-		);
-		expect(result._tag).toBe("Failure");
-	}),
-);
+			const [first] = yield* Effect.all([input, input], { concurrency: "unbounded" });
+			expect(yield* fs.readFileString(first)).toBe("records");
+			expect(loads).toBe(1);
 
-harness.effect("rejects input artifacts beneath a symlinked ancestor", () =>
-	Effect.gen(function* () {
-		const root = yield* ArtifactRoot;
-		const path = yield* Path.Path;
-		const fs = yield* FileSystem.FileSystem;
-		const store = yield* ExecutionFileStore;
-		const outside = yield* fs.makeTempDirectory({ prefix: "ryot-artifact-outside-" });
-		const source = path.join(outside, "source.csv");
-		const linkedDirectory = path.join(root, "linked");
-		yield* fs.writeFileString(source, "content");
-		yield* fs.symlink(outside, linkedDirectory);
+			for (const entry of yield* fs.readDirectory(root)) {
+				yield* fs.remove(path.join(root, entry), { recursive: true });
+			}
+			expect(yield* fs.readFileString(yield* input)).toBe("records");
+			expect(loads).toBe(2);
 
-		const result = yield* Effect.exit(
-			store.materializeInputs("workflow-1", "orchestrator-1", {
-				artifactPath: path.join(linkedDirectory, "source.csv"),
-			}),
-		);
-		expect(result._tag).toBe("Failure");
-		yield* fs.remove(outside, { force: true, recursive: true });
-	}),
+			yield* store.retain("workflow-1", "child-1");
+			yield* store.release("workflow-1", "child-1");
+			expect(yield* fs.exists(first)).toBe(true);
+			yield* store.release("workflow-1", "workflow-1");
+			expect(yield* fs.exists(first)).toBe(false);
+		}),
 );

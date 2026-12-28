@@ -13,7 +13,7 @@ import {
 	ingestionTestItem,
 	ingestionTestRun,
 	ingestionTestScope,
-	ingestionTestSource,
+	ingestionTestState,
 } from "@ryot-io/kernel-backend/modules/imports/ingestion.test-support";
 import {
 	IntegrationConfirmationError,
@@ -180,9 +180,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 				Layer.mock(PluginUserSettingsReader)({}),
 				Layer.mock(SandboxPluginScriptResolver)({}),
 				Layer.mock(ImportWorkflowPinning)({ release: () => Effect.void }),
-				Layer.mock(ImportSourceStateStore)({
-					materialize: () => Effect.succeed(ingestionTestSource),
-				}),
+				Layer.mock(ImportSourceStateStore)({ load: () => Effect.succeed(ingestionTestState) }),
 				Layer.mock(IngestionCaptures)({
 					stopWrites: () => Effect.void,
 					cleanup: () =>
@@ -246,7 +244,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 					executeWorkflow: (input) =>
 						Effect.gen(function* () {
 							expect(input.scriptId).toBe<unknown>(run.pins?.scriptId);
-							expect(input.pluginRevision).toEqual(ingestionTestSource.pluginRevision);
+							expect(input.pluginRevision).toEqual(ingestionTestState.pluginRevision);
 							expect(input.subject).toEqual<unknown>({
 								type: "user",
 								integrationId: run.integrationId,

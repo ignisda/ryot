@@ -30,7 +30,7 @@ import {
 	ingestionTestNow,
 	ingestionTestRun,
 	ingestionTestScope,
-	ingestionTestSource,
+	ingestionTestState,
 } from "./ingestion.test-support";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 
@@ -44,6 +44,8 @@ const command = rootLifecycleCommand({
 	initiator: { kind: "user", id: ingestionTestScope.userId },
 	executionId: AutomationExecutionId.make(ingestionTestScope.runId),
 });
+const files = { export: { byteSize: 10, checksum: "checksum", locator: "stored-export" } };
+
 const rootCase = (
 	status: "running" | "cancelling",
 	sealed: boolean,
@@ -85,24 +87,11 @@ const rootCase = (
 						return true;
 					}),
 			}),
-			Layer.mock(IngestionCaptures)({
-				recover: () => Effect.void,
-				stage: () => Effect.succeed("staged-input-handle"),
-			}),
+			Layer.mock(IngestionCaptures)({ recover: () => Effect.void }),
 			Layer.mock(ImportSourceStateStore)({
-				materialize: () => Effect.succeed(ingestionTestSource),
+				load: () => Effect.succeed({ ...ingestionTestState, files }),
 			}),
-			Layer.mock(ExecutionFileStore)({
-				retain: () => Effect.void,
-				release: () => Effect.void,
-				materializeInputs: (owner, _reference, grants) =>
-					Effect.succeed({
-						artifactOwnerExecutionId: owner,
-						...(grants.namedArtifactPaths
-							? { namedArtifactPaths: { ...grants.namedArtifactPaths } }
-							: {}),
-					}),
-			}),
+			Layer.mock(ExecutionFileStore)({ release: () => Effect.void }),
 			Layer.mock(ScriptExecutionService)({
 				executeWorkflow: (input) => {
 					const call = Effect.sync(() => calls.push(input));
@@ -130,7 +119,7 @@ const rootCase = (
 	});
 
 it.effect(
-	"passes the accepted plan and opaque admitted input, then completes a sealed successful no-op",
+	"passes the accepted plan and the stored input files, then completes a sealed successful no-op",
 	() =>
 		Effect.gen(function* () {
 			const result = yield* rootCase("running", true, "none");
@@ -138,13 +127,14 @@ it.effect(
 				objectContaining({
 					scriptId: "script-1",
 					executionId: "run-1-import",
+					grants: { files, artifactOwnerExecutionId: "run-1-import" },
 					subject: {
 						type: "user",
 						userId: ingestionTestScope.userId,
 						importRunId: ingestionTestScope.runId,
 					},
 					input: objectContaining({
-						sourcePayloadHandle: "staged-input-handle",
+						sourcePayloadHandle: "source-payload",
 						plan: { selection: {}, operation: "fixture" },
 					}),
 				}),

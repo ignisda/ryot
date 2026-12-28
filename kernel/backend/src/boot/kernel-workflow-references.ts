@@ -27,6 +27,7 @@ import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
 import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
 import { DateTime, Effect, Exit, Layer, Result, Schema } from "effect";
 
+import { IngestionPayloads } from "#modules/assets/storage/ingestion-payloads";
 import { principalLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { definitionText } from "#modules/definitions/text";
 import type { EnrichmentRequests } from "#modules/entities/enrichment/requests";
@@ -41,6 +42,7 @@ import {
 	GenericImportChunks,
 } from "#modules/imports/generic-import-workflow";
 import { ImportsRepository } from "#modules/imports/repository";
+import { ImportSourceStateStore } from "#modules/imports/runtime/source-state-store";
 import { IntegrationsRepository } from "#modules/integrations/repository";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
 import {
@@ -110,7 +112,9 @@ export const KernelWorkflowReferencesLive = Layer.effect(
 		const chunks = yield* GenericImportChunks;
 		const captures = yield* IngestionCaptures;
 		const database = yield* DatabaseSession;
+		const payloads = yield* IngestionPayloads;
 		const artifacts = yield* ExecutionFileStore;
+		const sourceStates = yield* ImportSourceStateStore;
 		const integrations = yield* IntegrationsRepository;
 		const pluginRuntime = yield* PluginRuntimeResolver;
 		const executionAuthority = yield* SandboxExecutionAuthority;
@@ -149,7 +153,9 @@ export const KernelWorkflowReferencesLive = Layer.effect(
 				ingestionArtifactGrants(input, subject, grants).pipe(
 					Effect.provideService(ImportsRepository, imports),
 					Effect.provideService(IngestionCaptures, captures),
+					Effect.provideService(IngestionPayloads, payloads),
 					Effect.provideService(ExecutionFileStore, artifacts),
+					Effect.provideService(ImportSourceStateStore, sourceStates),
 					Effect.mapError(
 						(error) =>
 							new SandboxRunError({ kind: "infrastructure", message: unknownToMessage(error) }),

@@ -247,12 +247,12 @@ to `cancelled`.
 ## Resource cleanup
 
 Manual import admission can own a pre-registered sandbox workflow pin, durable source state,
-claimed uploads, materialized input artifacts, and retained artifact references. Normal completion,
+claimed uploads, and the working copies of its input files. Normal completion,
 failure, and cancellation release these resources through durable activities:
 
 - Release the sandbox workflow registration and its revision/configuration pin when the root no
   longer needs it.
-- Release the orchestration and dispatch references that keep sandbox artifacts alive.
+- Release the references that keep sandbox artifacts alive.
 - Remove claimed durable source state.
 - Delete claimed temporary uploads.
 - Remove generated sandbox artifacts after their consumers release them.
@@ -281,6 +281,10 @@ settling it, so it doesn't hold up the deliveries behind it. Manual source state
 admission. Before source code runs, the sandbox workflow registration also retains the matching
 plugin configuration revision. Replay and restart do not resolve current plugin code or
 configuration again. Changes after pinning affect later runs, not the retained run.
+
+A run's uploads, source payload and delivery live in durable storage, and its workflow records only
+their references. Each script gets working copies just before it starts, so a run continues on a
+server that has none of the previous server's local files.
 
 Manual imports capture `executionSettings.userSettings` at admission after defaults are applied.
 Integration runs also capture `executionSettings.integration` with `name`, `providerSpecifics`,

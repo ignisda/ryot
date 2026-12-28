@@ -61,16 +61,17 @@ export const ingestionTestRevision = {
 	revisionId: PluginRevisionId.make("revision-1"),
 	configRevisionId: PluginConfigRevisionId.make("config-1"),
 };
-export const ingestionTestSource = {
+const testSource = {
 	source: "fixture",
 	pluginId: "plugin-1",
-	namedArtifactPaths: {},
 	pluginRevision: ingestionTestRevision,
 	pluginInstallationId: "installation-1",
 	executionSettings: { userSettings: {} },
 	sourcePayload: { apiKey: "private-credential" },
 	workflowScriptId: SandboxScriptId.make("script-1"),
 };
+export const ingestionTestSource = { ...testSource, namedArtifactPaths: {} };
+export const ingestionTestState = { ...testSource, files: {} };
 
 export const ingestionTestItem = (itemIdentity: string, response: ImportItemResult) => ({
 	data: response,

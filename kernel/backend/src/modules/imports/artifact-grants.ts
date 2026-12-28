@@ -1,26 +1,30 @@
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import { INGESTION_CAPTURE_MAX_BYTES } from "@ryot-io/contract/modules/imports/ingestion";
 import {
-	type SandboxExecutionGrants,
 	type SandboxExecutionSubject,
 	sandboxSubjectUserId,
 } from "@ryot-io/contract/modules/scripts/schemas";
 import { ImportRunId } from "@ryot-io/contract/schema/brands";
 import { ingestionArtifactsSchema } from "@ryot-io/plugin-backend-sdk/imports";
 import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
+import type { SandboxExecutionGrants } from "@ryot-io/sandbox/host/invocation";
 import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
 import { Effect, Schema } from "effect";
 
+import { IngestionPayloads } from "#modules/assets/storage/ingestion-payloads";
+import type { ScriptExecutionGrants } from "#modules/scripts/executions/workflow-payload";
+
 import { IngestionCaptures } from "./capture-service";
 import { ImportsRepository } from "./repository";
+import { ImportSourceStateStore, SOURCE_PAYLOAD_HANDLE } from "./runtime/source-state-store";
 
-export const ingestionArtifactGrants = Effect.fn("imports.ingestionArtifactGrants")(function* (
+const requestedArtifacts = Effect.fn("imports.requestedArtifacts")(function* (
 	input: unknown,
 	subject: SandboxExecutionSubject,
-	grants: undefined | SandboxExecutionGrants,
+	grants: undefined | ScriptExecutionGrants,
 ) {
 	if (!isObjectRecord(input)) {
-		return grants;
+		return {};
 	}
 	if (typeof input["artifactHandle"] === "string") {
 		if (!grants?.artifactOwnerExecutionId) {
@@ -29,7 +33,8 @@ export const ingestionArtifactGrants = Effect.fn("imports.ingestionArtifactGrant
 				message: "Artifact owner is unavailable",
 			});
 		}
-		if (input["artifactHandle"].startsWith("staged-")) {
+		const handle = input["artifactHandle"];
+		if (handle === SOURCE_PAYLOAD_HANDLE || handle.startsWith("staged-")) {
 			if (subject.type === "system") {
 				return yield* new SandboxRunError({
 					kind: "invalid-input",
@@ -51,22 +56,25 @@ export const ingestionArtifactGrants = Effect.fn("imports.ingestionArtifactGrant
 					message: "Staged artifact is not owned by this execution",
 				});
 			}
-			const captures = yield* IngestionCaptures;
-			const artifactPath = yield* captures.resolveStaged(
-				{ userId, runId: ImportRunId.make(run.id) },
-				grants.artifactOwnerExecutionId,
-				input["artifactHandle"],
-			);
-			return { ...grants, artifactPath };
+			const scope = { userId, runId: ImportRunId.make(run.id) };
+			const artifactPath =
+				handle === SOURCE_PAYLOAD_HANDLE
+					? yield* (yield* ImportSourceStateStore).materializePayload(scope)
+					: yield* (yield* IngestionCaptures).resolveStaged(
+							scope,
+							grants.artifactOwnerExecutionId,
+							handle,
+						);
+			return { artifactPath };
 		}
 		const artifacts = yield* ExecutionFileStore;
 		const [artifactPath] = yield* artifacts.resolveOutputs(grants.artifactOwnerExecutionId, [
-			input["artifactHandle"],
+			handle,
 		]);
-		return { ...grants, ...(artifactPath ? { artifactPath } : {}) };
+		return artifactPath ? { artifactPath } : {};
 	}
 	if (!isObjectRecord(input["ingestionArtifact"]) && !isObjectRecord(input["ingestionArtifacts"])) {
-		return grants;
+		return {};
 	}
 	const single = input["ingestionArtifact"];
 	const multiple = input["ingestionArtifacts"];
@@ -78,7 +86,7 @@ export const ingestionArtifactGrants = Effect.fn("imports.ingestionArtifactGrant
 	}
 	const request = isObjectRecord(single) ? single : multiple;
 	if (!isObjectRecord(request)) {
-		return grants;
+		return {};
 	}
 	const { runId } = request;
 	const entries: Array<[string, string]> = [];
@@ -138,12 +146,38 @@ export const ingestionArtifactGrants = Effect.fn("imports.ingestionArtifactGrant
 	for (const [key, captureId] of entries) {
 		const artifactPath = yield* captures.materialize(scope, captureId, INGESTION_CAPTURE_MAX_BYTES);
 		if (single !== undefined) {
-			return { ...grants, artifactPath };
+			return { artifactPath };
 		}
 		Object.defineProperty(namedArtifactPaths, key, { enumerable: true, value: artifactPath });
 	}
+	return { namedArtifactPaths };
+});
+
+/** Puts the files a run may read on this server, just before it starts: its execution's stored files and those its input names. */
+export const ingestionArtifactGrants = Effect.fn("imports.ingestionArtifactGrants")(function* (
+	input: unknown,
+	subject: SandboxExecutionSubject,
+	grants: undefined | ScriptExecutionGrants,
+) {
+	const requested: SandboxExecutionGrants = yield* requestedArtifacts(input, subject, grants);
+	if (!grants) {
+		return requested;
+	}
+	const { artifactOwnerExecutionId } = grants;
+	const artifacts = yield* ExecutionFileStore;
+	const payloads = yield* IngestionPayloads;
+	const files = yield* Effect.forEach(Object.entries(grants.files ?? {}), ([key, payload]) =>
+		artifacts
+			.materializeInput(
+				artifactOwnerExecutionId,
+				payload.checksum,
+				payloads.read(payload, payload.byteSize),
+			)
+			.pipe(Effect.map((path) => [key, path] as const)),
+	);
 	return {
-		...grants,
-		namedArtifactPaths: { ...grants?.namedArtifactPaths, ...namedArtifactPaths },
+		...requested,
+		artifactOwnerExecutionId,
+		namedArtifactPaths: { ...Object.fromEntries(files), ...requested.namedArtifactPaths },
 	};
 });

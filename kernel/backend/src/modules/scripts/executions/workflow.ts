@@ -295,7 +295,6 @@ export class SandboxWorkflowPinning extends Context.Service<SandboxWorkflowPinni
 							subject: payload.subject,
 							scriptId: payload.scriptId,
 							executionId: payload.executionId,
-							...(payload.grants ? { grants: payload.grants } : {}),
 						},
 						payload.pluginRevision || subject.type === "automation-run"
 							? "exact"

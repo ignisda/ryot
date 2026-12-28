@@ -1,18 +1,17 @@
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecycle";
-import type { SandboxExecutionGrants } from "@ryot-io/contract/modules/scripts/schemas";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import {
 	type WorkflowReplayJournalEntry,
 	workflowReplayJournalEntrySchema,
 } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
 import { SandboxExecutor } from "@ryot-io/sandbox/host/executor";
+import { declaresSandboxFilesystemGrant } from "@ryot-io/sandbox/host/filesystem-grants";
 import { sandboxInlineDurableCapabilities } from "@ryot-io/sandbox/host/host-execution-policy";
 import { memorySandboxJournal } from "@ryot-io/sandbox/host/pinned-journal";
 import { SandboxRecoveryIdentity } from "@ryot-io/sandbox/host/recovery-store";
 import { SidecarRecoverySuspended } from "@ryot-io/sandbox/host/supervisor";
 import { encodeUnknownJson } from "@ryot-io/ts-utils/json";
-import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { DurableDeferred } from "effect/workflow";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
@@ -28,6 +27,7 @@ import { ExecutableArtifacts } from "../registry/executable-artifacts";
 import { KernelWorkflowReferences } from "../registry/kernel-workflow-references";
 import { SandboxExecutionResult, stampSandboxExecutionError } from "./result";
 import { infrastructureRunError } from "./run-error";
+import type { ScriptExecutionGrants } from "./workflow-payload";
 
 /** One replay of a workflow step, over the journal its execution has recorded so far. */
 export type SandboxReplayInput = {
@@ -39,7 +39,7 @@ export type SandboxReplayInput = {
 	readonly checkpoint?: JsonValue;
 	readonly recoveryAttempt?: number;
 	readonly workflowExecutionId: string;
-	readonly grants?: SandboxExecutionGrants;
+	readonly grants?: ScriptExecutionGrants;
 	readonly principal: ScriptExecutionPrincipal;
 	readonly journal: ReadonlyArray<WorkflowReplayJournalEntry>;
 	/** The compiled code of a run with no stored script, such as model-written code. */
@@ -98,19 +98,15 @@ export const executeSandboxReplay = Effect.fn("executeSandboxReplay")(function* 
 			const inlineCapabilities = sandboxInlineDurableCapabilities(input.principal).filter(
 				(capability) => isSandboxCapabilityAllowed(input, capability),
 			);
-			const grants =
-				isObjectRecord(input.context) &&
-				(typeof input.context["artifactHandle"] === "string" ||
-					isObjectRecord(input.context["ingestionArtifact"]) ||
-					isObjectRecord(input.context["ingestionArtifacts"]))
-					? yield* Effect.flatMap(KernelWorkflowReferences, (references) =>
-							references.resolveArtifactGrants(
-								input.context,
-								input.principal.subject,
-								input.grants,
-							),
-						)
-					: input.grants;
+			const owner = input.grants?.artifactOwnerExecutionId;
+			const grants = declaresSandboxFilesystemGrant(
+				input.principal.metadata.capabilities ?? [],
+				"artifact-read",
+			)
+				? yield* Effect.flatMap(KernelWorkflowReferences, (references) =>
+						references.resolveArtifactGrants(input.context, input.principal.subject, input.grants),
+					)
+				: owner && { artifactOwnerExecutionId: owner };
 
 			const result = yield* sandbox.run({
 				lane,

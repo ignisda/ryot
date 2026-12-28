@@ -22,7 +22,7 @@ import {
 	ingestionTestRevision,
 	ingestionTestRun,
 	ingestionTestScope,
-	ingestionTestSource,
+	ingestionTestState,
 } from "./ingestion.test-support";
 import { IntegrationIngestion, type IntegrationIngestionSource } from "./integration-ingestion";
 import type { PreparedIngestionRelease } from "./runtime/prepared-release";
@@ -66,7 +66,6 @@ const runCase = (
 		let prepared: null | PreparedIngestionRelease = null;
 		let interrupted = false;
 		let envelopeCapture: null | IngestionCapture = null;
-		let envelopeValue: null | IntegrationWebhookDelivery = null;
 		const submissions = new Map<string, { readonly digest: string; readonly runId: ImportRunId }>();
 		const calls: { method: string; input: unknown }[] = [];
 		const record = (method: string, input: unknown) =>
@@ -125,11 +124,7 @@ const runCase = (
 					),
 			}),
 			Layer.mock(ImportSourceStateStore)({
-				materialize: () => Effect.succeed(ingestionTestSource),
-				loadEnvelope: () =>
-					Effect.suspend(() =>
-						envelopeValue ? Effect.succeed(envelopeValue) : Effect.die("Missing envelope"),
-					),
+				load: () => Effect.succeed(ingestionTestState),
 				store: (input) =>
 					record("state", input).pipe(
 						Effect.andThen(() => {
@@ -146,7 +141,6 @@ const runCase = (
 						if (options.writeEnvelope) {
 							yield* options.writeEnvelope(envelope);
 						}
-						envelopeValue = envelope;
 						envelopeCapture = {
 							ordinal: 33,
 							state: "sealed",
@@ -346,7 +340,7 @@ it.effect(
 );
 
 it.effect.each(["sink", "browser"] as const)(
-	"does not release or recover a %s delivery while its admitted envelope write is deferred, then recovers the exact transport",
+	"does not release or recover a %s delivery until its admitted envelope is sealed",
 	(lot) =>
 		Effect.gen(function* () {
 			const entered = yield* Deferred.make<void>();
@@ -374,8 +368,7 @@ it.effect.each(["sink", "browser"] as const)(
 			yield* Deferred.succeed(durable, undefined);
 			expect(yield* Fiber.join(admission)).toEqual({ ...ingestionTestScope, release: true });
 			expect(yield* service.release(ingestionTestScope, integration)).toBe(true);
-			const recovered = yield* service.recoverInput(ingestionTestScope);
-			expect(recovered.sourcePayload["integrationContext"]).toEqual(envelope);
+			expect(yield* service.recoverInput(ingestionTestScope)).toEqual(ingestionTestState);
 		}),
 );
 

@@ -151,7 +151,8 @@ be disposed within two seconds before its reservation is refunded.
 - `Effect.fail` is expected workflow failure; a throw is an execute-phase defect.
 - Each HTTP network attempt is durable, but external mutations remain at-least-once across the
   crash-before-result-persistence window. Inline results persist with the replay's recorded outcome.
-- Input artifacts remain pinned until completion/cancellation. Generated handles are workflow-scoped;
+- Payloads grant stored files by reference, never by local path; working copies are written before each
+  replay and kept until completion/cancellation. Generated handles are workflow-scoped;
   TTL is leak cleanup, not normal ownership. Logs/spans/console output are diagnostics, not journal.
 - Trusted subjects override input user IDs; relayed ingestion/automation attribution is owner-validated.
 

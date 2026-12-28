@@ -23,6 +23,9 @@ const Ciphertext = Schema.Struct({
 	nonce: Schema.String,
 	ciphertext: Schema.String,
 });
+/** Names a run's admitted source payload to the operations its workflow calls. */
+export const SOURCE_PAYLOAD_HANDLE = "source-payload";
+
 const maximumStateBytes = 1024 * 1024;
 const maximumEnvelopeBytes = 48 * 1024 * 1024;
 const maximumFileBytes = UPLOAD_MAX_FILE_BYTES;
@@ -116,16 +119,6 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 				});
 				return yield* Effect.void;
 			});
-			const materialize = Effect.fn("ImportSourceStateStore.materialize")(function* (
-				scope: IngestionScope,
-			) {
-				const { files, ...state } = yield* load(scope);
-				const namedArtifactPaths: Record<string, string> = {};
-				for (const [key, payload] of Object.entries(files)) {
-					namedArtifactPaths[key] = yield* payloads.materialize(payload, payload.byteSize);
-				}
-				return { ...state, namedArtifactPaths };
-			});
 			const storeEnvelope = Effect.fn("ImportSourceStateStore.storeEnvelope")(function* (
 				scope: IngestionScope,
 				input: typeof AdmittedEnvelope.Type,
@@ -161,7 +154,22 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 					yield* (yield* keys.load).decryptWithSubkey(encryptionPurpose, envelope, scope),
 				);
 			});
-			return { load, store, materialize, loadEnvelope, storeEnvelope };
+			/** What the source handle reads: the admitted source payload, and for an integration run its delivery. */
+			const materializePayload = Effect.fn("ImportSourceStateStore.materializePayload")(function* (
+				scope: IngestionScope,
+			) {
+				const { sourcePayload } = yield* load(scope);
+				const integration = yield* repository.getIntegrationInput(scope);
+				const payload =
+					integration === null || integration.lot === null
+						? sourcePayload
+						: {
+								...sourcePayload,
+								integrationContext: integration.envelope ? yield* loadEnvelope(scope) : {},
+							};
+				return yield* payloads.writeTemporary(new TextEncoder().encode(stableStringify(payload)));
+			});
+			return { load, store, storeEnvelope, materializePayload };
 		}),
 	},
 ) {

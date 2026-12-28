@@ -1,9 +1,8 @@
-import type { SandboxExecutionGrants } from "@ryot-io/contract/modules/scripts/schemas";
+import { SandboxRunError } from "@ryot-io/contract/errors";
 import { sha256Base64Url, sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { Context, Effect, FileSystem, Layer, Path, PlatformError, Schema, Semaphore } from "effect";
 
 import { SandboxHostConfig } from "./config";
-import { sandboxGrantPathError } from "./filesystem-grants";
 
 const artifactHandlePattern = /^[A-Za-z0-9_-]+$/;
 const SANDBOX_ARTIFACT_DIRECTORY = "ryot-sandbox-artifacts";
@@ -18,6 +17,12 @@ class SandboxArtifactNotFoundError extends Schema.TaggedError<
 	{ readonly brand: unique symbol }
 >()("SandboxArtifactNotFoundError", { handle: Schema.String, message: Schema.String }) {}
 
+const differentBytes = () =>
+	new SandboxRunError({
+		kind: "infrastructure",
+		message: "Sandbox artifact destination contains different bytes",
+	});
+
 const materializeBytes = Effect.fn("sandbox.materializeArtifactBytes")(function* (
 	bytes: Uint8Array,
 	target: string,
@@ -26,7 +31,7 @@ const materializeBytes = Effect.fn("sandbox.materializeArtifactBytes")(function*
 	if (yield* fs.exists(target)) {
 		const existing = yield* fs.readFile(target);
 		if (sha256Hex(existing) !== sha256Hex(bytes)) {
-			return yield* Effect.fail("Sandbox artifact destination contains different bytes");
+			return yield* differentBytes();
 		}
 		yield* fs.chmod(target, 0o444);
 		return void 0;
@@ -40,16 +45,20 @@ const materializeBytes = Effect.fn("sandbox.materializeArtifactBytes")(function*
 	const temporaryPath = path.join(temporaryDirectory, "artifact");
 	yield* fs.writeFile(temporaryPath, bytes);
 	yield* fs.chmod(temporaryPath, 0o444);
-	yield* fs.link(temporaryPath, target).pipe(
-		Effect.catch(() =>
-			fs.readFile(target).pipe(
-				Effect.filterOrFail(
-					(existing) => sha256Hex(existing) === sha256Hex(bytes),
-					() => "Sandbox artifact destination contains different bytes",
-				),
+	yield* fs
+		.link(temporaryPath, target)
+		.pipe(
+			Effect.catch(() =>
+				fs
+					.readFile(target)
+					.pipe(
+						Effect.filterOrFail(
+							(existing) => sha256Hex(existing) === sha256Hex(bytes),
+							differentBytes,
+						),
+					),
 			),
-		),
-	);
+		);
 	yield* fs.remove(temporaryDirectory, { force: true, recursive: true });
 	return void 0;
 });
@@ -61,6 +70,7 @@ export class ExecutionFileStore extends Context.Service<ExecutionFileStore>()(
 			const path = yield* Path.Path;
 			const config = yield* SandboxHostConfig;
 			const fs = yield* FileSystem.FileSystem;
+			const loadLock = yield* Semaphore.make(1);
 			const lifecycleLock = yield* Semaphore.make(1);
 			const localTempRoot = yield* fs.realPath(config.tempDirectory).pipe(Effect.orDie);
 			const root = path.join(localTempRoot, SANDBOX_ARTIFACT_DIRECTORY);
@@ -117,68 +127,35 @@ export class ExecutionFileStore extends Context.Service<ExecutionFileStore>()(
 					),
 			);
 
-			const materializeInput = Effect.fn("ExecutionFileStore.materializeInput")(function* (
+			/**
+			 * The path of an owner's stored input, loading its bytes only when this server doesn't hold them. The
+			 * owner's own reference keeps the file until it is released, also after a restart that lost it.
+			 */
+			const materializeInput = Effect.fn("ExecutionFileStore.materializeInput")(function* <E, R>(
 				ownerExecutionId: string,
-				source: string,
+				checksum: string,
+				load: Effect.Effect<Uint8Array, E, R>,
 			) {
-				const pathError = sandboxGrantPathError(
-					path,
-					"Sandbox artifact source path",
-					source,
-					localTempRoot,
-				);
-				if (pathError) {
-					return yield* Effect.fail(pathError);
-				}
-				const canonicalSource = yield* fs.realPath(source);
-				const canonicalPathError = sandboxGrantPathError(
-					path,
-					"Sandbox artifact source path",
-					canonicalSource,
-					localTempRoot,
-				);
-				if (canonicalPathError) {
-					return yield* Effect.fail(canonicalPathError);
-				}
-				if (canonicalSource !== source) {
-					return yield* Effect.fail(
-						`Sandbox artifact source "${source}" must not be a symbolic link`,
-					);
-				}
-				const info = yield* fs.stat(canonicalSource);
-				if (info.type !== "File") {
-					return yield* Effect.fail(`Sandbox artifact source "${source}" must be a regular file`);
-				}
-				const bytes = yield* fs.readFile(canonicalSource);
-				const contentHash = sha256Hex(bytes);
+				yield* retain(ownerExecutionId, ownerExecutionId);
 				const directory = path.join(ownerDirectory(ownerExecutionId), "inputs");
-				yield* fs.makeDirectory(directory, { recursive: true });
-				const target = path.join(directory, contentHash);
-				yield* materializeBytes(bytes, target).pipe(
-					Effect.provideService(FileSystem.FileSystem, fs),
-					Effect.provideService(Path.Path, path),
-				);
-				return target;
-			});
-
-			const materializeInputs = Effect.fn("ExecutionFileStore.materializeInputs")(function* (
-				ownerExecutionId: string,
-				referenceExecutionId: string,
-				grants: SandboxExecutionGrants,
-			) {
-				yield* retain(ownerExecutionId, referenceExecutionId);
-				const artifactPath = grants.artifactPath
-					? yield* materializeInput(ownerExecutionId, grants.artifactPath)
-					: undefined;
-				const namedArtifactPaths: Record<string, string> = {};
-				for (const [key, source] of Object.entries(grants.namedArtifactPaths ?? {})) {
-					namedArtifactPaths[key] = yield* materializeInput(ownerExecutionId, source);
+				const target = path.join(directory, checksum);
+				if (yield* fs.exists(target)) {
+					return target;
 				}
-				return {
-					artifactOwnerExecutionId: ownerExecutionId,
-					...(artifactPath ? { artifactPath } : {}),
-					...(Object.keys(namedArtifactPaths).length > 0 ? { namedArtifactPaths } : {}),
-				} satisfies SandboxExecutionGrants;
+				// One load at a time, so steps that start together hold one copy of a large file in memory.
+				return yield* loadLock.withPermits(1)(
+					Effect.gen(function* () {
+						if (yield* fs.exists(target)) {
+							return target;
+						}
+						yield* fs.makeDirectory(directory, { recursive: true });
+						yield* materializeBytes(yield* load, target).pipe(
+							Effect.provideService(FileSystem.FileSystem, fs),
+							Effect.provideService(Path.Path, path),
+						);
+						return target;
+					}),
+				);
 			});
 
 			const materializeOutputs = Effect.fn("ExecutionFileStore.materializeOutputs")(function* (
@@ -228,7 +205,7 @@ export class ExecutionFileStore extends Context.Service<ExecutionFileStore>()(
 				);
 			});
 
-			return { retain, release, resolveOutputs, materializeInputs, materializeOutputs };
+			return { retain, release, resolveOutputs, materializeInput, materializeOutputs };
 		}),
 	},
 ) {

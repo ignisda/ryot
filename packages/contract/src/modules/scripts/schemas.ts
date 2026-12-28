@@ -212,21 +212,12 @@ export const sandboxSubjectUserId = (subject: SandboxExecutionSubject) => {
 	return subject.type === "automation-run" ? subject.executionUserId : null;
 };
 
-export const SandboxExecutionGrants = strictStruct({
-	artifactPath: Schema.optional(Schema.String),
-	artifactOwnerExecutionId: Schema.optional(Schema.String),
-	namedArtifactPaths: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-});
-
-export type SandboxExecutionGrants = Schema.Schema.Type<typeof SandboxExecutionGrants>;
-
 export const SandboxExecutionPayload = strictStruct({
 	context: Schema.Unknown,
 	scriptId: SandboxScriptId,
 	executionId: Schema.String,
 	subject: SandboxExecutionSubject,
 	startedAt: Schema.optional(Schema.String),
-	grants: Schema.optional(SandboxExecutionGrants),
 	workflowExecutionId: Schema.optional(Schema.String),
 });
 

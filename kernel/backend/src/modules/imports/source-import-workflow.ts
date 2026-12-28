@@ -2,7 +2,6 @@ import { isTerminalImportRunStatus } from "@ryot-io/contract/modules/imports/sch
 import { JsonValue } from "@ryot-io/contract/schema/json";
 import { genericImportWorkflowInputSchema } from "@ryot-io/plugin-backend-sdk/imports";
 import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
-import { stableStringify } from "@ryot-io/ts-utils/json";
 import { DateTime, Effect, Schema } from "effect";
 
 import { admitWorkflow } from "#modules/mutations/workflow-dispatch";
@@ -15,7 +14,7 @@ import { IngestionExecution } from "./execution-service";
 import { makeIngestionLifecycle } from "./ingestion-lifecycle";
 import type { ImportRunJobData } from "./jobs";
 import { ImportsRepository } from "./repository";
-import { ImportSourceStateStore } from "./runtime/source-state-store";
+import { ImportSourceStateStore, SOURCE_PAYLOAD_HANDLE } from "./runtime/source-state-store";
 import { ImportRunError, toWorkflowError } from "./runtime/workflow-errors";
 
 export const runSourceImportWorkflow = Effect.fn("runSourceImportWorkflow")(function* (
@@ -35,7 +34,6 @@ export const runSourceImportWorkflow = Effect.fn("runSourceImportWorkflow")(func
 	const captures = yield* IngestionCaptures;
 	const artifacts = yield* ExecutionFileStore;
 	const owner = `${executionId}-import`;
-	const reference = `${executionId}-import-orchestrator`;
 	const initial = yield* repository
 		.getIngestionRunControl(scope)
 		.pipe(Effect.mapError(toWorkflowError));
@@ -46,8 +44,8 @@ export const runSourceImportWorkflow = Effect.fn("runSourceImportWorkflow")(func
 	const kernelSource = initial.pins?.pluginRevisionId === null;
 	const lifecycle = makeIngestionLifecycle({
 		scope,
+		release: artifacts.release(owner, owner),
 		failureMessage: "source ingestion failed",
-		release: artifacts.release(owner, reference),
 		reconcile: (batch) => reconcileGenericIngestionBatch(scope, batch),
 		failureReason: kernelSource
 			? { code: "input-transformation-failed" }
@@ -76,32 +74,20 @@ export const runSourceImportWorkflow = Effect.fn("runSourceImportWorkflow")(func
 			return yield* Effect.void;
 		}
 		yield* captures.recover(scope);
-		const state = yield* sourceStates.materialize(scope);
-		yield* artifacts.retain(owner, reference);
-		const sourcePayloadHandle = yield* captures.stage({
-			scope,
-			outputIndex: 0,
-			ownerExecutionId: owner,
-			workflowExecutionId: owner,
-			activityExecutionId: reference,
-			bytes: new TextEncoder().encode(stableStringify(state.sourcePayload)),
-		});
-		const grants = yield* artifacts.materializeInputs(owner, reference, {
-			namedArtifactPaths: state.namedArtifactPaths,
-		});
+		const state = yield* sourceStates.load(scope);
 		const input: JsonValue = yield* Schema.encodeUnknownEffect(genericImportWorkflowInputSchema)({
 			plan: run.plan,
-			sourcePayloadHandle,
 			runId: payload.runId,
 			source: state.source,
 			command: payload.command,
+			sourcePayloadHandle: SOURCE_PAYLOAD_HANDLE,
 		}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(JsonValue)));
 		yield* sandbox.executeWorkflow({
 			input,
-			grants,
 			lane: "requested",
 			executionId: owner,
 			scriptId: state.workflowScriptId,
+			grants: { files: state.files, artifactOwnerExecutionId: owner },
 			...(state.pluginRevision ? { pluginRevision: state.pluginRevision } : {}),
 			subject: { type: "user", userId: payload.userId, importRunId: payload.runId },
 		});

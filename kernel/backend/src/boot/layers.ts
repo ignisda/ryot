@@ -20,6 +20,7 @@ import { AgentCapabilityCallsProvidedLive } from "#modules/agent-tools/layer";
 import { ApplicationsRepository } from "#modules/applications/repository";
 import { ApplicationsService } from "#modules/applications/service";
 import { ObjectStorageServiceLive, UploadServicesLive } from "#modules/assets/layer";
+import { IngestionPayloads } from "#modules/assets/storage/ingestion-payloads";
 import { ManagedAssetsRepository } from "#modules/assets/storage/managed-assets-repository";
 import {
 	AssistantRecoveryLive,
@@ -66,6 +67,7 @@ import {
 	IntegrationEventFlushJobProvidedLive,
 } from "#modules/imports/layer";
 import { ImportsRepository } from "#modules/imports/repository";
+import { ImportSourceStateStore } from "#modules/imports/runtime/source-state-store";
 import { InstanceAdminServiceLive } from "#modules/instance-admin/layer";
 import { IntegrationWorkflowDefinitionsLive } from "#modules/integrations/integration-workflow-live";
 import {
@@ -235,7 +237,9 @@ const SandboxWorkflowDependenciesLive = Layer.mergeAll(
 				EnrichmentRequests.layer,
 				EntitiesRepositoryLive,
 				ImportsRepository.layer,
+				ImportSourceStateStore.layer,
 				IngestionCaptures.layer,
+				IngestionPayloads.layer,
 				IntegrationsRepository.layer,
 				PluginRuntimeResolverLive,
 				SandboxRepository.layer,

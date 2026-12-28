@@ -120,7 +120,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				if (!result.confirmed.length) {
 					return yield* Effect.void;
 				}
-				const state = yield* states.materialize(scope);
+				const state = yield* states.load(scope);
 				if (
 					state.workflowScriptId !== run.pins.scriptId ||
 					!samePluginPin(state.pluginRevision, run.pins)
@@ -517,7 +517,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				if (!run?.plan || !run.pins) {
 					return yield* new ImportRunError({ message: "Integration execution plan is not pinned" });
 				}
-				const state = yield* states.materialize(scope);
+				const state = yield* states.load(scope);
 				if (
 					state.workflowScriptId !== run.pins.scriptId ||
 					!samePluginPin(state.pluginRevision, run.pins) ||
@@ -527,13 +527,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 						message: "Integration executable input does not match its retained pins",
 					});
 				}
-				return {
-					...state,
-					sourcePayload: {
-						...state.sourcePayload,
-						integrationContext: delivered ? yield* states.loadEnvelope(scope) : {},
-					},
-				};
+				return state;
 			});
 			const recoverable = Effect.fn("IntegrationIngestion.recoverable")(function* (input: {
 				before: string;
