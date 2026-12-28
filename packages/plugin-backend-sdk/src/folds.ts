@@ -15,7 +15,7 @@ import type {
 	PluginFoldRollup,
 } from "@ryot-io/contract/modules/plugins/manifest/folds";
 import type { RowsPageInfo } from "@ryot-io/contract/modules/ryotql/language";
-import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
+import { Array, Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { type FoldSubjectFields, foldSubjectRows } from "@ryot-io/ryotql-recipes/fold-events";
 import { readAllPages } from "@ryot-io/ryotql/paging";
 
@@ -146,31 +146,66 @@ export const defineFold = <Value extends Schema.Codec<unknown, unknown>, Loaded,
 	};
 };
 
-/**
- * The rows of a fold run's subjects, given how many each has. Subjects whose rows share a page are read
- * together, and one with more than a page is read alone, so reading a page scans no other page's rows.
- * A subject with no rows is not read.
- */
-export const readFoldSubjects = <Row extends FoldSubjectFields, E, R>(input: {
+type FoldRow = FoldSubjectFields & { readonly id: string };
+
+type FoldPage<Row> = {
+	readonly items: ReadonlyArray<Row>;
+	readonly pageInfo: Pick<typeof RowsPageInfo.Type, "hasMore" | "nextCursor">;
+};
+
+type FoldRowsRead<Row extends FoldRow, E, R> = {
 	readonly pageSize: number;
-	readonly counts: ReadonlyArray<{ readonly id: string; readonly count: number }>;
-	readonly loadPage: (
+	/** The IDs of the subjects' rows, read with no join the filter does not need. */
+	readonly loadIds: (
 		subjectEntityIds: ReadonlyArray<string>,
 		after: string | undefined,
-	) => Effect.Effect<
-		{
-			readonly items: ReadonlyArray<Row>;
-			readonly pageInfo: Pick<typeof RowsPageInfo.Type, "hasMore" | "nextCursor">;
-		},
-		E,
-		R
-	>;
+	) => Effect.Effect<FoldPage<{ readonly id: string }>, E, R>;
+	/** The subjects' rows, or only those of `ids`. */
+	readonly loadPage: (
+		subjectEntityIds: ReadonlyArray<string>,
+		ids: undefined | ReadonlyArray<string>,
+		after: string | undefined,
+	) => Effect.Effect<FoldPage<Row>, E, R>;
+};
+
+/**
+ * The rows of `subjectEntityIds` under each of them, in no particular order. A page joins and sorts
+ * every row still unread before it returns some, so the rows are listed by ID and then loaded once each.
+ */
+export const readFoldRows = <Row extends FoldRow, E, R>({
+	loadIds,
+	loadPage,
+	pageSize,
+	subjectEntityIds,
+}: FoldRowsRead<Row, E, R> & { readonly subjectEntityIds: ReadonlyArray<string> }) =>
+	Effect.gen(function* () {
+		const listed = yield* readAllPages((after) => loadIds(subjectEntityIds, after));
+		const rows = yield* Effect.forEach(Array.chunksOf(listed.items, pageSize), (items) => {
+			const ids = items.map(({ id }) => id);
+			return readAllPages((after) => loadPage(subjectEntityIds, ids, after));
+		});
+		return foldSubjectRows(
+			subjectEntityIds,
+			rows.flatMap(({ items }) => items),
+		);
+	});
+
+/**
+ * The rows of a fold run's subjects, given how many each has. Subjects whose rows share a page are read
+ * together and one with more than a page alone, so that no page joins and sorts another page's rows. A
+ * subject with no rows is not read.
+ */
+export const readFoldSubjects = <Row extends FoldRow, E, R>({
+	counts,
+	...read
+}: FoldRowsRead<Row, E, R> & {
+	readonly counts: ReadonlyArray<{ readonly id: string; readonly count: number }>;
 }) =>
 	Effect.gen(function* () {
-		const groups: Array<{ rows: number; ids: Array<string> }> = [];
-		const counted = input.counts.filter(({ count }) => count > 0);
+		const groups: { rows: number; ids: string[] }[] = [];
+		const counted = counts.filter(({ count }) => count > 0);
 		for (const { id, count } of counted.sort((left, right) => right.count - left.count)) {
-			const group = groups.find(({ rows }) => rows + count <= input.pageSize);
+			const group = groups.find(({ rows }) => rows + count <= read.pageSize);
 			if (group) {
 				group.rows += count;
 				group.ids.push(id);
@@ -178,13 +213,15 @@ export const readFoldSubjects = <Row extends FoldSubjectFields, E, R>(input: {
 				groups.push({ ids: [id], rows: count });
 			}
 		}
-		const read = yield* Effect.forEach(groups, ({ ids }) =>
-			Effect.map(
-				readAllPages((after) => input.loadPage(ids, after)),
-				({ items }) => [...foldSubjectRows(ids, items)],
-			),
+		const grouped = yield* Effect.forEach(groups, ({ ids, rows }) =>
+			rows > read.pageSize
+				? readFoldRows({ ...read, subjectEntityIds: ids })
+				: Effect.map(
+						readAllPages((after) => read.loadPage(ids, undefined, after)),
+						({ items }) => foldSubjectRows(ids, items),
+					),
 		);
-		return new Map(read.flat());
+		return new Map(grouped.flatMap((rows) => Array.fromIterable(rows)));
 	});
 
 /**

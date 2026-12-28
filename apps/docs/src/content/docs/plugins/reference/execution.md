@@ -203,11 +203,13 @@ IDs to new ones.
   and bounds as parameters. A read over several subjects also selects
   `foldEventSubjectSelection(event, folds)`, and `foldSubjectRows(subjectEntityIds, rows)` from
   the same module groups its rows under each subject they belong to.
-- Do not page one query over every subject: each page would scan every subject's events again. Count
-  each replaying subject's events in one query, then pass the counts to `readFoldSubjects` from
-  `@ryot-io/plugin-backend-sdk/folds`. It reads together the subjects whose rows share a page, and
-  alone each with more than a page. Page by `MAX_PAGE_ROWS` from `@ryot-io/plugin-kit/ryotql`, because
-  every page scans its subjects' events again.
+- Do not page one query over every subject: each page would join and sort every subject's events
+  again. Count each replaying subject's events in one query, then pass the counts to
+  `readFoldSubjects` from `@ryot-io/plugin-backend-sdk/folds`, with `MAX_PAGE_ROWS` from
+  `@ryot-io/plugin-kit/ryotql` as the `pageSize`. It reads together the subjects whose rows share a
+  page, and any other with `readFoldRows`. Rows come in no particular order.
+- Read one subject whose event count you don't know with `readFoldRows`. It lists the event IDs with
+  `loadIds`, a query without the joins, and then loads each event once by passing IDs to `loadPage`.
 
 ### Time-dependent results
 

@@ -58,7 +58,7 @@ it.effect("replays every page of an exercise's sets when the kernel asks for a f
 					routed(workoutRecord("set-1", 25, "2026-01-01T00:00:00.000Z")),
 					routed(workoutRecord("set-2", 20, "2026-01-02T00:00:00.000Z")),
 				],
-				"next",
+				null,
 			),
 			page([routed(workoutRecord("set-3", 30, "2026-01-03T00:00:00.000Z"))], null),
 		];
@@ -69,7 +69,32 @@ it.effect("replays every page of an exercise's sets when the kernel asks for a f
 						document.source.kind === "inline" &&
 						"exercises" in document.source.document.queries
 					) {
-						return { data: { exercises: page([{ count: 3, id: "exercise-1" }], null) } };
+						return {
+							data: { exercises: page([{ id: "exercise-1", count: MAX_PAGE_ROWS + 1 }], null) },
+						};
+					}
+					if (
+						document.source.kind === "inline" &&
+						"recordIds" in document.source.document.queries
+					) {
+						const ids = Array.from({ length: MAX_PAGE_ROWS + 1 }, (_, index) => `set-${index + 1}`);
+						return document.pages?.["recordIds"]?.after === undefined
+							? {
+									data: {
+										recordIds: page(
+											ids.slice(0, MAX_PAGE_ROWS).map((id) => ({ id })),
+											"next",
+										),
+									},
+								}
+							: {
+									data: {
+										recordIds: page(
+											ids.slice(MAX_PAGE_ROWS).map((id) => ({ id })),
+											null,
+										),
+									},
+								};
 					}
 					const records = pages[calls.length];
 					calls.push(bindTestRequest(document));
@@ -100,7 +125,7 @@ it.effect("replays every page of an exercise's sets when the kernel asks for a f
 		]);
 		expect(calls.map((document) => document.queries["records"]?.output)).toMatchObject([
 			{ pagination: { limit: MAX_PAGE_ROWS } },
-			{ pagination: { after: "next", limit: MAX_PAGE_ROWS } },
+			{ pagination: { limit: MAX_PAGE_ROWS } },
 		]);
 	}),
 );
@@ -109,7 +134,7 @@ const exerciseIds = Array.from({ length: 25 }, (_, index) => `exercise-${index}`
 
 /** Replays `subjects`, each holding `size` sets, counting the calls each query takes. */
 const replayRun = Effect.fnUntraced(function* (subjects: ReadonlyArray<string>, size: number) {
-	const calls = { counts: 0, records: 0 };
+	const calls = { ids: 0, counts: 0, records: 0 };
 	const sets = exerciseIds.flatMap((exerciseId, index) =>
 		Array.from({ length: size }, (_, set) =>
 			routed(
@@ -140,15 +165,24 @@ const replayRun = Effect.fnUntraced(function* (subjects: ReadonlyArray<string>, 
 						},
 					};
 				}
-				calls.records += 1;
-				const start = Number(request.pages?.["records"]?.after ?? 0);
-				const end = start + MAX_PAGE_ROWS;
 				const matching = sets.filter(({ foldEntitySubject }) =>
 					requested.includes(foldEntitySubject),
 				);
+				if ("recordIds" in queries) {
+					calls.ids += 1;
+					const start = Number(request.pages?.["recordIds"]?.after ?? 0);
+					const end = start + MAX_PAGE_ROWS;
+					const listed = matching.slice(start, end).map(({ id }) => ({ id }));
+					return { data: { recordIds: page(listed, end < matching.length ? String(end) : null) } };
+				}
+				calls.records += 1;
+				const wanted = request.arguments?.["ids"];
 				return {
 					data: {
-						records: page(matching.slice(start, end), end < matching.length ? String(end) : null),
+						records: page(
+							Array.isArray(wanted) ? matching.filter(({ id }) => wanted.includes(id)) : matching,
+							null,
+						),
 					},
 				};
 			}),
@@ -165,11 +199,11 @@ const replayRun = Effect.fnUntraced(function* (subjects: ReadonlyArray<string>, 
 	return { calls, output };
 });
 
-for (const { size, records } of [
-	{ size: 0, records: 0 },
-	{ size: 30, records: 1 },
-	{ size: 300, records: 9 },
-	{ size: 1500, records: 50 },
+for (const { ids, size, records } of [
+	{ ids: 0, size: 0, records: 0 },
+	{ ids: 0, size: 30, records: 1 },
+	{ ids: 0, size: 300, records: 9 },
+	{ ids: 50, size: 1100, records: 50 },
 ]) {
 	it.effect(
 		`replays a run of exercises with ${size} sets each as each replays alone, in ${records} set reads`,
@@ -179,7 +213,7 @@ for (const { size, records } of [
 				const alone = yield* Effect.forEach(exerciseIds, (id) => replayRun([id], size));
 				expect(shared.output.subjects).toEqual(alone.flatMap(({ output }) => output.subjects));
 				expect(shared.output.subjects[3]?.events).toHaveLength(size);
-				expect(shared.calls).toEqual({ records, counts: 1 });
+				expect(shared.calls).toEqual({ ids, records, counts: 1 });
 			}),
 	);
 }
@@ -279,6 +313,16 @@ const foldHost = (input: {
 		executeRyotql: (request) =>
 			Effect.sync(() => {
 				const queries = request.source.kind === "inline" ? request.source.document.queries : {};
+				if ("recordIds" in queries) {
+					return {
+						data: {
+							recordIds: page(
+								input.records.map(({ id }) => ({ id })),
+								null,
+							),
+						},
+					};
+				}
 				if (!("workouts" in queries)) {
 					return {
 						data: {

@@ -1,6 +1,11 @@
 import { expect } from "bun:test";
 
-import { defineFold, FoldInput, type FoldRun } from "@ryot-io/plugin-backend-sdk/folds";
+import {
+	defineFold,
+	FoldInput,
+	type FoldRun,
+	readFoldRows,
+} from "@ryot-io/plugin-backend-sdk/folds";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { it } from "@ryot-io/testing/effect-test";
@@ -104,5 +109,35 @@ it.effect("fails a run whose stored or absorbed value does not decode", () =>
 		);
 		expect(stored._tag).toBe("Failure");
 		expect(absorbed._tag).toBe("Failure");
+	}),
+);
+
+const page = <Row>(items: ReadonlyArray<Row>, nextCursor: null | string) => ({
+	items,
+	pageInfo: { nextCursor, hasMore: nextCursor !== null },
+});
+
+it.effect("lists rows by ID and loads each of them once, a page at a time", () =>
+	Effect.gen(function* () {
+		const ids = ["a", "b", "c", "d", "e", "f", "g"].map((id) => ({ id }));
+		const loaded: Array<undefined | ReadonlyArray<string>> = [];
+		const rows = yield* readFoldRows({
+			pageSize: 3,
+			subjectEntityIds: ["subject"],
+			loadIds: (_subjects, after) =>
+				Effect.succeed(
+					after === undefined ? page(ids.slice(0, 4), "more") : page(ids.slice(4), null),
+				),
+			loadPage: (_subjects, wanted = []) =>
+				Effect.sync(() => {
+					loaded.push(wanted);
+					return page(
+						wanted.map((id) => ({ id, foldSessionSubject: null, foldEntitySubject: "subject" })),
+						null,
+					);
+				}),
+		});
+		expect(rows.get("subject")?.map(({ id }) => id)).toEqual(ids.map(({ id }) => id));
+		expect(loaded).toEqual([["a", "b", "c"], ["d", "e", "f"], ["g"]]);
 	}),
 );

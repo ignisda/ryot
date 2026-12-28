@@ -145,14 +145,14 @@ const compare = Effect.fnUntraced(function* (
 	return shared;
 });
 
-const heavy = Array.from({ length: 10 }, (_, index) => `heavy-${index}`);
+const heavy = Array.from({ length: 2 }, (_, index) => `heavy-${index}`);
 
 const seedHeavy = Effect.gen(function* () {
 	yield* insertEntities(heavy.map((id) => ({ id, slug: "movie" })));
 	for (const id of heavy) {
-		for (const start of [0, 1000]) {
+		for (const start of [0, 550]) {
 			yield* insertEvents(
-				Array.from({ length: 750 }, (_, event): MediaEvent => ({
+				Array.from({ length: 550 }, (_, event): MediaEvent => ({
 					properties,
 					entityId: id,
 					slug: "progress",
@@ -193,9 +193,11 @@ layer(
 		}),
 	);
 
-	test.effect("reads each subject with more than a page of history alone, page by page", () =>
+	test.effect("lists each subject with more than a page of history and loads its events once", () =>
 		Effect.gen(function* () {
-			expect((yield* run(heavy)).calls).toEqual({ links: 1, events: 20, subjects: 1 });
+			const { calls, subjects: folded } = yield* run(heavy);
+			expect(calls).toEqual({ links: 1, events: 4, subjects: 1, eventIds: 4 });
+			expect(folded.map(({ events }) => events.length)).toEqual(heavy.map(() => 1100));
 		}),
 	);
 

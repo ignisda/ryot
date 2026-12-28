@@ -180,20 +180,52 @@ export const workoutRecordCountsRecipe = (() => {
 	});
 })();
 
-/** The exercises' sets, each with the exercises it belongs to, in record order, page by page. */
-export const workoutRecordsRecipe = (() => {
-	const inputParameters = parameters({ fields: { exerciseIds: exercisesParameter } });
-	return defineRecipe({
-		parameters: inputParameters.schema,
-		map: ({ records }) => Result.succeed(records),
-		queries: {
-			records: recordRows(inputParameters.list("exerciseIds"), {
-				...recordSelection,
-				...foldEventSubjectSelection(event, fitnessFolds),
-			}),
+const setsParameters = parameters({
+	fields: {
+		exerciseIds: exercisesParameter,
+		ids: {
+			type: "array",
+			label: catalogMessage("query-parameter.events"),
+			description: "Sets to read, all of them when unset",
+			items: {
+				type: "string",
+				description: "Set ID",
+				label: catalogMessage("query-parameter.value"),
+			},
 		},
-	});
-})();
+	},
+});
+
+/** The exercises' sets, or only `ids` of them, each with the exercises it belongs to, page by page. */
+export const workoutRecordsRecipe = defineRecipe({
+	parameters: setsParameters.schema,
+	map: ({ records }) => Result.succeed(records),
+	queries: {
+		records: recordRows(
+			setsParameters.list("exerciseIds"),
+			{ ...recordSelection, ...foldEventSubjectSelection(event, fitnessFolds) },
+			setsParameters.whenSet("ids", inArray(column(event, "id"), setsParameters.list("ids"))),
+		),
+	},
+});
+
+/** The IDs of the exercises' sets, read without the workouts that `workoutRecordsRecipe` joins. */
+export const workoutRecordIdsRecipe = defineRecipe({
+	parameters: setsParameters.schema,
+	map: ({ recordIds }) => Result.succeed(recordIds),
+	queries: {
+		recordIds: selectedRows(event, {
+			limit: MAX_PAGE_ROWS,
+			orderBy: [ascending(column(event, "id"))],
+			selection: { id: selectedField(column(event, "id"), Schema.String) },
+			where: foldSubjectEventPredicate(event, {
+				folds: fitnessFolds,
+				events: exerciseFoldEvents,
+				subjects: setsParameters.list("exerciseIds"),
+			}),
+		}),
+	},
+});
 
 const bound = {
 	type: "number",
