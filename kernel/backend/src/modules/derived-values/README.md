@@ -43,6 +43,12 @@ not fit fail the fold.
 - `changes`: at most 500 `EventChange` items naming existing entities. These fold-owned events skip
   before-policies and after-hooks.
 
+`events` and `rollups` that do not fit one sandbox result come in parts. `defineFold` returns up to
+`FOLD_LIMITS.partBytes` of them in key order with `next`, the last key it returned; the kernel runs the
+same input again `after` it, up to `FOLD_LIMITS.parts` times, and writes all parts in one transaction.
+Each part reads the history on its own, so a write that marks the subject meanwhile discards them and
+the subject folds again.
+
 A dependent fold writes only its subject's own state: `writesOnlySubjectState` requires its
 `events`, `relationships` and `changes` to be empty, so the subject owner's events, links and their
 projections stay the owner's, and a result that writes them fails the run.
@@ -53,7 +59,7 @@ properties each reads, its event inputs, and its rollups, each schema qualified 
 that reads once for the run's subjects, `replay` and `update` handlers, and a value schema that decodes stored values strictly. `foldSubjectEventPredicate` and `foldEventImageSelection`
 (`@ryot-io/ryotql-recipes/fold-events`) read a list of subjects' events with the kernel's routing and
 image shape; `foldEventSubjectSelection` and `foldSubjectRows` group them by subject, and
-`readFoldSubjects` packs subjects into pages by their event counts.
+`readFoldSubjects` packs subjects into pages by their event counts and loads a longer history by ID.
 
 With a change list the fold returns only outputs that changed; the kernel deletes the outputs of
 deleted events and departed links, upserts the rest, and skips unchanged rows. A returned row key
@@ -98,10 +104,10 @@ A fold, from a commit or a job:
 2. Runs the script with no transaction open.
 3. In a short transaction, locks the subjects' entity rows (as every event write does first) and
    subject rows, and writes each subject whose `value_version` is unchanged; of two folds that read a
-   subject together, one writes and the other runs again. A written subject consumes exactly the
-   absorbed values and changes it read; changes written since stay pending. It becomes `ready` only if
-   no write marked it since the read, and otherwise replays next, since its host reads may have seen
-   part of that write.
+   subject together, one writes and the other runs again. A result that came in parts also needs an
+   unchanged `revision`. A written subject consumes exactly the absorbed values and changes it read;
+   changes written since stay pending. It becomes `ready` only if no write marked it since the read,
+   and otherwise replays next, since its host reads may have seen part of that write.
 4. Applies the changes the results ask for in that transaction and folds the subjects they changed.
    A subject that asks again while only that fold's own writes marked it is marked `failed` and
    `replay`.

@@ -1,5 +1,6 @@
 import {
 	FOLD_LIMITS,
+	type FoldCursor,
 	FoldEventChange,
 	FoldEventImage,
 	FoldInput,
@@ -9,6 +10,7 @@ import {
 	type FoldRollupBucket,
 	type FoldRollupRow,
 	FoldSubjectInput,
+	type FoldSubjectOutput,
 } from "@ryot-io/contract/modules/events/folds";
 import type {
 	PluginFoldDeclaration,
@@ -18,6 +20,8 @@ import type { RowsPageInfo } from "@ryot-io/contract/modules/ryotql/language";
 import { Array, Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { type FoldSubjectFields, foldSubjectRows } from "@ryot-io/ryotql-recipes/fold-events";
 import { readAllPages } from "@ryot-io/ryotql/paging";
+import { jsonByteLength } from "@ryot-io/ts-utils/json";
+import { compareCodeUnits } from "@ryot-io/ts-utils/order";
 
 import type { ScriptHost } from "./core/script-host";
 import type { SandboxManifest } from "./core/script-manifest";
@@ -56,6 +60,62 @@ type FoldedSubject<Value> = {
 		readonly value: Value;
 		readonly ids: FoldSubjectInput["absorbed"][number]["ids"];
 	}>;
+};
+
+/**
+ * The part of a run's outputs after `after` that one result can carry. Rows go in key order within
+ * each subject, so parts of the same history neither repeat nor skip one, and an event's projection
+ * stays with the rollup rows of its key.
+ */
+const outputPart = (
+	subjects: ReadonlyArray<FoldSubjectOutput>,
+	after: undefined | FoldCursor,
+): FoldOutput => {
+	let bytes = 0;
+	let last: undefined | FoldCursor;
+	let next: undefined | FoldCursor;
+	const start = after
+		? subjects.findIndex(({ subjectEntityId }) => subjectEntityId === after.subjectEntityId)
+		: 0;
+	const part: Array<FoldSubjectOutput> = [];
+	for (const [index, subject] of subjects.entries()) {
+		const sizes = new Map<string, number>();
+		const count = (key: string, row: unknown) =>
+			sizes.set(key, (sizes.get(key) ?? 0) + (jsonByteLength(row) ?? 0) + 1);
+		if (index >= start && next === undefined) {
+			for (const event of subject.events) {
+				count(event.eventId, event);
+			}
+			for (const [key, rows] of Object.entries(subject.rollups ?? {})) {
+				count(key, { [key]: rows });
+			}
+		}
+		const keys = new Set<string>();
+		for (const [key, size] of [...sizes].sort(([left], [right]) => compareCodeUnits(left, right))) {
+			if (after && index === start && compareCodeUnits(key, after.key) <= 0) {
+				continue;
+			}
+			if (last && bytes + size > FOLD_LIMITS.partBytes) {
+				next = last;
+				break;
+			}
+			bytes += size;
+			keys.add(key);
+			last = { key, subjectEntityId: subject.subjectEntityId };
+		}
+		part.push({
+			...subject,
+			events: subject.events.filter(({ eventId }) => keys.has(eventId)),
+			...(subject.rollups === undefined
+				? {}
+				: {
+						rollups: Object.fromEntries(
+							Object.entries(subject.rollups).filter(([key]) => keys.has(key)),
+						),
+					}),
+		});
+	}
+	return { subjects: part, ...(next === undefined ? {} : { next }) };
 };
 
 /**
@@ -141,7 +201,7 @@ export const defineFold = <Value extends Schema.Codec<unknown, unknown>, Loaded,
 						};
 					}),
 				);
-				return { subjects: folded };
+				return outputPart(folded, input.after);
 			}),
 	};
 };

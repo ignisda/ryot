@@ -3,6 +3,7 @@ import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecy
 import {
 	FOLD_LIMITS,
 	FoldAbsorbed,
+	type FoldCursor,
 	FoldEventImage,
 	FoldOutput,
 	foldRollupSlots,
@@ -100,11 +101,16 @@ export type FoldWriter = {
 
 type Consumed = { readonly eventId: string; readonly version: number };
 
-type Results = ReadonlyArray<{ readonly prepared: Prepared; readonly item: FoldSubjectOutput }>;
-
 type Binding = NonNullable<
 	Effect.Success<ReturnType<Effect.Success<typeof makeFoldScripts>["resolve"]>>
 >;
+
+/** A `split` result came in several parts, each from its own read of the history. */
+type Results = ReadonlyArray<{
+	readonly split: boolean;
+	readonly prepared: Prepared;
+	readonly item: FoldSubjectOutput;
+}>;
 
 type Changed = {
 	readonly subject: FoldSubject;
@@ -785,14 +791,21 @@ export class Folds extends Context.Service<Folds>()(
 				} satisfies DomainLifecycleCommand;
 			});
 
-			const execute = Effect.fnUntraced(function* (run: Run, lane: ExecutionLane) {
+			const executePart = Effect.fnUntraced(function* (
+				run: Run,
+				lane: ExecutionLane,
+				after: undefined | FoldCursor,
+			) {
 				const result = yield* calls.run(
 					{
 						lane,
 						principal: run.binding.principal,
-						contextBytes: FOLD_LIMITS.inputBytes,
 						executionId: `fold-${yield* random.uuidV4()}`,
-						input: { subjects: run.subjects.map(({ input }) => input) },
+						contextBytes: FOLD_LIMITS.inputBytes + (after ? (jsonByteLength({ after }) ?? 0) : 0),
+						input: {
+							...(after ? { after } : {}),
+							subjects: run.subjects.map(({ input }) => input),
+						},
 					},
 					FoldOutput,
 				);
@@ -801,17 +814,41 @@ export class Folds extends Context.Service<Folds>()(
 						`Fold failed with ${result.error.kind} during ${result.error.phase}: ${result.error.message}`,
 					);
 				}
-				const { output } = result;
-				if (output.subjects.length !== run.subjects.length) {
+				return result.output;
+			});
+
+			/** Runs the script, again for each further part when its outputs do not fit one result. */
+			const execute = Effect.fnUntraced(function* (run: Run, lane: ExecutionLane) {
+				const parts = [yield* executePart(run, lane, undefined)];
+				for (let next = parts[0]?.next; next !== undefined; next = parts.at(-1)?.next) {
+					if (parts.length === FOLD_LIMITS.parts) {
+						return yield* failure(`Fold outputs exceed ${FOLD_LIMITS.parts} parts`);
+					}
+					parts.push(yield* executePart(run, lane, next));
+				}
+				if (parts.some(({ subjects }) => subjects.length !== run.subjects.length)) {
 					return yield* failure("Fold must return one result per subject");
 				}
 				return yield* Effect.forEach(run.subjects, (prepared) => {
-					const item = output.subjects.find(
-						({ subjectEntityId }) => subjectEntityId === prepared.entry.subject.entityId,
+					const { entityId } = prepared.entry.subject;
+					const items = parts.flatMap(({ subjects }) =>
+						subjects.filter(({ subjectEntityId }) => subjectEntityId === entityId),
 					);
-					return item
-						? Effect.succeed({ item, prepared })
-						: failure("Fold must return one result per subject");
+					const [item] = items;
+					if (item === undefined || items.length !== parts.length) {
+						return failure("Fold must return one result per subject");
+					}
+					return Effect.succeed({
+						prepared,
+						split: parts.length > 1,
+						item: {
+							...item,
+							events: items.flatMap(({ events }) => events),
+							rollups: Object.fromEntries(
+								items.flatMap(({ rollups = {} }) => Object.entries(rollups)),
+							),
+						},
+					});
 				});
 			});
 
@@ -909,9 +946,10 @@ export class Folds extends Context.Service<Folds>()(
 			/**
 			 * Writes a run's results in the writer's transaction and applies the changes they ask for. A
 			 * subject whose value another fold wrote since the run read it is lost and runs again from the
-			 * new state. One that asks for changes again while only this fold's own writes marked it since
-			 * this fold wrote it, at the revision `written` expects, is marked failed. Returns the written
-			 * subjects' revisions.
+			 * new state, and so is one with a split result that any write marked, since its parts may have read
+			 * different histories. One that asks for changes again while only this fold's own writes marked it
+			 * since this fold wrote it, at the revision `written` expects, is marked failed. Returns the
+			 * written subjects' revisions.
 			 */
 			const commitRun = Effect.fnUntraced(function* (
 				transaction: WriteTransaction,
@@ -923,20 +961,24 @@ export class Folds extends Context.Service<Folds>()(
 				const ids = run.subjects.map(({ entry }) => entry.subject.entityId).sort();
 				const timeZone = yield* reportingTimeZone(run.userId);
 				yield* lockSubjects(ids);
-				const versions = new Map(
+				const stored = new Map(
 					(yield* session.run((db) =>
-						db.execute<{ version: number; targetId: string }>(
-							sql`select target_id as "targetId", value_version as version from derived_value
+						db.execute<{ version: number; revision: number; targetId: string }>(
+							sql`select target_id as "targetId", value_version as version, revision from derived_value
 							where user_id = ${run.userId} and plugin_id = ${run.pluginId} and kind = 'subject'
 								and target_id in (${foldValuesSql(ids)})
 							order by target_id for update`,
 							"objects",
 						),
-					)).map((row) => [row.targetId, row.version]),
+					)).map((row) => [row.targetId, row]),
 				);
-				const current = results.filter(
-					({ prepared }) => versions.get(prepared.entry.subject.entityId) === prepared.version,
-				);
+				const isCurrent = ({ split, prepared }: Results[number]) => {
+					const row = stored.get(prepared.entry.subject.entityId);
+					return (
+						row?.version === prepared.version && (!split || row.revision === prepared.revision)
+					);
+				};
+				const current = results.filter(isCurrent);
 				const kept = current.filter(
 					({ item, prepared }) =>
 						item.changes.length > 0 &&
@@ -955,10 +997,9 @@ export class Folds extends Context.Service<Folds>()(
 					revisions,
 					kept: subjectIds(kept),
 					lost: subjectIds(
-						results.filter(({ prepared }) => {
-							const version = versions.get(prepared.entry.subject.entityId);
-							return version !== undefined && version !== prepared.version;
-						}),
+						results.filter(
+							(result) => stored.has(result.prepared.entry.subject.entityId) && !isCurrent(result),
+						),
 					),
 				};
 			});

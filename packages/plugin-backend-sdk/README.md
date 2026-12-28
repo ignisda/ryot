@@ -207,7 +207,7 @@ lists each folded entity schema with the entity properties its subjects read, `e
 event schemas routed to the fold, each schema qualified by its owner, and `rollups` declares its
 rollup rows; `ryot plugin build` writes one manifest `folds` entry per subject. A run lists several
 subjects; `defineFold` builds the run from per-subject handlers, decoding stored and absorbed values
-strictly with `value`.
+strictly with `value`, and returns outputs too large for one result in parts, running once for each.
 `load` runs once per run with its subject IDs and the decoded subjects that replay, and its result reaches every handler.
 `readFoldSubjects` reads the rows of several subjects given how many each has: subjects whose rows
 share a page together, and any other alone with `readFoldRows`, which also reads subjects whose counts

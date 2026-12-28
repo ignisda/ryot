@@ -190,6 +190,10 @@ IDs to new ones.
 
 `foldChangeImages` splits a change list into retracted and added images.
 
+You can return any number of `events` and `rollups`. When they do not fit one result, `defineFold`
+returns them in parts and the kernel runs the fold again for each part, so a very long history takes
+several runs. The kernel writes them together.
+
 ### Incremental correctness
 
 - Incremental results must equal a full replay of the same history, so keep in `value` what an
