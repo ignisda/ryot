@@ -44,6 +44,10 @@ checkout or doesn't know its release.
 The client rule depends on one promise about this contract: patch releases never add an endpoint or a
 response field that clients rely on. New client-facing API ships in minor releases.
 
+Clients of an earlier minor keep working with that server, so `makeContractClient` ignores response
+fields it doesn't know. Missing or invalid fields still fail, and the server encodes strictly. A new
+literal or union member in an existing field still breaks earlier clients.
+
 `modules/plugins/manifest` assembles `PluginManifest` and `AuthoredPluginManifest`. Each part of a
 manifest is declared in its own file under `modules/plugins/manifest/`, `fields` collects them, and
 the `*validation` files hold the rules between parts.
