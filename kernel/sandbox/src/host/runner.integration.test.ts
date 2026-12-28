@@ -44,6 +44,14 @@ const cachedRequest = (index: number, key: string) => ({
 	args: { args: [key], capability: "getCachedValue" as const },
 });
 
+const DetailsPart = Schema.Struct({
+	state: Schema.String,
+	output: Schema.Struct({
+		childContinuation: Schema.optional(Schema.Unknown),
+		childEntities: Schema.Array(Schema.Struct({ name: Schema.String, externalId: Schema.String })),
+	}),
+});
+
 const uncheckedDefinition = (compiled: RunnerCompiled, run: string) => ({
 	...compiled,
 	javascript: `import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
@@ -618,7 +626,16 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 export default defineProvider({
   slug: "native-provider", entitySchema: "record", name: { key: "test.native" }, information: { source: "native" },
   operations: {
-    details: () => Effect.die("unused"),
+    details: (input, host) => Effect.forEach(
+      Array.from({ length: 300 }, (_, index) => String(index).padEnd(250, "-")),
+      key => host.getCachedValue(key),
+    ).pipe(Effect.as({
+      name: input.externalId, properties: {},
+      childEntities: Array.from({ length: 300 }, (_, index) => ({
+        externalId: String(index), name: Object.keys(input).join(), entitySchemaSlug: "part",
+        properties: { text: "a".repeat(20 * 1024) },
+      })),
+    })),
     search: input => Effect.succeed({ items: [{ title: input.query, externalId: "result-1" }] }),
   },
 });`);
@@ -629,6 +646,34 @@ export default defineProvider({
 					success: true,
 					value: { items: [{ title: "native result", externalId: "result-1" }] },
 				});
+				let continuation: unknown;
+				const sent: unknown[] = [];
+				do {
+					const { response: part } = yield* runNative(
+						provider,
+						{
+							operation: "details",
+							input: { externalId: "whole", ...(continuation ? { continuation } : {}) },
+						},
+						{
+							workflowExecutionId: "details",
+							replayJournal: emptyPinnedJournal,
+							inlineDurableHost: {
+								capabilities: ["getCachedValue"],
+								settle: (requests) =>
+									Effect.succeed(requests.map(() => ({ value: null, state: "success" as const }))),
+							},
+						},
+					);
+					const { state, output } = yield* Schema.decodeUnknownEffect(DetailsPart)(
+						"value" in part ? part.value : part,
+					);
+					expect(state).toBe("completed");
+					sent.push(...output.childEntities.map(({ externalId }) => externalId));
+					expect(output.childEntities[0]?.name).toBe("externalId");
+					continuation = output.childContinuation;
+				} while (continuation !== undefined);
+				expect(sent).toEqual(Array.from({ length: 300 }, (_, index) => String(index)));
 				for (const context of [
 					{ operation: "resolve", input: { value: "id" } },
 					{ query: "native result" },

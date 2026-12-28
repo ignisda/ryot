@@ -1,13 +1,11 @@
 import { ProviderAsset } from "@ryot-io/contract/modules/assets/schemas";
 import type { ManifestText } from "@ryot-io/contract/modules/plugins/manifest-text";
 import { PluginProviderOperation } from "@ryot-io/contract/modules/plugins/provider-inputs";
-import { SANDBOX_RESULT_MAX_BYTES } from "@ryot-io/contract/modules/scripts/wire";
 import { JsonValue } from "@ryot-io/contract/schema/json";
 import type { AppChoice } from "@ryot-io/contract/schema/property-schema";
 import { strictStruct } from "@ryot-io/contract/schema/utils";
 import { LocalMessage } from "@ryot-io/i18n/message";
 import { Effect, Schema, SchemaGetter, SchemaTransformation } from "@ryot-io/plugin-kit/effect";
-import { jsonByteLength } from "@ryot-io/ts-utils/json";
 
 import type { ScriptHost } from "./core/script-host";
 import type { ExecutionMetadata, SandboxManifest } from "./core/script-manifest";
@@ -140,7 +138,6 @@ const providerContinuationSchema = JsonValue.pipe(
 );
 export const providerDetailsInputSchema = strictStruct({
 	externalId: trimmedNonEmptyString,
-	continuation: Schema.optional(providerContinuationSchema),
 	level: Schema.optional(Schema.Literals(["base", "full"])),
 });
 export const providerInventoryCoverageSchema = Schema.Union([
@@ -227,7 +224,7 @@ export const providerDetailsResultSchema = strictStruct({
 	properties: JsonValue,
 	assets: Schema.optional(Schema.Array(ProviderAsset)),
 	expectedChildEntitySchemaSlug: Schema.optional(Schema.String),
-	/** Set by `defineProvider` when the child entities go on in another part. */
+	/** Set by the sandbox when the child entities go on in another part. */
 	childContinuation: Schema.optional(providerContinuationSchema),
 	childEntities: Schema.optional(Schema.Array(providerDetailsChildEntitySchema)),
 	relatedEntityGroups: Schema.optional(Schema.Array(providerDetailsRelatedEntityGroupSchema)),
@@ -304,135 +301,27 @@ export const defineProviderOperation = <const Operation extends ProviderOperatio
 	run: ProviderOperationRun<Operation, Failure>,
 ) => run;
 
-/** How much of a details result one part may take, so the encoded result stays under its limit. */
-const DETAILS_PART_BYTES = SANDBOX_RESULT_MAX_BYTES * 0.75;
-
-export class ProviderChildrenChangedError extends Schema.TaggedError<
-	ProviderChildrenChangedError,
-	{ readonly brand: unique symbol }
->()("ProviderChildrenChangedError", { message: Schema.String }) {}
-
-/** The external IDs that lead to the last child a part sent, from the root's own child down. */
-const ChildPath = Schema.Array(Schema.String);
-type ChildPath = typeof ChildPath.Type;
-
-/**
- * The children after `after` that fit `room`, each below the parents that lead to it. A parent comes
- * before its own children and is repeated in every part that holds more of them. At least one child
- * is taken, so parts always advance.
- */
-const childPart = (
-	children: readonly ProviderDetailsChildEntity[],
-	after: ChildPath,
-	room: number,
-) => {
-	const sent: { bytes: number; isFull: boolean; last?: ChildPath; missing?: string | undefined } = {
-		bytes: 0,
-		isFull: false,
-	};
-	const take = (
-		siblings: readonly ProviderDetailsChildEntity[],
-		parents: ChildPath,
-		[resumed, ...below]: ChildPath,
-	) => {
-		const start =
-			resumed === undefined ? 0 : siblings.findIndex(({ externalId }) => externalId === resumed);
-		if (start === -1) {
-			sent.missing = resumed;
-			return [];
-		}
-		const taken: ProviderDetailsChildEntity[] = [];
-		for (const [index, sibling] of siblings.slice(start).entries()) {
-			const { childEntities, ...child } = sibling;
-			const isSent = index === 0 && resumed !== undefined;
-			const path = [...parents, child.externalId];
-			const size = (jsonByteLength(child) ?? 0) + 1;
-			if (!isSent) {
-				if (sent.last !== undefined && sent.bytes + size > room) {
-					sent.isFull = true;
-					break;
-				}
-				sent.last = path;
-			}
-			sent.bytes += size;
-			const nested = childEntities && take(childEntities, path, isSent ? below : []);
-			if (!isSent || nested?.length) {
-				taken.push({ ...child, ...(nested ? { childEntities: nested } : {}) });
-			}
-			if (sent.isFull || sent.missing !== undefined) {
-				break;
-			}
-		}
-		return taken;
-	};
-	const childEntities = take(children, [], after);
-	return { childEntities, missing: sent.missing, last: sent.isFull ? sent.last : undefined };
-};
-
-/** Sends a details result that is too large for one execution's result a part of its children at a time. */
-const detailsPart = Effect.fnUntraced(function* (
-	details: ProviderDetailsResult,
-	continuation: undefined | JsonValue,
-) {
-	const { childEntities, ...repeated } = details;
-	if (
-		childEntities === undefined ||
-		(continuation === undefined && (jsonByteLength(details) ?? 0) <= DETAILS_PART_BYTES)
-	) {
-		return details;
-	}
-	const after = yield* Schema.decodeUnknownEffect(ChildPath)(continuation ?? []);
-	const room = Math.max(
-		DETAILS_PART_BYTES - (jsonByteLength(repeated) ?? 0),
-		DETAILS_PART_BYTES / 8,
-	);
-	const part = childPart(childEntities, after, room);
-	if (part.missing !== undefined) {
-		return yield* new ProviderChildrenChangedError({
-			message: `Child entity '${part.missing}' is gone since the last part of the details was read`,
-		});
-	}
-	return {
-		...repeated,
-		childEntities: part.childEntities,
-		...(part.last === undefined ? {} : { childContinuation: part.last }),
-	};
-});
-
-const inParts =
-	<Failure>(run: ProviderOperationRun<"details", Failure>) =>
-	(
-		{ continuation, ...input }: ProviderDetailsInput,
-		host: ScriptHost,
-		execution: ExecutionMetadata,
-	) =>
-		Effect.flatMap(run(input, host, execution), (details) => detailsPart(details, continuation));
-
 type ProviderManifest = Extract<SandboxManifest, { readonly kind: "provider" }>;
 
 /**
  * One provider: its identity, the entity schema it populates, and a `run` for each operation it
- * supports. The kernel calls each operation with the input and output of its standard contract. A
- * details result whose children do not fit one result goes out in parts, running `details` again for
- * each.
+ * supports. The kernel calls each operation with the input and output of its standard contract.
  */
-export const defineProvider = <const Operations extends ProviderOperationRuns, DetailsFailure>(
+export const defineProvider = <const Operations extends ProviderOperationRuns>(
 	definition: Omit<ProviderManifest, "kind" | "name" | "providerOperations"> & {
 		readonly name: ManifestText;
 		readonly entitySchema: string;
+		readonly operations: Operations;
 		readonly information: { readonly source: string; readonly canonicalLanguage?: string };
-		readonly operations: Operations & {
-			readonly details: ProviderOperationRun<"details", DetailsFailure>;
-		};
 	},
 ) => {
 	const { name, operations, information, entitySchema, ...manifest } = definition;
 	return {
 		name,
+		operations,
 		information,
 		entitySchema,
 		definitionType: SANDBOX_SCRIPT_DEFINITION,
-		operations: { ...operations, details: inParts<DetailsFailure>(operations.details) },
 		manifest: {
 			...manifest,
 			name: manifest.slug,
