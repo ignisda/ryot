@@ -11,27 +11,28 @@ export class ImportRunError extends Schema.TaggedError<
 >()("ImportRunError", {
 	message: Schema.String,
 	reason: Schema.optional(ImportRunFailureReason),
+	/** The plugin refused the run and `reason` tells its owner why, so nothing here is broken. */
+	refused: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 
-const failureReasonOf = (cause: unknown): undefined | ImportRunFailureReason => {
+const failureOf = (cause: unknown): Pick<ImportRunError, "reason" | "refused"> => {
 	if (cause instanceof IngestionPayloadError) {
 		return {
-			code: cause.kind === "unavailable" ? "captured-input-unavailable" : "captured-input-corrupt",
+			reason: {
+				code:
+					cause.kind === "unavailable" ? "captured-input-unavailable" : "captured-input-corrupt",
+			},
 		};
 	}
 	const boundary = stampedBoundaryReasonOfError(cause);
 	return boundary?.code === "operation-rejected"
-		? { detail: boundary.reason, code: "input-transformation-failed" }
-		: undefined;
+		? { refused: true, reason: { detail: boundary.reason, code: "input-transformation-failed" } }
+		: {};
 };
 
 export const toWorkflowError = (cause: unknown) => {
 	if (cause instanceof ImportRunError) {
 		return cause;
 	}
-	const reason = failureReasonOf(cause);
-	return new ImportRunError({
-		message: unknownToMessage(cause),
-		...(reason === undefined ? {} : { reason }),
-	});
+	return new ImportRunError({ message: unknownToMessage(cause), ...failureOf(cause) });
 };
