@@ -1,3 +1,4 @@
+import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { EntityId, EventSchemaSlug } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { mediaPlugin } from "@ryot-io/media-plugin";
@@ -7,8 +8,10 @@ import { Clock, Duration, Effect, Schema } from "effect";
 
 import {
 	createAuthenticatedClient,
+	createIntegration,
 	getEntity,
 	pollImportRunUntilTerminal,
+	postIntegrationWebhook,
 	shippedPluginTestProviders,
 	uploadImportFile,
 	waitForEventProjections,
@@ -20,7 +23,9 @@ import { pollUntil } from "~/fixtures/kernel/polling";
 import { countRecipe, executeRyotQLRecipe } from "~/fixtures/kernel/ryotql";
 import {
 	findMediaEntitySchema,
+	mediaFixtureInstallation,
 	mediaReferenceForEntity,
+	randomNumericExternalId,
 	seedMediaEntity,
 	waitForLibrarySummary,
 } from "~/fixtures/plugins/media";
@@ -28,7 +33,7 @@ import {
 	requireMediaConsumptionGroup,
 	waitForMediaConsumptionReport,
 } from "~/fixtures/plugins/media/consumption";
-import { assertCompleted } from "~/support/assertions";
+import { assertCompleted, requirePresent } from "~/support/assertions";
 import { beforeAll, describe, expect, it, runPromise } from "~/support/effect-test";
 import { appendReport } from "~/support/perf";
 import { sourceLiteral } from "~/support/source-literal";
@@ -38,6 +43,7 @@ const BUDGET_MS = 600_000;
 const EPISODES = 10_000;
 const FINISHES = 5_000;
 const PLAYS = 100;
+const DELIVERIES = 20;
 /** With the plays, more than the 1,200 records after which an import first saves its progress. */
 const UNREADABLE = 1_150;
 
@@ -298,6 +304,74 @@ export default defineProvider({
 				yield* waitForEventProjections(client);
 				expect((yield* waitForLibrarySummary(client, movie.id)).lastActivityAt).toBe(day(FINISHES));
 				expect(yield* finished).toBe(FINISHES + 1);
+			}),
+		BUDGET_MS,
+	);
+
+	it.live(
+		"adds the plays a media server sends at once",
+		() =>
+			Effect.gen(function* () {
+				const { client } = yield* createAuthenticatedClient();
+				const { schema } = yield* findMediaEntitySchema(client, "movie");
+				const { providerId } = requirePresent(
+					schema.providers.find(({ providerSlug }) => providerSlug === "movie.tmdb"),
+					"Expected TMDB movie provider",
+				);
+				const integration = yield* createIntegration(client, {
+					providerSpecifics: { kind: "jellyfin_sink" },
+					provider: {
+						slug: "jellyfin_sink",
+						owner: definitionOwner((yield* mediaFixtureInstallation(client.target)).id),
+					},
+				});
+				const externalIds = yield* Effect.forEach(
+					Array.from({ length: DELIVERIES }),
+					() =>
+						Effect.gen(function* () {
+							const externalId = yield* randomNumericExternalId;
+							const movie = yield* seedMediaEntity({
+								providerId,
+								externalId,
+								properties: {},
+								name: "Delivered movie",
+								entitySchemaSlug: schema.id,
+							});
+							yield* markEntityPopulated(movie.id);
+							return externalId;
+						}),
+					{ concurrency: 5 },
+				);
+				yield* timed(
+					"webhook-backlog",
+					DELIVERIES,
+					Effect.gen(function* () {
+						const runs = yield* Effect.forEach(externalIds, (externalId) =>
+							postIntegrationWebhook(client, integration, {
+								ItemType: "Movie",
+								PlayedToCompletion: true,
+								Provider_tmdb: externalId,
+								NotificationType: "PlaybackStop",
+							}),
+						);
+						yield* Effect.forEach(runs, ({ runId }) =>
+							pollImportRunUntilTerminal(client, runId, { timeoutMs: BUDGET_MS }).pipe(
+								Effect.tap((run) =>
+									Effect.sync(() => assertCompleted(run, "Media server delivery")),
+								),
+							),
+						);
+					}),
+				);
+				const play = table("event", "play");
+				yield* pollUntil(
+					"every delivered play",
+					executeRyotQLRecipe(
+						client,
+						countRecipe(play, { where: eq(column(play, "eventSchemaSlug"), literal("complete")) }),
+						{},
+					).pipe(Effect.map((count) => (count === DELIVERIES ? count : null))),
+				);
 			}),
 		BUDGET_MS,
 	);

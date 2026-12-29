@@ -179,9 +179,9 @@ to `IMPORT_PERF_OUT` with record count, p50 and max milliseconds and records per
 samples, each with a fresh user.
 
 `src/perf/large-library.test.ts` checks that sizes only a few real libraries reach still finish with
-the right result: a show with 10,000 episodes, an import with 1,150 records Ryot can't read, and a
-title finished 5,000 times. Each case runs once and appends its time to `IMPORT_PERF_OUT`, so the
-nightly report compares it like any other import.
+the right result: a show with 10,000 episodes, an import with 1,150 records Ryot can't read, a title
+finished 5,000 times, and 20 plays a media server sends at once. Each case runs once and appends its
+time to `IMPORT_PERF_OUT`, so the nightly report compares it like any other import.
 
 Compare reports by label. Round-trip time includes the forwarder; statements per request count every
 application statement that ran during the request, so background work shows up as noise in the max.
