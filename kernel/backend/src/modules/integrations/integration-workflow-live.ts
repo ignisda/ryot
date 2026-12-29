@@ -16,8 +16,13 @@ import { makeKernelSignals } from "#modules/automations/kernel-signals";
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { makeIngestionLifecycle } from "#modules/imports/ingestion-lifecycle";
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
-import { IngestionExecutionLive, IntegrationIngestionLive } from "#modules/imports/layer";
+import {
+	IngestionExecutionLive,
+	IntegrationIngestionLive,
+	SupersededDeliveriesLive,
+} from "#modules/imports/layer";
 import { SOURCE_PAYLOAD_HANDLE } from "#modules/imports/runtime/source-state-store";
+import { SupersededDeliveries } from "#modules/imports/superseded-deliveries";
 import { admitWorkflow } from "#modules/mutations/workflow-dispatch";
 import { SourceCatalog } from "#modules/plugins/catalog/sources";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
@@ -141,6 +146,18 @@ export const runIntegrationRunWorkflow = Effect.fn("ProcessIntegrationRunWorkflo
 				yield* lifecycle.settleIfCancelling(run?.status);
 				return yield* Effect.void;
 			}
+			yield* makeActivity({
+				success: Schema.Finite,
+				error: IntegrationRunError,
+				name: "drop-superseded-deliveries",
+				execute: Effect.flatMap(SupersededDeliveries, (deliveries) =>
+					deliveries.drop(scope, integration.id),
+				).pipe(
+					Effect.catchCause((cause) =>
+						Effect.logWarning("superseded deliveries were kept", cause).pipe(Effect.as(0)),
+					),
+				),
+			});
 			const sandbox = yield* ScriptExecutionService;
 			const state = yield* ingestion.recoverInput(scope);
 			const input = yield* Schema.encodeUnknownEffect(genericImportWorkflowInputSchema)({
@@ -261,6 +278,11 @@ export const IntegrationWorkflowDefinitionsLive = implementWorkflow(
 	runIntegrationRunWorkflow,
 ).pipe(
 	Layer.provide(
-		Layer.mergeAll(IntegrationIngestionLive, IngestionExecutionLive, SourceCatalog.layer),
+		Layer.mergeAll(
+			IntegrationIngestionLive,
+			IngestionExecutionLive,
+			SupersededDeliveriesLive,
+			SourceCatalog.layer,
+		),
 	),
 );

@@ -346,6 +346,23 @@ export const hasValidPluginManifestReferences = (manifest: typeof PluginManifest
 	);
 };
 
+export const declaresSupersedingOperation = Schema.makeFilter(
+	(manifest: typeof PluginManifestFields.Type) => {
+		const invalid = manifest.integrationProviders.find(
+			(provider) =>
+				provider.lot === "sink" &&
+				provider.supersede !== undefined &&
+				!manifest.scripts.some(
+					({ slug, kind }) => slug === provider.supersede && kind === "operation",
+				),
+		);
+		return (
+			invalid === undefined ||
+			`Integration provider ${invalid.slug} must supersede deliveries with an operation of this plugin`
+		);
+	},
+);
+
 export const declaresPageRecognition = Schema.makeFilter(
 	(manifest: typeof PluginManifestFields.Type) => {
 		const invalid = manifest.integrationProviders.find(

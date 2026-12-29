@@ -1,0 +1,67 @@
+import {
+	supersededDeliveriesSchema,
+	waitingDeliveriesSchema,
+} from "@ryot-io/plugin-backend-sdk/imports";
+import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
+import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
+
+import { kodiPosition } from "./sinks/kodi.sandbox";
+import { mediaServerPosition } from "./sinks/shared";
+
+const encodeTitle = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)));
+
+const positionOf = (provider: string, rawBody: string) => {
+	if (provider === "kodi") {
+		return kodiPosition(rawBody);
+	}
+	return mediaServerPosition(provider === "emby" ? "Emby" : "Jellyfin", rawBody);
+};
+
+/**
+ * Media servers report a position every few seconds. While someone plays on through a title, only
+ * where they started and where they are now matter, so the positions in between are superseded. A
+ * finished title, a jump back and crossing the minimum progress each start over.
+ */
+export default defineOperation({
+	input: waitingDeliveriesSchema,
+	output: supersededDeliveriesSchema,
+	slug: "supersede-playback-positions",
+	name: "Supersede playback positions",
+	run: ({ deliveries }, host) =>
+		Effect.gen(function* () {
+			const { provider, minimumProgress, maximumProgress } = yield* host.getCurrentIntegration();
+			const superseded: string[] = [];
+			const stretches = new Map<
+				string,
+				{ readonly percent: number; readonly latest: null | string }
+			>();
+			for (const { id, rawBody } of deliveries) {
+				const position = yield* positionOf(provider, rawBody).pipe(
+					Effect.orElseSucceed(() => null),
+				);
+				if (position === null) {
+					continue;
+				}
+				const { percent } = position;
+				const title = yield* encodeTitle(position.title);
+				if (percent >= 100 || percent > maximumProgress) {
+					stretches.delete(title);
+					continue;
+				}
+				const stretch = stretches.get(title);
+				if (
+					stretch === undefined ||
+					percent < stretch.percent ||
+					percent < minimumProgress !== stretch.percent < minimumProgress
+				) {
+					stretches.set(title, { percent, latest: null });
+					continue;
+				}
+				if (stretch.latest !== null) {
+					superseded.push(stretch.latest);
+				}
+				stretches.set(title, { percent, latest: id });
+			}
+			return { output: { superseded } };
+		}),
+});

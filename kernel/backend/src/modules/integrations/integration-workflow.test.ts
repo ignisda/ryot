@@ -31,6 +31,7 @@ import {
 	IntegrationIngestion,
 } from "#modules/imports/integration-ingestion";
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
+import { SupersededDeliveries } from "#modules/imports/superseded-deliveries";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { SourceCatalog } from "#modules/plugins/catalog/sources";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
@@ -57,6 +58,7 @@ const rootCase = (
 		engine?: WorkflowEngine["Service"];
 		issues?: readonly IngestionIssue[];
 		execute?: Effect.Effect<void, SandboxRunError>;
+		drop?: SupersededDeliveries["Service"]["drop"];
 		start?: (runId: ImportRunId) => Effect.Effect<boolean>;
 		awaitTurn?: IntegrationIngestion["Service"]["awaitTurn"];
 		beforeSettle?: () => Effect.Effect<void, IntegrationConfirmationError>;
@@ -83,6 +85,7 @@ const rootCase = (
 			makeDefinitionRepositoryTestLayer(),
 			Layer.mock(SourceCatalog)({ findIntegrationName: () => Effect.succeed(null) }),
 			Layer.mock(IngestionCaptures)({}),
+			Layer.mock(SupersededDeliveries)({ drop: options.drop ?? (() => Effect.succeed(0)) }),
 			mutationAdmissionTestLayer,
 			workflowAccountsTestLayer,
 			Layer.succeed(WorkflowInstance, instance),
@@ -213,6 +216,21 @@ it.effect(
 			expect(result.settlements).toEqual(["completed"]);
 			expect(result.finished).toHaveLength(1);
 		}),
+);
+
+it.effect("drops superseded deliveries once its turn starts, and imports even if that fails", () =>
+	Effect.gen(function* () {
+		const dropped: unknown[] = [];
+		const drop: SupersededDeliveries["Service"]["drop"] = (scope, integration) =>
+			Effect.sync(() => {
+				dropped.push({ integration, runId: scope.runId });
+			}).pipe(Effect.andThen(Effect.die("operation unavailable")));
+		expect((yield* rootCase("pending", "none", { drop })).settlements).toEqual(["completed"]);
+		expect(dropped).toEqual([{ runId: rootPayload.runId, integration: integrationId }]);
+		yield* rootCase("pending", "none", { drop, start: () => Effect.succeed(false) });
+		yield* rootCase("cancelling", "none", { drop });
+		expect(dropped).toHaveLength(1);
+	}),
 );
 
 it.effect("settles cancellation before source execution", () =>

@@ -27,6 +27,7 @@ import { ImportsRepository } from "./repository";
 import { IngestionRetirement } from "./retirement-service";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 import { ImportsService } from "./service";
+import { SupersededDeliveries } from "./superseded-deliveries";
 import { ImportWorkflowPinning } from "./workflow-pinning";
 
 export const IngestionArtifactStagingProvidedLive = IngestionArtifactStagingLive.pipe(
@@ -108,6 +109,17 @@ export const IntegrationIngestionLive = IntegrationIngestion.layer.pipe(
 			IngestionReadinessService.layer,
 			PluginUserSettingsReader.layer,
 			ScriptExecutionServiceLive,
+		),
+	),
+);
+
+export const SupersededDeliveriesLive = SupersededDeliveries.layer.pipe(
+	Layer.provide(
+		Layer.mergeAll(
+			ImportsRepository.layer,
+			SandboxRepository.layer,
+			IngestionExecutionLive,
+			ImportSourceStateStore.layer,
 		),
 	),
 );

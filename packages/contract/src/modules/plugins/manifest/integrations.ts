@@ -27,10 +27,18 @@ export type PluginBrowserSource = Schema.Schema.Type<typeof PluginBrowserSource>
 export const PluginIntegrationProvider = Schema.Union([
 	strictStruct({
 		...PluginIntegrationProviderFields,
+		lot: Schema.Literal("yank"),
 		scriptSlug: pluginManifestSlug,
 		plan: Schema.optional(SourcePlan),
-		lot: Schema.Literals(["yank", "sink"]),
 		entitlement: Schema.optional(Entitlement),
+	}),
+	strictStruct({
+		...PluginIntegrationProviderFields,
+		lot: Schema.Literal("sink"),
+		scriptSlug: pluginManifestSlug,
+		plan: Schema.optional(SourcePlan),
+		entitlement: Schema.optional(Entitlement),
+		supersede: Schema.optional(pluginManifestSlug),
 	}),
 	strictStruct({
 		...PluginIntegrationProviderFields,

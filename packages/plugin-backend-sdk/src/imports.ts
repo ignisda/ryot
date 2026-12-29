@@ -464,6 +464,18 @@ export const readWebhookDelivery = readArtifact.pipe(
 	Effect.map(({ integrationContext }) => integrationContext),
 );
 
+/** Deliveries waiting for their turn, in the order Ryot accepted them. */
+export const waitingDeliveriesSchema = Schema.Struct({
+	deliveries: Schema.Array(
+		Schema.Struct({ id: Schema.String, rawBody: Schema.String, contentType: Schema.String }),
+	),
+});
+
+/** The `id` of each waiting delivery that later ones leave nothing to import from. */
+export const supersededDeliveriesSchema = Schema.Struct({
+	superseded: Schema.Array(Schema.String),
+});
+
 export const readImportCapture = Effect.fnUntraced(function* (key: string) {
 	let bytes = new Uint8Array();
 	for (let offset = 0; ;) {

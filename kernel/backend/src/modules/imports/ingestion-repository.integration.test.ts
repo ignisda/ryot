@@ -526,6 +526,123 @@ layer(
 			expect(yield* takeTurns).toEqual([turnTarget(third)]);
 		}),
 	);
+	test.effect("lets later deliveries go ahead of one that is yet to be released", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const database = yield* DatabaseSession;
+			const unreleased = yield* deliveryRun([]);
+			const released = yield* blockedRun();
+			const waiting = yield* blockedRun();
+			for (const scope of [released, waiting]) {
+				expect(yield* repository.releaseDelivery({ plan, pins, scope, now: acceptedAt })).toBe(
+					true,
+				);
+			}
+			const finish = Effect.fnUntraced(function* (scope: IngestionScope) {
+				expect(yield* repository.cancelIngestion(scope)).toBe(true);
+				return yield* repository.settleIngestion({
+					scope,
+					status: "cancelled",
+					finishedAt: acceptedAt,
+				});
+			});
+			expect((yield* repository.getIngestionRunControl(unreleased))?.status).toBe("pending");
+			expect(
+				yield* repository.startIntegrationIngestion({
+					integrationId,
+					scope: released,
+					startedAt: acceptedAt,
+				}),
+			).toBe(true);
+			expect(
+				yield* database.transaction(
+					repository.awaitIntegrationTurn({
+						integrationId,
+						scope: waiting,
+						target: turnTarget(waiting),
+					}),
+				),
+			).toBe(true);
+			expect(yield* finish(released)).toBe(true);
+			expect(
+				yield* database.transaction(repository.takeIntegrationTurns({ userId, integrationId })),
+			).toEqual([turnTarget(waiting)]);
+			expect(yield* finish(waiting)).toBe(true);
+			yield* repository.blockDelivery(unreleased, reasons);
+			expect(yield* repository.getIngestionRunControl(unreleased)).toMatchObject({
+				status: "blocked",
+				blockReasons: reasons,
+			});
+			expect(
+				yield* repository.releaseDelivery({ plan, pins, now: acceptedAt, scope: unreleased }),
+			).toBe(true);
+			yield* repository.blockDelivery(unreleased, reasons);
+			expect((yield* repository.getIngestionRunControl(unreleased))?.status).toBe("pending");
+			expect(yield* finish(unreleased)).toBe(true);
+		}),
+	);
+	test.effect("ends only the named deliveries that are released and waiting", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const database = yield* DatabaseSession;
+			const accept = Effect.fnUntraced(function* (minute: number) {
+				const scope = yield* deliveryRun([]);
+				yield* database.transaction(
+					repository.publishCapture(scope, { ...capture, id: "admitted-envelope" }),
+				);
+				yield* database.run((db) =>
+					db
+						.update(tables.importRun)
+						.set({ createdAt: new Date(acceptedAt.getTime() + minute * 60_000) })
+						.where(eq(tables.importRun.id, scope.runId)),
+				);
+				return scope;
+			});
+			const running = yield* accept(0);
+			const kept = yield* accept(2);
+			const named = yield* accept(1);
+			const unreleased = yield* accept(3);
+			for (const scope of [running, kept, named]) {
+				expect(yield* repository.releaseDelivery({ plan, pins, scope, now: acceptedAt })).toBe(
+					true,
+				);
+			}
+			expect(yield* repository.startIngestion({ scope: running, startedAt: acceptedAt })).toBe(
+				true,
+			);
+			const list = (limit: number) =>
+				repository.listWaitingDeliveries({ limit, userId, integrationId });
+			expect(yield* list(10)).toEqual([
+				{ byteSize: 42, runId: named.runId },
+				{ byteSize: 42, runId: kept.runId },
+			]);
+			expect(yield* list(1)).toHaveLength(1);
+			const end = (owner: UserId) =>
+				database.transaction(
+					repository.endWaitingDeliveries({
+						integrationId,
+						userId: owner,
+						endedAt: acceptedAt,
+						runIds: [running.runId, named.runId],
+					}),
+				);
+			expect(yield* end(UserId.make("someone-else"))).toEqual([]);
+			expect(yield* end(userId)).toEqual([named.runId]);
+			expect(yield* list(10)).toEqual([{ byteSize: 42, runId: kept.runId }]);
+			for (const scope of [running, kept, unreleased]) {
+				yield* repository.cancelIngestion(scope);
+				yield* repository.settleIngestion({ scope, status: "cancelled", finishedAt: acceptedAt });
+			}
+		}),
+	);
+	test.effect("expires a delivery nothing released by its deadline", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const scope = yield* deliveryRun([]);
+			expect(yield* repository.expireDelivery({ scope, now: acceptedAt })).toBe(false);
+			expect(yield* repository.expireDelivery({ scope, now: deadline })).toBe(true);
+		}),
+	);
 	test.effect("fails the start of a pending delivery whose integration is being removed", () =>
 		Effect.gen(function* () {
 			const repository = yield* ImportsRepository;

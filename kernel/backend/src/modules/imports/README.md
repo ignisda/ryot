@@ -145,9 +145,9 @@ logs the cause only for debugging.
 ## Integration surface
 
 Integrations reach this module only through `IntegrationIngestion` (`integration-ingestion.ts`),
-which owns blocked delivery admission, release, expiry, start, cancellation, source issues,
+which owns delivery admission, release, expiry, start, cancellation, source issues,
 confirmation and settlement of integration runs, plus `ingestion-lifecycle`,
-`data-admission`, `retirement-service`, `service`, `script-host`, `layer` and
+`superseded-deliveries`, `data-admission`, `retirement-service`, `service`, `script-host`, `layer` and
 `runtime/recovery-cursor`. Account retirement also uses `ImportsRepository` inside its transaction
 and `IngestionExecution` (`execution-service`). The services those Layers require (`capture-service`,
 `workflow-pinning`, `runtime/source-state-store`), the operation identities in `outcomes`, and the
@@ -318,6 +318,12 @@ A delivery with another ahead of it stores a durable deferred of its workflow in
 `import_run.completes` and suspends. The transaction that settles a run of the integration wakes the
 next one, and every ended run that was still waiting. Both sides hold the user's write lock, so a run
 cannot settle between a delivery's check and its wait.
+
+A source can send faster than its deliveries import. When a delivery's turn starts,
+`SupersededDeliveries` therefore shows the provider's `supersede` operation, at the delivery's pinned
+revision, up to 100 waiting deliveries in acceptance order, at most 64 KiB each and 1 MiB together.
+The runs of those it names end and are deleted in the way a person deletes them, without counting as
+usage. A failed operation drops nothing and never fails the delivery whose turn it is.
 
 ## Why status transitions, not flags or a registry
 

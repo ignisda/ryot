@@ -1062,9 +1062,15 @@ the interval, the newest observation replaces the pending value, which flushes a
 even if the source goes quiet. Unchanged values append nothing. Completions bypass the sampling
 window and clear older pending progress. Source-owned historical plays and list changes use their
 own admission rules. For unsampled progress and completions, duplicate suppression compares the
-latest matching observation of the same consumption source by position or percent. Missing sink timestamps are supplied and auto-completion retains the
-trigger's time. Numeric normalization stays schema-owned. Source/event indexes and deterministic
+latest matching observation of the same consumption source by position or percent. A sink's play is
+dated by when Ryot received its delivery, however late it is imported, and the 100% debounce compares
+the times of the two plays. Auto-completion retains the trigger's time. Numeric normalization stays schema-owned. Source/event indexes and deterministic
 population/write identities preserve attribution when admission filters records.
+
+Jellyfin, Emby and Kodi report a position every few seconds, faster than a delivery imports. While
+deliveries wait, `supersede-playback-positions` drops the positions between where someone started and
+where they are now in the same title. It never drops a finished title, a jump back, the first
+position past the minimum progress, or a delivery it can't read. Plex sends no positions while playing.
 
 ### Consumption source facts
 

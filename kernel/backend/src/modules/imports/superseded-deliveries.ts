@@ -1,0 +1,127 @@
+import type { IngestionScope } from "@ryot-io/contract/modules/imports/ingestion";
+import type { IntegrationId } from "@ryot-io/contract/schema/brands";
+import {
+	supersededDeliveriesSchema,
+	type waitingDeliveriesSchema,
+} from "@ryot-io/plugin-backend-sdk/imports";
+import { eq } from "drizzle-orm";
+import { Context, Effect, Layer, Schema } from "effect";
+
+import { findRevisionScriptForSession } from "#modules/plugins/catalog/runtime-resolver";
+import { ScriptCalls } from "#modules/scripts/executions/calls";
+import { SandboxRepository } from "#modules/scripts/registry/repository";
+import { DatabaseSession } from "#platform/db/session";
+import * as schema from "#schema/tables/combined";
+
+import { IngestionExecution } from "./execution-service";
+import { ImportsRepository } from "./repository";
+import { ImportSourceStateStore } from "./runtime/source-state-store";
+
+const operationResultSchema = Schema.Struct({ output: supersededDeliveriesSchema });
+
+const WAITING_LIMIT = 100;
+const DELIVERY_BYTES = 64 * 1024;
+const DELIVERIES_BYTES = 1024 * 1024;
+
+/**
+ * Drops waiting deliveries that later ones leave nothing to import from, so an integration whose
+ * source sends faster than its deliveries are imported catches up. The provider's `supersede`
+ * operation decides which those are.
+ */
+export class SupersededDeliveries extends Context.Service<SupersededDeliveries>()(
+	"@ryot-io/kernel-backend/modules/imports/superseded-deliveries/SupersededDeliveries",
+	{
+		make: Effect.gen(function* () {
+			const calls = yield* ScriptCalls;
+			const database = yield* DatabaseSession;
+			const scripts = yield* SandboxRepository;
+			const execution = yield* IngestionExecution;
+			const states = yield* ImportSourceStateStore;
+			const repository = yield* ImportsRepository;
+			const findRevisionScript = findRevisionScriptForSession(database);
+			const findOperation = Effect.fnUntraced(function* (revisionId: string, provider: string) {
+				const [revision] = yield* database.run((db) =>
+					db
+						.select({ providers: schema.pluginRevision.integrationProviders })
+						.from(schema.pluginRevision)
+						.where(eq(schema.pluginRevision.id, revisionId)),
+				);
+				const declared = revision?.providers.find(({ slug }) => slug === provider);
+				return declared?.lot === "sink" && declared.supersede !== undefined
+					? yield* findRevisionScript(revisionId, declared.supersede)
+					: null;
+			});
+			/**
+			 * Reads the waiting deliveries that fit one call, leaving out any too large to be a short update.
+			 * An encrypted envelope is a third larger than the delivery in it, which covers the call's own fields.
+			 */
+			const readWaiting = Effect.fnUntraced(function* (input: {
+				integrationId: IntegrationId;
+				userId: IngestionScope["userId"];
+			}) {
+				const waiting = yield* repository.listWaitingDeliveries({ ...input, limit: WAITING_LIMIT });
+				let bytes = 0;
+				const fitting = waiting
+					.filter(({ byteSize }) => byteSize <= DELIVERY_BYTES)
+					.filter(({ byteSize }) => (bytes += byteSize) <= DELIVERIES_BYTES);
+				const deliveries = yield* Effect.forEach(
+					fitting,
+					({ runId }) =>
+						states.loadEnvelope({ runId, userId: input.userId }).pipe(
+							Effect.map((envelope) => [{ id: runId, ...envelope }]),
+							Effect.orElseSucceed(() => []),
+						),
+					{ concurrency: 8 },
+				);
+				return deliveries.flat();
+			});
+			/** Drops what the deliveries behind `scope`, whose turn it is, supersede. */
+			const drop = Effect.fn("SupersededDeliveries.drop")(function* (
+				scope: IngestionScope,
+				integrationId: IntegrationId,
+			) {
+				const { userId } = scope;
+				const run = yield* repository.getIngestionRunControl(scope);
+				const revisionId = run?.pins?.pluginRevisionId;
+				const operation = revisionId ? yield* findOperation(revisionId, run.source) : null;
+				if (!operation) {
+					return 0;
+				}
+				const deliveries = yield* readWaiting({ userId, integrationId });
+				if (deliveries.length < 2) {
+					return 0;
+				}
+				const principal = yield* scripts.pinnedPrincipal(operation.id, {
+					userId,
+					type: "user",
+					integrationId,
+				});
+				if (!principal) {
+					return 0;
+				}
+				const result = yield* calls.run(
+					{
+						principal,
+						lane: "background",
+						contextBytes: DELIVERIES_BYTES,
+						executionId: `${scope.runId}-supersede`,
+						input: { deliveries } satisfies typeof waitingDeliveriesSchema.Type,
+					},
+					operationResultSchema,
+				);
+				if (result.error) {
+					yield* Effect.logWarning("Superseded deliveries script failed", result.error);
+					return 0;
+				}
+				const superseded = new Set(result.output.output.superseded);
+				const runIds = deliveries.flatMap(({ id }) => (superseded.has(id) ? [id] : []));
+				return runIds.length === 0
+					? 0
+					: yield* execution.discardWaiting({ runIds, userId, integrationId });
+			});
+			return { drop };
+		}),
+	},
+) {
+	static readonly layer = Layer.effect(this, this.make);
+}

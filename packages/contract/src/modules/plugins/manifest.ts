@@ -6,6 +6,7 @@ import { AuthoredPluginManifestFields, PluginManifestFields } from "./manifest/f
 import {
 	declaresHttpOrigins,
 	declaresPageRecognition,
+	declaresSupersedingOperation,
 	hasValidAuthoredPluginManifestReferences,
 	hasValidPluginManifestReferences,
 } from "./manifest/validation";
@@ -27,6 +28,7 @@ export type AuthoredPluginManifest = Schema.Schema.Type<typeof AuthoredPluginMan
 export const PluginManifest = PluginManifestFields.pipe(
 	Schema.check(declaredDependencies),
 	Schema.check(declaresPageRecognition),
+	Schema.check(declaresSupersedingOperation),
 	Schema.check(declaresHttpOrigins),
 	Schema.check(
 		Schema.makeFilter(

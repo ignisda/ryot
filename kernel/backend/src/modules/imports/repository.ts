@@ -129,13 +129,13 @@ const decodeCapture = Effect.fnUntraced(function* (row: ImportItemRow) {
 
 const decodeBatch = decodeItem(IngestionBatch);
 
-const itemsOf = (kind: ImportItemRow["kind"], runId: string) =>
+const itemsOf = (kind: ImportItemRow["kind"], runId: string | typeof schema.importRun.id) =>
 	and(eq(schema.importItem.kind, kind), eq(schema.importItem.runId, runId));
 
 const itemOf = (kind: ImportItemRow["kind"], runId: string, id: string) =>
 	and(itemsOf(kind, runId), eq(schema.importItem.id, id));
 
-const publishedOf = (runId: string) =>
+const publishedOf = (runId: string | typeof schema.importRun.id) =>
 	and(itemsOf("payload", runId), eq(schema.importItem.published, true));
 
 const runKeyEntity = {
@@ -1154,6 +1154,66 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 							),
 					);
 					return waits.flatMap(({ completes }) => completes ?? []);
+				},
+			);
+			/** The integration's released deliveries waiting for their turn, with the size of each stored envelope. */
+			const listWaitingDeliveries = Effect.fn("ImportsRepository.listWaitingDeliveries")(
+				function* (input: { limit: number; userId: UserId; integrationId: IntegrationId }) {
+					const rows = yield* database.run((db) =>
+						db
+							.select({ item: schema.importItem, runId: schema.importRun.id })
+							.from(schema.importRun)
+							.innerJoin(
+								schema.importItem,
+								and(
+									publishedOf(schema.importRun.id),
+									eq(schema.importItem.id, "admitted-envelope"),
+								),
+							)
+							.where(
+								and(
+									eq(schema.importRun.integrationId, input.integrationId),
+									eq(schema.importRun.userId, input.userId),
+									eq(schema.importRun.status, "pending"),
+									isNotNull(schema.importRun.plan),
+								),
+							)
+							.orderBy(asc(schema.importRun.createdAt), asc(schema.importRun.id))
+							.limit(input.limit),
+					);
+					return yield* Effect.forEach(rows, ({ item, runId }) =>
+						Effect.map(decodeCapture(item), ({ payload }) => ({
+							runId: ImportRunId.make(runId),
+							byteSize: payload?.byteSize ?? 0,
+						})),
+					);
+				},
+			);
+			/** Ends the runs that are still waiting for their turn, answering which those were. */
+			const endWaitingDeliveries = Effect.fn("ImportsRepository.endWaitingDeliveries")(
+				function* (input: {
+					endedAt: Date;
+					userId: UserId;
+					integrationId: IntegrationId;
+					runIds: ReadonlyArray<ImportRunId>;
+				}) {
+					yield* database.requireTransaction;
+					yield* database.acquireUserWriteLock(input.userId);
+					const rows = yield* database.run((db) =>
+						db
+							.update(schema.importRun)
+							.set({ status: "cancelled", finishedAt: input.endedAt })
+							.where(
+								and(
+									inArray(schema.importRun.id, [...input.runIds]),
+									eq(schema.importRun.integrationId, input.integrationId),
+									eq(schema.importRun.userId, input.userId),
+									eq(schema.importRun.status, "pending"),
+								),
+							)
+							.returning({ id: schema.importRun.id }),
+					);
+					return rows.map(({ id }) => ImportRunId.make(id));
 				},
 			);
 			const publishCapture = Effect.fn("ImportsRepository.publishCapture")(function* (
@@ -2395,7 +2455,9 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				releaseIngestionPins,
 				getRunControlForUser,
 				takeIntegrationTurns,
+				endWaitingDeliveries,
 				awaitIntegrationTurn,
+				listWaitingDeliveries,
 				findRunByAdmissionKey,
 				putSettlementActivity,
 				deleteIngestionReport,
