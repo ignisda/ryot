@@ -78,12 +78,16 @@ if (inApp && version.prerelease !== undefined) {
 }
 
 const { intro, fragments } = notes();
-const comparison = `**Full diff**: ${repositoryUrl}/compare/${previousTag(base, { stable: version.prerelease === undefined })}...${tag}`;
-console.log(
-	inApp
-		? joinWrappedLines(renderReleaseNotes({ intro, fragments: inAppFragments(fragments) })) ||
-				"The app doesn't show this release: it has no introduction and no notes for users."
-		: [joinWrappedLines(renderReleaseNotes({ intro, fragments })), comparison]
-				.filter((block) => block.length > 0)
-				.join("\n\n"),
-);
+if (inApp) {
+	console.log(
+		joinWrappedLines(renderReleaseNotes({ intro, fragments: inAppFragments(fragments) })) ||
+			"The app doesn't show this release: it has no introduction and no notes for users.",
+	);
+} else {
+	const comparison = `**Full diff**: ${repositoryUrl}/compare/${previousTag(base, { stable: version.prerelease === undefined })}...${tag}`;
+	console.log(
+		[joinWrappedLines(renderReleaseNotes({ intro, fragments })), comparison]
+			.filter((block) => block.length > 0)
+			.join("\n\n"),
+	);
+}
