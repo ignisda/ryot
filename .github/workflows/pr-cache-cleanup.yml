@@ -15,7 +15,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          REF: refs/pull/${{ github.event.pull_request.number }}/merge
+          PULL_REQUEST: refs/pull/${{ github.event.pull_request.number }}
         run: |
-          gh cache list --ref "$REF" --limit 1000 --json id --jq '.[].id' |
-            xargs -r -n1 gh cache delete
+          # CodeQL saves its caches under the pull request's head, every other workflow under its merge.
+          for ref in merge head; do
+            gh cache list --ref "$PULL_REQUEST/$ref" --limit 1000 --json id --jq '.[].id' |
+              xargs -r -n1 gh cache delete
+          done
