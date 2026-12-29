@@ -168,6 +168,25 @@ layer(testLayer)((test) => {
 		}),
 	);
 
+	test.effect(
+		"writes a boundary event observed before the stream, and leaves the stream alone",
+		() =>
+			Effect.gen(function* () {
+				const writes = yield* IntegrationEventWrites;
+				const fixture = yield* streamFixture();
+				yield* fixture.sample(writes, { value: 1, observedAt: at(5) });
+				yield* fixture.sample(writes, { value: 2, observedAt: at(6) });
+				const stream = yield* fixture.stream;
+				const boundary = { kind: "boundary" as const };
+				expect(
+					(yield* fixture.sample(writes, { value: 3, observedAt: at(4), coalescing: boundary }))
+						.count,
+				).toBe(1);
+				expect(yield* fixture.events).toHaveLength(2);
+				expect(yield* fixture.stream).toEqual(stream);
+			}),
+	);
+
 	test.effect("ignores a sample observed before the stream", () =>
 		Effect.gen(function* () {
 			const writes = yield* IntegrationEventWrites;

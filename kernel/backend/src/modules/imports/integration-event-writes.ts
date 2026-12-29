@@ -88,19 +88,18 @@ export class IntegrationEventWrites extends Context.Service<IntegrationEventWrit
 					) {
 						return false;
 					}
+					if (coalescing.kind === "boundary") {
+						return true;
+					}
 					const state = yield* streams.read(key);
 					if (
 						state &&
 						(observedAt < state.observedAt ||
 							(observedAt.getTime() === state.observedAt.getTime() &&
 								state.fingerprint === null &&
-								coalescing.kind === "sample" &&
 								state.pending === null))
 					) {
 						return yield* unchanged.pipe(Effect.as(false));
-					}
-					if (coalescing.kind === "boundary") {
-						return true;
 					}
 					if (state?.fingerprint === coalescing.fingerprint) {
 						yield* streams.write(key, { ...state, observedAt, pending: null });
@@ -136,6 +135,9 @@ export class IntegrationEventWrites extends Context.Service<IntegrationEventWrit
 				});
 				const written = Effect.gen(function* () {
 					const state = coalescing.kind === "boundary" ? yield* streams.read(key) : null;
+					if (state && observedAt < state.observedAt) {
+						return;
+					}
 					yield* streams.write(key, {
 						observedAt,
 						pending: null,
