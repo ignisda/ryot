@@ -102,6 +102,12 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				const input = yield* repository.getIntegrationInput(scope);
 				return input !== null && (input.lot === "yank" || hasSealedDelivery(input));
 			});
+			/** Whether a delivery is stored, or has a copy that recovery can store. */
+			const inputKept = Effect.fnUntraced(function* (scope: IngestionScope) {
+				// The copy is cleared as the delivery is stored, so look for it first.
+				const reservation = yield* repository.getPayloadReservation(scope, "admitted-envelope");
+				return (reservation?.recoveryBytes ?? null) !== null || (yield* inputReady(scope));
+			});
 			const confirm = Effect.fn("IntegrationIngestion.confirm")(function* (
 				scope: IngestionScope,
 				batch: IngestionBatch,
@@ -492,12 +498,15 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 					}
 					const scope = { runId: claimed.runId, userId: integration.userId };
 					const run = yield* repository.getIngestionRunControl(scope);
-					return {
-						...scope,
-						release:
-							!failureReason &&
-							(run?.status === "blocked" || (run?.status === "pending" && run.plan === null)),
-					};
+					const unreleased =
+						!failureReason &&
+						(run?.status === "blocked" || (run?.status === "pending" && run.plan === null));
+					if (unreleased && !(yield* inputKept(scope))) {
+						return yield* new ImportRunError({
+							message: "The delivery's first request has not stored it",
+						});
+					}
+					return { ...scope, release: unreleased };
 				}
 				if (!envelope) {
 					yield* usage.importEnded(created);

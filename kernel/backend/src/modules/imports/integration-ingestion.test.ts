@@ -7,7 +7,7 @@ import { type ImportRunId, IntegrationId, SandboxScriptId } from "@ryot-io/contr
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { it } from "@ryot-io/testing/effect-test";
 import { anyOf, objectContaining } from "@ryot-io/testing/matchers";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
@@ -62,6 +62,7 @@ const runCase = (
 		released?: boolean;
 		hasRunAhead?: boolean;
 		recoverable?: boolean;
+		storageHangs?: boolean;
 		storageTakesFrom?: number;
 		interruptPreparation?: boolean;
 		status?: IngestionRun["status"];
@@ -103,8 +104,11 @@ const runCase = (
 			Layer.mock(ScriptExecutionService)({}),
 			mutationAdmissionTestLayer,
 			Layer.mock(IngestionCaptures)({
-				store: () => record("store", null).pipe(Effect.andThen(writeEnvelope)),
 				recover: () => record("recover", null).pipe(Effect.andThen(writeEnvelope)),
+				store: () =>
+					record("store", null).pipe(
+						Effect.andThen(options.storageHangs ? Effect.never : writeEnvelope),
+					),
 				reserve: (capture) =>
 					record("reserve", capture.id).pipe(
 						Effect.andThen(
@@ -189,6 +193,26 @@ const runCase = (
 								}
 							}),
 						),
+					),
+				getPayloadReservation: () =>
+					Effect.sync(() =>
+						reserved?.payload
+							? {
+									released: false,
+									retiring: false,
+									id: reserved.id,
+									writeStarted: false,
+									stagingExecutionId: null,
+									inputFingerprint: "input",
+									ordinal: reserved.ordinal,
+									payload: reserved.payload,
+									capturePhase: reserved.phase,
+									captureState: "sealed" as const,
+									runId: ingestionTestScope.runId,
+									checkpoint: reserved.checkpoint,
+									recoveryBytes: options.recoverable === false ? null : "copy",
+								}
+							: null,
 					),
 			}),
 			Layer.mock(ImportSourceStateStore)({
@@ -439,6 +463,24 @@ it.effect(
 			expect(retried.release).toBe(true);
 			expect<string>(retried.runId).not.toBe(failedRunId);
 		}),
+);
+
+it.effect("refuses to repeat a large delivery its first request has not stored", () =>
+	Effect.gen(function* () {
+		const test = yield* runCase({ lot: "sink", recoverable: false, storageHangs: true });
+		const service = yield* Effect.provideContext(IntegrationIngestion, test.context);
+		const send = service.admitDelivery(integration, {
+			rawBody: "{}",
+			submissionKey: "delivery-1",
+			contentType: "application/json",
+		});
+		const first = yield* Effect.forkChild(send, { startImmediately: true });
+		assertExitFails(
+			yield* Effect.exit(send),
+			new ImportRunError({ message: "The delivery's first request has not stored it" }),
+		);
+		yield* Fiber.interrupt(first);
+	}),
 );
 
 it.effect("records what needs setting up and the unchanged transport with a delivery's run", () =>
