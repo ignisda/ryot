@@ -7,7 +7,7 @@ import type {
 } from "@ryot-io/contract/modules/browser-sources/schemas";
 import { IntegrationId } from "@ryot-io/contract/schema/brands";
 import { it } from "@ryot-io/testing/effect-test";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeControls } from "./controls";
@@ -51,6 +51,8 @@ type World = {
 	/** Answers the page's title as its subject, or null for a page called "Home". */
 	readonly lostAnswer: { value: boolean };
 	readonly integrations: BrowserIntegration[];
+	/** How long the server's configuration takes to arrive after the server read it. */
+	readonly configurationDelayMs: { value: number };
 	readonly areas: Record<"local" | "session", StorageArea>;
 };
 
@@ -61,6 +63,7 @@ const world = (...integrations: BrowserIntegration[]): World => ({
 	pages: new Map(),
 	offline: { value: false },
 	lostAnswer: { value: false },
+	configurationDelayMs: { value: 0 },
 	areas: { local: memoryArea(), session: memoryArea() },
 });
 
@@ -81,7 +84,7 @@ const extension = (state: World) => {
 		configuration: reachable(state, () => ({
 			account: { name: "Someone" },
 			integrations: state.integrations,
-		})),
+		})).pipe(Effect.tap(() => Effect.sleep(state.configurationDelayMs.value))),
 		recognize: (_id, page) =>
 			reachable(state, () => {
 				state.recognized.push(page);
@@ -349,6 +352,25 @@ it.effect("drops what waits for a site once the person excludes it", () => {
 		});
 		yield* outbox.flush;
 		expect(state.deliveries).toHaveLength(1);
+	});
+});
+
+it.effect("keeps a site excluded while an older configuration is still arriving", () => {
+	const state = world(integration("videos"));
+	const { store, outbox, connect, controls } = extension(state);
+	return Effect.gen(function* () {
+		yield* connect;
+		state.configurationDelayMs.value = 1000;
+		const refreshing = yield* Effect.forkChild(outbox.refresh);
+		yield* TestClock.adjust(500);
+		const excluding = yield* Effect.forkChild(
+			controls.setExcluded(IntegrationId.make("videos"), { excluded: true, site: "video.example" }),
+		);
+		yield* TestClock.adjust(500);
+		yield* Fiber.join(refreshing);
+		yield* Fiber.join(excluding);
+		const configuration = yield* store.read(items.configuration);
+		expect(configuration?.integrations[0]?.excludedSites).toEqual(["video.example"]);
 	});
 });
 

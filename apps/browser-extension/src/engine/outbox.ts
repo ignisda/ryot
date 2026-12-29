@@ -39,6 +39,28 @@ const queueBytes = (queue: ReadonlyArray<QueuedObservation>) =>
  */
 export const makeOutbox = (store: Store, server: RyotServer) => {
 	const lock = Semaphore.makeUnsafe(1);
+	/** Held from request to save, so an answer from before a change is never saved over it. */
+	const configurationLock = Semaphore.makeUnsafe(1);
+
+	const setExcluded = Effect.fn("Outbox.setExcluded")(
+		function* (
+			integrationId: IntegrationId,
+			change: { readonly site: string; readonly excluded: boolean },
+		) {
+			const excludedSites = yield* server.excludeSite(integrationId, change);
+			yield* store.update(items.configuration, (configuration) =>
+				configuration
+					? {
+							...configuration,
+							integrations: configuration.integrations.map((integration) =>
+								integration.id === integrationId ? { ...integration, excludedSites } : integration,
+							),
+						}
+					: null,
+			);
+		},
+		(effect) => configurationLock.withPermit(effect),
+	);
 
 	/** Loads what the server says to observe. What was loaded last stays in use when it fails. */
 	const refresh = Effect.gen(function* () {
@@ -52,7 +74,11 @@ export const makeOutbox = (store: Store, server: RyotServer) => {
 		if (compatibility.code !== "compatible") {
 			return;
 		}
-		yield* store.write(items.configuration, yield* server.configuration);
+		yield* configurationLock.withPermit(
+			Effect.flatMap(server.configuration, (configuration) =>
+				store.write(items.configuration, configuration),
+			),
+		);
 		yield* store.write(items.catalogs, yield* server.catalogs);
 	});
 
@@ -260,6 +286,7 @@ export const makeOutbox = (store: Store, server: RyotServer) => {
 
 	return {
 		enqueue,
+		setExcluded,
 		/** Sends everything due. One run at a time, so a batch is never sent twice at once. */
 		flush: lock.withPermit(reporting(sendAll)),
 		refresh: lock.withPermit(reporting(refresh)),
