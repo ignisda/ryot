@@ -267,6 +267,43 @@ Ryot accepted them, except that one which first needs setting up, or its file st
 ones go ahead. Date what a delivery reports by the workflow command's `occurredAt`, which is when Ryot
 accepted it, and never by the time the script runs.
 
+### Prepared deliveries
+
+Starting a workflow and its steps takes seconds. A sink provider can name an operation of the same
+plugin in `prepare` that reads a delivery and answers everything it saves in one call:
+
+```ts title="An operation that saves a reading"
+import {
+  preparedDeliverySchema,
+  receivedDeliverySchema,
+} from "@ryot-io/plugin-backend-sdk/imports";
+import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
+import { Effect } from "@ryot-io/plugin-kit/effect";
+
+import { readingChunk } from "./readings";
+
+export default defineOperation({
+  slug: "prepare-reading",
+  name: "Prepare reading",
+  input: receivedDeliverySchema,
+  output: preparedDeliverySchema,
+  run: ({ rawBody, receivedAt }) => {
+    const chunk = readingChunk(rawBody, receivedAt);
+    return Effect.succeed({ output: { prepared: chunk && { chunk, issues: [] } } });
+  },
+});
+```
+
+- `input` has the `rawBody` and `contentType` of the delivery, `receivedAt`, which is when Ryot accepted
+  it, its `runId`, and the `plan` its run uses. `host.getCurrentIntegration()` returns the integration
+  with the settings the run was accepted with.
+- `chunk` holds the same `items` and `failures` a workflow writes, within the same limits. Leave both
+  empty for a delivery with nothing to save. `issues` are the reasons its source failed.
+- Answer `null` for a delivery that needs more work, such as fetching the details of something new. Ryot
+  then runs the provider's workflow, which must still handle every delivery.
+- Ryot also runs the workflow if the operation fails, or if the delivery is over 1 MiB. It never saves
+  `changes` the operation returns.
+
 ### Superseded deliveries
 
 Some services send updates faster than they can be imported, such as a playback position every few

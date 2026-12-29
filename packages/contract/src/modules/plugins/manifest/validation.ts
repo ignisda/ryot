@@ -346,19 +346,21 @@ export const hasValidPluginManifestReferences = (manifest: typeof PluginManifest
 	);
 };
 
-export const declaresSupersedingOperation = Schema.makeFilter(
+export const declaresDeliveryOperations = Schema.makeFilter(
 	(manifest: typeof PluginManifestFields.Type) => {
+		const operations = new Set(
+			manifest.scripts.flatMap(({ slug, kind }) => (kind === "operation" ? [slug] : [])),
+		);
 		const invalid = manifest.integrationProviders.find(
 			(provider) =>
 				provider.lot === "sink" &&
-				provider.supersede !== undefined &&
-				!manifest.scripts.some(
-					({ slug, kind }) => slug === provider.supersede && kind === "operation",
+				[provider.prepare, provider.supersede].some(
+					(slug) => slug !== undefined && !operations.has(slug),
 				),
 		);
 		return (
 			invalid === undefined ||
-			`Integration provider ${invalid.slug} must supersede deliveries with an operation of this plugin`
+			`Integration provider ${invalid.slug} must prepare and supersede deliveries with operations of this plugin`
 		);
 	},
 );

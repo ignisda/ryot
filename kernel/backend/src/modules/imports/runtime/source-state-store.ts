@@ -148,7 +148,9 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 					inputFingerprint: yield* (yield* keys.load).fingerprint(input),
 				});
 			});
-			const loadEnvelope = Effect.fnUntraced(function* (scope: IngestionScope) {
+			const loadEnvelope = Effect.fn("ImportSourceStateStore.loadEnvelope")(function* (
+				scope: IngestionScope,
+			) {
 				const bytes = yield* captures.read(scope, ENVELOPE_CAPTURE, maximumEnvelopeBytes);
 				return yield* decodeEnvelope(yield* decrypt(scope, bytes));
 			});
@@ -198,7 +200,7 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 							};
 				return yield* payloads.writeTemporary(new TextEncoder().encode(stableStringify(payload)));
 			});
-			return { load, store, loadWaiting, sealEnvelope, materializePayload };
+			return { load, store, loadWaiting, loadEnvelope, sealEnvelope, materializePayload };
 		}),
 	},
 ) {

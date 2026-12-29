@@ -38,6 +38,7 @@ export const PluginIntegrationProvider = Schema.Union([
 		scriptSlug: pluginManifestSlug,
 		plan: Schema.optional(SourcePlan),
 		entitlement: Schema.optional(Entitlement),
+		prepare: Schema.optional(pluginManifestSlug),
 		supersede: Schema.optional(pluginManifestSlug),
 	}),
 	strictStruct({

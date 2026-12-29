@@ -30,6 +30,7 @@ import {
 	IntegrationConfirmationError,
 	IntegrationIngestion,
 } from "#modules/imports/integration-ingestion";
+import { PreparedDeliveries } from "#modules/imports/prepared-deliveries";
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { SupersededDeliveries } from "#modules/imports/superseded-deliveries";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
@@ -59,6 +60,7 @@ const rootCase = (
 		issues?: readonly IngestionIssue[];
 		execute?: Effect.Effect<void, SandboxRunError>;
 		drop?: SupersededDeliveries["Service"]["drop"];
+		prepare?: PreparedDeliveries["Service"]["run"];
 		start?: (runId: ImportRunId) => Effect.Effect<boolean>;
 		awaitTurn?: IntegrationIngestion["Service"]["awaitTurn"];
 		beforeSettle?: () => Effect.Effect<void, IntegrationConfirmationError>;
@@ -86,6 +88,7 @@ const rootCase = (
 			Layer.mock(SourceCatalog)({ findIntegrationName: () => Effect.succeed(null) }),
 			Layer.mock(IngestionCaptures)({}),
 			Layer.mock(SupersededDeliveries)({ drop: options.drop ?? (() => Effect.succeed(0)) }),
+			Layer.mock(PreparedDeliveries)({ run: options.prepare ?? (() => Effect.succeed(null)) }),
 			mutationAdmissionTestLayer,
 			workflowAccountsTestLayer,
 			Layer.succeed(WorkflowInstance, instance),
@@ -230,6 +233,29 @@ it.effect("drops superseded deliveries once its turn starts, and imports even if
 		yield* rootCase("pending", "none", { drop, start: () => Effect.succeed(false) });
 		yield* rootCase("cancelling", "none", { drop });
 		expect(dropped).toHaveLength(1);
+	}),
+);
+
+it.effect("imports a prepared delivery without its workflow, with the same outcome", () =>
+	Effect.gen(function* () {
+		const issue: IngestionIssue = {
+			severity: "error",
+			attribution: null,
+			operationId: null,
+			id: "source-failure",
+			recordKind: "source",
+			reason: { key: null, code: "input-transformation-failed" },
+		};
+		const saved = yield* rootCase("pending", "none", { prepare: () => Effect.succeed([]) });
+		expect(saved.executions).toEqual([]);
+		expect(saved.settlements).toEqual(["completed"]);
+		expect(saved.finished).toHaveLength(1);
+		const unreadable = yield* rootCase("pending", "none", {
+			prepare: () => Effect.succeed([issue]),
+		});
+		expect(unreadable.executions).toEqual([]);
+		expect(unreadable.settlements).toEqual(["failed"]);
+		expect(unreadable.issues).toEqual([issue]);
 	}),
 );
 

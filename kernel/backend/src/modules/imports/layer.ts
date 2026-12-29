@@ -23,6 +23,7 @@ import { IngestionExecution } from "./execution-service";
 import { GenericImportChunksInstalledLive } from "./generic-import-workflow";
 import { IntegrationEventFlushJobLive, IntegrationEventWrites } from "./integration-event-writes";
 import { IntegrationIngestion } from "./integration-ingestion";
+import { PreparedDeliveries } from "./prepared-deliveries";
 import { ImportsRepository } from "./repository";
 import { IngestionRetirement } from "./retirement-service";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
@@ -119,6 +120,17 @@ export const SupersededDeliveriesLive = SupersededDeliveries.layer.pipe(
 			ImportsRepository.layer,
 			SandboxRepository.layer,
 			IngestionExecutionLive,
+			ImportSourceStateStore.layer,
+		),
+	),
+);
+
+export const PreparedDeliveriesLive = PreparedDeliveries.layer.pipe(
+	Layer.provide(
+		Layer.mergeAll(
+			ImportsRepository.layer,
+			SandboxRepository.layer,
+			IngestionCaptures.layer,
 			ImportSourceStateStore.layer,
 		),
 	),

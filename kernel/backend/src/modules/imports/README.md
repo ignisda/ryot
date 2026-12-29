@@ -133,8 +133,8 @@ its rollback; after the run is admitted, terminal workflow handling owns status 
 
 Every root settles its run through `makeIngestionLifecycle` (`ingestion-lifecycle.ts`). A settlement
 prepares in one activity, which stops the run's writer and applies its batches, and finishes in
-another, which records the requested status unless a competing transition won. An integration root
-confirms applied batches with its source between the two, in the workflow body, because each
+another, which records the requested status unless a competing transition won. The root of a scheduled
+sync confirms applied batches with its source between the two, in the workflow body, because each
 confirmation part is a sandbox workflow; an unconfirmed settlement retries after a durable pause. An
 interrupted root settles `cancelled` and releases its retained artifacts; a body failure other than a
 suspension logs the cause, settles `failed` with the failure's reason and releases them. A plugin
@@ -147,7 +147,7 @@ logs the cause only for debugging.
 Integrations reach this module only through `IntegrationIngestion` (`integration-ingestion.ts`),
 which owns delivery admission, release, expiry, start, cancellation, source issues,
 confirmation and settlement of integration runs, plus `ingestion-lifecycle`,
-`superseded-deliveries`, `data-admission`, `retirement-service`, `service`, `script-host`, `layer` and
+`prepared-deliveries`, `superseded-deliveries`, `data-admission`, `retirement-service`, `service`, `script-host`, `layer` and
 `runtime/recovery-cursor`. Account retirement also uses `ImportsRepository` inside its transaction
 and `IngestionExecution` (`execution-service`). The services those Layers require (`capture-service`,
 `workflow-pinning`, `runtime/source-state-store`), the operation identities in `outcomes`, and the
@@ -321,6 +321,12 @@ A delivery with another ahead of it stores a durable deferred of its workflow in
 `import_run.completes` and suspends. The transaction that settles a run of the integration wakes the
 next one, and every ended run that was still waiting. Both sides hold the user's write lock, so a run
 cannot settle between a delivery's check and its wait.
+
+A provider's `prepare` operation lets a delivery skip the provider's workflow. `PreparedDeliveries`
+calls it once from the root, at the revision the run is pinned to, and applies the chunk it answers as
+the run's only batch, through the same capture and writer a workflow's chunks use. The operation's
+answer is recorded with the activity, so a restart applies the same chunk. The workflow runs instead
+when the operation answers `null`, fails, or the delivery is over 1 MiB.
 
 A source can send faster than its deliveries import. When a delivery's turn starts,
 `SupersededDeliveries` therefore shows the provider's `supersede` operation, at the plugin's active

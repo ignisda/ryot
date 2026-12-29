@@ -464,6 +464,25 @@ export const readWebhookDelivery = readArtifact.pipe(
 	Effect.map(({ integrationContext }) => integrationContext),
 );
 
+/** One delivery of a sink integration, when Ryot received it, and the plan its run is pinned to. */
+export const receivedDeliverySchema = Schema.Struct({
+	plan: IngestionPlan,
+	runId: Schema.String,
+	rawBody: Schema.String,
+	receivedAt: Schema.String,
+	contentType: Schema.String,
+});
+
+/** What a delivery saves and why its source failed, or null to leave it to the provider's workflow. */
+export const preparedDeliverySchema = Schema.Struct({
+	prepared: Schema.NullOr(
+		Schema.Struct({
+			chunk: genericImportChunkSchema,
+			issues: genericImportWorkflowResultSchema.fields.issues,
+		}),
+	),
+});
+
 /**
  * Deliveries waiting for their turn, in the order Ryot accepted them, each with the progress limits
  * it imports with. The integration's own limits may have changed since.

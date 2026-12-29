@@ -237,11 +237,16 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 					Effect.provideService(DatabaseSession, database),
 				);
 			});
-			/** Confirms every applied batch with the source; runs in a workflow body because each part is a sandbox workflow. */
+			/**
+			 * Confirms every applied batch of a scheduled sync with its source; nothing waits for a delivery's outcome. Runs
+			 * in a workflow body because each part is a sandbox workflow.
+			 */
 			const confirmBatches = Effect.fn("IntegrationIngestion.confirmBatches")(function* (
 				scope: IngestionScope,
 			) {
-				for (const { data } of yield* repository.listBatches(scope)) {
+				const input = yield* repository.getIntegrationInput(scope);
+				const batches = input?.lot === "yank" ? yield* repository.listBatches(scope) : [];
+				for (const { data } of batches) {
 					yield* confirm(scope, data);
 				}
 			});

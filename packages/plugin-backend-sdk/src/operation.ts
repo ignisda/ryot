@@ -29,8 +29,8 @@ type OperationRun<
 /**
  * An operation: its run returns `{ output, changes? }`, and the kernel commits `changes` once. With
  * `public`, clients and the assistant can call it; without, workflows call it, with
- * `step.activity`, and Ryot calls the one a sink integration provider names in `supersede`, whose
- * `changes` it ignores.
+ * `step.activity`, and Ryot calls those a sink integration provider names in `prepare` and
+ * `supersede`, whose `changes` it ignores.
  */
 export const defineOperation = <
 	Input extends Schema.Codec<unknown, unknown>,

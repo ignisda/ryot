@@ -19,8 +19,10 @@ import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
 import {
 	IngestionExecutionLive,
 	IntegrationIngestionLive,
+	PreparedDeliveriesLive,
 	SupersededDeliveriesLive,
 } from "#modules/imports/layer";
+import { PreparedDeliveries } from "#modules/imports/prepared-deliveries";
 import { SOURCE_PAYLOAD_HANDLE } from "#modules/imports/runtime/source-state-store";
 import { SupersededDeliveries } from "#modules/imports/superseded-deliveries";
 import { admitWorkflow } from "#modules/mutations/workflow-dispatch";
@@ -158,32 +160,46 @@ export const runIntegrationRunWorkflow = Effect.fn("ProcessIntegrationRunWorkflo
 					),
 				),
 			});
-			const sandbox = yield* ScriptExecutionService;
 			const state = yield* ingestion.recoverInput(scope);
-			const input = yield* Schema.encodeUnknownEffect(genericImportWorkflowInputSchema)({
-				command,
-				plan: run.plan,
-				source: run.source,
-				runId: payload.runId,
-				sourcePayloadHandle: SOURCE_PAYLOAD_HANDLE,
-			}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(JsonValue)));
-			const result = yield* sandbox
-				.executeWorkflow({
-					input,
-					lane: "background",
-					executionId: owner,
-					scriptId: state.workflowScriptId,
-					grants: { files: state.files, artifactOwnerExecutionId: owner },
-					...(state.pluginRevision ? { pluginRevision: state.pluginRevision } : {}),
-					subject: {
-						type: "user",
-						userId: payload.userId,
+			const importWithWorkflow = Effect.gen(function* () {
+				const sandbox = yield* ScriptExecutionService;
+				const input = yield* Schema.encodeUnknownEffect(genericImportWorkflowInputSchema)({
+					command,
+					plan: run.plan,
+					source: run.source,
+					runId: payload.runId,
+					sourcePayloadHandle: SOURCE_PAYLOAD_HANDLE,
+				}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(JsonValue)));
+				const result = yield* sandbox
+					.executeWorkflow({
+						input,
+						lane: "background",
+						executionId: owner,
+						scriptId: state.workflowScriptId,
+						grants: { files: state.files, artifactOwnerExecutionId: owner },
+						...(state.pluginRevision ? { pluginRevision: state.pluginRevision } : {}),
+						subject: {
+							type: "user",
+							userId: payload.userId,
+							integrationId: integration.id,
+							integrationRunId: payload.runId,
+						},
+					})
+					.pipe(Effect.flatMap(Schema.decodeUnknownEffect(genericImportWorkflowResultSchema)));
+				return result.issues;
+			});
+			const prepared = run.plan
+				? yield* (yield* PreparedDeliveries).run({
+						scope,
+						state,
+						plan: run.plan,
 						integrationId: integration.id,
-						integrationRunId: payload.runId,
-					},
-				})
-				.pipe(Effect.flatMap(Schema.decodeUnknownEffect(genericImportWorkflowResultSchema)));
-			const sourceIssue = result.issues.find(
+						receivedAt: command.occurredAt,
+						artifactOwnerExecutionId: owner,
+					})
+				: null;
+			const issues = prepared ?? (yield* importWithWorkflow);
+			const sourceIssue = issues.find(
 				(issue) => issue.severity === "error" && issue.attribution === null,
 			);
 			if (sourceIssue) {
@@ -281,6 +297,7 @@ export const IntegrationWorkflowDefinitionsLive = implementWorkflow(
 		Layer.mergeAll(
 			IntegrationIngestionLive,
 			IngestionExecutionLive,
+			PreparedDeliveriesLive,
 			SupersededDeliveriesLive,
 			SourceCatalog.layer,
 		),
