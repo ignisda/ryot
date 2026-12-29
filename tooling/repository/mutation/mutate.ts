@@ -1,5 +1,6 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { postgresTestSetup } from "@ryot-io/testing/postgres-container";
+import { suiteTurnHeld, takeSuiteTurn } from "@ryot-io/testing/suite-turn";
 import { $ } from "bun";
 import { Clock, Console, Effect, FileSystem, Option, Path } from "effect";
 import { ChildProcess } from "effect/process";
@@ -87,7 +88,9 @@ const program = Effect.gen(function* () {
 	);
 
 	const groups = yield* groupTests(tests);
-	const databaseUrl = groups.some(({ script }) => script === "test:integration")
+	const integration = groups.some(({ script }) => script === "test:integration");
+	yield* takeSuiteTurn(integration ? "alone" : "shared");
+	const databaseUrl = integration
 		? yield* postgresTestSetup({ label: "mutation", maxConnections: 1200 })
 		: undefined;
 	const passes = (group: TestGroup, mutation?: Pick<Mutation, "end" | "text" | "start">) =>
@@ -100,6 +103,7 @@ const program = Effect.gen(function* () {
 				stdout: "ignore",
 				stderr: "ignore",
 				env: {
+					...suiteTurnHeld,
 					...(databaseUrl === undefined ? {} : { TEST_DATABASE_URL: databaseUrl }),
 					...(mutation && {
 						MUTATION_FILE: file,

@@ -4,17 +4,7 @@ import {
 } from "@ryot-io/media-plugin/contracts/operation-contracts";
 import { mediaMonitoringStatusQuery } from "@ryot-io/media-plugin/shared/media-monitoring-operations";
 import { declaredQuerySource } from "@ryot-io/media-plugin/shared/plugin-identity";
-import {
-	aggregate,
-	and,
-	column,
-	document,
-	eq,
-	join,
-	literal,
-	measure,
-	table,
-} from "@ryot-io/ryotql";
+import { and, column, eq, join, literal, table } from "@ryot-io/ryotql";
 import { Effect } from "effect";
 
 import type { Client } from "~/fixtures/kernel/auth";
@@ -22,7 +12,7 @@ import { getApiClient } from "~/fixtures/kernel/contract-client";
 import { getEntity, setEntityPopulatedAt } from "~/fixtures/kernel/entities";
 import { invokeOperation } from "~/fixtures/kernel/operations";
 import { pollUntil } from "~/fixtures/kernel/polling";
-import { executeRyotQL, requireRyotQLValue } from "~/fixtures/kernel/ryotql";
+import { countRecipe, executeRyotQL, executeRyotQLRecipe } from "~/fixtures/kernel/ryotql";
 import { assertCondition } from "~/support/assertions";
 
 import { findMediaEntitySchema, mediaFixtureInstallation } from "./entity-schemas";
@@ -91,37 +81,27 @@ export const countMediaMonitoringRelationships = (input: {
 		const relationship = table("relationship", "relationship");
 		const media = table("entity", "media");
 		const mediaLibrary = table("entity", "mediaLibrary");
-		const result = yield* executeRyotQL(input.client, {
-			source: {
-				kind: "inline",
-				document: document({
-					relationships: aggregate(relationship, {
-						measures: [measure("count", { function: "count" })],
-						joins: [
-							join("inner", media, eq(column(relationship, "sourceEntityId"), column(media, "id"))),
-							join(
-								"inner",
-								mediaLibrary,
-								eq(column(relationship, "targetEntityId"), column(mediaLibrary, "id")),
-							),
-						],
-						where: and(
-							eq(column(relationship, "relationshipSchemaSlug"), literal("media-monitoring")),
-							eq(column(relationship, "relationshipSchemaPluginId"), literal(pluginId)),
-							eq(column(media, "id"), literal(input.entityId)),
-							eq(column(media, "entitySchemaSlug"), literal(input.entitySchemaSlug)),
-							eq(column(media, "entitySchemaPluginId"), literal(pluginId)),
-							eq(column(mediaLibrary, "entitySchemaSlug"), literal("media-library")),
-							eq(column(mediaLibrary, "entitySchemaPluginId"), literal(pluginId)),
-						),
-					}),
-				}),
-			},
-		});
-		const relationships = result.data.relationships;
-		if (relationships?.type !== "aggregate") {
-			throw new Error("Expected 'relationships' aggregate");
-		}
-		const count = relationships.items[0];
-		return count ? requireRyotQLValue(count, "count") : 0;
+		return yield* executeRyotQLRecipe(
+			input.client,
+			countRecipe(relationship, {
+				joins: [
+					join("inner", media, eq(column(relationship, "sourceEntityId"), column(media, "id"))),
+					join(
+						"inner",
+						mediaLibrary,
+						eq(column(relationship, "targetEntityId"), column(mediaLibrary, "id")),
+					),
+				],
+				where: and(
+					eq(column(relationship, "relationshipSchemaSlug"), literal("media-monitoring")),
+					eq(column(relationship, "relationshipSchemaPluginId"), literal(pluginId)),
+					eq(column(media, "id"), literal(input.entityId)),
+					eq(column(media, "entitySchemaSlug"), literal(input.entitySchemaSlug)),
+					eq(column(media, "entitySchemaPluginId"), literal(pluginId)),
+					eq(column(mediaLibrary, "entitySchemaSlug"), literal("media-library")),
+					eq(column(mediaLibrary, "entitySchemaPluginId"), literal(pluginId)),
+				),
+			}),
+			{},
+		);
 	});

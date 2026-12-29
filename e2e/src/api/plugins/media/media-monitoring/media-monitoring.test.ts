@@ -22,8 +22,8 @@ import {
 	enableMediaMonitoring,
 	findMediaEntitySchema,
 	getMediaMonitoringStatus,
+	listLibraryMemberships,
 	makeMonitoringDue,
-	queryInMediaLibraryRelationship,
 	seedMediaEntity,
 	triggerCronAndWaitForEntity,
 } from "~/fixtures/plugins/media";
@@ -202,16 +202,7 @@ describe("media monitoring endpoints", () => {
 					entitySchemaSlug: "movie",
 				}),
 			).toBe(0);
-			const inMediaLibraryRelationship = yield* queryInMediaLibraryRelationship(
-				owner.client,
-				apiEntityId,
-				"movie",
-			);
-			expect(
-				inMediaLibraryRelationship.data.entity?.type === "rows"
-					? inMediaLibraryRelationship.data.entity.items
-					: [],
-			).toHaveLength(1);
+			expect(yield* listLibraryMemberships(owner.client, apiEntityId, "movie")).toHaveLength(1);
 		}),
 	);
 

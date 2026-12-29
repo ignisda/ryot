@@ -7,9 +7,9 @@
 		"fix": "ryot-fix",
 		"test": "ryot-test",
 		"check": "ryot-check",
-		"build:e2e": "wxt build -b chrome --mode e2e -c e2e/wxt.config.ts",
-		"build": "wxt zip -b chrome && wxt zip -b firefox",
-		"generate": "wxt prepare && bun run tooling/build-messages.ts"
+		"build:e2e": "bun --bun wxt build -b chrome --mode e2e -c e2e/wxt.config.ts",
+		"build": "bun --bun wxt zip -b chrome && bun --bun wxt zip -b firefox",
+		"generate": "bun --bun wxt prepare && bun run tooling/build-messages.ts"
 	},
 	"dependencies": {
 		"@ryot-io/brand": "workspace:*",

@@ -1,4 +1,3 @@
-import { column, document, eq, field, literal, rows, table } from "@ryot-io/ryotql";
 import { pluginInstallationsRecipe } from "@ryot-io/ryotql-recipes/plugin-installations";
 import { Effect } from "effect";
 
@@ -6,15 +5,12 @@ import {
 	collectRyotQLRecipeItems,
 	createTestAuthClient,
 	createTestUser,
-	executeRyotQL,
 	getApiClient,
 	makeSession,
-	requireRows,
-	requireRyotQLText,
-	requireRyotQLValue,
 	signInWithPassword,
 } from "~/fixtures/kernel";
-import { assert, describe, expect, it } from "~/support/effect-test";
+import { getMediaLibrary } from "~/fixtures/plugins/media/media";
+import { describe, expect, it } from "~/support/effect-test";
 import { startIsolatedApiServer } from "~/support/isolated-harness";
 
 describe("GET /system/config", () => {
@@ -60,31 +56,11 @@ describe("Email sign-up", () => {
 			const retrySignIn = yield* signInWithPassword(email, password);
 			const retryToken = retrySignIn.token;
 			expect(retryToken).toBeDefined();
-			const mediaLibrary = table("entity", "mediaLibrary");
-			const libraryResponse = yield* executeRyotQL(
+			const library = yield* getMediaLibrary(
 				makeSession(undefined, { Authorization: `Bearer ${retryToken ?? token}` }),
-				{
-					source: {
-						kind: "inline",
-						document: document({
-							libraries: rows(mediaLibrary, {
-								where: eq(column(mediaLibrary, "entitySchemaSlug"), literal("media-library")),
-								fields: [
-									field("id", column(mediaLibrary, "id")),
-									field("name", column(mediaLibrary, "name")),
-									field("properties", column(mediaLibrary, "properties")),
-								],
-							}),
-						}),
-					},
-				},
 			);
-			const libraries = requireRows(libraryResponse.data.libraries, "libraries");
-			expect(libraries.items).toHaveLength(1);
-			const libraryRow = libraries.items[0];
-			assert(libraryRow);
-			expect(requireRyotQLText(libraryRow, "name")).toBe("Media Library");
-			expect(requireRyotQLValue(libraryRow, "properties")).toEqual({});
+			expect(library.name).toBe("Media Library");
+			expect(library.properties).toEqual({});
 		}),
 	);
 

@@ -4,6 +4,7 @@ import { Effect } from "effect";
 
 import { integrationTestVariable } from "./integration-test.js";
 import { runTests } from "./runner.js";
+import { takeSuiteTurn } from "./suite-turn.js";
 
 export const runPackageTests = (
 	options: {
@@ -97,5 +98,11 @@ export const runPackageTests = (
 	);
 
 if (import.meta.main) {
-	BunRuntime.runMain(runPackageTests());
+	BunRuntime.runMain(
+		Effect.scoped(
+			takeSuiteTurn(process.argv.includes("--integration") ? "alone" : "shared").pipe(
+				Effect.andThen(runPackageTests()),
+			),
+		),
+	);
 }

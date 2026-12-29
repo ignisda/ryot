@@ -13,10 +13,11 @@ project's editing rules.
 ## Prerequisites
 
 - [Bun](https://bun.sh) at the version pinned by `packageManager` in the root `package.json`
-- Git and Node.js with npm for the development tools and native dependencies
+- Git
 - [Rustup](https://rustup.rs) and a C/C++ toolchain for the sandbox. Install the channel pinned in
   `kernel/sandbox/native/rust-toolchain.toml` with the default profile, including rustfmt and Clippy.
 - [Docker](https://www.docker.com) with Docker Compose
+- [Node.js](https://nodejs.org) 24 or newer, only to build the iOS and Android apps or publish the plugin packages
 
 ## Set up a development environment
 

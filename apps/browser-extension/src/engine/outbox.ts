@@ -39,6 +39,31 @@ const queueBytes = (queue: ReadonlyArray<QueuedObservation>) =>
  */
 export const makeOutbox = (store: Store, server: RyotServer) => {
 	const lock = Semaphore.makeUnsafe(1);
+	/** Held from request to save, so an answer from before a change is never saved over it. */
+	const configurationLock = Semaphore.makeUnsafe(1);
+	/** Counts saved exclusions, so nothing is sent on a check from before the latest one. */
+	let exclusions = 0;
+
+	const setExcluded = Effect.fn("Outbox.setExcluded")(
+		function* (
+			integrationId: IntegrationId,
+			change: { readonly site: string; readonly excluded: boolean },
+		) {
+			const excludedSites = yield* server.excludeSite(integrationId, change);
+			yield* store.update(items.configuration, (configuration) =>
+				configuration
+					? {
+							...configuration,
+							integrations: configuration.integrations.map((integration) =>
+								integration.id === integrationId ? { ...integration, excludedSites } : integration,
+							),
+						}
+					: null,
+			);
+			exclusions += 1;
+		},
+		(effect) => configurationLock.withPermit(effect),
+	);
 
 	/** Loads what the server says to observe. What was loaded last stays in use when it fails. */
 	const refresh = Effect.gen(function* () {
@@ -52,7 +77,11 @@ export const makeOutbox = (store: Store, server: RyotServer) => {
 		if (compatibility.code !== "compatible") {
 			return;
 		}
-		yield* store.write(items.configuration, yield* server.configuration);
+		yield* configurationLock.withPermit(
+			Effect.flatMap(server.configuration, (configuration) =>
+				store.write(items.configuration, configuration),
+			),
+		);
 		yield* store.write(items.catalogs, yield* server.catalogs);
 	});
 
@@ -130,12 +159,8 @@ export const makeOutbox = (store: Store, server: RyotServer) => {
 	const recognize = Effect.fnUntraced(function* (
 		integration: BrowserIntegration,
 		page: BrowserPage,
+		key: string,
 	) {
-		const key = recognitionKey(integration, page);
-		const known = (yield* store.read(items.recognitions)).find((entry) => entry.key === key);
-		if (known) {
-			return known.result;
-		}
 		const result = yield* server.recognize(integration.id, page);
 		yield* store.update(items.recognitions, (recognitions) =>
 			[...recognitions, { key, result }].slice(-RECOGNITIONS_KEPT),
@@ -156,8 +181,11 @@ export const makeOutbox = (store: Store, server: RyotServer) => {
 			),
 		);
 
-	/** Moves an integration's oldest observations into a batch, recognizing their pages first. */
-	const nextBatch = Effect.fnUntraced(function* (integration: BrowserIntegration) {
+	/**
+	 * Moves an integration's oldest observations into a batch, recognizing their pages first. It
+	 * stops at an exclusion saved after `checked`.
+	 */
+	const nextBatch = Effect.fnUntraced(function* (integration: BrowserIntegration, checked: number) {
 		const now = yield* Clock.currentTimeMillis;
 		const waiting = (yield* store.read(items.queue)).filter(
 			(entry) => entry.integrationId === integration.id && entry.sendAt <= now,
@@ -174,12 +202,19 @@ export const makeOutbox = (store: Store, server: RyotServer) => {
 				observations.push(observation);
 				continue;
 			}
-			const recognized = yield* recognize(integration, observation.page).pipe(
-				Effect.catchIf(
-					(error) => error.reason === "recognition-failed",
-					() => Effect.succeed("failed" as const),
-				),
-			);
+			const key = recognitionKey(integration, observation.page);
+			const known = (yield* store.read(items.recognitions)).find((other) => other.key === key);
+			if (exclusions !== checked) {
+				break;
+			}
+			const recognized = known
+				? known.result
+				: yield* recognize(integration, observation.page, key).pipe(
+						Effect.catchIf(
+							(error) => error.reason === "recognition-failed",
+							() => Effect.succeed("failed" as const),
+						),
+					);
 			if (recognized === "failed") {
 				if (now - entry.queuedAt > RECOGNITION_MAX_AGE_MS) {
 					finished.push(entry);
@@ -208,10 +243,15 @@ export const makeOutbox = (store: Store, server: RyotServer) => {
 
 	const deliver = Effect.fnUntraced(function* (integration: BrowserIntegration) {
 		for (;;) {
+			const checked = exclusions;
+			yield* prune;
 			const batch =
 				(yield* store.read(items.batches)).find(
 					({ integrationId }) => integrationId === integration.id,
-				) ?? (yield* nextBatch(integration));
+				) ?? (yield* nextBatch(integration, checked));
+			if (exclusions !== checked) {
+				continue;
+			}
 			if (!batch) {
 				return;
 			}
@@ -260,6 +300,7 @@ export const makeOutbox = (store: Store, server: RyotServer) => {
 
 	return {
 		enqueue,
+		setExcluded,
 		/** Sends everything due. One run at a time, so a batch is never sent twice at once. */
 		flush: lock.withPermit(reporting(sendAll)),
 		refresh: lock.withPermit(reporting(refresh)),

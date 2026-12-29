@@ -1,22 +1,26 @@
 import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
-import { EntityId, EntitySchemaSlug, SandboxProviderId } from "@ryot-io/contract/schema/brands";
+import {
+	EntityId,
+	EntitySchemaSlug,
+	RelationshipId,
+	SandboxProviderId,
+} from "@ryot-io/contract/schema/brands";
 import { mediaPlugin } from "@ryot-io/media-plugin";
 import {
 	and,
 	ascending,
 	column,
-	document,
+	defineRecipe,
 	eq,
-	exists,
-	field,
-	include,
 	join,
 	literal,
-	rows,
+	selectedField,
+	selectedRow,
+	selectedRows,
 	table,
 } from "@ryot-io/ryotql";
 import { randomUuid } from "@ryot-io/testing/random";
-import { DateTime, Effect, Random } from "effect";
+import { DateTime, Effect, Random, Result, Schema } from "effect";
 
 import { listAdminSystemPlugins } from "~/fixtures/kernel/admin-system-plugins";
 import type { Client } from "~/fixtures/kernel/auth";
@@ -29,80 +33,59 @@ import {
 	requireRelationshipSchemaBySlug,
 } from "~/fixtures/kernel/relationship-schemas";
 import { createRelationship } from "~/fixtures/kernel/relationships";
-import { executeRyotQL, requireRows, requireRyotQLText } from "~/fixtures/kernel/ryotql";
+import { executeRyotQLRecipe, PropertyRecord } from "~/fixtures/kernel/ryotql";
 import { assertPresent, requirePresent } from "~/support/assertions";
 
 import { findMediaEntitySchema, mediaFixtureInstallation } from "./entity-schemas";
 
-export const queryInMediaLibraryRelationship = (
+const libraryMembershipRecipe = (input: {
+	readonly entityId: string;
+	readonly mediaPluginId: string;
+	readonly entitySchemaSlug: string;
+	readonly entitySchemaPluginId: null | string;
+}) => {
+	const entity = table("entity", "entity");
+	const library = table("entity", "mediaLibrary");
+	const membership = table("relationship", "membership");
+	return defineRecipe({
+		map: ({ memberships }) => Result.succeed(memberships.items),
+		queries: {
+			memberships: selectedRows(membership, {
+				limit: 2,
+				orderBy: [ascending(column(membership, "id"))],
+				selection: { id: selectedField(column(membership, "id"), RelationshipId) },
+				joins: [
+					join("inner", entity, eq(column(membership, "sourceEntityId"), column(entity, "id"))),
+					join("inner", library, eq(column(membership, "targetEntityId"), column(library, "id"))),
+				],
+				where: and(
+					eq(column(entity, "id"), literal(input.entityId)),
+					eq(column(entity, "entitySchemaSlug"), literal(input.entitySchemaSlug)),
+					eq(column(entity, "entitySchemaPluginId"), literal(input.entitySchemaPluginId)),
+					eq(column(library, "entitySchemaSlug"), literal("media-library")),
+					eq(column(library, "entitySchemaPluginId"), literal(input.mediaPluginId)),
+					eq(column(membership, "relationshipSchemaSlug"), literal("in-media-library")),
+					eq(column(membership, "relationshipSchemaPluginId"), literal(input.mediaPluginId)),
+				),
+			}),
+		},
+	});
+};
+
+export const listLibraryMemberships = (
 	client: Client,
 	entityId: string,
 	entitySchemaSlug: string,
-) => {
-	return Effect.gen(function* () {
-		const selectedEntity = yield* getEntity(client, entityId);
+) =>
+	Effect.gen(function* () {
+		const { entitySchemaPluginId } = yield* getEntity(client, entityId);
 		const mediaPluginId = (yield* mediaFixtureInstallation(client.target)).id;
-		const entity = table("entity", "entity");
-		const membership = table("relationship", "membership");
-		const mediaLibrary = table("entity", "mediaLibrary");
-		const existingLibrary = table("entity", "existingLibrary");
-		return yield* executeRyotQL(client, {
-			source: {
-				kind: "inline",
-				document: document({
-					entity: rows(entity, {
-						limit: 1,
-						fields: [field("id", column(entity, "id"))],
-						include: [
-							include(membership, {
-								limit: 1,
-								key: "libraries",
-								orderBy: [ascending(column(membership, "id"))],
-								fields: [field("id", column(membership, "id"))],
-								joins: [
-									join(
-										"inner",
-										mediaLibrary,
-										eq(column(membership, "targetEntityId"), column(mediaLibrary, "id")),
-									),
-								],
-								where: and(
-									eq(column(membership, "sourceEntityId"), column(entity, "id")),
-									eq(column(membership, "relationshipSchemaSlug"), literal("in-media-library")),
-									eq(column(membership, "relationshipSchemaPluginId"), literal(mediaPluginId)),
-								),
-							}),
-						],
-						where: and(
-							eq(column(entity, "id"), literal(entityId)),
-							eq(column(entity, "entitySchemaSlug"), literal(entitySchemaSlug)),
-							eq(
-								column(entity, "entitySchemaPluginId"),
-								literal(selectedEntity.entitySchemaPluginId),
-							),
-							exists(membership, {
-								joins: [
-									join(
-										"inner",
-										existingLibrary,
-										eq(column(membership, "targetEntityId"), column(existingLibrary, "id")),
-									),
-								],
-								where: and(
-									eq(column(membership, "sourceEntityId"), column(entity, "id")),
-									eq(column(membership, "relationshipSchemaSlug"), literal("in-media-library")),
-									eq(column(membership, "relationshipSchemaPluginId"), literal(mediaPluginId)),
-									eq(column(existingLibrary, "entitySchemaSlug"), literal("media-library")),
-									eq(column(existingLibrary, "entitySchemaPluginId"), literal(mediaPluginId)),
-								),
-							}),
-						),
-					}),
-				}),
-			},
-		});
+		return yield* executeRyotQLRecipe(
+			client,
+			libraryMembershipRecipe({ entityId, mediaPluginId, entitySchemaSlug, entitySchemaPluginId }),
+			{},
+		);
 	});
-};
 
 type SeedEntityInput = Parameters<typeof seedEntity>[0];
 
@@ -640,7 +623,7 @@ export const insertLibraryMembership = (
 	input: { mediaEntityId: string; properties?: Record<string, unknown> },
 ) =>
 	Effect.gen(function* () {
-		const mediaLibraryEntityId = yield* getMediaLibraryEntityId(client);
+		const mediaLibraryEntityId = (yield* getMediaLibrary(client)).id;
 
 		const schemas = yield* listRelationshipSchemas(client, { slugs: ["in-media-library"] });
 		const inMediaLibrarySchema = requireRelationshipSchemaBySlug(
@@ -651,16 +634,16 @@ export const insertLibraryMembership = (
 
 		yield* createRelationship(client, {
 			properties: input.properties ?? {},
+			targetEntityId: mediaLibraryEntityId,
 			relationshipSchema: inMediaLibrarySchema.reference,
 			sourceEntityId: EntityId.make(input.mediaEntityId),
-			targetEntityId: EntityId.make(mediaLibraryEntityId),
 		});
 	});
 
 export const insertOwnedCopy = (client: Client, entityId: string) =>
 	Effect.gen(function* () {
 		yield* insertLibraryMembership(client, { mediaEntityId: entityId });
-		const libraryId = yield* getMediaLibraryEntityId(client);
+		const libraryId = (yield* getMediaLibrary(client)).id;
 		const owner = definitionOwner((yield* mediaFixtureInstallation(client.target)).id);
 		const relation = requireRelationshipSchemaBySlug(
 			yield* listRelationshipSchemas(client, { slugs: ["media-copy"] }),
@@ -669,28 +652,29 @@ export const insertOwnedCopy = (client: Client, entityId: string) =>
 		);
 		return yield* createRelationship(client, {
 			key: yield* randomUuid,
+			sourceEntityId: libraryId,
 			relationshipSchema: relation.reference,
 			targetEntityId: EntityId.make(entityId),
-			sourceEntityId: EntityId.make(libraryId),
 			properties: { origin: "manual", format: "digital" },
 		});
 	});
 
-export const getMediaLibraryEntityId = (client: Client) =>
-	Effect.gen(function* () {
-		const mediaLibrary = table("entity", "mediaLibrary");
-		const result = yield* executeRyotQL(client, {
-			source: {
-				kind: "inline",
-				document: document({
-					libraries: rows(mediaLibrary, {
-						limit: 1,
-						fields: [field("id", column(mediaLibrary, "id"))],
-						where: eq(column(mediaLibrary, "entitySchemaSlug"), literal("media-library")),
-					}),
-				}),
-			},
-		});
-		const libraries = requireRows(result.data.libraries, "libraries");
-		return requireRyotQLText(requirePresent(libraries.items[0], "Missing library entity"), "id");
+const mediaLibraryRecipe = (() => {
+	const library = table("entity", "mediaLibrary");
+	return defineRecipe({
+		map: ({ row }) => Result.succeed(row),
+		queries: {
+			row: selectedRow(library, {
+				where: eq(column(library, "entitySchemaSlug"), literal("media-library")),
+				selection: {
+					id: selectedField(column(library, "id"), EntityId),
+					name: selectedField(column(library, "name"), Schema.String),
+					properties: selectedField(column(library, "properties"), PropertyRecord),
+				},
+			}),
+		},
 	});
+})();
+
+export const getMediaLibrary = (client: Client) =>
+	executeRyotQLRecipe(client, mediaLibraryRecipe, {});

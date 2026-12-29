@@ -44,6 +44,7 @@ export type ExtensionStatus = typeof ExtensionStatus.Type;
 
 export const makeControls = (store: Store, outbox: Outbox, server: RyotServer) => {
 	return {
+		setExcluded: outbox.setExcluded,
 		disconnect: server.revoke.pipe(Effect.andThen(store.clear)),
 		setPaused: (paused: boolean) => store.write(items.paused, paused),
 		connect: Effect.fn("Controls.connect")(function* (connection: Connection) {
@@ -64,22 +65,6 @@ export const makeControls = (store: Store, outbox: Outbox, server: RyotServer) =
 			);
 			yield* store.update(items.grants, ({ [integrationId]: _previous, ...grants }) =>
 				allowed && integration ? { ...grants, [integrationId]: accessOf(integration) } : grants,
-			);
-		}),
-		setExcluded: Effect.fn("Controls.setExcluded")(function* (
-			integrationId: IntegrationId,
-			change: { readonly site: string; readonly excluded: boolean },
-		) {
-			const excludedSites = yield* server.excludeSite(integrationId, change);
-			yield* store.update(items.configuration, (configuration) =>
-				configuration
-					? {
-							...configuration,
-							integrations: configuration.integrations.map((integration) =>
-								integration.id === integrationId ? { ...integration, excludedSites } : integration,
-							),
-						}
-					: null,
 			);
 		}),
 		status: Effect.fn("Controls.status")(function* (

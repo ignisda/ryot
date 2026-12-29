@@ -3,11 +3,10 @@ import { Effect } from "effect";
 
 import { createAuthenticatedClient } from "~/fixtures/kernel/auth";
 import { createDataJsonSchemaGraph, submitDataJsonImport } from "~/fixtures/kernel/data-json";
-import { getImportRun, uploadImportFile } from "~/fixtures/kernel/imports";
-import { pollUntil } from "~/fixtures/kernel/polling";
+import { pollImportRunUntilTerminal, uploadImportFile } from "~/fixtures/kernel/imports";
 import { findFitnessEntitySchema } from "~/fixtures/plugins/fitness/exercises";
 import { startOpenScaleImport } from "~/fixtures/plugins/fitness/imports";
-import { assertCompleted, requirePresent } from "~/support/assertions";
+import { assertCompleted } from "~/support/assertions";
 import { describe, expect, it } from "~/support/effect-test";
 import { appendReport, percentile } from "~/support/perf";
 
@@ -33,15 +32,10 @@ const measure = <E, R>(
 			const user = yield* createAuthenticatedClient();
 			const started = performance.now();
 			const runId = yield* start(user);
-			const run = yield* pollUntil(
-				`Import run '${runId}' to become terminal`,
-				Effect.gen(function* () {
-					const detail = yield* getImportRun(user.client, runId, undefined, 1);
-					const current = requirePresent(detail.run, `Import run '${runId}' not found`);
-					return ["failed", "completed", "cancelled"].includes(current.status) ? current : null;
-				}),
-				RUN_BUDGET_MS,
-			);
+			const run = yield* pollImportRunUntilTerminal(user.client, runId, {
+				issueLimit: 1,
+				timeoutMs: RUN_BUDGET_MS,
+			});
 			durations.push(performance.now() - started);
 			assertCompleted(run, label);
 			expect(createdCount(run.summary)).toBe(records);

@@ -54,7 +54,7 @@ reuses the checkout's local cache. Each job points the
 container's temp directory at a runner directory and sets `E2E_TRACE_DIRECTORY`, so every browser
 context records a Playwright trace that is kept only when its test fails. A failed job uploads the
 server and PostgreSQL logs and those traces as `e2e-output-<shard>`; open a trace with
-`bunx playwright show-trace <file>`. `test:e2e` declares `RYOT_VERSION`, so the harness builds
+`bunx --no-install playwright show-trace <absolute file>` from `apps/website`. `test:e2e` declares `RYOT_VERSION`, so the harness builds
 artifacts under the same Turbo cache keys as the candidate image, and passes `TMPDIR` and
 `E2E_TRACE_DIRECTORY` through.
 
@@ -177,6 +177,11 @@ with a relationship and an event, from run creation to completion. It appends on
 to `IMPORT_PERF_OUT` with record count, p50 and max milliseconds and records per second.
 `IMPORT_PERF_ROWS` (default `3201`) sets the size and `IMPORT_PERF_SAMPLES` (default `3`) the
 samples, each with a fresh user.
+
+`src/perf/large-library.test.ts` checks that sizes only a few real libraries reach still finish with
+the right result: a show with 10,000 episodes, an import with 1,150 records Ryot can't read, and a
+title finished 5,000 times. Each case runs once and appends its time to `IMPORT_PERF_OUT`, so the
+nightly report compares it like any other import.
 
 Compare reports by label. Round-trip time includes the forwarder; statements per request count every
 application statement that ran during the request, so background work shows up as noise in the max.

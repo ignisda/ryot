@@ -53,7 +53,7 @@
 		"generate": "turbo run generate",
 		"mutate": "bun tooling/repository/mutation/mutate.ts",
 		"translations": "bun tooling/repository/translations/run.ts",
-		"browser": "PLAYWRIGHT_MCP_OUTPUT_DIR=tmp/browser playwright cli",
+		"browser": "mkdir -p tmp/browser && agent-browser --session $(agent-browser session id --scope worktree --prefix ryot)",
 		"check": "bun run check:repo && turbo run check",
 		"dev:docs": "turbo run dev --filter=@ryot-io/docs",
 		"build": "bun tooling/repository/development/build.ts",
@@ -69,10 +69,10 @@
 	"devDependencies": {
 		"@effect/tsgo": "0.80.0",
 		"@ryot-io/workspace": "workspace:*",
+		"agent-browser": "0.45.1",
 		"bun-types": "catalog:",
 		"eslint-plugin-perfectionist": "5.14.0",
 		"fallow": "4.0.1",
-		"playwright": "1.66.1",
 		"turbo": "2.11.17",
 		"typescript": "catalog:"
 	},

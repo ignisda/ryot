@@ -11,8 +11,9 @@ before opening it. `bun run check` validates every fragment and introduction. [R
 To draft a release introduction, write Markdown in `.changes/introductions/<version>.md`, such as
 `.changes/introductions/11.0.0.md`. Omit front matter and headings, and use full URLs for links.
 Release preparation adds the date and moves the matching introduction into `_release.md`.
-GitHub and the docs show the introduction and every fragment. **What's new** shows the
-introduction and `users` fragments except those marked `action: before-upgrade`.
+GitHub and the docs show the introduction and every fragment. **What's new** in the app shows the
+introduction and the `users` fragments, without those marked `action: before-upgrade` and without
+fixes that need no action.
 
 Name the file after the change in kebab case, for example `.changes/share-collections.md`:
 
@@ -43,8 +44,8 @@ Write the text for the reader, not the code:
   Name configuration, commands and API fields exactly, and link the documentation page that covers
   them with its full URL, such as `https://docs.ryot.io/self-hosting/configuration`, because the
   notes also appear on GitHub.
-- Write about one change. Edit the existing fragment when a later pull request changes the same
-  unreleased change.
+- Write about your own change. Leave other fragments alone unless your change makes one wrong; the
+  release pull request combines and rewords them as a set.
 - Leave out pull request and issue numbers or links, commit hashes, `@` mentions, internal names
   and advisory links; the release adds advisory links and `credits`, and links the full diff.
   `bun run check` rejects all of these except internal names.

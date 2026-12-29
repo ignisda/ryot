@@ -54,10 +54,11 @@ pass, `stage-runner.sh` builds the server, client, plugins and sandbox with Turb
 It then writes Brotli and gzip copies of the client's assets, which the server sends instead of
 compressing them for every request; the native apps' builds have none.
 The server's `build:production` task compiles TypeScript directly to Bun AOT on each native Linux
-runner. The Turbo key includes the toolchain image, platform, architecture, Bun revision and release
-version. The Dockerfile's `runtime` target contains the application and native parser binding.
-CI verifies a fresh start and restart on this target. The default `production` target adds the
-compiler workspace in one layer. Only this complete image is published. The image runs `dist/main.aot` and retains Bun to launch JavaScript workers.
+runner. Its large output includes the release version, so Turbo doesn't cache it. The Dockerfile's
+`runtime` target contains the application and native parser binding. CI verifies a fresh start and
+restart on this target. The default `production` target adds the compiler workspace in one layer.
+Only this complete image is published. The image runs `dist/main.aot` and retains Bun to launch
+JavaScript workers.
 
 Before upload, each runner loads the exported OCI archive. It mounts the compiler smoke program
 read-only, checks the workers and linter without network access and runs the sandbox checks.
@@ -78,8 +79,8 @@ tests run in `ryot-ci` too. Kubernetes acceptance runs on the amd64 candidate ar
 On pull requests, the Actions cache holds only what a later commit can reuse: Turbo task outputs,
 served through `rharkor/caching-for-turbo`, and a changed toolchain image's layers. Candidate
 archives move between jobs as artifacts. Pull request caches are visible only to that pull request,
-and `PR Cache Cleanup` deletes them when it closes. Main Publication and other release workflows use
-no caches.
+and `PR Cache Cleanup` deletes them, with CodeQL's, when it closes. Main Publication and other
+release workflows use no caches.
 
 ## Production image benchmarks
 

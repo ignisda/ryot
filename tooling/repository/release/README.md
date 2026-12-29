@@ -14,13 +14,14 @@ release with its own notes. Agents cut releases with the
    rewrite's major release, needs. It moves every fragment into `releases/<version>/`, writes
    `_release.md` with today's date and the text of `.changes/introductions/<version>.md` if present,
    and stages both folders. It removes only the matching draft. Drafts don't affect the version bump.
-2. Review the introduction in `_release.md` and the fragments. Keep advance instructions in
-   `before-upgrade` fragments. Preview the notes with `bun tooling/repository/release/notes.ts v<version>`.
+2. Combine and reword the fragments as a set, which feature pull requests don't do, and review the
+   introduction in `_release.md`. Keep advance instructions in `before-upgrade` fragments. Preview
+   the notes with `bun tooling/repository/release/notes.ts v<version>`.
    With `gh` signed in, run `bun tooling/repository/release/issues.ts v<version>` to review the
    issues that will receive a release comment. Reopen any that still need work.
-3. Commit and open a pull request. The `Release Tag` workflow checks the notes on the pull request;
-   merging it is the approval. On the merged commit, the workflow tags `v<version>`, which starts
-   the release run.
+3. Commit and open a pull request. PR Validation fails while `bun run translations check` finds text
+   to translate, and the `Release Tag` workflow checks the notes. Merging it is the approval. On the
+   merged commit, the workflow tags `v<version>`, which starts the release run.
 4. For a release from a maintenance branch, add its `releases/<version>/` directory to `main` in a
    pull request. The docs changelog page is generated from `releases/` on the newest release, so it
    lists only what `main` has.
@@ -80,6 +81,7 @@ The Helm chart is published for every release at its version.
 
 `bun run check` validates every fragment and introduction in `.changes/` and every release in `releases/`.
 
-The server image bundles the introduction and `users` entries except those marked `before-upgrade`.
+The server image bundles the introduction and the `users` entries, without those marked
+`before-upgrade` and without fixes that need no action. A release left with neither isn't shown.
 The "What's new" dialog shows unseen releases. **Settings → What's new** lists every release
 with in-app notes.

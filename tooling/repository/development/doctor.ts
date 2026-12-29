@@ -10,14 +10,6 @@ if (Bun.version !== bunVersion) {
 if (!available("git", "--version")) {
 	failures.push("Install Git.");
 }
-if (!available("node", "--version")) {
-	failures.push("Install Node.js for the workspace tools.");
-}
-if (Bun.which("node-gyp") && !available("node-gyp", "--version")) {
-	console.warn(
-		"The node-gyp executable on PATH is broken. Select a working node-gyp before installing native dependencies.",
-	);
-}
 if (!available("docker", "info")) {
 	failures.push("Install Docker and start the Docker daemon.");
 }

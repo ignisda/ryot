@@ -64,6 +64,16 @@ and global cancellation remain Bun-native. DOM listeners use their owning window
 host I/O uses the global controller. Signals must not cross these API realms.
 File filters and native Bun test flags can be passed through the package test script.
 
+## Taking turns
+
+Suites that start servers or databases overload a computer when they overlap, and their time limits
+then fail at random. `takeSuiteTurn` makes them take turns across every worktree of a clone: e2e,
+website e2e and integration suites run `alone`, while unit suites are `shared` and wait only for
+those. A package script runs any other command alone with `ryot-alone <command>`. `mutate` takes the turn once, before it times anything. A waiting suite says so, but Turbo
+hides that line until the task ends. The lock is a SQLite transaction on `ryot-test-suites.sqlite` in
+the Git directory, so it ends with its process and leaves nothing to clean up. CI and the CI image skip it, and
+so do the processes a suite starts.
+
 ## Finding what tests miss
 
 `bun run mutate <source file> <test file>...` breaks the source in small ways, one at a time, and

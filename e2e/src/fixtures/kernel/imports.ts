@@ -290,15 +290,20 @@ export const listImportedEntityNames = (client: Client, entitySchemaSlug: string
 		Effect.map(({ items }) => items.map(({ name }) => name)),
 	);
 
-export const pollImportRunUntilTerminal = (client: Client, runId: string) =>
+export const pollImportRunUntilTerminal = (
+	client: Client,
+	runId: string,
+	options: { readonly timeoutMs?: number; readonly issueLimit?: number } = {},
+) =>
 	pollUntil(
 		`Import run '${runId}' to become terminal`,
 		Effect.gen(function* () {
-			const detail = yield* getImportRun(client, runId, undefined, 100);
+			const detail = yield* getImportRun(client, runId, undefined, options.issueLimit ?? 100);
 			const run = requirePresent(detail.run, `Import run '${runId}' not found`);
 			if (run.status === "completed" || run.status === "failed" || run.status === "cancelled") {
 				return run;
 			}
 			return null;
 		}),
+		options.timeoutMs,
 	);

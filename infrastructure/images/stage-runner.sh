@@ -4,8 +4,7 @@ set -euo pipefail
 # Runs in the CI toolchain image: builds the release artifacts with Turbo and lays them out as the
 # root Dockerfile's build context.
 stage="${1:?Supply the staging directory}"
-RYOT_BUILD_TARGET="$(bun -e 'console.log(process.platform, process.arch, Bun.revision)')" \
-    bun turbo run '@ryot-io/server#build:production' '@ryot-io/kernel-client#build'
+bun turbo run '@ryot-io/server#build:production' '@ryot-io/kernel-client#build'
 bun run --cwd apps/server assemble
 
 rm -rf "$stage"

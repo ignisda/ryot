@@ -1,4 +1,5 @@
 const fragmentPath = /^\.changes\/(?!README\.md$)[^/]+\.md$/;
+const releasePath = /^releases\/[^/]+\/_release\.md$/;
 const shippedPaths =
 	/^(kernel|plugins|packages)\/|^apps\/(server|browser-extension|kodi)\/|^infrastructure\/helm\/|^Dockerfile$/;
 const unshippedPaths =
@@ -15,7 +16,12 @@ export function parseNameStatus(output: string) {
 }
 
 export function releaseNoteProblem(changes: ReturnType<typeof parseNameStatus>) {
-	if (changes.some(({ path, status }) => status !== "D" && fragmentPath.test(path))) {
+	if (
+		changes.some(
+			({ path, status }) =>
+				(status !== "D" && fragmentPath.test(path)) || (status === "A" && releasePath.test(path)),
+		)
+	) {
 		return undefined;
 	}
 	const shipped = changes

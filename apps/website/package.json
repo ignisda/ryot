@@ -10,7 +10,7 @@
 		"build": "bun --bun react-router build",
 		"fix": "ryot-fix",
 		"dev": "bun --bun react-router dev --port 5200 --host",
-		"generate": "react-router typegen && safe-routes typegen",
+		"generate": "bun --bun react-router typegen && bun --bun safe-routes typegen",
 		"check": "ryot-check"
 	},
 	"dependencies": {

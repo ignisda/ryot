@@ -7,8 +7,7 @@ before Turbo runs. Unversioned workspace builds and the development server use `
 For a production build, run the following from the repository root on the target platform.
 
 ```sh
-RYOT_BUILD_TARGET="$(bun -e 'console.log(process.platform, process.arch, Bun.revision)')" \
-  bun turbo run build:production --filter=@ryot-io/server
+bun turbo run build:production --filter=@ryot-io/server
 ```
 
 `build/production/` becomes the image's `dist/` directory. It contains the runtime-free AOT server,

@@ -122,7 +122,10 @@ export const inAppRelease = (
 	version: formatVersion(release.version),
 	sections: releaseSections(
 		release.fragments.filter(
-			({ action, audience }) => audience === "users" && action !== "before-upgrade",
+			({ kind, action, audience }) =>
+				audience === "users" &&
+				action !== "before-upgrade" &&
+				(kind !== "fix" || action === "after-upgrade"),
 		),
 	).map(({ section, entries }) => ({ section, entries: entries.map(renderEntryText) })),
 });
