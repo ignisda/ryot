@@ -100,7 +100,9 @@ from its `map`.
 - `aggregate()` has no default limit. A grouped aggregate may declare a `limit`, and then pages like
   rows, only when a cursor can resume it: every group is a scalar value rather than JSON (see
   [rollup joins](/plugins/reference/execution#rollups) for the other case). Without a limit it
-  returns every group at once, and fails with `too-many-groups` above 1,000 groups.
+  returns every group at once, and fails with `too-many-groups` above 1,000 groups. An ungrouped
+  aggregate of only `count` measures may declare a `limit` too, and then stops counting there: with
+  `limit: 1`, it tells whether anything matches.
 
 ```ts title="backend/read-items.ts"
 const readItems = Effect.fnUntraced(function* (host: ScriptHost) {
@@ -148,6 +150,10 @@ builders and helpers, not application recipes.
   `projectionProcessingMeasures` check the backlog once per event or aggregated row, so they cost a
   lookup per row. Either way an event whose subject has settled counts as ready even if its fold
   wrote it no projection.
+- To show or sort by how many relationships an entity has, add up `count` over the
+  `relationshipCount` rows whose `sourceEntityId` is the entity, rather than counting `relationship`
+  rows. A row also names its `relationshipSchemaSlug` and `relationshipSchemaPluginId`. One schema can
+  have several rows for an entity, and some hold negative changes, so always use the sum.
 - Read fold progress from the `foldBacklog` table: one `pending` or `failed` row per `entityId` whose
   fold has not settled, keyed with its `pluginId`, and one row with a null `entityId` while a rebuild of
   that plugin's folds has not reached every entity. That row is `failed` once the rebuild has given up,
