@@ -27,24 +27,27 @@ If a check needs data the sample library lacks, create it through the app. Use `
 
 ## 3. Try it
 
-`bun run --silent browser <command>` keeps one browser open between commands. Screens inside plugins work like any other.
+`bun browser <command>` keeps one browser open per worktree between commands.
 
 ```bash
-bun run --silent browser open <frontendUrl>
-bun run --silent browser fill "getByRole('textbox', { name: 'Email address' })" <email>
-bun run --silent browser fill "getByRole('textbox', { name: 'Password' })" <password> --submit
-bun run --silent browser snapshot                 # the page as text, with a ref for each element
-bun run --silent browser find "Add to collection" # the matching part of a long page
-bun run --silent browser click e12                # a ref or a locator
-bun run --silent browser screenshot --filename=tmp/browser/<check>.png
-bun run --silent browser resize 390 844
-bun run --silent browser set-color-scheme dark
-bun run --silent browser console error
-bun run --silent browser requests                 # failed requests
+bun browser open <frontendUrl>
+bun browser wait --text "Email address"
+bun browser snapshot -i                 # everything a person can use, with a ref for each
+bun browser fill @e10 <email>
+bun browser press Enter
+bun browser snapshot                    # adds the plain text, such as messages and errors
+bun browser click @e12
+bun browser screenshot tmp/browser/<check>.png
+bun browser set viewport 390 844
+bun browser set media dark
+bun browser console                     # and `errors` for uncaught ones
+bun browser network requests --status 400-599
 ```
 
-A new account asks to turn on Media and Fitness: choose Allow. `browser --help` lists every command.
+A new account asks to turn on Media and Fitness: choose Allow. `bun browser --help` lists every command. If Chrome is missing, run `bun browser install` once.
 
+- Commands act at once instead of waiting for the page. After opening a page or following a link, `wait --text` for something on it, then take a new snapshot: old refs stop working.
+- Plugin screens are inside a frame. Snapshots include them and their refs work directly, but `wait --text` sees only the current frame: run `bun browser frame iframe` first and `bun browser frame main` afterwards.
 - Go through the checks by clicking and typing, not by opening addresses a person would not know.
 - For a screen you changed, look at a wide window, a 390-pixel one and the dark theme.
 - Open every screenshot you take. Look for cut-off text, overlaps, missing images and wrong wording, not only for the element you expected.
@@ -56,4 +59,4 @@ When a check fails, fix the cause, then repeat every check the fix could affect.
 
 Give one line per check: what you did, what happened, and pass, fail or not tried, with its screenshot. Name what this cannot show, such as the iOS and Android apps or a provider without a key. Never report a check as passed because of a test or because the code looks right.
 
-Close the browser with `browser close` and stop the `bun dev` you started.
+Close the browser with `bun browser close` and stop the `bun dev` you started.
