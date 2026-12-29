@@ -7,7 +7,7 @@ import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { StreamingSubject } from "../../lib/streaming-subject";
-import { captureSinkRecords } from "../artifacts";
+import { captureIntegrationRecords } from "../artifacts";
 import { IntegrationArtifactOutput } from "../schemas";
 import { progressPercent, progressResult, showEpisodeRef, SinkInput } from "../shared";
 
@@ -65,17 +65,17 @@ export default defineOperation({
 	slug: definitionSlug,
 	name: "Streaming websites sink",
 	output: IntegrationArtifactOutput,
-	run: (input) =>
-		captureSinkRecords(definitionSlug, input, () =>
-			Effect.gen(function* () {
-				const { observations } = yield* readBrowserDelivery;
-				const groups = yield* Effect.forEach(observations, watched);
-				return {
+	run: () =>
+		Effect.gen(function* () {
+			const { observations } = yield* readBrowserDelivery;
+			const groups = yield* Effect.forEach(observations, watched);
+			return {
+				output: yield* captureIntegrationRecords(definitionSlug, {
 					failures: [],
 					entityGroups: groups.flatMap((group, itemIndex) =>
 						group.map((entry) => ({ ...entry, itemIndex })),
 					),
-				};
-			}),
-		),
+				}),
+			};
+		}),
 });

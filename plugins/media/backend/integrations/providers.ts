@@ -46,6 +46,7 @@ export const mediaSourceIntegrationProviders = (
 			providers: tmdb,
 			slug: "plex_sink",
 			adapter: "integration.plex-sink",
+			prepare: "integration.prepare-delivery",
 			supersede: "supersede-playback-positions",
 			name: catalogMessage("integration-provider.plex-sink.name"),
 			description: catalogMessage("integration-provider.plex-sink.description"),
@@ -64,6 +65,7 @@ export const mediaSourceIntegrationProviders = (
 			lot: "sink",
 			providers: [],
 			slug: "jellyfin_sink",
+			prepare: "integration.prepare-delivery",
 			supersede: "supersede-playback-positions",
 			name: catalogMessage("integration-provider.jellyfin-sink.name"),
 			description: catalogMessage("integration-provider.jellyfin-sink.description"),
@@ -96,6 +98,7 @@ export const mediaSourceIntegrationProviders = (
 			slug: "emby",
 			providers: tmdb,
 			adapter: "integration.emby",
+			prepare: "integration.prepare-delivery",
 			settingsSchema: providerSettings("emby"),
 			supersede: "supersede-playback-positions",
 			name: catalogMessage("integration-provider.emby.name"),
@@ -106,6 +109,7 @@ export const mediaSourceIntegrationProviders = (
 			slug: "kodi",
 			providers: tmdb,
 			adapter: "integration.kodi",
+			prepare: "integration.prepare-delivery",
 			settingsSchema: providerSettings("kodi"),
 			supersede: "supersede-playback-positions",
 			name: catalogMessage("integration-provider.kodi.name"),
@@ -281,5 +285,13 @@ export const mediaSourceIntegrationProviders = (
 				"integration-adapter": typeof adapter === "string" ? { value: adapter } : adapter,
 			},
 		},
+	}),
+);
+
+/** Adapters of scheduled syncs, whose sources are told what was saved. Nothing waits for a delivery's outcome. */
+export const scheduledMediaIntegrationAdapters: ReadonlySet<string> = new Set(
+	mediaSourceIntegrationProviders.flatMap(({ lot, plan }) => {
+		const adapter = plan.selections["integration-adapter"];
+		return lot === "yank" && "value" in adapter ? [adapter.value] : [];
 	}),
 );

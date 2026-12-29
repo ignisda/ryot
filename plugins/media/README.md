@@ -788,7 +788,7 @@ operation identity; reports exclude raw captures, credentials, and execution pin
 
 ## Integrations
 
-`integration` uses its admitted `integration-adapter` for collection and confirmation.
+`integration` uses its admitted `integration-adapter` for collection, and confirms only scheduled syncs.
 Imports and integrations share bounded application writers, but integration executable closures
 exclude manual collectors. Adapter identities retain persistent cache namespaces. Collection stores
 sorted artifacts and continuation before advancing; application never refetches captured source data.
@@ -1066,6 +1066,10 @@ latest matching observation of the same consumption source by position or percen
 dated by when Ryot received its delivery, however late it is imported, and the 100% debounce compares
 the times of the two plays. Auto-completion retains the trigger's time. Numeric normalization stays schema-owned. Source/event indexes and deterministic
 population/write identities preserve attribution when admission filters records.
+
+`integration.prepare-delivery` imports a delivery of Plex, Jellyfin, Emby or Kodi in one script when
+Ryot already has the details of its title. Any other delivery goes through the `integration` workflow,
+which fetches them. Both use the same collectors, episode resolution and progress admission.
 
 Jellyfin, Emby and Kodi report a position every few seconds, faster than a delivery imports, and Plex
 reports one each time someone plays, pauses, resumes or stops. While deliveries wait,

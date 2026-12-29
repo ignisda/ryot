@@ -1,8 +1,10 @@
+import { catalogMessage } from "../../shared/messages.generated";
 import type {
 	ImportedMediaCopy,
 	ImportEntityRef,
 	ImportMediaEvent,
 	MediaImportBatchEntityGroup,
+	MediaImportFailure,
 } from "./schemas";
 
 export type ImportMediaEntityGroupBuilder = {
@@ -21,6 +23,61 @@ export const importEntityRefKey = (ref: ImportEntityRef) =>
 	ref.kind === "resolved"
 		? `${ref.entitySchemaSlug}|${ref.providerSlug}|${ref.externalId}`
 		: `${ref.entitySchemaSlug}|${ref.identifierType}|${ref.identifierValue}`;
+
+const byteLength = (value: string) => new TextEncoder().encode(value).length;
+
+/**
+ * Adds one source record's group to a batch: to the last group when that has the same title and room, or as a new one
+ * at `itemIndex`. A group with identifiers too long to save is reported instead.
+ */
+export const addRecordGroup = (
+	groups: MediaImportBatchEntityGroup[],
+	operationId: string,
+	group: MediaImportBatchEntityGroup,
+	itemIndex: number,
+): "new" | "merged" | MediaImportFailure => {
+	const sourceIdentifier = importEntityRefIdentifier(group.entityRef);
+	if (
+		byteLength(sourceIdentifier) > 1024 ||
+		group.events.some((event) => byteLength(event.operationId) > 512)
+	) {
+		return {
+			operationId,
+			sourceIdentifier,
+			itemIndex: group.itemIndex,
+			stage: "input_transformation",
+			sourceLabel: group.entityRef.sourceLabel,
+			detail: catalogMessage("import-failure.too-large"),
+		};
+	}
+	const previous = groups.at(-1);
+	if (
+		previous === undefined ||
+		importEntityRefKey(previous.entityRef) !== importEntityRefKey(group.entityRef) ||
+		previous.events.length + group.events.length > 6 ||
+		(previous.copies?.length ?? 0) + (group.copies?.length ?? 0) > 12
+	) {
+		groups.push({ ...group, itemIndex });
+		return "new";
+	}
+	groups[groups.length - 1] = {
+		...previous,
+		events: [...previous.events, ...group.events],
+		...(group.monitored ? { monitored: true as const } : {}),
+		...(previous.copies === undefined && group.copies === undefined
+			? {}
+			: { copies: [...(previous.copies ?? []), ...(group.copies ?? [])] }),
+		collectionMemberships: [
+			...new Map(
+				[...previous.collectionMemberships, ...group.collectionMemberships].map((membership) => [
+					membership.collectionName,
+					membership,
+				]),
+			).values(),
+		],
+	};
+	return "merged";
+};
 
 /** The group with only the events to keep, or nothing when leaving events out emptied it. */
 export const keepGroupEvents = (

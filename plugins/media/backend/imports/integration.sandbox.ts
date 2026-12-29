@@ -33,6 +33,7 @@ import {
 } from "./process";
 import { mediaIntegrations } from "./references";
 import { mediaSortedRuns } from "./sorted-runs";
+import { sourceFailureIssue } from "./source-failure";
 
 const definitionSlug = "integration";
 
@@ -138,14 +139,7 @@ export default defineWorkflow({
 				state.carry = collected.carry;
 				if (collected.sourceFailure) {
 					state.incomplete = true;
-					state.issues.push({
-						severity: "error",
-						attribution: null,
-						operationId: null,
-						recordKind: "source",
-						id: `integration-source-failure:${state.segment}`,
-						reason: { key: null, code: collected.sourceFailure },
-					});
+					state.issues.push(sourceFailureIssue(collected.sourceFailure, state.segment));
 				}
 				if (collected.run) {
 					yield* runs.add(collected.run, `integration-sort-segment-${state.segment}`);

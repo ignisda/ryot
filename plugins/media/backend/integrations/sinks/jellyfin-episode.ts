@@ -1,4 +1,3 @@
-import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
@@ -6,13 +5,8 @@ import { isNotFound } from "../../lib/host";
 import { getTmdbAccess } from "../../lib/vendors/tmdb";
 import { tvdbGet } from "../../lib/vendors/tvdb";
 import { nestedNumber, pathValue, textValue } from "../shared";
-import { cachedShow } from "./shared";
+import { cachedShow, type ShowLookupHost } from "./shared";
 import { searchTmdbShow, tmdbEpisodeExternalIds } from "./tmdb-episode";
-
-type LookupHost = Pick<
-	ScriptHost,
-	"log" | "httpCall" | "getCachedValue" | "setCachedValue" | "getPluginConfig"
->;
 
 const itemId = (payload: unknown, provider: string) =>
 	textValue(pathValue(payload, [`Provider_${provider}`])) ??
@@ -26,7 +20,7 @@ const seriesId = (payload: unknown, provider: string) =>
 
 export const findJellyfinTvdbShow = Effect.fnUntraced(function* (
 	payload: unknown,
-	host: LookupHost,
+	host: ShowLookupHost,
 ) {
 	const showId = seriesId(payload, "tvdb");
 	const episodeId = itemId(payload, "tvdb");
@@ -43,7 +37,7 @@ export const findJellyfinTvdbShow = Effect.fnUntraced(function* (
 
 export const findJellyfinTmdbShow = Effect.fnUntraced(function* (
 	payload: unknown,
-	host: LookupHost,
+	host: ShowLookupHost,
 ) {
 	const showId = seriesId(payload, "tmdb");
 	const episodeId = itemId(payload, "tmdb");

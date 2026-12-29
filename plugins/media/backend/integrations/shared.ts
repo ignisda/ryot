@@ -5,12 +5,13 @@ import type { LocalMessage } from "@ryot-io/plugin-kit/messages";
 import type { UnresolvedEpisodeRef } from "../../shared/media-history";
 import type { MediaIntegrationAdapterResult } from "../imports/schemas";
 import { resolvedMediaRef } from "../imports/source-helpers";
-import { IntegrationConfirmationInput } from "./schemas";
 
-export const SinkInput = Schema.Union([
-	IntegrationConfirmationInput,
-	Schema.Struct({ receivedAt: Schema.String, artifactHandle: Schema.String }),
-]);
+export const SinkInput = Schema.Struct({
+	receivedAt: Schema.String,
+	artifactHandle: Schema.String,
+});
+
+export type WebhookDelivery = { readonly rawBody: string; readonly contentType: string };
 
 export const emptyResult = (): MediaIntegrationAdapterResult => ({
 	failures: [],

@@ -24,6 +24,7 @@ import { consumptionEventSlugs } from "../../shared/consumption-projection";
 import { mediaEventOperationId } from "../../shared/media-history";
 import { catalogMessage } from "../../shared/messages.generated";
 import {
+	type MediaNormalizedSourceRecord,
 	type MediaSourceInput,
 	type MediaSourceOutput,
 	MediaSourceRecord,
@@ -132,7 +133,7 @@ export const normalizeMediaFailure = (
 	failure: MediaImportAdapterFailure,
 	eventIndexBase = 0,
 	ordinal = 0,
-): MediaSourceRecord => {
+): MediaNormalizedSourceRecord => {
 	const { itemIndex } = failure;
 	const operationId = mediaSourceFailureOperationId(itemIndex, eventIndexBase, ordinal);
 	return {
@@ -150,8 +151,8 @@ export const normalizeMediaRecords = (
 	source: string,
 	eventIndexBase = 0,
 	sourceRuns: "import" | "retain" = "import",
-): MediaSourceRecord[] => {
-	const records: MediaSourceRecord[] = [];
+): MediaNormalizedSourceRecord[] => {
+	const records: MediaNormalizedSourceRecord[] = [];
 	for (const group of result.entityGroups) {
 		const ref = group.entityRef;
 		const key =

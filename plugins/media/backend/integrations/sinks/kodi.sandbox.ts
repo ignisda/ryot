@@ -1,11 +1,16 @@
-import { readWebhookDelivery } from "@ryot-io/plugin-backend-sdk/imports";
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { catalogMessage } from "../../../shared/messages.generated";
 import { captureSinkRecords } from "../artifacts";
 import { IntegrationArtifactOutput } from "../schemas";
-import { failureResult, progressResult, showEpisodeRef, SinkInput } from "../shared";
+import {
+	failureResult,
+	progressResult,
+	showEpisodeRef,
+	SinkInput,
+	type WebhookDelivery,
+} from "../shared";
 import type { PlaybackPosition } from "./shared";
 
 const definitionSlug = "integration.kodi";
@@ -76,17 +81,13 @@ export const parseKodi = (rawBody: string, occurredAt: string) =>
 		),
 	);
 
+export const collectKodi = ({ rawBody }: WebhookDelivery, receivedAt: string) =>
+	parseKodi(rawBody, receivedAt);
+
 export default defineOperation({
 	input: SinkInput,
 	name: "Kodi sink",
 	slug: definitionSlug,
 	output: IntegrationArtifactOutput,
-	run: (input, host) =>
-		captureSinkRecords(definitionSlug, input, (occurredAt) =>
-			Effect.gen(function* () {
-				const delivery = yield* readWebhookDelivery;
-				yield* host.getCurrentIntegration();
-				return yield* parseKodi(delivery.rawBody, occurredAt);
-			}),
-		),
+	run: (input) => captureSinkRecords(definitionSlug, input, collectKodi),
 });

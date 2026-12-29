@@ -206,6 +206,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 					finishActivities: () => Effect.succeed("cancelled"),
 					getIngestionRunControl: () => Effect.sync(() => run),
 					listBatches: () => Effect.sync(() => [{ data: batch, result: null }]),
+					getIntegrationInput: () => Effect.succeed({ lot: "yank", envelope: null }),
 					getIngestionRun: () =>
 						Effect.sync(() => ({ ...run, activities: [...activities.values()] })),
 					releaseIngestionPins: () =>
@@ -230,18 +231,6 @@ it.effect.each(["spotify", "youtube"] as const)(
 							expect(run.status).toBe("cancelling");
 							activities.set(activity.id, activity);
 							return undefined;
-						}),
-					getIntegrationInput: () =>
-						Effect.succeed({
-							lot: "sink",
-							envelope: {
-								ordinal: 33,
-								state: "sealed",
-								checkpoint: null,
-								phase: "collection",
-								id: "admitted-envelope",
-								payload: { byteSize: 100, locator: "envelope", checksum: "checksum" },
-							},
 						}),
 				}),
 				Layer.mock(ScriptExecutionService)({

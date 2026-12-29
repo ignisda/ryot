@@ -1,10 +1,8 @@
 import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
-import { readWebhookDelivery } from "@ryot-io/plugin-backend-sdk/imports";
 import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { catalogMessage } from "../../../shared/messages.generated";
-import { captureSinkRecords } from "../artifacts";
 import {
 	emptyResult,
 	failureResult,
@@ -15,10 +13,15 @@ import {
 	progressPercent,
 	progressResult,
 	showEpisodeRef,
-	type SinkInput,
 	textValue,
 	truthy,
+	type WebhookDelivery,
 } from "../shared";
+
+export type ShowLookupHost = Pick<
+	ScriptHost,
+	"log" | "httpCall" | "getCachedValue" | "setCachedValue" | "getPluginConfig"
+>;
 
 /** Looks a show up once a day, remembering that there is none only when `rememberMiss` is set. */
 export const cachedShow = Effect.fnUntraced(function* <Failure>(
@@ -244,21 +247,12 @@ export const parseMediaServer = (
 		),
 	);
 
-export const captureMediaServer = (
-	source: string,
+export const collectMediaServer = Effect.fnUntraced(function* (
 	server: MediaServer,
-	input: typeof SinkInput.Type,
+	{ rawBody }: WebhookDelivery,
+	receivedAt: string,
 	host: Pick<ScriptHost, "getCurrentIntegration">,
-) =>
-	captureSinkRecords(source, input, (occurredAt) =>
-		Effect.gen(function* () {
-			const delivery = yield* readWebhookDelivery;
-			const integration = yield* host.getCurrentIntegration();
-			return yield* parseMediaServer(
-				server,
-				delivery.rawBody,
-				integration.providerSpecifics,
-				occurredAt,
-			);
-		}),
-	);
+) {
+	const { providerSpecifics } = yield* host.getCurrentIntegration();
+	return yield* parseMediaServer(server, rawBody, providerSpecifics, receivedAt);
+});

@@ -6,11 +6,10 @@ import { readAllPages } from "@ryot-io/plugin-kit/ryotql";
 
 import { mediaImportedCopyKey } from "../../shared/media-copy";
 import { mediaCopiesRecipe, mediaCopyBatchSize } from "../../shared/media-copy-recipes";
-import { catalogMessage } from "../../shared/messages.generated";
 import { WINDOW_BYTES } from "./collection";
 import { MediaNormalizedSourceRecord, MediaSourceRecord } from "./collection-schemas";
 import { copySourceKey } from "./copy-keys";
-import { importEntityRefIdentifier, importEntityRefKey } from "./groups";
+import { addRecordGroup } from "./groups";
 import { MediaReadBatchInput, MediaReadBatchOutput } from "./process";
 import { withoutRecordedPlays } from "./recorded-plays";
 import {
@@ -91,49 +90,11 @@ export default defineOperation({
 					openDay = { ...record.shortVideos, itemIndex: itemIndex++ };
 				}
 				if (record.group) {
-					if (
-						new TextEncoder().encode(importEntityRefIdentifier(record.group.entityRef)).length >
-							1024 ||
-						record.group.events.some(
-							(event) => new TextEncoder().encode(event.operationId).length > 512,
-						)
-					) {
-						failures.push({
-							itemIndex: record.itemIndex,
-							stage: "input_transformation",
-							operationId: record.operationId,
-							sourceLabel: record.group.entityRef.sourceLabel,
-							detail: catalogMessage("import-failure.too-large"),
-							sourceIdentifier: importEntityRefIdentifier(record.group.entityRef),
-						});
-						continue;
-					}
-					const previous = entityGroups.at(-1);
-					const sameEntity =
-						previous &&
-						importEntityRefKey(previous.entityRef) === importEntityRefKey(record.group.entityRef);
-					if (
-						sameEntity &&
-						previous.events.length + record.group.events.length <= 6 &&
-						(previous.copies?.length ?? 0) + (record.group.copies?.length ?? 0) <= 12
-					) {
-						entityGroups[entityGroups.length - 1] = {
-							...previous,
-							events: [...previous.events, ...record.group.events],
-							...(record.group.monitored ? { monitored: true as const } : {}),
-							...(previous.copies === undefined && record.group.copies === undefined
-								? {}
-								: { copies: [...(previous.copies ?? []), ...(record.group.copies ?? [])] }),
-							collectionMemberships: [
-								...new Map(
-									[...previous.collectionMemberships, ...record.group.collectionMemberships].map(
-										(membership) => [membership.collectionName, membership],
-									),
-								).values(),
-							],
-						};
-					} else {
-						entityGroups.push({ ...record.group, itemIndex: itemIndex++ });
+					const added = addRecordGroup(entityGroups, record.operationId, record.group, itemIndex);
+					if (added === "new") {
+						itemIndex++;
+					} else if (added !== "merged") {
+						failures.push(added);
 					}
 				}
 			}

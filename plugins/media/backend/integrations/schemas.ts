@@ -16,9 +16,6 @@ export const MediaIntegrationConfirmation = Schema.Struct({
 	inputFingerprint: Schema.String,
 	confirmed: genericImportApplyResultSchema.fields.confirmed,
 });
-export const IntegrationConfirmationInput = Schema.Struct({
-	ingestionConfirmation: MediaIntegrationConfirmation,
-});
 export const YankInput = Schema.Struct({
 	ingestionArtifacts: Schema.optional(ingestionArtifactsSchema),
 	ingestionConfirmation: Schema.optional(MediaIntegrationConfirmation),

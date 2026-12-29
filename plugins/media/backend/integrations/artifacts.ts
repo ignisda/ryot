@@ -1,10 +1,10 @@
 import type { SandboxScratchManifest } from "@ryot-io/plugin-backend-sdk/filesystem";
-import { writeImportCapture } from "@ryot-io/plugin-backend-sdk/imports";
+import { readWebhookDelivery, writeImportCapture } from "@ryot-io/plugin-backend-sdk/imports";
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 
 import { normalizeMediaRecords, serializeMediaRecords } from "../imports/collection";
 import type { MediaIntegrationAdapterResult } from "../imports/schemas";
-import { emptyResult, type SinkInput } from "./shared";
+import type { SinkInput, WebhookDelivery } from "./shared";
 
 export const captureIntegrationRecords = Effect.fn(function* (
 	source: string,
@@ -25,18 +25,17 @@ export const captureIntegrationRecords = Effect.fn(function* (
 		advancedAt: DateTime.formatIso(yield* DateTime.now),
 	};
 });
-/** Runs a sink's adapter on its delivery and when it arrived. Deliveries need no confirmation of what was applied. */
+/** Runs a sink's adapter on its delivery and when it arrived. */
 export const captureSinkRecords = <Failure, Requirements>(
 	source: string,
-	input: typeof SinkInput.Type,
+	{ receivedAt }: typeof SinkInput.Type,
 	collect: (
+		delivery: WebhookDelivery,
 		receivedAt: string,
 	) => Effect.Effect<MediaIntegrationAdapterResult, Failure, Requirements>,
 ) =>
-	("ingestionConfirmation" in input
-		? Effect.succeed(emptyResult())
-		: collect(input.receivedAt)
-	).pipe(
+	readWebhookDelivery.pipe(
+		Effect.flatMap((delivery) => collect(delivery, receivedAt)),
 		Effect.flatMap((result) => captureIntegrationRecords(source, result)),
 		Effect.map((output) => ({ output })),
 	);

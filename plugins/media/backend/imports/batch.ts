@@ -8,24 +8,18 @@ import {
 	Effect,
 	type WorkflowStep,
 } from "@ryot-io/plugin-backend-sdk/workflow";
-import { Schema } from "@ryot-io/plugin-kit/effect";
+import { Result, Schema } from "@ryot-io/plugin-kit/effect";
 
-import { consumptionEventSlugs } from "../../shared/consumption-projection";
 import { ResolveEpisodesInput, ResolveEpisodesOutput } from "../../shared/integration-operations";
-import type { UnresolvedEpisodeRef } from "../../shared/media-history";
-import { catalogMessage } from "../../shared/messages.generated";
 import {
 	MediaImportPopulationWorkflowInput,
 	MediaImportPopulationWorkflowOutput,
 	MediaImportResolutionWorkflowInput,
 	MediaImportResolutionWorkflowOutput,
 } from "../contracts/workflows";
-import { importEntityRefIdentifier, onePlayPerSpan } from "./groups";
-import type {
-	MediaImportAdapterBatch,
-	MediaImportFailure,
-	MediaImportWriteChunkInput,
-} from "./schemas";
+import { episodeLookups, finalizeMediaGroups } from "./finalize";
+import { onePlayPerSpan } from "./groups";
+import type { MediaImportAdapterBatch } from "./schemas";
 import { MediaImportWriteChunkActivityInput } from "./schemas";
 import {
 	countShortVideos,
@@ -33,7 +27,6 @@ import {
 	isSourceTitle,
 	resolveSourceTitles,
 } from "./title-lookups";
-import { mediaEventUnit } from "./units";
 
 export class MediaWorkflowError extends Schema.TaggedError<
 	MediaWorkflowError,
@@ -47,32 +40,6 @@ const mediaImportResolutionActivitySlugByProvider = {
 	"book.openlibrary": "media-import-resolve.book.openlibrary",
 	"book.google-books": "media-import-resolve.book.google-books",
 } as const;
-
-type FinalizedEvent = FinalizedEntityGroup["events"][number];
-type FinalizedEntityGroup = MediaImportWriteChunkInput["entityGroups"][number];
-
-const episodeSchemaSlug = {
-	show: "show-episode",
-	podcast: "podcast-episode",
-	"show-season": "show-season",
-	"podcast-title": "podcast-episode",
-} satisfies Record<UnresolvedEpisodeRef["type"], string>;
-
-const unresolvedEpisodeDetail = (episode: UnresolvedEpisodeRef) => {
-	if (episode.type === "show-season") {
-		return catalogMessage("import-failure.unresolved-season", { season: episode.seasonNumber });
-	}
-	if (episode.type === "show") {
-		return catalogMessage("import-failure.unresolved-episode", {
-			season: episode.seasonNumber,
-			episode: episode.episodeNumber,
-		});
-	}
-	return catalogMessage("import-failure.unresolved-podcast-episode", {
-		episode:
-			episode.type === "podcast-title" ? episode.episodeTitle : String(episode.episodeNumber),
-	});
-};
 
 const resolution = defineWorkflowReference({
 	workflowSlug: "media-import-resolution",
@@ -185,189 +152,27 @@ export function* runMediaImportBatch(
 	const populationByIndex = new Map(
 		populationOutput.results.map((result) => [result.index, result]),
 	);
-	const episodeRequests = resolvedGroups.flatMap((group, groupIndex) => {
-		const populated = populationByIndex.get(groupIndex);
-		if (populated?.status !== "completed") {
-			return [];
-		}
-		return [...group.events, ...(group.copies ?? [])].flatMap((record) =>
-			record.unresolvedEpisode
-				? [
-						{
-							operationId: record.operationId,
-							parentEntityId: populated.entityId,
-							unresolvedEpisode: record.unresolvedEpisode,
-						},
-					]
-				: [],
-		);
-	});
-	const episodeRefs = episodeRequests.map(({ parentEntityId, unresolvedEpisode }, index) => {
-		if (unresolvedEpisode.type === "show-season") {
-			return {
-				index,
-				kind: "show-season" as const,
-				showEntityId: parentEntityId,
-				seasonNumber: unresolvedEpisode.seasonNumber,
-			};
-		}
-		if (unresolvedEpisode.type === "show") {
-			return {
-				index,
-				kind: "show" as const,
-				showEntityId: parentEntityId,
-				seasonNumber: unresolvedEpisode.seasonNumber,
-				episodeNumber: unresolvedEpisode.episodeNumber,
-			};
-		}
-		return unresolvedEpisode.type === "podcast-title"
-			? {
-					index,
-					kind: "podcast-title" as const,
-					podcastEntityId: parentEntityId,
-					episodeTitle: unresolvedEpisode.episodeTitle,
-				}
-			: {
-					index,
-					kind: "podcast" as const,
-					podcastEntityId: parentEntityId,
-					episodeNumber: unresolvedEpisode.episodeNumber,
-				};
-	});
+	const populatedEntityId = (index: number) => {
+		const populated = populationByIndex.get(index);
+		return populated?.status === "completed" ? populated.entityId : undefined;
+	};
+	const lookups = episodeLookups(resolvedGroups, populatedEntityId);
 	const episodeOutput =
-		episodeRefs.length > 0
-			? yield* step.activity(`episodes-${batchIndex}`, episodes, { refs: episodeRefs })
+		lookups.length > 0
+			? yield* step.activity(`episodes-${batchIndex}`, episodes, {
+					refs: lookups.map(({ ref }) => ref),
+				})
 			: { results: [] };
-	const answeredRequests = new Set<number>();
-	const episodeEntityIdByOperation = new Map<string, null | string>();
-	for (const result of episodeOutput.results) {
-		const request = episodeRequests[result.index];
-		if (!request) {
-			return yield* Effect.fail(
-				new MediaWorkflowError({
-					message: `Episode resolution returned an unexpected index ${result.index}`,
-				}),
-			);
-		}
-		if (answeredRequests.has(result.index)) {
-			return yield* Effect.fail(
-				new MediaWorkflowError({
-					message: `Episode resolution returned a duplicate index ${result.index}`,
-				}),
-			);
-		}
-		answeredRequests.add(result.index);
-		episodeEntityIdByOperation.set(request.operationId, result.entityId);
-	}
-	const unansweredRequests = episodeRequests.flatMap((_, index) =>
-		answeredRequests.has(index) ? [] : [index],
-	);
-	if (unansweredRequests.length > 0) {
-		return yield* Effect.fail(
-			new MediaWorkflowError({
-				message: `Episode resolution omitted indices ${unansweredRequests.join(", ")}`,
-			}),
-		);
-	}
-	const episodeFailures: MediaImportFailure[] = [];
-	const finalizedGroups: FinalizedEntityGroup[] = [];
-	for (const [groupIndex, group] of resolvedGroups.entries()) {
-		const events: FinalizedEvent[] = [];
-		for (const event of group.events) {
-			const importedSourceRun = event.properties["sourceRun"];
-			const manualConsumption =
-				integrationId === undefined &&
-				consumptionEventSlugs.some((slug) => slug === event.eventSchemaSlug);
-			if (
-				manualConsumption &&
-				importedSourceRun !== undefined &&
-				typeof importedSourceRun !== "string"
-			) {
-				return yield* Effect.fail(
-					new MediaWorkflowError({ message: "Import source run identity must be a string" }),
-				);
-			}
-			const sourceRun =
-				typeof importedSourceRun === "string" && importedSourceRun.startsWith("occurrence:trakt:")
-					? importedSourceRun
-					: `${input.runId}:${typeof importedSourceRun === "string" ? importedSourceRun : event.operationId}`;
-			if (manualConsumption && sourceRun.length > 200) {
-				return yield* Effect.fail(
-					new MediaWorkflowError({
-						message: "Import source run identity exceeds its declared size",
-					}),
-				);
-			}
-			const finalized = {
-				occurredAt: event.occurredAt,
-				attribution: event.attribution,
-				operationId: event.operationId,
-				sourceItemIndex: event.sourceItemIndex,
-				eventSchemaSlug: event.eventSchemaSlug,
-				...(event.continuousProgress === undefined
-					? {}
-					: { continuousProgress: event.continuousProgress }),
-				...(event.progressSince === undefined ? {} : { progressSince: event.progressSince }),
-				properties: manualConsumption ? { ...event.properties, sourceRun } : event.properties,
-			};
-			if (!event.unresolvedEpisode) {
-				events.push(finalized);
-				continue;
-			}
-			if (!episodeEntityIdByOperation.has(event.operationId)) {
-				continue;
-			}
-			const subjectEntityId = episodeEntityIdByOperation.get(event.operationId);
-			if (!subjectEntityId) {
-				episodeFailures.push({
-					stage: "provider_resolution",
-					operationId: event.operationId,
-					recordKind: event.eventSchemaSlug,
-					unit: mediaEventUnit(event.eventSchemaSlug),
-					entitySchemaSlug: group.entityRef.entitySchemaSlug,
-					itemIndex: event.sourceItemIndex ?? group.itemIndex,
-					detail: unresolvedEpisodeDetail(event.unresolvedEpisode),
-					sourceLabel: event.attribution?.sourceLabel ?? group.entityRef.sourceLabel,
-					sourceIdentifier:
-						event.attribution?.sourceIdentifier ?? importEntityRefIdentifier(group.entityRef),
-				});
-				continue;
-			}
-			events.push({
-				...finalized,
-				subjectEntityId,
-				subjectEntitySchemaSlug: episodeSchemaSlug[event.unresolvedEpisode.type],
-			});
-		}
-		const copies = (group.copies ?? []).flatMap((copy) => {
-			if (copy.unresolvedEpisode === undefined) {
-				return [copy];
-			}
-			const subjectEntityId = episodeEntityIdByOperation.get(copy.operationId);
-			if (subjectEntityId) {
-				return [
-					{
-						...copy,
-						subjectEntityId,
-						subjectEntitySchemaSlug: episodeSchemaSlug[copy.unresolvedEpisode.type],
-					},
-				];
-			}
-			if (populationByIndex.get(groupIndex)?.status === "completed") {
-				episodeFailures.push({
-					recordKind: "media-copy",
-					itemIndex: group.itemIndex,
-					stage: "provider_resolution",
-					operationId: copy.operationId,
-					sourceIdentifier: copy.sourceId,
-					unit: catalogMessage("ownership.copies"),
-					sourceLabel: group.entityRef.sourceLabel,
-					detail: unresolvedEpisodeDetail(copy.unresolvedEpisode),
-				});
-			}
-			return [];
-		});
-		finalizedGroups.push({ ...group, events, ...(group.copies === undefined ? {} : { copies }) });
+	const finalized = finalizeMediaGroups({
+		lookups,
+		integrationId,
+		populatedEntityId,
+		runId: input.runId,
+		groups: resolvedGroups,
+		results: episodeOutput.results,
+	});
+	if (Result.isFailure(finalized)) {
+		return yield* Effect.fail(new MediaWorkflowError({ message: finalized.failure }));
 	}
 	const shortVideos = yield* countShortVideos(step, batchIndex, batch.shortVideos);
 	const chunk = yield* step.activity(`chunks-${batchIndex}`, chunkWriter, {
@@ -376,10 +181,15 @@ export function* runMediaImportBatch(
 			? {}
 			: { integration: { integrationId, importRunId: input.runId } }),
 		shortVideos,
-		entityGroups: finalizedGroups,
 		recordedCopies: batch.recordedCopies,
+		entityGroups: finalized.success.groups,
 		populationResults: populationOutput.results,
-		failures: [...batch.failures, ...plays.failures, ...titles.failures, ...episodeFailures],
+		failures: [
+			...batch.failures,
+			...plays.failures,
+			...titles.failures,
+			...finalized.success.failures,
+		],
 	});
 	return chunk;
 }

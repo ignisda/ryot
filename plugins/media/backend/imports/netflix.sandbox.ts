@@ -42,7 +42,7 @@ export default defineOperation({
 					missingCsvColumns(netflixColumns(file)),
 					"uploadToken",
 					(text, itemIndex) => {
-						const records = normalizeMediaRecords(
+						const records: MediaSourceRecord[] = normalizeMediaRecords(
 							adaptNetflixCsv({ text, file, profileName, importedAt: input.importedAt }),
 							itemIndex,
 							"netflix",

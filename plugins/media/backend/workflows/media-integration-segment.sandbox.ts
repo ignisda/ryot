@@ -10,6 +10,8 @@ import {
 } from "../imports/process";
 import { mediaIntegrations } from "../imports/references";
 import { collectMediaIntegrationWindows } from "../integrations/collection";
+import { scheduledMediaIntegrationAdapters } from "../integrations/providers";
+import type { MediaIntegrationConfirmation } from "../integrations/schemas";
 
 export default defineWorkflow({
 	slug: "media-integration-segment",
@@ -25,15 +27,20 @@ export default defineWorkflow({
 					if (!input.integrationScriptSlug) {
 						throw new Error("Media integration application is missing its admitted adapter");
 					}
-					const adapter = selectExecutable(mediaIntegrations, input.integrationScriptSlug);
-					return {
-						output: yield* applyMediaSegment(input, step, function* (ingestionConfirmation, batch) {
-							return yield* step.activity(
-								`confirm:${batch}:${ingestionConfirmation.part}`,
-								adapter,
-								{ ingestionConfirmation },
-							);
-						}),
-					};
+					const { integrationScriptSlug } = input;
+					const adapter = selectExecutable(mediaIntegrations, integrationScriptSlug);
+					const confirm = scheduledMediaIntegrationAdapters.has(integrationScriptSlug)
+						? function* (
+								ingestionConfirmation: typeof MediaIntegrationConfirmation.Type,
+								batch: number,
+							) {
+								return yield* step.activity(
+									`confirm:${batch}:${ingestionConfirmation.part}`,
+									adapter,
+									{ ingestionConfirmation },
+								);
+							}
+						: undefined;
+					return { output: yield* applyMediaSegment(input, step, confirm) };
 				}),
 });
