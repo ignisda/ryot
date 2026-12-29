@@ -15,17 +15,21 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const superseded = (
 	provider: string,
-	payloads: ReadonlyArray<readonly [id: string, payload: unknown, maximumProgress?: number]>,
+	payloads: ReadonlyArray<
+		readonly [id: string, payload: unknown, maximumProgress?: number, minimumProgress?: number]
+	>,
 ) =>
 	Effect.gen(function* () {
-		const deliveries = yield* Effect.forEach(payloads, ([id, payload, maximumProgress = 95]) =>
-			Effect.map(encodeJson(payload), (rawBody) => ({
-				id,
-				rawBody,
-				maximumProgress,
-				minimumProgress: 2,
-				contentType: "application/json",
-			})),
+		const deliveries = yield* Effect.forEach(
+			payloads,
+			([id, payload, maximumProgress = 95, minimumProgress = 2]) =>
+				Effect.map(encodeJson(payload), (rawBody) => ({
+					id,
+					rawBody,
+					maximumProgress,
+					minimumProgress,
+					contentType: "application/json",
+				})),
 		);
 		const { output } = yield* runSandboxTestScript(
 			definition,
@@ -109,13 +113,20 @@ it.effect("starts over at a finished title, a jump back and the minimum progress
 	}),
 );
 
-it.effect("judges a finished title by the limits its own delivery imports with", () =>
+it.effect("judges each position by the limits its own delivery imports with", () =>
 	Effect.gen(function* () {
 		expect(
 			yield* superseded("jellyfin_sink", [
 				["start", jellyfin(10), 80],
 				["finished", jellyfin(90), 80],
 				["later", jellyfin(92), 95],
+			]),
+		).toEqual([]);
+		expect(
+			yield* superseded("jellyfin_sink", [
+				["too-early", jellyfin(10), 95, 15],
+				["start", jellyfin(12), 95, 5],
+				["later", jellyfin(13), 95, 5],
 			]),
 		).toEqual([]);
 	}),

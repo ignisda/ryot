@@ -45,7 +45,7 @@ export default defineOperation({
 			const superseded: string[] = [];
 			const stretches = new Map<
 				string,
-				{ readonly percent: number; readonly latest: null | string }
+				{ readonly percent: number; readonly counts: boolean; readonly latest: null | string }
 			>();
 			for (const { id, rawBody, minimumProgress, maximumProgress } of deliveries) {
 				const position = yield* positionOf(integration, rawBody).pipe(
@@ -60,19 +60,16 @@ export default defineOperation({
 					stretches.delete(title);
 					continue;
 				}
+				const counts = percent >= minimumProgress;
 				const stretch = stretches.get(title);
-				if (
-					stretch === undefined ||
-					percent < stretch.percent ||
-					percent < minimumProgress !== stretch.percent < minimumProgress
-				) {
-					stretches.set(title, { percent, latest: null });
+				if (stretch === undefined || percent < stretch.percent || counts !== stretch.counts) {
+					stretches.set(title, { counts, percent, latest: null });
 					continue;
 				}
 				if (stretch.latest !== null) {
 					superseded.push(stretch.latest);
 				}
-				stretches.set(title, { percent, latest: id });
+				stretches.set(title, { counts, percent, latest: id });
 			}
 			return { output: { superseded } };
 		}),
