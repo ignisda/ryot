@@ -3,6 +3,7 @@ import { expect } from "bun:test";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { layer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, MutableRef, Option, Redacted, Ref, Stream } from "effect";
+import { TestClock } from "effect/testing";
 
 import { makeAppConfigLayer } from "#testing/effect";
 
@@ -23,6 +24,7 @@ const fakeS3Layer = Layer.unwrap(
 	Effect.gen(function* () {
 		const objects = yield* Ref.make<ReadonlyMap<string, Uint8Array>>(new Map());
 		const requests = yield* Ref.make(0);
+		const attempts = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
 		const run = Effect.runPromiseWith(yield* Effect.context());
 		const server = yield* Effect.acquireRelease(
 			Effect.sync(() =>
@@ -45,6 +47,16 @@ const fakeS3Layer = Layer.unwrap(
 								}
 								if (path.endsWith("/failure.txt")) {
 									return new Response(null, { status: 500 });
+								}
+								if (path.endsWith("/refused.txt")) {
+									return new Response(null, { status: 403 });
+								}
+								if (path.endsWith("/busy.txt")) {
+									const attempt = (MutableRef.get(attempts.ref).get(path) ?? 0) + 1;
+									MutableRef.update(attempts.ref, (all) => new Map(all).set(path, attempt));
+									if (attempt < 3) {
+										return new Response(null, { status: 503 });
+									}
 								}
 								if (MutableRef.get(objects.ref).has(path)) {
 									return new Response(null, { status: 412 });
@@ -80,37 +92,51 @@ const fakeS3Layer = Layer.unwrap(
 );
 
 layer(fakeS3Layer)((test) => {
-	test.effect(
-		"conditionally creates an S3 object and handles precondition and server failures",
-		() =>
-			Effect.gen(function* () {
-				const body = new TextEncoder().encode("first body");
-				const replacement = new TextEncoder().encode("replacement");
-				const s3 = yield* S3Service;
-				expect(
-					yield* s3.writeObjectIfAbsent(
-						"object.txt",
-						Stream.make(body.slice(0, 3), body.slice(3)),
-						"text/plain",
-						body.byteLength,
-					),
-				).toBe(true);
-				expect(
-					yield* s3.writeObjectIfAbsent(
-						"object.txt",
-						Stream.make(replacement),
-						"text/plain",
-						replacement.byteLength,
-					),
-				).toBe(false);
-				const objects = yield* (yield* FakeS3Server).objects;
-				expect(objects.get(`/${bucketName}/object.txt`)).toEqual(body);
+	test.effect("conditionally creates an S3 object", () =>
+		Effect.gen(function* () {
+			const body = new TextEncoder().encode("first body");
+			const replacement = new TextEncoder().encode("replacement");
+			const s3 = yield* S3Service;
+			expect(
+				yield* s3.writeObjectIfAbsent(
+					"object.txt",
+					Stream.make(body.slice(0, 3), body.slice(3)),
+					"text/plain",
+					body.byteLength,
+				),
+			).toBe(true);
+			expect(
+				yield* s3.writeObjectIfAbsent(
+					"object.txt",
+					Stream.make(replacement),
+					"text/plain",
+					replacement.byteLength,
+				),
+			).toBe(false);
+			const objects = yield* (yield* FakeS3Server).objects;
+			expect(objects.get(`/${bucketName}/object.txt`)).toEqual(body);
+		}),
+	);
 
-				const failure = yield* Effect.exit(
-					s3.writeObjectIfAbsent("failure.txt", Stream.make(body), "text/plain", body.byteLength),
-				);
-				assertExitFails(failure, writeFailed());
-			}),
+	test.effect("retries a write the service could not take, but not one it refused", () =>
+		Effect.gen(function* () {
+			const s3 = yield* S3Service;
+			const server = yield* FakeS3Server;
+			const body = new TextEncoder().encode("body");
+			const write = (key: string) =>
+				s3.writeObjectIfAbsent(key, Stream.make(body), "text/plain", body.byteLength);
+			expect(yield* write("busy.txt")).toBe(true);
+			expect((yield* server.objects).get(`/${bucketName}/busy.txt`)).toEqual(body);
+
+			const sent = (key: string) =>
+				Effect.gen(function* () {
+					const before = yield* server.requests;
+					assertExitFails(yield* Effect.exit(write(key)), writeFailed());
+					return (yield* server.requests) - before;
+				});
+			expect(yield* sent("refused.txt")).toBe(1);
+			expect(yield* sent("failure.txt")).toBe(4);
+		}).pipe(TestClock.withLive),
 	);
 
 	test.effect("uploads an empty body with zero content length", () =>
