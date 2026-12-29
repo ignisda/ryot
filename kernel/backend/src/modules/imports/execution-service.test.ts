@@ -75,7 +75,7 @@ for (const mode of ["removal", "quarantine"] as const) {
 								polled = true;
 								events.push("waiting");
 								yield* Deferred.succeed(waiting, undefined);
-								return "missing";
+								return "active";
 							}
 							events.push("join");
 							return "settled";
@@ -209,10 +209,15 @@ const executionOf = Effect.fn(function* (
 					}),
 					WorkflowExecutionNotifications.layer,
 					ingestionTestDatabase(),
-					Layer.mock(IngestionCaptures)({ retire: () => Effect.void }),
+					Layer.mock(IngestionCaptures)({
+						retire: () => Effect.void,
+						stopWrites: () => Effect.void,
+					}),
 					Layer.mock(ImportWorkflowPinning)({ release: () => Effect.void }),
 					makeImportsRepositoryTestLayer({
+						listBatches: () => Effect.succeed([]),
 						abortAdmission: () => Effect.succeed(true),
+						hasStartedBatch: () => Effect.succeed(true),
 						claimAdmissionAbort: () => Effect.succeed(true),
 						getIngestionRunControl: () => Effect.succeed(ingestionTestRun(run)),
 						takeIntegrationTurns: () =>
@@ -220,7 +225,9 @@ const executionOf = Effect.fn(function* (
 								{ deferredName: "turn", executionId: "next-run", workflowName: "integration-run" },
 							]),
 					}),
-					makeWorkflowEngineTestLayer({}, () => Effect.succeed(options.status)),
+					makeWorkflowEngineTestLayer({ interrupt: () => Effect.void }, () =>
+						Effect.succeed(options.status),
+					),
 				),
 			),
 		),
@@ -256,5 +263,18 @@ it.effect("wakes the next delivery when one that was never admitted is aborted",
 		);
 		expect(yield* execution.abortAdmission(ingestionTestScope)).toBe(true);
 		expect(woken).toEqual(["next-run"]);
+	}),
+);
+
+it.effect("fails a run whose chunks were written without a script workflow", () =>
+	Effect.gen(function* () {
+		const execution = yield* executionOf({ status: "running" }, { status: "missing" });
+		expect(
+			yield* execution.prepareSettlement({
+				status: "failed",
+				scope: ingestionTestScope,
+				reconcile: () => Effect.succeed([]),
+			}),
+		).toBe("failed");
 	}),
 );

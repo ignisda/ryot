@@ -18,7 +18,6 @@ const namedWorkflow = (identity: WorkflowIdentity) =>
 export const interruptWorkflowAndWait = Effect.fn("workflow.interruptAndWait")(function* (
 	workflow: Workflow.Any,
 	executionId: string,
-	options: { readonly requireReply?: boolean } = {},
 ) {
 	const engine = yield* WorkflowEngine;
 	const identity = { executionId, workflowName: workflow._tag };
@@ -26,9 +25,8 @@ export const interruptWorkflowAndWait = Effect.fn("workflow.interruptAndWait")(f
 	yield* awaitWorkflowSettled({
 		backstop: "1 second",
 		identities: [identity],
+		isSettled: (status) => status !== "active",
 		read: (yield* WorkflowExecutionStatus).find(identity),
-		isSettled: (status) =>
-			status === "settled" || (status === "missing" && options.requireReply !== true),
 	});
 });
 

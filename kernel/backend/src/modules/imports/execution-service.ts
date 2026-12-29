@@ -49,7 +49,8 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 			const completions = yield* DeferredCompletions;
 			const statuses = yield* WorkflowExecutionStatus;
 			const notifications = yield* WorkflowExecutionNotifications;
-			// A plugin's chunks are written by its script, which only exists once a chunk has started.
+			// A plugin's chunks are written by its script, which only exists once a chunk has started, or by the run's own
+			// workflow when a delivery needed no script workflow.
 			const chunkWriter = Effect.fnUntraced(function* (
 				scope: IngestionScope,
 				run: Pick<IngestionRun, "pins" | "pluginInstallationId">,
@@ -160,9 +161,7 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 					if (writer) {
 						yield* policy.kind === "quarantine"
 							? engine.interrupt(ScriptExecutionWorkflow, writer)
-							: interruptWorkflowAndWait(ScriptExecutionWorkflow, writer, {
-									requireReply: true,
-								}).pipe(
+							: interruptWorkflowAndWait(ScriptExecutionWorkflow, writer).pipe(
 									Effect.provideService(WorkflowEngine, engine),
 									Effect.provideService(WorkflowExecutionStatus, statuses),
 									Effect.provideService(WorkflowExecutionNotifications, notifications),
