@@ -796,6 +796,25 @@ const relationship: TableBinding<"relationship"> = {
 	},
 };
 
+const relationshipCount: TableBinding<"relationshipCount"> = {
+	relation: "relationship_count",
+	policies: {
+		user: {
+			type: "owned",
+			column: "user_id",
+			includeGlobal: true,
+			plugin: "relationship_schema_plugin_id",
+		},
+	},
+	fields: {
+		id: column("id"),
+		count: column("count"),
+		sourceEntityId: column("source_entity_id"),
+		relationshipSchemaSlug: column("relationship_schema_slug"),
+		relationshipSchemaPluginId: column("relationship_schema_plugin_id"),
+	},
+};
+
 const plugin: TableBinding<"plugin"> = {
 	relation: "plugin",
 	policies: {
@@ -1742,6 +1761,7 @@ const bindings: { readonly [Name in CatalogTableName]: TableBinding<Name> } = {
 	assistantMessage,
 	entityTranslation,
 	assistantToolCall,
+	relationshipCount,
 	pluginInstallation,
 	relationshipSchema,
 	entityProviderAsset,

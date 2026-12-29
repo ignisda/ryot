@@ -220,6 +220,18 @@ export const catalogTables = {
 			populatedAt: { kind: "date", nullable: true },
 		},
 	},
+	relationshipCount: {
+		primaryKey: ["id"],
+		visibility: { user: { pluginReadable: true } },
+		dataChanges: { globalSchemaField: "relationshipSchemaSlug" },
+		fields: {
+			id: { kind: "number", nullable: false },
+			count: { kind: "number", nullable: false },
+			sourceEntityId: { kind: "text", nullable: false },
+			relationshipSchemaSlug: { kind: "text", nullable: false },
+			relationshipSchemaPluginId: { kind: "text", nullable: true },
+		},
+	},
 	notificationChannel: {
 		primaryKey: ["id"],
 		visibility: { user: { pluginReadable: true } },

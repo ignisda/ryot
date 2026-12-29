@@ -9,7 +9,6 @@ import {
 	column,
 	conditional,
 	count,
-	countDistinct,
 	eq,
 	first,
 	gt,
@@ -79,19 +78,22 @@ const completions = (membership: Table) => {
 };
 
 export const creditCount = (entity: Table, slug: "person" | "company") => {
-	const credit = table("relationship", "browseCredit");
-	return countDistinct(credit, column(credit, "targetEntityId"), {
-		where: and(
-			sameSchemaOwner(credit, "relationshipSchemaPluginId", entity),
-			eq(column(credit, "sourceEntityId"), column(entity, "id")),
-			inArray(
-				column(credit, "relationshipSchemaSlug"),
-				[...builtinMediaEntitySchemaSlugs, ...Object.keys(mediaGroupMemberSlugs)].map((mediaSlug) =>
-					literal(`${slug}-to-${mediaSlug}`),
+	const credits = table("relationshipCount", "browseCredits");
+	return coalesce(
+		sum(credits, column(credits, "count"), {
+			where: and(
+				sameSchemaOwner(credits, "relationshipSchemaPluginId", entity),
+				eq(column(credits, "sourceEntityId"), column(entity, "id")),
+				inArray(
+					column(credits, "relationshipSchemaSlug"),
+					[...builtinMediaEntitySchemaSlugs, ...Object.keys(mediaGroupMemberSlugs)].map(
+						(mediaSlug) => literal(`${slug}-to-${mediaSlug}`),
+					),
 				),
 			),
-		),
-	});
+		}),
+		literal(0),
+	);
 };
 
 export const recentActivity = (entity: Table) =>
