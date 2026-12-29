@@ -18,7 +18,11 @@ import { markEntityPopulated, setEntityPopulatedAt } from "~/fixtures/kernel/ent
 import { manifestText } from "~/fixtures/kernel/manifest-text";
 import { pollUntil } from "~/fixtures/kernel/polling";
 import { executeRyotQL, requireRyotQLValue } from "~/fixtures/kernel/ryotql";
-import { findMediaEntitySchema, seedMediaEntity } from "~/fixtures/plugins/media";
+import {
+	findMediaEntitySchema,
+	seedMediaEntity,
+	waitForLibrarySummary,
+} from "~/fixtures/plugins/media";
 import { assertCompleted, requirePresent } from "~/support/assertions";
 import { beforeAll, describe, expect, it, runPromise } from "~/support/effect-test";
 import { appendReport } from "~/support/perf";
@@ -299,8 +303,12 @@ export default defineProvider({
 					FINISHES,
 					populate(client, movie.id).pipe(Effect.andThen(waitForEventProjections(client))),
 				);
+				const recalculated = yield* waitForLibrarySummary(client, movie.id);
+				expect(recalculated.releaseDate).toStartWith("1999-01-01");
+				expect(recalculated.lastActivityAt).toBe(day(FINISHES - 1));
 				yield* finish(FINISHES, 1);
 				yield* waitForEventProjections(client);
+				expect((yield* waitForLibrarySummary(client, movie.id)).lastActivityAt).toBe(day(FINISHES));
 				expect(
 					yield* countRows(client, "event", (event) =>
 						and(
