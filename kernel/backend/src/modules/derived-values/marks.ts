@@ -283,8 +283,12 @@ export const foldRuns = (fold: CatalogFold) => fold.isEffective && fold.unresolv
 
 const EMPTY_FOLD_SIGNATURE = { folds: [], relationships: [] };
 
+/** A source map changes with files the script does not run, so it is left out. */
+const codeHash = (compiledCode: SQL) =>
+	sql`encode(sha256(convert_to(regexp_replace(${compiledCode}, ${"\n//# sourceMappingURL=[^\n]*\n?$"}, ''), 'UTF8')), 'hex')`;
+
 /**
- * What decides a user's plugin's fold outputs: each fold it can run with its declaration, script hash,
+ * What decides a user's plugin's fold outputs: each fold it can run with its declaration, code hash,
  * the definitions of the event schemas it folds and of the entity properties it reads, whatever their
  * owner, and its projected relationship schemas. Only its own event schemas' projections count, since
  * only those are its outputs. A fold that does not run, dormant or of a hidden plugin, is left out, so
@@ -293,7 +297,7 @@ const EMPTY_FOLD_SIGNATURE = { folds: [], relationships: [] };
 const foldSignature = (
 	catalog: UserCatalog,
 	pluginId: string,
-	scriptHashes: ReadonlyMap<string, string>,
+	codeHashes: ReadonlyMap<string, string>,
 ) => ({
 	relationships: catalog.relationshipSchemas
 		.filter((row) => row.pluginId === pluginId && row.projection !== null)
@@ -304,7 +308,7 @@ const foldSignature = (
 			const { events, subject, rollups, scriptSlug, entityProperties } = fold;
 			return {
 				declaration: { events, subject, rollups, scriptSlug, entityProperties },
-				scriptHash: scriptHashes.get(identityTupleKey(fold.pluginRevisionId, scriptSlug)) ?? null,
+				codeHash: codeHashes.get(identityTupleKey(fold.pluginRevisionId, scriptSlug)) ?? null,
 				properties: entityProperties.map(({ owner, properties, entitySchemaSlug }) =>
 					foldOwnedRows(fold, catalog.entitySchemas, owner, entitySchemaSlug).map(
 						({ propertiesSchema }) =>
@@ -866,8 +870,8 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 				const hashes =
 					scripts.length > 0
 						? yield* session.run((db) =>
-								db.execute<{ slug: string; revisionId: string; contentHash: string }>(
-									sql`select s.slug, s.plugin_revision_id as "revisionId", s.content_hash as "contentHash"
+								db.execute<{ slug: string; codeHash: string; revisionId: string }>(
+									sql`select s.slug, s.plugin_revision_id as "revisionId", ${codeHash(sql`s.compiled_code`)} as "codeHash"
 									from sandbox_script s join jsonb_to_recordset(${JSON.stringify(scripts)}::jsonb)
 										as f(slug text, "revisionId" text)
 										on s.plugin_revision_id = f."revisionId" and s.slug = f.slug`,
@@ -875,8 +879,8 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 								),
 							)
 						: [];
-				const scriptHashes = new Map(
-					hashes.map((row) => [identityTupleKey(row.revisionId, row.slug), row.contentHash]),
+				const codeHashes = new Map(
+					hashes.map((row) => [identityTupleKey(row.revisionId, row.slug), row.codeHash]),
 				);
 				const changed = yield* session.run((db) =>
 					db.execute<{ pluginId: string }>(
@@ -884,7 +888,7 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 							select c."pluginId", ${jsonbDigest(sql`c.signature`)} as hash from jsonb_to_recordset(${JSON.stringify(
 								pluginIds.map((pluginId) => ({
 									pluginId,
-									signature: foldSignature(userCatalog, pluginId, scriptHashes),
+									signature: foldSignature(userCatalog, pluginId, codeHashes),
 								})),
 							)}::jsonb) as c("pluginId" text, signature jsonb)
 						), recorded as (

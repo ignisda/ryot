@@ -145,7 +145,7 @@ const self = { kind: "self" } as const;
 const foldedPackage = (
 	packageId: PluginPackageId,
 	version: string,
-	scriptHash = "fold",
+	code = "fold",
 	keys = { sort: "lastAt", filter: "state" },
 	rollups: ReadonlyArray<PluginFoldRollup> = [activityRollup],
 ) => {
@@ -193,8 +193,9 @@ const foldedPackage = (
 		scripts: plugin.scripts.map((script) =>
 			script.slug === "folded.task"
 				? Object.assign({}, script, {
-						contentHash: scriptHash,
+						contentHash: `${code}-${version}`,
 						metadata: { ...script.metadata, kind: "fold" as const },
+						compiledCode: `${code}\n//# sourceMappingURL=data:application/json;base64,${version}\n`,
 					})
 				: script,
 		),

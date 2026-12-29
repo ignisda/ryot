@@ -137,13 +137,13 @@ it again.
 ## Revisions and replays
 
 `derived_fold_signature` records a hash of each user's fold signature per plugin: each fold the plugin can run
-for the user with its declaration and rollups, script hash, the definitions of the event schemas it
-folds and of the entity properties it reads, whatever their owner, resolved among the user's plugins,
-plus the plugin's projected relationship schemas with their keys. Event projections count only for
-the plugin's own event schemas, since a dependent fold never writes another owner's. A dormant fold,
-and every fold of a hidden plugin, is left out, so hiding a plugin rebuilds it once, settling its
-subjects as a dormant fold's are, and showing it replays the writes made meanwhile. A missing row stands for a plugin with nothing
-that folds.
+for the user with its declaration and rollups, a hash of its script's code without the source map, the
+definitions of the event schemas it folds and of the entity properties it reads, whatever their owner,
+resolved among the user's plugins, plus the plugin's projected relationship schemas with their keys. Event
+projections count only for the plugin's own event schemas, since a dependent fold never writes another
+owner's. A dormant fold, and every fold of a hidden plugin, is left out, so hiding a plugin rebuilds it once,
+settling its subjects as a dormant fold's are, and showing it replays the writes made meanwhile. A missing row
+stands for a plugin with nothing that folds.
 
 `FoldMarks.queueRevisionReplay` checks a user's plugin and the user's plugins whose folds name its
 package: each whose computed signature differs from the recorded one rebuilds, and the new signature
