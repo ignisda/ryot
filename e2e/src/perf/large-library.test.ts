@@ -1,9 +1,10 @@
 import type { Predicate } from "@ryot-io/contract/modules/ryotql/authored";
 import { EntityId, EventSchemaSlug } from "@ryot-io/contract/schema/brands";
+import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { mediaPlugin } from "@ryot-io/media-plugin";
 import { aggregate, and, column, document, eq, literal, measure, table } from "@ryot-io/ryotql";
 import { randomUuid } from "@ryot-io/testing/random";
-import { Duration, Effect, Schema } from "effect";
+import { Clock, Duration, Effect, Schema } from "effect";
 
 import {
 	createAuthenticatedClient,
@@ -20,9 +21,14 @@ import { pollUntil } from "~/fixtures/kernel/polling";
 import { executeRyotQL, requireRyotQLValue } from "~/fixtures/kernel/ryotql";
 import {
 	findMediaEntitySchema,
+	mediaReferenceForEntity,
 	seedMediaEntity,
 	waitForLibrarySummary,
 } from "~/fixtures/plugins/media";
+import {
+	requireMediaConsumptionGroup,
+	waitForMediaConsumptionReport,
+} from "~/fixtures/plugins/media/consumption";
 import { assertCompleted, requirePresent } from "~/support/assertions";
 import { beforeAll, describe, expect, it, runPromise } from "~/support/effect-test";
 import { appendReport } from "~/support/perf";
@@ -292,6 +298,17 @@ export default defineProvider({
 					);
 					expect(failure).toBeNull();
 				});
+				const reference = yield* mediaReferenceForEntity(client, movie.id);
+				const finished = Effect.gen(function* () {
+					const report = yield* waitForMediaConsumptionReport(client, {
+						reference,
+						timeZone: UTC,
+						entityId: movie.id,
+						now: yield* Clock.currentTimeMillis,
+						selection: { grouping: "year", comparison: "none", range: { kind: "all-time" } },
+					});
+					return requireMediaConsumptionGroup(report, "movie").titleCompletions;
+				});
 				for (let from = 0; from < FINISHES; from += 100) {
 					yield* finish(from, 100);
 				}
@@ -306,17 +323,11 @@ export default defineProvider({
 				const recalculated = yield* waitForLibrarySummary(client, movie.id);
 				expect(recalculated.releaseDate).toStartWith("1999-01-01");
 				expect(recalculated.lastActivityAt).toBe(day(FINISHES - 1));
+				expect(yield* finished).toBe(FINISHES);
 				yield* finish(FINISHES, 1);
 				yield* waitForEventProjections(client);
 				expect((yield* waitForLibrarySummary(client, movie.id)).lastActivityAt).toBe(day(FINISHES));
-				expect(
-					yield* countRows(client, "event", (event) =>
-						and(
-							eq(column(event, "entityId"), literal(movie.id)),
-							eq(column(event, "projectionStatus"), literal("ready")),
-						),
-					),
-				).toBe(FINISHES + 1);
+				expect(yield* finished).toBe(FINISHES + 1);
 			}),
 		BUDGET_MS,
 	);
