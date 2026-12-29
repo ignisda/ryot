@@ -633,6 +633,9 @@ const expressionNullable = (expr: ScalarExpression, ctx: Context): boolean => {
 /** Shared three-letter groups, as pg_trgm counts them, that still read as a misspelling. */
 const RESEMBLANCE = "0.5";
 
+const isEmptyText = (operand: ScalarExpression) =>
+	operand.type === "literal" && operand.value === "";
+
 const likePattern = (
 	operand: ScalarExpression,
 	ctx: Context,
@@ -741,15 +744,18 @@ const compilePredicate = (predicate: Predicate, ctx: Context, total = false): Sq
 			const containment = sql`${compileJsonValue(predicate.left, ctx)} @> ${compileJsonValue(predicate.right, ctx)}`;
 			return total ? sql`COALESCE(${containment}, false)` : containment;
 		}
-		const match = sql`${compileExpression(predicate.left, ctx)} COLLATE "C" ILIKE ${likePattern(predicate.right, ctx, "contains")}`;
+	}
+	if (predicate.type === "contains" || predicate.type === "startsWith") {
+		if (isEmptyText(predicate.right)) {
+			return expressionNullable(predicate.left, ctx)
+				? sql`(${compileExpression(predicate.left, ctx)} IS NOT NULL)`
+				: sql`true`;
+		}
+		const match = sql`${compileExpression(predicate.left, ctx)} COLLATE "C" ILIKE ${likePattern(predicate.right, ctx, predicate.type)}`;
 		return total ? sql`COALESCE(${match}, false)` : match;
 	}
 	if (predicate.type === "resembles") {
 		const match = sql`word_similarity(${compileExpression(predicate.right, ctx)}, ${compileExpression(predicate.left, ctx)}) >= ${sql.raw(RESEMBLANCE)}`;
-		return total ? sql`COALESCE(${match}, false)` : match;
-	}
-	if (predicate.type === "startsWith") {
-		const match = sql`${compileExpression(predicate.left, ctx)} COLLATE "C" ILIKE ${likePattern(predicate.right, ctx, "startsWith")}`;
 		return total ? sql`COALESCE(${match}, false)` : match;
 	}
 	const membership = predicate satisfies Extract<Predicate, { type: "in" }>;
@@ -1727,9 +1733,11 @@ const compileAggregateQuery = (
 			sql`${compileAggregation(measure.aggregation, ctx)} AS ${identifier(`m${index}`)}`,
 	);
 	if (groups.length === 0) {
+		const matching = querySetSql(query, ctx);
+		const { limit } = query.output;
 		return withCtes(
 			plan,
-			sql`SELECT ${sql.join(measureColumns, sql`, `)} ${querySetSql(query, ctx)}`,
+			sql`SELECT ${sql.join(measureColumns, sql`, `)} ${limit === undefined ? matching : sql`FROM (SELECT 1 ${matching} LIMIT ${limit}) counted`}`,
 		);
 	}
 	let groupOrdinal = 1;

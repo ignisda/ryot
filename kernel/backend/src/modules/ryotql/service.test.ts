@@ -47,6 +47,7 @@ import {
 	or,
 	rows,
 	star,
+	startsWith,
 	sum,
 	table,
 } from "@ryot-io/ryotql";
@@ -1464,6 +1465,39 @@ layer(makeServiceLayer())((test) => {
 			}),
 	);
 });
+
+harness.effect("reads no text to match an empty search", () =>
+	Effect.gen(function* () {
+		const service = yield* RyotQLService;
+		const entity = table("entity", "entity");
+		yield* service.executeForUser(
+			"user-1",
+			"es",
+			"kernel",
+			{
+				source: {
+					kind: "inline",
+					document: {
+						queries: {
+							entities: rows(entity, {
+								fields: [field("id", column(entity, "id"))],
+								where: and(
+									contains(column(entity, "name"), literal("")),
+									startsWith(column(entity, "externalId"), literal("")),
+								),
+							}),
+						},
+					},
+				},
+			},
+			"internal",
+		);
+		const statement = (yield* (yield* RecordedStatements).statements).at(-1);
+		expect(statement).not.toContain("ILIKE");
+		expect(statement).not.toContain("entity_translation");
+		expect(statement).toMatch(/\(true AND \(t0\."external_id" IS NOT NULL\)\)/);
+	}),
+);
 
 harness.effect(
 	"resolves localized fields and emits translation-status SQL only when referenced",

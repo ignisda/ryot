@@ -55,7 +55,8 @@ Rows declare a default `limit` of at most `MAX_PAGE_ROWS` (1,000, from `/paging`
 default is 20. A grouped aggregate pages only when it declares a `limit`, and may declare one only
 when every group resumes from a cursor: a scalar group, or one joined after grouping
 (`/grouped-aggregates`). Without a limit it returns every group at once, and the backend refuses
-more than `MAX_PAGE_ROWS` groups. Includes have fixed limits. Authored documents cannot carry
+more than `MAX_PAGE_ROWS` groups. An ungrouped aggregate may declare a limit when it only counts, which
+stops the count there. Includes have fixed limits. Authored documents cannot carry
 cursors. Requests carry `pages[query] = { after?, limit? }`; the binder rejects unknown query names,
 limits outside 1 to `MAX_PAGE_ROWS`, and paging queries without a limit.
 

@@ -788,6 +788,17 @@ it("validates aggregate keys, grouped requirements, ordering, and limits", () =>
 			userAccess,
 		).error,
 	).toBeNull();
+	const ungrouped = (aggregation: Parameters<typeof measure>[1]) =>
+		validateAuthoredFixture(
+			document({
+				entities: aggregate(entity, { limit: 1, measures: [measure("value", aggregation)] }),
+			}),
+			userAccess,
+		).error;
+	expect(ungrouped({ function: "count" })).toBeNull();
+	expect(ungrouped({ function: "countDistinct", expr: column(entity, "id") })).toBe(
+		"Query 'entities': An ungrouped aggregate limit only bounds row counts",
+	);
 	const byProperties = (limit?: number) =>
 		document({
 			entities: aggregate(entity, {

@@ -697,6 +697,11 @@ const validateAggregateOutput = (
 		}
 	} else if (output.after !== undefined) {
 		return "Only grouped aggregate outputs accept a cursor";
+	} else if (
+		output.limit !== undefined &&
+		output.measures.some(({ aggregation }) => aggregation.function !== "count")
+	) {
+		return "An ungrouped aggregate limit only bounds row counts";
 	}
 
 	for (const order of output.orderBy ?? []) {
