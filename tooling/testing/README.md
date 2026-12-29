@@ -71,8 +71,8 @@ then fail at random. `takeSuiteTurn` makes them take turns across every worktree
 website e2e and integration suites run `alone`, while unit suites are `shared` and wait only for
 those. `mutate` takes the turn once, before it times anything. A waiting suite says so, but Turbo
 hides that line until the task ends. The lock is a SQLite transaction on `ryot-test-suites.sqlite` in
-the Git directory, so it ends with its process and leaves nothing to clean up. CI skips it, and so do
-the processes a suite starts.
+the Git directory, so it ends with its process and leaves nothing to clean up. CI and the CI image skip it, and
+so do the processes a suite starts.
 
 ## Finding what tests miss
 

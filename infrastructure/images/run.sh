@@ -48,6 +48,6 @@ fi
 
 exec docker run --rm "${identity[@]}" "${network[@]}" \
 	--volume "$socket:$socket" --volume "$PWD:/app" --workdir /app \
-	--env RYOT_BUILD_IMAGE="$image" --env CI --env RYOT_VERSION --env RYOT_TEST_SHARD \
+	--env RYOT_BUILD_IMAGE="$image" --env CI=true --env RYOT_VERSION --env RYOT_TEST_SHARD \
 	--env E2E_TRACE_DIRECTORY ${output[@]+"${output[@]}"} \
 	"$image" "$@"
