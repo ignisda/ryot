@@ -45,8 +45,8 @@ after that prerelease and before the next. `validate.yml` gives images built fro
 request this same version and images built from a tag the tag itself, so an archive built with develop
 packages runs on the `develop` image built from the same or a later commit. Pushes to `main` publish only when a
 published package, these scripts, the documented plugin or a shared build input such as `bun.lock`
-changed. The push that adds a release publishes nothing: the run of its tag publishes that commit, as
-[releasing](../release/README.md) describes.
+changed. Merging a release pull request into `main` publishes nothing: the run of its tag publishes that commit,
+as [releasing](../release/README.md) describes. Bringing a maintenance release back publishes as usual.
 
 ## Pipeline
 

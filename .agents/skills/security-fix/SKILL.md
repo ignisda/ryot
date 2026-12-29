@@ -38,7 +38,7 @@ The maintainer alone:
     - Create one private fork, on the most severe advisory, with `POST …/<id>/forks`. It can take five minutes to appear. Reporters can read the fork of their advisory, so put fixes for different reporters' advisories in one release only if the maintainer agrees that they may see each other's.
     - Push your branch to that fork only: `git push https://github.com/<fork>.git HEAD:refs/heads/<branch>`, where `<fork>` is `.private_fork.full_name` of the advisory.
     - Open the pull request there: `gh pr create --repo <fork> --base release/v<major>.<minor> --head <branch>`. Without `--repo` it would be public. Check that the URL is in the fork, and that this is its only open pull request, with the right base and diff.
-12. Ask the maintainer to merge it from the advisory page when they can watch the release, with no other `Main Publication` run active. If that moves to another day, update the date in `_release.md` first. Until step 15 is done, nothing else merges to `main`.
+12. Ask the maintainer to merge it from the advisory page when they can watch the release, with no other `Main Publication` run active. If that moves to another day, first amend the date in `_release.md` and force-push the branch to the fork. Until step 15 is done, nothing else merges to `main`.
 
 ## After the merge
 
