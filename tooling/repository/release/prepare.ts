@@ -77,11 +77,12 @@ if (consumed.length > 0) {
 }
 git("add", "--", directory);
 
+const advisories = fragments.success.flatMap(({ advisory }) => advisory ?? []);
+const review = `Prepared ${directory}. Review ${releaseIntroName} and preview the notes with \`bun tooling/repository/release/notes.ts v${version}\`.`;
 console.log(
-	[
-		`Prepared ${directory}. Review ${releaseIntroName}, preview the notes with \`bun tooling/repository/release/notes.ts v${version}\`, then commit and open a pull request; merging it tags v${version} and starts the release.`,
-		...fragments.success.flatMap(({ advisory }) =>
-			advisory === undefined ? [] : [`The release publishes ${advisory} as fixed in ${version}.`],
-		),
-	].join("\n"),
+	advisories.length === 0
+		? `${review} Then commit and open a pull request; merging it tags v${version} and starts the release.`
+		: `${review}
+
+This release fixes ${advisories.join(", ")}. Until it ships, don't push this branch to the public repository or open a public pull request. Check the advisories with \`bun tooling/repository/release/advisories.ts v${version}\` and continue with the security-fix skill.`,
 );

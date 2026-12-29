@@ -2,9 +2,12 @@
 
 ## Supported versions
 
-You can report a security problem in any release of Ryot. Tell us which version you tested, and if
-you can, whether it still happens on the
-[latest version](https://github.com/IgnisDa/ryot/releases/latest).
+Security fixes go into a new patch of the newest Ryot release, so upgrade to the
+[latest version](https://github.com/IgnisDa/ryot/releases/latest) to get them. Older v11 minor
+versions get one only in exceptional cases. v10 gets security fixes for now.
+
+You can report a problem in any release. Tell us which version you tested, and if you can, whether it
+still happens on the latest version.
 
 ## Report a vulnerability
 

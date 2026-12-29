@@ -25,8 +25,10 @@ jobs:
   trusted-source:
     if: github.ref_protected && (github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag'))
     runs-on: ubuntu-24.04
+    outputs:
+      release-tag: ${{ steps.release-commit.outputs.release-tag }}
     steps:
-      - if: github.ref_type == 'tag'
+      - if: github.event_name == 'push'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -35,9 +37,20 @@ jobs:
       - name: Require the release commit to be on main or a maintenance branch
         if: github.ref_type == 'tag'
         run: git branch --remotes --contains HEAD --format='%(refname:short)' | grep -qE '^origin/(main|release/v[0-9]+(\.[0-9]+)?)$'
+      - if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Leave a release commit to the run of its tag
+        id: release-commit
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: bun tooling/repository/release/release-commit.ts "$BEFORE" >> "$GITHUB_OUTPUT"
 
   publish-toolchain:
     needs: trusted-source
+    if: needs.trusted-source.outputs.release-tag == ''
     strategy:
       matrix:
         include:
@@ -310,12 +323,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
       - name: Publish the security advisories this release fixes
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-        run: bun tooling/repository/release/advisories.ts "$GITHUB_REF_NAME"
+        run: bun tooling/repository/release/advisories.ts "$GITHUB_REF_NAME" --publish
 
   deploy-docs:
     needs:

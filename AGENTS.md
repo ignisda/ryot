@@ -16,6 +16,7 @@ Before editing in a directory, read every `AGENTS.md` between it and the reposit
 - Plugins reach environment-neutral code only through Plugin Kit, which the SDKs never re-export, and native capabilities, haptics and safe areas only through the SDKs. Their layouts use the bridged `compact` value, not iframe media queries or `env()`.
 - Plugin-facing contract changes update the authoring docs in `apps/docs/src/content/docs/plugins`.
 - User-facing text crosses HTTP, the iframe bridge, sandbox host calls and the database only as a `Message`, rendered at the edge; boundary errors carry `reason: Message`. Release notes are the one exception.
+- A vulnerability that isn't public yet stays out of pushed branches, public pull requests, issues, and release notes on `main`. Handle one with `.agents/skills/security-fix`, whether it was reported or you found it.
 - A manifest's recorded Ryot release is the only compatibility marker in plugin archives. Leave artifact, backup, protocol, compiler and API version constants unchanged, and don't name code after versions.
 
 ## Code

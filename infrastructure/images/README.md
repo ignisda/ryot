@@ -101,8 +101,8 @@ image metrics flags a regression for investigation.
 ## Publication
 
 Main Publication takes protected main pushes, protected release tags on main or a `release/v*`
-maintenance branch, and manual runs on protected main. It promotes both architectures from the
-current run. Release builds and publishers run with Actions caches disabled. The release tag run also
+maintenance branch, and manual runs on protected main. It leaves a push that adds a release to the
+run of its tag. It promotes both architectures from the current run. Release builds and publishers run with Actions caches disabled. The release tag run also
 publishes the release notes, the chart, bundled extensions, and, for the newest release, the
 documentation; see [releasing](../../tooling/repository/release/README.md).
 

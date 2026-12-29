@@ -1,5 +1,5 @@
 const fragmentPath = /^\.changes\/(?!README\.md$)[^/]+\.md$/;
-const releasePath = /^releases\/[^/]+\/_release\.md$/;
+export const releasePath = /^releases\/[^/]+\/_release\.md$/;
 const shippedPaths =
 	/^(kernel|plugins|packages)\/|^apps\/(server|browser-extension|kodi)\/|^infrastructure\/helm\/|^Dockerfile$/;
 const unshippedPaths =
@@ -34,7 +34,7 @@ export function releaseNoteProblem(changes: ReturnType<typeof parseNameStatus>) 
 	return `This pull request changes shipped code (${listed}) without a release-note fragment. Add one to .changes/ as described in .changes/README.md, or add the no-release-note label if users, administrators and developers would not notice the change.`;
 }
 
-const git = (...args: string[]) => {
+export const git = (...args: string[]) => {
 	const result = Bun.spawnSync(["git", ...args]);
 	if (!result.success) {
 		throw new Error(result.stderr.toString());

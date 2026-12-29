@@ -37,6 +37,10 @@ Uploads used by imports now require a session and are deleted once the import ha
 | `advisory` | No       | The `GHSA-…` identifier of the repository security advisory, only on `security` notes                                                                                                                                                    |
 | `credits`  | No       | GitHub usernames, without `@`, of the people who reported or contributed the change                                                                                                                                                       |
 
+A note about a vulnerability that isn't public yet never goes in a public pull request. Report it as
+[`SECURITY.md`](../SECURITY.md) describes; it ships through a
+[security release](../tooling/repository/release/README.md#security-releases).
+
 Write the text for the reader, not the code:
 
 - Say what changed for them in one or two sentences, and what they must do if `action` is set.

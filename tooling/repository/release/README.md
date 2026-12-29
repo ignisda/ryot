@@ -22,9 +22,11 @@ release with its own notes. Agents cut releases with the
 3. Commit and open a pull request. PR Validation fails while `bun run translations check` finds text
    to translate, and the `Release Tag` workflow checks the notes. Merging it is the approval. On the
    merged commit, the workflow tags `v<version>`, which starts the release run.
-4. For a release from a maintenance branch, add its `releases/<version>/` directory to `main` in a
-   pull request. The docs changelog page is generated from `releases/` on the newest release, so it
-   lists only what `main` has.
+4. Bring a release from a maintenance branch back to `main` once it is out. If it is the newest
+   release, merge its tag in a pull request, and merge that with a merge commit: a squash loses the
+   tag, and `develop` builds would keep a version older than the release. For an older line, make sure
+   `main` has its fixes and add only its `releases/<version>/` directory. The docs changelog page is
+   generated from `releases/` on the newest release, so it lists only what `main` has.
 
 Pre-release tags such as `v11.1.0-beta.1` need no preparation, and an administrator pushes them by
 hand. Their notes list the fragments still in `.changes/`, which stay there for the stable release.
@@ -38,11 +40,54 @@ lets only administrators create `v*` tags, and tags the workflow's own token cre
 workflows, so the secret is a fine-grained personal access token of an administrator for this
 repository with **Contents** and **Repository security advisories** read and write access.
 
-After the GitHub release exists, `publish-advisories` runs `advisories.ts`. For every `advisory`
-in the release's fragments that is not yet published, it fills in an empty affected range as
-`< <version>` and empty patched versions as `<version>`, then publishes the advisory. Write the
-affected range on the advisory beforehand when it is narrower. An advisory fixed on several release
-lines is published with the first, and the others need its versions edited by hand.
+After the GitHub release exists, `publish-advisories` runs `advisories.ts` with `--publish`, which
+publishes every `advisory` in the release's fragments. Without `--publish` the script only reads
+GitHub and prints what it would do; it needs `gh` signed in as someone who can see the drafts.
+
+Both modes first check every advisory, and change none while one has a problem. Each must be a draft
+or already published, have one release note, and list its products with an ecosystem, an affected
+range, and this release as a patched version. A single product may leave its patched version empty;
+the script fills it in. An advisory that also names another patched version is fixed on several
+release lines. It stays a draft with a warning, because publishing it would announce a fix that may
+not be out yet, and the maintainer publishes it once every version is.
+
+## Security releases
+
+A fix for an unpublished vulnerability ships as a patch release from a `release/v<major>.<minor>`
+branch cut at the newest stable tag, so people get it without unrelated changes. The
+[`security-fix` skill](../../../.agents/skills/security-fix/SKILL.md) has the steps. Only the newest
+minor release gets fixes by default; [`SECURITY.md`](../../../SECURITY.md) states what is supported.
+
+The fix and the prepared release go into one pull request in the advisory's
+[temporary private fork](https://docs.github.com/en/code-security/tutorials/fix-reported-vulnerabilities/collaborate-in-a-fork).
+There, GitHub runs no workflows and applies no branch rules, and merges every open pull request of
+the advisory at once. Publishing the advisory deletes the fork.
+
+The merge makes the fix public. It adds `releases/<version>/` to the maintenance branch, so it also
+starts the tag, the release run and then the advisories. A release run takes about 35 minutes, and
+runs wait for each other, so an active run on `main` delays the fix.
+
+The tag's run uses the workflows and scripts of the tagged commit, not those on `main`. An older
+`advisories.ts` that doesn't know `--publish` publishes at once whatever its arguments: never run one
+by hand. Run the preview from `main` instead. When such a branch is one of several being fixed, leave
+`advisory` out of its notes, so its run can't publish before the other versions are out.
+
+### Recovering a security release
+
+The fix is public by now, so the aim is a usable release soon. Keep the advisories unpublished until
+one exists. If that takes long, or the flaw is being exploited, publish them with what people can do
+meanwhile.
+
+- **GitHub won't merge the private pull request into the maintenance branch**: close it. The
+  maintainer checks that the branch hasn't moved and pushes the same commits to it, never forced.
+- **No tag was created**: fix the cause. The maintainer creates the tag on the merged commit.
+- **The run failed on a timeout, with no failed assertion**: rerun it once.
+- **The release has a real defect, and nothing usable is out**: leave the tag where it is. On the
+  maintenance branch, fix it and rename `releases/<version>/` to the next patch version, with a new
+  date. Change the patched version on the advisories first.
+- **Some of it is out**: list what is, then repair the rest without changing the version.
+- **Only the advisories failed**: read each one back, because some may be published. The maintainer
+  publishes a remaining draft on GitHub once every patched version it names is out.
 
 ## Issue notifications
 
@@ -78,6 +123,11 @@ moves them backwards:
 | npm `next`                                         | a pre-release                                                   |
 
 The Helm chart is published for every release at its version.
+
+The push to `main` that adds a release publishes nothing itself. `release-commit.ts` leaves it to the
+run of its tag, which validates and publishes the same commit, so `develop` moves with the next push.
+Bringing a maintenance release back to `main` publishes `develop` as usual, because its tag is on
+another commit.
 
 `bun run check` validates every fragment and introduction in `.changes/` and every release in `releases/`.
 

@@ -1,8 +1,10 @@
 import { formatVersion, parseVersion } from "@ryot-io/contract/modules/system/version";
 import { releaseTextProblem } from "@ryot-io/release-notes/fragment";
-import type { SourceFile } from "@ryot-io/release-notes/release";
+import { repositoryUrl, type SourceFile } from "@ryot-io/release-notes/release";
 
 export const root = new URL("../../..", import.meta.url).pathname;
+
+export const repository = new URL(repositoryUrl).pathname.slice(1).toLowerCase();
 
 export const introductionPath = (version: string) => `.changes/introductions/${version}.md`;
 
@@ -30,6 +32,38 @@ export const git = (...args: Array<string>) => {
 export const tagExists = (tag: string) =>
 	Bun.spawnSync(["git", "rev-parse", "--quiet", "--verify", `refs/tags/${tag}`], { cwd: root })
 		.success;
+
+export function publishTarget(
+	script: string,
+	args: ReadonlyArray<string>,
+	env: Readonly<Record<string, string | undefined>>,
+	exists: typeof tagExists,
+) {
+	const [tag = "", mode, ...extra] = args;
+	const version = parseVersion(tag);
+	if (
+		!version ||
+		version.prerelease !== undefined ||
+		tag !== `v${formatVersion(version)}` ||
+		(mode !== undefined && mode !== "--publish") ||
+		extra.length > 0
+	) {
+		throw new Error(
+			`Usage: bun tooling/repository/release/${script} v<major>.<minor>.<patch> [--publish]`,
+		);
+	}
+	const tagged = exists(tag);
+	const publish = mode === "--publish";
+	if (
+		publish &&
+		(!tagged ||
+			env["GITHUB_REF"] !== `refs/tags/${tag}` ||
+			env["GITHUB_REPOSITORY"]?.toLowerCase() !== repository)
+	) {
+		throw new Error(`Only the release workflow can run ${script} with --publish.`);
+	}
+	return { tag, tagged, publish, version: formatVersion(version) };
+}
 
 export const previousTag = (ref: string, { stable }: { readonly stable: boolean }) =>
 	git(

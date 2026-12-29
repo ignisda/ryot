@@ -1,11 +1,9 @@
-import { formatVersion, parseVersion } from "@ryot-io/contract/modules/system/version";
 import { repositoryUrl } from "@ryot-io/release-notes/release";
 import { Schema } from "effect";
 
 import { command } from "../ci/github/actions";
-import { git, previousTag, tagExists } from "./repository";
+import { git, previousTag, publishTarget, repository, tagExists } from "./repository";
 
-const repository = new URL(repositoryUrl).pathname.slice(1).toLowerCase();
 const pull = Schema.Struct({
 	node_id: Schema.String,
 	merged_at: Schema.NullOr(Schema.String),
@@ -62,6 +60,16 @@ type Source = {
 	comments: (number: number) => ReadonlyArray<typeof comment.Type>;
 };
 
+export function issueTarget(
+	args: ReadonlyArray<string>,
+	env: Readonly<Record<string, string | undefined>>,
+	history: { tagExists: typeof tagExists; previousTag: typeof previousTag },
+) {
+	const { tag, tagged, publish } = publishTarget("issues.ts", args, env, history.tagExists);
+	const previous = history.previousTag(tagged ? `${tag}^` : "HEAD", { stable: true });
+	return { tag, publish, range: `${previous}..${tagged ? tag : "HEAD"}` };
+}
+
 export function releaseIssues(
 	source: Source,
 	commits: ReadonlySet<string>,
@@ -89,38 +97,6 @@ ${marker}`;
 		result.push(`#${number} ${title}`);
 	}
 	return result;
-}
-
-export function issueTarget(
-	args: ReadonlyArray<string>,
-	env: Readonly<Record<string, string | undefined>>,
-	history: { tagExists: typeof tagExists; previousTag: typeof previousTag },
-) {
-	const [tag = "", mode, ...extra] = args;
-	const version = parseVersion(tag);
-	if (
-		!version ||
-		version.prerelease !== undefined ||
-		tag !== `v${formatVersion(version)}` ||
-		(mode !== undefined && mode !== "--publish") ||
-		extra.length > 0
-	) {
-		throw new Error(
-			"Usage: bun tooling/repository/release/issues.ts v<major>.<minor>.<patch> [--publish]",
-		);
-	}
-	const tagged = history.tagExists(tag);
-	const publish = mode === "--publish";
-	if (
-		publish &&
-		(!tagged ||
-			env["GITHUB_REF"] !== `refs/tags/${tag}` ||
-			env["GITHUB_REPOSITORY"]?.toLowerCase() !== repository)
-	) {
-		throw new Error("Only the release workflow can publish issue comments.");
-	}
-	const previous = history.previousTag(tagged ? `${tag}^` : "HEAD", { stable: true });
-	return { tag, publish, range: `${previous}..${tagged ? tag : "HEAD"}` };
 }
 
 function pages<T>(schema: Schema.Schema<T>, ...args: string[]) {
@@ -155,10 +131,11 @@ function addressedIssues(source: Source, commits: ReadonlySet<string>) {
 	return addressed;
 }
 
+const endpoint = (number: number) => `repos/${repository}/issues/${number}/comments`;
+
 if (import.meta.main) {
 	const target = issueTarget(Bun.argv.slice(2), process.env, { tagExists, previousTag });
 	const commits = new Set(git("rev-list", target.range).split("\n").filter(Boolean));
-	const endpoint = (number: number) => `repos/${repository}/issues/${number}/comments`;
 	const source: Source = {
 		post: (number, body) => command("gh", "api", endpoint(number), "-f", `body=${body}`),
 		comments: (number) => pages(Schema.Array(comment), `${endpoint(number)}?per_page=100`).flat(),

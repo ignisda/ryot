@@ -7,6 +7,8 @@ description: Prepares a Ryot release - moves the release-note fragments into rel
 
 [Releasing](../../../tooling/repository/release/README.md) describes the mechanics and the release run. This skill is the judgment around them. Merging the release pull request tags the release and publishes it, so the maintainer's merge is the approval: never push tags, merge, or publish advisories yourself.
 
+A release that fixes an unpublished vulnerability starts with the [`security-fix` skill](../security-fix/SKILL.md) instead. It has no public pull request before it ships.
+
 ## Steps
 
 1. Branch from the latest `main`, or from the `release/v<major>[.<minor>]` branch for a fix to an older line. Run `bun run translations`, and if it lists anything, use the `translate` skill first; the pull request can't merge without it. Before moving any fragment, map each one to the pull request that added it with `git log --diff-filter=A --format='%h %s' -- .changes/<name>.md`.
@@ -18,11 +20,11 @@ description: Prepares a Ryot release - moves the release-note fragments into rel
    - `audience`: `users` entries are the only ones the app shows, so configuration, deployment, and image changes belong to `admins`, and SDK, CLI, HTTP API, and MCP changes to `developers`.
    - Every step a reader must take has `action`, names the exact setting or command, and links the documentation page with its full URL.
    - The wording follows [`.changes/README.md`](../../../.changes/README.md).
-   - For each `advisory`, `gh api repos/IgnisDa/ryot/security-advisories/<id>` exists and is a draft, not in triage. Report an affected range the advisory should narrow rather than editing it.
+   - An `advisory` that isn't published yet makes this a security release: unless the `security-fix` skill sent you here, switch to it before pushing anything.
 4. Review the introduction in `_release.md` or add a short summary if needed. It appears in the app after installation, where fixes that need no action are left out, so mention the few that matter to many people. Keep advance instructions in `before-upgrade` fragments so only GitHub and the docs show them. Use no headings and link with full URLs.
 5. Run `bun tooling/repository/release/check.ts` and `bun tooling/repository/release/notes.ts v<version>`; fix the fragments until both succeed.
 6. Run `bun tooling/repository/release/issues.ts v<version>` before committing. Review the issues against the changes that will ship. Include the list and any questionable closures in the handoff to the maintainer. Leave issue comments to the release workflow.
 7. Commit as `release: v<version>`, open the pull request with the rendered notes as its body, and hand it to the maintainer.
-8. For a release from a maintenance branch, after the maintainer reports it is out, open a pull request that adds its `releases/<version>/` directory to `main`.
+8. For a release from a maintenance branch, after the maintainer reports it is out, open the pull request that brings it back to `main`, as step 4 of [Cutting a release](../../../tooling/repository/release/README.md#cutting-a-release) describes.
 
 Pre-releases need none of this: tell the maintainer to push the `v<version>-<label>` tag.
