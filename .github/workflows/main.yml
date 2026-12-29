@@ -2,11 +2,11 @@ name: Main
 
 on:
   push:
-    branches: ["main"]
+    branches: ["release/v10"]
     tags:
-      - "*-?v[0-9]+*"
+      - "v10.*"
   pull_request:
-    branches: ["main"]
+    branches: ["release/v10"]
     types: [opened, synchronize]
 
 permissions:
@@ -78,11 +78,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Find the previous v10 release
+        id: previous
+        run: echo "tag=$(git describe --tags --abbrev=0 --match 'v10.*' HEAD^)" >> "$GITHUB_OUTPUT"
       - name: Generate changelog
         id: changelog
         uses: metcalfc/changelog-generator@e5a31a2994bada7f5892d75974bd70e10ef983a7
         with:
           myToken: ${{ secrets.GITHUB_TOKEN }}
+          base-ref: ${{ steps.previous.outputs.tag }}
       - name: Create Release
         uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b
         with:
@@ -91,6 +95,7 @@ jobs:
             ${{ steps.changelog.outputs.changelog }}
           draft: false
           prerelease: false
+          make_latest: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -223,13 +228,12 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051
         with:
           images: ${{ needs.pre-workflow-checks.outputs.image-names }}
+          flavor: latest=false
           tags: |
             type=ref,event=pr
-            type=raw,value=develop,enable={{is_default_branch}}
             type=semver,pattern=v{{version}},enable=${{ needs.pre-workflow-checks.outputs.should-release == 'true' }}
             type=semver,pattern=v{{major}}.{{minor}},enable=${{ needs.pre-workflow-checks.outputs.should-release == 'true' }}
             type=semver,pattern=v{{major}},enable=${{ needs.pre-workflow-checks.outputs.should-release == 'true' }}
-            type=raw,value=latest,enable=${{ needs.pre-workflow-checks.outputs.should-release == 'true' }}
             type=sha
       - name: Build and push
         uses: docker/build-push-action@9e436ba9f2d7bcd1d038c8e55d039d37896ddc5d
@@ -290,32 +294,3 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           gh release upload --clobber "${REF_NAME}" apps/browser-extension/dist/*.zip
-
-  deploy-docs:
-    needs:
-      - pre-workflow-checks
-      - build-docker
-    if: needs.pre-workflow-checks.outputs.should-release == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
-        with:
-          persist-credentials: false
-      - name: Set up Node.js and caching
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: "24"
-          cache: "yarn"
-      - name: Install dependencies
-        run: yarn install --immutable
-      - name: Build documentation
-        run: yarn turbo run build --filter=@ryot/docs
-      - name: Push to deployment branch
-        uses: peaceiris/actions-gh-pages@4f9cc6602d3f66b9c108549d475ec49e8ef4d45e
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: apps/docs/.vitepress/dist
-          publish_branch: nf-docs
-          force_orphan: true
