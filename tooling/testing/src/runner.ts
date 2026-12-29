@@ -35,6 +35,35 @@ export const testWorkers = Effect.fn(function* (
 	return yield* Schema.decodeEffect(TestWorkers)(argument.slice("--parallel=".length));
 });
 
+/** Runs a suite's command to its end inside the turn its caller took. */
+export const runSuiteProcess = Effect.fn(function* (options: {
+	readonly command: ReadonlyArray<string>;
+	readonly env: Readonly<Record<string, string | undefined>>;
+}) {
+	const subprocess = yield* Effect.acquireRelease(
+		Effect.sync(() =>
+			Bun.spawn([...options.command], {
+				stdin: "inherit",
+				stdout: "inherit",
+				stderr: "inherit",
+				env: { ...options.env, ...suiteTurnHeld },
+			}),
+		),
+		(child) =>
+			Effect.gen(function* () {
+				if (child.exitCode === null) {
+					child.kill();
+				}
+				yield* Effect.promise(() => child.exited);
+			}),
+	);
+	const code = yield* Effect.promise(() => subprocess.exited);
+	if (code !== 0) {
+		return yield* new TestRunError({ exitCode: code });
+	}
+	return undefined;
+});
+
 export const runTests = Effect.fn(function* (
 	options: {
 		timeout?: number;
@@ -56,43 +85,17 @@ export const runTests = Effect.fn(function* (
 						? args[timeoutIndex + 1]
 						: timeoutArgument.slice("--timeout=".length),
 				);
-	const subprocess = yield* Effect.acquireRelease(
-		Effect.sync(() =>
-			Bun.spawn(
-				[
-					process.execPath,
-					"test",
-					"--isolate",
-					"--no-orphans",
-					`--timeout=${timeout}`,
-					...(options.workers === undefined ? [] : [`--parallel=${options.workers}`]),
-					...(Option.isSome(testShard) ? [`--shard=${testShard.value}`] : []),
-					...args,
-				],
-				{
-					stdin: "inherit",
-					stdout: "inherit",
-					stderr: "inherit",
-					env: {
-						...parentEnvironment,
-						...options.env,
-						...suiteTurnHeld,
-						RYOT_TEST_TIMEOUT: String(timeout),
-					},
-				},
-			),
-		),
-		(child) =>
-			Effect.gen(function* () {
-				if (child.exitCode === null) {
-					child.kill();
-				}
-				yield* Effect.promise(() => child.exited);
-			}),
-	);
-	const code = yield* Effect.promise(() => subprocess.exited);
-	if (code !== 0) {
-		return yield* new TestRunError({ exitCode: code });
-	}
-	return undefined;
+	return yield* runSuiteProcess({
+		env: { ...parentEnvironment, ...options.env, RYOT_TEST_TIMEOUT: String(timeout) },
+		command: [
+			process.execPath,
+			"test",
+			"--isolate",
+			"--no-orphans",
+			`--timeout=${timeout}`,
+			...(options.workers === undefined ? [] : [`--parallel=${options.workers}`]),
+			...(Option.isSome(testShard) ? [`--shard=${testShard.value}`] : []),
+			...args,
+		],
+	});
 });
