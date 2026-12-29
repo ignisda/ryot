@@ -24,7 +24,7 @@ The maintainer alone:
 
 ## Fix and prepare
 
-6. Work in a separate worktree, on a local branch from the newest stable tag, or from its `release/v<major>.<minor>` branch if that has newer commits. Keep the change to the fix, its tests, its documentation and its translations. Add one fragment per advisory, naming the advisory, and the reporter in `credits` unless they asked not to be named.
+6. Work in a separate worktree, moving there first as [`AGENTS.md`](../../../AGENTS.md#workflow) says, on a local branch from the newest stable tag, or from its `release/v<major>.<minor>` branch if that has newer commits. Keep the change to the fix, its tests, its documentation and its translations. Add one fragment per advisory, naming the advisory, and the reporter in `credits` unless they asked not to be named.
 7. Private forks have no CI, so test here what a pull request would: `check`, `test`, `test:integration`, every e2e file that uses the changed feature (not only those you edited), `bun run mutate` on the changed rules, and the report's own steps, which must now fail while normal use still works.
 8. Stage the changed English catalogs, then translate what `bun run translations` lists until it lists nothing. Nothing checks translations after the merge.
 9. Follow steps 2 to 5 of the [`release` skill](../release/SKILL.md) for this patch version, leaving the `--app` preview to step 10, and commit as `release: v<version>`. Then repeat `bun run check` and build the docs and the server, which read the notes.
