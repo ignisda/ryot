@@ -3,6 +3,7 @@ import { BunRuntime } from "@effect/platform-bun";
 import { postgresTestSetup } from "@ryot-io/testing/postgres-container";
 import { runPackageTests } from "@ryot-io/testing/run-package-tests";
 import { testWorkers } from "@ryot-io/testing/runner";
+import { takeSuiteTurn } from "@ryot-io/testing/suite-turn";
 import { Effect, Schema } from "effect";
 
 import {
@@ -17,6 +18,7 @@ const PackageName = Schema.fromJsonString(Schema.Struct({ name: Schema.String })
 BunRuntime.runMain(
 	Effect.scoped(
 		Effect.gen(function* () {
+			yield* takeSuiteTurn("alone");
 			const workers = yield* testWorkers(4);
 			const { name } = yield* Schema.decodeEffect(PackageName)(
 				yield* Effect.promise(() => Bun.file("package.json").text()),

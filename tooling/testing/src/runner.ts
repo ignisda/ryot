@@ -1,5 +1,6 @@
 import { Config, Effect, Option, Schema } from "effect";
 
+import { suiteTurnHeld } from "./suite-turn.js";
 import { TestTimeout, testTimeout } from "./test-timeout.js";
 
 class TestRunError extends Schema.TaggedError<TestRunError, { readonly brand: unique symbol }>()(
@@ -72,7 +73,12 @@ export const runTests = Effect.fn(function* (
 					stdin: "inherit",
 					stdout: "inherit",
 					stderr: "inherit",
-					env: { ...parentEnvironment, ...options.env, RYOT_TEST_TIMEOUT: String(timeout) },
+					env: {
+						...parentEnvironment,
+						...options.env,
+						...suiteTurnHeld,
+						RYOT_TEST_TIMEOUT: String(timeout),
+					},
 				},
 			),
 		),

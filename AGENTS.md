@@ -42,7 +42,7 @@ Before editing in a directory, read every `AGENTS.md` between it and the reposit
 
 ## Workflow
 
-1. While working, get `check` and then `test` passing for affected packages with root-level `bun turbo run <task> --filter=<package>`. Pass no extra arguments and don't force reruns, so results stay cached. `check` only verifies; `fix` formats.
+1. While working, get `check` and then `test` passing for affected packages with root-level `bun turbo run <task> --filter=<package>`. Pass no extra arguments and don't force reruns, so results stay cached. Test suites wait for each other across worktrees, so a quiet run may only be waiting. `check` only verifies; `fix` formats.
 2. If a review is requested, reviewers only read and report. Address the findings once, without another round.
 3. Add a release-note fragment for changes people running or building on Ryot would notice, following [`.changes/README.md`](.changes/README.md). Otherwise the pull request carries the `no-release-note` label.
 4. When people can see or use the change in the app, try it with `.agents/skills/verify` and show the screenshots.

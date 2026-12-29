@@ -18,6 +18,10 @@
 			"types": "./src/assert.ts",
 			"default": "./src/assert.ts"
 		},
+		"./suite-turn": {
+			"types": "./src/suite-turn.ts",
+			"default": "./src/suite-turn.ts"
+		},
 		"./runner": {
 			"types": "./src/runner.ts",
 			"default": "./src/runner.ts"
