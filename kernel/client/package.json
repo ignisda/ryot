@@ -7,10 +7,10 @@
 	},
 	"scripts": {
 		"fix": "ryot-fix",
-		"dev": "vite dev",
+		"dev": "bun --bun vite dev",
 		"check": "ryot-check",
-		"build": "vite build",
-		"generate-routes": "tsr generate",
+		"build": "bun --bun vite build",
+		"generate-routes": "bun --bun tsr generate",
 		"test": "ryot-test --timeout=12000",
 		"ios": "bun run sync && cap run ios",
 		"android": "bun run sync && cap run android",

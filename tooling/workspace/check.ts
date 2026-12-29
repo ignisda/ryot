@@ -9,6 +9,8 @@ run(process.execPath, "fmt", ".", "--check");
 run(process.execPath, "lint", ".");
 for (const project of projects) {
 	run(
+		process.execPath,
+		"--bun",
 		"effect-tsgo",
 		"diagnostics",
 		"--project",

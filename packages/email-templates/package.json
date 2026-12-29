@@ -2,7 +2,7 @@
 	"name": "@ryot-io/email-templates",
 	"private": true,
 	"scripts": {
-		"dev": "email dev --port 6200",
+		"dev": "bun --bun email dev --port 6200",
 		"check": "ryot-check",
 		"fix": "ryot-fix"
 	},
