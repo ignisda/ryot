@@ -21,7 +21,8 @@ description: Prepares a Ryot release - moves the release-note fragments into rel
    - For each `advisory`, `gh api repos/IgnisDa/ryot/security-advisories/<id>` exists and is a draft, not in triage. Report an affected range the advisory should narrow rather than editing it.
 4. Review the introduction in `_release.md` or add a short summary if needed. It appears in the app after installation. Keep advance instructions in `before-upgrade` fragments so only GitHub and the docs show them. Use no headings and link with full URLs.
 5. Run `bun tooling/repository/release/check.ts` and `bun tooling/repository/release/notes.ts v<version>`; fix the fragments until both succeed.
-6. Commit as `release: v<version>`, open the pull request with the rendered notes as its body, and hand it to the maintainer.
-7. For a release from a maintenance branch, after the maintainer reports it is out, open a pull request that adds its `releases/<version>/` directory to `main`.
+6. Run `bun tooling/repository/release/issues.ts v<version>` before committing. Review the issues against the changes that will ship. Include the list and any questionable closures in the handoff to the maintainer. Leave issue comments to the release workflow.
+7. Commit as `release: v<version>`, open the pull request with the rendered notes as its body, and hand it to the maintainer.
+8. For a release from a maintenance branch, after the maintainer reports it is out, open a pull request that adds its `releases/<version>/` directory to `main`.
 
 Pre-releases need none of this: tell the maintainer to push the `v<version>-<label>` tag.
