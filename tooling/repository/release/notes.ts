@@ -59,6 +59,9 @@ const notes = () => {
 	if (Result.isFailure(release)) {
 		throw new Error(release.failure.join("\n"));
 	}
+	if (inApp) {
+		return release.success;
+	}
 	const previous = parseVersion(previousTag(base, { stable: true }));
 	const problem =
 		previous === undefined
