@@ -27,6 +27,15 @@ test("an added or edited fragment satisfies the check", () => {
 	);
 });
 
+test("a release that also updates translations satisfies the check", () => {
+	const translation = "M\tpackages/kernel-messages/messages/de.json";
+	assert.equal(
+		problem([translation, "D\t.changes/plex-sync.md", "A\treleases/11.1.0/_release.md"]),
+		undefined,
+	);
+	assert.notEqual(problem([translation, "M\treleases/11.0.0/_release.md"]), undefined);
+});
+
 test("removing a fragment or editing the guide does not satisfy the check", () => {
 	assert.notEqual(
 		problem(["M\tkernel/client/src/main.tsx", "D\t.changes/plex-sync.md"]),
