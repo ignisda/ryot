@@ -39,7 +39,18 @@ import { partialFake } from "@ryot-io/testing/fakes";
 import { randomUuid } from "@ryot-io/testing/random";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
 import { and, eq, sql } from "drizzle-orm";
-import { Context, DateTime, Effect, Exit, Layer, Option, Ref, Schema } from "effect";
+import {
+	Context,
+	DateTime,
+	Deferred,
+	Effect,
+	Exit,
+	Fiber,
+	Layer,
+	Option,
+	Ref,
+	Schema,
+} from "effect";
 import type { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
@@ -67,6 +78,7 @@ import type { ScriptCall } from "#modules/scripts/executions/calls";
 import { scriptCallsLayer } from "#modules/scripts/executions/calls.test-support";
 import type { SandboxExecutionResult } from "#modules/scripts/executions/result";
 import { DatabaseSession } from "#platform/db/session";
+import { runRootTransaction } from "#platform/db/transaction";
 import { WriteTransaction } from "#platform/db/write-transaction";
 import { JobQueue } from "#platform/jobs/queue";
 import { JobHandlers } from "#platform/jobs/worker";
@@ -133,7 +145,7 @@ const self = { kind: "self" } as const;
 const foldedPackage = (
 	packageId: PluginPackageId,
 	version: string,
-	scriptHash = "fold",
+	code = "fold",
 	keys = { sort: "lastAt", filter: "state" },
 	rollups: ReadonlyArray<PluginFoldRollup> = [activityRollup],
 ) => {
@@ -181,8 +193,9 @@ const foldedPackage = (
 		scripts: plugin.scripts.map((script) =>
 			script.slug === "folded.task"
 				? Object.assign({}, script, {
-						contentHash: scriptHash,
+						contentHash: `${code}-${version}`,
 						metadata: { ...script.metadata, kind: "fold" as const },
+						compiledCode: `${code}\n//# sourceMappingURL=data:application/json;base64,${version}\n`,
 					})
 				: script,
 		),
@@ -257,6 +270,15 @@ type SubjectFold = (
 	readonly relationships?: ReadonlyArray<LinkProjected>;
 }>;
 
+const rollupOnly = (subjectEntityId: EntityId) => ({
+	events: [],
+	changes: [],
+	subjectEntityId,
+	relationships: [],
+	value: { runs: 1 },
+	rollups: { row: {} },
+});
+
 const countingFold: SubjectFold = (subject) =>
 	Effect.succeed({
 		value: { runs: runsOf(subject) + 1 },
@@ -273,12 +295,13 @@ const runsOf = (subject: FoldSubjectInput) =>
 
 /**
  * Installs a fold over `count` new subjects, recording every run's subjects after checking that its
- * input fits the context bound the run declares.
+ * input fits the context bound the run declares. With `split`, a result holds one event projection.
  */
 const setup = Effect.fn(function* (
 	fold: SubjectFold = countingFold,
 	count?: number,
 	owner: null | UserId = userId,
+	split = false,
 ) {
 	const packageId = testPluginPackageId();
 	const installed = yield* installRevisionPackage(foldedPackage(packageId, "v1"), owner);
@@ -294,19 +317,31 @@ const setup = Effect.fn(function* (
 			}));
 			runs.push(subjects);
 			recorded.push(...subjects);
+			const outputs = yield* Effect.forEach(input.subjects, (subject) =>
+				Effect.map(fold(subject), (output) => ({
+					changes: [],
+					relationships: [],
+					...output,
+					subjectEntityId: subject.subjectEntityId,
+				})),
+			);
+			const done = { logs: [], error: null, status: "completed" as const };
+			if (!split) {
+				return { ...done, value: { subjects: outputs } };
+			}
+			const { key } = input.after ?? { key: "" };
+			const [output] = outputs;
+			assert(output);
+			const [event, ...later] = output.events
+				.filter(({ eventId }) => eventId > key)
+				.sort((left, right) => compareCodeUnits(left.eventId, right.eventId));
 			return {
-				logs: [],
-				error: null,
-				status: "completed" as const,
+				...done,
 				value: {
-					subjects: yield* Effect.forEach(input.subjects, (subject) =>
-						Effect.map(fold(subject), (output) => ({
-							changes: [],
-							relationships: [],
-							...output,
-							subjectEntityId: subject.subjectEntityId,
-						})),
-					),
+					subjects: [{ ...output, events: event ? [event] : [] }],
+					...(event && later.length > 0
+						? { next: { key: event.eventId, subjectEntityId: output.subjectEntityId } }
+						: {}),
 				},
 			};
 		}),
@@ -345,10 +380,14 @@ const writer = (apply: ApplyFoldChanges) =>
 	Effect.gen(function* () {
 		const session = yield* DatabaseSession;
 		const folds = yield* Folds;
+		const events = yield* EventsRepository;
 		return {
 			apply,
+			lock: (_transaction, { entityIds }) =>
+				events.lockMutationReferences({ entityIds, eventIds: [] }),
 			commit: (work) =>
-				session.transaction(
+				runRootTransaction(
+					session,
 					Effect.gen(function* () {
 						const transaction = new WriteTransaction();
 						const value = yield* work(transaction);
@@ -1273,6 +1312,299 @@ layer(testLayer)((test) => {
 					expect(yield* subjectValue(first)).toEqual({ values: ["one", "three", "two-c"] });
 					expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
 					expect(yield* storedChanges(first)).toEqual([]);
+				}),
+			),
+	);
+
+	test.effect(
+		"writes outputs that come in parts together, reading every part again when a write lands between them",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const listing = listingFold(yield* DatabaseSession);
+					const between = yield* Ref.make<Effect.Effect<void>>(Effect.void);
+					const { first, recorded, installed } = yield* setup(
+						(subject) =>
+							Effect.tap(listing(subject), () =>
+								Effect.flatten(Ref.getAndSet(between, Effect.void)),
+							),
+						undefined,
+						userId,
+						true,
+					);
+					const { pluginId } = installed;
+					const services = yield* Effect.context<
+						EventMutations | EventsRepository | SecureRandom.SecureRandom
+					>();
+					const created = yield* background((transaction) =>
+						createValues(transaction, pluginId, first, ["one", "two", "three"]),
+					);
+					const [returned, unread] = [...created].sort(compareCodeUnits);
+					assert(returned && unread);
+					yield* Ref.set(
+						between,
+						background((transaction) =>
+							Effect.andThen(
+								changeValue(transaction, pluginId, returned, null),
+								changeValue(transaction, pluginId, unread, "changed"),
+							),
+						).pipe(Effect.asVoid, Effect.provideContext(services), Effect.orDie),
+					);
+					yield* runFoldJob(pluginId, [first]);
+					expect(recorded).toHaveLength(5);
+					expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
+					const listed = yield* Schema.decodeUnknownEffect(Listing)(yield* subjectValue(first));
+					expect(listed.values).toContain("changed");
+					expect(
+						(yield* derived(first))
+							.flatMap(({ kind, value }) => (kind === "event" ? [JSON.stringify(value)] : []))
+							.sort(),
+					).toEqual(listed.values.map((value) => JSON.stringify({ value })));
+				}),
+			),
+	);
+
+	test.effect(
+		"keeps what a subject had when a later part names another subject or repeats a row",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { first, second, installed } = yield* setup(listingFold(yield* DatabaseSession));
+					const { pluginId } = installed;
+					yield* background((transaction) => createValues(transaction, pluginId, first, ["one"]));
+					yield* runFoldJob(pluginId, [first]);
+					const before = yield* derived(first);
+					expect(before.filter(({ kind }) => kind === "event")).toHaveLength(1);
+					const refold = (later: EntityId) =>
+						Effect.gen(function* () {
+							yield* Ref.set(yield* InstalledFold, (call) =>
+								Effect.map(
+									Schema.decodeUnknownEffect(FoldInput)(call.input).pipe(Effect.orDie),
+									({ after }) => ({
+										logs: [],
+										error: null,
+										status: "completed" as const,
+										value: after
+											? { subjects: [rollupOnly(later)] }
+											: {
+													subjects: [rollupOnly(first)],
+													next: { key: "row", subjectEntityId: first },
+												},
+									}),
+								),
+							);
+							yield* background((transaction) =>
+								createValues(transaction, pluginId, first, ["two"]),
+							);
+							return yield* Effect.exit(
+								(yield* Folds).fold(
+									{
+										userId,
+										lane: "background",
+										entityIds: [first],
+										pluginId: PluginId.make(pluginId),
+									},
+									yield* writer(() => Effect.die("Applied changes from invalid parts")),
+								),
+							);
+						});
+					const events = Effect.map(derived(first), (rows) =>
+						rows.filter(({ kind }) => kind === "event"),
+					);
+					assertExitFails(
+						yield* refold(second),
+						new DbError({ message: "Fold must return one result per subject" }),
+					);
+					expect(yield* events).toEqual(before.filter(({ kind }) => kind === "event"));
+					assertExitFails(
+						yield* refold(first),
+						new DbError({ message: "Fold returned a rollup row in more than one part" }),
+					);
+					expect(yield* events).toEqual(before.filter(({ kind }) => kind === "event"));
+				}),
+			),
+	);
+
+	test.effect.each([
+		{ change: "delete" as const, action: "delete an event of" },
+		{ change: "update" as const, action: "move an event to" },
+	])("waits for an entity its changes $action before it locks any of its results", ({ change }) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const target = yield* Ref.make<null | {
+					subject: string;
+					other: EntityId;
+					eventId: EventId;
+				}>(null);
+				const takeTarget = (subject: { readonly subjectEntityId: string }) =>
+					Ref.modify(target, (wanted) =>
+						wanted?.subject === subject.subjectEntityId ? [wanted, null] : [null, wanted],
+					);
+				const { first, second, installed } = yield* setup((subject) =>
+					Effect.map(
+						Effect.all([countingFold(subject), takeTarget(subject)]),
+						([output, wanted]) => ({
+							...output,
+							changes: wanted
+								? [
+										change === "delete"
+											? { kind: change, eventId: wanted.eventId, itemIdentity: wanted.subject }
+											: {
+													kind: change,
+													itemIdentity: wanted.subject,
+													item: { eventId: wanted.eventId, patch: { entityId: wanted.other } },
+												},
+									]
+								: [],
+						}),
+					),
+				);
+				const [own] = yield* createChanged(installed.pluginId, first, ["own"]);
+				const [touched] = yield* createChanged(installed.pluginId, second, ["touched"]);
+				const event = change === "delete" ? touched : own;
+				assert(event);
+				yield* Ref.set(target, { other: second, subject: first, eventId: event.id });
+				yield* background((transaction) =>
+					Effect.flatMap(FoldMarks, (marks) =>
+						marks.markRelationshipSources(transaction, [{ userId, sourceEntityId: first }]),
+					),
+				);
+				const locked = yield* Deferred.make<void>();
+				const release = yield* Deferred.make<void>();
+				const edit = yield* Effect.forkScoped(
+					session.transaction(
+						Effect.gen(function* () {
+							yield* session.run((db) =>
+								db.execute(sql`select id from entity where id = ${second} for no key update`),
+							);
+							yield* Deferred.succeed(locked, undefined);
+							yield* Deferred.await(release);
+						}),
+					),
+				);
+				yield* Deferred.await(locked);
+				const fold = yield* Effect.forkScoped(
+					Effect.flatMap(EventMutations, (mutations) =>
+						mutations.fold({
+							userId,
+							lane: "background",
+							entityIds: [first],
+							pluginId: PluginId.make(installed.pluginId),
+						}),
+					),
+				);
+				yield* session
+					.run((db) =>
+						db.execute<{ waiting: boolean }>(
+							sql`select exists(select 1 from pg_locks
+								where locktype = 'tuple' and relation = 'entity'::regclass) as waiting`,
+							"objects",
+						),
+					)
+					.pipe(Effect.repeat({ until: ([row]) => row?.waiting === true }));
+				expect(
+					yield* session.run((db) =>
+						db.execute<{ id: string }>(
+							sql`select subject_entity_id as id from derived_value
+								where kind = 'subject' and subject_entity_id = ${first} for update nowait`,
+							"objects",
+						),
+					),
+				).toEqual([{ id: first }]);
+				yield* Deferred.succeed(release, undefined);
+				yield* Fiber.join(edit);
+				yield* Fiber.join(fold);
+				expect(
+					yield* session.run((db) =>
+						db
+							.select({ entityId: tables.event.entityId })
+							.from(tables.event)
+							.where(eq(tables.event.id, event.id)),
+					),
+				).toEqual(change === "delete" ? [] : [{ entityId: second }]);
+			}),
+		),
+	);
+
+	test.effect("folds again after its changes ran into a deadlock", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const eventId = EventId.make(yield* randomUuid);
+				const { first, installed } = yield* setup((subject) =>
+					Effect.map(countingFold(subject), (output) => ({
+						...output,
+						changes: [{ eventId, kind: "delete", itemIdentity: subject.subjectEntityId }],
+					})),
+				);
+				yield* background((transaction) =>
+					Effect.flatMap(FoldMarks, (marks) =>
+						marks.markRelationshipSources(transaction, [{ userId, sourceEntityId: first }]),
+					),
+				);
+				let attempts = 0;
+				yield* (yield* Folds).fold(
+					{
+						userId,
+						lane: "background",
+						entityIds: [first],
+						pluginId: PluginId.make(installed.pluginId),
+					},
+					yield* writer(() =>
+						Effect.suspend(() =>
+							++attempts === 1
+								? Effect.fail(new DbError({ code: "40P01", message: "deadlock detected" }))
+								: Effect.void,
+						),
+					),
+				);
+				expect(attempts).toBe(2);
+				expect(yield* subjectState(first)).toEqual([{ replay: false, status: "ready" }]);
+			}),
+		),
+	);
+
+	test.effect(
+		"applies no changes asked for from a history a write has changed since, and gives up after a few reruns",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const eventId = EventId.make(yield* randomUuid);
+					const during = yield* Ref.make<Effect.Effect<void>>(Effect.void);
+					const { runs, first, installed } = yield* setup((subject) =>
+						Effect.andThen(
+							Effect.flatten(Ref.get(during)),
+							Effect.map(countingFold(subject), (output) => ({
+								...output,
+								changes: [{ eventId, kind: "delete", itemIdentity: subject.subjectEntityId }],
+							})),
+						),
+					);
+					const { pluginId } = installed;
+					const services = yield* Effect.context<
+						EventMutations | EventsRepository | SecureRandom.SecureRandom
+					>();
+					const add = background((transaction) =>
+						createValues(transaction, pluginId, first, ["one"]),
+					).pipe(Effect.asVoid, Effect.provideContext(services), Effect.orDie);
+					yield* add;
+					yield* Ref.set(during, add);
+					assertExitFails(
+						yield* Effect.exit(
+							(yield* Folds).fold(
+								{
+									userId,
+									lane: "background",
+									entityIds: [first],
+									pluginId: PluginId.make(pluginId),
+								},
+								yield* writer(() => Effect.die("Applied changes from an outdated history")),
+							),
+						),
+						new DbError({ message: "Fold subjects changed every time they folded" }),
+					);
+					expect(runs).toHaveLength(4);
+					expect(yield* subjectState(first)).toEqual([{ replay: true, status: "pending" }]);
 				}),
 			),
 	);

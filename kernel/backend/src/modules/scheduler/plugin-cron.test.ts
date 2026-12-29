@@ -12,6 +12,7 @@ import { assert } from "@ryot-io/testing/assert";
 import { it, withLayer } from "@ryot-io/testing/effect-test";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
 import { Context, Deferred, Effect, Fiber, Layer, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
@@ -22,9 +23,11 @@ import { makeAppConfigLayer, makeWorkflowEngine } from "#testing/effect";
 
 import {
 	pluginCronExecutionId,
+	PluginCronSchedulerLive,
 	PluginCronService,
 	privatePluginCronExecutionId,
 } from "./plugin-cron";
+import { PluginCronSlots } from "./plugin-cron-slots";
 
 type Catalog = Readonly<Record<string, PluginRegistryEntry>>;
 
@@ -63,6 +66,20 @@ const recordingWorkflowEngineLayer = (failingExecutionId?: string) =>
 	);
 
 const testDate = new Date(0);
+
+// Grants each slot once, as an idle cron's slots are.
+const slotsTestLayer = (considered: ReadonlySet<string> = new Set()) =>
+	Layer.effect(
+		PluginCronSlots,
+		Effect.gen(function* () {
+			const seen = yield* Ref.make(considered);
+			return PluginCronSlots.of({
+				admitted: () => Effect.void,
+				claim: ({ executionId }) =>
+					Ref.modify(seen, (ids) => [!ids.has(executionId), new Set([...ids, executionId])]),
+			});
+		}),
+	);
 
 const normalizedPlugin = (
 	pluginSlug: string,
@@ -148,6 +165,7 @@ const resolveFromCatalog =
 const makeLayer = (
 	options: {
 		failingExecutionId?: string;
+		considered?: ReadonlySet<string>;
 		infrequentCronJobsSchedule?: string;
 		plugins?: ReadonlyArray<PluginRegistryEntry>;
 		resolveActivePluginCron?: (plugins: Effect.Effect<Catalog>) => ResolveActivePluginCron;
@@ -169,6 +187,7 @@ const makeLayer = (
 							},
 						}),
 						mutationAdmissionTestLayer,
+						slotsTestLayer(options.considered),
 						makePluginRuntimeResolverTestLayer({
 							listPrivateCronSchedules:
 								options.listPrivateCronSchedules ?? (() => Effect.succeed([])),
@@ -252,6 +271,7 @@ withLayer(() => makeLayer({ plugins: [normalizedPlugin("fixture")] })).effect(
 			yield* service.dispatchDue(60_000);
 			expect(yield* yield* DispatchedRuns).toEqual([
 				{
+					discard: true,
 					executionId: "plugin-cron-10-fixture-id-12-fixture-cron-60000",
 					payload: {
 						input: {},
@@ -305,38 +325,60 @@ withLayer(() =>
 ).effect("runs the latest slot missed before boot under the execution id its tick uses", () =>
 	Effect.gen(function* () {
 		const service = yield* PluginCronService;
-		yield* service.dispatchMissed(midnight + 6 * 60 * 60_000, () =>
-			Effect.succeed(new Set<string>()),
-		);
+		yield* service.dispatchMissed(midnight + 6 * 60 * 60_000);
 		yield* service.dispatchDue(midnight);
 		expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
-			pluginCronExecutionId("fixture-id", "fixture-cron", midnight),
 			pluginCronExecutionId("fixture-id", "fixture-cron", midnight),
 		]);
 	}),
 );
 
+const slotOf = (name: string) => pluginCronExecutionId(`${name}-id`, `${name}-cron`, midnight);
+
 withLayer(() =>
 	makeLayer({
-		plugins: [
-			normalizedPlugin("failed"),
-			normalizedPlugin("succeeded"),
-			normalizedPlugin("missing"),
-		],
+		considered: new Set([slotOf("considered")]),
+		plugins: [normalizedPlugin("considered"), normalizedPlugin("missing")],
 	}),
-).effect("skips settled cron slots at startup while dispatching missing work", () =>
+).effect("skips considered cron slots at startup while dispatching missing work", () =>
 	Effect.gen(function* () {
-		const service = yield* PluginCronService;
-		const slot = (name: string) => pluginCronExecutionId(`${name}-id`, `${name}-cron`, midnight);
-		yield* service.dispatchMissed(midnight + 1, (workflow, ids) => {
-			expect(workflow).toBe("ScriptExecutionWorkflow");
-			expect(new Set(ids)).toEqual(new Set([slot("failed"), slot("missing"), slot("succeeded")]));
-			return Effect.succeed(new Set([slot("failed"), slot("succeeded")]));
-		});
+		yield* (yield* PluginCronService).dispatchMissed(midnight + 1);
 		expect((yield* yield* DispatchedRuns).map(({ executionId }) => executionId)).toEqual([
-			slot("missing"),
+			slotOf("missing"),
 		]);
 	}),
+);
+
+it.effect("dispatches the minutes that pass while missed slots are dispatched", () =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const release = yield* Deferred.make<void>();
+			const dispatched: number[] = [];
+			yield* TestClock.setTime(90_000);
+			yield* Layer.build(
+				PluginCronSchedulerLive.pipe(
+					Layer.provide(
+						Layer.merge(
+							makeAppConfigLayer({}),
+							Layer.mock(PluginCronService)({
+								dispatchDue: (scheduledAt) => Effect.sync(() => void dispatched.push(scheduledAt)),
+								dispatchMissed: (now) =>
+									Effect.andThen(
+										Effect.sync(() => dispatched.push(now)),
+										Deferred.await(release),
+									),
+							}),
+						),
+					),
+				),
+			);
+			yield* TestClock.adjust("100 seconds");
+			expect(dispatched).toEqual([90_000]);
+			yield* Deferred.succeed(release, undefined);
+			yield* TestClock.adjust("60 seconds");
+			expect(dispatched).toEqual([90_000, 120_000, 180_000, 240_000]);
+		}),
+	),
 );
 
 withLayer(() =>
@@ -442,6 +484,7 @@ const makePrivateCronLayer = (
 	PluginCronService.layer.pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
+				slotsTestLayer(),
 				mutationAdmissionTestLayer,
 				makeAppConfigLayer({ scheduler: { infrequentCronJobsSchedule: "0 0 * * *" } }),
 				makePluginRuntimeResolverTestLayer({
@@ -480,6 +523,7 @@ withLayer(() =>
 		yield* service.dispatchDue(60_000);
 		expect(yield* yield* DispatchedRuns).toEqual([
 			{
+				discard: true,
 				executionId: "private-plugin-cron-14-installation-1-12-private-cron-60000",
 				payload: {
 					input: {},
@@ -491,6 +535,7 @@ withLayer(() =>
 				},
 			},
 			{
+				discard: true,
 				executionId: "private-plugin-cron-14-installation-2-12-private-cron-60000",
 				payload: {
 					input: {},

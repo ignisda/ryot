@@ -49,6 +49,23 @@ layer(isolatedDatabaseLayer("managed_asset_writes"))((test) => {
 		}),
 	);
 
+	test.effect("lets an update keep a saved locator without a managed asset row", () =>
+		Effect.gen(function* () {
+			const owner = newUserId();
+			const missing = record(owner, { type: "s3", key: `legacy/${owner}.png` });
+			const foreign = record(owner, yield* insertManagedAsset(newUserId()));
+			const before = missing.properties;
+			assert(Exit.isSuccess(yield* lock([{ ...missing, before }])));
+			for (const rejected of [
+				{ ...foreign, before },
+				{ ...missing, before: foreign.properties },
+				{ ...foreign, before: foreign.properties },
+			]) {
+				assertExitFails(yield* lock([rejected]), new ManagedAssetReferenceRejected());
+			}
+		}),
+	);
+
 	test.effect("rejects a mixed-owner batch when the unowned record carries a locator", () =>
 		Effect.gen(function* () {
 			const owner = newUserId();

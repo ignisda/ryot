@@ -101,8 +101,8 @@ const fixtureSources: ReadonlyArray<Effect.Effect<Fixture>> = [
 	outbound("ready", {
 		generation: 7,
 		type: "ready",
-		seccompOnly: false,
 		heapHeadroomBytes: 64 * MiB,
+		missingConfinement: { seccomp: false, landlock: false },
 	}),
 	outbound("host-call", {
 		...envelope,

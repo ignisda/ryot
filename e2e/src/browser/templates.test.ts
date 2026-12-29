@@ -22,7 +22,7 @@ it.live("downloads a tracker and reviews an update to a recipient's app", () =>
 		const browser = yield* Playwright.Browser;
 		const original = yield* browser.newPage({ viewport: { width: 1280, height: 850 } });
 		yield* signInThroughHostedOAuth(original, author.email, author.password, {
-			entryPath: "/applications",
+			entryPath: "/settings/apps",
 		});
 		yield* original.getByRole("button", { name: "Share tracker" }).click();
 		const download = original.getByRole("button", { exact: true, name: "Download" });
@@ -39,7 +39,7 @@ it.live("downloads a tracker and reviews an update to a recipient's app", () =>
 		);
 		const { email, client, password } = yield* createAuthenticatedClient();
 		const page = yield* browser.newPage({ viewport: { width: 390, height: 844 } });
-		yield* signInThroughHostedOAuth(page, email, password, { entryPath: "/applications" });
+		yield* signInThroughHostedOAuth(page, email, password, { entryPath: "/settings/apps" });
 		const button = (name: string) => page.getByRole("button", { name, exact: true });
 		const load = (buffer: Buffer) =>
 			chooseFile(page, button("Import tracker"), {

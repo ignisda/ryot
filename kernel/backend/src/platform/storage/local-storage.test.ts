@@ -9,7 +9,7 @@ import { Effect, FileSystem, Layer, Redacted, Stream } from "effect";
 
 import { makeAppConfigLayer } from "#testing/effect";
 
-import { writeFailed } from "./errors";
+import { missingObject, writeFailed } from "./errors";
 import { HmacSigner } from "./hmac-signer";
 import { LocalStorageService } from "./local-storage";
 
@@ -65,6 +65,7 @@ harness.effect("streams local objects through a staged file and deletes them ide
 		expect(Number(info.size)).toBe(body.byteLength);
 		yield* localStorage.deleteObject(key);
 		yield* localStorage.deleteObject(key);
+		assertExitFails(yield* Effect.exit(localStorage.statObject(key)), missingObject());
 	}),
 );
 

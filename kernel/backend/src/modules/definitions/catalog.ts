@@ -249,8 +249,13 @@ const unresolvedFold = (
 				foldOwnedRows(fold, eventSchemas, owner, eventSchemaSlug).length > 0,
 		) &&
 		fold.entityProperties.every(({ owner, properties, entitySchemaSlug }) =>
-			foldOwnedRows(fold, entitySchemas, owner, entitySchemaSlug).some(({ propertiesSchema }) =>
-				properties.every((property) => Object.hasOwn(propertiesSchema.fields, property)),
+			foldOwnedRows(fold, entitySchemas, owner, entitySchemaSlug).some(
+				({ propertiesSchema, freshnessProperties }) =>
+					properties.every(
+						(property) =>
+							Object.hasOwn(propertiesSchema.fields, property) &&
+							!freshnessProperties?.includes(property),
+					),
 			),
 		);
 	return declared ? null : "schema";
@@ -476,7 +481,10 @@ export class DefinitionCatalog extends Context.Service<DefinitionCatalog>()(
 							eq(schema.definitionEntitySchema.id, schema.definitionEventSchema.entitySchemaId),
 						)
 						.where(revisionWhere(schema.definitionEntitySchema.pluginRevisionId, ids))
-						.orderBy(asc(schema.definitionEventSchema.position)),
+						.orderBy(
+							asc(schema.definitionEntitySchema.position),
+							asc(schema.definitionEventSchema.position),
+						),
 				);
 				const relationshipSchemas = yield* session.run((db) =>
 					db

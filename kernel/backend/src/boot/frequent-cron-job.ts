@@ -16,10 +16,12 @@ import { makeIdempotencyKeys } from "#modules/mutations/idempotency";
 import { NotificationAdmissions } from "#modules/notifications/admission";
 import { oauthConnectionsFrequentTask } from "#modules/oauth-connections/frequent-task";
 import { pluginInstallationFrequentTask } from "#modules/plugins/installations/sweep";
+import { ScriptGarbageCollector } from "#modules/plugins/packages/script-garbage-collector";
 import { PageRefresh } from "#modules/publishing/refresh";
 import { ReminderWorker } from "#modules/reminders/worker";
 import { runTasks } from "#modules/scheduler/cron-tasks";
 import { FrequentCronJob, scheduleFrequentCron } from "#modules/scheduler/frequent-cron";
+import { drainBatches } from "#modules/scheduler/service";
 import type { CronTask } from "#modules/scheduler/types";
 import { SignalScheduleWorker } from "#modules/signal-schedules/worker";
 import { JobQueue } from "#platform/jobs/queue";
@@ -87,16 +89,6 @@ const frequentCronTasks = [
 			),
 	},
 	{
-		name: "workflow-garbage-collection",
-		run: () =>
-			collectExpiredWorkflows().pipe(
-				Effect.asVoid,
-				Effect.catchCause((cause) =>
-					Effect.logWarning("workflow garbage collection batch failed", cause),
-				),
-			),
-	},
-	{
 		name: "entity-reminders",
 		run: () =>
 			Effect.flatMap(ReminderWorker, (worker) => worker.run()).pipe(
@@ -127,24 +119,35 @@ const frequentCronTasks = [
 				Effect.catchCause((cause) => Effect.logWarning("idempotency key retention failed", cause)),
 			),
 	},
-	{
-		name: "automations-retention",
-		run: () =>
-			Effect.gen(function* () {
-				const retention = yield* makeAutomationRetention;
-				yield* retention.runBatch(DateTime.toDate(yield* DateTime.now), 100);
-			}).pipe(
-				Effect.catchCause((cause) => Effect.logWarning("automation retention batch failed", cause)),
-			),
-	},
 	integrationsFrequentTask,
 	ingestionFrequentTask,
 	oauthConnectionsFrequentTask,
 	uploadsFrequentTask,
 	managedAssetsFrequentTask,
-	entityGraphFrequentTask,
 	userBootstrapFrequentTask,
 	pluginInstallationFrequentTask,
+	// The cleanups that drain a backlog run last, so they never hold up a reminder or a schedule.
+	{
+		name: "workflow-garbage-collection",
+		run: () =>
+			drainBatches(collectExpiredWorkflows()).pipe(
+				Effect.catchCause((cause) =>
+					Effect.logWarning("workflow garbage collection batch failed", cause),
+				),
+			),
+	},
+	{
+		name: "automations-retention",
+		run: () =>
+			Effect.gen(function* () {
+				const now = yield* DateTime.nowAsDate;
+				yield* drainBatches((yield* makeAutomationRetention).runBatch(now, 500));
+				yield* (yield* ScriptGarbageCollector).collect({ now, limit: 100, scheduled: true });
+			}).pipe(
+				Effect.catchCause((cause) => Effect.logWarning("automation retention batch failed", cause)),
+			),
+	},
+	entityGraphFrequentTask,
 ] satisfies ReadonlyArray<CronTask<never, unknown>>;
 
 type CronRequirements = Effect.Services<ReturnType<(typeof frequentCronTasks)[number]["run"]>>;

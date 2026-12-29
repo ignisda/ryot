@@ -58,6 +58,7 @@ const input = (pluginId: string) =>
 	({
 		subjectEntityId,
 		command: command(),
+		replaysGuarded: false,
 		properties: { value: "first" },
 		principal: { kind: "user", userId: owner },
 		reference: { owner: definitionOwner(pluginId), slug: SignalSchemaSlug.make("fixture.signal") },
@@ -234,20 +235,25 @@ describe("Signal emission PostgreSQL", () => {
 				);
 			}),
 	);
-	harness.effect("excludes disabled actors and recipients from new plans", () =>
-		Effect.gen(function* () {
-			const pluginId = yield* setup();
-			yield* (yield* DatabaseSession).run((db) =>
-				Effect.gen(function* () {
-					yield* db.update(tables.user).set({ disabledAt: DateTime.toDate(yield* DateTime.now) });
-					const result = yield* planSignal(input(pluginId));
-					expect(result.wasCreated).toBe(true);
-					expect(yield* db.select().from(tables.automationTrigger)).toHaveLength(1);
-					expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([]);
-					expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
-				}),
-			);
-		}),
+	harness.effect(
+		"excludes disabled recipients, storing an unheard signal only without a guard",
+		() =>
+			Effect.gen(function* () {
+				const pluginId = yield* setup();
+				yield* (yield* DatabaseSession).run((db) =>
+					Effect.gen(function* () {
+						yield* db.update(tables.user).set({ disabledAt: DateTime.toDate(yield* DateTime.now) });
+						const discarded = yield* planSignal({ ...input(pluginId), replaysGuarded: true });
+						expect(discarded).toMatchObject({ runs: [], wasCreated: false });
+						expect(yield* db.select().from(tables.automationTrigger)).toEqual([]);
+						const result = yield* planSignal(input(pluginId));
+						expect(result.wasCreated).toBe(true);
+						expect(yield* db.select().from(tables.automationTrigger)).toHaveLength(1);
+						expect(yield* db.select().from(tables.automationTriggerRecipient)).toEqual([]);
+						expect(yield* db.select().from(tables.scriptRun)).toEqual([]);
+					}),
+				);
+			}),
 	);
 	harness.effect("does not resolve a same-slug private signal through the recipient's plugin", () =>
 		Effect.gen(function* () {

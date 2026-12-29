@@ -126,6 +126,15 @@ describe("backup lifecycle", () => {
 						...managedAssetItemSchema,
 						label: manifestText("Attachment"),
 						description: "Managed attachment",
+						properties: {
+							...managedAssetItemSchema.properties,
+							purpose: {
+								description: "Purpose",
+								type: "string" as const,
+								label: manifestText("Purpose"),
+								validation: { required: true as const },
+							},
+						},
 					},
 				},
 			};
@@ -177,20 +186,19 @@ describe("backup lifecycle", () => {
 			const title = `Backup asset entity ${yield* randomUuid}`;
 			const sourceEntity = yield* createEntity(source.client, {
 				name: title,
-				properties: { title, attachment: sourceLocator },
+				properties: { title, attachment: { ...sourceLocator, purpose: "cover" } },
 				entitySchema: { slug: schemaId, owner: definitionOwner(installedPlugin.pluginId) },
 			});
 			expect((yield* getEntity(source.client, sourceEntity.id)).properties).toEqual({
 				title,
-				attachment: sourceLocator,
+				attachment: { ...sourceLocator, purpose: "cover" },
 			});
 
-			const sourceOwnershipError = yield* Effect.flip(
-				other.client.call((c) =>
+			expect(
+				yield* other.client.call((c) =>
 					c.uploads.resolveDownloads({ payload: { assets: [sourceLocator] } }),
 				),
-			);
-			assertTaggedError(sourceOwnershipError, "UploadBadRequest");
+			).toEqual([]);
 
 			const { bytes: archive } = yield* exportAndDownloadBackup(source.client);
 			const proof = yield* source.client.call((c) => c.account.deletionProof());
@@ -237,16 +245,18 @@ describe("backup lifecycle", () => {
 
 			expect(restoredEntity.name).toBe(sourceEntity.name);
 			expect(restoredEntity.entitySchemaSlug).toBe(schemaId);
-			expect(restoredEntity.properties).toEqual({ title, attachment: targetLocator });
+			expect(restoredEntity.properties).toEqual({
+				title,
+				attachment: { ...targetLocator, purpose: "cover" },
+			});
 			expect(targetLocator.type).toBe("s3");
 			expect(targetLocator.key).not.toBe(sourceLocator.key);
 
-			const targetOwnershipError = yield* Effect.flip(
-				other.client.call((c) =>
+			expect(
+				yield* other.client.call((c) =>
 					c.uploads.resolveDownloads({ payload: { assets: [targetLocator] } }),
 				),
-			);
-			assertTaggedError(targetOwnershipError, "UploadBadRequest");
+			).toEqual([]);
 			const resolved = yield* target.client.call((c) =>
 				c.uploads.resolveDownloads({ payload: { assets: [targetLocator] } }),
 			);

@@ -16,11 +16,12 @@ import type { ProviderDetailsRelatedEntityGroup } from "@ryot-io/plugin-backend-
 import { assert } from "@ryot-io/testing/assert";
 import { layer } from "@ryot-io/testing/effect-test";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
-import { and, eq } from "drizzle-orm";
-import { DateTime, Deferred, Effect, Fiber, Layer, Ref, Schema } from "effect";
+import { and, count, eq, like, sql } from "drizzle-orm";
+import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Ref, Schema } from "effect";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
+import { EntitiesRepository } from "#modules/entities/repository";
 import type { DomainLifecycleCommand } from "#modules/entities/write-context";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
 import {
@@ -59,6 +60,24 @@ const fixturePackage = (): NormalizedPlugin => {
 				name: { key: `test.${slug}` },
 				propertiesSchema: titleProperties,
 			})),
+			hooks: [
+				...source.manifest.hooks,
+				{
+					stage: "after",
+					frequency: "batch",
+					name: "Credits removed",
+					slug: "whiskey.credits-removed",
+					scriptSlug: "whiskey.automation",
+					targets: [
+						{
+							operation: "delete",
+							owner: { kind: "self" },
+							resource: "relationship",
+							relationshipSchemaSlug: "credits",
+						},
+					],
+				},
+			],
 			relationshipSchemas: [
 				...[
 					{ anchor: bottle, slug: "credits" },
@@ -117,6 +136,11 @@ const completed = (value: unknown) => ({
 	status: "completed" as const,
 });
 
+const executionDays = new Map([
+	["seed", 13],
+	["newer", 15],
+]);
+
 type PageResult = "fail" | SandboxExecutionResult;
 
 const labelInputs: ProviderRelatedInputs = {
@@ -158,7 +182,7 @@ const harness = Effect.fnUntraced(function* (
 			accountUserId: subject.userId,
 			initiator: { id: userId, kind: "user" },
 			executionId: AutomationExecutionId.make(`${scope}-${executionId}`),
-			occurredAt: executionId === "seed" ? "2026-10-13T00:00:00.000Z" : "2026-10-14T00:00:00.000Z",
+			occurredAt: `2026-10-${executionDays.get(executionId) ?? 14}T00:00:00.000Z`,
 		}),
 		writeContext: principal,
 	});
@@ -290,6 +314,45 @@ const harness = Effect.fnUntraced(function* (
 						.where(eq(tables.entity.id, entityId)),
 				)
 				.pipe(Effect.map(([row]) => row)),
+		commitSizes: (externalIdPrefix: string) =>
+			session
+				.run((db) =>
+					db
+						.select({ size: count() })
+						.from(tables.entity)
+						.where(like(tables.entity.externalId, `${externalIdPrefix}%`))
+						.groupBy(sql`${tables.entity}.xmin::text`),
+				)
+				.pipe(Effect.map((rows) => rows.map(({ size }) => size).sort((a, b) => a - b))),
+		/** Every relationship removal in the triggers a batch hook receives. */
+		removals: Effect.gen(function* () {
+			const triggers = yield* session.run((db) =>
+				db
+					.select({ payload: tables.automationTrigger.payload })
+					.from(tables.automationTrigger)
+					.where(like(tables.automationTrigger.executionId, `${scope}-%`)),
+			);
+			const entities = yield* session.run((db) =>
+				db
+					.select({ id: tables.entity.id, externalId: tables.entity.externalId })
+					.from(tables.entity),
+			);
+			const externalIds = new Map(entities.map(({ id, externalId }) => [id, externalId ?? ""]));
+			return triggers.flatMap(({ payload }) =>
+				payload?.operation === "batch" && payload.resource === "relationship"
+					? payload.items.flatMap((item) =>
+							item.operation === "delete" && item.population?.batch
+								? [
+										{
+											batch: item.population.batch,
+											externalId: externalIds.get(item.before.targetEntityId) ?? "",
+										},
+									]
+								: [],
+						)
+					: [],
+			);
+		}),
 	};
 });
 
@@ -303,6 +366,10 @@ const page = (
 	entities: ReadonlyArray<ReturnType<typeof related>>,
 	coverage: ProviderDetailsRelatedEntityGroup["coverage"],
 ) => completed({ entities, coverage });
+
+const longCast = Array.from({ length: 249 }, (_, index) =>
+	related(`cast-${String(index).padStart(3, "0")}`),
+);
 
 const labelOne = { externalId: "label-1", entitySchemaSlug: label };
 
@@ -485,6 +552,21 @@ layer(
 		}),
 	);
 
+	test.effect("writes a long page in short commits and sweeps once after all of them", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("long-page");
+			const anchor = yield* seedRoot(h);
+			yield* h.populate("refresh", "refresh", rootDetails([group([...longCast, related("keep")])]));
+
+			expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual([
+				...longCast.map(({ externalId }) => externalId),
+				"keep",
+			]);
+			expect(yield* h.commitSizes("cast-")).toEqual([49, 100, 100]);
+			expect((yield* h.stored("cast-248"))?.properties).toEqual({ title: "cast-248" });
+		}),
+	);
+
 	test.effect("never sweeps additive groups", () =>
 		Effect.gen(function* () {
 			const h = yield* harness("additive");
@@ -664,6 +746,74 @@ layer(
 				"newer-a",
 				"newer-b",
 			]);
+		}),
+	);
+
+	const interruptedSweep = Effect.fnUntraced(function* (
+		h: Effect.Success<ReturnType<typeof harness>>,
+		executionId: string,
+	) {
+		const anchor = yield* h.populate(
+			"seed",
+			"ensure",
+			rootDetails([group([...longCast, related("keep")])]),
+		);
+		const repository = yield* EntitiesRepository;
+		const commits = yield* Ref.make(0);
+		const refresh = h.populate(executionId, "refresh", rootDetails([group([related("keep")])]));
+		const stopped = yield* refresh.pipe(
+			Effect.provideService(EntitiesRepository, {
+				...repository,
+				// The page, then the first sweep commit, then the one that stops.
+				holdsRelatedPopulationGeneration: (entityId, generation) =>
+					Ref.updateAndGet(commits, (made) => made + 1).pipe(
+						Effect.flatMap((made) =>
+							made === 3
+								? Effect.die("the server stopped")
+								: repository.holdsRelatedPopulationGeneration(entityId, generation),
+						),
+					),
+			}),
+			Effect.exit,
+		);
+		expect(Exit.hasDies(stopped)).toBe(true);
+		expect(yield* h.credits(anchor)).toHaveLength(150);
+		return { anchor, refresh };
+	});
+
+	test.effect("a restarted attempt removes the rest and reports every removal once", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("restarted-sweep");
+			const { anchor, refresh } = yield* interruptedSweep(h, "refresh");
+			yield* refresh;
+
+			expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual(["keep"]);
+			const removals = yield* h.removals;
+			expect(removals.map(({ externalId }) => externalId).sort(compareCodeUnits)).toEqual(
+				longCast.map(({ externalId }) => externalId),
+			);
+			const batches = new Map(removals.map(({ batch }) => [batch.id, batch]));
+			expect(
+				[...batches.values()]
+					.map(({ beforeCount, deletedCount }) => ({ beforeCount, deletedCount }))
+					.sort((left, right) => right.beforeCount - left.beforeCount),
+			).toEqual([
+				{ beforeCount: 250, deletedCount: 100 },
+				{ beforeCount: 150, deletedCount: 100 },
+				{ beforeCount: 50, deletedCount: 49 },
+			]);
+		}),
+	);
+
+	test.effect("a restarted attempt leaves what a newer one wrote", () =>
+		Effect.gen(function* () {
+			const h = yield* harness("restarted-older");
+			const { anchor, refresh } = yield* interruptedSweep(h, "older");
+			yield* h.populate("newer", "refresh", rootDetails([group([related("newer-a")])]));
+
+			const error = yield* refresh.pipe(Effect.catchTag("DbError", Effect.die), Effect.flip);
+			expect(error.message).toBe("Provider population was superseded");
+			expect((yield* h.credits(anchor)).map(({ externalId }) => externalId)).toEqual(["newer-a"]);
 		}),
 	);
 

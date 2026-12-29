@@ -16,6 +16,7 @@ import {
 	join,
 	literal,
 	lte,
+	MAX_PAGE_ROWS,
 	not,
 	or,
 	type ParameterExpression,
@@ -43,7 +44,6 @@ import {
 	personalBestTypes,
 } from "./workout-records";
 
-export const workoutRecordPageSize = 100;
 const unorderedLast = 2147483647;
 
 /** Sets after `from` whose personal-best candidate may lie in one of `bounds`; callers recheck by kind. */
@@ -111,7 +111,7 @@ const recordRows = <Selection extends typeof recordSelection>(
 ) =>
 	selectedRows(event, {
 		selection,
-		limit: workoutRecordPageSize,
+		limit: MAX_PAGE_ROWS,
 		joins: [
 			join("inner", exercise, eq(column(event, "entityId"), column(exercise, "id"))),
 			join("inner", workout, eq(column(event, "sessionEntityId"), column(workout, "id"))),
@@ -159,7 +159,7 @@ export const workoutRecordCountsRecipe = (() => {
 		map: ({ exercises }) => Result.succeed(exercises.items),
 		queries: {
 			exercises: selectedRows(exercise, {
-				limit: workoutRecordPageSize,
+				limit: MAX_PAGE_ROWS,
 				orderBy: [ascending(column(exercise, "id"))],
 				where: inArray(column(exercise, "id"), inputParameters.list("exerciseIds")),
 				selection: {
@@ -180,20 +180,52 @@ export const workoutRecordCountsRecipe = (() => {
 	});
 })();
 
-/** The exercises' sets, each with the exercises it belongs to, in record order and pages of up to 100. */
-export const workoutRecordsRecipe = (() => {
-	const inputParameters = parameters({ fields: { exerciseIds: exercisesParameter } });
-	return defineRecipe({
-		parameters: inputParameters.schema,
-		map: ({ records }) => Result.succeed(records),
-		queries: {
-			records: recordRows(inputParameters.list("exerciseIds"), {
-				...recordSelection,
-				...foldEventSubjectSelection(event, fitnessFolds),
-			}),
+const setsParameters = parameters({
+	fields: {
+		exerciseIds: exercisesParameter,
+		ids: {
+			type: "array",
+			label: catalogMessage("query-parameter.events"),
+			description: "Sets to read, all of them when unset",
+			items: {
+				type: "string",
+				description: "Set ID",
+				label: catalogMessage("query-parameter.value"),
+			},
 		},
-	});
-})();
+	},
+});
+
+/** The exercises' sets, or only `ids` of them, each with the exercises it belongs to, page by page. */
+export const workoutRecordsRecipe = defineRecipe({
+	parameters: setsParameters.schema,
+	map: ({ records }) => Result.succeed(records),
+	queries: {
+		records: recordRows(
+			setsParameters.list("exerciseIds"),
+			{ ...recordSelection, ...foldEventSubjectSelection(event, fitnessFolds) },
+			setsParameters.whenSet("ids", inArray(column(event, "id"), setsParameters.list("ids"))),
+		),
+	},
+});
+
+/** The IDs of the exercises' sets, read without the workouts that `workoutRecordsRecipe` joins. */
+export const workoutRecordIdsRecipe = defineRecipe({
+	parameters: setsParameters.schema,
+	map: ({ recordIds }) => Result.succeed(recordIds),
+	queries: {
+		recordIds: selectedRows(event, {
+			limit: MAX_PAGE_ROWS,
+			orderBy: [ascending(column(event, "id"))],
+			selection: { id: selectedField(column(event, "id"), Schema.String) },
+			where: foldSubjectEventPredicate(event, {
+				folds: fitnessFolds,
+				events: exerciseFoldEvents,
+				subjects: setsParameters.list("exerciseIds"),
+			}),
+		}),
+	},
+});
 
 const bound = {
 	type: "number",
@@ -351,7 +383,7 @@ export const workoutStartsRecipe = (() => {
 		map: ({ workouts }) => Result.succeed(workouts),
 		queries: {
 			workouts: selectedRows(workout, {
-				limit: workoutRecordPageSize,
+				limit: MAX_PAGE_ROWS,
 				orderBy: [ascending(column(workout, "id"))],
 				selection: {
 					id: selectedField(column(workout, "id"), Schema.String),

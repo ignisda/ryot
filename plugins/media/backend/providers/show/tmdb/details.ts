@@ -77,14 +77,16 @@ const episodeOrderGroups = (orderData: UnknownRecord): ShowEpisodeOrder["groups"
 		}),
 	);
 
-const SEASON_APPEND_LIMIT = 20;
+// One season of a daily soap can answer with more than 1 MB, so a few seasons fill a request.
+const SEASON_APPEND_LIMIT = 5;
 
 const buildSeason = (
 	parentShowExternalId: string,
+	id: unknown,
 	seasonData: UnknownRecord,
 	sexualContent: null | boolean,
 ): null | ProviderDetailsChildEntity => {
-	const idValue = numberValue(seasonData["id"]);
+	const idValue = numberValue(id);
 	if (idValue === null || idValue <= 0) {
 		return null;
 	}
@@ -136,10 +138,43 @@ const buildSeason = (
 	};
 };
 
+const personIds = (people: unknown) =>
+	new Set(
+		recordsValue(people).flatMap((person) => {
+			const id = numberValue(person["id"]);
+			return id === null ? [] : [String(Math.trunc(id))];
+		}),
+	);
+
+const createGuestStarTally = () => {
+	const appearances = new Map<string, number>();
+	let hasEpisodes = false;
+	let everyEpisodeListed = true;
+	return {
+		inventory: () => ({
+			guestStarAppearances: appearances,
+			guestStarInventoryComplete: hasEpisodes && everyEpisodeListed,
+		}),
+		addSeason: (seasonData: UnknownRecord) => {
+			for (const episode of recordsValue(seasonData["episodes"])) {
+				hasEpisodes = true;
+				everyEpisodeListed &&= Array.isArray(episode["guest_stars"]);
+				for (const id of personIds(episode["guest_stars"])) {
+					appearances.set(id, (appearances.get(id) ?? 0) + 1);
+				}
+			}
+		},
+	};
+};
+
+const showSexualContent = (showData: UnknownRecord) =>
+	typeof showData["adult"] === "boolean" ? showData["adult"] : null;
+
 const buildDetailsResult = (
 	input: ProviderDetailsInput,
 	showData: UnknownRecord,
-	seasonDataList: readonly UnknownRecord[],
+	childEntities: readonly ProviderDetailsChildEntity[],
+	guestStars: ReturnType<typeof createGuestStarTally>,
 	episodeOrders: readonly ShowEpisodeOrder[],
 	genres: null | readonly string[],
 ): ProviderDetailsResult => {
@@ -152,38 +187,12 @@ const buildDetailsResult = (
 	if (!title) {
 		throw new Error("TMDB returned no name for this show");
 	}
-	const sexualContent = typeof showData["adult"] === "boolean" ? showData["adult"] : null;
-	const childEntities = seasonDataList.flatMap((season) => {
-		const child = buildSeason(input.externalId, season, sexualContent);
-		return child ? [child] : [];
-	});
 	const totalEpisodes = childEntities.reduce(
 		(count, season) => count + (season.childEntities?.length ?? 0),
 		0,
 	);
 	const voteAverage = numberValue(showData["vote_average"]);
 	const providerRating = voteAverage !== null && voteAverage > 0 ? voteAverage * 10 : null;
-	const currentRegularCast = new Set(
-		recordsValue(creditsData["cast"]).flatMap((person) => {
-			const id = numberValue(person["id"]);
-			return id === null ? [] : [String(Math.trunc(id))];
-		}),
-	);
-	const episodes = seasonDataList.flatMap((season) => recordsValue(season["episodes"]));
-	const guestStarAppearances = new Map<string, number>();
-	for (const episode of episodes) {
-		const episodeGuestStars = new Set(
-			recordsValue(episode["guest_stars"]).flatMap((person) => {
-				const id = numberValue(person["id"]);
-				return id === null ? [] : [String(Math.trunc(id))];
-			}),
-		);
-		for (const id of episodeGuestStars) {
-			guestStarAppearances.set(id, (guestStarAppearances.get(id) ?? 0) + 1);
-		}
-	}
-	const guestStarInventoryComplete =
-		episodes.length > 0 && episodes.every((episode) => Array.isArray(episode["guest_stars"]));
 	const hasAggregateCredits =
 		Array.isArray(aggregateCreditsData["cast"]) && Array.isArray(aggregateCreditsData["crew"]);
 	const people = hasAggregateCredits
@@ -191,7 +200,7 @@ const buildDetailsResult = (
 				aggregateCreditsData["cast"],
 				aggregateCreditsData["crew"],
 				showData["created_by"],
-				{ currentRegularCast, guestStarAppearances, guestStarInventoryComplete },
+				{ ...guestStars.inventory(), currentRegularCast: personIds(creditsData["cast"]) },
 			)
 		: [];
 	const hasCompanies =
@@ -209,9 +218,9 @@ const buildDetailsResult = (
 		properties: {
 			totalEpisodes,
 			episodeOrders,
-			sexualContent,
 			providerRating,
 			totalSeasons: childEntities.length,
+			sexualContent: showSexualContent(showData),
 			productionStatus: stringValue(showData["status"]),
 			...originalLanguageProperties(showData["original_language"], "tmdb"),
 			trailers: collectTrailers(showData["videos"]),
@@ -288,7 +297,10 @@ export const getTmdbShowDetails = (
 			return value === null ? [] : [{ id: season["id"], number: Math.trunc(value) }];
 		});
 		const seasonChunks = Array.chunksOf(listedSeasons, SEASON_APPEND_LIMIT);
-		const seasonDataList = (yield* Effect.forEach(seasonChunks, (seasons) =>
+		const sexualContent = showSexualContent(showData);
+		const guestStars = createGuestStarTally();
+		// A long show's raw answers can fill the script's memory, so keep only what is saved.
+		const seasonEntities = (yield* Effect.forEach(seasonChunks, (seasons) =>
 			tmdbGet(
 				host,
 				`/tv/${input.externalId}`,
@@ -310,12 +322,14 @@ export const getTmdbShowDetails = (
 								}),
 							);
 						}
+						guestStars.addSeason(seasonData);
 						// The root season list supplies the ID omitted from appended season responses.
-						return Effect.succeed({ ...seasonData, id });
+						const season = buildSeason(input.externalId, id, seasonData, sexualContent);
+						return Effect.succeed(season === null ? [] : [season]);
 					}),
 				),
 			),
-		)).flat();
+		)).flat(2);
 		const episodeOrderHeaders = recordsValue(episodeOrderListData["results"]).flatMap((entry) => {
 			const header = episodeOrderHeader(entry);
 			return header ? [header] : [];
@@ -331,7 +345,8 @@ export const getTmdbShowDetails = (
 		const genres = yield* collectGenreNames("TMDB genres", showData["genres"], genreName);
 		const details = yield* Effect.try({
 			catch: toMediaSandboxError,
-			try: () => buildDetailsResult(input, showData, seasonDataList, episodeOrders, genres),
+			try: () =>
+				buildDetailsResult(input, showData, seasonEntities, guestStars, episodeOrders, genres),
 		});
 		const externalIds = asRecord(showData["external_ids"]);
 		const imdbId = stringValue(externalIds?.["imdb_id"]);

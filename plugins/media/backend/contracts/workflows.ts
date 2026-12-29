@@ -106,6 +106,7 @@ export const MediaMonitoringTarget = Schema.Struct({
 
 export const MediaMonitoringTargetsActivityInput = Schema.Struct({
 	after: Schema.optional(Schema.String),
+	startedAt: Schema.optional(Schema.String),
 	limit: Schema.Number.pipe(
 		Schema.check(Schema.isInt()),
 		Schema.check(Schema.isGreaterThan(0)),
@@ -114,6 +115,7 @@ export const MediaMonitoringTargetsActivityInput = Schema.Struct({
 });
 
 export const MediaMonitoringTargetsActivityOutput = Schema.Struct({
+	startedAt: Schema.String,
 	nextCursor: Schema.NullOr(Schema.String),
 	items: Schema.Array(MediaMonitoringTarget),
 });

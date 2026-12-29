@@ -52,7 +52,7 @@ export const makeAssistantService = Effect.fn(function* (
 		session.transaction(
 			Effect.gen(function* () {
 				yield* resolveAccount(userId);
-				yield* admission.admitAccount(userId);
+				yield* admission.admitWriter(userId);
 				return yield* effect;
 			}),
 		);

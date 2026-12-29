@@ -1,7 +1,9 @@
 import type { UpgradeStatus } from "@ryot-io/contract/modules/upgrade-report/contract";
-import { index, serial, snakeCase, text, unique } from "drizzle-orm/pg-core";
+import type { Message } from "@ryot-io/i18n/message";
+import { index, jsonb, serial, snakeCase, text, unique } from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
+import { timestamptz } from "./timestamps";
 
 export const upgradeOutcome = snakeCase.table(
 	"upgrade_outcome",
@@ -12,9 +14,11 @@ export const upgradeOutcome = snakeCase.table(
 		operationId: text(),
 		admissionKey: text(),
 		name: text().notNull(),
+		occurredAt: timestamptz(),
 		seq: serial().primaryKey(),
 		sourceId: text().notNull(),
 		sourceKind: text().notNull(),
+		detail: jsonb().$type<Message>(),
 		status: text().notNull().$type<UpgradeStatus>(),
 		userId: text()
 			.notNull()

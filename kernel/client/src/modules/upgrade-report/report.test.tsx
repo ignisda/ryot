@@ -45,6 +45,8 @@ it.live("leads with the outcome and the records that need attention", () =>
 			rows: [
 				upgradeRow("Step 2", "attention", {
 					remedy: "imports",
+					detail: testMessage("Step 3"),
+					occurredAt: "2024-03-12T12:00:00.000Z",
 					reason: testMessage("Provider is offline"),
 				}),
 				upgradeRow("Morning run", "attention", { remedy: "preferences" }),
@@ -56,6 +58,8 @@ it.live("leads with the outcome and the records that need attention", () =>
 		expect(screen.queryByText("Pending")).toBeNull();
 		const [offline, run] = within(screen.getByRole("list")).getAllByRole("listitem");
 		expect(within(offline).getByText("Provider is offline")).toBeTruthy();
+		expect(within(offline).getByText("Step 3")).toBeTruthy();
+		expect(within(offline).getByText("Mar 12, 2024")).toBeTruthy();
 		expect(within(offline).getByRole("link", { name: "Import data" }).getAttribute("href")).toBe(
 			"/settings/import-data",
 		);

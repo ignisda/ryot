@@ -19,6 +19,7 @@ export * from "./definitions";
 export * from "./applications";
 export * from "./translations";
 export * from "./data-changes";
+export * from "./plugin-crons";
 export * from "./notifications";
 export * from "./derived-values";
 export * from "./user-lifecycle";

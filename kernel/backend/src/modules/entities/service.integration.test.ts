@@ -1116,8 +1116,16 @@ describe("EntitiesService committed lifecycle", () => {
 			...source,
 			entitySchemas: Array.from(source.entitySchemas, (definition) => ({
 				...definition,
-				propertiesSchema: mapPropertySchemaText(kernelSchema.propertiesSchema, (text) =>
-					typeof text === "string" ? { key: "test.kernel-property" } : text,
+				freshnessProperties: ["checkedAt"],
+				propertiesSchema: mapPropertySchemaText(
+					{
+						...kernelSchema.propertiesSchema,
+						fields: {
+							...kernelSchema.propertiesSchema.fields,
+							checkedAt: { type: "datetime", label: "Checked", description: "Checked" },
+						},
+					},
+					(text) => (typeof text === "string" ? { key: "test.kernel-property" } : text),
 				),
 			})).flatMap((definition) => [
 				definition,
@@ -1668,6 +1676,55 @@ describe("EntitiesService committed lifecycle", () => {
 		}),
 	);
 
+	const confirm = (id: string, day: number, title: string, isPopulated = true) => {
+		const confirmed = `2026-10-0${day}T00:00:00.000Z`;
+		return commitUpserts(
+			[
+				{
+					...providerUpsert("confirmed"),
+					properties: { title, checkedAt: confirmed },
+					populatedAt: isPopulated ? confirmed : null,
+				},
+			],
+			command(id),
+		);
+	};
+	harness.effect("stores when an entity was last confirmed without treating it as a change", () =>
+		Effect.gen(function* () {
+			yield* seedProvider;
+			const session = yield* DatabaseSession;
+			const row = session
+				.run((db) => db.select().from(tables.entity))
+				.pipe(Effect.map(([stored]) => stored));
+			yield* confirm("confirmed-stub", 1, "Same", false);
+			yield* confirm("confirmed-populated", 1, "Same");
+			const changes = (yield* changeTriggers).length;
+			const before = yield* row;
+			assert(before);
+			expect(before.populatedAt?.toISOString()).toBe("2026-10-01T00:00:00.000Z");
+
+			const [confirmed] = yield* confirm("confirmed-again", 2, "Same");
+			const stored = {
+				properties: { title: "Same", checkedAt: "2026-10-02T00:00:00.000Z" },
+				populatedAt: DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-02T00:00:00.000Z")),
+			};
+			expect(yield* row).toEqual({ ...before, ...stored });
+			expect(confirmed).toMatchObject({
+				...stored,
+				populatedAt: "2026-10-02T00:00:00.000Z",
+				updatedAt: before.updatedAt.toISOString(),
+			});
+			expect(yield* changeTriggers).toHaveLength(changes);
+
+			yield* confirm("confirmed-changed", 3, "Changed");
+			expect((yield* changeTriggers).length).toBeGreaterThan(changes);
+			expect(yield* row).toMatchObject({
+				contentGeneration: before.contentGeneration + 1,
+				properties: { title: "Changed", checkedAt: "2026-10-03T00:00:00.000Z" },
+			});
+		}),
+	);
+
 	harness.effect(
 		"preserves population stamps without emitting timestamp-only changes and replays the result",
 		() =>
@@ -2031,6 +2088,40 @@ describe("EntitiesService committed lifecycle", () => {
 						)
 						.pipe(Effect.flip),
 				).toEqual(new EntityBadRequest({ reason: { code: "asset-forbidden" } }));
+			}),
+		);
+
+		test.effect("saves an item that already names an image without a file", () =>
+			Effect.gen(function* () {
+				const changeSets = yield* ChangeSets;
+				const session = yield* DatabaseSession;
+				const created = yield* changeSets
+					.commit(ownerCreate(), command("missing-image-base"), { writer: kernelWriter(owner) })
+					.pipe(Effect.flatMap(savedEntity));
+				const properties = { title: "original", image: { type: "s3", key: "legacy/missing.png" } };
+				yield* session.run((db) =>
+					db
+						.update(tables.entity)
+						.set({ properties, updatedAt: sql`${tables.entity.updatedAt}` })
+						.where(eq(tables.entity.id, created.id)),
+				);
+				const saved = yield* changeSets
+					.commit(
+						{
+							entities: {
+								updates: [
+									entityUpdate({ ...created, properties }, "Changed", {
+										...properties,
+										title: "changed",
+									}),
+								],
+							},
+						},
+						command("missing-image-update"),
+						{ writer: kernelWriter(owner, definitionOwner(created.entitySchemaPluginId)) },
+					)
+					.pipe(Effect.flatMap(savedEntity));
+				expect(saved.properties).toEqual({ ...properties, title: "changed" });
 			}),
 		);
 

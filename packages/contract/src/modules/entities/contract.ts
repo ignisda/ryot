@@ -21,7 +21,10 @@ import {
 
 export const EntitiesGroup = HttpApiGroup.make("entities")
 	.add(
-		HttpApiEndpoint.post("populate", "/entities/populate", { payload: PopulateEntitiesBody })
+		HttpApiEndpoint.post("populate", "/entities/populate", {
+			payload: PopulateEntitiesBody,
+			error: EntityEnrichmentRefused.pipe(HttpApiSchema.status(409)),
+		})
 			.annotate(MutationPolicy, "demo-write")
 			.annotate(
 				OpenApi.Description,

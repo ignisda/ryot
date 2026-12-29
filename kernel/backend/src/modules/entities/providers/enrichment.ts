@@ -11,6 +11,7 @@ import { stableStringify } from "@ryot-io/ts-utils/json";
 import { generateId } from "better-auth";
 import { Effect } from "effect";
 
+import { refuseFullBacklog } from "#modules/entities/enrichment/backlog";
 import { explicitExecutionId } from "#modules/entities/enrichment/provider-operation";
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
 import { TranslationsService } from "#modules/entities/localization/service";
@@ -156,11 +157,7 @@ export const makeEntityEnrichmentService = Effect.gen(function* () {
 			);
 			return yield* accepted(entityPopulationExecutionId(entity.id, user.id, execution));
 		},
-		Effect.catchTag("SandboxRunError", (error) =>
-			error.kind === "resource-unavailable" && error.data?.code === "execution-limit"
-				? Effect.fail(refused("backlog-full"))
-				: Effect.die(error),
-		),
+		Effect.catchTag("SandboxRunError", refuseFullBacklog),
 	);
 
 	return { request };

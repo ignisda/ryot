@@ -42,10 +42,8 @@ release, a later minor and the next major, checking the profile, private plugin 
 health, entities, event, relationships, and reminder, and refuses on an earlier release.
 The same file's export test writes it when run with
 `RYOT_WRITE_GOLDEN_BACKUP=1 bun run --cwd kernel/backend test:integration src/modules/backups/golden.integration.test.ts`,
-and refuses to replace an existing file: delete it first. Regenerate it only on purpose, never to
-make a failing restore pass: until `v11.0.0` ships, when the archive format deliberately changes;
-afterwards it is frozen, a change that breaks it adds an upgrade step, and a release that changes the
-format adds its own fixture beside it.
+and refuses to replace an existing file. The fixture is frozen: a change that breaks it adds an
+upgrade step, and a release that changes the format adds its own fixture beside it.
 
 `profile.json` contains the name, image, plugin publisher and complete canonical user preferences. Export decodes the stored value; archive validation and historical restore reject malformed or incomplete preferences instead of filling missing fields.
 
@@ -66,9 +64,9 @@ snapshots. Non-reconstructible unmanaged dependencies also retain snapshots. Sou
 never select destination rows. Generated translation overlays, properties/assets belonging only
 to compact references, and events declared as transient user-state evidence are omitted.
 
-The timezone preference is restored like any other preference. The zone chosen at account creation
-does not make a restore target unclean; the archived preference replaces it. Other non-default
-account preferences still make the target unclean.
+The timezone and interface language are restored like any other preference. The app sets both from the
+device when an account is created or first opened, so they do not make a restore target unclean; the
+archived preferences replace them. Other non-default account preferences still make the target unclean.
 
 ## Streaming
 
@@ -169,6 +167,9 @@ notifications or reminders, and queues the restored plugins' fold rebuilds; the 
 commits. Entity, relationship and event inserts skip conflicting rows, so a duplicate archived ID
 returns fewer rows than were given and fails the restore (`duplicate_record_id` for events,
 `invalid_entry` otherwise); other tables fail on the unique violation.
+
+An export leaves out optional image and file locators that name no managed asset of the account, such as
+the files an upgrade from v10 could not copy. Restore still rejects a locator without an archived file.
 
 Export, restore, and Data import share property-reference and managed-asset handling from
 `modules/data-records`. Entity, entity-dependency, relationship, and event rows decode as the shared

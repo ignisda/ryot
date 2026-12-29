@@ -1,5 +1,6 @@
 export * as SecureRandom from "effect/crypto/SecureRandom";
 export {
+	Hash,
 	Array,
 	Clock,
 	Match,

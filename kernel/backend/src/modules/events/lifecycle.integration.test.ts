@@ -1449,6 +1449,43 @@ describe("Event lifecycle PostgreSQL", () => {
 		}),
 	);
 
+	withLayer(() =>
+		Layer.provideMerge(lifecycleDatabaseLayer(true), BunCrypto.layerSecureRandom),
+	).effect("edits an event that already names an image without a file", () =>
+		Effect.gen(function* () {
+			const repository = yield* EventsRepository;
+			const session = yield* DatabaseSession;
+			const eventId = EventId.make("missing-image-edit-event");
+			const image = { type: "s3", key: "legacy/missing.png" };
+			yield* session.transaction(
+				repository.createEvent(new WriteTransaction(), {
+					userId,
+					entityId,
+					id: eventId,
+					eventSchemaSlug,
+					eventSchemaPluginId: null,
+					properties: { image, rating: 1 },
+					propertiesSchema: { fields: {} },
+					occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(now)),
+					eventSchemaName: { key: "test.rating", namespace: "kernel" },
+				}),
+			);
+			yield* runChanges(
+				[
+					eventUpdate(
+						updateItem("missing-image-edit-event", {
+							properties: { remove: [], set: { rating: 2 } },
+						}),
+					),
+				],
+				command("missing-image-edit"),
+			);
+			expect(
+				(yield* repository.getEventSnapshot({ userId, eventId }))?.snapshot.properties,
+			).toEqual({ image, rating: 2 });
+		}),
+	);
+
 	workflowHarness.effect("orders a command's events by submission across workflow chunks", () =>
 		Effect.gen(function* () {
 			const { observer } = yield* LifecycleDatabase;

@@ -16,6 +16,7 @@ export const sendEmail = (input: { subject: string; recipient: string; element: 
 		const client = createTransport({
 			host: serverVariables.SERVER_SMTP_SERVER,
 			secure: serverVariables.SERVER_SMTP_SECURE,
+			requireTLS: !serverVariables.SERVER_SMTP_SECURE,
 			port: serverVariables.SERVER_SMTP_PORT ? Number(serverVariables.SERVER_SMTP_PORT) : undefined,
 			auth: serverVariables.SERVER_SMTP_USER
 				? { user: serverVariables.SERVER_SMTP_USER, pass: serverVariables.SERVER_SMTP_PASSWORD }

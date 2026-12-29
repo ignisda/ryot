@@ -93,6 +93,7 @@ const EntitySchemaDefinition = Schema.Struct({
 	mergeIdentityProperties: Schema.Array(Schema.String),
 	userState: Schema.optional(PluginEntityUserStatePolicy),
 	occursAtProperties: Schema.optional(Schema.Array(Schema.String)),
+	freshnessProperties: Schema.optional(Schema.Array(Schema.String)),
 });
 
 type EntitySchemaDefinition = typeof EntitySchemaDefinition.Type;
@@ -340,6 +341,26 @@ const validateDefinitionSource = (
 			if (type !== "date" && type !== "datetime" && type !== "string") {
 				throw new Error(
 					`Entity schema ${entitySchema.slug} occursAt property '${occursAt}' must be a declared date, datetime or string property`,
+				);
+			}
+		}
+		const freshnessProperties = entitySchema.freshnessProperties ?? [];
+		if (entitySchema.freshnessProperties?.length === 0) {
+			throw new Error(`Entity schema ${entitySchema.slug} declares no freshness properties`);
+		}
+		if (new Set(freshnessProperties).size !== freshnessProperties.length) {
+			throw new Error(`Entity schema ${entitySchema.slug} has duplicate freshness properties`);
+		}
+		for (const property of freshnessProperties) {
+			const declared = entitySchema.propertiesSchema.fields[property];
+			if (
+				(declared?.type !== "date" && declared?.type !== "datetime") ||
+				declared.immutable === true ||
+				uniqueMergeIdentityProperties.has(property) ||
+				occursAtProperties.includes(property)
+			) {
+				throw new Error(
+					`Entity schema ${entitySchema.slug} freshness property '${property}' must be a declared, mutable date or datetime property outside the merge identity and occursAt properties`,
 				);
 			}
 		}

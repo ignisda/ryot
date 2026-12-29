@@ -219,6 +219,10 @@ total when the source does not provide it; a continuation does not prove an exac
 - At `base`, return entity fields and child entities and skip fetching related data. The kernel
   ignores any `relatedEntityGroups` returned at `base`.
 - At `full`, return related groups as well.
+- Return every child entity. When they don't fit one 4 MB result, Ryot takes them
+  in parts and runs `details` again for each. Return the same children in the same order every
+  time: the kernel saves nothing until it has every part, and fails when the list changed between
+  two of them. One child must fit a result together with its parents and the details themselves.
 
 An entity schema may declare `refreshIntervalDays`, a positive integer. When a page shows an entity
 of that schema whose data is older than the interval, the kernel refreshes it from the provider,

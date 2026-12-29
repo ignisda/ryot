@@ -269,7 +269,7 @@ fn v8_accounting_contains_array_buffer_growth_without_the_allocator_cap() {
 }
 
 #[test]
-fn ordinary_host_waits_count_toward_script_deadline() {
+fn only_time_a_script_uses_itself_counts_toward_its_deadline() {
     let mut sidecar = support::spawn(Tier::Core, &[]);
     let limits = Limits {
         deadline_ms: 400,
@@ -286,13 +286,21 @@ fn ordinary_host_waits_count_toward_script_deadline() {
     sidecar.start_limited(
         "waits",
         "export default async (_input, host) => host.call('slow', null)",
-        limits,
+        limits.clone(),
     );
     let done = sidecar.finish("waits", |_, _| {
         std::thread::sleep(Duration::from_millis(800));
         json!("answered")
     });
-    assert_eq!(done.limit(), LimitKind::Deadline);
+    assert_eq!(done.value(), json!("answered"));
+
+    sidecar.start_limited(
+        "works",
+        "export default (_input, host) => { host.call('slow', null); for (;;); }",
+        limits,
+    );
+    let working = sidecar.finish("works", |_, _| json!("answered"));
+    assert_eq!(working.limit(), LimitKind::Deadline);
 }
 
 #[test]

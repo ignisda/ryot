@@ -9,7 +9,9 @@ sandbox entrypoint's default export is one definition: `defineOperation` (`/oper
 targets, options and `inputProjection`, from which `ryot plugin build` derives the hook. A provider's
 `operations` map each supported operation to a `run` typed by that operation's contract in
 `providerOperationContracts`; `defineProviderOperation(operation, run)` types a `run` written in
-another module. The kernel calls a provider with `{ operation, input }`.
+another module. The kernel calls a provider with `{ operation, input }`. The sandbox returns a
+`details` result whose children don't fit one result in parts (`providerDetailsPart` from
+`/details-parts`), running `details` once for each.
 
 `declarationFragment(defaultExport)` from `/declaration` is the build's view of a module: the
 authored manifest, or what a definition contributes to the manifest, as plain JSON. A public
@@ -207,10 +209,11 @@ lists each folded entity schema with the entity properties its subjects read, `e
 event schemas routed to the fold, each schema qualified by its owner, and `rollups` declares its
 rollup rows; `ryot plugin build` writes one manifest `folds` entry per subject. A run lists several
 subjects; `defineFold` builds the run from per-subject handlers, decoding stored and absorbed values
-strictly with `value`. `load` runs once per run with its
-subject IDs and the decoded subjects that replay, and its result reaches every handler.
+strictly with `value`, and returns outputs too large for one result in parts, running once for each.
+`load` runs once per run with its subject IDs and the decoded subjects that replay, and its result reaches every handler.
 `readFoldSubjects` reads the rows of several subjects given how many each has: subjects whose rows
-share a page together, and any other alone, so that no page scans another page's rows.
+share a page together, and any other alone with `readFoldRows`, which also reads subjects whose counts
+are unknown: it lists the IDs of their rows and loads each row once, in no particular order.
 `foldChangeImages` splits a change list.
 `foldSubjectEventPredicate` and `foldEventImageSelection` from `@ryot-io/plugin-kit/ryotql` read the events of a list of
 subjects as the kernel routes them; `foldEventSubjectSelection` adds the subjects each event belongs

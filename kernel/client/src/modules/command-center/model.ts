@@ -27,6 +27,7 @@ import {
 	schemaScope,
 } from "#/modules/library-search/views";
 import { settingsGroups } from "#/modules/settings/sections";
+import { HOME_HREF } from "#/modules/shell/destinations";
 
 const TOP_RESULT_LIMIT = 5;
 const PAGE_PREVIEW_LIMIT = 3;
@@ -122,6 +123,14 @@ export const destinationOptions = (input: {
 			scope: [destinationScope(destination.key)],
 			label: formatDisplayText(t, destination.name),
 		})),
+		{
+			group,
+			scope: null,
+			icon: "house",
+			href: HOME_HREF,
+			id: "kernel:home",
+			label: t(kernelMessage("client.shell.home")),
+		},
 		{
 			group,
 			scope: null,

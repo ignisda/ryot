@@ -137,6 +137,7 @@ export const DeviceRouteStubs = Layer.mergeAll(
 );
 
 export const arrangement: typeof ApplicationArrangement.Type = {
+	hidden: [],
 	revision: 3,
 	selection: null,
 	applicationId: "application-1",

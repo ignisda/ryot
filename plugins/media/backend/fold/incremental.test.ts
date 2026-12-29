@@ -56,21 +56,21 @@ const reads = (
 	return {
 		history: counted(history),
 		inventory: Effect.succeed(inventory),
-		runs: ({ runs, entityId }) =>
+		runs: ({ runs, entityIds }) =>
 			counted(
 				history.filter(
 					(event) =>
 						consumption(event) &&
-						event.entityId === entityId &&
+						entityIds.includes(event.entityId) &&
 						runs.some((run) => run === event.properties["sourceRun"]),
 				),
 			),
-		entity: ({ from, entityId }) =>
+		consumption: ({ from, entityIds }) =>
 			counted(
 				history.filter(
 					(event) =>
 						consumption(event) &&
-						event.entityId === entityId &&
+						entityIds.includes(event.entityId) &&
 						(from === null || time(event.occurredAt) >= time(from)),
 				),
 			),
@@ -85,11 +85,11 @@ const reads = (
 					)
 					.slice(0, limit),
 			),
-		completions: ({ until, entityId }) =>
+		completions: ({ until, entityIds }) =>
 			counted(
 				history.filter(
 					(event) =>
-						event.entityId === entityId &&
+						entityIds.includes(event.entityId) &&
 						event.eventSchemaSlug === "complete" &&
 						typeof event.properties["sourceRun"] !== "string" &&
 						time(event.occurredAt) <= time(until),
@@ -297,7 +297,9 @@ const episodic =
 			eventSchemaSlug: slug,
 			properties: {
 				consumptionBasis: { unit: "minutes", property: "runtime" },
+				...(next(5) === 0 ? { sourceRun: `run-${next(2)}` } : {}),
 				...(slug === "progress" ? { progressPercent: [50, 100][next(2)] ?? 100 } : {}),
+				...(next(2) === 0 ? { timeSpent: 10 * (1 + next(6)) } : {}),
 				...(next(4) === 0 ? { consumedOn: [["Netflix"], ["Plex"]][next(2)] ?? [] } : {}),
 			},
 		};
@@ -347,9 +349,52 @@ const episodeProgress = (index: number) => {
 	};
 };
 
+/** `history` after one random append, deletion, override or edit, or with `appends` always an append. */
+const withRandomEdit = (
+	next: (limit: number) => number,
+	id: string,
+	history: ReadonlyArray<FoldEvent>,
+	generate: Generator,
+	appends: boolean,
+): ReadonlyArray<FoldEvent> => {
+	const latest = history.reduce<null | string>(
+		(last, event) =>
+			last === null || time(event.occurredAt) > time(last) ? event.occurredAt : last,
+		null,
+	);
+	const target = history[next(Math.max(history.length, 1))];
+	const operation = appends || target === undefined ? 0 : next(6);
+	if (operation <= 1 || target === undefined) {
+		return [...history, generate(next, id, at(next, latest, operation === 0))];
+	}
+	if (operation === 2) {
+		return history.filter((event) => event.id !== target.id);
+	}
+	const derived = typeof target.properties["completionKey"] === "string";
+	if (operation === 3 && derived) {
+		return history.map((event) =>
+			event.id === target.id
+				? {
+						...event,
+						revision: event.revision + 1,
+						properties: { ...event.properties, dateUnknown: true },
+					}
+				: event,
+		);
+	}
+	const replaced = {
+		...generate(next, target.id, at(next, latest, false)),
+		...(derived ? { properties: target.properties, eventSchemaSlug: target.eventSchemaSlug } : {}),
+		revision: target.revision + 1,
+	};
+	return history.map((event) => (event.id === target.id ? replaced : event));
+};
+
 const compare = Effect.fnUntraced(function* (input: {
 	readonly seed: number;
 	readonly steps: number;
+	/** How many random edits one fold run sees at once. */
+	readonly edits: number;
 	readonly subject: Subject;
 	readonly generate: Generator;
 	readonly inventory?: ReadonlyArray<string>;
@@ -359,36 +404,11 @@ const compare = Effect.fnUntraced(function* (input: {
 	let full = yield* settle("full", input.subject, inventory, empty, [], { rows: 0 });
 	let incremental = full;
 	for (let index = 0; index < input.steps; index += 1) {
-		const history = full.history;
-		const latest = history.reduce<null | string>(
-			(last, event) =>
-				last === null || time(event.occurredAt) > time(last) ? event.occurredAt : last,
-			null,
-		);
-		const target = history[next(Math.max(history.length, 1))];
-		const operation = target === undefined ? 0 : next(6);
-		const id = `event-${input.seed}-${String(index).padStart(3, "0")}`;
-		let changed: ReadonlyArray<FoldEvent>;
-		if (operation <= 1 || target === undefined) {
-			changed = [...history, input.generate(next, id, at(next, latest, operation === 0))];
-		} else if (operation === 2) {
-			changed = history.filter((event) => event.id !== target.id);
-		} else if (operation === 3 && typeof target.properties["completionKey"] === "string") {
-			changed = history.map((event) =>
-				event.id === target.id
-					? {
-							...event,
-							revision: event.revision + 1,
-							properties: { ...event.properties, dateUnknown: true },
-						}
-					: event,
-			);
-		} else {
-			const replaced = {
-				...input.generate(next, target.id, at(next, latest, false)),
-				revision: target.revision + 1,
-			};
-			changed = history.map((event) => (event.id === target.id ? replaced : event));
+		let changed: ReadonlyArray<FoldEvent> = full.history;
+		const appends = input.edits > 1 && next(2) === 0;
+		for (let edit = 0; edit < input.edits; edit += 1) {
+			const id = `event-${input.seed}-${String(index * input.edits + edit).padStart(3, "0")}`;
+			changed = withRandomEdit(next, id, changed, input.generate, appends);
 		}
 		const replayed = yield* foldMediaHistory({
 			changes: null,
@@ -446,7 +466,16 @@ describe("incremental media history", () => {
 	])(
 		"settles and matches a full replay of $kind over random appends, past edits, deletes and overrides",
 		(input) =>
-			Effect.forEach(seeds, (seed) => compare({ ...input, seed, steps: 60 }), { discard: true }),
+			Effect.forEach(
+				seeds,
+				(seed) =>
+					compare({
+						...input,
+						seed,
+						...(seed % 2 === 0 ? { edits: 4, steps: 35 } : { edits: 1, steps: 60 }),
+					}),
+				{ discard: true },
+			),
 	);
 
 	it.effect(

@@ -6,7 +6,7 @@ import { SettingsSectionNav } from "#/modules/settings/section-nav";
 import { settingsGroups } from "#/modules/settings/sections";
 import { SettingsFrame } from "#/modules/settings/settings-frame";
 import { useDesktopEffect } from "#/modules/shell/breakpoint";
-import { HOME_HREF } from "#/modules/shell/destinations";
+import { START_HREF } from "#/modules/shell/destinations";
 
 export function SettingsIndex() {
 	const t = useT();
@@ -17,7 +17,7 @@ export function SettingsIndex() {
 	);
 
 	return (
-		<SettingsFrame backFallbackHref={HOME_HREF} title={t(kernelMessage("client.settings.title"))}>
+		<SettingsFrame backFallbackHref={START_HREF} title={t(kernelMessage("client.settings.title"))}>
 			<div data-testid="settings-index-sections">
 				<SettingsSectionNav
 					active={null}

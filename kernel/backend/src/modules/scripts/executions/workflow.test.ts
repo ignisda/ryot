@@ -983,6 +983,33 @@ it.effect("rejects divergence beyond index zero before a replay's generic script
 	});
 });
 
+it.effect("names the script's own failure when a replay ends before its journal does", () =>
+	Effect.gen(function* () {
+		const request = {
+			index: 0,
+			kind: "host" as const,
+			name: "getPluginConfig",
+			args: { args: [], capability: "getPluginConfig" as const },
+		};
+		const error = yield* Effect.flip(
+			validateWorkflowReplayEnvelope(
+				{
+					requests: [],
+					state: "failed",
+					journalLength: 1,
+					kind: "script-failure",
+					error: "Sandbox body returned with detached work",
+				},
+				[{ request, value: null }],
+				[],
+			),
+		);
+		expect(error.message).toContain(
+			"host:getPluginConfig: Sandbox body returned with detached work",
+		);
+	}),
+);
+
 it.effect("fails as infrastructure when the replay loaded a different journal length", () => {
 	const first = {
 		index: 0,
@@ -1466,6 +1493,53 @@ withLayer(() => inlineWorkflowLayer(inlineIds.ordering)).effect(
 			expect(replayJournalLengths).toEqual([0, 2]);
 		});
 	},
+);
+
+const interruptedId = testExecutionId("interrupted-workflow");
+
+withLayer(() => inlineWorkflowLayer(interruptedId)).effect(
+	"continues from what the host did for a replay whose sidecar stopped",
+	() =>
+		Effect.gen(function* () {
+			const calls = yield* WorkflowTestCalls;
+			const result = yield* runInlineWorkflow(interruptedId, (sandboxPayload) =>
+				calls
+					.record("replay-journal", sandboxPayload.journal)
+					.pipe(
+						Effect.as(
+							sandboxPayload.journal.length === 0
+								? {
+										...replayBase,
+										value: null,
+										inline: [cachedEntry(inlineFirst)],
+										interrupted: [inlineSecond, inlineThird],
+										pendingInline: [{ _tag: "Completed" as const, ...cachedEntry(inlineSecond) }],
+									}
+								: {
+										...replayBase,
+										inline: [],
+										pendingInline: [],
+										value: {
+											journalLength: 3,
+											output: { done: true },
+											state: "completed" as const,
+											requests: [inlineFirst, inlineSecond, inlineThird],
+										},
+									},
+						),
+					),
+			);
+			expect(result).toEqual({ done: true });
+			expect(yield* calls.entries("dispatched")).toEqual([2]);
+			expect(yield* calls.entries("replay-journal")).toEqual([
+				[],
+				[
+					cachedEntry(inlineFirst),
+					cachedEntry(inlineSecond),
+					{ request: inlineThird, value: { value: "written", state: "success" } },
+				],
+			]);
+		}),
 );
 
 const batchedScriptId = SandboxScriptId.make("workflow-script");

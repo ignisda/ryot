@@ -59,6 +59,7 @@ const mountEditor = (
 };
 
 const arrangement = {
+	hidden: [],
 	revision: 3,
 	selection: null,
 	active: ["seedlings"],
@@ -105,7 +106,7 @@ it.live("starts a new tracker and links to tracker management until there are ed
 		fireEvent.click(create);
 		expect(added).toEqual(["tracker"]);
 		expect(screen.getByRole("link", { name: "Manage trackers" }).getAttribute("href")).toBe(
-			"/trackers",
+			"/settings/trackers",
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Add Beds" }));
 		expect(screen.queryByRole("link", { name: "Manage trackers" })).toBeNull();

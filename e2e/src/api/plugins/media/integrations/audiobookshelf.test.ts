@@ -43,7 +43,9 @@ describe("Audiobookshelf integration", () => {
 
 			const http = yield* startFakeHttpServerScoped((url) => {
 				if (url.pathname === "/api/me") {
-					return Response.json({ mediaProgress: [{}] });
+					return Response.json({
+						mediaProgress: [{ progress: 0.42, isFinished: false, libraryItemId: "book-1" }],
+					});
 				}
 				if (url.pathname === "/api/me/items-in-progress") {
 					return url.searchParams.get("limit") === "1"
@@ -56,9 +58,6 @@ describe("Audiobookshelf integration", () => {
 								],
 							})
 						: new Response(null, { status: 404 });
-				}
-				if (url.pathname === "/api/me/progress/book-1") {
-					return Response.json({ progress: 0.42, isFinished: false });
 				}
 				return new Response(null, { status: 404 });
 			});
@@ -135,7 +134,6 @@ describe("Audiobookshelf integration", () => {
 
 			const paths = http.requests.map(({ path }) => path);
 			expect(paths).toContain("/api/me/items-in-progress");
-			expect(paths).toContain("/api/me/progress/book-1");
 			expect(
 				http.requests.every(({ headers }) => headers.authorization === "Bearer test-token"),
 			).toBe(true);

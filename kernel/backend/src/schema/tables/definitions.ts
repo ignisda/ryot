@@ -83,6 +83,7 @@ export const definitionEntitySchema = snakeCase.table(
 		icon: text().notNull(),
 		refreshIntervalDays: integer(),
 		occursAtProperties: text().array(),
+		freshnessProperties: text().array(),
 		browse: jsonb().$type<EntitySchemaBrowse>(),
 		restriction: jsonb().$type<EntityRestriction>(),
 		editor: jsonb().$type<EntityEditorDeclaration>(),

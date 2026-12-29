@@ -79,8 +79,7 @@ export class DataImportAdmission extends Context.Service<DataImportAdmission>()(
 					const payload = yield* payloads.describe({ scope, bytes, id: "admitted-data" });
 					const admitted = yield* database.transaction(
 						Effect.gen(function* () {
-							yield* admission.admitAccount(input.userId);
-							return yield* repository.admitDataSubmission({
+							const submission = yield* repository.admitDataSubmission({
 								digest,
 								payload,
 								runId: scope.runId,
@@ -90,6 +89,8 @@ export class DataImportAdmission extends Context.Service<DataImportAdmission>()(
 								inputSummary: { source: dataJsonSource },
 								uploadTokenHash: input.uploadTokenHash ?? null,
 							});
+							yield* admission.admitAccount(input.userId);
+							return submission;
 						}),
 					);
 					if (admitted.digest !== digest) {

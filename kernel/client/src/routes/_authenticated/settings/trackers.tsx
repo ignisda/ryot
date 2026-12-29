@@ -6,34 +6,29 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { AuthService } from "#/modules/auth/service";
 import { useIsDemoSession } from "#/modules/demo-protection";
-import { AppScreen } from "#/modules/shell/app-screen";
+import { SettingsFrame } from "#/modules/settings/settings-frame";
 import { TrackerList } from "#/modules/trackers/tracker-list";
 
-export const Route = createFileRoute("/_authenticated/trackers/")({ component: TrackersRoute });
+export const Route = createFileRoute("/_authenticated/settings/trackers")({
+	component: TrackersRoute,
+});
 
 function TrackersRoute() {
 	const t = useT();
 	const { server, runtime } = Route.useRouteContext();
 	const readOnly = useIsDemoSession(runtime.runSync(AuthService).session(server));
-	const label = t(kernelMessage("client.trackers.new"));
 	return (
-		<AppScreen
-			width="readable"
+		<SettingsFrame
+			backFallbackHref="/settings"
 			title={t(kernelMessage("client.trackers.title"))}
 			actions={
 				<Link to="/trackers/new" className={buttonClassName("primary", "md")}>
 					<AppIcon name="plus" />
-					{label}
-				</Link>
-			}
-			barActions={
-				<Link to="/trackers/new" className={buttonClassName("ghost", "sm")}>
-					<AppIcon name="plus" />
-					{label}
+					{t(kernelMessage("client.trackers.new"))}
 				</Link>
 			}
 		>
 			<TrackerList readOnly={readOnly} />
-		</AppScreen>
+		</SettingsFrame>
 	);
 }

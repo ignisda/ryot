@@ -84,7 +84,7 @@ lanes, and the sidecar only orders CPU, between interactive runs and all others.
 
 Every execution carries a lane, `interactive`, `requested` or `background`, chosen by its initiating backend path and never by script kind, context, archive data or host-call arguments. Provider search, plugin operations, HTTP writes and imports, and population or translation for an entity a live session is viewing are interactive; imports a person starts, and the populations and folds they queue, are requested; integrations, cron, user bootstrap and plugin installation are background. Fold jobs run in the lane of the write that queued them, but never as interactive. A repeated request for queued work raises it to the later request's lane. A plugin build declares on the lane its caller passes to `PluginSourceBuilder`. Child and kernel-child workflows, durable host calls and lifecycle writes inherit their parent's lane; before-stage and required after-stage automation runs use the lane of the command that created their trigger, and async after-stage runs are background. The lane is part of every lifecycle command's causation (persisted on automation triggers) and of the sandbox workflow, queue and translation payloads, so replay, recovery and restart keep it. A missing lane fails decoding. The admission lease uses the lane the run was reserved with, and the Rust run frame carries every other lane than interactive as background; Rust runs background workers at lower thread priority. The backend frame writer sends control frames first, then alternates host-result frames between lanes, interactive first. Because the sidecar preallocates each chunked message at its first part, the writer starts a chunked message only while those still in flight fit the sidecar's 64 MiB per-connection cap. Non-interactive messages leave 12 MiB of that free for one maximum interactive host result.
 
-On Linux, the launcher path is fixed at `/usr/local/libexec/ryot-sandbox-launcher`. The launcher, executable, and snapshots are fixed and root-owned; runtime UIDs are 1001/1002, with isolates running as UID 1002. Isolates are non-dumpable, have core dumps disabled and no environment, and inherit only the socket. Seccomp is mandatory. The daemon uses Landlock when supported. The launcher verifies pidfd identity and attestation before terminating a child; failure of a required control stops startup. On non-Linux systems, the sidecar runs from `dist/` and execution is explicitly unconfined.
+On Linux, the launcher path is fixed at `/usr/local/libexec/ryot-sandbox-launcher`. The launcher, executable, and snapshots are fixed and root-owned; runtime UIDs are 1001/1002, with isolates running as UID 1002. Isolates are non-dumpable, have core dumps disabled and no environment, and inherit only the socket. The daemon applies seccomp and Landlock unless the kernel reports that it does not implement them; a control that exists but fails stops startup. The launcher verifies process identity and attestation before terminating a child. On non-Linux systems, the sidecar runs from `dist/` and execution is explicitly unconfined.
 
 ## Capability Selection
 
@@ -106,6 +106,12 @@ Filesystem capabilities come from compiler-derived execution metadata, but metad
 Artifact reads use 1 MiB slices; scratch writes are limited to 256 KiB. Before decoding a write, the backend reserves the combined pending and committed scratch quota of 5 MiB. Cleanup runs on every exit. Harvest accepts only the exact named files reported as completed. After all manifest, directory, descriptor, and size checks pass, their pinned bytes go directly to workflow storage. The aggregate buffers are bounded by the 5 MiB scratch quota and fit within the per-run stack and staging allowance. Storage returns opaque handles. Consumers resolve a handle only against its trusted parent execution. Public results omit harvest metadata.
 
 ## Recovery
+
+A run that was not at fault when its process stopped never makes the host repeat work. A workflow run
+returns as interrupted, with its settled inline entries and the batch that was still settling, which
+the host finishes first; the workflow continues from them. A run without a journal fails as
+`external-uncertain` once it sent a request that is not safe to repeat. Only a run that had its host do
+nothing of the kind runs again, as described below.
 
 Recovery state, restart backoff and the healthy epoch belong to one process key, so a user-trust
 process failing affects only its owner's runs. `SandboxStateStore` holds sidecar recovery state with
@@ -147,6 +153,8 @@ Runtime and compiler limits are set by their owners, not environment settings. T
 | Isolate heap / external memory / CPU                                |               64 MiB / 16 MiB / 30 seconds |
 | Sandbox `executeRyotql` result                                      |                                      1 MiB |
 
+The replay timeout counts the processor time of the run's thread and the time the script idles with no host call in flight, such as a timer. Waiting for a processor or for the backend does not count, so a busy server never uses up a script's time; five minutes after the backend starts a run, it is cancelled whatever it is doing.
+
 External memory counts the buffers a script still holds: V8 collects garbage before a buffer that does not fit ends the run.
 
 Compiler memory is sampled proportional set size in the Linux production image, not a cgroup hard ceiling. Non-Linux development keeps process, timeout, and concurrency bounds without claiming portable memory enforcement. Calls beyond per-session concurrency wait; cumulative budgets still apply. Each host call takes a permit from host-call memory covering its decoded arguments and its result before decoding arguments. An inline batch takes its arguments first and its results once it is known to settle here, and defers when either wait passes 500 ms. When the reply is written, the permit shrinks to the size of its frame; it ends when the sidecar reports in a `hostResultTaken` frame that the isolate took the result, or when the reply is purged. The sidecar encodes one message of a run at a time, which bounds what arrives before a permit is granted. Every host capability declares its result bound, and the backend enforces an owner's limit where the value is produced. Sandbox `executeRyotql` results are cut to pages within the RyotQL `sandbox` page budget (`PAGE_BUDGET_BYTES` in `@ryot-io/ryotql/paging`), which also bounds that capability's result. Session registration and removal are identity-aware so replacement, expiry, interruption, or a late finalizer cannot evict a newer session.
@@ -165,9 +173,13 @@ ryot-sandboxd --generation <n> --snapshots <dir> --tier core|data|full [--trust 
 ```
 
 Startup verifies the tier snapshot against the digest manifest compiled into the binary, then on
-Linux applies Landlock and seccomp before V8 or any other thread starts. Only
-`ENOSYS` from the Landlock ABI probe permits automatic fallback to seccomp alone.
-The daemon reports this mode in `ready.seccompOnly` and the supervisor logs a warning.
+Linux applies Landlock and seccomp before V8 or any other thread starts. The daemon skips only what
+the kernel reports as unavailable: Landlock when its ABI probe returns `ENOSYS`, or `EOPNOTSUPP` because
+it is disabled at boot, and seccomp when `PR_GET_SECCOMP` returns `EINVAL`. A container policy that
+returns the same error has the same effect. Any other failure stops startup, and so does a Landlock that
+is disabled at boot on a kernel without seccomp, because the host can enable it. The daemon reports both
+in `ready.missingConfinement` and the supervisor logs a warning. Without seccomp, files and network are
+closed to an escaped isolate only as far as Landlock or UID 1002's permissions reach.
 Exit codes: 0 after the backend
 closes the socket or a drain completes, 64 usage, 65 protocol desync, 66 snapshot integrity, 70 an
 execution ignored termination (its handle is reported in a `fatal` frame first), 71 confinement.
@@ -222,9 +234,10 @@ CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID` acros
 Trace presence alone does not grant access: optional VMA naming and executable-path lookups remain denied.
 
 This tightens OS confinement. Source-built V8, its memory-corruption sandbox, pointer compression, and
-allocator replacement are not used; the syscall policy does not prevent every V8 exploit. An isolate
-escape reaches only the runs sharing its sidecar: one owner's runs for user trust, and trusted
-system code serving every user for system trust.
+allocator replacement are not used; the syscall policy does not prevent every V8 exploit. With
+seccomp, an isolate escape reaches only the runs sharing its sidecar: one owner's runs for user
+trust, and trusted system code serving every user for system trust. Without it, the escape can also
+signal the other sidecars, which share UID 1002.
 
 ## Launcher
 
@@ -233,6 +246,11 @@ On Linux the backend never runs `ryot-sandboxd` directly. The root-owned setuid
 clears the environment and other descriptors, sets `oom_score_adj` 1000, drops to UID/GID 1002, and
 executes the fixed installed sidecar and snapshots. `ryot-sandbox-launcher terminate <pid>` kills
 only a direct child of the caller that matches its root-owned launch attestation, through a pidfd.
+When `pidfd_open` is unavailable, on Linux before 5.3 or under a container policy that refuses it, the
+launcher rechecks the start time and signals the PID with effective UID 1002 and real UID 1003. The
+kernel then allows only processes of those UIDs: 1002 is reserved for sidecars, and 1003 must be unused,
+so that no other process can stop the launcher. The launcher refuses to start a sidecar there when the
+user namespace does not map UID 1003.
 
 `native/provision.sh <launcher> <sidecar> <snapshots>` installs the release artifacts at the fixed paths and
 creates the 1001/1002 accounts; the release image runs it as root, and `infrastructure/images/run.sh --sandbox`

@@ -1,4 +1,8 @@
-import type { ApplicationDestination } from "@ryot-io/contract/modules/applications/schemas";
+import {
+	type ApplicationDestination,
+	NAVIGATION_ENTRIES,
+	type NavigationEntry,
+} from "@ryot-io/contract/modules/applications/schemas";
 
 export const moveKey = (keys: readonly string[], fromIndex: number, toIndex: number) => {
 	if (fromIndex === toIndex || toIndex < 0 || toIndex >= keys.length) {
@@ -14,6 +18,9 @@ export const removeKey = (keys: readonly string[], key: string) =>
 
 export const addKey = (keys: readonly string[], key: string) =>
 	keys.includes(key) ? keys : [...keys, key];
+
+export const toggleEntry = (hidden: readonly NavigationEntry[], entry: NavigationEntry) =>
+	NAVIGATION_ENTRIES.filter((candidate) => hidden.includes(candidate) !== (candidate === entry));
 
 export const sameKeys = (left: readonly string[], right: readonly string[]) =>
 	left.length === right.length && left.every((key, index) => key === right[index]);

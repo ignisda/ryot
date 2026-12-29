@@ -21,9 +21,11 @@ export const upgradeRow = (
 ): UpgradeRow => ({
 	status,
 	key: label,
+	detail: null,
 	reason: null,
 	remedy: null,
 	entityId: null,
+	occurredAt: null,
 	label: testMessage(label),
 	...overrides,
 });

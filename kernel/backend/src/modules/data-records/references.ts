@@ -1,8 +1,9 @@
 import { type AssetLocator, ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import { isJsonObject, type JsonValue } from "@ryot-io/contract/schema/json";
-import type {
-	AppPropertyDefinition,
-	PropertySchema,
+import {
+	type AppPropertyDefinition,
+	isAppPropertyRequired,
+	type PropertySchema,
 } from "@ryot-io/contract/schema/property-schema";
 import { isObjectRecord, isUnknownArray } from "@ryot-io/ts-utils/predicates";
 import { Effect, Schema } from "effect";
@@ -108,6 +109,14 @@ export const collectEmbeddedEntityIds = (
 	records: Parameters<typeof collectEmbeddedReferenceIds>[0],
 ) => collectEmbeddedReferenceIds(records, "entity-id");
 
+const setOrDelete = (object: JsonObject, key: string, value: JsonValue | undefined) => {
+	if (value === undefined) {
+		delete object[key];
+	} else {
+		object[key] = value;
+	}
+};
+
 const mapPropertyReferences = <E, R>(
 	definition: AppPropertyDefinition<unknown>,
 	value: JsonValue,
@@ -158,12 +167,7 @@ export const mapReferences = <E, R>(
 		for (const [key, definition] of Object.entries(schema.fields)) {
 			const property = properties[key];
 			if (property !== undefined) {
-				const next = yield* mapPropertyReferences(definition, property, true, map);
-				if (next === undefined) {
-					delete mapped[key];
-				} else {
-					mapped[key] = next;
-				}
+				setOrDelete(mapped, key, yield* mapPropertyReferences(definition, property, true, map));
 			}
 		}
 		return mapped;
@@ -227,12 +231,13 @@ const rewritePropertyAssets = (
 	definition: AppPropertyDefinition<unknown>,
 	value: JsonValue,
 	locators: ReadonlyMap<string, AssetLocator>,
-): Effect.Effect<JsonValue, DataReferenceError> =>
+	unmapped: "fail" | "omit",
+): Effect.Effect<JsonValue | undefined, DataReferenceError> =>
 	Effect.gen(function* () {
 		if (definition.type === "object") {
 			if (definition.validation?.asset === true) {
 				const locator = readAssetLocator(value);
-				if (locator === null) {
+				if (locator === null || !isJsonObject(value)) {
 					return yield* new DataReferenceError({
 						code: "invalid_entry",
 						message: "Invalid managed asset locator",
@@ -243,13 +248,16 @@ const rewritePropertyAssets = (
 				}
 				const key = managedAssetLocatorKey(locator);
 				const replacement = locators.get(key);
-				if (replacement === undefined) {
+				if (
+					replacement === undefined &&
+					(unmapped === "fail" || isAppPropertyRequired(definition))
+				) {
 					return yield* new DataReferenceError({
 						code: "missing_reference_mapping",
 						message: `Missing asset reference mapping for '${key}'`,
 					});
 				}
-				return replacement;
+				return replacement && { ...value, ...replacement };
 			}
 			if (!isJsonObject(value)) {
 				return value;
@@ -258,7 +266,11 @@ const rewritePropertyAssets = (
 			for (const [key, child] of Object.entries(definition.properties)) {
 				const childValue = value[key];
 				if (childValue !== undefined) {
-					rewritten[key] = yield* rewritePropertyAssets(child, childValue, locators);
+					setOrDelete(
+						rewritten,
+						key,
+						yield* rewritePropertyAssets(child, childValue, locators, unmapped),
+					);
 				}
 			}
 			return rewritten;
@@ -266,23 +278,39 @@ const rewritePropertyAssets = (
 		if (definition.type === "array" && isUnknownArray(value)) {
 			const rewritten: JsonValue[] = [];
 			for (const item of value) {
-				rewritten.push(yield* rewritePropertyAssets(definition.items, item, locators));
+				const next = yield* rewritePropertyAssets(definition.items, item, locators, unmapped);
+				if (next !== undefined) {
+					rewritten.push(next);
+				}
+			}
+			const minimum = definition.validation?.minItems ?? 0;
+			if (rewritten.length < value.length && rewritten.length < minimum) {
+				return yield* new DataReferenceError({
+					code: "missing_reference_mapping",
+					message: `Missing asset reference mappings leave fewer than ${minimum} items in a list`,
+				});
 			}
 			return rewritten;
 		}
 		return value;
 	});
 
+/** `omit` leaves out an optional asset without a mapping instead of failing, unless its list needs it. */
 export const rewriteManagedAssetLocators = Effect.fn(function* (
 	value: JsonObject,
 	schema: PropertySchema<unknown>,
 	locators: ReadonlyMap<string, AssetLocator>,
+	unmapped: "fail" | "omit" = "fail",
 ) {
 	const rewritten: JsonObject = { ...value };
 	for (const [key, definition] of Object.entries(schema.fields)) {
 		const property = value[key];
 		if (property !== undefined) {
-			rewritten[key] = yield* rewritePropertyAssets(definition, property, locators);
+			setOrDelete(
+				rewritten,
+				key,
+				yield* rewritePropertyAssets(definition, property, locators, unmapped),
+			);
 		}
 	}
 	return rewritten;

@@ -1,6 +1,6 @@
 import { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecycle";
+import { IngestionPayload } from "@ryot-io/contract/modules/imports/ingestion";
 import {
-	SandboxExecutionGrants,
 	SandboxExecutionSubject,
 	SandboxScriptMetadata,
 } from "@ryot-io/contract/modules/scripts/schemas";
@@ -13,6 +13,13 @@ import {
 	ScriptPluginRevision,
 } from "#modules/scripts/authorization/principal";
 
+/** The stored files an execution's scripts may read, by key. A path on this server would not survive a restart. */
+const ScriptExecutionGrants = Schema.Struct({
+	artifactOwnerExecutionId: Schema.String,
+	files: Schema.optional(Schema.Record(Schema.String, IngestionPayload)),
+});
+export type ScriptExecutionGrants = typeof ScriptExecutionGrants.Type;
+
 export const ScriptExecutionWorkflowPayload = Schema.Struct({
 	input: JsonValue,
 	lane: ExecutionLane,
@@ -20,7 +27,7 @@ export const ScriptExecutionWorkflowPayload = Schema.Struct({
 	executionId: Schema.String,
 	subject: SandboxExecutionSubject,
 	startedAt: Schema.optional(Schema.String),
-	grants: Schema.optional(SandboxExecutionGrants),
+	grants: Schema.optional(ScriptExecutionGrants),
 	/** Set when the script runs as an operation: it returns `{ output, changes? }`. */
 	activity: Schema.optional(Schema.Literal(true)),
 	resolutionMode: Schema.Literals(["active", "exact"]),

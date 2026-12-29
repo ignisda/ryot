@@ -3,6 +3,7 @@ import { expect } from "bun:test";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
+import { isoUtcSql } from "./history-handoff-sql";
 import {
 	migrateLegacyHistory,
 	seedLegacyHistory,
@@ -249,16 +250,33 @@ withLayer(() => legacyDatabaseLayer("legacy_history_staging")).effect(
 
 				expect(
 					yield* connection.execute(
-						`SELECT source_id, status, entity_id FROM upgrade_outcome
-							WHERE source_id IN ('seen-complete', 'seen-custom', 'seen-present')
+						`SELECT source_id, status, entity_id, ${isoUtcSql("occurred_at")} AS "date"
+							FROM upgrade_outcome
+							WHERE source_id IN ('review-season', 'seen-complete', 'seen-custom', 'seen-present')
 							ORDER BY source_id`,
 						[],
 						undefined,
 					),
 				).toEqual([
-					{ status: "pending", entity_id: "show", source_id: "seen-complete" },
-					{ status: "omitted", source_id: "seen-custom", entity_id: "custom-show" },
-					{ status: "transferred", entity_id: "show-s1e1", source_id: "seen-present" },
+					{
+						status: "pending",
+						entity_id: "show",
+						source_id: "review-season",
+						date: "2024-01-04T10:00:00.000Z",
+					},
+					{
+						status: "pending",
+						entity_id: "show",
+						source_id: "seen-complete",
+						date: "2024-01-02T23:59:59.999Z",
+					},
+					{ date: null, status: "omitted", source_id: "seen-custom", entity_id: "custom-show" },
+					{
+						status: "transferred",
+						entity_id: "show-s1e1",
+						source_id: "seen-present",
+						date: "2024-01-05T23:59:59.999Z",
+					},
 				]);
 
 				yield* connection.executeRaw(buildReviewMigrationSql(mediaPluginId), []);

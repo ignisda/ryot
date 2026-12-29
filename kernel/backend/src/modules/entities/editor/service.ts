@@ -118,6 +118,7 @@ const editorReceipt = <A>(
 	CommitResult,
 	Unrecorded | { readonly response: A; readonly kind: "recorded" }
 > => ({
+	durable: true,
 	record: (result) => {
 		const value = written(result);
 		return value === null

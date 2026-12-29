@@ -139,8 +139,7 @@ export class AssistantProviderConfiguration extends Context.Service<AssistantPro
 			const revoke = Effect.fn(function* (userId: UserId, conversationId?: string) {
 				return yield* session.transaction(
 					Effect.gen(function* () {
-						yield* session.acquireUserWriteLock(userId);
-						yield* admission.admitAccount(userId);
+						yield* admission.admitWriter(userId);
 						return yield* clear(userId, conversationId);
 					}),
 				);
@@ -156,7 +155,6 @@ export class AssistantProviderConfiguration extends Context.Service<AssistantPro
 				return waiting;
 			});
 			const admit = Effect.fn(function* (userId: UserId, input: SubmitAssistantTurnBody) {
-				yield* session.acquireUserWriteLock(userId);
 				const current = yield* metadata(userId);
 				if (!current) {
 					return yield* unavailable();
@@ -233,8 +231,7 @@ export class AssistantProviderConfiguration extends Context.Service<AssistantPro
 				}
 				return yield* session.transaction(
 					Effect.gen(function* () {
-						yield* session.acquireUserWriteLock(userId);
-						yield* admission.admitAccount(userId);
+						yield* admission.admitWriter(userId);
 						const previous = yield* repository.find(userId);
 						const suppliedKey = validated.apiKey;
 						const waiting =
@@ -271,8 +268,7 @@ export class AssistantProviderConfiguration extends Context.Service<AssistantPro
 				yield* requireMutable(accessClass);
 				return yield* session.transaction(
 					Effect.gen(function* () {
-						yield* session.acquireUserWriteLock(userId);
-						yield* admission.admitAccount(userId);
+						yield* admission.admitWriter(userId);
 						yield* repository.remove(userId);
 						return yield* clear(userId);
 					}),

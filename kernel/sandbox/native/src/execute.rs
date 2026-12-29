@@ -594,16 +594,9 @@ impl Executor {
             })));
         }
         {
-            let clock = ThreadClock::current();
             let mut state = entry.state();
             state.isolate = Some(runtime.v8_isolate().thread_safe_handle());
-            state.meter = Some(Meter {
-                clock,
-                cpu_start: clock.elapsed(),
-                started: Instant::now(),
-                paused: Default::default(),
-                paused_since: None,
-            });
+            state.meter = Some(Meter::start(ThreadClock::current()));
             if state.stopping.is_some() {
                 state.terminate_isolate();
             }

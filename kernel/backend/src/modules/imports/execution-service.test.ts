@@ -1,12 +1,13 @@
 import { expect } from "bun:test";
 
+import type { IngestionRun } from "@ryot-io/contract/modules/imports/ingestion";
 import { IntegrationId, PluginId } from "@ryot-io/contract/schema/brands";
 import { it } from "@ryot-io/testing/effect-test";
-import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { Workflow } from "effect/workflow";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
+import { DeferredCompletions } from "#platform/jobs/completion";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
 import { uncountedUsageLayer } from "#testing/effect";
 import { makeWorkflowEngineTestLayer } from "#testing/workflow-engine.test-support";
@@ -49,35 +50,45 @@ for (const mode of ["removal", "quarantine"] as const) {
 			};
 			const dependencies = Layer.mergeAll(
 				uncountedUsageLayer,
+				Layer.succeed(DeferredCompletions, {
+					complete: ({ executionId }) =>
+						Effect.sync(() => {
+							events.push(`wake:${executionId}`);
+						}),
+				}),
 				WorkflowExecutionNotifications.layer,
 				ingestionTestDatabase(),
-				makeWorkflowEngineTestLayer({
-					interrupt: () =>
-						Effect.sync(() => {
-							events.push("interrupt");
-						}),
-					poll: (workflow, executionId) =>
+				makeWorkflowEngineTestLayer(
+					{
+						interrupt: () =>
+							Effect.sync(() => {
+								events.push("interrupt");
+							}),
+					},
+					({ executionId, workflowName }) =>
 						Effect.gen(function* () {
 							if (mode === "quarantine") {
-								events.push(`${workflow._tag}:${executionId}`);
-								return completed.has(executionId)
-									? Option.some(new Workflow.Complete({ exit: Exit.void }))
-									: Option.none();
+								events.push(`${workflowName}:${executionId}`);
+								return completed.has(executionId) ? "missing" : "active";
 							}
 							if (!polled) {
 								polled = true;
 								events.push("waiting");
 								yield* Deferred.succeed(waiting, undefined);
-								return Option.none();
+								return "missing";
 							}
 							events.push("join");
-							return Option.some(new Workflow.Complete({ exit: Exit.void }));
+							return "settled";
 						}),
-				}),
+				),
 				makeImportsRepositoryTestLayer({
 					hasStartedBatch: () => Effect.succeed(true),
 					getIngestionRunControl: () => Effect.sync(() => run),
 					listBatches: () => Effect.succeed([{ data: batch, result: null }]),
+					takeIntegrationTurns: () =>
+						Effect.succeed([
+							{ deferredName: "turn", executionId: "next-run", workflowName: "integration-run" },
+						]),
 					releaseIngestionPins: () =>
 						Effect.sync(() => {
 							events.push("clear-pins");
@@ -159,6 +170,7 @@ for (const mode of ["removal", "quarantine"] as const) {
 						"reconcile",
 						"close-activities",
 						"cancelled",
+						"wake:next-run",
 						"ProcessIntegrationRunWorkflow:run-1",
 					]);
 					expect(run.pins).not.toBeNull();
@@ -182,3 +194,67 @@ for (const mode of ["removal", "quarantine"] as const) {
 		}),
 	);
 }
+
+const executionOf = Effect.fn(function* (
+	run: Partial<IngestionRun>,
+	options: { readonly woken?: string[]; status: "active" | "missing" | "settled" },
+) {
+	const context = yield* Layer.build(
+		Layer.effect(IngestionExecution, IngestionExecution.make).pipe(
+			Layer.provide(
+				Layer.mergeAll(
+					uncountedUsageLayer,
+					Layer.succeed(DeferredCompletions, {
+						complete: ({ executionId }) => Effect.sync(() => options.woken?.push(executionId)),
+					}),
+					WorkflowExecutionNotifications.layer,
+					ingestionTestDatabase(),
+					Layer.mock(IngestionCaptures)({ retire: () => Effect.void }),
+					Layer.mock(ImportWorkflowPinning)({ release: () => Effect.void }),
+					makeImportsRepositoryTestLayer({
+						abortAdmission: () => Effect.succeed(true),
+						claimAdmissionAbort: () => Effect.succeed(true),
+						getIngestionRunControl: () => Effect.succeed(ingestionTestRun(run)),
+						takeIntegrationTurns: () =>
+							Effect.succeed([
+								{ deferredName: "turn", executionId: "next-run", workflowName: "integration-run" },
+							]),
+					}),
+					makeWorkflowEngineTestLayer({}, () => Effect.succeed(options.status)),
+				),
+			),
+		),
+	);
+	return Context.get(context, IngestionExecution);
+});
+
+it.effect("counts only an open run whose workflow ended as abandoned", () =>
+	Effect.gen(function* () {
+		const isAbandoned = Effect.fn(function* (
+			run: Partial<IngestionRun>,
+			status: "active" | "missing" | "settled",
+		) {
+			const execution = yield* executionOf(run, { status });
+			return yield* execution.isAbandoned(ingestionTestScope);
+		});
+		for (const status of ["pending", "running", "cancelling"] as const) {
+			expect(yield* isAbandoned({ status }, "settled")).toBe(true);
+			expect(yield* isAbandoned({ status }, "missing")).toBe(false);
+			expect(yield* isAbandoned({ status }, "active")).toBe(false);
+		}
+		expect(yield* isAbandoned({ status: "completed" }, "settled")).toBe(false);
+	}),
+);
+
+it.effect("wakes the next delivery when one that was never admitted is aborted", () =>
+	Effect.gen(function* () {
+		const woken: string[] = [];
+		const integrationId = IntegrationId.make("integration-1");
+		const execution = yield* executionOf(
+			{ plan: null, integrationId, status: "cancelling" },
+			{ woken, status: "missing" },
+		);
+		expect(yield* execution.abortAdmission(ingestionTestScope)).toBe(true);
+		expect(woken).toEqual(["next-run"]);
+	}),
+);

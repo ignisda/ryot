@@ -172,6 +172,7 @@ const makeServiceLayer = (
 				contentGeneration: 1,
 				checkAfter: storedAt,
 				populatedAt: storedAt,
+				interestUntil: storedAt,
 				relatedPopulatedAt: null,
 				collectionOrderRevision: 0,
 				completeAssetGeneration: null,

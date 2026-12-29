@@ -3,11 +3,13 @@ import { expect } from "bun:test";
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { AutomationExecutionId, EntitySchemaSlug, PluginId } from "@ryot-io/contract/schema/brands";
+import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
+import { sortBy } from "@ryot-io/ts-utils/lodash";
 import { and, eq } from "drizzle-orm";
 import { DateTime, Effect, Exit, Layer, Schema } from "effect";
 
@@ -148,6 +150,7 @@ const setup = Effect.gen(function* () {
 		readonly mode?: "ensure" | "refresh";
 		readonly details: Effect.Effect<unknown>;
 		readonly occurredAt?: DomainLifecycleCommand["occurredAt"];
+		readonly nextPart?: Effect.Effect<unknown, SandboxRunError>;
 	}) => {
 		return runPopulationAttempt(
 			{
@@ -172,13 +175,11 @@ const setup = Effect.gen(function* () {
 				resolveRelatedInputs: () => Effect.die("unused"),
 				processProviderResolve: () => Effect.die("unused"),
 				preRegisterProviderImport: () => Effect.die("unused"),
-				processSandbox: () =>
-					Effect.map(input.details, (value) => ({
-						value,
-						logs: [],
-						error: null,
-						status: "completed" as const,
-					})),
+				processSandbox: (_payload, _executionId, _level, continuation) =>
+					Effect.map(
+						continuation === undefined ? input.details : (input.nextPart ?? Effect.die("unused")),
+						(value) => ({ value, logs: [], error: null, status: "completed" as const }),
+					),
 			}),
 		);
 	};
@@ -317,6 +318,75 @@ harness.effect(
 				expect(refreshed?.id).toBe(child.id);
 			}
 		}),
+);
+
+const part = (externalId: string, leaves: readonly string[] = []): JsonValue => ({
+	externalId,
+	name: externalId,
+	entitySchemaSlug: "part",
+	properties: { title: externalId },
+	expectedChildEntitySchemaSlug: "part",
+	childEntities: leaves.map((leaf) => part(leaf)),
+});
+const tree = (...childEntities: JsonValue[]) => ({
+	childEntities,
+	name: "Bottle",
+	properties: { title: "Tree" },
+	expectedChildEntitySchemaSlug: "part",
+});
+
+harness.effect("removes only the children that no part of a refresh in parts holds", () =>
+	Effect.gen(function* () {
+		const { entity, populate, relationships } = yield* setup;
+		const edges = Effect.gen(function* () {
+			const rows = [
+				...(yield* relationships("bottle-part")),
+				...(yield* relationships("part-part")),
+			];
+			const names = new Map<string, string>();
+			for (const externalId of ["root", "a", "b", "c", "x", "y", "z"]) {
+				const row = yield* entity(externalId);
+				if (row) {
+					names.set(row.id, externalId);
+				}
+			}
+			return sortBy(
+				rows.map(({ sourceEntityId, targetEntityId }) =>
+					[sourceEntityId, targetEntityId].map((id) => names.get(id)).join("-"),
+				),
+			);
+		});
+		yield* populate({
+			level: "base",
+			executionId: "parts-base",
+			details: given(tree(part("a", ["x", "y"]), part("b"))),
+		});
+		const before = ["a-x", "a-y", "root-a", "root-b"];
+		expect(yield* edges).toEqual(before);
+		const refresh = {
+			level: "full",
+			mode: "refresh",
+			details: given({ ...tree(part("a", ["x"])), childContinuation: ["a", "x"] }),
+		} as const;
+
+		yield* Effect.flip(
+			populate({
+				...refresh,
+				executionId: "parts-failed",
+				nextPart: Effect.fail(
+					new SandboxRunError({ kind: "script-failure", message: "Source is unavailable" }),
+				),
+			}),
+		);
+		expect(yield* edges).toEqual(before);
+
+		yield* populate({
+			...refresh,
+			executionId: "parts-refresh",
+			nextPart: given(tree(part("a", ["z"]), part("c"))),
+		});
+		expect(yield* edges).toEqual(["a-x", "a-z", "root-a", "root-c"]);
+	}),
 );
 
 harness.effect(

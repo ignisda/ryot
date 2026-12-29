@@ -5,7 +5,6 @@ import {
 } from "@ryot-io/contract/errors";
 import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecycle";
 import type { SandboxBoundaryReason } from "@ryot-io/contract/modules/scripts/boundary-reason";
-import type { SandboxExecutionGrants } from "@ryot-io/contract/modules/scripts/schemas";
 import type { SandboxHostCapability } from "@ryot-io/contract/modules/scripts/wire";
 import { isJsonValue, type JsonValue } from "@ryot-io/contract/schema/json";
 import type { SandboxHostImplementationMap as SdkSandboxHostImplementationMap } from "@ryot-io/plugin-backend-sdk/core";
@@ -28,6 +27,13 @@ export type SandboxHostImplementationMap = SdkSandboxHostImplementationMap<Sandb
 export type BoundHostFunction = (
 	args: ReadonlyArray<unknown>,
 ) => Effect.Effect<unknown, SandboxHostError | Schema.SchemaError>;
+
+/** The files one run may open, at paths on this server that hold only while the run lasts. */
+export type SandboxExecutionGrants = {
+	readonly artifactPath?: string;
+	readonly artifactOwnerExecutionId?: string;
+	readonly namedArtifactPaths?: Readonly<Record<string, string>>;
+};
 
 export type SandboxInlineDurableHost = {
 	readonly capabilities: ReadonlyArray<SandboxHostCapability>;

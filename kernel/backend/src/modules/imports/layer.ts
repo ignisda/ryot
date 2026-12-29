@@ -134,6 +134,7 @@ export const ImportsServiceLive = ImportsService.layer.pipe(
 			ImportsRepository.layer,
 			UploadServicesLive,
 			SourceCatalog.layer,
+			IngestionCaptures.layer,
 			ImportSourceStateStore.layer,
 			ImportWorkflowPinningLive,
 			DataImportAdmissionLive,

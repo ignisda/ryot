@@ -33,6 +33,7 @@ import {
 } from "#modules/definitions/catalog";
 import { publishDerivedDataUpdated } from "#modules/live-updates/publish";
 import { INSERT_BATCH_ROWS, insertRows } from "#platform/db/insert-many";
+import { jsonbDigest } from "#platform/db/jsonb-digest";
 import { DatabaseSession } from "#platform/db/session";
 import { writeState, type WriteTransaction } from "#platform/db/write-transaction";
 import { JobQueue, LANE_PRIORITY, makeJobKind } from "#platform/jobs/queue";
@@ -282,8 +283,12 @@ export const foldRuns = (fold: CatalogFold) => fold.isEffective && fold.unresolv
 
 const EMPTY_FOLD_SIGNATURE = { folds: [], relationships: [] };
 
+/** A source map changes with files the script does not run, so it is left out. */
+const codeHash = (compiledCode: SQL) =>
+	sql`encode(sha256(convert_to(regexp_replace(${compiledCode}, ${"\n//# sourceMappingURL=[^\n]*\n?$"}, ''), 'UTF8')), 'hex')`;
+
 /**
- * What decides a user's plugin's fold outputs: each fold it can run with its declaration, script hash,
+ * What decides a user's plugin's fold outputs: each fold it can run with its declaration, code hash,
  * the definitions of the event schemas it folds and of the entity properties it reads, whatever their
  * owner, and its projected relationship schemas. Only its own event schemas' projections count, since
  * only those are its outputs. A fold that does not run, dormant or of a hidden plugin, is left out, so
@@ -292,7 +297,7 @@ const EMPTY_FOLD_SIGNATURE = { folds: [], relationships: [] };
 const foldSignature = (
 	catalog: UserCatalog,
 	pluginId: string,
-	scriptHashes: ReadonlyMap<string, string>,
+	codeHashes: ReadonlyMap<string, string>,
 ) => ({
 	relationships: catalog.relationshipSchemas
 		.filter((row) => row.pluginId === pluginId && row.projection !== null)
@@ -303,7 +308,7 @@ const foldSignature = (
 			const { events, subject, rollups, scriptSlug, entityProperties } = fold;
 			return {
 				declaration: { events, subject, rollups, scriptSlug, entityProperties },
-				scriptHash: scriptHashes.get(identityTupleKey(fold.pluginRevisionId, scriptSlug)) ?? null,
+				codeHash: codeHashes.get(identityTupleKey(fold.pluginRevisionId, scriptSlug)) ?? null,
 				properties: entityProperties.map(({ owner, properties, entitySchemaSlug }) =>
 					foldOwnedRows(fold, catalog.entitySchemas, owner, entitySchemaSlug).map(
 						({ propertiesSchema }) =>
@@ -779,14 +784,21 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 				const entityId = entity.id;
 				const rows = yield* session.run((db) =>
 					db.execute<{ userId: string; entityId: string }>(
-						sql`select distinct v.user_id as "userId", v.subject_entity_id as "entityId"
+						sql`with related as (
+							select user_id, entity_id, session_entity_id from event
+							where entity_id = ${entityId} or session_entity_id = ${entityId}
+						)
+						select v.user_id as "userId", v.subject_entity_id as "entityId"
 						from derived_value v
 						where v.kind = 'subject' and v.subject_entity_id = ${entityId}
 						union
-						select distinct v.user_id, v.subject_entity_id
-						from event e join derived_value v on v.subject_entity_id in (e.entity_id, e.session_entity_id)
-							and v.user_id = e.user_id and v.kind = 'subject'
-						where e.entity_id = ${entityId} or e.session_entity_id = ${entityId}`,
+						select v.user_id, v.subject_entity_id
+						from (
+							select user_id, entity_id as id from related
+							union
+							select user_id, session_entity_id from related
+						) subject join derived_value v on v.subject_entity_id = subject.id
+							and v.user_id = subject.user_id and v.kind = 'subject'`,
 						"objects",
 					),
 				);
@@ -858,8 +870,8 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 				const hashes =
 					scripts.length > 0
 						? yield* session.run((db) =>
-								db.execute<{ slug: string; revisionId: string; contentHash: string }>(
-									sql`select s.slug, s.plugin_revision_id as "revisionId", s.content_hash as "contentHash"
+								db.execute<{ slug: string; codeHash: string; revisionId: string }>(
+									sql`select s.slug, s.plugin_revision_id as "revisionId", ${codeHash(sql`s.compiled_code`)} as "codeHash"
 									from sandbox_script s join jsonb_to_recordset(${JSON.stringify(scripts)}::jsonb)
 										as f(slug text, "revisionId" text)
 										on s.plugin_revision_id = f."revisionId" and s.slug = f.slug`,
@@ -867,27 +879,27 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 								),
 							)
 						: [];
-				const scriptHashes = new Map(
-					hashes.map((row) => [identityTupleKey(row.revisionId, row.slug), row.contentHash]),
+				const codeHashes = new Map(
+					hashes.map((row) => [identityTupleKey(row.revisionId, row.slug), row.codeHash]),
 				);
 				const changed = yield* session.run((db) =>
 					db.execute<{ pluginId: string }>(
 						sql`with computed as (
-							select * from jsonb_to_recordset(${JSON.stringify(
+							select c."pluginId", ${jsonbDigest(sql`c.signature`)} as hash from jsonb_to_recordset(${JSON.stringify(
 								pluginIds.map((pluginId) => ({
 									pluginId,
-									signature: foldSignature(userCatalog, pluginId, scriptHashes),
+									signature: foldSignature(userCatalog, pluginId, codeHashes),
 								})),
 							)}::jsonb) as c("pluginId" text, signature jsonb)
 						), recorded as (
-							insert into derived_fold_signature as d (user_id, plugin_id, signature)
-							select ${userCatalog.userId}, c."pluginId", c.signature from computed c order by 2
-							on conflict (user_id, plugin_id) do update set signature = excluded.signature
-							where d.signature is distinct from excluded.signature
+							insert into derived_fold_signature as d (user_id, plugin_id, signature_hash)
+							select ${userCatalog.userId}, c."pluginId", c.hash from computed c order by 2
+							on conflict (user_id, plugin_id) do update set signature_hash = excluded.signature_hash
+							where d.signature_hash <> excluded.signature_hash
 						)
 						select c."pluginId" from computed c
 						left join derived_fold_signature d on d.user_id = ${userCatalog.userId} and d.plugin_id = c."pluginId"
-						where coalesce(d.signature, ${JSON.stringify(EMPTY_FOLD_SIGNATURE)}::jsonb) is distinct from c.signature
+						where coalesce(d.signature_hash, ${jsonbDigest(sql`${JSON.stringify(EMPTY_FOLD_SIGNATURE)}::jsonb`)}) <> c.hash
 						order by 1`,
 						"objects",
 					),
@@ -912,7 +924,7 @@ export class FoldMarks extends Context.Service<FoldMarks>()(
 						select d.subject_entity_id from derived_value d
 						join ${input} r on d.user_id = r."userId" and d.plugin_id = r."pluginId"
 						where d.kind = 'subject'
-					) order by id for no key update`),
+					) order by id collate "C" for no key update`),
 				);
 				yield* session.run((db) =>
 					db.execute(sql`update derived_value v set status = 'pending', replay = true,

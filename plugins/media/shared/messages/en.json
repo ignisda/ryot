@@ -2644,6 +2644,7 @@
 		"message": "Your Ryot server isn't allowed to connect to {service} at this address. If it's on your own network, the server administrator needs to allow it.",
 		"description": "{service} is the name of the service, such as Plex."
 	},
+	"service-failure.history-off": "Your YouTube watch history is turned off. Turn it on so Ryot can record what you watch and play.",
 	"service-failure.refused-cookie": {
 		"message": "{service} didn't accept the cookie. Copy a new one.",
 		"description": "{service} is YouTube or YouTube Music."
@@ -2973,6 +2974,7 @@
 	"import-failure.malformed-item": "Couldn't read this entry.",
 	"import-failure.no-identifier": "This entry has no ID Ryot can match to a title.",
 	"import-failure.fetch-failed": "Couldn't load this entry's details from the source.",
+	"import-failure.video-gone": "This video is no longer available, so Ryot can't tell if it was watched to the end.",
 	"import-failure.no-episode": "No season or episode number could be found for the show.",
 	"import-failure.too-large": "The record is too large to import.",
 	"import-failure.unresolved-season": "Couldn't find season {season, number} of the show.",

@@ -9,6 +9,7 @@ import {
 	type SandboxWorkflowReference,
 } from "@ryot-io/plugin-backend-sdk/core";
 import { declarationFragment } from "@ryot-io/plugin-backend-sdk/declaration";
+import { providerDetailsPart } from "@ryot-io/plugin-backend-sdk/details-parts";
 import {
 	configureSandboxFilesystem,
 	type SandboxFilesystemBinding,
@@ -415,12 +416,23 @@ const selectProviderOperation = (
 		),
 		Effect.flatMap(({ input, operation }) => {
 			const run = hasOwn(operations, operation) ? operations[operation] : undefined;
-			return isSandboxRun(run) && arrayIncludes(declared, operation)
-				? Effect.succeed({ input, execution: { ...providerOperationContracts[operation], run } })
-				: Effect.fail({
-						phase: "input",
-						error: "Provider does not declare operation " + operation,
-					} satisfies RunnerPhaseFailure);
+			if (!isSandboxRun(run) || !arrayIncludes(declared, operation)) {
+				return Effect.fail({
+					phase: "input",
+					error: "Provider does not declare operation " + operation,
+				} satisfies RunnerPhaseFailure);
+			}
+			const execution = { ...providerOperationContracts[operation], run };
+			if (operation !== "details" || !isJsonObject(input)) {
+				return Effect.succeed({ input, execution });
+			}
+			const { continuation, ...details } = input;
+			return Effect.succeed({
+				execution,
+				input: details,
+				validateOutput: (value: unknown, limitBytes: number) =>
+					providerDetailsPart(value, continuation, limitBytes),
+			});
 		}),
 	);
 
@@ -809,6 +821,7 @@ const createHost = (
 };
 
 type DurableCall = {
+	read: boolean;
 	started: boolean;
 	settled: boolean;
 	readonly request: Schema.Schema.Type<typeof workflowDurableCallRequestSchema>;
@@ -890,26 +903,37 @@ const createDurableHost = (
 			return Effect.fail(decodedRequest.failure);
 		}
 		const request = decodedRequest.success;
-		const call: DurableCall = { request, started: false, settled: false };
+		const call: DurableCall = { request, read: false, started: false, settled: false };
 		pushArray(calls, call);
 		pushArray(requests, request);
 		return Effect.gen(function* () {
 			call.started = true;
 			let value: JsonValue | undefined;
-			if (index < journal.length) {
-				const entry = yield* journal.read(index);
-				if (stableJson(entry.request) !== stableJson(request)) {
-					return yield* Effect.fail(
-						createFailure("Sandbox durable journal identity mismatch at index " + index),
-					);
-				}
-				value = entry.value;
-			} else {
-				value = inlineValues[index];
-				if (value === undefined) {
-					yield* settleInline();
+			if (!call.read) {
+				if (index < journal.length) {
+					const entry = yield* journal.read(index);
+					if (stableJson(entry.request) !== stableJson(request)) {
+						return yield* Effect.fail(
+							createFailure("Sandbox durable journal identity mismatch at index " + index),
+						);
+					}
+					value = entry.value;
+				} else {
+					if (inlineValues[index] === undefined) {
+						yield* settleInline();
+					}
 					value = inlineValues[index];
+					inlineValues[index] = undefined;
 				}
+			}
+			// Checked after waiting, because another fiber can run the same Effect meanwhile. Recorded
+			// results are refused too, so a replay takes the same path as the run it repeats.
+			if (call.read) {
+				return yield* Effect.fail(
+					createFailure(
+						`The result of this "${request.name}" call was already read. Keep the result, or call the host function again for a new one`,
+					),
+				);
 			}
 			if (value === undefined) {
 				pendingObserved = true;
@@ -917,6 +941,7 @@ const createDurableHost = (
 				yield* Effect.yieldNow;
 				return yield* Effect.interrupt;
 			}
+			call.read = true;
 			const result = yield* decodeDurableResult(value).pipe(
 				Effect.mapError((error) =>
 					createFailure("Recorded sandbox durable result is invalid: " + nativeString(error)),
@@ -1087,7 +1112,14 @@ const executeDefinition = Effect.fnUntraced(function* (
 	}
 
 	setPhase("input");
-	let selected: { readonly input: JsonValue; readonly execution: SandboxExecution };
+	let selected: {
+		readonly input: JsonValue;
+		readonly execution: SandboxExecution;
+		readonly validateOutput?: (
+			value: unknown,
+			limitBytes: number,
+		) => Effect.Effect<unknown, unknown>;
+	};
 	if (manifest.kind === "provider" && "operations" in definitionValue) {
 		selected = yield* selectProviderOperation(
 			definitionValue.operations,
@@ -1173,10 +1205,12 @@ const executeDefinition = Effect.fnUntraced(function* (
 		return { state: "pending", requests: durable.requests, journalLength: durable.journalLength };
 	}
 	const outcome = yield* capturedExit;
-	const validateOutput =
+	const validateStandardOutput =
 		manifest.kind === "operation"
 			? Schema.encodeUnknownEffect(definition.output)
 			: Schema.decodeUnknownEffect(definition.output);
+	const validateOutput = selected.validateOutput ?? validateStandardOutput;
+	const { resultBytes } = SANDBOX_LIMITS.execution;
 
 	if (durable) {
 		// A failure can stop sibling calls before they start; any already settled in a batch still ran.
@@ -1202,7 +1236,13 @@ const executeDefinition = Effect.fnUntraced(function* (
 			};
 		}
 		setPhase("output");
-		const validatedOutput = validateOutput(outcome.value).pipe(
+		const completed = {
+			state: "completed",
+			requests: durable.requests,
+			journalLength: durable.journalLength,
+		} as const;
+		const wrapperBytes = bytesOf(encodeJson({ ...completed, output: null }, "Durable requests"));
+		const validatedOutput = validateOutput(outcome.value, resultBytes - wrapperBytes).pipe(
 			Effect.flatMap((output) =>
 				Effect.try({
 					try: () => jsonClone(output, "Definition output"),
@@ -1224,12 +1264,7 @@ const executeDefinition = Effect.fnUntraced(function* (
 				error: errorMessage(outputResult.error),
 			};
 		}
-		return {
-			state: "completed",
-			requests: durable.requests,
-			output: outputResult.value,
-			journalLength: durable.journalLength,
-		};
+		return { ...completed, output: outputResult.value };
 	}
 
 	if (!outcome.success) {
@@ -1241,7 +1276,7 @@ const executeDefinition = Effect.fnUntraced(function* (
 		} satisfies RunnerPhaseFailure);
 	}
 	setPhase("output");
-	return yield* validateOutput(outcome.value).pipe(
+	return yield* validateOutput(outcome.value, resultBytes).pipe(
 		Effect.mapError(
 			(error) =>
 				({

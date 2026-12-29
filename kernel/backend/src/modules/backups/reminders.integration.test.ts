@@ -48,7 +48,7 @@ const services = Layer.mergeAll(
 	Layer.provideMerge(revisionDatabaseLayer),
 	Layer.provideMerge(BunFileSystem.layer),
 	Layer.provide(
-		Layer.mock(ManagedAssetsService, { verifyManagedAssetOwnership: () => Effect.succeed([]) }),
+		Layer.mock(ManagedAssetsService, { listOwnedManagedAssets: () => Effect.succeed([]) }),
 	),
 );
 

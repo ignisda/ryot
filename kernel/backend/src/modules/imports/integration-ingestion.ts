@@ -15,7 +15,6 @@ import type { IntegrationLot } from "@ryot-io/contract/modules/integrations/type
 import { resolveStoredPluginUserSettings } from "@ryot-io/contract/modules/plugins/user-settings";
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
 import { JsonValue } from "@ryot-io/contract/schema/json";
-import { IsoUtcString } from "@ryot-io/contract/schema/utils";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import {
 	genericImportChunkSchema,
@@ -32,13 +31,18 @@ import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-sett
 import { samePluginPin } from "#modules/scripts/authorization/principal";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { DatabaseSession } from "#platform/db/session";
+import { type DeferredCompletion, DeferredCompletions } from "#platform/jobs/completion";
 import { UsageObserver } from "#platform/usage";
 
 import { genericIngestionBatchResult, reconcileGenericIngestionBatch } from "./batch-results";
 import { IngestionCaptures } from "./capture-service";
 import { IngestionExecution, type IngestionSettlementStatus } from "./execution-service";
 import { ImportsRepository } from "./repository";
-import type { IngestionRecoveryCursor } from "./runtime/recovery-cursor";
+import {
+	type IngestionRecoveryCursor,
+	nextRecoveryCursor,
+	RECOVERY_PAGE_SIZE,
+} from "./runtime/recovery-cursor";
 import { ImportIntegrationExecutionSettings } from "./runtime/source-state";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 import { ImportRunError } from "./runtime/workflow-errors";
@@ -89,6 +93,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 			const captures = yield* IngestionCaptures;
 			const usage = yield* UsageObserver;
 			const sandbox = yield* ScriptExecutionService;
+			const completions = yield* DeferredCompletions;
 			const inputReady = Effect.fn("IntegrationIngestion.inputReady")(function* (
 				scope: IngestionScope,
 			) {
@@ -115,7 +120,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				if (!result.confirmed.length) {
 					return yield* Effect.void;
 				}
-				const state = yield* states.materialize(scope);
+				const state = yield* states.load(scope);
 				if (
 					state.workflowScriptId !== run.pins.scriptId ||
 					!samePluginPin(state.pluginRevision, run.pins)
@@ -259,11 +264,24 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 			}) {
 				return yield* database.transaction(repository.startIntegrationIngestion(input));
 			});
+			/** Completes the target when the run ahead of this one settles, or at once when none is. */
+			const awaitTurn = Effect.fn("IntegrationIngestion.awaitTurn")(function* (input: {
+				scope: IngestionScope;
+				target: DeferredCompletion;
+				integrationId: IntegrationId;
+			}) {
+				yield* database.transaction(
+					Effect.gen(function* () {
+						if (!(yield* repository.awaitIntegrationTurn(input))) {
+							yield* completions.complete(input.target, null);
+						}
+					}),
+				);
+			});
 			const fail = Effect.fn("IntegrationIngestion.fail")(function* (
 				scope: IngestionScope,
 				reason: ImportRunFailureReason,
 			) {
-				yield* repository.startIngestion({ scope, startedAt: yield* DateTime.nowAsDate });
 				return yield* settle(scope, "failed", reason);
 			});
 			const recordSourceIssue = Effect.fn("IntegrationIngestion.recordSourceIssue")(function* (
@@ -408,7 +426,6 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				const admitted = yield* database
 					.transaction(
 						Effect.gen(function* () {
-							yield* admission.admitAccount(integration.userId);
 							const createdRunId = yield* repository.createBlockedRun({
 								acceptedAt,
 								userId: integration.userId,
@@ -423,6 +440,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 									provider: integration.provider,
 								},
 							});
+							yield* admission.admitAccount(integration.userId);
 							if (delivery.submissionKey !== undefined) {
 								const claimed = yield* repository.claimSubmission({
 									digest,
@@ -499,7 +517,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				if (!run?.plan || !run.pins) {
 					return yield* new ImportRunError({ message: "Integration execution plan is not pinned" });
 				}
-				const state = yield* states.materialize(scope);
+				const state = yield* states.load(scope);
 				if (
 					state.workflowScriptId !== run.pins.scriptId ||
 					!samePluginPin(state.pluginRevision, run.pins) ||
@@ -509,32 +527,19 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 						message: "Integration executable input does not match its retained pins",
 					});
 				}
-				return {
-					...state,
-					sourcePayload: {
-						...state.sourcePayload,
-						integrationContext: delivered ? yield* states.loadEnvelope(scope) : {},
-					},
-				};
+				return state;
 			});
 			const recoverable = Effect.fn("IntegrationIngestion.recoverable")(function* (input: {
 				before: string;
 				after: null | IngestionRecoveryCursor;
 			}) {
 				const rows = yield* repository.listIntegrationRecoveryRuns({
-					limit: 100,
 					after: input.after,
+					limit: RECOVERY_PAGE_SIZE,
 					before: DateTime.toDateUtc(DateTime.makeUnsafe(input.before)),
 				});
-				const last = rows.at(-1)?.run;
 				return {
-					next:
-						rows.length === 100 && last
-							? {
-									id: ImportRunId.make(last.id),
-									createdAt: IsoUtcString.make(last.createdAt.toISOString()),
-								}
-							: null,
+					next: nextRecoveryCursor(rows.map(({ run }) => run)),
 					runs: rows.flatMap(({ run }) =>
 						run.integrationId
 							? [
@@ -555,6 +560,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				settle,
 				expire,
 				release,
+				awaitTurn,
 				reconcile,
 				inputReady,
 				recoverable,
@@ -564,10 +570,11 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				recordSourceIssue,
 				cleanup: execution.cleanup,
 				findRun: repository.getRunById,
+				isAbandoned: execution.isAbandoned,
 				cancel: repository.cancelIngestion,
 				runControl: repository.getIngestionRunControl,
 				preparedRelease: repository.getPreparedRelease,
-				captureRecoveryCutoff: repository.captureIntegrationRecoveryCutoff,
+				captureRecoveryCutoff: repository.captureRecoveryCutoff,
 			};
 		}),
 	},

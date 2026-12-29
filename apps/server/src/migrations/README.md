@@ -256,14 +256,16 @@ memberships, library links, workouts, templates, measurements, explicit interest
 and connections. Provider cache entries, individual derived values and administrative
 diagnostics are outside these totals. An entry marked transferred can include multiple
 writes. A lost episode position on a preserved status or a lost review link needs attention.
-A watch or review with no saved record links to its parent title.
+A watch or review with no saved record links to its parent title. Watches with a known finish
+date and reviews keep their date.
 
 Before upload, the server binds the original item and event offsets to each staged record
 using the same operation ID as Media. Pinning the import plan records the run ID. The
-event transaction retains the saved event and its destination. Failed operations and any
-unresolved records at settlement need attention. Neither deleting an import report nor a
-restart clears this evidence. To investigate a mismatch, compare the owner's source kind
-and ID, admission key, run and operation with the event and target in `upgrade_outcome`.
+event transaction retains the saved event and its destination. Failed operations, which keep the
+import's own explanation, and any unresolved records at settlement need attention. Neither
+deleting an import report nor a restart clears this evidence. To investigate a mismatch, compare
+the owner's source kind and ID, admission key, run and operation with the event and target in
+`upgrade_outcome`.
 The personal endpoint excludes those internal source and import identifiers.
 
 Each part's SHA-256 is its run's admission key, and its prefix names the file

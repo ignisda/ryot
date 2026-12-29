@@ -164,18 +164,16 @@ describe("Plex yank", () => {
 		Effect.gen(function* () {
 			const result = yield* runPlex(
 				{
-					"/library/metadata/e1": metadata([
-						{ title: "Pilot", Media: [{ id: "v1", width: 1920 }] },
-					]),
-					"/library/metadata/m1": metadata([
-						{ title: "Movie", Media: [{ id: "v1" }, { id: "v2" }] },
-					]),
 					"/library/metadata/s1/allLeaves": metadata([
 						{ index: 1, title: "Pilot", parentIndex: 1, ratingKey: "e1" },
 					]),
 					"/library/sections": libraries([
 						{ key: "1", type: "movie", title: "Movies" },
 						{ key: "2", type: "show", title: "Shows" },
+					]),
+					"/library/metadata/m1,e1": metadata([
+						{ title: "Movie", ratingKey: "m1", Media: [{ id: "v1" }, { id: "v2" }] },
+						{ title: "Pilot", ratingKey: "e1", Media: [{ id: "v1", width: 1920 }] },
 					]),
 					"/library/sections/1/all?includeGuids=1": metadata([
 						{

@@ -283,6 +283,6 @@ BEGIN
 		{ count: "term_inserted", message: "terminal status events" },
 		{ message: "canonical seen source facts copied" },
 	])}
-${historyOutcomeSql("seen")}
+${historyOutcomeSql("seen", seenFinishedAtSql("s.finished_on", reportingTimeZone, "started_at"))}
 END $$;
 `;

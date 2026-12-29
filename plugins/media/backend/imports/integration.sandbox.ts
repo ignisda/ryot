@@ -32,7 +32,6 @@ import {
 	MediaIntegrationCollectionOutput,
 } from "./process";
 import { mediaIntegrations } from "./references";
-import { appendMediaIssues } from "./reports";
 import { mediaSortedRuns } from "./sorted-runs";
 
 const definitionSlug = "integration";
@@ -139,20 +138,14 @@ export default defineWorkflow({
 				state.carry = collected.carry;
 				if (collected.sourceFailure) {
 					state.incomplete = true;
-					appendMediaIssues(
-						state.issues,
-						[
-							{
-								severity: "error",
-								attribution: null,
-								operationId: null,
-								recordKind: "source",
-								id: `integration-source-failure:${state.segment}`,
-								reason: { key: null, code: collected.sourceFailure },
-							},
-						],
-						1000,
-					);
+					state.issues.push({
+						severity: "error",
+						attribution: null,
+						operationId: null,
+						recordKind: "source",
+						id: `integration-source-failure:${state.segment}`,
+						reason: { key: null, code: collected.sourceFailure },
+					});
 				}
 				if (collected.run) {
 					yield* runs.add(collected.run, `integration-sort-segment-${state.segment}`);
@@ -177,13 +170,11 @@ export default defineWorkflow({
 					openDay: previous?.openDay ?? null,
 					itemIndex: previous?.itemIndex ?? 0,
 					dedupKey: previous?.dedupKey ?? null,
-					issueLimit: 1000 - state.issues.length,
 					integrationScriptSlug: state.integrationScriptSlug,
 				});
 				state.ordinal = result.ordinal;
 				state.incomplete ||= result.incomplete;
-				appendMediaIssues(state.issues, result.issues, 1000);
-				state.application = { ...result, issues: [] };
+				state.application = result;
 				yield* step.child(`progress:${state.segment}`, genericImportActivityReference, {
 					...attribution,
 					operation: importActivityOperation({

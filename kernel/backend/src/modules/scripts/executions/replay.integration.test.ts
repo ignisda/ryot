@@ -35,7 +35,10 @@ const dispatcherLayer = Layer.succeed(SandboxDurableHostDispatcher, {
 });
 
 type RuntimeRunInput = Parameters<SandboxExecutor["Service"]["run"]>[0];
-type RuntimeRunResult = Effect.Success<ReturnType<SandboxExecutor["Service"]["run"]>>;
+type RuntimeRunResult = Extract<
+	Effect.Success<ReturnType<SandboxExecutor["Service"]["run"]>>,
+	{ interrupted?: never }
+>;
 const recoveryPinHash = sha256Hex("durable-queue-test-recovery-pin");
 const recoveryIdentity = (executionId: string) => ({
 	executionId,

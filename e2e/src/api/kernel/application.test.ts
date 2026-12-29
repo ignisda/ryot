@@ -86,6 +86,44 @@ it.live(
 		}),
 );
 
+it.live("keeps removed entries across page edits and brings them back on undo", () =>
+	Effect.gen(function* () {
+		const { client } = yield* createAuthenticatedClient();
+		const apps = yield* client.call((api) => Effect.succeed(api.applications));
+		const initial = yield* apps.arrangement();
+		expect(initial).not.toHaveProperty("hidden");
+		const edit = Effect.fnUntraced(function* (
+			change: Pick<
+				Parameters<typeof apps.replaceSelection>[0]["payload"],
+				"hidden" | "selection" | "expectedRevision"
+			>,
+		) {
+			return yield* apps.replaceSelection({
+				payload: { ...change, submittedAt: nowIso(), idempotencyKey: yield* randomUuid },
+			});
+		});
+		const removed = yield* edit({
+			selection: null,
+			hidden: ["home", "assistant"],
+			expectedRevision: initial.revision,
+		});
+		const pages = yield* edit({ selection: [], expectedRevision: removed.revision });
+		expect(yield* apps.arrangement()).toMatchObject({ active: [], hidden: ["home", "assistant"] });
+		const shown = yield* edit({ hidden: [], selection: [], expectedRevision: pages.revision });
+		expect(yield* apps.arrangement()).not.toHaveProperty("hidden");
+		const { revision, applicationId } = requirePresent(shown.latestChange, "Navigation change");
+		yield* apps.revertChange({
+			payload: {
+				revision,
+				applicationId,
+				submittedAt: nowIso(),
+				idempotencyKey: yield* randomUuid,
+			},
+		});
+		expect((yield* apps.arrangement()).hidden).toEqual(["home", "assistant"]);
+	}),
+);
+
 it.live("keeps page preferences across a navigation undo and separate from another account", () =>
 	Effect.gen(function* () {
 		const { client } = yield* createAuthenticatedClient();

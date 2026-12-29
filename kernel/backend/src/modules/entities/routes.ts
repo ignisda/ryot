@@ -99,7 +99,7 @@ export const EntitiesRoutesLive = HttpApiBuilder.group(RyotHttpApi, "entities", 
 							},
 							payload,
 						)
-						.pipe(Effect.orDie);
+						.pipe(dieOnDbError);
 				}),
 			)
 			.handle("requestEnrichment", ({ params, payload }) =>

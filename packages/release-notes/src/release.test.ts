@@ -4,7 +4,13 @@ import { formatVersion } from "@ryot-io/contract/modules/system/version";
 import { Result } from "effect";
 
 import type { NamedFragment } from "./release";
-import { inAppRelease, parseRelease, parseReleases, renderReleaseNotes } from "./release";
+import {
+	inAppRelease,
+	joinWrappedLines,
+	parseRelease,
+	parseReleases,
+	renderReleaseNotes,
+} from "./release";
 
 const note = (name: string, fields: Partial<NamedFragment> = {}): NamedFragment => ({
 	name,
@@ -148,4 +154,51 @@ describe("renderReleaseNotes", () => {
 			"## Fixed\n\n- Set your own token:\n\n  ```bash\n  TOKEN=value\n  ```\n\n  Thanks to @akash111-hue.",
 		);
 	});
+});
+
+it("joins wrapped lines and keeps the breaks of lists, code, tables and explicit breaks", () => {
+	const kept = [
+		"Set this:",
+		"",
+		"```sh",
+		"FIRST=1",
+		"SECOND=2",
+		"```",
+		"After the code.",
+		"",
+		"| A | B |",
+		"| - | - |",
+		"",
+		"First line.  ",
+		"Second line.",
+	];
+	expect(
+		joinWrappedLines(
+			[
+				"The intro is",
+				"two lines.",
+				"",
+				"## New",
+				"- One [link](https://ryot.io)",
+				"  that goes on in **Settings",
+				"  → Account** and",
+				"  **ends** here.",
+				"  - Nested",
+				"- Two",
+				"",
+				...kept,
+			].join("\n"),
+		),
+	).toBe(
+		[
+			"The intro is two lines.",
+			"",
+			"## New",
+			"- One [link](https://ryot.io) that goes on in **Settings → Account** and **ends** here.",
+			"  - Nested",
+			"- Two",
+			"",
+			...kept,
+		].join("\n"),
+	);
 });

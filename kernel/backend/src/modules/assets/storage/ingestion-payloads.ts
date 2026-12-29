@@ -2,7 +2,7 @@ import { ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import type { IngestionPayload, IngestionScope } from "@ryot-io/contract/modules/imports/ingestion";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { Context, Effect, FileSystem, Layer, Path, Schema, Stream } from "effect";
+import { Context, Effect, FileSystem, Layer, Schema, Stream } from "effect";
 
 import { AppConfig } from "#platform/config/service";
 
@@ -34,7 +34,6 @@ export class IngestionPayloads extends Context.Service<IngestionPayloads>()(
 		make: Effect.gen(function* () {
 			const storage = yield* ObjectStorageService;
 			const fs = yield* FileSystem.FileSystem;
-			const paths = yield* Path.Path;
 			const config = yield* AppConfig;
 			const decodeLocator = Schema.decodeEffect(Schema.fromJsonString(ManagedAssetLocator));
 			const encodeLocator = Schema.encodeEffect(Schema.fromJsonString(ManagedAssetLocator));
@@ -125,22 +124,22 @@ export class IngestionPayloads extends Context.Service<IngestionPayloads>()(
 			const remove = Effect.fn("IngestionPayloads.remove")(function* (payload: IngestionPayload) {
 				yield* storage.deleteObject(yield* decodeLocator(payload.locator));
 			});
-			const materialize = Effect.fn("IngestionPayloads.materialize")(
-				function* (payload: IngestionPayload, maxBytes: number) {
-					const bytes = yield* read(payload, maxBytes);
-					const path = yield* fs.makeTempFileScoped({
-						directory: yield* fs.realPath(config.fileStorage.localTempDir),
-					});
-					yield* fs.writeFile(path, bytes);
-					return path;
-				},
-				(effect) =>
-					effect.pipe(
-						Effect.provideService(FileSystem.FileSystem, fs),
-						Effect.provideService(Path.Path, paths),
-					),
-			);
-			return { read, write, remove, describe, materialize };
+			const writeTemporary = Effect.fn("IngestionPayloads.writeTemporary")(function* (
+				bytes: Uint8Array,
+			) {
+				const path = yield* fs.makeTempFileScoped({
+					directory: yield* fs.realPath(config.fileStorage.localTempDir),
+				});
+				yield* fs.writeFile(path, bytes);
+				return path;
+			});
+			const materialize = Effect.fn("IngestionPayloads.materialize")(function* (
+				payload: IngestionPayload,
+				maxBytes: number,
+			) {
+				return yield* writeTemporary(yield* read(payload, maxBytes));
+			});
+			return { read, write, remove, describe, materialize, writeTemporary };
 		}),
 	},
 ) {

@@ -4,6 +4,8 @@ pub mod config;
 #[cfg(target_os = "linux")]
 pub mod confine;
 pub mod console;
+#[cfg(target_os = "linux")]
+mod descriptors;
 pub mod execute;
 pub mod os;
 pub mod outbox;

@@ -13,7 +13,13 @@ import { useMediaMessages } from "../../messages";
 import { type EpisodePager, PodcastEpisodes, ShowEpisodes } from "../episode-picker";
 import { ActivityContextDialog } from "./context-dialog";
 import { ActivityDetailFields } from "./details";
-import { type ActivityDraft, asksWhetherRunEnds, initialActivityDraft, isEpisodic } from "./draft";
+import {
+	type ActivityDraft,
+	asksWhetherRunEnds,
+	initialActivityDraft,
+	initialIntent,
+	isEpisodic,
+} from "./draft";
 import { activityEntryDraft } from "./draft-entry";
 import { type ActivityDraftErrors, activityLogErrors, hasActivityErrors } from "./draft-errors";
 import { EpisodeStep, type EpisodeStepProps, NO_EARLIER, useEarlierEpisodes } from "./episode-step";
@@ -250,7 +256,10 @@ function ActivityLogForm(
 	const { log } = props;
 	const text = useMediaMessages();
 	const [openedOn] = useState(() => localDateOf(schedule.now(), timeZone));
-	const [defaultValues] = useState<ActivityLogValues>({ edits: {}, backfill: false });
+	const [defaultValues] = useState<ActivityLogValues>(() => ({
+		backfill: false,
+		edits: { intent: initialIntent(logger, props.context) },
+	}));
 	const locked = log.isSending;
 
 	const selected =

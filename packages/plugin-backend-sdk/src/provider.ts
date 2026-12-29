@@ -118,10 +118,6 @@ const providerSearchOptionsChoiceSchema = strictStruct({
 export const providerSearchOptionsResultSchema = strictStruct({
 	sources: Schema.Record(Schema.String, Schema.Array(providerSearchOptionsChoiceSchema)),
 });
-export const providerDetailsInputSchema = strictStruct({
-	externalId: trimmedNonEmptyString,
-	level: Schema.optional(Schema.Literals(["base", "full"])),
-});
 export const providerDetailsRelatedEntitySchema = strictStruct({
 	name: Schema.String,
 	externalId: Schema.String,
@@ -140,6 +136,10 @@ const providerContinuationSchema = JsonValue.pipe(
 		),
 	),
 );
+export const providerDetailsInputSchema = strictStruct({
+	externalId: trimmedNonEmptyString,
+	level: Schema.optional(Schema.Literals(["base", "full"])),
+});
 export const providerInventoryCoverageSchema = Schema.Union([
 	strictStruct({ status: Schema.Literal("complete") }),
 	strictStruct({ status: Schema.Literal("more"), continuation: providerContinuationSchema }),
@@ -224,6 +224,8 @@ export const providerDetailsResultSchema = strictStruct({
 	properties: JsonValue,
 	assets: Schema.optional(Schema.Array(ProviderAsset)),
 	expectedChildEntitySchemaSlug: Schema.optional(Schema.String),
+	/** Set by the sandbox when the child entities go on in another part. */
+	childContinuation: Schema.optional(providerContinuationSchema),
 	childEntities: Schema.optional(Schema.Array(providerDetailsChildEntitySchema)),
 	relatedEntityGroups: Schema.optional(Schema.Array(providerDetailsRelatedEntityGroupSchema)),
 });

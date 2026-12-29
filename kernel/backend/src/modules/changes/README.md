@@ -230,7 +230,8 @@ IDs make a repeat a no-op: global upserts, signals and all-user fold requests.
 
 A settings patch is applied first through `PluginUserSettingsWriter`; its transaction takes the user's
 ingestion fence and user-write lock before the catalog lock. Entity reference locks are held to the
-end, so change sets writing events under one entity serialize on its row.
+end, so change sets writing events under one entity serialize on its row. Entity writes lock their
+rows `FOR NO KEY UPDATE`, which lets a concurrent fold reference them; only removals take `FOR UPDATE`.
 
 Each commit transaction takes the user's catalog lock (`LifecyclePlanner.lockCatalog`): the ingestion
 fence, every installed plugin's shared configuration lock, and shared locks on those plugin and

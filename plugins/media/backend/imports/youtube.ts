@@ -24,14 +24,16 @@ export const YoutubeTakeoutSettings = Schema.Struct({
 });
 type Settings = typeof YoutubeTakeoutSettings.Type;
 
-/** The length and kind of each video, or null for the ones that are gone. */
+/** The length and kind of each video YouTube tells them for, or null for the ones that are gone. */
 export const readVideoFormats = (client: YoutubeActions, videoIds: readonly string[]) =>
 	Effect.forEach(
 		videoIds,
 		(videoId) =>
-			readVideoFormat(client, videoId).pipe(Effect.map((format) => [videoId, format] as const)),
+			readVideoFormat(client, videoId).pipe(
+				Effect.map((format) => (format === undefined ? [] : [[videoId, format] as const])),
+			),
 		{ concurrency: YOUTUBE_LOOKUPS },
-	);
+	).pipe(Effect.map((formats) => formats.flat()));
 
 const HistoryRow = Schema.Struct({
 	time: Schema.String,

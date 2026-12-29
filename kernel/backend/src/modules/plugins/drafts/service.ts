@@ -194,8 +194,7 @@ export class PluginDraftService extends Context.Service<PluginDraftService>()(
 				yield* exclusive
 					? repository.lockIngestionForUser(userId)
 					: lockPluginIngestionShared(session, [userId]);
-				yield* session.acquireUserWriteLock(userId);
-				yield* admission.admitAccount(userId);
+				yield* admission.admitWriter(userId);
 			});
 			const requireWorkspace = Effect.fn(function* (
 				userId: UserId,

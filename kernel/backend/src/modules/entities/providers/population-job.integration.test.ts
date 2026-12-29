@@ -17,6 +17,7 @@ import { assert } from "@ryot-io/testing/assert";
 import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { randomUuid } from "@ryot-io/testing/random";
 import { Context, DateTime, Effect, Layer, Ref, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import type { RecordedCommit } from "#modules/changes/change-sets.test-support";
@@ -443,6 +444,39 @@ layer(populationLayer())((test) => {
 					attempt: EntityPopulationJob.maxAttempts,
 				});
 			}),
+	);
+
+	test.effect("keeps an attempt's start when the attempt runs again, but not a new attempt's", () =>
+		Effect.gen(function* () {
+			const fixture = yield* existingRequestFixture(null);
+			const operations = yield* EntityImportWorkflowOperations;
+			const starts: string[] = [];
+			const run = (attempt: number) =>
+				runEntityPopulationJob(
+					{ requestId: fixture.payload.requestId },
+					{ attempt, id: "job-1", final: false },
+				).pipe(
+					Effect.provideService(EnrichmentRequests, fixture.requests),
+					Effect.provideService(EntitiesRepository, fixture.repository),
+					Effect.provideService(EntityImportWorkflowOperations, {
+						...operations,
+						processSandbox: (input) =>
+							Effect.sync(() => starts.push(input.command.occurredAt)).pipe(
+								Effect.andThen(Effect.die("the server stopped")),
+							),
+					}),
+					Effect.exit,
+					Effect.andThen(TestClock.adjust("1 minute")),
+				);
+			yield* run(1);
+			yield* run(1);
+			yield* run(2);
+
+			const [first, restarted, retried] = starts;
+			assert(first && restarted && retried);
+			expect(restarted).toBe(first);
+			expect(Date.parse(retried) - Date.parse(first)).toBe(120_000);
+		}),
 	);
 
 	test.effect(

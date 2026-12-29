@@ -1,5 +1,4 @@
 import {
-	genericImportWorkflowResultSchema,
 	importSortedRunSchema,
 	ingestionArtifactsSchema,
 	LifecycleCommand,
@@ -73,7 +72,6 @@ export const MediaApplicationInput = Schema.Struct({
 	offset: count,
 	ordinal: count,
 	itemIndex: count,
-	issueLimit: count,
 	runId: Schema.String,
 	command: LifecycleCommand,
 	run: importSortedRunSchema,
@@ -90,7 +88,6 @@ export const MediaApplicationOutput = Schema.Struct({
 	done: Schema.Boolean,
 	incomplete: Schema.Boolean,
 	dedupKey: Schema.NullOr(Schema.String),
-	issues: genericImportWorkflowResultSchema.fields.issues,
 });
 export const MediaCollectionInput = Schema.Struct({
 	...MediaSourceInput.fields,

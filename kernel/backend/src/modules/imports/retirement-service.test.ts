@@ -50,18 +50,20 @@ for (const mode of ["removal", "quarantine"] as const) {
 								: runs;
 						}),
 				}),
-				makeWorkflowEngineTestLayer({
-					poll: () => (mode === "quarantine" ? Effect.never : Effect.succeedNone),
-					interrupt: (workflow, id) =>
-						Effect.gen(function* () {
-							expect(workflow._tag).toBe("ProcessIntegrationRunWorkflow");
-							events.push(`interrupt:${id}`);
-							yield* Deferred.succeed(interrupted, undefined);
-							if (mode === "removal") {
-								yield* Deferred.await(finish);
-							}
-						}),
-				}),
+				makeWorkflowEngineTestLayer(
+					{
+						interrupt: (workflow, id) =>
+							Effect.gen(function* () {
+								expect(workflow._tag).toBe("ProcessIntegrationRunWorkflow");
+								events.push(`interrupt:${id}`);
+								yield* Deferred.succeed(interrupted, undefined);
+								if (mode === "removal") {
+									yield* Deferred.await(finish);
+								}
+							}),
+					},
+					() => (mode === "quarantine" ? Effect.never : Effect.succeed("missing")),
+				),
 				Layer.mock(IngestionExecution)({
 					retire: (scope) =>
 						Effect.sync(() => {

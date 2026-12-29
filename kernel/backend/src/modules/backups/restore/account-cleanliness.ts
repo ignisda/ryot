@@ -42,6 +42,7 @@ export const classifyAccountCleanliness = (
 		!jsonValueEquals(
 			{
 				...state.profile.preferences,
+				interfaceLocale: state.defaultPreferences["interfaceLocale"],
 				reportingTimeZone: state.defaultPreferences["reportingTimeZone"],
 			},
 			state.defaultPreferences,

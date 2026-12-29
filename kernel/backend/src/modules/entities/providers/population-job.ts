@@ -40,6 +40,7 @@ import { publishEntityUpdated } from "#modules/live-updates/publish";
 import { CurrentJobLane, type JobContext, registerJobHandler } from "#platform/jobs/worker";
 
 import type { EntityAssetDetails } from "./asset-repository";
+import { readChildEntities } from "./child-parts";
 import { consumeProviderInventory } from "./inventory";
 import { EntityImportWorkflowOperations } from "./operations-workflow";
 import {
@@ -72,6 +73,7 @@ type ValidatedEntityDetails = {
 	readonly name: string;
 	readonly checkedAt: string;
 	readonly properties: JsonValue;
+	readonly childContinuation?: JsonValue;
 	readonly expectedChildEntitySchemaSlug?: string;
 	readonly assets: undefined | readonly ProviderAsset[];
 	readonly childEntities: ReadonlyArray<ProviderDetailsChildEntity>;
@@ -191,9 +193,30 @@ const validateEntityDetails = Effect.fn("validateEntityDetails")(function* (valu
 		...(details.expectedChildEntitySchemaSlug
 			? { expectedChildEntitySchemaSlug: details.expectedChildEntitySchemaSlug }
 			: {}),
+		...(details.childContinuation === undefined
+			? {}
+			: { childContinuation: details.childContinuation }),
 		childEntities: details.childEntities ?? [],
 		relatedEntityGroups: details.relatedEntityGroups ?? [],
 	};
+});
+
+const fetchEntityDetails = Effect.fn("fetchEntityDetails")(function* (
+	payload: EntityImportPayload,
+	executionId: string,
+	level: PopulationLevel,
+	continuation?: JsonValue,
+) {
+	const operations = yield* EntityImportWorkflowOperations;
+	const sandboxResult = yield* operations.processSandbox(payload, executionId, level, continuation);
+	if (sandboxResult.error) {
+		return yield* new SandboxRunError({
+			kind: sandboxResult.error.kind,
+			message: sandboxResult.error.message,
+			...(sandboxResult.error.data === undefined ? {} : { data: sandboxResult.error.data }),
+		});
+	}
+	return yield* validateEntityDetails(sandboxResult.value);
 });
 
 const getEntityWriteScope = (payload: EntityImportPayload) =>
@@ -542,7 +565,7 @@ const fetchRelatedPage = Effect.fn("fetchRelatedPage")(function* (
 	);
 });
 
-/** Writes a group's pages, one transaction each, and sweeps an authoritative group once they are all in. */
+/** Writes a group's pages and sweeps an authoritative group once they are all in. */
 const synchronizeRelatedGroup = Effect.fn("synchronizeRelatedGroup")(function* (
 	payload: PopulationWritePayload,
 	definitions: EntityRelationshipDefinitions,
@@ -628,16 +651,10 @@ const synchronizeEntityGraph = Effect.fn("synchronizeEntityGraph")(function* (
 	requestId: string,
 ) {
 	const operations = yield* EntityImportWorkflowOperations;
-	const sandboxResult = yield* operations.processSandbox(payload, executionId, options.level);
-	if (sandboxResult.error) {
-		return yield* new SandboxRunError({
-			kind: sandboxResult.error.kind,
-			message: sandboxResult.error.message,
-			...(sandboxResult.error.data === undefined ? {} : { data: sandboxResult.error.data }),
-		});
-	}
-
-	const details = yield* validateEntityDetails(sandboxResult.value);
+	const details = yield* fetchEntityDetails(payload, executionId, options.level);
+	const childEntities = yield* readChildEntities(details.name, details, (continuation, index) =>
+		fetchEntityDetails(payload, `${executionId}-part-${index}`, "base", continuation),
+	);
 	const relatedEntityGroups = options.level === "full" ? details.relatedEntityGroups : [];
 	if (relatedEntityGroups.some(({ coverage }) => coverage.status === "more")) {
 		yield* operations.resolveRelatedInputs(payload);
@@ -660,11 +677,11 @@ const synchronizeEntityGraph = Effect.fn("synchronizeEntityGraph")(function* (
 		rootPreviouslyPopulated,
 		{
 			scopeEntity,
+			childEntities,
 			parentName: entity.name,
 			parentEntityId: entity.id,
 			parentProperties: entity.properties,
 			parentExternalId: payload.externalId,
-			childEntities: details.childEntities,
 			parentEntitySchemaSlug: options.entitySchemaSlug,
 			parentEntitySchemaPluginId: entity.entitySchemaPluginId,
 			...(details.expectedChildEntitySchemaSlug
@@ -839,6 +856,7 @@ const runPopulationRequest = Effect.fnUntraced(function* (
 	stored: ProviderEntityPopulationPayload,
 	requestId: string,
 	attempt: number,
+	startedAt: Date,
 ) {
 	const requests = yield* EnrichmentRequests;
 	const lane = yield* CurrentJobLane;
@@ -851,7 +869,7 @@ const runPopulationRequest = Effect.fnUntraced(function* (
 			requestAttempt: attempt,
 			command: {
 				...stored.command,
-				occurredAt: IsoUtcString.make((yield* DateTime.nowAsDate).toISOString()),
+				occurredAt: IsoUtcString.make(startedAt.toISOString()),
 				causation: {
 					...stored.command.causation,
 					lane,
@@ -874,7 +892,8 @@ export const runEntityPopulationJob = Effect.fn("EntityPopulationJob")(function*
 		requestId,
 		kind: EntityPopulationJob,
 		payload: ProviderEntityPopulationPayload,
-		run: (payload, attempt) => runPopulationRequest(payload, requestId, attempt),
+		run: (payload, attempt, startedAt) =>
+			runPopulationRequest(payload, requestId, attempt, startedAt),
 	});
 	const account = populated?.payload.command.accountUserId ?? null;
 	if (populated === null || account === null || !populated.payload.translationLanguage) {

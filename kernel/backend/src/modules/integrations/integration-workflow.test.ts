@@ -9,10 +9,10 @@ import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
 import { it } from "@ryot-io/testing/effect-test";
 import { objectContaining } from "@ryot-io/testing/matchers";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Logger, Option, References } from "effect";
 import { TestClock } from "effect/testing";
-import { Workflow } from "effect/workflow";
-import { makeUnsafe, WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
+import type { Workflow } from "effect/workflow";
+import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import { fakeCommit } from "#modules/changes/change-sets.test-support";
 import { kernelWriter } from "#modules/changes/changes";
@@ -24,7 +24,7 @@ import { IngestionExecution } from "#modules/imports/execution-service";
 import {
 	ingestionTestRun,
 	ingestionTestScope,
-	ingestionTestSource,
+	ingestionTestState,
 } from "#modules/imports/ingestion.test-support";
 import {
 	IntegrationConfirmationError,
@@ -54,10 +54,11 @@ const rootCase = (
 		disables?: true;
 		runId?: ImportRunId;
 		settle?: () => void;
-		execute?: Effect.Effect<void>;
 		engine?: WorkflowEngine["Service"];
 		issues?: readonly IngestionIssue[];
+		execute?: Effect.Effect<void, SandboxRunError>;
 		start?: (runId: ImportRunId) => Effect.Effect<boolean>;
+		awaitTurn?: IntegrationIngestion["Service"]["awaitTurn"];
 		beforeSettle?: () => Effect.Effect<void, IntegrationConfirmationError>;
 	} = {},
 ) =>
@@ -74,8 +75,8 @@ const rootCase = (
 		const reasons: Array<undefined | ImportRunFailureReason> = [];
 		const issues: IngestionIssue[] = [];
 		const finished: unknown[] = [];
-		const storedInputs: Array<{ owner: string; outputs: ReadonlyArray<Uint8Array> }> = [];
 		const commits: unknown[] = [];
+		const logged: string[] = [];
 		const instance = WorkflowInstance.initial(ProcessIntegrationRunWorkflow, payload.runId);
 		instance.suspended = failure === "suspend";
 		const dependencies = Layer.mergeAll(
@@ -104,16 +105,13 @@ const rootCase = (
 			Layer.mock(IntegrationIngestion)({
 				cleanup: () => Effect.void,
 				runControl: () => Effect.sync(() => run),
+				awaitTurn: options.awaitTurn ?? (() => Effect.void),
+				recoverInput: () => Effect.succeed(ingestionTestState),
 				confirmBatches: () => options.beforeSettle?.() ?? Effect.void,
 				recordSourceIssue: (_scope, issue) =>
 					Effect.sync(() => {
 						issues.push(issue);
 						return true;
-					}),
-				recoverInput: () =>
-					Effect.succeed({
-						...ingestionTestSource,
-						sourcePayload: { ...ingestionTestSource.sourcePayload, integrationContext: {} },
 					}),
 				findRun: () =>
 					Effect.sync(() => ({
@@ -160,17 +158,7 @@ const rootCase = (
 					}),
 				),
 			}),
-			Layer.mock(ExecutionFileStore)({
-				retain: () => Effect.void,
-				release: () => Effect.void,
-				materializeInputs: (artifactOwnerExecutionId) =>
-					Effect.succeed({ artifactOwnerExecutionId }),
-				materializeOutputs: (owner, outputs) =>
-					Effect.sync(() => {
-						storedInputs.push({ owner, outputs });
-						return ["durable-input-handle"];
-					}),
-			}),
+			Layer.mock(ExecutionFileStore)({ release: () => Effect.void }),
 			Layer.mock(ScriptExecutionService)({
 				executeWorkflow: (input) =>
 					Effect.sync(() => {
@@ -195,8 +183,13 @@ const rootCase = (
 			Effect.scoped,
 			Effect.exit,
 			Effect.provideContext(yield* Layer.build(dependencies)),
+			Effect.provideService(References.MinimumLogLevel, "Trace"),
+			Effect.provideService(
+				Logger.CurrentLoggers,
+				new Set([Logger.make<unknown, void>(({ logLevel }) => void logged.push(logLevel))]),
+			),
 		);
-		return { issues, commits, reasons, finished, executions, settlements, storedInputs };
+		return { logged, issues, commits, reasons, finished, executions, settlements };
 	});
 
 it.effect(
@@ -204,22 +197,15 @@ it.effect(
 	() =>
 		Effect.gen(function* () {
 			const result = yield* rootCase("pending");
-			expect(result.storedInputs).toEqual([
-				{
-					owner: `${rootPayload.runId}-import`,
-					outputs: [
-						new TextEncoder().encode('{"apiKey":"private-credential","integrationContext":{}}'),
-					],
-				},
-			]);
 			expect(result.executions).toEqual([
 				objectContaining({
 					lane: "background",
 					executionId: `${rootPayload.runId}-import`,
-					scriptId: ingestionTestSource.workflowScriptId,
-					pluginRevision: ingestionTestSource.pluginRevision,
+					scriptId: ingestionTestState.workflowScriptId,
+					pluginRevision: ingestionTestState.pluginRevision,
+					grants: { files: {}, artifactOwnerExecutionId: `${rootPayload.runId}-import` },
 					input: objectContaining({
-						sourcePayloadHandle: "durable-input-handle",
+						sourcePayloadHandle: "source-payload",
 						plan: { selection: {}, operation: "fixture" },
 					}),
 				}),
@@ -255,6 +241,26 @@ it.effect("recovers health finalization after settlement without replaying the s
 		expect(result.executions).toEqual([]);
 		expect(result.settlements).toEqual([]);
 		expect(result.finished).toHaveLength(1);
+	}),
+);
+
+it.effect("logs a failure as an error only when the run cannot explain it to its owner", () =>
+	Effect.gen(function* () {
+		const reason = unavailableMessage;
+		const explained = yield* rootCase("pending", "none", {
+			execute: Effect.fail(
+				new SandboxRunError({
+					kind: "script-failure",
+					message: "server is unreachable",
+					data: { reason, code: "operation-rejected" },
+				}),
+			),
+		});
+		expect(explained.reasons).toEqual([{ detail: reason, code: "input-transformation-failed" }]);
+		expect(explained.logged).toEqual(["Debug"]);
+		const unexplained = yield* rootCase("pending", "source");
+		expect(unexplained.reasons).toEqual([undefined]);
+		expect(unexplained.logged).toEqual(["Error"]);
 	}),
 );
 
@@ -324,6 +330,27 @@ it.effect(
 		}),
 );
 
+const turnEngine = (journal?: Map<string, Workflow.Result<unknown, unknown>>) => {
+	const turns = new Set<string>();
+	return {
+		pass: (deferredName: string) => {
+			turns.add(deferredName);
+		},
+		engine: makeWorkflowEngine({
+			deferredResult: ({ name }) =>
+				Effect.sync(() => (turns.has(name) ? Option.some(Exit.void) : Option.none())),
+			activityExecute: (activity, attempt) => {
+				const recorded = journal?.get(activity.name);
+				return recorded
+					? Effect.succeed(recorded)
+					: executeTestActivity(activity, attempt).pipe(
+							Effect.tap((result) => Effect.sync(() => journal?.set(activity.name, result))),
+						);
+			},
+		}),
+	};
+};
+
 it.effect(
 	"holds competing sink execution through application and releases a failed delivery before the next starts",
 	() =>
@@ -331,16 +358,14 @@ it.effect(
 			const entered = yield* Deferred.make<void>();
 			const release = yield* Deferred.make<void>();
 			const waiting = yield* Deferred.make<void>();
+			const ended = yield* Deferred.make<void>();
 			let owner: null | ImportRunId = null;
 			let executions = 0;
-			const start = Effect.fnUntraced(function* (runId: ImportRunId) {
-				if (owner !== null && owner !== runId) {
-					yield* Deferred.succeed(waiting, undefined);
-					return false;
-				}
-				owner = runId;
-				return true;
-			});
+			const start = (runId: ImportRunId) =>
+				Effect.sync(() => {
+					owner ??= runId;
+					return owner === runId;
+				});
 			const first = yield* rootCase("pending", "source", {
 				start,
 				settle: () => {
@@ -355,15 +380,19 @@ it.effect(
 				),
 			}).pipe(Effect.forkChild);
 			yield* Deferred.await(entered);
+			const turns = turnEngine();
 			const second = yield* rootCase("pending", "none", {
 				start,
-				settle: () => {
-					owner = null;
-				},
+				engine: turns.engine,
 				runId: ImportRunId.make("competing-second"),
 				execute: Effect.sync(() => {
 					executions++;
 				}),
+				awaitTurn: ({ target }) =>
+					Deferred.succeed(waiting, undefined).pipe(
+						Effect.andThen(Deferred.await(ended)),
+						Effect.andThen(Effect.sync(() => turns.pass(target.deferredName))),
+					),
 			}).pipe(Effect.forkChild);
 			yield* Deferred.await(waiting);
 			expect(executions).toBe(1);
@@ -371,7 +400,7 @@ it.effect(
 			const failed = yield* Fiber.join(first);
 			expect(failed.settlements).toEqual(["failed"]);
 			expect(failed.finished).toEqual([]);
-			yield* TestClock.adjust("1 second");
+			yield* Deferred.succeed(ended, undefined);
 			const completed = yield* Fiber.join(second);
 			expect(completed.settlements).toEqual(["completed"]);
 			expect(completed.finished).toHaveLength(1);
@@ -383,43 +412,14 @@ it.effect(
 	"replays a delivery that waited for a competing one from its recorded wait instead of abandoning its run",
 	() =>
 		Effect.gen(function* () {
-			const journal = new Map<string, Workflow.Result<unknown, unknown>>();
-			const engine = makeUnsafe({
-				poll: () => Effect.die("unused"),
-				resume: () => Effect.die("unused"),
-				execute: () => Effect.die("unused"),
-				register: () => Effect.die("unused"),
-				interrupt: () => Effect.die("unused"),
-				deferredDone: () => Effect.die("unused"),
-				scheduleClock: () => Effect.die("unused"),
-				deferredResult: () => Effect.die("unused"),
-				interruptUnsafe: () => Effect.die("unused"),
-				activityExecute: (activity) => {
-					const recorded = journal.get(activity.name);
-					return recorded
-						? Effect.succeed(recorded)
-						: Workflow.intoResult(activity.executeEncoded).pipe(
-								Effect.tap((result) => Effect.sync(() => journal.set(activity.name, result))),
-							);
-				},
-			});
-			const competing = yield* Deferred.make<void>();
+			const { pass, engine } = turnEngine(new Map());
 			let starts = 0;
 			const waited = yield* rootCase("pending", "suspend", {
 				engine,
-				start: () =>
-					Effect.gen(function* () {
-						starts++;
-						if (starts === 1) {
-							yield* Deferred.succeed(competing, undefined);
-							return false;
-						}
-						return true;
-					}),
-			}).pipe(Effect.forkChild);
-			yield* Deferred.await(competing);
-			yield* TestClock.adjust("1 second");
-			expect((yield* Fiber.join(waited)).executions).toHaveLength(1);
+				start: () => Effect.sync(() => ++starts > 1),
+				awaitTurn: ({ target }) => Effect.sync(() => pass(target.deferredName)),
+			});
+			expect(waited.executions).toHaveLength(1);
 			const replayed = yield* rootCase("running", "none", { engine });
 			expect(replayed.executions).toHaveLength(1);
 			expect(replayed.settlements).toEqual(["completed"]);

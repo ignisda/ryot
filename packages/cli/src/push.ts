@@ -10,8 +10,9 @@ import { PLUGIN_SOURCE_MANIFEST_ENTRY } from "@ryot-io/plugin-archive/source";
 import { Config, Console, Effect, FileSystem, Path, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { checkPlugin, readCliRelease } from "./build";
+import { checkPlugin } from "./build";
 import { formatDiagnostics } from "./diagnostics";
+import { readCliRelease } from "./release";
 import { collectPluginSourceTree } from "./source";
 
 type PushOptions = { readonly cwd: string; readonly check: boolean; readonly server: string };

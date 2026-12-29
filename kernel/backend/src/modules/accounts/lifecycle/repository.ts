@@ -11,6 +11,7 @@ import { and, desc, eq, inArray, isNotNull, notExists, or } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, Schema } from "effect";
 
 import { ImportsRepository } from "#modules/imports/repository";
+import { lockPluginIngestionForUser } from "#modules/plugins/packages/ingestion-fence";
 import { DatabaseSession } from "#platform/db/session";
 import {
 	assistantConsent,
@@ -78,9 +79,13 @@ export class UserLifecycleRepository extends Context.Service<UserLifecycleReposi
 		make: Effect.gen(function* () {
 			const database = yield* DatabaseSession;
 			const imports = yield* ImportsRepository;
-			const deleteUserData = Effect.fn("UserLifecycleRepository.deleteUserData")(function* (
+			// Mutations take the write lock after they admit the account, so only their shared ingestion lock,
+			// taken before both, keeps them from waiting for the write lock while this waits for the row.
+			const lockAccount = Effect.fn("UserLifecycleRepository.lockAccount")(function* (
 				userId: UserId,
 			) {
+				yield* lockPluginIngestionForUser(database, userId);
+				yield* database.acquireUserWriteLock(userId);
 				yield* database.run((db) =>
 					db
 						.select({ id: authSchema.user.id })
@@ -88,7 +93,11 @@ export class UserLifecycleRepository extends Context.Service<UserLifecycleReposi
 						.where(eq(authSchema.user.id, userId))
 						.for("update"),
 				);
-				yield* database.acquireUserWriteLock(userId);
+			});
+			const deleteUserData = Effect.fn("UserLifecycleRepository.deleteUserData")(function* (
+				userId: UserId,
+			) {
+				yield* lockAccount(userId);
 				yield* database.run((db) =>
 					db.delete(idempotencyKey).where(eq(idempotencyKey.userId, userId)),
 				);
@@ -289,14 +298,7 @@ export class UserLifecycleRepository extends Context.Service<UserLifecycleReposi
 			const loadPreparationForUpdate = Effect.fn(
 				"UserLifecycleRepository.loadPreparationForUpdate",
 			)(function* (userId: UserId, kind: UserLifecycleOperationKind) {
-				yield* database.run((db) =>
-					db
-						.select({ id: authSchema.user.id })
-						.from(authSchema.user)
-						.where(eq(authSchema.user.id, userId))
-						.for("update"),
-				);
-				yield* database.acquireUserWriteLock(userId);
+				yield* lockAccount(userId);
 				const active = yield* getActiveByUserId(userId);
 				if (active) {
 					return { active, retryable: null, metadata: active.metadata };

@@ -17,6 +17,7 @@ import type {
 } from "@ryot-io/plugin-backend-sdk/provider";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { Effect } from "effect";
+import { chunksOf } from "effect/Array";
 
 import { type GlobalEntityReference, kernelWriter } from "#modules/changes/changes";
 import type { DomainLifecycleCommand } from "#modules/entities/write-context";
@@ -29,6 +30,9 @@ import {
 	type PopulationOwner,
 	upsertedEntity,
 } from "./population";
+
+/** Each entity takes three locks for its transaction, from a table every connection to Postgres shares. */
+const RELATED_ENTITIES_PER_COMMIT = 100;
 
 type RelatedGroupPaging = { pageIndex: number; generation: string; groupIndex: number };
 
@@ -81,7 +85,7 @@ const oriented = (
 		? { source: primary, target: related }
 		: { source: related, target: primary };
 
-/** Deletes the authoritative group's relationships whose other end no page kept. */
+/** Deletes the authoritative group's relationships whose other end no page kept, in short commits. */
 export const sweepRelatedEntityGroup = Effect.fn("sweepRelatedEntityGroup")(function* (input: {
 	generation: string;
 	groupIndex: number;
@@ -101,7 +105,7 @@ export const sweepRelatedEntityGroup = Effect.fn("sweepRelatedEntityGroup")(func
 		input.group.relationshipSchemaSlug,
 	);
 	const primary = { kind: "existing" as const, entityId: input.primaryEntityId };
-	const swept = yield* commitRelatedPopulation({
+	const commit = commitRelatedPopulation({
 		owner: input.owner,
 		writer: kernelWriter(input.userId, definitionOwner(input.pluginId)),
 		generation: { generation: input.generation, entityId: input.primaryEntityId },
@@ -114,16 +118,25 @@ export const sweepRelatedEntityGroup = Effect.fn("sweepRelatedEntityGroup")(func
 			globalRelationships: [
 				{
 					relationships: [],
-					paging: { kind: "sweep", kept: input.kept },
 					relationshipSchemaSlug: relationshipSchema.id,
+					paging: { kind: "sweep", kept: input.kept, limit: RELATED_ENTITIES_PER_COMMIT },
 					selector: { anchor: primary, type: "anchored", direction: input.group.direction },
 				},
 			],
 		},
 	});
-	return { superseded: swept === null };
+	let deleted = RELATED_ENTITIES_PER_COMMIT;
+	while (deleted === RELATED_ENTITIES_PER_COMMIT) {
+		const swept = yield* commit;
+		if (swept === null) {
+			return { superseded: true };
+		}
+		deleted = swept.globalRelationships.reduce((total, group) => total + group.deleted, 0);
+	}
+	return { superseded: false };
 });
 
+/** Writes one page, in several commits when it is long. */
 export const syncRelatedEntityGroup = Effect.fn("syncRelatedEntityGroup")(function* (input: {
 	pluginId: PluginId;
 	userId: null | UserId;
@@ -229,38 +242,41 @@ export const syncRelatedEntityGroup = Effect.fn("syncRelatedEntityGroup")(functi
 		resolvedRelatedEntities.push({ properties, relatedEntity, schemaProvider });
 	}
 
-	const itemIdentity = pagedItemIdentity(
-		input.primaryEntityId,
-		input.group,
-		input.paging,
-		`page:${input.paging.pageIndex}`,
-	);
-	const relatedIdentity = ({ externalId, providerSlug }: ProviderDetailsRelatedEntity) =>
-		stableStringify([input.command.itemIdentity, ...itemIdentity, providerSlug, externalId]);
 	const primary = { kind: "existing" as const, entityId: input.primaryEntityId };
-	const result = yield* commitRelatedPopulation({
-		owner: input.owner,
-		writer: kernelWriter(input.userId, definitionOwner(input.pluginId)),
-		command: populationCommand(input.command, itemIdentity, input.population),
-		generation: { entityId: input.primaryEntityId, generation: input.paging.generation },
-		changes: {
-			globalEntities: resolvedRelatedEntities.map(({ relatedEntity, schemaProvider }) => ({
-				populatedAt: null,
-				name: relatedEntity.name,
-				externalId: relatedEntity.externalId,
-				properties: relatedEntity.properties ?? {},
-				itemIdentity: relatedIdentity(relatedEntity),
-				entitySchemaSlug: schemaProvider.entitySchemaSlug,
-				provider: { updateExisting: false, providerId: schemaProvider.providerId },
-			})),
-			globalRelationships: [
-				{
-					paging: { kind: "page" },
-					relationshipSchemaSlug: relationshipSchema.id,
-					selector: { anchor: primary, type: "anchored", direction: input.group.direction },
-					...(input.group.synchronization === "additive" ? { preserveExisting: true } : {}),
-					relationships: resolvedRelatedEntities.map(
-						({ properties, relatedEntity, schemaProvider }) => ({
+	const commitBatch = Effect.fnUntraced(function* (
+		batch: typeof resolvedRelatedEntities,
+		batchIndex: number,
+	) {
+		const itemIdentity = pagedItemIdentity(
+			input.primaryEntityId,
+			input.group,
+			input.paging,
+			`page:${input.paging.pageIndex}:${batchIndex}`,
+		);
+		const relatedIdentity = ({ externalId, providerSlug }: ProviderDetailsRelatedEntity) =>
+			stableStringify([input.command.itemIdentity, ...itemIdentity, providerSlug, externalId]);
+		const result = yield* commitRelatedPopulation({
+			owner: input.owner,
+			writer: kernelWriter(input.userId, definitionOwner(input.pluginId)),
+			command: populationCommand(input.command, itemIdentity, input.population),
+			generation: { entityId: input.primaryEntityId, generation: input.paging.generation },
+			changes: {
+				globalEntities: batch.map(({ relatedEntity, schemaProvider }) => ({
+					populatedAt: null,
+					name: relatedEntity.name,
+					externalId: relatedEntity.externalId,
+					properties: relatedEntity.properties ?? {},
+					itemIdentity: relatedIdentity(relatedEntity),
+					entitySchemaSlug: schemaProvider.entitySchemaSlug,
+					provider: { updateExisting: false, providerId: schemaProvider.providerId },
+				})),
+				globalRelationships: [
+					{
+						paging: { kind: "page" },
+						relationshipSchemaSlug: relationshipSchema.id,
+						selector: { anchor: primary, type: "anchored", direction: input.group.direction },
+						...(input.group.synchronization === "additive" ? { preserveExisting: true } : {}),
+						relationships: batch.map(({ properties, relatedEntity, schemaProvider }) => ({
 							properties,
 							...oriented(input.group.direction, primary, {
 								kind: "upserted",
@@ -268,17 +284,29 @@ export const syncRelatedEntityGroup = Effect.fn("syncRelatedEntityGroup")(functi
 								providerId: schemaProvider.providerId,
 								entitySchemaSlug: schemaProvider.entitySchemaSlug,
 							}),
-						}),
-					),
-				},
-			],
-		},
+						})),
+					},
+				],
+			},
+		});
+		return result === null
+			? null
+			: yield* Effect.forEach(batch, ({ relatedEntity }) =>
+					Effect.map(upsertedEntity(result, relatedIdentity(relatedEntity)), ({ id }) => id),
+				);
 	});
-	if (result === null) {
-		return { superseded: true, relatedEntityIds: [] };
+	const relatedEntityIds: Array<EntityId> = [];
+	// An empty page still commits, which is what finds that a newer population took over.
+	const batches =
+		resolvedRelatedEntities.length === 0
+			? [[]]
+			: chunksOf(resolvedRelatedEntities, RELATED_ENTITIES_PER_COMMIT);
+	for (const [batchIndex, batch] of batches.entries()) {
+		const ids = yield* commitBatch(batch, batchIndex);
+		if (ids === null) {
+			return { superseded: true, relatedEntityIds: [] };
+		}
+		relatedEntityIds.push(...ids);
 	}
-	const related = yield* Effect.forEach(resolvedRelatedEntities, ({ relatedEntity }) =>
-		upsertedEntity(result, relatedIdentity(relatedEntity)),
-	);
-	return { superseded: false, relatedEntityIds: related.map(({ id }) => id) };
+	return { relatedEntityIds, superseded: false };
 });

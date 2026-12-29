@@ -201,7 +201,7 @@ export class ManagedAssetsService extends Context.Service<ManagedAssetsService>(
 				user: Pick<CurrentUserValue, "id">,
 				assets: ReadonlyArray<{ key: string; type: "s3" | "local" }>,
 			) {
-				const owned = yield* verifyManagedAssetOwnership(user.id, assets);
+				const owned = yield* repository.listByOwnerAndLocators(user.id, assets);
 				const ownedByLocator = new Map(
 					owned.map((asset) => [`${asset.provider}\0${asset.key}`, asset] as const),
 				);
@@ -209,34 +209,33 @@ export class ManagedAssetsService extends Context.Service<ManagedAssetsService>(
 				const expiresAt = DateTime.formatIso(
 					DateTime.makeUnsafe((now + UPLOAD_URL_EXPIRY_SECONDS) * 1000),
 				);
-				return yield* Effect.forEach(assets, (asset) =>
+				const downloads = yield* Effect.forEach(assets, (asset) =>
 					Effect.gen(function* () {
 						const managed = ownedByLocator.get(`${asset.type}\0${asset.key}`);
 						if (!managed) {
-							return yield* new UploadBadRequest({ reason: { code: "asset-forbidden" } });
+							return [];
 						}
-						const downloadUrl =
-							asset.type === "local"
-								? yield* Effect.gen(function* () {
-										yield* localStorage.statObject(asset.key);
-										return yield* localStorage.createDownloadTarget(
-											asset.key,
-											managed.contentType,
-											now,
-										);
-									}).pipe(
-										Effect.mapError(
-											() => new UploadBadRequest({ reason: { code: "invalid-download-target" } }),
-										),
-									)
-								: yield* s3Service.presignDownload(
-										asset.key,
-										UPLOAD_URL_EXPIRY_SECONDS,
-										managed.contentType === "image/svg+xml" ? "attachment" : undefined,
-									);
-						return { asset, expiresAt, downloadUrl };
+						if (asset.type === "s3") {
+							const downloadUrl = yield* s3Service.presignDownload(
+								asset.key,
+								UPLOAD_URL_EXPIRY_SECONDS,
+								managed.contentType === "image/svg+xml" ? "attachment" : undefined,
+							);
+							return [{ asset, expiresAt, downloadUrl }];
+						}
+						return yield* localStorage.statObject(asset.key).pipe(
+							Effect.andThen(
+								localStorage.createDownloadTarget(asset.key, managed.contentType, now),
+							),
+							Effect.map((downloadUrl) => [{ asset, expiresAt, downloadUrl }]),
+							Effect.catchTag("BadRequest", () => Effect.succeed([])),
+							Effect.mapError(
+								() => new UploadBadRequest({ reason: { code: "invalid-download-target" } }),
+							),
+						);
 					}),
 				);
+				return downloads.flat();
 			});
 
 			return {
@@ -245,6 +244,7 @@ export class ManagedAssetsService extends Context.Service<ManagedAssetsService>(
 				cleanupStagedPermanentAsset,
 				stageContentAddressedPermanentAsset,
 				registerManagedAssetInLockedTransaction,
+				listOwnedManagedAssets: repository.listByOwnerAndLocators,
 			};
 		}),
 	},

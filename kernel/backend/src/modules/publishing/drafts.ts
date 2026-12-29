@@ -30,8 +30,7 @@ export const makeDraftWriter = Effect.gen(function* () {
 	) {
 		return yield* db.transaction(
 			Effect.gen(function* () {
-				yield* db.acquireUserWriteLock(owner);
-				yield* admission.admitAccount(owner);
+				yield* admission.admitWriter(owner);
 				const existing = yield* repo.find(owner, page?.id ?? newId);
 				if (!page) {
 					if (!existing) {

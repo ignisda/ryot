@@ -37,11 +37,15 @@ const makeApplication = (initial: Arrangement, options: { readonly staleOnce?: b
 	const edits: Edit[] = [];
 	let current = initial;
 	let staleOnce = options.staleOnce === true;
-	const accept = (selection: Arrangement["selection"], changed: boolean) => {
+	const accept = (
+		{ hidden, selection }: Pick<Arrangement, "selection"> & Partial<Pick<Arrangement, "hidden">>,
+		changed: boolean,
+	) => {
 		current = {
 			...current,
 			selection,
 			revision: current.revision + 1,
+			hidden: hidden ?? current.hidden,
 			active: selection ?? arrangement.active,
 		};
 		const applicationId = "application-1";
@@ -70,7 +74,7 @@ const makeApplication = (initial: Arrangement, options: { readonly staleOnce?: b
 				revertChange: (_scope, request) =>
 					Effect.sync(() => {
 						edits.push({ kind: "revert", ...request.payload });
-						return accept(initial.selection, false);
+						return accept(initial, false);
 					}),
 				replaceSelection: (_scope, request) =>
 					Effect.suspend(() => {
@@ -82,7 +86,7 @@ const makeApplication = (initial: Arrangement, options: { readonly staleOnce?: b
 						if (request.payload.expectedRevision !== current.revision) {
 							return Effect.fail(stale);
 						}
-						return Effect.succeed(accept(request.payload.selection, true));
+						return Effect.succeed(accept(request.payload, true));
 					}),
 			},
 		}),
@@ -140,6 +144,40 @@ describe("application navigation", () => {
 					waitFor(() => expect(shell.queryByRole("link", { name: "Fixture" })).toBeNull()),
 				);
 				expect(shell.getByRole("link", { name: "Global View" })).toBeTruthy();
+			}),
+		),
+	);
+
+	it.live("removes Home and the assistant without fixing the suggested pages in place", () =>
+		desktop(() =>
+			Effect.gen(function* () {
+				const application = makeApplication(arrangement);
+				const view = mountView(["/home", "/navigation"], application);
+				const panel = yield* sidebar();
+				yield* Effect.promise(() => panel.findByRole("list", { name: "In navigation" }));
+
+				fireEvent.click(panel.getByRole("button", { name: "Remove Ask Ryo" }));
+				fireEvent.click(panel.getByRole("button", { name: "Remove Search" }));
+				fireEvent.click(panel.getByRole("button", { name: "Remove Home" }));
+				fireEvent.click(panel.getByRole("button", { name: "Add Search" }));
+				fireEvent.click(panel.getByRole("button", { name: "Save navigation" }));
+
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(application.edits).toEqual<unknown>([
+							objectContaining({ selection: null, hidden: ["home", "assistant"] }),
+						]),
+					),
+				);
+				const shell = yield* sidebar();
+				yield* Effect.promise(() => shell.findByRole("button", { name: "Open command center" }));
+				yield* Effect.promise(() =>
+					waitFor(() => expect(shell.queryByRole("link", { name: "Home" })).toBeNull()),
+				);
+				expect(shell.queryByRole("button", { name: "Ask Ryo" })).toBeNull();
+
+				yield* Effect.promise(() => view.router.navigate({ href: "/" }));
+				expect(view.router.state.location.pathname).toBe("/p/test/plugin-1");
 			}),
 		),
 	);
@@ -222,6 +260,37 @@ describe("application navigation", () => {
 		),
 	);
 
+	it.live("takes no edits while a save is running, since they would be lost", () =>
+		desktop(() =>
+			Effect.gen(function* () {
+				mountView(["/home", "/navigation"], {
+					...makeApplication(arrangement),
+					layer: makeRouteApiStubs({
+						plugins: pluginMessages(),
+						applications: {
+							replaceSelection: () => Effect.never,
+							arrangement: () => Effect.succeed(arrangement),
+						},
+					}),
+				});
+				const panel = yield* sidebar();
+				yield* Effect.promise(() => panel.findByRole("list", { name: "In navigation" }));
+
+				fireEvent.click(panel.getByRole("button", { name: "Remove Fixture" }));
+				fireEvent.click(panel.getByRole("button", { name: "Save navigation" }));
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(
+							["Remove Home", "Remove Fixture View", "Add Global View"].map((name) =>
+								panel.getByRole("button", { name }).hasAttribute("disabled"),
+							),
+						).toEqual([true, true, true]),
+					),
+				);
+			}),
+		),
+	);
+
 	it.live("resets to defaults and undoes the reset from the setup toast", () =>
 		desktop(() =>
 			Effect.gen(function* () {
@@ -248,7 +317,7 @@ describe("application navigation", () => {
 				yield* Effect.promise(() => within(toast).findByText("Undone"));
 				yield* Effect.promise(() => waitFor(() => expect(shownNames()).toEqual(["Global View"])));
 				expect(application.edits).toEqual<unknown>([
-					objectContaining({ kind: "select", selection: null, expectedRevision: 3 }),
+					objectContaining({ hidden: [], kind: "select", selection: null, expectedRevision: 3 }),
 					objectContaining({ revision: 4, kind: "revert", applicationId: "application-1" }),
 				]);
 			}),
@@ -356,6 +425,22 @@ describe("phone navigation", () => {
 				);
 				fireEvent.click(bar.getByRole("button", { name: "Search" }));
 				yield* Effect.promise(() => screen.findByRole("dialog", { name: "Command center" }));
+			}),
+		),
+	);
+
+	it.live("keeps More on the bar when Home and search are removed", () =>
+		compact(() =>
+			Effect.gen(function* () {
+				mountView(
+					["/p/test/plugin-1"],
+					makeApplication({ ...arrangement, hidden: ["home", "search"] }),
+				);
+				const bar = within(yield* Effect.promise(() => screen.findByTestId("phone-bar")));
+				yield* Effect.promise(() => bar.findByRole("link", { name: "Fixture View" }));
+
+				expect(bar.queryByRole("link", { name: "Home" })).toBeNull();
+				expect(bar.getAllByRole("button").map((button) => button.textContent)).toEqual(["More"]);
 			}),
 		),
 	);

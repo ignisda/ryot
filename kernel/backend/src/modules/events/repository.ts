@@ -157,14 +157,16 @@ const referenceKey = (referencingEventId: string, reference: EventPropertyRefere
 /** Locks the entity and session rows of event sources in ID order, before any event row. */
 const lockEventReferences = (
 	session: DatabaseSession["Service"],
-	sources: ReadonlyArray<EventSource>,
+	sources: ReadonlyArray<Pick<EventSource, "entityId" | "sessionEntityId">>,
+	entityIds: ReadonlyArray<EntityId> = [],
 ) => {
 	const ids = [
-		...new Set(
-			sources.flatMap((source) =>
+		...new Set([
+			...entityIds,
+			...sources.flatMap((source) =>
 				source.sessionEntityId ? [source.entityId, source.sessionEntityId] : [source.entityId],
 			),
-		),
+		]),
 	];
 	return ids.length === 0
 		? Effect.void
@@ -828,11 +830,13 @@ export class EventsRepository extends Context.Service<EventsRepository>()(
 			const lockMutationReferences = Effect.fn("EventsRepository.lockMutationReferences")(
 				function* (input: {
 					eventIds: ReadonlyArray<EventId>;
+					entityIds?: ReadonlyArray<EntityId>;
 					sources?: ReadonlyArray<EventSource>;
 				}) {
 					yield* lockEventReferences(
 						session,
 						yield* sourcesForEvents(input.eventIds, input.sources),
+						input.entityIds,
 					);
 				},
 			);

@@ -295,7 +295,6 @@ export class SandboxWorkflowPinning extends Context.Service<SandboxWorkflowPinni
 							subject: payload.subject,
 							scriptId: payload.scriptId,
 							executionId: payload.executionId,
-							...(payload.grants ? { grants: payload.grants } : {}),
 						},
 						payload.pluginRevision || subject.type === "automation-run"
 							? "exact"
@@ -448,12 +447,13 @@ export const validateWorkflowReplayEnvelope = (
 		}
 	}
 
+	const failure = envelope.state === "failed" ? `: ${envelope.error}` : "";
 	if (envelope.requests.length < recorded.length) {
 		const entry = recorded[envelope.requests.length];
 		return Effect.fail(
 			sandboxFailure(
 				"script-failure",
-				`SandboxWorkflowNondeterminism: replay ended before recorded journal[${envelope.requests.length}] ${entry?.request.kind}:${entry?.request.name}`,
+				`SandboxWorkflowNondeterminism: replay ended before recorded journal[${envelope.requests.length}] ${entry?.request.kind}:${entry?.request.name}${failure}`,
 			),
 		);
 	}
@@ -472,7 +472,6 @@ export const validateWorkflowReplayEnvelope = (
 				);
 	}
 	if (envelope.requests.length !== recorded.length) {
-		const failure = envelope.state === "failed" ? `: ${envelope.error}` : "";
 		return Effect.fail(
 			sandboxFailure(
 				"script-failure",
@@ -1092,15 +1091,18 @@ export const runScriptExecutionWorkflowBody = Effect.fn("ScriptExecutionWorkflow
 					`${replay.error.phase}: ${replay.error.message}`,
 				);
 			}
-			const observed = yield* observeWorkflowReplay(
-				replay.value,
-				journal.entries,
-				replay.inline,
-				pin.principal,
-				pin.principal.metadata,
-				step,
-				(state) => recordObservedReplay(replay, step, state === "checkpoint" ? "completed" : state),
-			);
+			const observed: ObservedWorkflowReplay = replay.interrupted
+				? { state: "pending", requests: replay.interrupted.map((request) => ({ request })) }
+				: yield* observeWorkflowReplay(
+						replay.value,
+						journal.entries,
+						replay.inline,
+						pin.principal,
+						pin.principal.metadata,
+						step,
+						(state) =>
+							recordObservedReplay(replay, step, state === "checkpoint" ? "completed" : state),
+					);
 			const pending = yield* validatePendingInline(replay, observed);
 			if (journal.entries.length + replay.inline.length > SANDBOX_WORKFLOW_MAX_STEPS) {
 				break;

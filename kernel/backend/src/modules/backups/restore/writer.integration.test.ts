@@ -563,9 +563,7 @@ describe("account backup restore in PostgreSQL", () => {
 				Layer.provideMerge(BunFileSystem.layer),
 				Layer.provide(
 					Layer.merge(
-						Layer.mock(ManagedAssetsService, {
-							verifyManagedAssetOwnership: () => Effect.succeed([]),
-						}),
+						Layer.mock(ManagedAssetsService, { listOwnedManagedAssets: () => Effect.succeed([]) }),
 						Layer.mock(PluginIngestionLock)({
 							reservedSystemPackageIds: () => Effect.succeed(new Set()),
 						}),
@@ -864,6 +862,7 @@ describe("account backup restore in PostgreSQL", () => {
 						home: [placement],
 						userId: sourceUser,
 						change: { kind: "shortcuts" },
+						presentation: { forms: [], hidden: ["home", "assistant"] },
 						selection: [
 							"p:" + originalInstallation.id,
 							"v:" + originalInstallation.id + ":weather",
@@ -1020,6 +1019,7 @@ describe("account backup restore in PostgreSQL", () => {
 					expect(extra.id).not.toBe("alternate");
 					const restoredHome = yield* applications.defaultFor(destinationUser);
 					assert(restoredHome);
+					expect(restoredHome.presentation.hidden).toEqual(["home", "assistant"]);
 					const shortcut = restoredHome.home[0];
 					assert(shortcut);
 					expect(shortcut.id).not.toBe(placement.id);

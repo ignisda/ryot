@@ -63,7 +63,7 @@ export const WorkflowCodecs = Context.Reference<undefined | WorkflowCodecs>("ryo
 	defaultValue: () => undefined,
 });
 
-export const makeWorkflowCodecs = <
+const makeWorkflowCodecs = <
 	Payload extends Workflow.AnyStructSchema & Schema.ConstraintCodec<object, unknown>,
 	Success extends Schema.Top & Schema.ConstraintCodec<unknown, unknown>,
 	Error extends Schema.Top & Schema.ConstraintCodec<unknown, unknown>,

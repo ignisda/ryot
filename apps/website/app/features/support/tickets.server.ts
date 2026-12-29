@@ -183,9 +183,10 @@ const getTicketThread = Effect.fn(function* (input: { customerId?: string; ticke
 
 export type TicketThread = Effect.Success<ReturnType<typeof getTicketThread>>;
 
-type TicketForNotification = Pick<TicketSummary, "ticketNumber" | "customerEmail">;
+type TicketForNotification = Pick<TicketSummary, "subject" | "ticketNumber" | "customerEmail">;
 
 const notifyRecipient = (input: {
+	body: string;
 	isNewTicket?: boolean;
 	ticket: TicketForNotification;
 	author: TTicketMessageAuthors;
@@ -195,7 +196,6 @@ const notifyRecipient = (input: {
 	const email = match(input.author)
 		.with("customer", () => ({
 			recipient: contactEmail,
-			intro: "Open this ticket to read and reply.",
 			ticketUrl: new URL($path("/admin/tickets/:ticketNumber", { ticketNumber }), frontendUrl).href,
 			headingText: input.isNewTicket
 				? `New ticket #${ticketNumber}`
@@ -203,7 +203,6 @@ const notifyRecipient = (input: {
 		}))
 		.with("support", () => ({
 			recipient: input.ticket.customerEmail,
-			intro: "Ryot support replied to your ticket.",
 			headingText: `New reply on ticket #${ticketNumber}`,
 			ticketUrl: new URL($path("/support/:ticketNumber", { ticketNumber }), frontendUrl).href,
 		}))
@@ -211,7 +210,11 @@ const notifyRecipient = (input: {
 	return sendEmail({
 		recipient: email.recipient,
 		subject: email.headingText,
-		element: TicketNotificationEmail(email),
+		element: TicketNotificationEmail({
+			...email,
+			message: input.body,
+			subject: input.ticket.subject,
+		}),
 	}).pipe(
 		Effect.catchCause((cause) =>
 			Effect.logError("Failed to send ticket notification", { cause, ticketNumber }),
@@ -281,9 +284,14 @@ const createTicket = Effect.fn(function* (
 		return yield* openTicketLimitError;
 	}
 	yield* notifyRecipient({
+		body: input.body,
 		isNewTicket: true,
 		author: "customer",
-		ticket: { ticketNumber: created.ticketNumber, customerEmail: input.customer.email },
+		ticket: {
+			subject: input.subject,
+			ticketNumber: created.ticketNumber,
+			customerEmail: input.customer.email,
+		},
 	});
 	return created;
 });

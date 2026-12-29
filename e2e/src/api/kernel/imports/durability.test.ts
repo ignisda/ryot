@@ -3,7 +3,7 @@ import { EntitySchemaSlug, ImportRunId } from "@ryot-io/contract/schema/brands";
 import { reserveTestPort } from "@ryot-io/testing/ports";
 import { stopTestProcess } from "@ryot-io/testing/process";
 import { randomUuid } from "@ryot-io/testing/random";
-import { Effect } from "effect";
+import { Effect, FileSystem } from "effect";
 
 import {
 	type Client,
@@ -15,12 +15,15 @@ import {
 	listImportedEntityNames,
 	pollImportRunUntilTerminal,
 	pollUntil,
+	postIntegrationWebhook,
 	sendDataWebhook,
 	testPluginManifest,
 	testPluginPackageId,
+	uploadTemporaryFile,
 } from "~/fixtures/kernel";
 import { manifestText } from "~/fixtures/kernel/manifest-text";
 import { releaseGateSource, startReleaseGates } from "~/fixtures/kernel/release-gate";
+import { requirePresent } from "~/support/assertions";
 import { describe, expect, it } from "~/support/effect-test";
 import { buildApiEnv, startApiProcess, startCoreTestInfrastructure } from "~/support/provisioning";
 
@@ -45,7 +48,6 @@ const importWorkflowSource = (
 ) => `
 import {
   genericImportActivityReference,
-  genericImportCaptureReference,
   genericImportSealReference,
   genericImportWorkflowInputSchema,
   genericImportWorkflowResultSchema,
@@ -61,7 +63,7 @@ const checkConfig = defineOperationReference({
 
 const readSource = defineOperationReference({
   input: Schema.Struct({ artifactHandle: Schema.String }),
-  output: Schema.Struct({ expectedValue: Schema.String, gateUrl: Schema.String }),
+  output: Schema.Struct({ gateUrl: Schema.String, expectedValue: Schema.String, upload: Schema.NullOr(Schema.String) }),
   operationSlug: ${JSON.stringify(`${activityScriptSlug}-read`)},
 });
 
@@ -72,10 +74,10 @@ export default defineWorkflow({
   slug: ${JSON.stringify(workflowScriptSlug)},
   input: genericImportWorkflowInputSchema,
   output: genericImportWorkflowResultSchema,
-  checkpoint: Schema.Struct({ expectedValue: Schema.String, gateUrl: Schema.String }),
+  checkpoint: Schema.Struct({ gateUrl: Schema.String, expectedValue: Schema.String, upload: Schema.NullOr(Schema.String) }),
   run: (input, replay, checkpoint) =>
     Effect.gen(function* () {
-      if (input.plan.operation !== ${JSON.stringify(workflowSlug)}) {
+      if (!${JSON.stringify([workflowSlug, workflowScriptSlug])}.includes(input.plan.operation)) {
         return yield* Effect.fail(new Error("Import used an unexpected accepted plan"));
       }
       const attribution = { runId: input.runId, command: input.command };
@@ -84,17 +86,6 @@ export default defineWorkflow({
          artifactHandle: input.sourcePayloadHandle,
        });
 
-      yield* replay.child("capture-source", genericImportCaptureReference, {
-        ...attribution,
-        operation: {
-          action: "capture",
-          phase: "collection",
-          ordinal: 0,
-          captureId: "source-payload",
-          handle: input.sourcePayloadHandle,
-          checkpoint: { stage: "source-payload", source: input.source },
-        },
-      });
       yield* replay.child("record-reading", genericImportActivityReference, {
         ...attribution,
         operation: {
@@ -118,6 +109,12 @@ export default defineWorkflow({
       }
       if (!(yield* replay.activity("gate", gate, checkpoint.gateUrl))) {
         return yield* replay.save(checkpoint);
+      }
+      const reread = yield* replay.activity("read-source-again", readSource, {
+        artifactHandle: input.sourcePayloadHandle,
+      });
+      if (reread.upload !== checkpoint.upload || reread.expectedValue !== checkpoint.expectedValue) {
+        return yield* Effect.fail(new Error("Import read a different source"));
       }
        yield* replay.activity("check-pinned-config", checkConfig, {
          expectedValue: checkpoint.expectedValue,
@@ -164,20 +161,32 @@ export default defineOperation({
 
 const readSourceActivity = (activityScriptSlug: string) => `
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
-import { readArtifact } from "@ryot-io/plugin-backend-sdk/filesystem";
+import { readArtifact, readNamedArtifact } from "@ryot-io/plugin-backend-sdk/filesystem";
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 
-const sourceSchema = Schema.Struct({ expectedValue: Schema.String, gateUrl: Schema.String });
+const sourceSchema = Schema.Struct({
+  gateUrl: Schema.String,
+  expectedValue: Schema.String,
+  upload: Schema.optional(Schema.String),
+});
+const payloadSchema = Schema.Union([
+  sourceSchema,
+  Schema.Struct({ integrationContext: Schema.Struct({ rawBody: Schema.fromJsonString(sourceSchema) }) }),
+]);
+const text = (bytes: Uint8Array) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 export default defineOperation({
   name: "E2E durable import source read",
   slug: ${JSON.stringify(`${activityScriptSlug}-read`)},
   input: Schema.Struct({ artifactHandle: Schema.String }),
-  output: sourceSchema,
+  output: Schema.Struct({ gateUrl: Schema.String, expectedValue: Schema.String, upload: Schema.NullOr(Schema.String) }),
   run: () => Effect.gen(function* () {
+    const payload = yield* Schema.decodeEffect(Schema.fromJsonString(payloadSchema))(
+      text(yield* readArtifact),
+    );
+    const { upload, ...source } =
+      "integrationContext" in payload ? payload.integrationContext.rawBody : payload;
     return {
-      output: yield* Schema.decodeEffect(Schema.fromJsonString(sourceSchema))(
-        new TextDecoder("utf-8", { fatal: true }).decode(yield* readArtifact),
-      ),
+      output: { ...source, upload: upload ? text(yield* readNamedArtifact("upload")) : null },
     };
   }),
 });
@@ -198,6 +207,7 @@ const waitForRunningImport = (client: Client, runId: string) =>
 describe("isolated import durability", () => {
 	it.live("pins configuration and preserves cancellation across API restarts", () =>
 		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
 			const infrastructure = yield* startCoreTestInfrastructure({ bucketName: S3_BUCKET_NAME });
 			const port = yield* reserveTestPort;
 			const origin = `http://127.0.0.1:${port}`;
@@ -212,7 +222,8 @@ describe("isolated import durability", () => {
 			const activityEntry = "backend/scripts/durable-config.sandbox.ts";
 			const configEnvironmentKey = pluginConfigEnvironmentKey(pluginPackageId, CONFIG_KEY);
 
-			const apiEnv = (label: string, configValue: string) =>
+			// Each server starts with an empty working directory, as a replaced container does.
+			const apiEnv = (label: string, configValue: string, workDirectory: string) =>
 				buildApiEnv({
 					port,
 					label,
@@ -220,10 +231,19 @@ describe("isolated import durability", () => {
 					dbUrl: infrastructure.dbUrl,
 					s3BucketName: S3_BUCKET_NAME,
 					s3Endpoint: infrastructure.s3Endpoint,
-					extraEnv: { [configEnvironmentKey]: configValue },
+					extraEnv: {
+						[configEnvironmentKey]: configValue,
+						FILE_STORAGE_LOCAL_TEMP_DIR: workDirectory,
+					},
 				});
 			const startApi = (label: string, configValue: string) =>
-				startApiProcess(apiEnv(label, configValue), label);
+				fs
+					.makeTempDirectoryScoped({ prefix: "ryot-e2e-work-" })
+					.pipe(
+						Effect.flatMap((workDirectory) =>
+							startApiProcess(apiEnv(label, configValue, workDirectory), label),
+						),
+					);
 
 			const gates = yield* startReleaseGates;
 			const processA = yield* startApi("Import Durability API A", OLD_CONFIG_VALUE);
@@ -243,29 +263,14 @@ describe("isolated import durability", () => {
 						},
 					},
 				},
-				importSources: [
+				integrationProviders: [
 					{
-						workflowSlug,
+						lot: "sink",
 						slug: sourceSlug,
-						name: manifestText("E2E durable import"),
-						description: manifestText("Exercise import recovery and configuration pinning"),
-						inputSchema: {
-							unknownKeys: "strict",
-							fields: {
-								expectedValue: {
-									type: "string",
-									validation: { required: true },
-									label: manifestText("Expected value"),
-									description: "Expected pinned configuration value",
-								},
-								gateUrl: {
-									type: "string",
-									validation: { required: true },
-									label: manifestText("Release gate"),
-									description: "Gate the run waits on before reading configuration",
-								},
-							},
-						},
+						scriptSlug: workflowScriptSlug,
+						name: manifestText("E2E durable delivery"),
+						settingsSchema: { fields: {}, unknownKeys: "strict" },
+						description: manifestText("Exercise delivery recovery"),
 					},
 				],
 				scripts: [
@@ -302,6 +307,37 @@ describe("isolated import durability", () => {
 						name: "E2E durable import config check",
 					},
 				],
+				importSources: [
+					{
+						workflowSlug,
+						slug: sourceSlug,
+						name: manifestText("E2E durable import"),
+						description: manifestText("Exercise import recovery and configuration pinning"),
+						inputSchema: {
+							unknownKeys: "strict",
+							fields: {
+								expectedValue: {
+									type: "string",
+									validation: { required: true },
+									label: manifestText("Expected value"),
+									description: "Expected pinned configuration value",
+								},
+								gateUrl: {
+									type: "string",
+									validation: { required: true },
+									label: manifestText("Release gate"),
+									description: "Gate the run waits on before reading configuration",
+								},
+								upload: {
+									type: "string",
+									label: manifestText("Upload"),
+									format: { kind: "upload", allowedFileExtensions: ["json"] },
+									description: "File the run reads before and after a restart",
+								},
+							},
+						},
+					},
+				],
 			});
 			const plugin = yield* installTestSupportSystemPlugin({
 				target: processA.target,
@@ -319,9 +355,15 @@ describe("isolated import durability", () => {
 			});
 
 			const { client } = yield* createAuthenticatedClient(processA.target);
+			const upload = yield* uploadTemporaryFile(client, {
+				fileName: "export.json",
+				body: '["uploaded record"]',
+				contentType: "application/json",
+			});
 			const oldRun = yield* client.call((c) =>
 				c.imports.createRun({
 					payload: {
+						upload,
 						gateUrl: gates.url("old"),
 						expectedValue: OLD_CONFIG_VALUE,
 						source: { slug: sourceSlug, owner: { kind: "plugin", pluginId: plugin.pluginId } },
@@ -331,6 +373,16 @@ describe("isolated import durability", () => {
 			yield* waitForRunningImport(client, oldRun.id);
 			yield* Effect.sleep(1_000);
 			expect((yield* getImportRun(client, oldRun.id, undefined, 10)).run?.status).toBe("running");
+			const delivery = yield* postIntegrationWebhook(
+				client,
+				yield* createIntegration(client, {
+					providerSpecifics: {},
+					provider: { slug: sourceSlug, owner: { kind: "plugin", pluginId: plugin.pluginId } },
+				}),
+				{ gateUrl: gates.url("old"), expectedValue: OLD_CONFIG_VALUE },
+			);
+			const deliveryRunId = requirePresent(delivery.runId, "Expected a run for the delivery");
+			yield* waitForRunningImport(client, deliveryRunId);
 			const nativeIntegration = yield* createIntegration(client, {
 				providerSpecifics: {},
 				provider: { slug: "data-json", owner: { kind: "kernel" } },
@@ -392,6 +444,11 @@ describe("isolated import durability", () => {
 						unit: { key: "test.records", namespace: plugin.pluginId },
 					},
 				],
+			});
+
+			expect(yield* pollImportRunUntilTerminal(client, deliveryRunId)).toMatchObject({
+				status: "completed",
+				failureReason: null,
 			});
 
 			yield* gates.release("new");

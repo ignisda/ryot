@@ -11,16 +11,17 @@ import {
 import { ExecutionFileStore } from "@ryot-io/sandbox/host/execution-files";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { DateTime, Effect, Layer, Schema } from "effect";
-import { DurableClock } from "effect/workflow";
 
 import { makeKernelSignals } from "#modules/automations/kernel-signals";
 import { rootLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { makeIngestionLifecycle } from "#modules/imports/ingestion-lifecycle";
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
 import { IngestionExecutionLive, IntegrationIngestionLive } from "#modules/imports/layer";
+import { SOURCE_PAYLOAD_HANDLE } from "#modules/imports/runtime/source-state-store";
 import { admitWorkflow } from "#modules/mutations/workflow-dispatch";
 import { SourceCatalog } from "#modules/plugins/catalog/sources";
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
+import { awaitCompletion } from "#platform/workflow/await-job";
 import { implementWorkflow, makeActivity } from "#platform/workflow/scope";
 
 import { toIntegrationWorkflowError } from "./failure-workflow";
@@ -43,9 +44,8 @@ export const runIntegrationRunWorkflow = Effect.fn("ProcessIntegrationRunWorkflo
 		const ingestion = yield* IntegrationIngestion;
 		const integrations = yield* IntegrationsRepository;
 		const owner = `${executionId}-import`;
-		const reference = `${executionId}-integration-orchestrator`;
 		const artifacts = yield* ExecutionFileStore;
-		const release = artifacts.release(owner, reference);
+		const release = artifacts.release(owner, owner);
 		const initial = yield* ingestion.runControl(scope);
 		if (!initial || ["expired", "cancelled"].includes(initial.status)) {
 			yield* ingestion.cleanup(scope);
@@ -132,10 +132,9 @@ export const runIntegrationRunWorkflow = Effect.fn("ProcessIntegrationRunWorkflo
 					yield* lifecycle.settleIfCancelling(waiting ?? undefined);
 					return yield* Effect.void;
 				}
-				yield* DurableClock.sleep({
-					duration: "1 second",
-					name: `await-integration-application:${attempt}`,
-				});
+				yield* awaitCompletion(`integration-turn:${attempt}`, (target) =>
+					ingestion.awaitTurn({ scope, target, integrationId: integration.id }),
+				);
 			}
 			const run = yield* ingestion.runControl(scope);
 			if (run?.status !== "running") {
@@ -144,32 +143,20 @@ export const runIntegrationRunWorkflow = Effect.fn("ProcessIntegrationRunWorkflo
 			}
 			const sandbox = yield* ScriptExecutionService;
 			const state = yield* ingestion.recoverInput(scope);
-			yield* artifacts.retain(owner, reference);
-			const [sourcePayloadHandle] = yield* artifacts.materializeOutputs(owner, [
-				new TextEncoder().encode(stableStringify(state.sourcePayload)),
-			]);
-			const grants = yield* artifacts.materializeInputs(owner, reference, {
-				namedArtifactPaths: state.namedArtifactPaths,
-			});
-			if (!sourcePayloadHandle) {
-				return yield* new IntegrationRunError({
-					message: "Integration admitted input is unavailable",
-				});
-			}
 			const input = yield* Schema.encodeUnknownEffect(genericImportWorkflowInputSchema)({
 				command,
 				plan: run.plan,
 				source: run.source,
-				sourcePayloadHandle,
 				runId: payload.runId,
+				sourcePayloadHandle: SOURCE_PAYLOAD_HANDLE,
 			}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(JsonValue)));
 			const result = yield* sandbox
 				.executeWorkflow({
 					input,
-					grants,
 					lane: "background",
 					executionId: owner,
 					scriptId: state.workflowScriptId,
+					grants: { files: state.files, artifactOwnerExecutionId: owner },
 					...(state.pluginRevision ? { pluginRevision: state.pluginRevision } : {}),
 					subject: {
 						type: "user",

@@ -199,6 +199,16 @@ const providerMonths = [
 	"december",
 ] as const;
 
+/** YouTube Music lists this notice above any older plays while the account's watch history is off. */
+const isHistoryOffNotice = (section: unknown) =>
+	asArray(asRecord(asRecord(section)?.["musicNotifierShelfRenderer"])?.["buttons"]).some(
+		(entry) => {
+			const button = asRecord(asRecord(entry)?.["buttonRenderer"]);
+			const endpoint = asRecord(button?.["navigationEndpoint"]);
+			return asRecord(endpoint?.["accountPrivacySettingsEndpoint"]) !== null;
+		},
+	);
+
 /** The songs played today, and the ID of every play listed whatever its day. */
 export const buildHistory = Effect.fn(function* (
 	client: Pick<HistoryClient, "getMusicHistory">,
@@ -217,10 +227,11 @@ export const buildHistory = Effect.fn(function* (
 		return yield* new MediaSandboxError({ message: "Unrecognized YouTube Music history response" });
 	}
 	yield* requireSignedIn("YouTube Music", sections.flatMap(youtubeSectionItems));
+	const isOff = sections.some(isHistoryOffNotice);
 	const shelves = sections
 		.map((section) => asRecord(asRecord(section)?.["musicShelfRenderer"]))
 		.filter((shelf) => shelf !== null);
-	if (sections.length > 0 && shelves.length === 0) {
+	if (!isOff && sections.length > 0 && shelves.length === 0) {
 		return yield* new MediaSandboxError({ message: "Unrecognized YouTube Music history sections" });
 	}
 	const plays = shelves.flatMap((shelf) => {
@@ -235,6 +246,7 @@ export const buildHistory = Effect.fn(function* (
 		});
 	});
 	return {
+		isOff,
 		videoIds: plays.map(({ videoId }) => videoId),
 		songs: plays.flatMap(({ today, title, videoId }) => (today ? [{ title, videoId }] : [])),
 	};

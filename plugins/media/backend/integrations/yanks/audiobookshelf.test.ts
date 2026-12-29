@@ -30,11 +30,7 @@ const routeKey = (url: string) => {
 	return `${parsed.pathname}${parsed.search}`;
 };
 
-const audiobookItem = (
-	id: string,
-	metadata: JsonValue,
-	ebookFormat?: null | string,
-): JsonValue => ({
+const audiobookItem = (id: string, metadata: JsonValue, ebookFormat?: null | string) => ({
 	id,
 	media: { metadata, ...(ebookFormat === undefined ? {} : { ebookFormat }) },
 });
@@ -42,21 +38,22 @@ const audiobookItem = (
 const podcastItem = (
 	id: string,
 	itunesId: string | number,
-	recentEpisode?: JsonValue,
-): JsonValue => ({
+	recentEpisode?: ReturnType<typeof episode>,
+) => ({
 	id,
 	media: { metadata: { itunesId, title: "Podcast" } },
 	...(recentEpisode === undefined ? {} : { recentEpisode }),
 });
 
-const episode = (id: string, title: string): JsonValue => ({ id, title });
+const episode = (id: string, title: string) => ({ id, title });
 
 const setup = (
-	items: readonly JsonValue[],
+	items: ReadonlyArray<{ id: string; recentEpisode?: ReturnType<typeof episode> }>,
 	options: {
 		readonly baseUrl?: string;
 		readonly syncCopies?: boolean;
 		readonly routes?: Record<string, Route>;
+		readonly progress?: Record<string, Record<string, JsonValue>>;
 	} = {},
 ) => {
 	const requests: Array<{
@@ -66,17 +63,23 @@ const setup = (
 	}> = [];
 	let integrationReads = 0;
 	const routes: Record<string, Route> = {
-		"/api/me": { mediaProgress: items.map(() => ({})) },
 		[`/api/me/items-in-progress?limit=${Math.max(1, items.length)}`]: { libraryItems: items },
+		"/api/me": {
+			mediaProgress: items.map(({ id, recentEpisode }) => ({
+				libraryItemId: id,
+				episodeId: recentEpisode?.id ?? null,
+				...(options.progress?.[recentEpisode ? `${id}/${recentEpisode.id}` : id] ?? {
+					progress: 0.42,
+					isFinished: false,
+				}),
+			})),
+		},
 		...options.routes,
 	};
 	const httpCall: HttpCall = (method, url, callOptions) => {
 		requests.push({ url, method, headers: callOptions?.headers });
 		const key = routeKey(url);
-		let response = routes[key];
-		if (!Object.hasOwn(routes, key) && key.startsWith("/api/me/progress/")) {
-			response = { progress: 0.42, isFinished: false };
-		}
+		const response = routes[key];
 		return response === requestFailure || response === undefined
 			? hostFailure("request failed")
 			: httpSuccess(response);
@@ -148,7 +151,6 @@ describe("Audiobookshelf yank", () => {
 				expect(state.requests.map(({ url }) => routeKey(url))).toEqual([
 					"/api/me",
 					"/api/me/items-in-progress?limit=1",
-					"/api/me/progress/book-42",
 				]);
 				expect(state.requests[0]?.headers).toMatchObject({ Authorization: "Bearer key" });
 			}),
@@ -161,8 +163,8 @@ describe("Audiobookshelf yank", () => {
 		Effect.gen(function* () {
 			const isbn = "978-0-441-01359-3";
 			const state = setup([audiobookItem(fixture.id, { isbn, title: "ISBN Book" })], {
-				routes: {
-					[`/api/me/progress/${fixture.id}`]: {
+				progress: {
+					[fixture.id]: {
 						isFinished: false,
 						progress: fixture.progress,
 						ebookProgress: fixture.ebookProgress,
@@ -211,11 +213,11 @@ describe("Audiobookshelf yank", () => {
 				audiobookItem("zero", { title: "Zero", asin: "ASIN-4" }),
 			];
 			const state = setup(items, {
-				routes: {
-					"/api/me/progress/zero": { progress: 0, isFinished: false },
-					"/api/me/progress/finished-audio": { progress: 1, isFinished: true },
-					"/api/me/progress/unfinished-audio": { progress: 1, isFinished: false },
-					"/api/me/progress/finished-ebook": { progress: 0.4, ebookProgress: 1, isFinished: true },
+				progress: {
+					zero: { progress: 0, isFinished: false },
+					"finished-audio": { progress: 1, isFinished: true },
+					"unfinished-audio": { progress: 1, isFinished: false },
+					"finished-ebook": { progress: 0.4, ebookProgress: 1, isFinished: true },
 				},
 			});
 			const result = yield* state.run();
@@ -232,62 +234,55 @@ describe("Audiobookshelf yank", () => {
 		}),
 	);
 
-	it.live(
-		"converts numeric podcast IDs and keeps episode progress endpoints and indexes distinct",
-		() =>
-			Effect.gen(function* () {
-				const items: JsonValue[] = [
-					podcastItem("podcast/one", 12345, episode("episode 1", "First episode")),
-					podcastItem("podcast/one", 12345, episode("episode/2", "Second episode")),
-					...Array.from({ length: 24 }, (_, index) =>
-						audiobookItem(`book-${index}`, { asin: `ASIN-${index}`, title: `Book ${index}` }),
-					),
-				];
-				const state = setup(items);
-				const result = yield* state.run();
-				expect(result.failures).toEqual([]);
-				expect(result.entityGroups).toHaveLength(26);
-				expect(result.entityGroups[0]).toMatchObject({
-					itemIndex: 0,
-					events: [{ unresolvedEpisode: { type: "podcast-title", episodeTitle: "First episode" } }],
-					entityRef: {
-						externalId: "12345",
-						entitySchemaSlug: "podcast",
-						providerSlug: "podcast.itunes",
-					},
-				});
-				expect(result.entityGroups[1]).toMatchObject({
-					itemIndex: 1,
-					events: [
-						{ unresolvedEpisode: { type: "podcast-title", episodeTitle: "Second episode" } },
-					],
-				});
-				expect(state.requests.map(({ url }) => routeKey(url))).toContain(
-					"/api/me/items-in-progress?limit=26",
-				);
-				expect(state.requests.filter(({ url }) => routeKey(url) === "/api/me")).toHaveLength(1);
-				expect(
-					state.requests.filter(({ url }) =>
-						routeKey(url).startsWith("/api/me/items-in-progress?"),
-					),
-				).toHaveLength(1);
-				expect(state.requests.map(({ url }) => routeKey(url))).toContain(
-					"/api/me/progress/podcast%2Fone/episode%201",
-				);
-				expect(state.requests.map(({ url }) => routeKey(url))).toContain(
-					"/api/me/progress/podcast%2Fone/episode%2F2",
-				);
-				expect(result.entityGroups.map(({ itemIndex }) => itemIndex)).toEqual(
-					Array.from({ length: 26 }, (_, index) => index),
-				);
-			}),
+	it.live("keeps the progress and index of every podcast episode and book across windows", () =>
+		Effect.gen(function* () {
+			const items = [
+				podcastItem("podcast/one", 12345, episode("episode 1", "First episode")),
+				podcastItem("podcast/one", 12345, episode("episode/2", "Second episode")),
+				...Array.from({ length: 128 }, (_, index) =>
+					audiobookItem(`book-${index}`, { asin: `ASIN-${index}`, title: `Book ${index}` }),
+				),
+			];
+			const state = setup(items, {
+				progress: {
+					"book-127": { progress: 0.9, isFinished: false },
+					"podcast/one/episode/2": { progress: 0.2, isFinished: false },
+				},
+			});
+			const result = yield* state.run();
+			expect(result.failures).toEqual([]);
+			expect(result.entityGroups).toHaveLength(130);
+			expect(
+				result.entityGroups.map(({ events }) => events[0]?.properties["progressPercent"]),
+			).toEqual([42, 20, ...Array.from({ length: 127 }, () => 42), 90]);
+			expect(result.entityGroups[0]).toMatchObject({
+				itemIndex: 0,
+				events: [{ unresolvedEpisode: { type: "podcast-title", episodeTitle: "First episode" } }],
+				entityRef: {
+					externalId: "12345",
+					entitySchemaSlug: "podcast",
+					providerSlug: "podcast.itunes",
+				},
+			});
+			expect(result.entityGroups[1]).toMatchObject({
+				itemIndex: 1,
+				events: [{ unresolvedEpisode: { type: "podcast-title", episodeTitle: "Second episode" } }],
+			});
+			expect(state.requests.map(({ url }) => routeKey(url))).toEqual([
+				"/api/me",
+				"/api/me/items-in-progress?limit=130",
+			]);
+			expect(result.entityGroups.map(({ itemIndex }) => itemIndex)).toEqual(
+				Array.from({ length: 130 }, (_, index) => index),
+			);
+		}),
 	);
 
 	it.live(
 		"records per-item progress failures and input failures without stopping later items",
 		() =>
 			Effect.gen(function* () {
-				const items: JsonValue[] = [
+				const items = [
 					audiobookItem("broken-progress", { title: "Broken", asin: "ASIN-BROKEN" }),
 					audiobookItem("healthy", { title: "Healthy", asin: "ASIN-HEALTHY" }),
 					{ id: "missing-media" },
@@ -296,12 +291,9 @@ describe("Audiobookshelf yank", () => {
 					podcastItem("missing-episode", 42),
 				];
 				const state = setup(items, {
-					routes: {
-						"/api/me/progress/broken-progress": requestFailure,
-						"/api/me/progress/podcast-id/episode-id": {
-							isFinished: false,
-							progress: "not-a-number",
-						},
+					progress: {
+						"broken-progress": { isFinished: false },
+						"podcast-id/episode-id": { isFinished: false, progress: "not-a-number" },
 					},
 				});
 				const result = yield* state.run();
@@ -393,9 +385,6 @@ describe("Audiobookshelf yank", () => {
 				expect(group.collectionMemberships).toEqual([]);
 				expect(group.copies?.[0]?.source).toBe("audiobookshelf");
 			}
-			expect(state.requests.some(({ url }) => routeKey(url).startsWith("/api/me/progress/"))).toBe(
-				false,
-			);
 		}),
 	);
 

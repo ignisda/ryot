@@ -8,6 +8,8 @@ import type { PluginFoldRollup } from "../plugins/manifest/folds";
 import { EventChange } from "./mutations";
 
 export const FOLD_LIMITS = {
+	parts: 16,
+	reruns: 3,
 	rollups: 4,
 	changes: 500,
 	runSubjects: 25,
@@ -17,6 +19,7 @@ export const FOLD_LIMITS = {
 	valueBytes: 262_144,
 	rollupKeyLength: 512,
 	requestEntities: 100,
+	partBytes: 3_145_728,
 	inputBytes: 1_048_576,
 	rollupDimensionLength: 512,
 };
@@ -61,7 +64,13 @@ export const FoldSubjectInput = strictStruct({
 });
 export type FoldSubjectInput = typeof FoldSubjectInput.Type;
 
+/** The last output row a part of a run's outputs holds: its subject, and its event ID or rollup row key. */
+export const FoldCursor = strictStruct({ key: Schema.String, subjectEntityId: EntityId });
+export type FoldCursor = typeof FoldCursor.Type;
+
 export const FoldInput = strictStruct({
+	/** Asks for the part of the run's outputs that follows this row. */
+	after: Schema.optionalKey(FoldCursor),
 	subjects: Schema.Array(FoldSubjectInput).check(
 		Schema.isMinLength(1),
 		Schema.isMaxLength(FOLD_LIMITS.runSubjects),
@@ -140,8 +149,14 @@ export const writesOnlySubjectState = (result: FoldResult) =>
 export const FoldSubjectOutput = strictStruct({ ...FoldResult.fields, subjectEntityId: EntityId });
 export type FoldSubjectOutput = typeof FoldSubjectOutput.Type;
 
-/** One result per input subject. */
-export const FoldOutput = strictStruct({ subjects: Schema.Array(FoldSubjectOutput) });
+/**
+ * One result per input subject. With `next`, the results hold only part of their `events` and
+ * `rollups`, and a run of the same input after `next` returns the part that follows.
+ */
+export const FoldOutput = strictStruct({
+	next: Schema.optionalKey(FoldCursor),
+	subjects: Schema.Array(FoldSubjectOutput),
+});
 export type FoldOutput = typeof FoldOutput.Type;
 
 /** Folds entities again with no change, as for a change only to data outside their events. */

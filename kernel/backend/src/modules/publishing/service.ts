@@ -155,8 +155,7 @@ export class PublishingService extends Context.Service<PublishingService>()(
 			const write = <A, E, R>(owner: UserId, effect: Effect.Effect<A, E, R>) =>
 				db.transaction(
 					Effect.gen(function* () {
-						yield* db.acquireUserWriteLock(owner);
-						yield* admission.admitAccount(owner);
+						yield* admission.admitWriter(owner);
 						return yield* effect;
 					}),
 				);

@@ -6,15 +6,18 @@ import type {
 } from "@ryot-io/contract/modules/imports/ingestion";
 import { isTerminalImportRunStatus } from "@ryot-io/contract/modules/imports/schemas";
 import type { ImportRunFailureReason } from "@ryot-io/contract/modules/imports/schemas";
+import { IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
 import { Context, DateTime, Effect, Layer, Option } from "effect";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
 import type { PluginIngestionRetirementPolicy } from "#modules/plugins/packages/ingestion-retirement";
 import { ScriptExecutionWorkflow } from "#modules/scripts/executions/workflow";
 import { DatabaseSession } from "#platform/db/session";
+import { DeferredCompletions } from "#platform/jobs/completion";
 import { UsageObserver } from "#platform/usage";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
-import { interruptWorkflowAndWait, isExecutionSettled } from "#platform/workflow/interruption";
+import { WorkflowExecutionStatus } from "#platform/workflow/execution-status";
+import { interruptWorkflowAndWait } from "#platform/workflow/interruption";
 
 import { IngestionCaptures } from "./capture-service";
 import { ImportsRepository } from "./repository";
@@ -43,6 +46,8 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 			const database = yield* DatabaseSession;
 			const engine = yield* WorkflowEngine;
 			const usage = yield* UsageObserver;
+			const completions = yield* DeferredCompletions;
+			const statuses = yield* WorkflowExecutionStatus;
 			const notifications = yield* WorkflowExecutionNotifications;
 			// A plugin's chunks are written by its script, which only exists once a chunk has started.
 			const chunkWriter = Effect.fnUntraced(function* (
@@ -75,12 +80,38 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 							owner.executionId === current?.executionId &&
 							owner.workflowName === current.workflow._tag
 						) &&
-						!(yield* isExecutionSettled(owner).pipe(Effect.provideService(WorkflowEngine, engine)))
+						(yield* statuses.find(owner)) === "active"
 					) {
 						return false;
 					}
 				}
 				return true;
+			});
+			/** Wakes what waits on a run that ends, itself included, in the transaction that ends it. */
+			const passTurn = Effect.fnUntraced(function* (
+				run: Pick<IngestionRun, "userId" | "integrationId">,
+			) {
+				if (run.integrationId === null) {
+					return;
+				}
+				const turns = yield* repository.takeIntegrationTurns({
+					userId: UserId.make(run.userId),
+					integrationId: IntegrationId.make(run.integrationId),
+				});
+				for (const turn of turns) {
+					yield* completions.complete(turn, null);
+				}
+			});
+			/** Whether the run's workflow ended without settling it, so nothing else will. */
+			const isAbandoned = Effect.fn("IngestionExecution.isAbandoned")(function* (
+				scope: IngestionScope,
+			) {
+				const run = yield* repository.getIngestionRunControl(scope);
+				return (
+					run !== null &&
+					["pending", "running", "cancelling"].includes(run.status) &&
+					(yield* statuses.find(ingestionRootIdentity(run))) === "settled"
+				);
 			});
 			const cleanup = Effect.fn("IngestionExecution.cleanup")(function* (scope: IngestionScope) {
 				const run = yield* repository.getIngestionRunControl(scope);
@@ -133,6 +164,7 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 									requireReply: true,
 								}).pipe(
 									Effect.provideService(WorkflowEngine, engine),
+									Effect.provideService(WorkflowExecutionStatus, statuses),
 									Effect.provideService(WorkflowExecutionNotifications, notifications),
 								);
 					}
@@ -157,13 +189,13 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 				}
 				const policy = retirementPolicy(run, input.retirementPolicy);
 				const finishedAt = yield* DateTime.nowAsDate;
-				const settled = yield* database.transaction(
+				const settle = database.transaction(
 					Effect.gen(function* () {
 						const status = yield* repository.finishActivities(input.scope, input.status);
 						if (status === null) {
 							return false;
 						}
-						return yield* repository.settleIngestion({
+						const settled = yield* repository.settleIngestion({
 							status,
 							finishedAt,
 							scope: input.scope,
@@ -177,19 +209,17 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 								: {}),
 							...(policy.kind === "quarantine" ? { failureReason: policy.reason } : {}),
 						});
+						if (settled) {
+							yield* passTurn(run);
+						}
+						return settled;
 					}),
 				);
+				const settled = yield* settle;
 				const cancelled =
 					!settled &&
 					(yield* repository.getIngestionRunControl(input.scope))?.status === "cancelling" &&
-					(yield* database.transaction(
-						repository.settleIngestion({
-							scope: input.scope,
-							status: "cancelled",
-							finishedAt: yield* DateTime.nowAsDate,
-							...(policy.kind === "quarantine" ? { failureReason: policy.reason } : {}),
-						}),
-					));
+					(yield* settle);
 				if (settled || cancelled) {
 					yield* usage.importEnded(input.scope);
 				}
@@ -244,12 +274,17 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 				}
 				yield* pins.release(run.pins?.executionId ?? `${scope.runId}-import`);
 				yield* captures.retire(scope);
-				return yield* database.transaction(repository.abortAdmission(scope));
+				return yield* database.transaction(
+					repository
+						.abortAdmission(scope)
+						.pipe(Effect.tap((aborted) => (aborted ? passTurn(run) : Effect.void))),
+				);
 			});
 			return {
 				settle,
 				retire,
 				cleanup,
+				isAbandoned,
 				deleteReport,
 				abortAdmission,
 				finishSettlement,

@@ -6,13 +6,15 @@ import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Layer } from "effect";
 
+import { IngestionPayloads } from "#modules/assets/storage/ingestion-payloads";
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 
 import { ingestionArtifactGrants } from "./artifact-grants";
 import { IngestionCaptures } from "./capture-service";
 import { ingestionTestRun, ingestionTestScope } from "./ingestion.test-support";
+import { ImportSourceStateStore, SOURCE_PAYLOAD_HANDLE } from "./runtime/source-state-store";
 
-it.effect("grants a staged handle only to its pinned owner", () =>
+it.effect("grants an execution its stored files, and its handles only to their pinned owner", () =>
 	Effect.gen(function* () {
 		const reads: unknown[] = [];
 		const run = ingestionTestRun();
@@ -31,8 +33,19 @@ it.effect("grants a staged handle only to its pinned owner", () =>
 						return "/tmp/staged-input";
 					}),
 			}),
+			Layer.mock(ImportSourceStateStore)({
+				materializePayload: (scope) => Effect.succeed(`/tmp/payload-of-${scope.runId}`),
+			}),
+			Layer.mock(IngestionPayloads)({
+				read: (payload) => Effect.succeed(Buffer.from(payload.locator)),
+			}),
 			Layer.mock(ExecutionFileStore)({
 				resolveOutputs: () => Effect.die("Staged handles must not use temporary outputs"),
+				materializeInput: (owner, checksum, load) =>
+					Effect.map(
+						load,
+						(bytes) => `/tmp/${owner}/${checksum}/${new TextDecoder().decode(bytes)}`,
+					),
 			}),
 		);
 		yield* Effect.gen(function* () {
@@ -40,26 +53,38 @@ it.effect("grants a staged handle only to its pinned owner", () =>
 			const subject = { type: "user" as const, userId: ingestionTestScope.userId };
 			const grants = {
 				artifactOwnerExecutionId: ownerExecutionId,
-				namedArtifactPaths: { original: "/tmp/original" },
+				files: { original: { byteSize: 6, checksum: "sum", locator: "stored" } },
 			};
+			const files = {
+				artifactOwnerExecutionId: ownerExecutionId,
+				namedArtifactPaths: { original: `/tmp/${ownerExecutionId}/sum/stored` },
+			};
+			expect(yield* ingestionArtifactGrants(null, subject, grants)).toEqual(files);
 			expect(yield* ingestionArtifactGrants(input, subject, grants)).toEqual({
-				...grants,
+				...files,
 				artifactPath: "/tmp/staged-input",
+			});
+			const source = { artifactHandle: SOURCE_PAYLOAD_HANDLE };
+			expect(yield* ingestionArtifactGrants(source, subject, grants)).toEqual({
+				...files,
+				artifactPath: `/tmp/payload-of-${ingestionTestScope.runId}`,
 			});
 			expect(reads).toEqual([
 				{ owner: ownerExecutionId, scope: ingestionTestScope, handle: input.artifactHandle },
 			]);
-			expect(
-				(yield* Effect.exit(
-					ingestionArtifactGrants(input, subject, {
-						...grants,
-						artifactOwnerExecutionId: "another-owner",
-					}),
-				))._tag,
-			).toBe("Failure");
-			expect(
-				(yield* Effect.exit(ingestionArtifactGrants(input, { type: "system" }, grants)))._tag,
-			).toBe("Failure");
+			for (const handle of [input, source]) {
+				expect(
+					(yield* Effect.exit(
+						ingestionArtifactGrants(handle, subject, {
+							...grants,
+							artifactOwnerExecutionId: "another-owner",
+						}),
+					))._tag,
+				).toBe("Failure");
+				expect(
+					(yield* Effect.exit(ingestionArtifactGrants(handle, { type: "system" }, grants)))._tag,
+				).toBe("Failure");
+			}
 			expect(reads).toHaveLength(1);
 		}).pipe(Effect.provideContext(yield* Layer.build(dependencies)));
 	}),
@@ -90,7 +115,9 @@ it.effect(
 							return "/tmp/materialized-capture";
 						}),
 				}),
+				Layer.mock(IngestionPayloads)({}),
 				Layer.mock(ExecutionFileStore)({}),
+				Layer.mock(ImportSourceStateStore)({}),
 			);
 			yield* Effect.gen(function* () {
 				const input = {
@@ -100,6 +127,7 @@ it.effect(
 				const grants = { artifactOwnerExecutionId: "run-1-import" };
 				expect(yield* ingestionArtifactGrants(input, subject, grants)).toEqual({
 					...grants,
+					namedArtifactPaths: {},
 					artifactPath: "/tmp/materialized-capture",
 				});
 				yield* ingestionArtifactGrants(input, subject, grants);
@@ -183,7 +211,9 @@ it.effect(
 							return `/tmp/${id}`;
 						}),
 				}),
+				Layer.mock(IngestionPayloads)({}),
 				Layer.mock(ExecutionFileStore)({}),
+				Layer.mock(ImportSourceStateStore)({}),
 			);
 			yield* Effect.gen(function* () {
 				const subject = { type: "user" as const, userId: ingestionTestScope.userId };

@@ -124,7 +124,6 @@ type ActiveRun = {
 	sent: boolean;
 	pending: number;
 	invalid: boolean;
-	extendedMs: number;
 	completed: boolean;
 	readonly scope: Scope.Scope;
 	cancel: Effect.Effect<void>;
@@ -311,7 +310,9 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 					}
 				}
 				for (const run of generation.runs.values()) {
-					yield* run.gate.close;
+					yield* terminalFailure === undefined || terminalFailure.reason === "shutdown"
+						? run.gate.close
+						: run.gate.detach;
 				}
 				yield* generation.connection.close.pipe(
 					Effect.tapError(() =>
@@ -484,12 +485,6 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 						run.writes
 							.withPermits(1)(
 								Effect.gen(function* () {
-									const budget = yield* run.gate.scriptBudget;
-									const elapsed = budget.settledMs - run.extendedMs;
-									if (elapsed > 0) {
-										yield* run.gate.extend(elapsed);
-										run.extendedMs = budget.settledMs;
-									}
 									yield* settle;
 									if (generation.closing || (yield* Deferred.isDone(run.result))) {
 										progress.taken();
@@ -595,7 +590,11 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 											) {
 												return yield* startupError();
 											}
-											if (ready.seccompOnly) {
+											if (ready.missingConfinement.seccomp) {
+												yield* Effect.logWarning(
+													"This Linux kernel has no seccomp, so plugins run with much weaker isolation. See https://docs.ryot.io/self-hosting/deployment#plugin-runtime-requirements",
+												);
+											} else if (ready.missingConfinement.landlock) {
 												yield* Effect.logWarning(
 													"Landlock is unavailable. The sandbox is running with seccomp alone and has one fewer layer of isolation.",
 												);
@@ -708,7 +707,6 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 							logical,
 							pending: 0,
 							sent: false,
-							extendedMs: 0,
 							invalid: false,
 							completed: false,
 							cancel: Effect.void,
@@ -779,7 +777,6 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 									.register(handle, lane)
 									.pipe(Effect.mapError(startupError));
 								generation.runs.set(handle, active);
-								const budget = yield* prepared.gate.scriptBudget;
 								active.sent = true;
 								executions.totalExecutions++;
 								executions.activeExecutions++;
@@ -799,7 +796,7 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 										generation: generation.connection.generation,
 										limits: {
 											...SANDBOX_LIMITS.isolate,
-											deadlineMs: Math.max(1, Math.ceil(budget.remainingMs)),
+											deadlineMs: SANDBOX_LIMITS.execution.timeoutMs,
 										},
 									})
 									.pipe(
@@ -812,27 +809,33 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 								return undefined;
 							}),
 						);
-						const startedAt = yield* Clock.currentTimeMillis;
-						yield* Effect.gen(function* () {
-							while (!(yield* Deferred.isDone(active.result))) {
-								const budget = yield* prepared.gate.scriptBudget;
-								const absolute =
-									SANDBOX_LIMITS.sidecar.absoluteMs -
-									((yield* Clock.currentTimeMillis) - startedAt);
-								if (budget.remainingMs <= 0 || absolute <= 0) {
-									return yield* cancel;
-								}
-								yield* Effect.sleep(Math.min(budget.remainingMs, absolute));
-							}
-							return undefined;
-						}).pipe(Effect.forkScoped);
-						const result = yield* Deferred.await(active.result).pipe(
+						yield* cancel.pipe(Effect.delay(SANDBOX_LIMITS.sidecar.absoluteMs), Effect.forkScoped);
+						const settled = yield* Deferred.await(active.result).pipe(
 							Effect.onInterrupt(() =>
 								Effect.sync(() => {
 									logical.cancelled = true;
 								}),
 							),
+							Effect.result,
 						);
+						if (Result.isFailure(settled)) {
+							const failure = settled.failure;
+							if (failure.reason === "shutdown" || failure.culprit === handle) {
+								return yield* failure;
+							}
+							if (!prepared.gate.repeatable()) {
+								return yield* new SandboxRunError({
+									kind: "external-uncertain",
+									message:
+										"Sandbox execution stopped after it sent a request that is not safe to repeat",
+								});
+							}
+							const interrupted = yield* prepared.gate.interrupted;
+							return interrupted.inline.length === 0 && interrupted.requests.length === 0
+								? yield* failure
+								: { ...interrupted, _tag: "Interrupted" as const };
+						}
+						const result = settled.success;
 						const usage = {
 							...result.done.usage,
 							tier: key.tier,
@@ -859,7 +862,7 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 						}
 						const finished = yield* prepared.finish(result.done);
 						yield* prepared.gate.close;
-						return { ...result, finished };
+						return { ...result, finished, _tag: "Finished" as const };
 					}),
 				).pipe(
 					Effect.ensuring(
@@ -955,20 +958,30 @@ export class SandboxSidecarSupervisor extends Context.Service<SandboxSidecarSupe
 							}
 							const probing = entry.recovery?.candidates[0] === logical;
 							const result = yield* Effect.result(attempt(options, key, entry, logical));
+							const finished = Result.isSuccess(result) && result.success._tag === "Finished";
 							if (probing) {
 								yield* recordSandboxSidecarEvent({
 									...key,
 									event: "probe",
-									reason: Result.isSuccess(result) ? "survived" : "failed",
+									reason: finished ? "survived" : "failed",
 								});
 							}
 							if (Result.isSuccess(result)) {
+								// Only a recorded collateral failure stores recovery state for the caller to clear.
+								const stored = state.recoveries > 0 ? recovery : undefined;
+								if (result.success._tag === "Interrupted") {
+									yield* recordSandboxSidecarEvent({
+										...key,
+										event: "collateral",
+										reason: "interrupted",
+									});
+									return { ...result.success, recovery: stored };
+								}
 								if (result.success.done.outcome.status === "completed") {
 									yield* markHealthy(entry);
 								}
 								yield* protectedLease.protection.survived;
-								// Only a recorded collateral failure stores recovery state for the caller to clear.
-								return { ...result.success, recovery: state.recoveries > 0 ? recovery : undefined };
+								return { ...result.success, recovery: stored };
 							}
 							const failure = result.failure;
 							if (!(failure instanceof SidecarGenerationError)) {

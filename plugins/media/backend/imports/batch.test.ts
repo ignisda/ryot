@@ -289,12 +289,14 @@ it.live(
 			const journal: WorkflowReplayJournalEntry[] = [];
 			const input: typeof MediaImportAdapterBatch.Type = {
 				failures: [],
-				totalItems: 6,
+				totalItems: 8,
 				shortVideos: [],
 				recordedCopies: [],
 				entityGroups: [
 					watched("skipped", 60, null),
 					watched("live", 9000),
+					watched("unknown", 9000),
+					watched("removed", 9000, null),
 					watched("rewatched", 59, 60, null),
 					saved("song"),
 					saved("unwanted"),
@@ -334,6 +336,7 @@ it.live(
 						request,
 						value: {
 							formats: [
+								["removed", null],
 								["live", { duration: null, isShort: false }],
 								["skipped", { duration: 30, isShort: true }],
 								["rewatched", { duration: 60, isShort: false }],
@@ -373,6 +376,21 @@ it.live(
 			expect(chunk.items.map(({ events }) => events.map(({ operationId }) => operationId))).toEqual(
 				[["rewatched-2"], []],
 			);
-			expect(chunk.failures.map(({ sourceIdentifier }) => sourceIdentifier)).toEqual(["gone"]);
+			expect(
+				chunk.failures.map(({ stage, operationId, sourceIdentifier }) => ({
+					stage,
+					operationId,
+					sourceIdentifier,
+				})),
+			).toEqual([
+				{ stage: "source_fetch", operationId: "unknown-1", sourceIdentifier: "video" },
+				{ operationId: "removed-1", sourceIdentifier: "video", stage: "provider_resolution" },
+				{ operationId: "removed-2", sourceIdentifier: "video", stage: "provider_resolution" },
+				{
+					sourceIdentifier: "gone",
+					stage: "provider_resolution",
+					operationId: '["media",0,"entity"]',
+				},
+			]);
 		}),
 );

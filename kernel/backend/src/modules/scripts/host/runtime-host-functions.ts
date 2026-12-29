@@ -160,13 +160,16 @@ export type SandboxHttpHop = typeof SandboxHttpHop.Type;
 /** A hop the classifier stopped; it stays in the host and never reaches scripts. */
 export const SandboxHttpRedirect = Schema.TaggedStruct("redirected", { next: SandboxHttpHop });
 
+/** Who chose a server: its plugin or whoever configured the plugin, or the run's user. */
+export type SandboxHttpServerChoice = "user" | "plugin";
+
 /** `follow` only for a hop proven unmatched by rate-limit policy; `stop` otherwise. */
 export type SandboxHttpClassify = (url: string) => Effect.Effect<"stop" | "follow">;
 
 export type SandboxHttpPermit = (
 	input: ScriptRunInput,
 	url: string,
-) => Effect.Effect<void, SandboxHostError>;
+) => Effect.Effect<SandboxHttpServerChoice, SandboxHostError>;
 
 export type HttpHopResult =
 	| typeof SandboxHttpRedirect.Type

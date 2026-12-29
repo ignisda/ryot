@@ -6,10 +6,15 @@ import {
 	and,
 	ascending,
 	column,
+	conditional,
 	count,
 	descending,
 	eq,
 	field,
+	first,
+	inArray,
+	include,
+	isNotNull,
 	join,
 	literal,
 	measure,
@@ -163,6 +168,51 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 				expect(plan).toContain("derived_value_key_idx");
 				expect(plan).not.toMatch(plainSort);
 			}),
+	);
+
+	test.effect("looks up an included row by its key when several values are read to find it", () =>
+		Effect.gen(function* () {
+			const target = table("entity", "target");
+			const stored = (select: ReturnType<typeof column>) =>
+				first(link, {
+					select,
+					orderBy: [ascending(column(link, "id"))],
+					where: eq(column(link, "sourceEntityId"), column(subject, "id")),
+				});
+			expect(
+				yield* executeQueryItems(
+					rows(subject, {
+						limit: 2,
+						orderBy: [ascending(column(subject, "id"))],
+						fields: [field("id", column(subject, "id"))],
+						where: inArray(column(subject, "id"), [literal("list"), literal("subject-00001")]),
+						include: [
+							include(target, {
+								limit: 1,
+								key: "found",
+								orderBy: [ascending(column(target, "id"))],
+								fields: [field("id", column(target, "id"))],
+								where: eq(
+									column(target, "id"),
+									conditional(
+										isNotNull(stored(column(link, "id"))),
+										stored(column(link, "targetEntityId")),
+										literal("subject-00002"),
+									),
+								),
+							}),
+						],
+					}),
+				),
+			).toMatchObject([
+				{ id: "list", found: { items: [{ id: "subject-00002" }] } },
+				{ id: "subject-00001", found: { items: [{ id: "list" }] } },
+			]);
+			const plan = yield* (yield* ExecutedStatements).plan((statement) =>
+				statement.includes("LEFT JOIN LATERAL"),
+			);
+			expect(plan).not.toContain("Seq Scan on entity");
+		}),
 	);
 
 	test.effect(

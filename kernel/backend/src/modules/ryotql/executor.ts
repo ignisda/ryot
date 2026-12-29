@@ -1173,6 +1173,7 @@ const querySetSql = (
 		);
 		return {
 			guard: group.guard,
+			readsOwnTables: group.readsOwnTables,
 			join: sql`CROSS JOIN LATERAL (SELECT ${sql.join(measures, sql`, `)} ${querySetSql(group.query, groupCtx, guardCondition(group.guard))}) ${identifier(group.alias)}`,
 		};
 	});
@@ -1184,6 +1185,7 @@ const querySetSql = (
 		const orders = appendPrimaryKeyOrders(group.query, group.scope, group.orderBy);
 		return {
 			guard: group.guard,
+			readsOwnTables: group.readsOwnTables,
 			join: sql`LEFT JOIN LATERAL (SELECT ${sql.join(values, sql`, `)} ${querySetSql(group.query, groupCtx, guardCondition(group.guard))} ORDER BY ${expressionOrderSql(orders, groupCtx)} LIMIT 1) ${identifier(group.alias)} ON true`,
 		};
 	});
@@ -1191,15 +1193,25 @@ const querySetSql = (
 	const ordered = [
 		...laterals.filter((lateral) => lateral.guard === undefined),
 		...laterals.filter((lateral) => lateral.guard !== undefined),
-	].map((lateral) => lateral.join);
+	];
+	// PostgreSQL cannot look a table up by a value from a lateral that follows it, so the laterals
+	// that do not read this scope's tables come first.
+	const leading = ordered.filter((lateral) => !lateral.readsOwnTables);
+	const following = ordered.filter((lateral) => lateral.readsOwnTables);
+	const from = sql`${rootSource} ${sql.raw(root.sqlAlias)}`;
+	const joinLaterals = (group: typeof laterals) =>
+		sql.join(
+			group.map((lateral) => lateral.join),
+			sql` `,
+		);
 	const conditions = [
 		...(query.where ? [condition(query.where, ctx)] : []),
 		...additionalConditions,
 	];
 	return sql`
-		FROM ${rootSource} ${sql.raw(root.sqlAlias)} ${sourceJoin(scope, root)}
+		FROM ${leading.length > 0 ? sql`(SELECT 1) "outerRow" ${joinLaterals(leading)} CROSS JOIN ${from}` : from} ${sourceJoin(scope, root)}
 		${sql.join(joins, sql` `)}
-		${sql.join(ordered, sql` `)}
+		${joinLaterals(following)}
 		${conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``}
 	`;
 };

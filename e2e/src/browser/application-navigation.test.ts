@@ -85,7 +85,7 @@ it.live("starts from a small choice of pages or keeps the suggestions", () =>
 				.map((row) => row.slug)
 				.sort(),
 		).toEqual(["all-books", "all-measurements", "all-movies", "all-workouts"]);
-		yield* page.goto(`${getFrontendUrl()}/trackers`);
+		yield* page.goto(`${getFrontendUrl()}/settings/trackers`);
 		const shown = page.getByRole("region", { name: "Shown trackers" });
 		const actions = shown.getByRole("button", { name: /^Options for / });
 		yield* actions.first().waitFor();

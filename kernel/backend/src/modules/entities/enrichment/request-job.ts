@@ -1,5 +1,5 @@
 import { type SandboxRunError, toSandboxRunError } from "@ryot-io/contract/errors";
-import { Duration, Effect, Result, Schema } from "effect";
+import { DateTime, Duration, Effect, Result, Schema } from "effect";
 
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { makeJobKind } from "#platform/jobs/queue";
@@ -36,6 +36,7 @@ export const runEnrichmentRequest = Effect.fn("runEnrichmentRequest")(function* 
 	readonly run: (
 		payload: Payload,
 		attempt: number,
+		startedAt: Date,
 	) => Effect.Effect<A, { readonly message: string }, R>;
 }) {
 	const requests = yield* EnrichmentRequests;
@@ -59,8 +60,17 @@ export const runEnrichmentRequest = Effect.fn("runEnrichmentRequest")(function* 
 		yield* release;
 		return null;
 	}
-	yield* requests.update(requestId, { attempt, state: "running", failureKind: null });
-	const result = yield* input.run(payload.success, attempt).pipe(
+	const attemptStartedAt =
+		row.attempt === attempt && row.attemptStartedAt !== null
+			? row.attemptStartedAt
+			: yield* DateTime.nowAsDate;
+	yield* requests.update(requestId, {
+		attempt,
+		attemptStartedAt,
+		state: "running",
+		failureKind: null,
+	});
+	const result = yield* input.run(payload.success, attempt, attemptStartedAt).pipe(
 		Effect.mapError((error) => toSandboxRunError(error, "infrastructure")),
 		Effect.result,
 	);

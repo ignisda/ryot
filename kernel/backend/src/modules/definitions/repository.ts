@@ -102,8 +102,8 @@ type CalendarSourceRow = Pick<
 >;
 
 type RevisionDeclarations = {
-	readonly entity: Pick<EntitySchemaRow, "propertiesSchema">;
 	readonly relationship: Omit<RelationshipSchemaDefinition, "pluginId">;
+	readonly entity: Pick<EntitySchemaSnapshot, "propertiesSchema" | "freshnessProperties">;
 	readonly event: Pick<
 		EventSchemaDefinition,
 		"history" | "eventGroup" | "projection" | "propertiesSchema"
@@ -150,6 +150,7 @@ const toEntitySchema = (
 	...(row.browse ? { browse: row.browse } : {}),
 	...(row.userState ? { userState: row.userState } : {}),
 	...(row.artworkShape ? { artworkShape: row.artworkShape } : {}),
+	...(row.freshnessProperties ? { freshnessProperties: row.freshnessProperties } : {}),
 	eventSchemas: Object.fromEntries(
 		eventSchemas.map((event) => [event.slug, toEventSchema({ ...event, pluginId: row.pluginId })]),
 	),
@@ -346,6 +347,10 @@ export class DefinitionRepository extends Context.Service<DefinitionRepository>(
 											definition.occursAtProperties === undefined
 												? null
 												: [...definition.occursAtProperties],
+										freshnessProperties:
+											definition.freshnessProperties === undefined
+												? null
+												: [...definition.freshnessProperties],
 									})),
 								)
 								.returning({
@@ -598,6 +603,10 @@ export class DefinitionRepository extends Context.Service<DefinitionRepository>(
 													definition.occursAtProperties === undefined
 														? null
 														: [...definition.occursAtProperties],
+												freshnessProperties:
+													definition.freshnessProperties === undefined
+														? null
+														: [...definition.freshnessProperties],
 											})),
 										)
 										.onConflictDoUpdate({
@@ -616,6 +625,7 @@ export class DefinitionRepository extends Context.Service<DefinitionRepository>(
 												artworkShape: sql`excluded.artwork_shape`,
 												propertiesSchema: sql`excluded.properties_schema`,
 												occursAtProperties: sql`excluded.occurs_at_properties`,
+												freshnessProperties: sql`excluded.freshness_properties`,
 												refreshIntervalDays: sql`excluded.refresh_interval_days`,
 												mergeIdentityProperties: sql`excluded.merge_identity_properties`,
 											},
@@ -891,7 +901,12 @@ export class DefinitionRepository extends Context.Service<DefinitionRepository>(
 					const row = (yield* catalog.revision(input.revisionId)).entitySchemas.find(
 						({ slug }) => slug === input.slug,
 					);
-					return row && { propertiesSchema: row.propertiesSchema };
+					return (
+						row && {
+							propertiesSchema: row.propertiesSchema,
+							...(row.freshnessProperties ? { freshnessProperties: row.freshnessProperties } : {}),
+						}
+					);
 				}),
 				event: Effect.fnUntraced(function* (input) {
 					const row = (yield* catalog.revision(input.revisionId)).eventSchemas.find(

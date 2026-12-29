@@ -1,5 +1,4 @@
 import type { PluginRelationshipRetention } from "@ryot-io/contract/modules/plugins/manifest/entity-schemas";
-import { EntityId } from "@ryot-io/contract/schema/brands";
 import type {
 	AppPropertyDefinition,
 	PropertySchema,
@@ -10,7 +9,9 @@ import { Effect } from "effect";
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
 
-export const retainedCheckAfter = sql`now() + interval '7 days'`;
+export const renewedInterest = sql`greatest(${tables.entity.interestUntil}, now() + interval '7 days')`;
+
+export type DueEntity = { readonly id: string; readonly checkAfter: Date };
 
 type ReferenceShape =
 	| { readonly kind: "id" }
@@ -60,9 +61,11 @@ const schemaIn = (
 			)})`;
 
 type RetentionCatalog = {
-	readonly referenceShapes: ReadonlyArray<ReferenceShape>;
 	readonly root: ReadonlyArray<{ readonly slug: string; readonly pluginId: string }>;
 	readonly composition: ReadonlyArray<{ readonly slug: string; readonly pluginId: string }>;
+	readonly referenceShapes: Readonly<
+		Record<"event" | "entity" | "relationship", ReadonlyArray<ReferenceShape>>
+	>;
 };
 
 export const makeEntityRetentionRepository = Effect.gen(function* () {
@@ -77,10 +80,30 @@ export const makeEntityRetentionRepository = Effect.gen(function* () {
 		yield* session.run((db) =>
 			db
 				.update(tables.entity)
-				.set({ checkAfter: sql`greatest(${tables.entity.checkAfter}, ${retainedCheckAfter})` })
+				.set({ interestUntil: renewedInterest })
 				.where(
 					and(sql`${tables.entity.id} = any(${idList(ids)})`, isNotNull(tables.entity.providerId)),
 				),
+		);
+	});
+
+	/** Schedules each unit's next look as one, so its members never come due apart. */
+	const defer = Effect.fn("EntityRetentionRepository.defer")(function* (
+		units: ReadonlyArray<ReadonlyArray<string>>,
+	) {
+		if (units.length === 0) {
+			return;
+		}
+		yield* session.run((db) =>
+			db.execute(sql`
+				with unit as materialized (
+					select members, now() + interval '14 days' + random() * interval '7 days' as check_after
+					from jsonb_array_elements(${JSON.stringify(units)}::jsonb) members
+				)
+				update ${tables.entity} set check_after = unit.check_after
+				from unit cross join lateral jsonb_array_elements_text(unit.members) member(id)
+				where ${tables.entity.id} = member.id and ${tables.entity.providerId} is not null
+			`),
 		);
 	});
 
@@ -111,71 +134,100 @@ export const makeEntityRetentionRepository = Effect.gen(function* () {
 				.where(isNotNull(tables.definitionRelationshipSchema.retention)),
 		);
 		const schemas = yield* session.run((db) =>
-			db.execute<{ propertiesSchema: PropertySchema }>(
-				sql`select distinct properties_schema as "propertiesSchema" from (
-					select properties_schema from ${tables.definitionEntitySchema}
-					union all select properties_schema from ${tables.definitionEventSchema}
-					union all select properties_schema from ${tables.definitionRelationshipSchema}
-				) declared`,
+			db.execute<{
+				propertiesSchema: PropertySchema;
+				kind: keyof RetentionCatalog["referenceShapes"];
+			}>(
+				sql`select 'entity' as kind, properties_schema as "propertiesSchema" from ${tables.definitionEntitySchema}
+					union select 'event', properties_schema from ${tables.definitionEventSchema}
+					union select 'relationship', properties_schema from ${tables.definitionRelationshipSchema}`,
 				"objects",
 			),
 		);
-		const shapes = new Map(
-			schemas
-				.flatMap(({ propertiesSchema }) => fieldReferenceShapes(propertiesSchema.fields))
-				.map((shape) => [JSON.stringify(shape), shape]),
-		);
+		const shapesOf = (kind: keyof RetentionCatalog["referenceShapes"]) => [
+			...new Map(
+				schemas
+					.filter((schema) => schema.kind === kind)
+					.flatMap(({ propertiesSchema }) => fieldReferenceShapes(propertiesSchema.fields))
+					.map((shape) => [JSON.stringify(shape), shape]),
+			).values(),
+		];
 		const withRetention = (retention: PluginRelationshipRetention) =>
 			declared.flatMap((row) =>
 				row.retention === retention ? [{ slug: row.slug, pluginId: row.pluginId }] : [],
 			);
 		return {
 			root: withRetention("root"),
-			referenceShapes: [...shapes.values()],
 			composition: withRetention("composition"),
+			referenceShapes: {
+				event: shapesOf("event"),
+				entity: shapesOf("entity"),
+				relationship: shapesOf("relationship"),
+			},
 		} satisfies RetentionCatalog;
 	});
 
-	const listDue = Effect.fn("EntityRetentionRepository.listDue")(function* (limit: number) {
-		const rows = yield* session.run((db) =>
+	const listDue = Effect.fn("EntityRetentionRepository.listDue")(function* (input: {
+		readonly limit: number;
+		readonly after: null | DueEntity;
+	}) {
+		return yield* session.run((db) =>
 			db
-				.select({ id: tables.entity.id })
+				.select({ id: tables.entity.id, checkAfter: tables.entity.checkAfter })
 				.from(tables.entity)
-				.where(and(isNotNull(tables.entity.providerId), lte(tables.entity.checkAfter, sql`now()`)))
-				.orderBy(asc(tables.entity.checkAfter))
-				.limit(limit),
+				.where(
+					and(
+						isNotNull(tables.entity.providerId),
+						lte(tables.entity.checkAfter, sql`now()`),
+						input.after === null
+							? undefined
+							: sql`(${tables.entity.checkAfter}, ${tables.entity.id}) > (${input.after.checkAfter.toISOString()}::timestamptz, ${input.after.id})`,
+					),
+				)
+				.orderBy(asc(tables.entity.checkAfter), asc(tables.entity.id))
+				.limit(input.limit),
 		);
-		return rows.map(({ id }) => EntityId.make(id));
 	});
 
-	const compositionUnits = Effect.fn("EntityRetentionRepository.compositionUnits")(function* (
+	/** The entities that belong to a composition unit with others. */
+	const composedIds = Effect.fn("EntityRetentionRepository.composedIds")(function* (
 		catalog: RetentionCatalog,
-		seeds: ReadonlyArray<string>,
+		ids: ReadonlyArray<string>,
+	) {
+		const candidates = idList(ids);
+		const composition = schemaIn(sql`r`, catalog.composition);
+		const rows = yield* session.run((db) =>
+			db.execute<{ id: string }>(
+				sql`select r.source_entity_id as id from ${tables.relationship} r
+					where r.source_entity_id = any(${candidates}) and ${composition}
+					union
+					select r.target_entity_id from ${tables.relationship} r
+					where r.target_entity_id = any(${candidates}) and ${composition}`,
+				"objects",
+			),
+		);
+		return new Set(rows.map(({ id }) => id));
+	});
+
+	const compositionUnit = Effect.fn("EntityRetentionRepository.compositionUnit")(function* (
+		catalog: RetentionCatalog,
+		member: string,
 	) {
 		const rows = yield* session.run((db) =>
-			db.execute<{ id: string; seed: string }>(
-				sql`with recursive unit(seed, id) as (
-					select seed, seed from unnest(${idList(seeds)}) seed
+			db.execute<{ id: string }>(
+				sql`with recursive unit(id) as (
+					select ${member}::text
 					union
-					select unit.seed, case when r.source_entity_id = unit.id then r.target_entity_id else r.source_entity_id end
+					select case when r.source_entity_id = unit.id then r.target_entity_id else r.source_entity_id end
 					from unit
 					join ${tables.relationship} r on r.source_entity_id = unit.id or r.target_entity_id = unit.id
 					where ${schemaIn(sql`r`, catalog.composition)}
 				)
-				select seed, id from unit`,
+				select id from unit`,
 				"objects",
 			),
 		);
-		const units = new Map<string, string[]>();
-		for (const { id, seed } of rows) {
-			const members = units.get(seed);
-			if (members) {
-				members.push(id);
-			} else {
-				units.set(seed, [id]);
-			}
-		}
-		return units;
+		return rows.map(({ id }) => id);
 	});
 
 	const lockMembers = Effect.fn("EntityRetentionRepository.lockMembers")(function* (
@@ -193,55 +245,87 @@ export const makeEntityRetentionRepository = Effect.gen(function* () {
 		return new Set(rows.map(({ id }) => id));
 	});
 
-	const liveIds = Effect.fn("EntityRetentionRepository.liveIds")(function* (
-		catalog: RetentionCatalog,
+	/**
+	 * Each condition is its own arm of a union. Joined with `or`, Postgres can use no index for them
+	 * and reads whole tables for every candidate.
+	 */
+	const matching = Effect.fnUntraced(function* (
 		ids: ReadonlyArray<string>,
+		conditions: ReadonlyArray<SQL>,
 	) {
-		if (ids.length === 0) {
+		if (ids.length === 0 || conditions.length === 0) {
 			return new Set<string>();
 		}
-		const id = sql`candidate.id`;
-		const typedReference = (from: SQL, column: SQL, where: SQL = sql`true`) =>
-			catalog.referenceShapes.map(
-				(shape) =>
-					sql`exists (select 1 from ${from} where ${where} and ${column} @> ${containing(shape, id)})`,
-			);
-		const mentioned = (from: SQL, column: SQL, where: SQL) =>
-			sql`exists (select 1 from ${from} where ${where} and jsonb_path_exists(${column}, 'strict $.** ? (@ == $id)', jsonb_build_object('id', ${id})))`;
-		const touching = (where: SQL) =>
-			sql`exists (select 1 from ${tables.relationship} r where (r.source_entity_id = ${id} or r.target_entity_id = ${id}) and ${where})`;
-		const conditions = [
-			sql`entity.provider_id is null`,
-			sql`entity.check_after > now()`,
-			sql`exists (select 1 from ${tables.event} e where e.entity_id = ${id})`,
-			sql`exists (select 1 from ${tables.event} e where e.session_entity_id = ${id})`,
-			sql`exists (select 1 from ${tables.reminder} r where r.removed_at is null and r.state in ('needs-scheduling', 'scheduled', 'processing') and (r.entity_id = ${id} or r.parent_entity_id = ${id}))`,
-			touching(sql`r.user_id is not null`),
-			touching(schemaIn(sql`r`, catalog.root)),
-			sql`exists (select 1 from ${tables.entityEnrichmentRequest} q where q.entity_id = ${id} and q.state in ('queued', 'running', 'retrying'))`,
-			sql`exists (select 1 from ${tables.job} a where a.kind = 'entity-import' and a.status <> 'failed' and a.payload->>'providerId' = entity.provider_id and a.payload->>'externalId' = entity.external_id and a.payload->>'entitySchemaSlug' = entity.entity_schema_slug)`,
-			...typedReference(sql`${tables.event} e`, sql`e.properties`),
-			...typedReference(sql`${tables.relationship} r`, sql`r.properties`),
-			...typedReference(
-				sql`${tables.entity} referrer`,
-				sql`referrer.properties`,
-				sql`referrer.provider_id is null`,
-			),
-			mentioned(
-				sql`${tables.automationTrigger} t`,
-				sql`t.payload`,
-				sql`t.payload is not null and exists (select 1 from ${tables.scriptRun} run where run.trigger_id = t.id and run.status in ('queued', 'running'))`,
-			),
-		];
+		const arms = conditions.map(
+			(condition) => sql`select entity.id from candidate
+				join ${tables.entity} entity on entity.id = candidate.id where ${condition}`,
+		);
 		const rows = yield* session.run((db) =>
 			db.execute<{ id: string }>(
-				sql`select candidate.id from unnest(${idList(ids)}) candidate(id)
-				join ${tables.entity} entity on entity.id = candidate.id
-				where ${sql.join(conditions, sql` or `)}`,
+				sql`with candidate as materialized (select id from unnest(${idList(ids)}) id)
+					${sql.join(arms, sql` union `)}`,
 				"objects",
 			),
 		);
 		return new Set(rows.map((row) => row.id));
+	});
+
+	const id = sql`entity.id`;
+
+	/** Those kept by their own row or by rows that name them in a column. */
+	const directlyLiveIds = (catalog: RetentionCatalog, ids: ReadonlyArray<string>) =>
+		matching(ids, [
+			sql`entity.provider_id is null or entity.interest_until > now()`,
+			sql`exists (select 1 from ${tables.event} e where e.entity_id = ${id})`,
+			sql`exists (select 1 from ${tables.event} e where e.session_entity_id = ${id})`,
+			...[sql`r.entity_id`, sql`r.parent_entity_id`].map(
+				(column) =>
+					sql`exists (select 1 from ${tables.reminder} r where r.removed_at is null and r.state in ('needs-scheduling', 'scheduled', 'processing') and ${column} = ${id})`,
+			),
+			...[sql`r.source_entity_id`, sql`r.target_entity_id`].flatMap((column) => [
+				sql`exists (select 1 from ${tables.relationship} r where ${column} = ${id} and r.user_id is not null)`,
+				sql`exists (select 1 from ${tables.relationship} r where ${column} = ${id} and ${schemaIn(sql`r`, catalog.root)})`,
+			]),
+			sql`exists (select 1 from ${tables.entityEnrichmentRequest} q where q.entity_id = ${id} and q.state in ('queued', 'running', 'retrying'))`,
+			sql`exists (select 1 from ${tables.job} a where a.kind = 'entity-import' and a.status <> 'failed' and a.payload->>'providerId' = entity.provider_id and a.payload->>'externalId' = entity.external_id and a.payload->>'entitySchemaSlug' = entity.entity_schema_slug)`,
+		]);
+
+	/** Those kept by properties of user data or by the payload of an automation yet to run. */
+	const referencedIds = (catalog: RetentionCatalog, ids: ReadonlyArray<string>) =>
+		matching(ids, [
+			...catalog.referenceShapes.event.map(
+				(shape) =>
+					sql`exists (select 1 from ${tables.event} e where e.properties @> ${containing(shape, id)})`,
+			),
+			...catalog.referenceShapes.relationship.map(
+				(shape) =>
+					sql`exists (select 1 from ${tables.relationship} r where r.properties @> ${containing(shape, id)})`,
+			),
+			...catalog.referenceShapes.entity.map(
+				(shape) =>
+					sql`exists (select 1 from ${tables.entity} referrer where referrer.provider_id is null and referrer.properties @> ${containing(shape, id)})`,
+			),
+			sql`${id} in (
+				select value #>> '{}' from ${tables.scriptRun} run
+				join ${tables.automationTrigger} t on t.id = run.trigger_id
+				cross join lateral jsonb_path_query(t.payload, 'strict $.** ? (@.type() == "string")') value
+				where run.status in ('queued', 'running')
+			)`,
+		]);
+
+	/** The units with a live member. Property references are only looked up for units nothing else keeps. */
+	const liveUnits = Effect.fn("EntityRetentionRepository.liveUnits")(function* (
+		catalog: RetentionCatalog,
+		units: ReadonlyArray<ReadonlyArray<string>>,
+	) {
+		const direct = yield* directlyLiveIds(catalog, units.flat());
+		const rest = units.filter((members) => !members.some((member) => direct.has(member)));
+		const referenced = yield* referencedIds(catalog, rest.flat());
+		return new Set(
+			units.filter((members) =>
+				members.some((member) => direct.has(member) || referenced.has(member)),
+			),
+		);
 	});
 
 	const referenceNeighbors = Effect.fn("EntityRetentionRepository.referenceNeighbors")(function* (
@@ -300,14 +384,16 @@ export const makeEntityRetentionRepository = Effect.gen(function* () {
 	});
 
 	return {
+		defer,
 		retain,
 		collect,
 		listDue,
-		liveIds,
+		liveUnits,
+		composedIds,
 		loadCatalog,
 		lockMembers,
+		compositionUnit,
 		hasActiveBackup,
-		compositionUnits,
 		referenceNeighbors,
 	};
 });

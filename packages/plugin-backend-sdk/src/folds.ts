@@ -1,5 +1,6 @@
 import {
 	FOLD_LIMITS,
+	type FoldCursor,
 	FoldEventChange,
 	FoldEventImage,
 	FoldInput,
@@ -9,15 +10,19 @@ import {
 	type FoldRollupBucket,
 	type FoldRollupRow,
 	FoldSubjectInput,
+	type FoldSubjectOutput,
 } from "@ryot-io/contract/modules/events/folds";
 import type {
 	PluginFoldDeclaration,
 	PluginFoldRollup,
 } from "@ryot-io/contract/modules/plugins/manifest/folds";
 import type { RowsPageInfo } from "@ryot-io/contract/modules/ryotql/language";
-import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
+import { SANDBOX_RESULT_MAX_BYTES } from "@ryot-io/contract/modules/scripts/wire";
+import { Array, Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { type FoldSubjectFields, foldSubjectRows } from "@ryot-io/ryotql-recipes/fold-events";
 import { readAllPages } from "@ryot-io/ryotql/paging";
+import { jsonByteLength } from "@ryot-io/ts-utils/json";
+import { compareCodeUnits } from "@ryot-io/ts-utils/order";
 
 import type { ScriptHost } from "./core/script-host";
 import type { SandboxManifest } from "./core/script-manifest";
@@ -58,6 +63,86 @@ type FoldedSubject<Value> = {
 	}>;
 };
 
+/** What a result keeps free for its `next`. */
+const CURSOR_BYTES = 4096;
+
+export class FoldOutputTooLargeError extends Schema.TaggedError<
+	FoldOutputTooLargeError,
+	{ readonly brand: unique symbol }
+>()("FoldOutputTooLargeError", { message: Schema.String }) {}
+
+/**
+ * The part of a run's outputs after `after` that one result can carry, beside what every part repeats.
+ * Rows go in key order within each subject, so parts of the same history neither repeat nor skip one,
+ * and an event's projection stays with the rollup rows of its key. However much is repeated, a part has
+ * room for some rows, so large values do not split a small result into more parts than a run may have.
+ * Rows of one key that do not fit a result of their own fail the run.
+ */
+const outputPart = (
+	subjects: ReadonlyArray<FoldSubjectOutput>,
+	after: undefined | FoldCursor,
+): Effect.Effect<FoldOutput, FoldOutputTooLargeError> => {
+	const withoutRows = subjects.map((subject) => ({ ...subject, events: [], rollups: {} }));
+	const repeated = jsonByteLength({ subjects: withoutRows }) ?? 0;
+	const most = SANDBOX_RESULT_MAX_BYTES - CURSOR_BYTES - repeated;
+	const room = Math.min(
+		most,
+		Math.max(FOLD_LIMITS.partBytes - repeated, FOLD_LIMITS.partBytes / 8),
+	);
+	let bytes = 0;
+	let last: undefined | FoldCursor;
+	let next: undefined | FoldCursor;
+	const start = after
+		? subjects.findIndex(({ subjectEntityId }) => subjectEntityId === after.subjectEntityId)
+		: 0;
+	const part: Array<FoldSubjectOutput> = [];
+	for (const [index, subject] of subjects.entries()) {
+		const sizes = new Map<string, number>();
+		const count = (key: string, row: unknown) =>
+			sizes.set(key, (sizes.get(key) ?? 0) + (jsonByteLength(row) ?? 0) + 1);
+		if (index >= start && next === undefined) {
+			for (const event of subject.events) {
+				count(event.eventId, event);
+			}
+			for (const [key, rows] of Object.entries(subject.rollups ?? {})) {
+				count(key, { [key]: rows });
+			}
+		}
+		const keys = new Set<string>();
+		for (const [key, size] of [...sizes].sort(([left], [right]) => compareCodeUnits(left, right))) {
+			if (after && index === start && compareCodeUnits(key, after.key) <= 0) {
+				continue;
+			}
+			if (last && bytes + size > room) {
+				next = last;
+				break;
+			}
+			if (size > most) {
+				return Effect.fail(
+					new FoldOutputTooLargeError({
+						message: `The outputs of '${key}' do not fit a result beside the ${repeated} bytes every part repeats`,
+					}),
+				);
+			}
+			bytes += size;
+			keys.add(key);
+			last = { key, subjectEntityId: subject.subjectEntityId };
+		}
+		part.push({
+			...subject,
+			events: subject.events.filter(({ eventId }) => keys.has(eventId)),
+			...(subject.rollups === undefined
+				? {}
+				: {
+						rollups: Object.fromEntries(
+							Object.entries(subject.rollups).filter(([key]) => keys.has(key)),
+						),
+					}),
+		});
+	}
+	return Effect.succeed({ subjects: part, ...(next === undefined ? {} : { next }) });
+};
+
 /**
  * A fold. `subjects`, `events` and `rollups` are what the build declares as the manifest's `folds`,
  * one entry per subject. `load` reads once, for the whole run, what its subjects' handlers share. `value` decodes
@@ -90,7 +175,7 @@ export const defineFold = <Value extends Schema.Codec<unknown, unknown>, Loaded,
 		readonly run: (
 			input: FoldInput,
 			host: ScriptHost,
-		) => Effect.Effect<FoldOutput, E | Schema.SchemaError>;
+		) => Effect.Effect<FoldOutput, E | Schema.SchemaError | FoldOutputTooLargeError>;
 	} => {
 	const codec = Schema.toCodecJson(definition.value);
 	const decode = Schema.decodeUnknownEffect(codec);
@@ -141,36 +226,71 @@ export const defineFold = <Value extends Schema.Codec<unknown, unknown>, Loaded,
 						};
 					}),
 				);
-				return { subjects: folded };
+				return yield* outputPart(folded, input.after);
 			}),
 	};
 };
 
-/**
- * The rows of a fold run's subjects, given how many each has. Subjects whose rows share a page are read
- * together, and one with more than a page is read alone, so reading a page scans no other page's rows.
- * A subject with no rows is not read.
- */
-export const readFoldSubjects = <Row extends FoldSubjectFields, E, R>(input: {
+type FoldRow = FoldSubjectFields & { readonly id: string };
+
+type FoldPage<Row> = {
+	readonly items: ReadonlyArray<Row>;
+	readonly pageInfo: Pick<typeof RowsPageInfo.Type, "hasMore" | "nextCursor">;
+};
+
+type FoldRowsRead<Row extends FoldRow, E, R> = {
 	readonly pageSize: number;
-	readonly counts: ReadonlyArray<{ readonly id: string; readonly count: number }>;
-	readonly loadPage: (
+	/** The IDs of the subjects' rows, read with no join the filter does not need. */
+	readonly loadIds: (
 		subjectEntityIds: ReadonlyArray<string>,
 		after: string | undefined,
-	) => Effect.Effect<
-		{
-			readonly items: ReadonlyArray<Row>;
-			readonly pageInfo: Pick<typeof RowsPageInfo.Type, "hasMore" | "nextCursor">;
-		},
-		E,
-		R
-	>;
+	) => Effect.Effect<FoldPage<{ readonly id: string }>, E, R>;
+	/** The subjects' rows, or only those of `ids`. */
+	readonly loadPage: (
+		subjectEntityIds: ReadonlyArray<string>,
+		ids: undefined | ReadonlyArray<string>,
+		after: string | undefined,
+	) => Effect.Effect<FoldPage<Row>, E, R>;
+};
+
+/**
+ * The rows of `subjectEntityIds` under each of them, in no particular order. A page joins and sorts
+ * every row still unread before it returns some, so the rows are listed by ID and then loaded once each.
+ */
+export const readFoldRows = <Row extends FoldRow, E, R>({
+	loadIds,
+	loadPage,
+	pageSize,
+	subjectEntityIds,
+}: FoldRowsRead<Row, E, R> & { readonly subjectEntityIds: ReadonlyArray<string> }) =>
+	Effect.gen(function* () {
+		const listed = yield* readAllPages((after) => loadIds(subjectEntityIds, after));
+		const rows = yield* Effect.forEach(Array.chunksOf(listed.items, pageSize), (items) => {
+			const ids = items.map(({ id }) => id);
+			return readAllPages((after) => loadPage(subjectEntityIds, ids, after));
+		});
+		return foldSubjectRows(
+			subjectEntityIds,
+			rows.flatMap(({ items }) => items),
+		);
+	});
+
+/**
+ * The rows of a fold run's subjects, given how many each has. Subjects whose rows share a page are read
+ * together and one with more than a page alone, so that no page joins and sorts another page's rows. A
+ * subject with no rows is not read.
+ */
+export const readFoldSubjects = <Row extends FoldRow, E, R>({
+	counts,
+	...read
+}: FoldRowsRead<Row, E, R> & {
+	readonly counts: ReadonlyArray<{ readonly id: string; readonly count: number }>;
 }) =>
 	Effect.gen(function* () {
-		const groups: Array<{ rows: number; ids: Array<string> }> = [];
-		const counted = input.counts.filter(({ count }) => count > 0);
+		const groups: { rows: number; ids: string[] }[] = [];
+		const counted = counts.filter(({ count }) => count > 0);
 		for (const { id, count } of counted.sort((left, right) => right.count - left.count)) {
-			const group = groups.find(({ rows }) => rows + count <= input.pageSize);
+			const group = groups.find(({ rows }) => rows + count <= read.pageSize);
 			if (group) {
 				group.rows += count;
 				group.ids.push(id);
@@ -178,13 +298,15 @@ export const readFoldSubjects = <Row extends FoldSubjectFields, E, R>(input: {
 				groups.push({ ids: [id], rows: count });
 			}
 		}
-		const read = yield* Effect.forEach(groups, ({ ids }) =>
-			Effect.map(
-				readAllPages((after) => input.loadPage(ids, after)),
-				({ items }) => [...foldSubjectRows(ids, items)],
-			),
+		const grouped = yield* Effect.forEach(groups, ({ ids, rows }) =>
+			rows > read.pageSize
+				? readFoldRows({ ...read, subjectEntityIds: ids })
+				: Effect.map(
+						readAllPages((after) => read.loadPage(ids, undefined, after)),
+						({ items }) => foldSubjectRows(ids, items),
+					),
 		);
-		return new Map(read.flat());
+		return new Map(grouped.flatMap((rows) => Array.fromIterable(rows)));
 	});
 
 /**

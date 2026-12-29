@@ -60,6 +60,9 @@ export const scriptRun = snakeCase.table(
 			sql`${table.id} collate "C"`,
 		),
 		index("script_run_trigger_idx").on(table.triggerId),
+		index("script_run_live_trigger_idx")
+			.on(table.triggerId)
+			.where(sql`${table.status} in ('queued', 'running')`),
 		index("script_run_plugin_idx").on(table.pluginId),
 		index("script_run_revision_idx").on(table.pluginRevisionId),
 		index("script_run_config_idx").on(table.pluginConfigRevisionId),

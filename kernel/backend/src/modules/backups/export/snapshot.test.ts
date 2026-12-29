@@ -584,7 +584,7 @@ const privateRecordsExportLayer = (unreadable: ReadonlyArray<UnreadablePrivatePl
 								: [],
 						),
 				}),
-				Layer.mock(ManagedAssetsService, { verifyManagedAssetOwnership: () => Effect.succeed([]) }),
+				Layer.mock(ManagedAssetsService, { listOwnedManagedAssets: () => Effect.succeed([]) }),
 				Layer.mock(PluginRepository, {
 					listUnreadablePrivateForUser: () => Effect.succeed([...unreadable]),
 					listActiveSystemPlugins: () =>
@@ -771,6 +771,18 @@ const eventPagesManifest = {
 								label: { key: "test.image" },
 								validation: { asset: true as const },
 							},
+							images: {
+								description: "Images",
+								type: "array" as const,
+								label: { key: "test.images" },
+								items: {
+									properties: {},
+									description: "Image",
+									type: "object" as const,
+									label: { key: "test.image" },
+									validation: { asset: true as const },
+								},
+							},
 						},
 					},
 				},
@@ -799,7 +811,15 @@ const eventRow = (id: string, note: string) => ({
 	entitySchemaSlug: "private-record",
 	eventSchemaPluginId: "private-plugin-id",
 	entitySchemaPluginId: "private-plugin-id",
-	properties: { note, token: "event-secret", image: { type: "local", key: `permanent/${id}.bin` } },
+	properties: {
+		note,
+		token: "event-secret",
+		image: { type: "local", key: `permanent/${id}.bin` },
+		images: [
+			{ type: "s3", key: "legacy/missing.png" },
+			{ type: "s3", key: `permanent/${id}.png` },
+		],
+	},
 });
 
 const eventPagesExportLayer = withExportReads((reads) =>
@@ -864,18 +884,20 @@ const eventPagesExportLayer = withExportReads((reads) =>
 						Ref.update(reads.integrationReads, (count) => count + 1).pipe(Effect.as([])),
 				}),
 				Layer.mock(ManagedAssetsService, {
-					verifyManagedAssetOwnership: (ownerUserId, locators) =>
+					listOwnedManagedAssets: (ownerUserId, locators) =>
 						Effect.succeed(
-							locators.map((locator) => ({
-								size: 1,
-								ownerUserId,
-								retiredAt: null,
-								key: locator.key,
-								provider: locator.type,
-								contentType: "image/png",
-								sha256: `sha-${locator.key}`,
-								createdAt: eventPagesTimestamp,
-							})),
+							locators
+								.filter(({ key }) => key.startsWith("permanent/"))
+								.map((locator) => ({
+									size: 1,
+									ownerUserId,
+									retiredAt: null,
+									key: locator.key,
+									provider: locator.type,
+									contentType: "image/png",
+									sha256: `sha-${locator.key}`,
+									createdAt: eventPagesTimestamp,
+								})),
 						),
 				}),
 				Layer.mock(PluginRepository, {
@@ -942,8 +964,16 @@ withLayer(eventPagesExportLayer).effect("reuses one export context across every 
 		);
 		expect(written.map(({ id }) => id)).toEqual(["event-1", "event-2"]);
 		expect(written.map(({ properties }) => properties)).toEqual([
-			{ note: "first", image: { type: "local", key: "sha-permanent/event-1.bin" } },
-			{ note: "second", image: { type: "local", key: "sha-permanent/event-2.bin" } },
+			{
+				note: "first",
+				image: { type: "local", key: "sha-permanent/event-1.bin" },
+				images: [{ type: "s3", key: "sha-permanent/event-1.png" }],
+			},
+			{
+				note: "second",
+				image: { type: "local", key: "sha-permanent/event-2.bin" },
+				images: [{ type: "s3", key: "sha-permanent/event-2.png" }],
+			},
 		]);
 	}),
 );

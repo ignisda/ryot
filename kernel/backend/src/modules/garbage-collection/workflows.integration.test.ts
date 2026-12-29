@@ -1,8 +1,8 @@
 import { expect } from "bun:test";
 
 import { BunCrypto, BunServices } from "@effect/platform-bun";
+import { testPluginPackageId } from "@ryot-io/contract/testing";
 import { layer } from "@ryot-io/testing/effect-test";
-import { randomUuid } from "@ryot-io/testing/random";
 import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -10,6 +10,10 @@ import { TestClock } from "effect/testing";
 import { DatabaseSession } from "#platform/db/session";
 import { WorkflowEngineStore } from "#platform/workflow/engine-store";
 import type { WorkflowIdentity } from "#platform/workflow/identity";
+import { user } from "#schema/tables/auth";
+import { plugin } from "#schema/tables/core";
+import { importRun } from "#schema/tables/imports";
+import { pluginCronSlot } from "#schema/tables/plugin-crons";
 import { workflowExecution } from "#schema/tables/workflow-executions";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
@@ -88,28 +92,94 @@ layer(
 		BunCrypto.layerSecureRandom,
 	),
 )((test) => {
-	test.effect(
-		"finds successful and failed slots after result cleanup and excludes active and unknown executions",
-		() =>
-			Effect.gen(function* () {
-				const store = yield* WorkflowEngineStore;
-				const workflowName = "ScheduledWorkflow";
-				for (const executionId of ["done", "failed", "active"]) {
-					const identity = { executionId, workflowName };
-					yield* admit(identity);
-					if (executionId !== "active") {
-						yield* finish(identity, executionId === "done");
-					}
-				}
-				yield* TestClock.adjust("32 days");
-				yield* collectExpiredWorkflows();
-				expect(
-					yield* store.settledExecutionIds(workflowName, ["done", "failed", "missing", "active"]),
-				).toEqual(new Set(["done", "failed"]));
-			}),
+	test.effect("deletes a tree's records together 30 days after they were cleared", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(Date.parse("2026-09-01T00:00:00Z"));
+			const parent = { executionId: "record-parent", workflowName: "ParentWorkflow" };
+			const child = { executionId: "record-child", workflowName: "ChildWorkflow" };
+			yield* admit(parent);
+			yield* admit(child, parent);
+			yield* finish(child, false);
+			yield* finish(parent, true);
+			yield* TestClock.adjust("24 hours");
+			yield* collectExpiredWorkflows();
+			yield* TestClock.adjust("29 days");
+			expect(yield* collectExpiredWorkflows()).toMatchObject({ deletedTrees: 0 });
+			const session = yield* DatabaseSession;
+			const clearChild = (at: Date) =>
+				session.run((db) =>
+					db
+						.update(workflowExecution)
+						.set({ clearedAt: at })
+						.where(eq(workflowExecution.executionId, child.executionId)),
+				);
+			yield* clearChild(DateTime.toDate(yield* DateTime.now));
+			yield* TestClock.adjust("1 day");
+			expect(yield* collectExpiredWorkflows()).toMatchObject({ deletedTrees: 0 });
+			expect(yield* storedRow(parent)).toBeDefined();
+			yield* TestClock.adjust("29 days");
+			expect(yield* collectExpiredWorkflows()).toMatchObject({ deletedTrees: 1 });
+			expect(yield* storedRow(parent)).toBeUndefined();
+			expect(yield* storedRow(child)).toBeUndefined();
+		}),
 	);
 
-	test.effect("clears successful steps after 24 hours and fences late writes", () =>
+	test.effect("keeps the records an open import or a claimed cron slot still asks about", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(Date.parse("2026-01-01T00:00:00Z"));
+			const slot = DateTime.toDate(DateTime.makeUnsafe("2026-01-01T00:00:00.123Z"));
+			const identities = [
+				{ executionId: "open-import", workflowName: "ProcessImportRunWorkflow" },
+				{ executionId: "open-integration", workflowName: "ProcessIntegrationRunWorkflow" },
+				{ executionId: `cron-${slot.getTime()}`, workflowName: "ScriptExecutionWorkflow" },
+				{ executionId: "ended-import", workflowName: "ProcessImportRunWorkflow" },
+			];
+			for (const identity of identities) {
+				yield* admit(identity);
+				yield* finish(identity, false);
+			}
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db.insert(user).values({ id: "owner", name: "Owner", email: "owner@example.test" }),
+			);
+			yield* session.run((db) =>
+				db.insert(importRun).values([
+					{ userId: "owner", source: "fixture", id: "open-import", status: "running" },
+					{ userId: "owner", source: "fixture", status: "pending", id: "open-integration" },
+					{ userId: "owner", status: "failed", source: "fixture", id: "ended-import" },
+				]),
+			);
+			yield* session.run((db) =>
+				db
+					.insert(plugin)
+					.values({ id: "cron-plugin", status: "inactive", packageId: testPluginPackageId() }),
+			);
+			yield* session.run((db) =>
+				db
+					.insert(pluginCronSlot)
+					.values({ slot, pending: true, target: "cron-", pluginId: "cron-plugin" }),
+			);
+			yield* TestClock.adjust("24 hours");
+			yield* collectExpiredWorkflows();
+			yield* TestClock.adjust("30 days");
+			const now = DateTime.toDate(yield* DateTime.now);
+			const { deleteTrees } = yield* makeWorkflowGarbageCollectionRepository;
+			// The kept trees are cleared first, so a limit taken before leaving them out deletes nothing.
+			expect(yield* deleteTrees(now, 1)).toBe(1);
+			expect(yield* deleteTrees(now, 10)).toBe(0);
+			expect(
+				yield* Effect.forEach(identities, (identity) =>
+					Effect.map(storedRow(identity), (row) => row !== undefined),
+				),
+			).toEqual([true, true, true, false]);
+
+			yield* session.run((db) => db.update(importRun).set({ status: "failed" }));
+			yield* session.run((db) => db.update(pluginCronSlot).set({ pending: false }));
+			expect(yield* deleteTrees(now, 10)).toBe(3);
+		}),
+	);
+
+	test.effect("drops the steps of a run that succeeds and clears the rest after 24 hours", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(Date.parse("2026-10-02T00:00:00Z"));
 			const identity = { executionId: "success", workflowName: "SuccessWorkflow" };
@@ -118,12 +188,24 @@ layer(
 			yield* write(identity, "deferred", "signal");
 			yield* (yield* WorkflowEngineStore).saveCheckpoint(identity, { offset: 2 }, "completed/");
 			yield* finish(identity, true);
+			expect(yield* stepCount(identity)).toBe(0);
+			expect(yield* write(identity, "deferred", "late")).toEqual({
+				written: false,
+				admitted: true,
+				rootExpired: false,
+			});
 			yield* TestClock.adjust("23 hours");
-			expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 0, clearedExecutions: 0 });
-			expect(yield* stepCount(identity)).toBe(2);
+			expect(yield* collectExpiredWorkflows()).toMatchObject({
+				expiredTrees: 0,
+				clearedExecutions: 0,
+			});
 			expect((yield* storedRow(identity))?.checkpoint).toEqual({ offset: 2 });
 			yield* TestClock.adjust("1 hour");
-			expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 1, clearedExecutions: 1 });
+			expect(yield* collectExpiredWorkflows()).toMatchObject({
+				more: false,
+				expiredTrees: 1,
+				clearedExecutions: 1,
+			});
 			expect(yield* stepCount(identity)).toBe(0);
 			expect(yield* write(identity, "deferred", "late")).toMatchObject({
 				written: false,
@@ -155,64 +237,65 @@ layer(
 				yield* admit(child, parent);
 				yield* finish(child, true);
 				yield* TestClock.adjust("8 days");
-				expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 0, clearedExecutions: 0 });
+				expect(yield* collectExpiredWorkflows()).toMatchObject({
+					expiredTrees: 0,
+					clearedExecutions: 0,
+				});
 				yield* finish(parent, true);
-				expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 0, clearedExecutions: 0 });
+				expect(yield* collectExpiredWorkflows()).toMatchObject({
+					expiredTrees: 0,
+					clearedExecutions: 0,
+				});
 				yield* TestClock.adjust("24 hours");
-				expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 1, clearedExecutions: 2 });
+				expect(yield* collectExpiredWorkflows()).toMatchObject({
+					expiredTrees: 1,
+					clearedExecutions: 2,
+				});
 			}),
 	);
 
-	test.effect("keeps a tree with a failed child for seven days even if its root succeeds", () =>
+	test.effect("keeps the steps of a failed run for 24 hours", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(Date.parse("2026-11-01T00:00:00Z"));
-			const parent = { executionId: "failure-parent", workflowName: "ParentWorkflow" };
-			const child = { executionId: "failure-child", workflowName: "ChildWorkflow" };
-			yield* admit(parent);
-			yield* admit(child, parent);
-			yield* finish(child, false);
-			yield* finish(parent, true);
-			yield* TestClock.adjust("6 days");
-			expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 0, clearedExecutions: 0 });
-			yield* TestClock.adjust("1 day");
-			expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 1, clearedExecutions: 2 });
+			const identity = { executionId: "failure", workflowName: "FailedWorkflow" };
+			yield* admit(identity);
+			yield* write(identity, "activity", "load");
+			yield* finish(identity, false);
+			yield* TestClock.adjust("23 hours");
+			yield* collectExpiredWorkflows();
+			expect(yield* stepCount(identity)).toBe(1);
+			yield* TestClock.adjust("1 hour");
+			yield* collectExpiredWorkflows();
+			expect(yield* stepCount(identity)).toBe(0);
 		}),
 	);
 
-	test.effect("expires failed trees after 168 elapsed hours across DST transitions", () =>
+	test.effect("drops a step whose write waited for the run to succeed", () =>
 		Effect.gen(function* () {
-			const cases = [
-				{ timeZone: "Europe/Berlin", completedAt: "2026-03-25T06:00:00Z" },
-				{ timeZone: "Europe/Berlin", completedAt: "2026-10-22T06:00:00Z" },
-				{ timeZone: "Australia/Lord_Howe", completedAt: "2026-10-01T06:00:00Z" },
-			];
+			const identity = { executionId: "write-race", workflowName: "RaceWorkflow" };
+			yield* admit(identity);
 			const session = yield* DatabaseSession;
-			const repository = yield* makeWorkflowGarbageCollectionRepository;
-			const expireIn = (timeZone: string, now: DateTime.Utc) =>
+			const finished = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const finishing = yield* Effect.forkScoped(
 				session.transaction(
 					Effect.gen(function* () {
-						yield* session.run((db) =>
-							db.execute(sql`select set_config('TimeZone', ${timeZone}, true)`),
-						);
-						return yield* repository.expireTrees(DateTime.toDateUtc(now), 100);
+						yield* finish(identity, true);
+						yield* Deferred.succeed(finished, undefined);
+						yield* Deferred.await(release);
 					}),
-				);
-			for (const fixture of cases) {
-				const completedAt = DateTime.makeUnsafe(fixture.completedAt);
-				yield* TestClock.setTime(DateTime.toEpochMillis(completedAt));
-				const identity = { executionId: yield* randomUuid, workflowName: "DstRetentionWorkflow" };
-				yield* admit(identity);
-				yield* finish(identity, false);
-				const expiresAt = DateTime.add(completedAt, { hours: 168 });
-				expect(
-					yield* expireIn(fixture.timeZone, DateTime.subtract(expiresAt, { seconds: 1 })),
-				).toBe(0);
-				expect(yield* expireIn(fixture.timeZone, expiresAt)).toBe(1);
-				const row = yield* storedRow(identity);
-				expect(row?.expiredAt?.toISOString()).toBe(DateTime.formatIso(expiresAt));
-				yield* TestClock.setTime(DateTime.toEpochMillis(expiresAt));
-				yield* collectExpiredWorkflows();
-			}
+				),
+			);
+			yield* Deferred.await(finished);
+			const writing = yield* Effect.forkScoped(write(identity, "deferred", "late"));
+			yield* TestClock.withLive(Effect.sleep("200 millis"));
+			expect(writing.pollUnsafe()).toBeUndefined();
+			yield* Deferred.succeed(release, undefined);
+			yield* Fiber.join(finishing);
+			expect(yield* Fiber.join(writing)).toMatchObject({ written: false, admitted: true });
+			expect(yield* stepCount(identity)).toBe(0);
+			yield* TestClock.adjust("24 hours");
+			yield* collectExpiredWorkflows();
 		}),
 	);
 
@@ -225,10 +308,16 @@ layer(
 			yield* admit(child, parent);
 			yield* finish(parent, true);
 			yield* TestClock.adjust("8 days");
-			expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 0, clearedExecutions: 0 });
+			expect(yield* collectExpiredWorkflows()).toMatchObject({
+				expiredTrees: 0,
+				clearedExecutions: 0,
+			});
 			yield* finish(child, true);
 			yield* TestClock.adjust("24 hours");
-			expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 1, clearedExecutions: 2 });
+			expect(yield* collectExpiredWorkflows()).toMatchObject({
+				expiredTrees: 1,
+				clearedExecutions: 2,
+			});
 		}),
 	);
 
@@ -239,10 +328,13 @@ layer(
 			yield* admit(identity);
 			yield* write(identity, "activity", "work");
 			yield* write(identity, "clock", "sleep");
-			yield* finish(identity, true);
+			yield* finish(identity, false);
 			expect(yield* stepCount(identity)).toBe(1);
 			yield* TestClock.adjust("24 hours");
-			expect(yield* collectExpiredWorkflows()).toEqual({ expiredTrees: 1, clearedExecutions: 1 });
+			expect(yield* collectExpiredWorkflows()).toMatchObject({
+				expiredTrees: 1,
+				clearedExecutions: 1,
+			});
 			expect(yield* stepCount(identity)).toBe(0);
 		}),
 	);

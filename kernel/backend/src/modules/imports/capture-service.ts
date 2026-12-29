@@ -4,14 +4,13 @@ import { isTerminalImportRunStatus } from "@ryot-io/contract/modules/imports/sch
 import { ImportRunId } from "@ryot-io/contract/schema/brands";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { jsonValueEquals, stableStringify } from "@ryot-io/ts-utils/json";
-import { Context, Effect, FileSystem, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import {
 	ingestionPayloadDigest,
 	IngestionPayloads,
 } from "#modules/assets/storage/ingestion-payloads";
 import { makeAccountAdmission } from "#modules/mutations/account-admission";
-import { AppConfig } from "#platform/config/service";
 import { DatabaseSession } from "#platform/db/session";
 
 import { ImportsRepository } from "./repository";
@@ -29,8 +28,6 @@ export class IngestionCaptures extends Context.Service<IngestionCaptures>()(
 	"@ryot-io/kernel-backend/modules/imports/capture-service/IngestionCaptures",
 	{
 		make: Effect.gen(function* () {
-			const config = yield* AppConfig;
-			const fs = yield* FileSystem.FileSystem;
 			const database = yield* DatabaseSession;
 			const payloads = yield* IngestionPayloads;
 			const repository = yield* ImportsRepository;
@@ -279,12 +276,7 @@ export class IngestionCaptures extends Context.Service<IngestionCaptures>()(
 				ownerExecutionId: string,
 				handle: string,
 			) {
-				const bytes = yield* readStaged(scope, ownerExecutionId, handle);
-				const path = yield* fs.makeTempFileScoped({
-					directory: yield* fs.realPath(config.fileStorage.localTempDir),
-				});
-				yield* fs.writeFile(path, bytes);
-				return path;
+				return yield* payloads.writeTemporary(yield* readStaged(scope, ownerExecutionId, handle));
 			});
 			const stopWrites = Effect.fn("IngestionCaptures.stopWrites")(function* (input: {
 				runId?: IngestionScope["runId"];

@@ -12,6 +12,7 @@ export function postAnonymousJson(
 		HttpClient.execute(
 			HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
 		).pipe(
+			Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 			Effect.provideService(FetchHttpClient.RequestInit, {
 				keepalive: true,
 				redirect: "error",

@@ -1783,6 +1783,7 @@ export class BackupRestoreWriter extends Context.Service<BackupRestoreWriter>()(
 							Effect.map(remapDestination(item.key), (key) => ({ ...item, key })),
 						),
 						presentation: {
+							...application.presentation,
 							forms: yield* Effect.forEach(application.presentation.forms, (form) =>
 								Effect.map(remapDestination(form.key), (key) => ({ ...form, key })),
 							),

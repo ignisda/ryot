@@ -1,6 +1,8 @@
+import type { AppProfile } from "@ryot-io/contract/modules/applications/profiles";
 import type {
 	ApplicationArrangement,
 	ApplicationDestination,
+	NavigationEntry,
 } from "@ryot-io/contract/modules/applications/schemas";
 
 export type ArrangedDestination = {
@@ -10,9 +12,12 @@ export type ArrangedDestination = {
 
 type Arrangement = typeof ApplicationArrangement.Type;
 
+/** Opens the page the person starts on, which is Home unless they removed it. */
+export const START_HREF = "/";
+
 export const HOME_HREF = "/home";
 
-export const TRACKERS_HREF = "/trackers";
+export const TRACKERS_HREF = "/settings/trackers";
 
 export type NavigationItem = Pick<
 	ApplicationDestination,
@@ -60,6 +65,18 @@ export const navigationItems = (
 	arrangedDestinations(arrangement).flatMap(({ destination }) =>
 		destination === null ? [] : [destination],
 	);
+
+/** Home also shows the session and photo pages an app can open on, so only a plain Home is skipped. */
+export const startPage = (
+	arrangement: Pick<Arrangement, "active" | "hidden" | "catalog">,
+	start: undefined | AppProfile["start"],
+): string =>
+	(start === "home" && arrangement.hidden?.includes("home")
+		? navigationItems(arrangement)[0]?.href
+		: undefined) ?? HOME_HREF;
+
+/** Which of Home, Search and the assistant to show, or null until the saved choice is known. */
+export type ShownEntries = null | ReadonlySet<NavigationEntry>;
 
 const PHONE_BAR_DESTINATIONS = 2;
 

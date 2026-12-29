@@ -67,9 +67,9 @@ membership it commits.
 
 ### Mutation lock order
 
-`EventsRepository.lockMutationReferences({ eventIds, sources? })` is the batch pre-lock entrypoint.
+`EventsRepository.lockMutationReferences({ eventIds, sources?, entityIds? })` is the batch pre-lock entrypoint.
 `sources` contains every proposed source draft with its user, plugin, schema, entity, session, and
-properties. Current rows for `eventIds` and the events that reference them supply the old references,
+properties; `entityIds` names further entities to lock with them. Current rows for `eventIds` and the events that reference them supply the old references,
 so a deletion holds its referrers' entity rows before the deferred clear updates them. Call it after
 account/catalog admission and before taking any entity/session row locks. It locks old and new entity,
 session, and selected input references in entity-ID order using `FOR NO KEY UPDATE`.

@@ -853,6 +853,16 @@ export class IntegrationsService extends Context.Service<IntegrationsService>()(
 						return false;
 					}
 					const control = yield* ingestion.runControl(scope);
+					if (yield* ingestion.isAbandoned(scope)) {
+						yield* ingestion.settle(
+							scope,
+							control?.status === "cancelling" ? "cancelled" : "failed",
+						);
+						return false;
+					}
+					if (control?.status === "running") {
+						return false;
+					}
 					if (yield* repository.isUserDisabled({ userId: run.userId })) {
 						yield* ingestion.cancel(scope);
 						yield* ingestion.settle(scope, "cancelled");

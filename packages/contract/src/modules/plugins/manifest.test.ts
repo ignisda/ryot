@@ -2034,6 +2034,26 @@ describe("manifest folds", () => {
 		expect(decodeFolds([{ ...fold, scriptSlug: "operation.test" }])).toBe("Failure");
 	});
 
+	it("rejects a fold that reads a freshness property", () => {
+		const entitySchemas = manifest.entitySchemas.map((definition) =>
+			Object.assign({}, definition, { freshnessProperties: ["checkedAt"] }),
+		);
+		const decodeReading = (property: string) =>
+			decodeFolds(
+				[
+					{
+						...fold,
+						entityProperties: [
+							{ owner: self, properties: [property], entitySchemaSlug: "entity.test" },
+						],
+					},
+				],
+				{ entitySchemas },
+			);
+		expect(decodeReading("title")).toBe("Success");
+		expect(decodeReading("checkedAt")).toBe("Failure");
+	});
+
 	it("requires a dependency named by a subject, event or entity property owner to be declared", () => {
 		const dependency = { kind: "package", scope: "system", packageId: "ryot/garden" } as const;
 		const foreign = [

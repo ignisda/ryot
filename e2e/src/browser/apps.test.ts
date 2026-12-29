@@ -62,7 +62,7 @@ it.live("launches independent phone starts and keeps the app when following a ph
 		});
 		const browser = yield* Playwright.Browser;
 		const page = yield* browser.newPage({ viewport: { width: 390, height: 844 } });
-		yield* signInThroughHostedOAuth(page, email, password, { entryPath: "/applications" });
+		yield* signInThroughHostedOAuth(page, email, password, { entryPath: "/settings/apps" });
 		yield* page.getByRole("link", { name: "Open Gym" }).click();
 		yield* page.getByRole("button", { exact: true, name: "Start" }).click();
 		yield* page.getByRole("button", { exact: true, name: "Pause" }).waitFor();

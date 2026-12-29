@@ -95,7 +95,6 @@ it.live(
 							batch: 4,
 							offset: 0,
 							done: true,
-							issues: [],
 							ordinal: 80,
 							itemIndex: 10,
 							openDay: null,

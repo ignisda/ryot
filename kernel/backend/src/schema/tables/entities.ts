@@ -29,7 +29,12 @@ export const entity = snakeCase.table(
 		properties: jsonb().$type<Record<string, unknown>>().notNull().default({}),
 		providerId: text().references(() => sandboxProvider.id, { onDelete: "cascade" }),
 		entitySchemaPluginId: text().references(() => plugin.id, { onDelete: "restrict" }),
+		/** When the entity is next examined for collection. */
 		checkAfter: timestamptz()
+			.notNull()
+			.default(sql`now() + interval '7 days'`),
+		/** Someone looked at the entity or its data changed, which keeps it until then. */
+		interestUntil: timestamptz()
 			.notNull()
 			.default(sql`now() + interval '7 days'`),
 		id: text()
@@ -50,7 +55,7 @@ export const entity = snakeCase.table(
 		),
 		index("entity_properties_idx").using("gin", table.properties),
 		index("entity_check_after_idx")
-			.on(table.checkAfter)
+			.on(table.checkAfter, table.id)
 			.where(sql`${table.providerId} is not null`),
 		uniqueIndex("entity_collection_name_unique")
 			.on(table.userId, table.name)

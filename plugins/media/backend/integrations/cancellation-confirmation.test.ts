@@ -13,7 +13,7 @@ import {
 	ingestionTestItem,
 	ingestionTestRun,
 	ingestionTestScope,
-	ingestionTestSource,
+	ingestionTestState,
 } from "@ryot-io/kernel-backend/modules/imports/ingestion.test-support";
 import {
 	IntegrationConfirmationError,
@@ -29,7 +29,12 @@ import { PluginUserSettingsReader } from "@ryot-io/kernel-backend/modules/plugin
 import { ScriptExecutionService } from "@ryot-io/kernel-backend/modules/scripts/executions/service";
 import { SandboxPluginScriptResolver } from "@ryot-io/kernel-backend/modules/scripts/registry/plugin-script-resolver";
 import { WorkflowExecutionNotifications } from "@ryot-io/kernel-backend/platform/workflow/execution-notifications";
-import { makeWorkflowEngine, uncountedUsageLayer } from "@ryot-io/kernel-backend/testing/effect";
+import { WorkflowExecutionStatus } from "@ryot-io/kernel-backend/platform/workflow/execution-status";
+import {
+	deferredCompletionsTestLayer,
+	makeWorkflowEngine,
+	uncountedUsageLayer,
+} from "@ryot-io/kernel-backend/testing/effect";
 import {
 	defineSandboxTestHost,
 	makeWorkflowReplayHost,
@@ -169,15 +174,15 @@ it.effect.each(["spotify", "youtube"] as const)(
 				ingestionTestDatabase(() => [receipt]),
 				Layer.succeed(AdmittedWorkflowCatalogue, []),
 				Layer.succeed(WorkflowEngine, makeWorkflowEngine()),
+				Layer.succeed(WorkflowExecutionStatus, { find: () => Effect.succeed("missing") }),
 				WorkflowExecutionNotifications.layer,
 				uncountedUsageLayer,
+				deferredCompletionsTestLayer,
 				Layer.mock(IngestionReadinessService)({}),
 				Layer.mock(PluginUserSettingsReader)({}),
 				Layer.mock(SandboxPluginScriptResolver)({}),
 				Layer.mock(ImportWorkflowPinning)({ release: () => Effect.void }),
-				Layer.mock(ImportSourceStateStore)({
-					materialize: () => Effect.succeed(ingestionTestSource),
-				}),
+				Layer.mock(ImportSourceStateStore)({ load: () => Effect.succeed(ingestionTestState) }),
 				Layer.mock(IngestionCaptures)({
 					stopWrites: () => Effect.void,
 					cleanup: () =>
@@ -195,6 +200,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 					getBatchIssues: () => Effect.succeed([]),
 					getOutcomes: () => Effect.succeed(new Map()),
 					hasStartedBatch: () => Effect.succeed(false),
+					takeIntegrationTurns: () => Effect.succeed([]),
 					finishActivities: () => Effect.succeed("cancelled"),
 					getIngestionRunControl: () => Effect.sync(() => run),
 					listBatches: () => Effect.sync(() => [{ data: batch, result: null }]),
@@ -240,7 +246,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 					executeWorkflow: (input) =>
 						Effect.gen(function* () {
 							expect(input.scriptId).toBe<unknown>(run.pins?.scriptId);
-							expect(input.pluginRevision).toEqual(ingestionTestSource.pluginRevision);
+							expect(input.pluginRevision).toEqual(ingestionTestState.pluginRevision);
 							expect(input.subject).toEqual<unknown>({
 								type: "user",
 								integrationId: run.integrationId,

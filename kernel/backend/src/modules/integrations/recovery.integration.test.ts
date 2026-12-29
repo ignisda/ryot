@@ -7,7 +7,7 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { assert } from "@ryot-io/testing/assert";
 import { layer } from "@ryot-io/testing/effect-test";
 import { eq, sql } from "drizzle-orm";
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { IngestionCaptures } from "#modules/imports/capture-service";
@@ -22,7 +22,7 @@ import { PluginUserSettingsReader } from "#modules/plugins/preferences/user-sett
 import { ScriptExecutionService } from "#modules/scripts/executions/service";
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
-import { uncountedUsageLayer } from "#testing/effect";
+import { deferredCompletionsTestLayer, uncountedUsageLayer } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 import { makeIntegration } from "./test-support";
@@ -40,6 +40,7 @@ layer(
 				Layer.mock(ScriptExecutionService)({}),
 				ImportsRepository.layer,
 				uncountedUsageLayer,
+				deferredCompletionsTestLayer,
 			),
 		),
 		Layer.provideMerge(isolatedDatabaseLayer("integration_recovery")),
@@ -97,6 +98,80 @@ layer(
 					(yield* ingestion.recoverable({ after: null, before: "2030-01-01T00:00:00.000Z" })).runs,
 				).toEqual([]);
 			}),
+	);
+	test.effect("keeps deliveries that arrive together while the account is being changed", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const database = yield* DatabaseSession;
+				const ingestion = yield* IntegrationIngestion;
+				const userId = UserId.make("together-user");
+				const integration = makeIntegration({
+					userId,
+					provider: "data-json",
+					pluginInstallationId: null,
+					id: IntegrationId.make("together-integration"),
+				});
+				yield* database.run((db) =>
+					db
+						.insert(tables.user)
+						.values({ id: userId, name: "Before", email: "together@example.test" }),
+				);
+				yield* database.run((db) =>
+					db
+						.insert(tables.integration)
+						.values({
+							userId,
+							lot: "sink",
+							id: integration.id,
+							providerSpecifics: {},
+							clientProviderSpecifics: {},
+							webhookToken: "together-token",
+							provider: integration.provider,
+							extraSettings: { disableOnContinuousErrors: false },
+						}),
+				);
+				const deliveries = yield* Deferred.make<void>();
+				const locked = yield* Deferred.make<void>();
+				const change = yield* Effect.forkScoped(
+					database.transaction(
+						Effect.gen(function* () {
+							yield* database.acquireUserWriteLock(userId);
+							yield* Deferred.succeed(locked, undefined);
+							yield* Deferred.await(deliveries);
+							yield* database.run((db) =>
+								db.update(tables.user).set({ name: "After" }).where(eq(tables.user.id, userId)),
+							);
+						}),
+					),
+				);
+				yield* Deferred.await(locked);
+				const admitted = yield* Effect.forkScoped(
+					Effect.forEach(
+						["1", "2", "3"],
+						(rawBody) =>
+							ingestion.admitDelivery(
+								integration,
+								{ rawBody, contentType: "application/json" },
+								{ code: "integration-disabled" },
+							),
+						{ concurrency: "unbounded" },
+					),
+				);
+				yield* database
+					.run((db) =>
+						db.execute<{ waiting: number }>(
+							sql`select count(*)::int as waiting from pg_locks
+								where locktype = 'advisory' and not granted
+								and database = (select oid from pg_database where datname = current_database())`,
+							"objects",
+						),
+					)
+					.pipe(Effect.repeat({ until: ([row]) => row?.waiting === 3 }));
+				yield* Deferred.succeed(deliveries, undefined);
+				yield* Fiber.join(change);
+				expect(new Set((yield* Fiber.join(admitted)).map(({ runId }) => runId)).size).toBe(3);
+			}),
+		),
 	);
 	test.effect(
 		"keyset recovery crosses an unreleasable first page and excludes owners after the cutoff",
@@ -320,7 +395,7 @@ layer(
 						.returning(),
 				);
 				assert(owner);
-				const before = yield* repository.captureIntegrationRecoveryCutoff();
+				const before = yield* repository.captureRecoveryCutoff();
 				expect(before >= owner.createdAt.toISOString()).toBe(true);
 				expect(before > (yield* DateTime.nowAsDate).toISOString()).toBe(true);
 				const recovered = [];

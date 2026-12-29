@@ -190,53 +190,6 @@ const reserveBatch = (seq: number) =>
 	makeFrame(seq, "inlineBatch", { requests: httpRequests(1) }, { handle: "reserve" });
 
 layer(gateLayer)((test) => {
-	test.effect("counts ordinary host waits while pausing only validated inline settlement", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const gate = yield* SandboxHostCallGate;
-				const ordinaryStarted = yield* Deferred.make<void>();
-				const releaseOrdinary = yield* Deferred.make<void>();
-				const settlementStarted = yield* Deferred.make<void>();
-				const releaseSettlement = yield* Deferred.make<void>();
-				const result: WorkflowDurableResult = { value: null, state: "success" };
-				const input = settlementInput((requests) =>
-					Deferred.succeed(settlementStarted, undefined).pipe(
-						Effect.andThen(Deferred.await(releaseSettlement)),
-						Effect.as(requests.map(() => result)),
-					),
-				);
-				const registration = yield* gate.register(
-					makeOptions(input, {
-						getCachedValue: () =>
-							Deferred.succeed(ordinaryStarted, undefined).pipe(
-								Effect.andThen(Deferred.await(releaseOrdinary)),
-								Effect.as(hostSuccess(null)),
-							),
-					}),
-				);
-				const ordinary = yield* registration
-					.dispatch(yield* makeFrame(0, "getCachedValue", []))
-					.pipe(Effect.forkScoped);
-				yield* Deferred.await(ordinaryStarted);
-				yield* TestClock.adjust("4 seconds");
-				expect(yield* registration.scriptBudget).toEqual({ settledMs: 0, remainingMs: 26_000 });
-				yield* Deferred.succeed(releaseOrdinary, undefined);
-				yield* Fiber.join(ordinary);
-				const inline = yield* registration
-					.dispatch(yield* singleInlineBatch(1))
-					.pipe(Effect.forkScoped);
-				yield* Deferred.await(settlementStarted);
-				yield* TestClock.adjust("5 seconds");
-				expect(yield* registration.scriptBudget).toEqual({ settledMs: 0, remainingMs: 26_000 });
-				yield* Deferred.succeed(releaseSettlement, undefined);
-				yield* Fiber.join(inline);
-				expect(yield* registration.scriptBudget).toEqual({ settledMs: 5_000, remainingMs: 26_000 });
-				yield* registration.extend(5_000);
-				yield* TestClock.adjust("26 seconds");
-				expect(yield* registration.scriptBudget).toEqual({ remainingMs: 0, settledMs: 5_000 });
-			}),
-		),
-	);
 	test.effect("defers an inline batch before the sidecar settlement limit", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -252,6 +205,65 @@ layer(gateLayer)((test) => {
 				yield* Deferred.await(settlementStarted);
 				yield* TestClock.adjust("28 seconds");
 				expect(frameValue(yield* Fiber.join(inline))).toEqual({ defer: true });
+			}),
+		),
+	);
+
+	test.effect("hands over the batch a detached run left unfinished", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const gate = yield* SandboxHostCallGate;
+				const started = yield* Deferred.make<void>();
+				const release = yield* Deferred.make<void>();
+				const input = settlementInput((requests, _wait, checkpoint) =>
+					Effect.gen(function* () {
+						const [request] = requests;
+						assert(request !== undefined);
+						if (request.index === 0) {
+							return [{ value: "settled", state: "success" as const }];
+						}
+						yield* checkpoint({ request, _tag: "Completed", value: "half-settled" });
+						yield* Deferred.succeed(started, undefined);
+						yield* Deferred.await(release);
+						return null;
+					}),
+				);
+				const registration = yield* gate.register(makeOptions(input));
+				yield* registration.dispatch(yield* singleInlineBatch(0));
+				const requests = [yield* cachedValueRequest(1), yield* cachedValueRequest(2)];
+				yield* registration
+					.dispatch(yield* makeFrame(1, "inlineBatch", { requests }))
+					.pipe(Effect.forkScoped);
+				yield* Deferred.await(started);
+				yield* registration.detach;
+				const refused = yield* registration.dispatch(yield* makeFrame(2, "getCachedValue", []));
+				expect(frameValue(refused)).toMatchObject({ success: false });
+				const interrupted = yield* registration.interrupted.pipe(Effect.forkScoped);
+				yield* Deferred.succeed(release, undefined);
+				expect(yield* Fiber.join(interrupted)).toMatchObject({
+					requests,
+					inline: [{ request: { index: 0 }, value: { value: "settled" } }],
+					pendingInline: [{ request: { index: 1 }, value: "half-settled" }],
+				});
+			}),
+		),
+	);
+
+	test.effect("knows which host calls may run twice", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const gate = yield* SandboxHostCallGate;
+				const registration = yield* gate.register(
+					makeOptions(makeInput(["httpCall"]), { httpCall: successHostFunction() }),
+				);
+				const url = "https://example.com/submit";
+				yield* registration.dispatch(yield* makeFrame(0, "httpCall", ["GET", url]));
+				yield* registration.dispatch(
+					yield* makeFrame(1, "httpCall", ["POST", url, { idempotent: true }]),
+				);
+				expect(registration.repeatable()).toBe(true);
+				yield* registration.dispatch(yield* makeFrame(2, "httpCall", ["POST", url]));
+				expect(registration.repeatable()).toBe(false);
 			}),
 		),
 	);
@@ -609,8 +621,6 @@ layer(gateLayer)((test) => {
 			const registration = yield* gate.register(
 				makeOptions(input, {}, makeFiles(), "inline-handle"),
 			);
-			yield* TestClock.adjust("31.9 seconds");
-
 			const malformed = yield* registration.dispatch(
 				yield* makeFrame(
 					0,
@@ -646,9 +656,6 @@ layer(gateLayer)((test) => {
 			const reply = yield* Fiber.join(settling);
 			expect(frameValue(reply)).toEqual({ results: [durableResult] });
 			expect(settlementCalls).toBe(1);
-			const rejectedExtension = yield* Effect.exit(registration.extend(251));
-			expect(rejectedExtension).toMatchObject({ _tag: "Failure" });
-			yield* registration.extend(250);
 			const inlineEntries = yield* registration.inlineEntries;
 			expect(inlineEntries).toEqual([{ request, value: durableResult }]);
 
@@ -658,12 +665,6 @@ layer(gateLayer)((test) => {
 			}
 			Reflect.set(externalCopy, "value", { forged: true });
 			expect(yield* registration.inlineEntries).toEqual([{ request, value: durableResult }]);
-
-			yield* TestClock.adjust("101 millis");
-			const expiredAfterExtension = yield* registration.dispatch(
-				yield* makeFrame(3, "getCachedValue", [], { handle: "inline-handle" }),
-			);
-			expect(frameValue(expiredAfterExtension)).toMatchObject({ success: false });
 
 			const committedInput = makeInput(["getCachedValue"], {
 				workflowExecutionId: "gate-workflow",
@@ -1491,7 +1492,6 @@ layer(gateLayer)((test) => {
 				});
 				expect(yield* registration.inlineEntries).toEqual([]);
 				expect(yield* registration.pendingEntries).toEqual([]);
-				expect(yield* registration.scriptBudget).toMatchObject({ remainingMs: 0 });
 				expect(registration.transientMemory().used).toBeGreaterThan(0);
 				return registration;
 			}),
@@ -1504,7 +1504,7 @@ layer(gateLayer)((test) => {
 		),
 	);
 
-	test.effect("expires one millisecond after the initial window and closes", () =>
+	test.effect("accepts host calls until the absolute limit and then closes", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const gate = yield* SandboxHostCallGate;
@@ -1512,7 +1512,7 @@ layer(gateLayer)((test) => {
 					makeOptions(closeableInput(), { getCachedValue: successHostFunction() }, makeFiles()),
 				);
 				yield* TestClock.adjust(
-					Duration.millis(SANDBOX_LIMITS.execution.timeoutMs + SANDBOX_LIMITS.sidecar.disposalMs),
+					Duration.millis(SANDBOX_LIMITS.sidecar.absoluteMs + SANDBOX_LIMITS.sidecar.disposalMs),
 				);
 				const atEdge = yield* registration.dispatch(
 					yield* makeFrame(0, "getCachedValue", ["edge"]),

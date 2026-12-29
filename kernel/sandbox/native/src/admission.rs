@@ -23,7 +23,7 @@ struct SlotState {
 }
 
 impl SlotState {
-    fn grant(&mut self, woken: &mut Vec<Waker>) {
+    fn grant(&mut self, woken: &mut Vec<(u64, Waker)>) {
         while self.free > 0 {
             let interactive = !self.queues[Lane::Interactive.index()].is_empty();
             let background = !self.queues[Lane::Background.index()].is_empty();
@@ -55,7 +55,7 @@ impl SlotState {
                 }
             }
             self.granted.insert(id);
-            woken.push(waker);
+            woken.push((id, waker));
         }
     }
 
@@ -97,7 +97,7 @@ impl LaneSlots {
         let mut woken = Vec::new();
         state.grant(&mut woken);
         drop(state);
-        woken.into_iter().for_each(Waker::wake);
+        woken.into_iter().for_each(|(_, waker)| waker.wake());
     }
 
     pub(crate) fn acquire(self: &Arc<Self>, lane: Lane) -> Acquire {
@@ -162,7 +162,12 @@ impl Future for Acquire {
             waker.clone_from(context.waker());
         }
         drop(state);
-        woken.into_iter().for_each(Waker::wake);
+        // This poll already returns the slot granted to it. A wake would poll an idle execution again,
+        // which takes the slot again, without end.
+        woken
+            .into_iter()
+            .filter(|(woken_id, _)| *woken_id != id)
+            .for_each(|(_, waker)| waker.wake());
         if !granted {
             return Poll::Pending;
         }
@@ -243,7 +248,7 @@ impl CpuLease {
             state.polling_since = None;
             state.sync_waiting_since = Some(now);
             if let Some(meter) = state.meter.as_mut() {
-                meter.paused_since = Some(now);
+                meter.settling_since = Some(now);
             }
         }
         drop(self.slot.borrow_mut().take());
@@ -301,6 +306,7 @@ impl<F: Future> Future for Admitted<F> {
     type Output = F::Output;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
+        self.lease.entry.idle_ended();
         if !self.lease.has_slot() {
             let lease = self.lease.clone();
             let acquiring = self
@@ -317,6 +323,9 @@ impl<F: Future> Future for Admitted<F> {
         self.lease.start_polling();
         let result = self.inner.as_mut().poll(context);
         self.lease.release_polling();
+        if result.is_pending() {
+            self.lease.entry.idle_started();
+        }
         result
     }
 }
@@ -368,8 +377,13 @@ impl Drop for Reservation<'_> {
 mod tests {
     use deno_core::futures::task::noop_waker;
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::Wake;
+
     use super::*;
+    use crate::os::ThreadClock;
     use crate::protocol::Limits;
+    use crate::registry::Meter;
 
     fn ready(acquire: &mut Acquire) -> Option<CpuSlot> {
         let waker = noop_waker();
@@ -436,6 +450,74 @@ mod tests {
         assert!(!lease.resume_after_inline());
         assert!(start.elapsed() < Duration::from_millis(250));
         stopper.join().expect("stopper");
+    }
+
+    #[derive(Default)]
+    struct Wakes(AtomicUsize);
+
+    impl Wake for Wakes {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn only_a_waiter_that_must_be_polled_again_is_woken() {
+        let slots = LaneSlots::new(1);
+        let wakes = Arc::new(Wakes::default());
+        let waker = Waker::from(wakes.clone());
+        let mut context = Context::from_waker(&waker);
+        let mut poll = |acquire: &mut Acquire| match Pin::new(acquire).poll(&mut context) {
+            Poll::Ready(slot) => Some(slot),
+            Poll::Pending => None,
+        };
+
+        let holder = poll(&mut slots.acquire(Lane::Interactive)).expect("a free CPU slot");
+        assert_eq!(wakes.0.load(Ordering::SeqCst), 0);
+        let mut queued = slots.acquire(Lane::Interactive);
+        assert!(poll(&mut queued).is_none(), "the slot is occupied");
+        drop(holder);
+        assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
+        assert!(poll(&mut queued).is_some());
+        assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn waiting_for_a_processor_does_not_use_up_script_time() {
+        let slots = LaneSlots::new(1);
+        let entry = Arc::new(Entry::new("queued".to_owned(), Limits::minimal()));
+        entry.state().meter = Some(Meter::start(ThreadClock::current()));
+        let lease = CpuLease::new(
+            entry.clone(),
+            slots.clone(),
+            Lane::Background,
+            Duration::ZERO,
+        );
+        let mut script = Admitted::new(lease, std::future::pending::<()>());
+        let waker = noop_waker();
+        let mut poll = || {
+            assert!(
+                Pin::new(&mut script)
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+        };
+        let used = || {
+            let state = entry.state();
+            state
+                .meter
+                .as_ref()
+                .expect("meter")
+                .script_time(Instant::now())
+        };
+        let occupied = held(&slots, Lane::Interactive);
+        poll();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(used() < Duration::from_millis(100));
+        drop(occupied);
+        poll();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(used() >= Duration::from_millis(200));
     }
 
     #[test]

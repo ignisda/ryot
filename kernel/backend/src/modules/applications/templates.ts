@@ -256,8 +256,7 @@ export const templateCommands = (
 		database.transaction(
 			Effect.gen(function* () {
 				const userId = user.id;
-				yield* admission.admitAccount(userId);
-				yield* database.acquireUserWriteLock(userId);
+				yield* admission.admitWriter(userId);
 				if (
 					!fingerprint ||
 					!(yield* repository.matchesDraft(userId, "owner", "template", fingerprint))

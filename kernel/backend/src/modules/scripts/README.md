@@ -138,9 +138,10 @@ its host-call memory until its host calls settle, so it offers only activity cap
 script. A replay's changes commit in the workflow body after the replay has released both, so the
 policies and folds of that commit take admission like any other phase, in every budget.
 
-Only validated inline waits pause the script timeout/extend session expiry. Settlement is bounded to
-30 seconds per wait and five minutes absolute; HTTP attempts remain eight seconds. The isolate must
-be disposed within two seconds before its reservation is refunded.
+The script timeout counts only time a script uses itself (see
+[Limits](../../../../sandbox/README.md#limits)). Settlement is bounded to 30 seconds per wait, a run to
+five minutes absolute; HTTP attempts remain eight seconds. The isolate must be disposed within two
+seconds before its reservation is refunded.
 
 ## Durable Ownership
 
@@ -149,9 +150,12 @@ be disposed within two seconds before its reservation is refunded.
 - Idempotent service operations run as activities; workflow-owning services compose deterministic
   children. Workflow code uses neither ambient time/randomness nor ordinary host functions.
 - `Effect.fail` is expected workflow failure; a throw is an execute-phase defect.
-- Each HTTP network attempt is durable, but external mutations remain at-least-once across the
-  crash-before-result-persistence window. Inline results persist with the replay's recorded outcome.
-- Input artifacts remain pinned until completion/cancellation. Generated handles are workflow-scoped;
+- Each HTTP network attempt is durable, but external mutations remain at-least-once when the backend
+  stops before their result persists. Inline results persist with the replay's recorded outcome,
+  including a replay whose sidecar stopped (see
+  [Recovery](../../../../sandbox/README.md#recovery)).
+- Payloads grant stored files by reference, never by local path; working copies are written before each
+  replay and kept until completion/cancellation. Generated handles are workflow-scoped;
   TTL is leak cleanup, not normal ownership. Logs/spans/console output are diagnostics, not journal.
 - Trusted subjects override input user IDs; relayed ingestion/automation attribution is owner-validated.
 
@@ -253,6 +257,10 @@ keys are `PluginNetworkAccess`, stored in the revision's `sandboxAuthority` at i
 decoded manifest and read through `SandboxRepository`'s revision cache. A refusal is a certain
 failure with `data: { code: "origin-not-declared", origin }`; a failure to read a source fails the
 call with `external-uncertain`, so the durable dispatcher retries a request that is safe to repeat.
+
+A permitted hop also learns who chose its server. A declared or configured one is the plugin's, and
+one from a run's input or an integration is the user's. An unreachable or failing server logs a
+warning only when the plugin chose it: the run already tells the user about their own.
 
 ## Global HTTP Admission
 

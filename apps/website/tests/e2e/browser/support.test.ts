@@ -47,8 +47,8 @@ websiteTest((test) => {
 			const ticketNumber = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 
 			const opened = yield* website.inbox.findMessage(contactEmail, `New ticket #${ticketNumber}`);
-			expect(opened.text).not.toContain("It times out.");
-			expect(opened.text).not.toContain(subject);
+			expect(opened.text).toContain("It times out.\n\nLogs below.");
+			expect(opened.text).toContain(subject);
 			expect(opened.cc).toBeUndefined();
 			const adminUrl = `${website.origin}/admin/tickets/${ticketNumber}`;
 			expect(opened.text).toContain(adminUrl);
@@ -70,7 +70,7 @@ websiteTest((test) => {
 				email,
 				`New reply on ticket #${ticketNumber}`,
 			);
-			expect(replied.text).not.toContain("Could you share the logs?");
+			expect(replied.text).toContain("Could you share the logs?");
 			expect(replied.text).toContain(`${website.origin}/support/${ticketNumber}`);
 
 			yield* fromPromise(() => page.goto(`${website.origin}/support/${ticketNumber}`));

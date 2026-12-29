@@ -11,7 +11,6 @@ const snapshot = customType<{ data: string; driverData: string }>({
 export const signalScheduleDelivery = snakeCase.table(
 	"signal_schedule_delivery",
 	{
-		triggerId: text().notNull(),
 		scheduleSlug: text().notNull(),
 		occurrenceKey: text().notNull(),
 		createdAt: timestamptz().notNull().defaultNow(),

@@ -63,7 +63,7 @@ function TrackerRoute() {
 		return (
 			<AppScreen
 				width="readable"
-				backFallbackHref="/trackers"
+				backFallbackHref="/settings/trackers"
 				title={t(kernelMessage("client.trackers.title"))}
 			>
 				<TrackerMissing />

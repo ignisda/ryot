@@ -37,7 +37,6 @@ import { SandboxSidecarAdmission } from "./admission";
 import { SandboxExecutionAuthority } from "./authority";
 import { SandboxSidecarClient } from "./client";
 import { SandboxHostConfig } from "./config";
-import { CRASH_WINDOW_MS } from "./crash-store";
 import { makeUserPluginRevision } from "./executor.test-support";
 import { idleBytes } from "./gate.test-support";
 import { hostCallFrame } from "./host-call-args.test-support";
@@ -269,7 +268,7 @@ const makeRecordingHarness = Effect.gen(function* () {
 		yield* Queue.offer(incoming, {
 			generation,
 			type: "ready",
-			seccompOnly: false,
+			missingConfinement: { seccomp: false, landlock: false },
 			heapHeadroomBytes: SANDBOX_LIMITS.sidecar.heapHeadroomBytes,
 		});
 		yield* Effect.addFinalizer(() => connectionClose);
@@ -514,33 +513,28 @@ const makePrincipal = (
 	});
 
 const makePrepare =
-	(harness: HarnessService, input: RunFrame["input"] = null): SandboxSidecarRun["prepare"] =>
+	(
+		harness: HarnessService,
+		input: RunFrame["input"] = null,
+		repeatable = true,
+	): SandboxSidecarRun["prepare"] =>
 	(identity) =>
-		Effect.gen(function* () {
+		Effect.sync(() => {
 			harness.prepareInputs.push({
 				input,
 				handle: identity.handle,
 				instance: identity.instance,
 				generation: identity.generation,
 			});
-			const startedAt = yield* Clock.currentTimeMillis;
-			let settledMs = 0;
 			let closed = false;
 			const gate: SandboxHostCallGateRegistration = {
 				journal: undefined,
+				detach: Effect.void,
+				repeatable: () => repeatable,
 				inlineEntries: Effect.succeed([]),
 				pendingEntries: Effect.succeed([]),
 				transientMemory: () => ({ used: 0, waiting: 0, capacity: 0 }),
-				extend: (milliseconds) =>
-					Effect.sync(() => {
-						settledMs += milliseconds;
-					}),
-				scriptBudget: Clock.currentTimeMillis.pipe(
-					Effect.map((now) => ({
-						settledMs,
-						remainingMs: Math.max(0, CRASH_WINDOW_MS - (now - startedAt) + settledMs),
-					})),
-				),
+				interrupted: Effect.succeed({ inline: [], requests: [], pendingInline: [] }),
 				close: Effect.sync(() => {
 					if (!closed) {
 						closed = true;
@@ -1296,7 +1290,9 @@ supervisorTest(
 					console: { entries: [], truncated: false },
 					usage: { cpuWaitMs: 0, heapBytes: 0, externalBytes: 0 },
 				});
-				expect((yield* Fiber.join(runFiber)).done.outcome).toEqual({ status: "cancelled" });
+				expect(yield* Fiber.join(runFiber)).toMatchObject({
+					done: { outcome: { status: "cancelled" } },
+				});
 				expect(connection.finalized).toBe(false);
 			}),
 		).pipe(Effect.withSpan("sandbox.supervisor.inline-budget-test")),
@@ -1447,6 +1443,36 @@ supervisorTest("dispatches host calls only for runs admitted to the sending proc
 			yield* harness.complete(other, otherRun);
 			yield* Fiber.join(ownerFiber);
 			yield* Fiber.join(otherFiber);
+		}),
+	),
+);
+
+supervisorTest("reruns a run whose sidecar stopped only when its host calls are repeatable", () =>
+	withSupervisor(({ harness, supervisor }) =>
+		Effect.gen(function* () {
+			const run = (repeatable: boolean) =>
+				startRun(supervisor, harness, [], {
+					prepare: makePrepare(harness, { marker: repeatable }, repeatable),
+				}).pipe(Effect.forkScoped({ startImmediately: true }));
+			const stopped = yield* run(false);
+			const connection = yield* awaitConnection(harness, "user/core");
+			yield* Queue.take(connection.nextRun);
+			const rerun = yield* run(true);
+			yield* Queue.take(connection.nextRun);
+			yield* harness.emit(connection.generation, {
+				type: "fatal",
+				handle: "unknown",
+				reason: "termination-ignored",
+				generation: connection.generation,
+			});
+			yield* Deferred.await(connection.exitConfirmed);
+			expect(yield* Effect.flip(Fiber.join(stopped))).toMatchObject({ kind: "external-uncertain" });
+			yield* TestClock.adjust("1 second");
+			const replacement = yield* awaitConnection(harness, "user/core", connection.generation);
+			const second = yield* Queue.take(replacement.nextRun);
+			expect(runMarker(second)).toBe(true);
+			yield* harness.complete(replacement, second);
+			yield* Fiber.join(rerun);
 		}),
 	),
 );
@@ -1665,11 +1691,14 @@ supervisorTest("reuses the disposed isolate reservation on done decode", () =>
 	),
 );
 
-supervisorTest("starts when the sidecar reports seccomp alone", () =>
+supervisorTest("starts when the kernel lacks every confinement layer", () =>
 	Effect.gen(function* () {
 		const harness = yield* SupervisorTestHarness;
 		yield* withSupervisor(() => Effect.void).pipe(
-			withReadyFrame(harness, (frame) => ({ ...frame, seccompOnly: true })),
+			withReadyFrame(harness, (frame) => ({
+				...frame,
+				missingConfinement: { seccomp: true, landlock: true },
+			})),
 		);
 	}),
 );

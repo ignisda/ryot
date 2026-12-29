@@ -6,11 +6,10 @@ import type { IngestionCapture } from "@ryot-io/contract/modules/imports/ingesti
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { it } from "@ryot-io/testing/effect-test";
-import { Effect, FileSystem, Layer } from "effect";
+import { Effect, FileSystem, Layer, Schema } from "effect";
 
 import {
 	ingestionPayloadDigest,
-	IngestionPayloadError,
 	IngestionPayloads,
 } from "#modules/assets/storage/ingestion-payloads";
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
@@ -33,9 +32,12 @@ const runStateCase = (changeInput: boolean) =>
 		yield* fs.writeFileString(original, "record,value\n1,example\n");
 		const captures = new Map<string, IngestionCapture>();
 		const bytes = new Map<string, Uint8Array>();
+		let lot: null | "sink" | "yank" = null;
 		const dependencies = Layer.mergeAll(
 			makeImportsRepositoryTestLayer({
 				getCapture: (_scope, id) => Effect.sync(() => captures.get(id) ?? null),
+				getIntegrationInput: () =>
+					Effect.sync(() => ({ lot, envelope: captures.get("admitted-envelope") ?? null })),
 			}),
 			Layer.mock(IngestionCaptures)({
 				read: (_scope, id) =>
@@ -67,19 +69,12 @@ const runStateCase = (changeInput: boolean) =>
 					}),
 			}),
 			Layer.mock(IngestionPayloads)({
-				materialize: (payload) =>
+				writeTemporary: (value) =>
 					Effect.gen(function* () {
-						const value = bytes.get(payload.locator);
-						if (!value) {
-							return yield* new IngestionPayloadError({
-								kind: "unavailable",
-								message: "capture unavailable",
-							});
-						}
 						const path = yield* fs.makeTempFileScoped({ directory });
 						yield* fs.writeFile(path, value);
 						return path;
-					}),
+					}).pipe(Effect.orDie),
 			}),
 			Layer.mock(PluginConfigEncryptionKey)({
 				load: Effect.succeed(
@@ -114,14 +109,32 @@ const runStateCase = (changeInput: boolean) =>
 				return;
 			}
 			yield* fs.remove(original);
-			const recovered = yield* store.materialize(ingestionTestScope);
+			const recovered = yield* store.load(ingestionTestScope);
 			expect(recovered.sourcePayload).toEqual({ apiKey: "private-credential" });
 			expect(recovered.executionSettings.userSettings).toEqual({ timezone: "Pacific/Auckland" });
-			expect(recovered.namedArtifactPaths["history"]).not.toBe(original);
-			assert(recovered.namedArtifactPaths["history"]);
-			expect(yield* fs.readFileString(recovered.namedArtifactPaths["history"])).toBe(
+			assert(recovered.files["history"]);
+			expect(new TextDecoder().decode(bytes.get(recovered.files["history"].locator))).toBe(
 				"record,value\n1,example\n",
 			);
+			const readPayload = store
+				.materializePayload(ingestionTestScope)
+				.pipe(
+					Effect.flatMap(fs.readFileString),
+					Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))),
+				);
+			expect(yield* readPayload).toEqual({ apiKey: "private-credential" });
+			lot = "yank";
+			expect(yield* readPayload).toEqual({ integrationContext: {}, apiKey: "private-credential" });
+			lot = "sink";
+			const delivery = {
+				rawBody: "--boundary\r\nß unparsed bytes\r\n",
+				contentType: "multipart/form-data; boundary=boundary",
+			};
+			yield* store.storeEnvelope(ingestionTestScope, delivery);
+			expect(yield* readPayload).toEqual({
+				apiKey: "private-credential",
+				integrationContext: delivery,
+			});
 		}).pipe(
 			Effect.provideContext(
 				yield* Layer.build(

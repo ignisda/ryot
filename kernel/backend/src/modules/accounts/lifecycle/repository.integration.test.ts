@@ -81,17 +81,20 @@ withLayer(() =>
 		UserLifecycleRepository.layer.pipe(Layer.provideMerge(recordingSessionLayer)),
 		BunCrypto.layerSecureRandom,
 	),
-).effect("acquires the per-user lock before reading an active operation", () =>
-	Effect.gen(function* () {
-		const repository = yield* UserLifecycleRepository;
-		const prepared = yield* repository.loadPreparationForUpdate(UserId.make("user-1"), "reset");
-		expect(prepared?.active?.operation.id).toBe("operation-1");
-		expect(yield* (yield* RecordedDatabaseEvents).events).toEqual([
-			"account-lock",
-			"lock",
-			"active",
-		]);
-	}),
+).effect(
+	"locks the user's plugins, writes and account in order before reading an active operation",
+	() =>
+		Effect.gen(function* () {
+			const repository = yield* UserLifecycleRepository;
+			const prepared = yield* repository.loadPreparationForUpdate(UserId.make("user-1"), "reset");
+			expect(prepared?.active?.operation.id).toBe("operation-1");
+			expect(yield* (yield* RecordedDatabaseEvents).events).toEqual([
+				"lock",
+				"lock",
+				"account-lock",
+				"active",
+			]);
+		}),
 );
 
 describe("user lifecycle persistence cleanup", () => {

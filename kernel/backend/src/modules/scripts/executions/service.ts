@@ -1,7 +1,6 @@
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import type { ExecutionLane } from "@ryot-io/contract/modules/automations/lifecycle";
 import {
-	type SandboxExecutionGrants,
 	type SandboxExecutionSubject,
 	sandboxSubjectUserId,
 } from "@ryot-io/contract/modules/scripts/schemas";
@@ -26,13 +25,14 @@ import {
 	SandboxWorkflowPinning,
 	ScriptExecutionWorkflow,
 } from "./workflow";
+import type { ScriptExecutionGrants } from "./workflow-payload";
 
 type ScriptExecutionInput = {
 	input: unknown;
 	lane: ExecutionLane;
 	executionId: string;
 	scriptId: SandboxScriptId;
-	grants?: SandboxExecutionGrants;
+	grants?: ScriptExecutionGrants;
 	subject: SandboxExecutionSubject;
 	pluginRevision?: ScriptPluginRevision;
 	initialization?: ScriptInstallationInitialization;
@@ -80,7 +80,7 @@ export class ScriptExecutionService extends Context.Service<ScriptExecutionServi
 					lane: ExecutionLane;
 					executionId: string;
 					scriptId: SandboxScriptId;
-					grants?: SandboxExecutionGrants;
+					grants?: ScriptExecutionGrants;
 					subject: SandboxExecutionSubject;
 					pluginRevision?: ScriptPluginRevision;
 				}) {

@@ -8,7 +8,11 @@ import { ImportsRepository } from "#modules/imports/repository";
 import { ImportWorkflowPinning } from "#modules/imports/workflow-pinning";
 import { SandboxWorkflowReferenceRepository } from "#modules/scripts/registry/workflow-references";
 import { WorkflowExecutionNotifications } from "#platform/workflow/execution-notifications";
-import { makeAppConfigLayer, uncountedUsageLayer } from "#testing/effect";
+import {
+	deferredCompletionsTestLayer,
+	makeAppConfigLayer,
+	uncountedUsageLayer,
+} from "#testing/effect";
 
 export const ingestionRetirementTestLayer = Layer.effect(
 	IngestionExecution,
@@ -36,6 +40,7 @@ export const ingestionRetirementTestLayer = Layer.effect(
 			BunServices.layer,
 			makeAppConfigLayer(),
 			WorkflowExecutionNotifications.layer,
+			deferredCompletionsTestLayer,
 			uncountedUsageLayer,
 		),
 	),

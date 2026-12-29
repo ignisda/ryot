@@ -65,6 +65,7 @@
 		"./platform/server-run": "./src/platform/server-run.ts",
 		"./platform/storage/s3": "./src/platform/storage/s3.ts",
 		"./platform/workflow/execution-notifications": "./src/platform/workflow/execution-notifications.ts",
+		"./platform/workflow/execution-status": "./src/platform/workflow/execution-status.ts",
 		"./schema/tables/combined": "./src/schema/tables/combined.ts",
 		"./schema/tables/entities": "./src/schema/tables/entities.ts",
 		"./schema/tables/events": "./src/schema/tables/events.ts",

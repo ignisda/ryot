@@ -244,6 +244,7 @@ export const makeRequiredConfigLayer = (values: Readonly<Record<string, unknown>
 	makeConfigProviderLayer({
 		DATABASE_URL: "unused",
 		SERVER_ADMIN_ACCESS_TOKEN: "unused",
+		FRONTEND_URL: "https://ryot.example",
 		...values,
 	});
 

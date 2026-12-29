@@ -1,5 +1,10 @@
-import type { ApplicationDestination } from "@ryot-io/contract/modules/applications/schemas";
+import {
+	type ApplicationDestination,
+	NAVIGATION_ENTRIES,
+	type NavigationEntry,
+} from "@ryot-io/contract/modules/applications/schemas";
 import { formatDisplayText } from "@ryot-io/i18n/format";
+import type { Message } from "@ryot-io/i18n/message";
 import { useT } from "@ryot-io/i18n/react";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import {
@@ -23,15 +28,26 @@ import {
 	isValidElement,
 	type ReactNode,
 	useEffect,
+	useId,
 	useRef,
 } from "react";
 
+import { ASSISTANT_NAME } from "#/modules/assistant/presentation";
 import { impactHaptic, selectionHaptic } from "#/modules/device/haptics";
 import { type ArrangedDestination, TRACKERS_HREF } from "#/modules/shell/destinations";
 import { groupByTracker } from "#/modules/shell/navigation-editor/draft";
 import type { NavigationEditorState } from "#/modules/shell/navigation-editor/use-navigation-editor";
 
 const ROW_HEIGHT = 56;
+
+const topEntries = {
+	home: { icon: "house", name: kernelMessage("client.shell.home") },
+	search: { icon: "search", name: kernelMessage("common.action.search") },
+	assistant: {
+		icon: "message-circle",
+		name: kernelMessage("client.shell.sidebar.ask", { name: ASSISTANT_NAME }),
+	},
+} satisfies Record<NavigationEntry, { readonly icon: string; readonly name: Message }>;
 
 export type NavigationEditorSection = "add" | "shown";
 
@@ -49,8 +65,10 @@ export function NavigationEditorPanel(props: {
 	const t = useT();
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const addRef = useRef<HTMLElement>(null);
+	const topId = useId();
 	const { editor } = props;
 	const ready = editor.isReady;
+	const locked = props.readOnly || editor.isSaving;
 	const initialSection = props.initialSection;
 	const { others, trackers } = groupByTracker(editor.addable);
 
@@ -77,6 +95,25 @@ export function NavigationEditorPanel(props: {
 			<div className="flex flex-col gap-6 px-3 pt-4.5 pb-5">
 				<EditorFeedback editor={editor} />
 				<section className="flex flex-col gap-1.5">
+					<h2 id={topId} className="px-1 text-label font-semibold text-text-muted">
+						{t(kernelMessage("client.shell.customize.top"))}
+					</h2>
+					<ul
+						aria-labelledby={topId}
+						className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-raised"
+					>
+						{NAVIGATION_ENTRIES.map((entry) => (
+							<TopEntryRow
+								key={entry}
+								entry={entry}
+								readOnly={locked}
+								shown={!editor.hidden.includes(entry)}
+								onToggle={() => editor.toggleEntry(entry)}
+							/>
+						))}
+					</ul>
+				</section>
+				<section className="flex flex-col gap-1.5">
 					<h2 className="px-1 text-label font-semibold text-text-muted">
 						{t(kernelMessage("client.shell.customize.shown"))}
 					</h2>
@@ -100,7 +137,7 @@ export function NavigationEditorPanel(props: {
 									<ShownRow
 										row={item}
 										handle={handle}
-										readOnly={props.readOnly}
+										readOnly={locked}
 										onRemove={() => editor.remove(item.key)}
 										isLast={index === editor.rows.length - 1}
 									/>
@@ -125,8 +162,8 @@ export function NavigationEditorPanel(props: {
 						</p>
 					) : (
 						<AddableList
+							readOnly={locked}
 							onAdd={editor.add}
-							readOnly={props.readOnly}
 							destinations={trackers.length === 0 ? others : trackers}
 						/>
 					)}
@@ -139,7 +176,7 @@ export function NavigationEditorPanel(props: {
 								{t(kernelMessage("client.shell.customize.more-pages"))}
 							</DisclosureTrigger>
 							<DisclosurePanel>
-								<AddableList onAdd={editor.add} destinations={others} readOnly={props.readOnly} />
+								<AddableList readOnly={locked} onAdd={editor.add} destinations={others} />
 							</DisclosurePanel>
 						</Disclosure>
 					)}
@@ -165,9 +202,9 @@ export function NavigationEditorPanel(props: {
 					<Button
 						size="sm"
 						variant="ghost"
+						disabled={locked}
 						onClick={editor.reset}
 						className="self-start"
-						disabled={props.readOnly || editor.isSaving}
 					>
 						<AppIcon name="rotate-ccw" />
 						{t(kernelMessage("client.shell.customize.reset"))}
@@ -250,6 +287,47 @@ function AddableRow(props: {
 				label={t(kernelMessage("client.shell.customize.add-label", { name }))}
 			>
 				<AppIcon name="plus" className="text-accent-text" />
+			</IconButton>
+		</li>
+	);
+}
+
+function TopEntryRow(props: {
+	readonly shown: boolean;
+	readonly readOnly: boolean;
+	readonly onToggle: () => void;
+	readonly entry: NavigationEntry;
+}) {
+	const t = useT();
+	const { icon, name: message } = topEntries[props.entry];
+	const name = t(message);
+	return (
+		<li className="flex h-14 items-center gap-3 pr-2 pl-4">
+			<AppIcon
+				name={icon}
+				className={clsx("shrink-0", props.shown ? "text-text" : "text-text-muted")}
+			/>
+			<span
+				className={clsx(
+					"min-w-0 flex-1 truncate text-body",
+					props.shown ? "font-medium text-text" : "text-text-muted",
+				)}
+			>
+				{name}
+			</span>
+			<IconButton
+				onClick={props.onToggle}
+				disabled={props.readOnly}
+				label={t(
+					props.shown
+						? kernelMessage("client.shell.customize.remove-label", { name })
+						: kernelMessage("client.shell.customize.add-label", { name }),
+				)}
+			>
+				<AppIcon
+					name={props.shown ? "minus" : "plus"}
+					className={props.shown ? "text-text-muted" : "text-accent-text"}
+				/>
 			</IconButton>
 		</li>
 	);

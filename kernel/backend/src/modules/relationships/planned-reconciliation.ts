@@ -7,6 +7,7 @@ import {
 	RelationshipBadRequest,
 	RelationshipNotFound,
 } from "@ryot-io/contract/modules/relationships/schemas";
+import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { compareCodeUnits } from "@ryot-io/ts-utils/order";
 import { Effect } from "effect";
@@ -59,10 +60,6 @@ export const makePlannedRelationshipReconciliation = (
 	) {
 		yield* assertActiveTransaction;
 		const scopeUserId = scope.scope === "user" ? scope.userId : null;
-		const populationBatchId = stableStringify([
-			command.causation.executionId,
-			command.itemIdentity,
-		]);
 		const pinOf = yield* primitives.verifyWrites(
 			groups.map((group) => ({ command, scopeUserId, owner: group.relationshipSchema.owner })),
 			transaction,
@@ -142,17 +139,16 @@ export const makePlannedRelationshipReconciliation = (
 				});
 			}
 			const { paging } = group;
-			const existing = yield* repository.listRelationshipsForReconciliation(selector);
-			let deletions = existing;
-			if (paging?.kind === "page") {
-				deletions = [];
-			} else if (paging?.kind === "sweep") {
-				deletions = existing.filter(
-					(relationship) =>
-						!paging.kept.has(relationship.sourceEntityId) &&
-						!paging.kept.has(relationship.targetEntityId),
-				);
-			}
+			yield* repository.lockReconciliation(selector);
+			const beforeCount = yield* repository.countRelationshipsForReconciliation(selector);
+			const deletions =
+				paging?.kind === "page"
+					? []
+					: yield* repository.listRelationshipsForReconciliation(selector, paging);
+			// A repeated batch identity keeps its first trigger, so each commit of a sweep, also one a
+			// restarted attempt makes, is named after what it deletes.
+			const sweepIdentity =
+				paging?.kind === "sweep" ? [sha256Hex(stableStringify(deletions.map(({ id }) => id)))] : [];
 			const upsertMode = group.preserveExisting ? ("ensure" as const) : ("upsert" as const);
 			const mutations: Array<{
 				command: DomainLifecycleCommand;
@@ -192,7 +188,7 @@ export const makePlannedRelationshipReconciliation = (
 			const batchScope = {
 				command,
 				resource: "relationship" as const,
-				identity: [`group:${groupIndex}`],
+				identity: [`group:${groupIndex}`, ...sweepIdentity],
 			};
 			const decision = yield* planner.prepareBatch(transaction, {
 				...batchScope,
@@ -253,9 +249,9 @@ export const makePlannedRelationshipReconciliation = (
 				}
 				const population = relationshipPopulation(
 					item.command,
-					populationBatchId,
+					stableStringify([command.causation.executionId, command.itemIdentity, ...sweepIdentity]),
 					counts,
-					existing.length,
+					beforeCount,
 					changedIndex === 0,
 				);
 				changedIndex += 1;

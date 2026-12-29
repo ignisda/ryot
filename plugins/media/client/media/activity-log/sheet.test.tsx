@@ -1,7 +1,11 @@
 import { afterEach, expect } from "bun:test";
 
 import type { PluginExecutionRequest } from "@ryot-io/contract/modules/ryotql/request";
-import { RyotClientError } from "@ryot-io/plugin-client-sdk";
+import {
+	type EntityUpdate,
+	type RyotClientAdapter,
+	RyotClientError,
+} from "@ryot-io/plugin-client-sdk";
 import { createTestBackgroundSubmissions } from "@ryot-io/plugin-client-sdk/testing";
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import { EntityId, EventId } from "@ryot-io/plugin-kit/schema";
@@ -92,6 +96,7 @@ const watchEntities = () => ({ update: () => undefined, dispose: () => undefined
 const mountLog = (options: {
 	readonly fake?: ActivityLogFake;
 	readonly logger: MediaActivityProfile;
+	readonly watchEntities?: RyotClientAdapter["watchEntities"];
 	readonly settings?: (read: number) => Record<string, unknown>;
 	readonly accept?: (attempt: number) => Effect.Effect<string, RyotClientError>;
 	readonly query?: (
@@ -108,7 +113,7 @@ const mountLog = (options: {
 	const answer = activityLogQuery({ target: contextTarget(), ...options.fake }, queries);
 	const view = mountRyotClient(
 		{
-			watchEntities,
+			watchEntities: options.watchEntities ?? watchEntities,
 			readUserSettings: () =>
 				Effect.sync(() => {
 					settingsReads += 1;
@@ -293,6 +298,42 @@ it.live(
 				mounted.view.unmount();
 			}
 		}),
+);
+
+it.live("keeps what happened when the title's saved state changes while the dialog is open", () =>
+	Effect.gen(function* () {
+		const listeners = new Set<(update: EntityUpdate) => void>();
+		const reads: string[] = [];
+		let target = contextTarget({ schemaSlug: "video-game" });
+		const mounted = mountLog({
+			logger: game,
+			query: (request) => activityLogQuery({ target }, reads)(request),
+			watchEntities: (_interest, onUpdate) => {
+				listeners.add(onUpdate);
+				return { update: () => undefined, dispose: () => listeners.delete(onUpdate) };
+			},
+		});
+		try {
+			const dialog = yield* openLog(mounted);
+			clickRyotElement(radio(dialog, "Finished"));
+			target = contextTarget({
+				progressPercent: 60,
+				state: "in_progress",
+				schemaSlug: "video-game",
+			});
+			act(() => {
+				for (const listener of listeners) {
+					listener({ reason: "populated", entityId: "entity-1" });
+				}
+			});
+			yield* Effect.promise(() => mounted.view.advance(250));
+			yield* eventually(() => expect(reads).toEqual(["context", "context"]));
+			expect(radio(dialog, "Finished").getAttribute("aria-checked")).toBe("true");
+			expect(getByRole(dialog, "button", { name: "Mark as played" })).toBeDefined();
+		} finally {
+			mounted.view.unmount();
+		}
+	}),
 );
 
 it.live("suggests the user's list first, then history, without case-insensitive duplicates", () =>

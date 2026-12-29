@@ -35,9 +35,8 @@ const hostLayer = Layer.mergeAll(
 	Layer.succeed(ImportSourceStateStore, {
 		load: () => Effect.die("unused"),
 		store: () => Effect.die("unused"),
-		materialize: () => Effect.die("unused"),
-		loadEnvelope: () => Effect.die("unused"),
 		storeEnvelope: () => Effect.die("unused"),
+		materializePayload: () => Effect.die("unused"),
 	}),
 );
 

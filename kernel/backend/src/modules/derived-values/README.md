@@ -43,6 +43,12 @@ not fit fail the fold.
 - `changes`: at most 500 `EventChange` items naming existing entities. These fold-owned events skip
   before-policies and after-hooks.
 
+`events` and `rollups` that do not fit one sandbox result come in parts. `defineFold` returns up to
+`FOLD_LIMITS.partBytes` of them in key order with `next`, the last key it returned; the kernel runs the
+same input again `after` it, up to `FOLD_LIMITS.parts` times, and writes all parts in one transaction.
+Each part reads the history on its own, so a write that marks the subject meanwhile discards them and
+the subject folds again.
+
 A dependent fold writes only its subject's own state: `writesOnlySubjectState` requires its
 `events`, `relationships` and `changes` to be empty, so the subject owner's events, links and their
 projections stay the owner's, and a result that writes them fails the run.
@@ -53,7 +59,7 @@ properties each reads, its event inputs, and its rollups, each schema qualified 
 that reads once for the run's subjects, `replay` and `update` handlers, and a value schema that decodes stored values strictly. `foldSubjectEventPredicate` and `foldEventImageSelection`
 (`@ryot-io/ryotql-recipes/fold-events`) read a list of subjects' events with the kernel's routing and
 image shape; `foldEventSubjectSelection` and `foldSubjectRows` group them by subject, and
-`readFoldSubjects` packs subjects into pages by their event counts.
+`readFoldSubjects` packs subjects into pages by their event counts and loads a longer history by ID.
 
 With a change list the fold returns only outputs that changed; the kernel deletes the outputs of
 deleted events and departed links, upserts the rest, and skips unchanged rows. A returned row key
@@ -96,12 +102,13 @@ A fold, from a commit or a job:
    images are equal drops out. A subject replays when its row has `replay` set, it holds absorbed
    values, or its change list exceeds 500 events or the input bound.
 2. Runs the script with no transaction open.
-3. In a short transaction, locks the subjects' entity rows (as every event write does first) and
-   subject rows, and writes each subject whose `value_version` is unchanged; of two folds that read a
-   subject together, one writes and the other runs again. A written subject consumes exactly the
-   absorbed values and changes it read; changes written since stay pending. It becomes `ready` only if
-   no write marked it since the read, and otherwise replays next, since its host reads may have seen
-   part of that write.
+3. In a short transaction, locks the entity rows of the subjects and of every change the results ask
+   for, then the subject rows, as every event write does, and writes each subject whose `value_version` is unchanged; of two folds that read a
+   subject together, one writes and the other runs again. A result that came in parts or asks for `changes` also needs
+   an unchanged `revision`. After `FOLD_LIMITS.reruns` such reruns the fold fails and leaves the subject
+   `pending` for its job. A written subject consumes exactly the absorbed values and changes it read;
+   changes written since stay pending. It becomes `ready` only if no write marked it since the read,
+   and otherwise replays next, since its host reads may have seen part of that write.
 4. Applies the changes the results ask for in that transaction and folds the subjects they changed.
    A subject that asks again while only that fold's own writes marked it is marked `failed` and
    `replay`.
@@ -129,14 +136,14 @@ it again.
 
 ## Revisions and replays
 
-`derived_fold_signature` records each user's fold signature per plugin: each fold the plugin can run
-for the user with its declaration and rollups, script hash, the definitions of the event schemas it
-folds and of the entity properties it reads, whatever their owner, resolved among the user's plugins,
-plus the plugin's projected relationship schemas with their keys. Event projections count only for
-the plugin's own event schemas, since a dependent fold never writes another owner's. A dormant fold,
-and every fold of a hidden plugin, is left out, so hiding a plugin rebuilds it once, settling its
-subjects as a dormant fold's are, and showing it replays the writes made meanwhile. A missing row stands for a plugin with nothing
-that folds.
+`derived_fold_signature` records a hash of each user's fold signature per plugin: each fold the plugin can run
+for the user with its declaration and rollups, a hash of its script's code without the source map, the
+definitions of the event schemas it folds and of the entity properties it reads, whatever their owner,
+resolved among the user's plugins, plus the plugin's projected relationship schemas with their keys. Event
+projections count only for the plugin's own event schemas, since a dependent fold never writes another
+owner's. A dormant fold, and every fold of a hidden plugin, is left out, so hiding a plugin rebuilds it once,
+settling its subjects as a dormant fold's are, and showing it replays the writes made meanwhile. A missing row
+stands for a plugin with nothing that folds.
 
 `FoldMarks.queueRevisionReplay` checks a user's plugin and the user's plugins whose folds name its
 package: each whose computed signature differs from the recorded one rebuilds, and the new signature

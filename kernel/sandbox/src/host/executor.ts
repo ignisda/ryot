@@ -278,8 +278,23 @@ export class SandboxExecutor extends Context.Service<SandboxExecutor>()(
 									};
 								}),
 						});
-						const { harvest, response } = result.finished;
 						const totalMs = Math.max(1, (yield* Clock.currentTimeMillis) - executionStartedAt);
+						if (result._tag === "Interrupted") {
+							return {
+								error: null,
+								value: null,
+								harvest: null,
+								success: false,
+								inline: result.inline,
+								recovery: result.recovery,
+								interrupted: result.requests,
+								executionId: input.executionId,
+								pendingInline: result.pendingInline,
+								timing: { totalMs, executionMs: 0 },
+								logs: mergeSandboxExecutionLogs([], collector),
+							};
+						}
+						const { harvest, response } = result.finished;
 						terminal = {
 							durationMs: totalMs,
 							responseBytes: jsonByteLength(response) ?? 0,

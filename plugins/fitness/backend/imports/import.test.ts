@@ -427,10 +427,6 @@ it.effect.each(["hevy", "strong_app"])(
 			);
 			expect(new Set(operationIds).size).toBe(operationIds.length);
 			expect(result.output).toMatchObject({
-				issues: [
-					{ reason: { code: "database-commit-failed" } },
-					{ reason: { code: "database-commit-failed" } },
-				],
 				summary: [
 					{ recordKind: "workouts", counts: { created: 76 } },
 					{ recordKind: "workout-sets", counts: { skipped: 1, created: 225, unsuccessful: 2 } },

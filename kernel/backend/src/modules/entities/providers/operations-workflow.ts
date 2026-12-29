@@ -54,11 +54,6 @@ type EntityImportWorkflowOperationsValue = {
 		payload: ProviderEntityImportWorkflowPayload,
 		importedEntity: ListedEntity,
 	) => Effect.Effect<void, SandboxRunError>;
-	processSandbox: (
-		payload: EntityImportPayload,
-		executionId: string,
-		level: PopulationLevel,
-	) => Effect.Effect<SandboxExecutionResult, SandboxRunError>;
 	processRelatedPage: (
 		payload: RelatedPageInput,
 		executionId: string,
@@ -68,6 +63,12 @@ type EntityImportWorkflowOperationsValue = {
 		input: ProviderResolveOperationInput,
 		executionId: string,
 	) => Effect.Effect<SandboxExecutionResult, SandboxRunError, WorkflowEngine | WorkflowInstance>;
+	processSandbox: (
+		payload: EntityImportPayload,
+		executionId: string,
+		level: PopulationLevel,
+		continuation?: JsonValue,
+	) => Effect.Effect<SandboxExecutionResult, SandboxRunError>;
 	preRegisterProviderImport: (
 		input: {
 			readonly userId: UserId;
@@ -199,10 +200,12 @@ export const EntityImportWorkflowOperationsLive = Layer.effect(
 			payload: EntityImportPayload,
 			executionId: string,
 			level: PopulationLevel,
+			continuation?: JsonValue,
 		) =>
 			executePinnedProviderOperation(payload, "details", `${executionId}-sandbox-details`, {
 				level,
 				externalId: payload.externalId,
+				...(continuation === undefined ? {} : { continuation }),
 			});
 
 		const processSandboxRelatedPage = (

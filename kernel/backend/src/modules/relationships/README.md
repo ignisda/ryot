@@ -33,7 +33,7 @@ endpoint read, and one statement per operation, failing a write whose relationsh
 preparation. A null request only rechecks its source. A policy-transformed update writes even when its
 final properties match the source.
 
-`planned-reconciliation.ts` reconciles a change set's global relationships in its `ChangeSets` commit transaction. Provider reconciliation is not a policy-subject request, so it plans no before-policies. It seals each group and records replay-stable group results.
+`planned-reconciliation.ts` reconciles a change set's global relationships in its `ChangeSets` commit transaction. Provider reconciliation is not a policy-subject request, so it plans no before-policies. It seals each group and returns its counts in the commit's `globalRelationships`.
 
 Every writing transaction locks in one order: locked domain write checks per distinct writer, scope
 and owner (each authority read once per transaction), entity references (`FOR KEY SHARE`, sorted IDs),

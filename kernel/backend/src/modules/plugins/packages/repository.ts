@@ -63,21 +63,18 @@ type PluginPointerRow = typeof schema.plugin.$inferSelect;
 
 type PersistedScript = { readonly source: string } & Omit<NormalizedPluginScript, "entry">;
 
-const retainedScriptExecution = (now: Date) => sql<boolean>`(exists (
-	select 1 from ${schema.scriptRun} r
-	where r.sandbox_script_id = ${schema.sandboxScript.id}
-) or exists (
-	select 1 from ${schema.scriptRun} r
-	where r.plugin_revision_id = ${schema.sandboxScript.pluginRevisionId}
+// Uncorrelated subqueries: a correlated `exists` inside this `or` scans the run history once per script.
+const retainedScriptExecution = (now: Date) => sql<boolean>`(${schema.sandboxScript.id} in (
+	select r.sandbox_script_id from ${schema.scriptRun} r where r.sandbox_script_id is not null
+	union select w.script_id from ${schema.sandboxWorkflowReference} w
+) or coalesce(${schema.sandboxScript.pluginRevisionId} in (
+	select r.plugin_revision_id from ${schema.scriptRun} r
+	where r.plugin_revision_id is not null
 	and (r.status in ('queued', 'running') or r.artifacts_expire_at > ${now})
-) or exists (
-	select 1 from ${schema.sandboxWorkflowReference} w
-	where w.script_id = ${schema.sandboxScript.id}
-) or exists (
-	select 1 from ${schema.sandboxWorkflowReference} w
+	union select pinned.plugin_revision_id from ${schema.sandboxWorkflowReference} w
 	join ${schema.sandboxScript} pinned on pinned.id = w.script_id
-	where pinned.plugin_revision_id = ${schema.sandboxScript.pluginRevisionId}
-))`;
+	where pinned.plugin_revision_id is not null
+), false))`;
 
 const pendingRevisionScript = sql<boolean>`exists (
 	select 1 from ${schema.pluginPendingActivation} p

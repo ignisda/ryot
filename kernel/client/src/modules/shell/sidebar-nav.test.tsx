@@ -63,6 +63,7 @@ const renderSidebar = (overrides: Partial<SidebarNavProps> = {}) =>
 			showSearchShortcut={false}
 			onNavigate={() => undefined}
 			onOpenSearch={() => undefined}
+			entries={new Set(["home", "search", "assistant"])}
 			destinations={{ ...navigation, items: [plantNight, queue] }}
 			{...overrides}
 		/>,
@@ -92,6 +93,22 @@ describe("sidebar navigation", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Open command center" }));
 		fireEvent.click(screen.getByRole("button", { name: "Edit navigation" }));
 		expect(opened).toEqual(["search", "edit"]);
+	});
+
+	it("leaves out removed entries and holds them back until the choice is known", () => {
+		const view = renderSidebar({ entries: new Set(["search"]) });
+		expect(screen.queryByRole("link", { name: "Home" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Ask Ryo" })).toBeNull();
+		expect(screen.getByRole("button", { name: "Open command center" })).toBeTruthy();
+
+		view.unmount();
+		renderSidebar({ entries: null, destinations: { status: "loading" } });
+		for (const entry of [
+			screen.getByRole("button", { name: "Ask Ryo" }),
+			screen.getByRole("button", { name: "Open command center" }),
+		]) {
+			expect(entry.className).toContain("invisible");
+		}
 	});
 
 	it("groups pages by plugin and folds the ones people rarely open", () => {

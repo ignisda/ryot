@@ -36,7 +36,10 @@ export const UploadsGroup = HttpApiGroup.make("uploads")
 			success: DownloadResolutionResponse,
 		})
 			.annotate(MutationPolicy, "read")
-			.annotate(OpenApi.Description, "Resolves download URLs for stored files"),
+			.annotate(
+				OpenApi.Description,
+				"Resolves download URLs for stored files, leaving out files that belong to someone else or are missing from local storage",
+			),
 	)
 	.middleware(AuthMiddleware);
 

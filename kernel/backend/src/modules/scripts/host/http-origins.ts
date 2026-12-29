@@ -131,7 +131,7 @@ export class ScriptHttpOrigins extends Context.Service<ScriptHttpOrigins>()(
 				timeToLive: (exit) => (Exit.isFailure(exit) ? Duration.zero : Duration.minutes(5)),
 			});
 
-			const revisionAllows = Effect.fn("ScriptHttpOrigins.revisionAllows")(function* (
+			const serverChoice = Effect.fn("ScriptHttpOrigins.serverChoice")(function* (
 				input: ScriptRunInput,
 				revision: OriginRevision,
 				origin: string,
@@ -147,7 +147,7 @@ export class ScriptHttpOrigins extends Context.Service<ScriptHttpOrigins>()(
 						httpOriginAllows(declared, origin),
 					)
 				) {
-					return true;
+					return "plugin" as const;
 				}
 				const execution = input.workflowExecutionId ?? input.executionId;
 				for (const source of enteredServerSources) {
@@ -156,10 +156,10 @@ export class ScriptHttpOrigins extends Context.Service<ScriptHttpOrigins>()(
 						new EnteredServersKey(execution, source, input, revision, network.serverUrlFields),
 					);
 					if (origins.includes(origin)) {
-						return true;
+						return source === "config" ? ("plugin" as const) : ("user" as const);
 					}
 				}
-				return false;
+				return null;
 			});
 
 			/**
@@ -196,7 +196,7 @@ export class ScriptHttpOrigins extends Context.Service<ScriptHttpOrigins>()(
 			const permit: SandboxHttpPermit = (input, url) => {
 				const origin = httpRequestOrigin(url);
 				if (origin === null) {
-					return Effect.void;
+					return Effect.succeed("plugin");
 				}
 				const revision = input.principal.pluginRevision;
 				if (revision === null) {
@@ -204,14 +204,12 @@ export class ScriptHttpOrigins extends Context.Service<ScriptHttpOrigins>()(
 				}
 				return Effect.gen(function* () {
 					if (!isDryRunSubject(input.principal.subject)) {
-						return yield* revisionAllows(input, revision, origin);
+						return yield* serverChoice(input, revision, origin);
 					}
 					const active = yield* activeRevision(input, revision);
-					return (
-						active !== null &&
-						(yield* revisionAllows(input, active, origin)) &&
-						(yield* revisionAllows(input, revision, origin))
-					);
+					return active !== null && (yield* serverChoice(input, active, origin)) !== null
+						? yield* serverChoice(input, revision, origin)
+						: null;
 				}).pipe(
 					Effect.catch(() =>
 						Effect.logWarning("sandbox HTTP origin check failed").pipe(
@@ -224,7 +222,10 @@ export class ScriptHttpOrigins extends Context.Service<ScriptHttpOrigins>()(
 							),
 						),
 					),
-					Effect.flatMap((allowed) => (allowed ? Effect.void : undeclaredOrigin(origin))),
+					Effect.filterOrElse(
+						(choice) => choice !== null,
+						() => undeclaredOrigin(origin),
+					),
 				);
 			};
 

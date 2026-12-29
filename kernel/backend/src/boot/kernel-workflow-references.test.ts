@@ -26,6 +26,7 @@ import { objectContaining } from "@ryot-io/testing/matchers";
 import { Context, Effect, Exit, Layer, Option, Ref, Schema } from "effect";
 import { WorkflowEngine, WorkflowInstance } from "effect/workflow/WorkflowEngine";
 
+import { IngestionPayloads } from "#modules/assets/storage/ingestion-payloads";
 import { EnrichmentRequests } from "#modules/entities/enrichment/requests";
 import { enrichmentRequestRow } from "#modules/entities/enrichment/requests.test-support";
 import { ProviderEntityPopulationPayload } from "#modules/entities/providers/population-job";
@@ -35,6 +36,7 @@ import { GenericImportChunks } from "#modules/imports/generic-import-workflow";
 import { ingestionTestRevision, ingestionTestRun } from "#modules/imports/ingestion.test-support";
 import type { ImportsRepository } from "#modules/imports/repository";
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
+import { ImportSourceStateStore } from "#modules/imports/runtime/source-state-store";
 import { IntegrationsRepository } from "#modules/integrations/repository";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { makePluginRuntimeResolverTestLayer } from "#modules/plugins/catalog/runtime-resolver.test-support";
@@ -96,7 +98,9 @@ const captureDependencies = Layer.mergeAll(
 	executionAuthorityLayer,
 	sandboxRepositoryLayer,
 	Layer.mock(IngestionCaptures)({}),
+	Layer.mock(IngestionPayloads)({}),
 	Layer.mock(ExecutionFileStore)({}),
+	Layer.mock(ImportSourceStateStore)({}),
 	BunFileSystem.layer,
 );
 const mockIntegrationsRepository = Layer.mock(IntegrationsRepository);
@@ -403,6 +407,8 @@ withLayer(() =>
 				makeImportsRepositoryTestLayer({
 					getIngestionRunControl: () => Effect.succeed(ingestionTestRun()),
 				}),
+				Layer.mock(IngestionPayloads)({}),
+				Layer.mock(ImportSourceStateStore)({}),
 				Layer.mock(ExecutionFileStore)({
 					resolveOutputs: () => Effect.die("Replay must not resolve a temporary handle"),
 				}),

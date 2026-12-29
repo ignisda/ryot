@@ -37,6 +37,10 @@
 			"types": "./src/cheerio.ts",
 			"default": "./src/cheerio.ts"
 		},
+		"./details-parts": {
+			"types": "./src/details-parts.ts",
+			"default": "./src/details-parts.ts"
+		},
 		"./declaration": {
 			"types": "./src/declaration.ts",
 			"default": "./src/declaration.ts"

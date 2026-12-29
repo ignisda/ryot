@@ -138,6 +138,28 @@ export const renderReleaseNotes = ({ intro, fragments }: ReleaseNotes, headingLe
 		.filter((block) => block.length > 0)
 		.join("\n\n");
 
+/**
+ * Puts each paragraph and list item on one line, because GitHub shows a release's line breaks as
+ * written. Code, lists, quotes, tables and explicit breaks keep their lines.
+ */
+export const joinWrappedLines = (markdown: string) => {
+	const lines: Array<string> = [];
+	let fenced = false;
+	let wraps = false;
+	for (const line of markdown.split("\n")) {
+		const fence = /^\s*(?:```|~~~)/.test(line);
+		const text = !fence && !fenced && line.trim().length > 0;
+		if (text && wraps && !/^\s*(?:[-*+]\s|\d+[.)]\s|[>|])/.test(line)) {
+			lines.push(`${lines.pop() ?? ""} ${line.trimStart()}`);
+		} else {
+			lines.push(line);
+		}
+		wraps = text && !/^\s*(?:#|\|)|(?: {2}|\\)$/.test(line);
+		fenced = fence ? !fenced : fenced;
+	}
+	return lines.join("\n");
+};
+
 export const parseReleases = (
 	files: ReadonlyArray<{ readonly path: string; readonly source: string }>,
 ): Result.Result<ReadonlyArray<Release & { readonly version: Version }>, ReadonlyArray<string>> => {

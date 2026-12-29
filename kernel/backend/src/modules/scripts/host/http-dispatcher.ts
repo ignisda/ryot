@@ -7,6 +7,7 @@ import {
 	workflowDurableResultSchema,
 } from "@ryot-io/plugin-backend-sdk/workflow/protocol";
 import { SandboxExecutionAuthority } from "@ryot-io/sandbox/host/authority";
+import { isRepeatableHttpCall } from "@ryot-io/sandbox/host/host-execution-policy";
 import { toSandboxHostError } from "@ryot-io/sandbox/host/invocation";
 import type { SandboxShortWait } from "@ryot-io/sandbox/host/short-wait";
 import { SANDBOX_LIMITS } from "@ryot-io/sandbox/protocol/limits";
@@ -44,7 +45,9 @@ import {
 	executeSandboxHttp,
 	prepareSandboxHttpRequest,
 	type SandboxHttpHop,
+	type SandboxHttpPermit,
 	SandboxHttpRedirect,
+	type SandboxHttpServerChoice,
 } from "#modules/scripts/host/runtime-host-functions";
 import { makeActivity } from "#platform/workflow/scope";
 
@@ -108,6 +111,7 @@ type HttpCall = {
 	readonly prepare: ReturnType<typeof prepareSandboxDurableHttpHop>;
 	readonly send: (
 		current: SandboxHttpHop,
+		permit: SandboxHttpPermit,
 	) => Effect.Effect<(typeof HttpNetworkAttempt.Type)["outcome"], SandboxRunError>;
 };
 
@@ -237,21 +241,17 @@ const coordinator = <PauseE, PauseR>(
 		});
 };
 
-const networkAttemptLogLevel = (result: WorkflowDurableResult) => {
-	if (result.state === "success") {
-		return "Debug" as const;
+/** Only the user who entered a server can fix it, so its failures are theirs to see, not the log's. */
+const networkAttemptLogLevel = (choice: SandboxHttpServerChoice, result: WorkflowDurableResult) => {
+	if (choice === "user" || result.state === "success") {
+		return "Debug";
 	}
 	const status: unknown =
 		result.error.data && typeof result.error.data === "object"
 			? Reflect.get(result.error.data, "status")
 			: undefined;
-	if (typeof status === "number") {
-		return status >= 500 ? ("Warn" as const) : ("Debug" as const);
-	}
-	return "Error" as const;
+	return typeof status === "number" && status < 500 ? "Debug" : "Warn";
 };
-
-const IDEMPOTENT_HTTP_METHODS = new Set(["GET", "PUT", "HEAD", "DELETE", "OPTIONS"]);
 
 const retryAfterMs = (headers: Readonly<Record<string, string>>, responseTimeMs: number) => {
 	const retryAfter = Object.entries(headers).find(
@@ -298,9 +298,6 @@ const transientDelayMs = (
 			exponentialBackoffMs(retry, limit),
 	);
 };
-
-const retriesTransientFailures = (hop: SandboxHttpHop) =>
-	hop.idempotent ?? IDEMPOTENT_HTTP_METHODS.has(hop.method);
 
 const makeHttpCalls = Effect.gen(function* () {
 	const httpClient = yield* HttpClient.HttpClient;
@@ -488,12 +485,21 @@ const makeHttpCalls = Effect.gen(function* () {
 								),
 							);
 					}
+					let choice: SandboxHttpServerChoice = "plugin";
 					const startedAtMs = yield* Clock.currentTimeMillis;
-					const outcome = yield* call.send(current);
+					const outcome = yield* call.send(current, (input, url) =>
+						origins.permit(input, url).pipe(
+							Effect.tap((chosen) =>
+								Effect.sync(() => {
+									choice = chosen;
+								}),
+							),
+						),
+					);
 					const responseTimeMs = yield* Clock.currentTimeMillis;
 					const durationMs = Math.max(0, responseTimeMs - startedAtMs);
 					yield* Effect.logWithLevel(
-						outcome._tag === "completed" ? networkAttemptLogLevel(outcome.result) : "Debug",
+						outcome._tag === "completed" ? networkAttemptLogLevel(choice, outcome.result) : "Debug",
 					)("sandbox HTTP network attempt completed").pipe(
 						Effect.annotateLogs({
 							attempt,
@@ -555,14 +561,14 @@ const makeHttpCalls = Effect.gen(function* () {
 			if (
 				Schema.is(SandboxHttpTransientResult)(result) &&
 				retry <= SANDBOX_LIMITS.http.transientRetries &&
-				retriesTransientFailures(current)
+				isRepeatableHttpCall(current.method, current.idempotent)
 			) {
 				const delayMs = transientDelayMs(result, attempted.responseTimeMs, retry);
 				if (!settlement.retriesAfter(delayMs)) {
 					return result;
 				}
 				failure = result;
-				yield* Effect.logWarning("sandbox HTTP request failed transiently").pipe(
+				yield* Effect.logDebug("sandbox HTTP request failed transiently").pipe(
 					Effect.annotateLogs({
 						attempt: retry,
 						waitMs: delayMs,
@@ -617,8 +623,8 @@ const makeHttpCalls = Effect.gen(function* () {
 			index: request.index,
 			executionId: scope.executionId,
 			prepare: prepareSandboxDurableHttpHop(request, scope),
-			send: (current) =>
-				dispatchSandboxHttpHop(request, scope, current, classify, origins.permit).pipe(
+			send: (current, permit) =>
+				dispatchSandboxHttpHop(request, scope, current, classify, permit).pipe(
 					Effect.provideService(HttpClient.HttpClient, httpClient),
 				),
 		};
@@ -632,8 +638,8 @@ const makeHttpCalls = Effect.gen(function* () {
 		lane: input.lane,
 		executionId: input.executionId,
 		prepare: settleHttpPreparation(prepareSandboxHttpRequest(method, url, options)),
-		send: (current) =>
-			executeSandboxHttp(current, classify, origins.permit, input).pipe(
+		send: (current, permit) =>
+			executeSandboxHttp(current, classify, permit, input).pipe(
 				Effect.provideService(HttpClient.HttpClient, httpClient),
 				settleHttpHop,
 			),

@@ -54,7 +54,9 @@ const hostWith = (
 			reserve: () => Effect.die("unused"),
 			sending: () => Effect.die("unused"),
 		}),
-		Effect.provideService(ScriptHttpOrigins, { permit: options.permit ?? (() => Effect.void) }),
+		Effect.provideService(ScriptHttpOrigins, {
+			permit: options.permit ?? (() => Effect.succeed("plugin")),
+		}),
 		Effect.provideService(PluginHttpRateLimitAuthority, {
 			resolve: () => Effect.succeed({ matched: false, reason: "undeclared-origin" }),
 		}),
@@ -326,7 +328,7 @@ describe("runtime sandbox host functions", () => {
 						permitted.push(url);
 						expect(runInput).toBe(input);
 						return new URL(url).origin === "https://open.test"
-							? Effect.void
+							? Effect.succeed("plugin" as const)
 							: Effect.fail({ message: "refused" });
 					},
 				});
@@ -352,7 +354,11 @@ describe("runtime sandbox host functions", () => {
 			Effect.gen(function* () {
 				const { client } = yield* redirecting({});
 				const host = yield* hostWith(client, {
-					permit: () => Effect.sleep(Duration.millis(SANDBOX_LIMITS.http.timeoutMs * 2)),
+					permit: () =>
+						Effect.as(
+							Effect.sleep(Duration.millis(SANDBOX_LIMITS.http.timeoutMs * 2)),
+							"plugin" as const,
+						),
 				});
 				const request = yield* host
 					.httpCall(input, "GET", "https://open.test/slow-permit")

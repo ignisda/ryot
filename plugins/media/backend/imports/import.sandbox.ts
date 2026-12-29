@@ -290,25 +290,24 @@ export default defineWorkflow({
 				return yield* step.save(state);
 			}
 			const run = yield* runs.finish("source-final");
-			const applied = run
-				? yield* step.child("application", application, {
-						...attribution,
-						run,
-						page: 0,
-						batch: 0,
-						offset: 0,
-						itemIndex: 0,
-						openDay: null,
-						dedupKey: null,
-						issueLimit: 1000,
-						ordinal: state.ordinal,
-						integrationScriptSlug: null,
-					})
-				: null;
+			if (run) {
+				yield* step.child("application", application, {
+					...attribution,
+					run,
+					page: 0,
+					batch: 0,
+					offset: 0,
+					itemIndex: 0,
+					openDay: null,
+					dedupKey: null,
+					ordinal: state.ordinal,
+					integrationScriptSlug: null,
+				});
+			}
 			const sealed = yield* step.child("seal", genericImportSealReference, {
 				...attribution,
 				operation: { action: "seal" },
 			});
-			return { output: { summary: sealed.summary, issues: applied?.issues ?? [] } };
+			return { output: { issues: [], summary: sealed.summary } };
 		}),
 });

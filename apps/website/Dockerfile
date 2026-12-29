@@ -22,6 +22,8 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 
 FROM base
 ENV NODE_ENV=production
+RUN apt-get update && apt-get install -y --no-install-recommends curl && \
+    rm -rf /var/lib/apt/lists/*
 RUN useradd -m -u 1001 ryot
 COPY --from=runtime-deps /app/ ./
 COPY --from=pruner /app/out/full/packages ./packages

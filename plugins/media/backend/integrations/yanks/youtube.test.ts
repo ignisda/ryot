@@ -12,6 +12,7 @@ import {
 	integrationRecord,
 } from "../../../tests/backend/automations/automation-test-utils";
 import {
+	historyOffNotice,
 	musicHistoryResponse,
 	nextVideoHistoryPage,
 	videoHistoryDay,
@@ -358,6 +359,16 @@ describe("YouTube yank", () => {
 				["music:song", 35],
 				["video:half", 40],
 			]);
+		}),
+	);
+
+	it.effect("says so when the watch history is off, though it still lists older plays", () =>
+		Effect.gen(function* () {
+			const { collect, history } = setup({});
+			const songs = [{ title: "Old", videoId: "old" }];
+			history.music = musicHistoryResponse("November 14, 2024", songs, [historyOffNotice]);
+			const error = yield* Effect.flip(collect("2026-01-01T06:00:00Z"));
+			expect(error).toMatchObject({ reason: { key: "service-failure.history-off" } });
 		}),
 	);
 

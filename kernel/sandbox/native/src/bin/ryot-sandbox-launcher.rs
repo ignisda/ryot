@@ -1,3 +1,8 @@
+// Included rather than linked, so the setuid launcher stays free of the sidecar library and V8.
+#[cfg(target_os = "linux")]
+#[path = "../descriptors.rs"]
+mod descriptors;
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::convert::Infallible;
@@ -5,9 +10,13 @@ mod linux {
     use std::io;
     use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 
+    use crate::descriptors::close_range;
+
     const BACKEND_UID: libc::uid_t = 1001;
     const SIDECAR_UID: libc::uid_t = 1002;
     const SIDECAR_GID: libc::gid_t = 1002;
+    /// No process may run as this UID, because it can signal the launcher during a termination.
+    const SIGNAL_UID: libc::uid_t = 1003;
     const SOCKET_FD: RawFd = 3;
     const EXECUTABLE_FD: RawFd = 4;
     const ATTESTATION_FD: RawFd = 5;
@@ -63,6 +72,12 @@ mod linux {
         state: u8,
         parent: libc::pid_t,
         start: u64,
+    }
+
+    impl ProcessStat {
+        fn exited(&self) -> bool {
+            matches!(self.state, b'Z' | b'X')
+        }
     }
 
     struct ProcessInfo {
@@ -317,6 +332,15 @@ mod linux {
         let no_new_privs = unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) };
         if no_new_privs != 0 {
             return Err("launcher cannot run with no_new_privs enabled".to_owned());
+        }
+        // SAFETY: PR_GET_SECUREBITS takes no pointer arguments.
+        let securebits = unsafe { libc::prctl(libc::PR_GET_SECUREBITS, 0, 0, 0, 0) };
+        if securebits < 0 {
+            return Err(last_error("read securebits"));
+        }
+        // With this bit, leaving UID 0 would keep root's capabilities.
+        if securebits & libc::SECBIT_NO_SETUID_FIXUP != 0 {
+            return Err("launcher cannot run with SECBIT_NO_SETUID_FIXUP set".to_owned());
         }
         let (uids, _) = credentials()?;
         if uids != [BACKEND_UID, 0, 0] {
@@ -1038,15 +1062,9 @@ mod linux {
     }
 
     fn close_unrelated_descriptors() -> Result<(), String> {
-        // SAFETY: close_range closes only descriptors outside the fixed launcher set.
-        if unsafe { libc::syscall(libc::SYS_close_range, 6_u32, u32::MAX, 0_u32) } != 0 {
-            return Err(last_error("close inherited descriptors"));
-        }
-        // SAFETY: standard descriptors are deliberately not inherited by the sidecar.
-        if unsafe { libc::syscall(libc::SYS_close_range, 0_u32, 2_u32, 0_u32) } != 0 {
-            return Err(last_error("close standard descriptors"));
-        }
-        Ok(())
+        close_range(ATTESTATION_FD + 1, RawFd::MAX)
+            .map_err(|error| format!("close inherited descriptors: {error}"))?;
+        close_range(0, 2).map_err(|error| format!("close standard descriptors: {error}"))
     }
 
     fn drop_privileges() -> Result<(), String> {
@@ -1177,6 +1195,7 @@ mod linux {
         validate_snapshots()?;
         let (executable, (executable_dev, executable_ino)) = sidecar_identity()?;
         let child_pid = unsafe { libc::getpid() };
+        check_termination(child_pid)?;
         let child_start = process_stat(child_pid)
             .map_err(ProcessError::message)?
             .start;
@@ -1202,6 +1221,124 @@ mod linux {
         );
         remove_created_record(record_directory, child_pid);
         Err(error)
+    }
+
+    /// Linux before 5.3 has no pidfd_open, and a container policy can refuse it with ENOSYS or EPERM.
+    /// The target is then named by its PID alone.
+    enum Target {
+        Pidfd(OwnedFd),
+        Pid(libc::pid_t),
+    }
+
+    impl Target {
+        fn open(pid: libc::pid_t) -> io::Result<Self> {
+            // SAFETY: pidfd_open takes integer arguments only.
+            let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0_u32) as RawFd };
+            if pidfd >= 0 {
+                // SAFETY: the successful syscall returned a new descriptor owned by this process.
+                return Ok(Self::Pidfd(unsafe { OwnedFd::from_raw_fd(pidfd) }));
+            }
+            let error = io::Error::last_os_error();
+            if !matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
+                return Err(error);
+            }
+            // SAFETY: signal zero only checks that the process exists.
+            if unsafe { libc::kill(pid, 0) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self::Pid(pid))
+        }
+
+        fn exited(&self) -> bool {
+            match self {
+                Self::Pidfd(pidfd) => pidfd_exited(pidfd.as_raw_fd()).unwrap_or(false),
+                Self::Pid(pid) => match process_stat(*pid) {
+                    Ok(stat) => stat.exited(),
+                    Err(error) => matches!(error, ProcessError::Gone(_)),
+                },
+            }
+        }
+
+        /// Kills the process that started at `start`, or succeeds if it has already exited. Without a
+        /// pidfd the start time is read again right before the signal, because the PID can be reused
+        /// as soon as the backend reaps the target. A reuse after that check can only hit another
+        /// sidecar, because the signal is sent without root.
+        fn kill(&self, start: u64) -> Result<(), String> {
+            match self {
+                Self::Pidfd(pidfd) => {
+                    // SAFETY: the pidfd names the inspected target and signal is fixed to SIGKILL.
+                    let signalled = unsafe {
+                        libc::syscall(
+                            libc::SYS_pidfd_send_signal,
+                            pidfd.as_raw_fd(),
+                            libc::SIGKILL,
+                            std::ptr::null::<libc::siginfo_t>(),
+                            0_u32,
+                        )
+                    };
+                    if signalled == 0 {
+                        return Ok(());
+                    }
+                    let error = io::Error::last_os_error();
+                    if error.raw_os_error() == Some(libc::ESRCH) && self.exited() {
+                        return Ok(());
+                    }
+                    Err(format!("pidfd_send_signal(SIGKILL): {error}"))
+                }
+                Self::Pid(pid) => {
+                    if is_stale(process_stat(*pid), start)? {
+                        return Ok(());
+                    }
+                    kill_as_sidecar(*pid)
+                }
+            }
+        }
+    }
+
+    /// Sends SIGKILL with the sidecar's effective UID, so the kernel refuses any process that is not a
+    /// sidecar. Signals are also authorized by the real UID and received by the real and saved ones,
+    /// so the real UID is one that no process uses. The saved UID stays root to remove the record.
+    fn kill_as_sidecar(pid: libc::pid_t) -> Result<(), String> {
+        // SAFETY: setresuid takes integer arguments only.
+        if unsafe { libc::setresuid(SIGNAL_UID, SIDECAR_UID, 0) } != 0 {
+            return Err(last_error("drop root to signal"));
+        }
+        // SAFETY: pid is positive, so it names one process, and signal is fixed to SIGKILL.
+        let signalled = match unsafe { libc::kill(pid, libc::SIGKILL) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        };
+        // SAFETY: seteuid takes an integer argument only.
+        if unsafe { libc::seteuid(0) } != 0 {
+            return Err(last_error("regain root after signalling"));
+        }
+        match signalled {
+            Err(error) if error.raw_os_error() != Some(libc::ESRCH) => {
+                Err(format!("kill(SIGKILL): {error}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuses to launch a sidecar that `kill_as_sidecar` could not stop, because the user namespace
+    /// has no `SIGNAL_UID`.
+    fn check_termination(pid: libc::pid_t) -> Result<(), String> {
+        let target =
+            Target::open(pid).map_err(|error| format!("open launcher process: {error}"))?;
+        if matches!(target, Target::Pidfd(_)) {
+            return Ok(());
+        }
+        // SAFETY: seteuid takes an integer argument only.
+        if unsafe { libc::seteuid(SIGNAL_UID) } != 0 {
+            return Err(last_error(
+                "pidfd_open is unavailable, so UID 1003 must be mapped in the user namespace",
+            ));
+        }
+        // SAFETY: seteuid takes an integer argument only.
+        if unsafe { libc::seteuid(0) } != 0 {
+            return Err(last_error("regain root after checking UID 1003"));
+        }
+        Ok(())
     }
 
     fn pidfd_exited(pidfd: RawFd) -> Result<bool, String> {
@@ -1252,20 +1389,19 @@ mod linux {
         let pid = i32::try_from(positive_u64(pid_text, "PID")?)
             .map_err(|_| "PID is out of range".to_owned())?;
         clear_environment()?;
-        // SAFETY: pid is validated and pidfd_open is the first target operation.
-        let raw_pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0_u32) as RawFd };
-        if raw_pidfd < 0 {
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::ESRCH) {
-                let _ = sweep_after_exit();
-            }
-            return Err(format!("pidfd_open: {error}"));
-        }
-        let pidfd = owned_fd(raw_pidfd, "pidfd_open")?;
-        let target = match process_info(pid) {
+        let target = match Target::open(pid) {
             Ok(target) => target,
             Err(error) => {
-                if pidfd_exited(pidfd.as_raw_fd()).unwrap_or(false) {
+                if error.raw_os_error() == Some(libc::ESRCH) {
+                    let _ = sweep_after_exit();
+                }
+                return Err(format!("open target process: {error}"));
+            }
+        };
+        let info = match process_info(pid) {
+            Ok(info) => info,
+            Err(error) => {
+                if target.exited() {
                     remove_confirmed_exit(pid, caller_pid)?;
                     return Ok(());
                 }
@@ -1278,10 +1414,10 @@ mod linux {
             return Err("target has no trusted launcher attestation".to_owned());
         };
         let record = &stored.value;
-        if target.stat.parent != caller_pid
-            || target.uids != [SIDECAR_UID; 4]
-            || target.gids != [SIDECAR_GID; 4]
-            || target.stat.start != record.child_start
+        if info.stat.parent != caller_pid
+            || info.uids != [SIDECAR_UID; 4]
+            || info.gids != [SIDECAR_GID; 4]
+            || info.stat.start != record.child_start
             || record.caller_pid != caller_pid
         {
             return Err(
@@ -1302,30 +1438,11 @@ mod linux {
         if identity != (record.executable_dev, record.executable_ino) {
             return Err("target executable identity does not match the fixed sidecar".to_owned());
         }
-        if target.stat.state == b'Z' || target.stat.state == b'X' {
+        if info.stat.exited() {
             unlink_record(directory.as_raw_fd(), pid, &stored)?;
             return Ok(());
         }
-        // SAFETY: pidfd was opened before target inspection and signal is fixed to SIGKILL.
-        let signalled = unsafe {
-            libc::syscall(
-                libc::SYS_pidfd_send_signal,
-                pidfd.as_raw_fd(),
-                libc::SIGKILL,
-                std::ptr::null::<libc::siginfo_t>(),
-                0_u32,
-            )
-        };
-        if signalled != 0 {
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::ESRCH)
-                && pidfd_exited(pidfd.as_raw_fd()).unwrap_or(false)
-            {
-                unlink_record(directory.as_raw_fd(), pid, &stored)?;
-                return Ok(());
-            }
-            return Err(format!("pidfd_send_signal(SIGKILL): {error}"));
-        }
+        target.kill(record.child_start)?;
         unlink_record(directory.as_raw_fd(), pid, &stored)?;
         Ok(())
     }
@@ -1560,8 +1677,79 @@ mod linux {
             }
         }
 
+        /// Runs `check` on a thread whose kernel answers `syscall` as one that does not have it.
+        fn without_syscall(syscall: i64, check: fn()) {
+            std::thread::spawn(move || {
+                let filter: seccompiler::BpfProgram = seccompiler::SeccompFilter::new(
+                    std::collections::BTreeMap::from([(syscall, Vec::new())]),
+                    seccompiler::SeccompAction::Allow,
+                    seccompiler::SeccompAction::Errno(libc::ENOSYS as u32),
+                    std::env::consts::ARCH.try_into().expect("architecture"),
+                )
+                .and_then(TryInto::try_into)
+                .expect("filter");
+                seccompiler::apply_filter(&filter).expect("hide syscall");
+                check();
+            })
+            .join()
+            .expect("check without syscall");
+        }
+
+        fn spawn_as(uid: libc::uid_t) -> std::process::Child {
+            let mut command = std::process::Command::new("/bin/sleep");
+            std::os::unix::process::CommandExt::uid(command.arg("30"), uid)
+                .spawn()
+                .expect("spawn target")
+        }
+
+        fn start_time(child: &std::process::Child) -> u64 {
+            process_stat(child.id() as libc::pid_t)
+                .map_err(ProcessError::message)
+                .expect("process stat")
+                .start
+        }
+
+        #[test]
+        fn termination_by_pid_spares_processes_that_are_not_the_sidecar() {
+            without_syscall(libc::SYS_pidfd_open, || {
+                // SAFETY: geteuid has no preconditions.
+                let mut child = spawn_as(unsafe { libc::geteuid() });
+                let target = Target::open(child.id() as libc::pid_t).expect("open target");
+                assert!(target.kill(start_time(&child)).is_err());
+                assert!(!target.exited(), "killed a process that is not a sidecar");
+                child.kill().expect("end unrelated process");
+                child.wait().expect("reap unrelated process");
+            });
+        }
+
+        #[test]
+        #[ignore = "requires root; run with --include-ignored"]
+        fn termination_by_pid_kills_only_the_sidecar_with_the_attested_start() {
+            without_syscall(libc::SYS_pidfd_open, || {
+                assert_eq!(check_termination(std::process::id() as libc::pid_t), Ok(()));
+                let mut child = spawn_as(SIDECAR_UID);
+                let start = start_time(&child);
+                let target = Target::open(child.id() as libc::pid_t).expect("open target");
+                assert_eq!(target.kill(start + 1), Ok(()));
+                assert!(!target.exited(), "killed a sidecar that reused the PID");
+                assert_eq!(target.kill(start), Ok(()));
+                let status = child.wait().expect("wait for target");
+                assert_eq!(
+                    std::os::unix::process::ExitStatusExt::signal(&status),
+                    Some(libc::SIGKILL)
+                );
+                assert!(target.exited());
+                assert_eq!(target.kill(start), Ok(()));
+            });
+        }
+
         #[test]
         fn descriptor_cleanup_keeps_only_protocol_and_exec_descriptors() {
+            check_descriptor_cleanup();
+            without_syscall(libc::SYS_close_range, check_descriptor_cleanup);
+        }
+
+        fn check_descriptor_cleanup() {
             let (mut peer, child_peer) = UnixStream::pair().expect("socket pair");
             let extra = File::open("/dev/null").expect("extra descriptor");
             let socket_fd = child_peer.as_raw_fd();

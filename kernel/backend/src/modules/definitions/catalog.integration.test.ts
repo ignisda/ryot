@@ -552,6 +552,56 @@ layer(
 		}),
 	);
 	test.effect(
+		"loads event schemas in their declared order, whatever order they are stored in",
+		() =>
+			Effect.gen(function* () {
+				const world = yield* createWorld("user");
+				const [pluginRevisionId] = world.revisionIds;
+				const session = yield* DatabaseSession;
+				for (const position of [3, 2, 1]) {
+					const slug = `entity-${position}`;
+					const entitySchemaId = `${slug}-${world.key}`;
+					const definition = {
+						propertiesSchema: { fields: {} },
+						name: { key: "test.name", namespace: world.pluginId },
+					};
+					yield* session.run((db) =>
+						db
+							.insert(tables.definitionEntitySchema)
+							.values({
+								...definition,
+								slug,
+								position,
+								icon: "box",
+								pluginRevisionId,
+								id: entitySchemaId,
+								mergeIdentityProperties: [],
+							}),
+					);
+					yield* session.run((db) =>
+						db.insert(tables.definitionEventSchema).values([
+							{ ...definition, position: 1, entitySchemaId, slug: "second" },
+							{ ...definition, position: 0, slug: "first", entitySchemaId },
+						]),
+					);
+				}
+				yield* install(world);
+				const { eventSchemas } = yield* (yield* DefinitionCatalog).forUser(world.userId);
+				expect(
+					eventSchemas
+						.filter(({ pluginId }) => pluginId === world.pluginId)
+						.map(({ slug, entitySchemaSlug }) => `${entitySchemaSlug}/${slug}`),
+				).toEqual([
+					"entity-1/first",
+					"entity-1/second",
+					"entity-2/first",
+					"entity-2/second",
+					"entity-3/first",
+					"entity-3/second",
+				]);
+			}),
+	);
+	test.effect(
 		"catalog views hold the definitions the in-memory catalog resolves and every executable declaration",
 		() =>
 			Effect.gen(function* () {

@@ -19,7 +19,7 @@ import { Effect } from "effect";
 
 import type { Client } from "~/fixtures/kernel/auth";
 import { getApiClient } from "~/fixtures/kernel/contract-client";
-import { getEntity } from "~/fixtures/kernel/entities";
+import { getEntity, setEntityPopulatedAt } from "~/fixtures/kernel/entities";
 import { invokeOperation } from "~/fixtures/kernel/operations";
 import { pollUntil } from "~/fixtures/kernel/polling";
 import { executeRyotQL, requireRyotQLValue } from "~/fixtures/kernel/ryotql";
@@ -27,8 +27,17 @@ import { assertCondition } from "~/support/assertions";
 
 import { findMediaEntitySchema, mediaFixtureInstallation } from "./entity-schemas";
 
+/** Sets the title's last check long back. A stored check only moves forward, so it is cleared first. */
+export const makeMonitoringDue = (client: Client, entityId: string) =>
+	Effect.forEach(
+		[null, "2020-01-01T00:00:00.000Z"],
+		(populatedAt) => setEntityPopulatedAt(entityId, populatedAt, "full", client.target),
+		{ discard: true },
+	);
+
 export const triggerCronAndWaitForEntity = (auth: { client: Client }, entityId: string) =>
 	Effect.gen(function* () {
+		yield* makeMonitoringDue(auth.client, entityId);
 		const previousPopulatedAt = (yield* getEntity(auth.client, entityId)).populatedAt;
 		const pluginId = (yield* mediaFixtureInstallation(auth.client.target)).id;
 		const cron = yield* getApiClient(auth.client.target).adminCall((c) =>

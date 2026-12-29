@@ -21,13 +21,13 @@ export const settingsGroups = [
 			{
 				icon: "list",
 				slug: "trackers",
-				path: "/trackers",
+				path: "/settings/trackers",
 				label: kernelMessage("client.trackers.title"),
 			},
 			{
 				icon: "grid",
-				slug: "applications",
-				path: "/applications",
+				slug: "apps",
+				path: "/settings/apps",
 				label: kernelMessage("client.apps.title"),
 			},
 			{

@@ -145,9 +145,11 @@ The chart rejects missing image or service settings, inconsistent secret referen
 ```bash
 helm lint infrastructure/helm/ryot \
   --set secret.adminAccessToken.value=tok \
+  --set config.frontendUrl=https://ryot.example.com \
   --set postgres.auth.password=pw
 helm template ryot infrastructure/helm/ryot \
   --set secret.adminAccessToken.value=tok \
+  --set config.frontendUrl=https://ryot.example.com \
   --set postgres.auth.password=pw
 ```
 

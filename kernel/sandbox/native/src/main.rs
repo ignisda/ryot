@@ -3,6 +3,8 @@ use std::os::unix::net::UnixStream;
 
 use ryot_sandboxd::config::Config;
 use ryot_sandboxd::os::ResidentMemory;
+#[cfg(not(target_os = "linux"))]
+use ryot_sandboxd::protocol::MissingConfinement;
 use ryot_sandboxd::snapshots::Snapshot;
 use ryot_sandboxd::{init_v8, server};
 
@@ -49,17 +51,17 @@ fn main() {
         ResidentMemory::open().unwrap_or_else(|error| fail(EXIT_USAGE, &error.to_string()));
 
     #[cfg(target_os = "linux")]
-    let seccomp_only =
+    let missing_confinement =
         ryot_sandboxd::confine::lock_down().unwrap_or_else(|error| fail(EXIT_CONFINEMENT, &error));
 
     #[cfg(not(target_os = "linux"))]
-    let seccomp_only = false;
+    let missing_confinement = MissingConfinement::default();
     init_v8();
     std::process::exit(server::serve(
         config,
         snapshot,
         resident,
         socket,
-        seccomp_only,
+        missing_confinement,
     ));
 }

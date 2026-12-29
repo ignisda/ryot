@@ -196,6 +196,9 @@ export const youtubeCreatorCredit = {
 export const clockSeconds = (reading: string) =>
 	reading.split(":").reduce((total, part) => total * 60 + Number(part), 0);
 
+/** The seconds in a length YouTube shows, or null for a running stream, which shows none. */
+export const clockLength = (length: string) => (CLOCK.test(length) ? clockSeconds(length) : null);
+
 /** A video in a list of mixed cards; `details` are the lines below its title, such as its age. */
 export const youtubeLockupVideo = (item: unknown) => {
 	const lockup = asRecord(asRecord(item)?.["lockupViewModel"]);
@@ -238,7 +241,7 @@ export const youtubeLockupVideo = (item: unknown) => {
 	};
 };
 
-export const nodeTitle = (value: unknown) => {
+export const nodeText = (value: unknown) => {
 	const record = asRecord(value);
 	const text = stringValue(record?.["text"]) ?? stringValue(record?.["simpleText"]);
 	if (text) {
@@ -247,8 +250,11 @@ export const nodeTitle = (value: unknown) => {
 	const runs = record?.["runs"];
 	return (
 		asArray(runs)
-			.map((run) => stringValue(asRecord(run)?.["text"]) ?? "")
+			.map((run) => asRecord(run)?.["text"])
+			.filter((part) => typeof part === "string")
 			.join("")
-			.trim() || "N/A"
+			.trim() || null
 	);
 };
+
+export const nodeTitle = (value: unknown) => nodeText(value) ?? "N/A";

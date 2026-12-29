@@ -9,9 +9,9 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use ryot_sandboxd::protocol::{
-    Assembled, Assembly, ChunkedType, HostOutcome, Inbound, Lane, LimitKind, Limits, Module,
-    Outbound, Outcome, PART_BYTES, Phase, Run, Tier, decode_outbound, encode_inbound, frame,
-    read_frame, split,
+    Assembled, Assembly, ChunkedType, HostOutcome, Inbound, Lane, LimitKind, Limits,
+    MissingConfinement, Module, Outbound, Outcome, PART_BYTES, Phase, Run, Tier, decode_outbound,
+    encode_inbound, frame, read_frame, split,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -75,7 +75,7 @@ pub fn run_frame(handle: &str, tier: Tier, source: &str, input: Value, limits: L
 }
 
 pub struct Sidecar {
-    pub seccomp_only: bool,
+    pub missing_confinement: MissingConfinement,
     pub child: Child,
     pub drained: Option<ryot_sandboxd::protocol::DrainReason>,
     /// Calls whose result the sidecar reported as no longer held.
@@ -148,7 +148,7 @@ pub fn attach(mut command: Command) -> Sidecar {
     let child = command.spawn().expect("spawn sidecar");
     drop(theirs);
     let mut sidecar = Sidecar {
-        seccomp_only: false,
+        missing_confinement: MissingConfinement::default(),
         child,
         drained: None,
         taken: Vec::new(),
@@ -158,11 +158,11 @@ pub fn attach(mut command: Command) -> Sidecar {
     match sidecar.try_recv() {
         Some(Outbound::Ready {
             generation,
-            seccomp_only,
+            missing_confinement,
             ..
         }) => {
             assert_eq!(generation, GENERATION);
-            sidecar.seccomp_only = seccomp_only;
+            sidecar.missing_confinement = missing_confinement;
         }
         Some(other) => panic!("expected ready, got {other:?}"),
         None => panic!(

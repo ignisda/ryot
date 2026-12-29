@@ -201,8 +201,7 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 			const changeApp = (user: CurrentUserValue, input: AppChange) =>
 				database.transaction(
 					Effect.gen(function* () {
-						yield* admission.admitAccount(user.id);
-						yield* database.acquireUserWriteLock(user.id);
+						yield* admission.admitWriter(user.id);
 						const id =
 							input.kind === "create"
 								? "app-" + sha256Base64Url(stableStringify([user.id, input.id]))
@@ -331,12 +330,14 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 						? current?.selection
 						: current?.selection?.filter(visibleDestination(visible))) ?? null;
 				const { active, catalog } = destinations(data, installed, selection, visible);
+				const hidden = current?.presentation.hidden ?? [];
 				return {
 					active,
 					catalog,
 					revision,
 					selection,
 					applicationId,
+					...(hidden.length === 0 ? {} : { hidden }),
 					...(actor === "owner" ? { forms: current?.presentation.forms ?? [] } : {}),
 					pinnedActions:
 						current?.pinnedActions.filter(
@@ -364,8 +365,7 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 				}
 				return yield* database.transaction(
 					Effect.gen(function* () {
-						yield* admission.admitAccount(user.id);
-						yield* database.acquireUserWriteLock(user.id);
+						yield* admission.admitWriter(user.id);
 						yield* repository.expirePhotos(user.id);
 						if (!(yield* repository.putPhoto(user.id, input)).length) {
 							const old = yield* repository.getPhoto(user.id, input.id);
@@ -504,8 +504,7 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 			) =>
 				database.transaction(
 					Effect.gen(function* () {
-						yield* admission.admitAccount(user.id);
-						yield* database.acquireUserWriteLock(user.id);
+						yield* admission.admitWriter(user.id);
 						const row = yield* repository.designAccess(user.id, trackerId);
 						if (!row || (grant?.keyId && !(yield* repository.ownsKey(user.id, grant.keyId)))) {
 							return yield* unavailable();
@@ -530,8 +529,7 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 			) =>
 				database.transaction(
 					Effect.gen(function* () {
-						yield* admission.admitAccount(user.id);
-						yield* database.acquireUserWriteLock(user.id);
+						yield* admission.admitWriter(user.id);
 						const entry = yield* repository.entry(user.id, entryId);
 						if (!entry) {
 							return yield* unavailable();
@@ -571,9 +569,8 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 							identity,
 							TrackerResult,
 							Effect.gen(function* () {
-								yield* admission.admitAccount(user.id);
 								yield* plugins.lockCatalog([user.id]);
-								yield* database.acquireUserWriteLock(user.id);
+								yield* admission.admitWriter(user.id);
 								if ("edit" in body) {
 									if (
 										actor !== "owner" &&
@@ -880,9 +877,8 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 			) {
 				return yield* database.transaction(
 					Effect.gen(function* () {
-						yield* admission.admitAccount(user.id);
 						yield* plugins.lockCatalog([user.id]);
-						yield* database.acquireUserWriteLock(user.id);
+						yield* admission.admitWriter(user.id);
 						const { current, applicationId } = yield* state(user);
 						const { data, installed } = yield* catalogFor(user);
 						const { catalog } = destinations(data, installed, null);
@@ -1337,9 +1333,8 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 							identity,
 							ApplicationHomeState,
 							Effect.gen(function* () {
-								yield* admission.admitAccount(user.id);
 								yield* plugins.lockCatalog([user.id]);
-								yield* database.acquireUserWriteLock(user.id);
+								yield* admission.admitWriter(user.id);
 								const { home, current, revision, applicationId } = yield* state(user);
 
 								let body: typeof request = request;
@@ -1456,6 +1451,9 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 								let selection = current?.selection ?? null;
 								if ("selection" in body) {
 									selection = body.selection;
+									if (body.hidden) {
+										presentation = { ...priorPresentation, hidden: body.hidden };
+									}
 									change = { kind: "navigation" };
 								}
 								if (!proposal && "selection" in body && selection) {
@@ -1526,9 +1524,8 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 								identity,
 								ApplicationHomeState,
 								Effect.gen(function* () {
-									yield* admission.admitAccount(user.id);
 									yield* plugins.lockCatalog([user.id]);
-									yield* database.acquireUserWriteLock(user.id);
+									yield* admission.admitWriter(user.id);
 									const { revision, applicationId } = input;
 									const current = yield* repository.defaultFor(user.id, applicationId);
 									if (!current || current.settings?.readOnly) {

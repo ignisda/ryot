@@ -63,6 +63,7 @@ export function MobileDrawer(props: MobileDrawerProps) {
 				<ModalClose className="mr-3 self-end" label={t(kernelMessage("common.action.close"))} />
 				<div className="min-h-0 flex-1 overflow-y-auto">
 					<SidebarNav
+						entries={props.entries}
 						showSearchShortcut={false}
 						activeKey={props.activeKey}
 						homeActive={props.homeActive}
