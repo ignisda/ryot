@@ -55,6 +55,16 @@ An upsert's `expected` properties are the relationship as its writer read it: pr
 `concurrent-relationship-change` unless the relationship exists and holds each of those values, and
 the commit's conditional write fails the same way if it changed since preparation.
 
+## Counts
+
+`relationship_count` holds how many relationships of each schema an entity is the source of, per owner.
+Statement triggers (`platform/db/relationship-counts.ts`) append what each statement changed, so a
+count is always the sum of its rows and concurrent writers never wait for each other's totals.
+The frequent job replaces the unsettled rows of each count with their sum (`counts.ts`) and removes
+counts that reach zero, including those of deleted entities and users. The first start with the table
+counts the stored relationships while the new triggers hold off writers. RyotQL reads the rows as
+`relationshipCount`.
+
 ## Projections
 
 A plugin relationship schema may declare `projection: { propertiesSchema }`. The fold of the link's

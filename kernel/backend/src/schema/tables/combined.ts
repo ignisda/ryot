@@ -30,6 +30,7 @@ export * from "./transient-values";
 export * from "./upgrade-outcomes";
 export * from "./migration-reports";
 export * from "./oauth-connections";
+export * from "./relationship-counts";
 export * from "./workflow-executions";
 
 export * from "./provider-rate-limits";

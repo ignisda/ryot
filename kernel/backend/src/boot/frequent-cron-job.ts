@@ -18,6 +18,7 @@ import { oauthConnectionsFrequentTask } from "#modules/oauth-connections/frequen
 import { pluginInstallationFrequentTask } from "#modules/plugins/installations/sweep";
 import { ScriptGarbageCollector } from "#modules/plugins/packages/script-garbage-collector";
 import { PageRefresh } from "#modules/publishing/refresh";
+import { relationshipCountFrequentTask } from "#modules/relationships/counts";
 import { ReminderWorker } from "#modules/reminders/worker";
 import { runTasks } from "#modules/scheduler/cron-tasks";
 import { FrequentCronJob, scheduleFrequentCron } from "#modules/scheduler/frequent-cron";
@@ -148,6 +149,7 @@ const frequentCronTasks = [
 			),
 	},
 	entityGraphFrequentTask,
+	relationshipCountFrequentTask,
 ] satisfies ReadonlyArray<CronTask<never, unknown>>;
 
 type CronRequirements = Effect.Services<ReturnType<(typeof frequentCronTasks)[number]["run"]>>;
