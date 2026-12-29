@@ -32,6 +32,13 @@ release with its own notes. Agents cut releases with the
 Pre-release tags such as `v11.1.0-beta.1` need no preparation, and an administrator pushes them by
 hand. Their notes list the fragments still in `.changes/`, which stay there for the stable release.
 
+### Maintenance branches
+
+A maintenance branch exists only while it holds work that no tag has. Create it from the newest tag
+of its line when a fix needs it. Delete it once its last commit is tagged, the release is out, `main`
+has what it needs from it, and no open pull request targets it, because GitHub closes those. The
+tags keep every release. Rulesets let only administrators delete these branches.
+
 ## Tagging and advisories
 
 `release-tag.yml` runs `untagged.ts`, which finds the one directory in `releases/` without a tag;
