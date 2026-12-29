@@ -481,7 +481,10 @@ export class DefinitionCatalog extends Context.Service<DefinitionCatalog>()(
 							eq(schema.definitionEntitySchema.id, schema.definitionEventSchema.entitySchemaId),
 						)
 						.where(revisionWhere(schema.definitionEntitySchema.pluginRevisionId, ids))
-						.orderBy(asc(schema.definitionEventSchema.position)),
+						.orderBy(
+							asc(schema.definitionEntitySchema.position),
+							asc(schema.definitionEventSchema.position),
+						),
 				);
 				const relationshipSchemas = yield* session.run((db) =>
 					db
