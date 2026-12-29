@@ -138,6 +138,14 @@ const runCase = (
 					record("expire", input).pipe(Effect.as(options.expired ?? false)),
 				getIntegrationInput: () =>
 					Effect.sync(() => ({ envelope: envelopeCapture, lot: options.lot ?? "yank" })),
+				releaseSubmission: ({ runId }) =>
+					Effect.sync(() => {
+						for (const [key, submission] of submissions) {
+							if (submission.runId === runId) {
+								submissions.delete(key);
+							}
+						}
+					}),
 				blockDelivery: (_scope, blockReasons) =>
 					record("block", blockReasons).pipe(
 						Effect.andThen(
@@ -410,21 +418,27 @@ it.effect.each(["sink", "browser"] as const)(
 		}),
 );
 
-it.effect("fails a delivery too large to keep a copy of when storage does not take it", () =>
-	Effect.gen(function* () {
-		const test = yield* runCase({ lot: "sink", recoverable: false, storageTakesFrom: 2 });
-		const service = yield* Effect.provideContext(IntegrationIngestion, test.context);
-		assertExitFails(
-			yield* Effect.exit(
-				service.admitDelivery(integration, { rawBody: "{}", contentType: "application/json" }),
-			),
-			storageUnavailable,
-		);
-		expect(test.calls.at(-1)).toEqual({
-			method: "settle",
-			input: { code: "captured-input-unavailable" },
-		});
-	}),
+it.effect(
+	"fails a delivery too large to keep a copy of when storage does not take it, and accepts it again",
+	() =>
+		Effect.gen(function* () {
+			const test = yield* runCase({ lot: "sink", recoverable: false, storageTakesFrom: 2 });
+			const service = yield* Effect.provideContext(IntegrationIngestion, test.context);
+			const send = service.admitDelivery(integration, {
+				rawBody: "{}",
+				submissionKey: "delivery-1",
+				contentType: "application/json",
+			});
+			assertExitFails(yield* Effect.exit(send), storageUnavailable);
+			expect(test.calls.at(-1)).toEqual({
+				method: "settle",
+				input: { code: "captured-input-unavailable" },
+			});
+			const failedRunId = test.getRun().id;
+			const retried = yield* send;
+			expect(retried.release).toBe(true);
+			expect<string>(retried.runId).not.toBe(failedRunId);
+		}),
 );
 
 it.effect("records what needs setting up and the unchanged transport with a delivery's run", () =>

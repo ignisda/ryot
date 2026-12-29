@@ -5,7 +5,7 @@ import {
 	type waitingDeliveriesSchema,
 } from "@ryot-io/plugin-backend-sdk/imports";
 import { and, eq } from "drizzle-orm";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Array as Arr, Context, Effect, Layer, Schema } from "effect";
 
 import { findRevisionScriptForSession } from "#modules/plugins/catalog/runtime-resolver";
 import { ScriptCalls } from "#modules/scripts/executions/calls";
@@ -19,7 +19,6 @@ import { ImportSourceStateStore } from "./runtime/source-state-store";
 
 const operationResultSchema = Schema.Struct({ output: supersededDeliveriesSchema });
 
-const WAITING_LIMIT = 100;
 const DELIVERY_BYTES = 64 * 1024;
 const DELIVERIES_BYTES = 1024 * 1024;
 
@@ -70,29 +69,43 @@ export class SupersededDeliveries extends Context.Service<SupersededDeliveries>(
 					? yield* findRevisionScript(active.revisionId, declared.supersede)
 					: null;
 			});
+			const readDelivery = Effect.fnUntraced(function* (scope: IngestionScope) {
+				const envelope = yield* states.loadEnvelope(scope);
+				const { integration } = (yield* states.load(scope)).executionSettings;
+				return integration
+					? {
+							...envelope,
+							id: scope.runId,
+							minimumProgress: integration.minimumProgress,
+							maximumProgress: integration.maximumProgress,
+						}
+					: null;
+			});
 			/**
-			 * Reads the waiting deliveries that fit one call, leaving out any too large to be a short update.
-			 * An encrypted envelope is a third larger than the delivery in it, which covers the call's own fields.
+			 * Reads the waiting deliveries that fit one call, up to the first that can't be shown: a rule that
+			 * compares neighbours must not see two that aren't. An encrypted envelope is a third larger than the
+			 * delivery in it, which covers the call's own fields.
 			 */
 			const readWaiting = Effect.fnUntraced(function* (input: {
 				integrationId: IntegrationId;
 				userId: IngestionScope["userId"];
 			}) {
-				const waiting = yield* repository.listWaitingDeliveries({ ...input, limit: WAITING_LIMIT });
+				const waiting = yield* repository.listWaitingDeliveries(input);
 				let bytes = 0;
-				const fitting = waiting
-					.filter(({ byteSize }) => byteSize <= DELIVERY_BYTES)
-					.filter(({ byteSize }) => (bytes += byteSize) <= DELIVERIES_BYTES);
+				const fitting = Arr.takeWhile(
+					waiting,
+					({ byteSize }) =>
+						byteSize !== null &&
+						byteSize <= DELIVERY_BYTES &&
+						(bytes += byteSize) <= DELIVERIES_BYTES,
+				);
 				const deliveries = yield* Effect.forEach(
 					fitting,
 					({ runId }) =>
-						states.loadEnvelope({ runId, userId: input.userId }).pipe(
-							Effect.map((envelope) => [{ id: runId, ...envelope }]),
-							Effect.orElseSucceed(() => []),
-						),
+						readDelivery({ runId, userId: input.userId }).pipe(Effect.orElseSucceed(() => null)),
 					{ concurrency: 8 },
 				);
-				return deliveries.flat();
+				return Arr.takeWhile(deliveries, (delivery) => delivery !== null);
 			});
 			/** Drops what the deliveries behind `scope`, whose turn it is, supersede. */
 			const drop = Effect.fn("SupersededDeliveries.drop")(function* (
@@ -134,7 +147,12 @@ export class SupersededDeliveries extends Context.Service<SupersededDeliveries>(
 				const runIds = deliveries.flatMap(({ id }) => (superseded.has(id) ? [id] : []));
 				return runIds.length === 0
 					? 0
-					: yield* execution.discardWaiting({ runIds, userId, integrationId });
+					: yield* execution.discardWaiting({
+							runIds,
+							userId,
+							integrationId,
+							shown: deliveries.map(({ id }) => id),
+						});
 			});
 			return { drop };
 		}),

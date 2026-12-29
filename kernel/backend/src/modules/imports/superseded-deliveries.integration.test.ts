@@ -21,6 +21,7 @@ import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
 
 import { IngestionExecution } from "./execution-service";
+import { ingestionTestState } from "./ingestion.test-support";
 import { makeImportsRepositoryTestLayer } from "./repository.test-support";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
 import { ImportRunError } from "./runtime/workflow-errors";
@@ -30,6 +31,9 @@ const userId = UserId.make("owner");
 const integrationId = IntegrationId.make("integration-1");
 const packageId = testPluginPackageId();
 const KIB = 1024;
+const limits = { minimumProgress: 2, maximumProgress: 80 };
+
+const shown = (id: string) => ({ id, rawBody: id, contentType: "text/plain", ...limits });
 
 const install = (version: string, supersede?: string) => {
 	const plugin = revisionPackage("fixture", version, "fixture-entity", packageId);
@@ -79,6 +83,14 @@ const dropCase = (options: {
 					}),
 			}),
 			Layer.mock(ImportSourceStateStore)({
+				load: () =>
+					Effect.succeed({
+						...ingestionTestState,
+						executionSettings: {
+							userSettings: {},
+							integration: { name: null, providerSpecifics: {}, ...limits },
+						},
+					}),
 				loadEnvelope: ({ runId }) =>
 					runId === "unreadable"
 						? Effect.fail(new ImportRunError({ message: "Envelope is unavailable" }))
@@ -143,18 +155,13 @@ layer(seed.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
 					waiting: [
 						["first", 10],
 						["second", 10],
-						["unreadable", 10],
 						["third", 10],
+						["unreadable", 10],
+						["fourth", 10],
 					],
 				});
 				expect(calls.map(({ input }) => input)).toEqual([
-					{
-						deliveries: ["first", "second", "third"].map((id) => ({
-							id,
-							rawBody: id,
-							contentType: "text/plain",
-						})),
-					},
+					{ deliveries: ["first", "second", "third"].map(shown) },
 				]);
 				expect(calls[0]?.principal).toMatchObject({
 					scriptSlug: "fixture.task",
@@ -165,23 +172,27 @@ layer(seed.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
 			}),
 	);
 
-	test.effect("shows the operation no more than fits one call", () =>
-		Effect.gen(function* () {
-			yield* install("v2", "fixture.task");
-			const { calls } = yield* dropCase({
-				waiting: [
-					["large", 65 * KIB],
-					...Array.from({ length: 20 }, (_, index) => [`run-${index}`, 64 * KIB] as const),
-				],
-			});
-			expect(calls[0]?.input).toEqual({
-				deliveries: Array.from({ length: 16 }, (_, index) => ({
-					id: `run-${index}`,
-					rawBody: `run-${index}`,
-					contentType: "text/plain",
-				})),
-			});
-		}),
+	test.effect(
+		"shows the operation no more than fits one call, and nothing past a large delivery",
+		() =>
+			Effect.gen(function* () {
+				yield* install("v2", "fixture.task");
+				const { calls } = yield* dropCase({
+					waiting: Array.from({ length: 20 }, (_, index) => [`run-${index}`, 64 * KIB] as const),
+				});
+				expect(calls[0]?.input).toEqual({
+					deliveries: Array.from({ length: 16 }, (_, index) => shown(`run-${index}`)),
+				});
+				const gap = yield* dropCase({
+					waiting: [
+						["first", 10],
+						["second", 10],
+						["large", 65 * KIB],
+						["third", 10],
+					],
+				});
+				expect(gap.calls[0]?.input).toEqual({ deliveries: ["first", "second"].map(shown) });
+			}),
 	);
 
 	test.effect("keeps every delivery when there is nothing to ask or no answer", () =>

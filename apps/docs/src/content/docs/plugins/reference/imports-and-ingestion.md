@@ -262,8 +262,9 @@ A workflow never holds the delivery itself. An operation it calls with its `sour
 the operation's `artifactHandle` reads the unchanged `{ rawBody, contentType }` with
 `readWebhookDelivery` from `@ryot-io/plugin-backend-sdk/imports`.
 
-A sink's deliveries import one at a time, in the order Ryot accepted them, and may wait long after they
-arrive. Date what a delivery reports by the workflow command's `occurredAt`, which is when Ryot
+A sink's deliveries import one at a time and may wait long after they arrive. They import in the order
+Ryot accepted them, except that one which first needs setting up, or its file storage back, lets later
+ones go ahead. Date what a delivery reports by the workflow command's `occurredAt`, which is when Ryot
 accepted it, and never by the time the script runs.
 
 ### Superseded deliveries
@@ -291,9 +292,11 @@ export default defineOperation({
 ```
 
 - Ryot calls it each time a delivery's turn comes and at least two others are waiting. `deliveries`
-  holds up to 100 of those, oldest first, each with its `id`, `rawBody` and `contentType`. It leaves out
-  deliveries over 64 KiB and shows at most 1 MiB in one call.
-- `host.getCurrentIntegration()` returns the integration they were sent to.
+  holds up to 100 of those, oldest first and with none left out in between. It ends before a delivery over
+  64 KiB, and before 1 MiB in all.
+- Each has its `id`, `rawBody` and `contentType`, and the `minimumProgress` and `maximumProgress` it will
+  import with. `host.getCurrentIntegration()` returns the integration they were sent to, whose limits may
+  have changed since.
 - Ryot removes the runs of the deliveries in `superseded` without importing them. Leave out anything a
   person would miss, and every delivery you can't read.
 - If the operation fails, Ryot keeps every delivery. It never saves `changes` the operation returns.

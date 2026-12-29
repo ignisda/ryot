@@ -1,3 +1,4 @@
+import type { IntegrationRecord } from "@ryot-io/plugin-backend-sdk/core";
 import {
 	supersededDeliveriesSchema,
 	waitingDeliveriesSchema,
@@ -10,11 +11,22 @@ import { mediaServerPosition } from "./sinks/shared";
 
 const encodeTitle = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)));
 
-const positionOf = (provider: string, rawBody: string) => {
+const positionOf = (
+	{ provider, providerSpecifics }: Pick<IntegrationRecord, "provider" | "providerSpecifics">,
+	rawBody: string,
+) => {
 	if (provider === "kodi") {
 		return kodiPosition(rawBody);
 	}
-	return mediaServerPosition(provider === "emby" ? "Emby" : "Jellyfin", rawBody);
+	return mediaServerPosition(
+		provider === "emby"
+			? { provider: "Emby", database: "tmdb" }
+			: {
+					provider: "Jellyfin",
+					database: providerSpecifics["metadataProvider"] === "tvdb" ? "tvdb" : "tmdb",
+				},
+		rawBody,
+	);
 };
 
 /**
@@ -29,14 +41,14 @@ export default defineOperation({
 	name: "Supersede playback positions",
 	run: ({ deliveries }, host) =>
 		Effect.gen(function* () {
-			const { provider, minimumProgress, maximumProgress } = yield* host.getCurrentIntegration();
+			const integration = yield* host.getCurrentIntegration();
 			const superseded: string[] = [];
 			const stretches = new Map<
 				string,
 				{ readonly percent: number; readonly latest: null | string }
 			>();
-			for (const { id, rawBody } of deliveries) {
-				const position = yield* positionOf(provider, rawBody).pipe(
+			for (const { id, rawBody, minimumProgress, maximumProgress } of deliveries) {
+				const position = yield* positionOf(integration, rawBody).pipe(
 					Effect.orElseSucceed(() => null),
 				);
 				if (position === null) {

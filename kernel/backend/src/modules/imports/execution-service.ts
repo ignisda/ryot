@@ -257,6 +257,7 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 			const discardWaiting = Effect.fn("IngestionExecution.discardWaiting")(function* (input: {
 				userId: UserId;
 				integrationId: IntegrationId;
+				shown: ReadonlyArray<IngestionScope["runId"]>;
 				runIds: ReadonlyArray<IngestionScope["runId"]>;
 			}) {
 				const endedAt = yield* DateTime.nowAsDate;
@@ -265,10 +266,16 @@ export class IngestionExecution extends Context.Service<IngestionExecution>()(
 						.endWaitingDeliveries({ ...input, endedAt })
 						.pipe(Effect.tap(() => passTurn(input))),
 				);
-				yield* Effect.forEach(discarded, (runId) => deleteReport({ runId, userId: input.userId }), {
-					discard: true,
-					concurrency: 4,
-				});
+				yield* Effect.forEach(
+					discarded,
+					(runId) =>
+						deleteReport({ runId, userId: input.userId }).pipe(
+							Effect.catch((error) =>
+								Effect.logWarning("An ended delivery's run was not removed", error),
+							),
+						),
+					{ discard: true, concurrency: 4 },
+				);
 				return discarded.length;
 			});
 			const retire = Effect.fn("IngestionExecution.retire")(function* (input: {

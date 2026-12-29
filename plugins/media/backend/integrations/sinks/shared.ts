@@ -83,6 +83,9 @@ type MediaServer = {
 const mediaServerUser = (payload: unknown) =>
 	firstPathText(payload, [["NotificationUsername"], ["Username"], ["User", "Name"]]);
 
+const movieId = (payload: unknown, database: MediaServer["database"]) =>
+	nestedString(payload, [`Provider_${database}`, database]);
+
 const mediaServerLabel = (payload: unknown, lot: "show" | "movie") =>
 	nestedString(payload, lot === "show" ? ["SeriesName", "Name", "Title"] : ["Name", "Title"]);
 
@@ -132,26 +135,43 @@ const readPlayback = (provider: MediaServerProvider, payload: unknown) => {
 
 const decodePayload = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-/** The position a delivery reports, or null when it names no title and position. */
-export const mediaServerPosition = (provider: MediaServerProvider, rawBody: string) =>
+/** Everything a payload may name its show by, or null when it names none. */
+const showIdentity = (payload: unknown) => {
+	const names = [
+		mediaServerLabel(payload, "show"),
+		firstPathText(payload, [["ItemId"], ["Item", "Id"]]),
+		...[
+			["ProviderIds"],
+			["SeriesProviderIds"],
+			["Item", "ProviderIds"],
+			["Series", "ProviderIds"],
+			["Item", "SeriesProviderIds"],
+		].map((path) => asRecord(pathValue(payload, path)) ?? undefined),
+		...["tmdb", "tvdb", "imdb"].flatMap((database) => [
+			nestedString(payload, [`Provider_${database}`, database]),
+			nestedString(payload, [`SeriesProvider_${database}`, `SeriesProvider${database}`]),
+		]),
+	];
+	return names.some((name) => name !== undefined) ? names : null;
+};
+
+/** The position a delivery reports, or null when it names no title the sink could record. */
+export const mediaServerPosition = (
+	{ provider, database }: Pick<MediaServer, "database" | "provider">,
+	rawBody: string,
+) =>
 	decodePayload(rawBody).pipe(
 		Effect.map((payload): null | PlaybackPosition => {
 			const playback = readPlayback(provider, payload);
-			const label = "lot" in playback ? mediaServerLabel(payload, playback.lot) : undefined;
-			return "lot" in playback && label
-				? {
-						percent: playback.percent,
-						title: [
-							label,
-							playback.lot,
-							playback.episode,
-							mediaServerUser(payload),
-							firstPathText(payload, [["ItemId"], ["Item", "Id"]]),
-							nestedString(payload, ["Provider_tmdb", "tmdb"]),
-							nestedString(payload, ["Provider_tvdb", "tvdb"]),
-						],
-					}
-				: null;
+			if (!("lot" in playback)) {
+				return null;
+			}
+			const { lot, percent, episode } = playback;
+			const identity =
+				lot === "show" ? showIdentity(payload) : (movieId(payload, database) ?? null);
+			return identity === null
+				? null
+				: { percent, title: [lot, identity, episode, mediaServerUser(payload)] };
 		}),
 	);
 
@@ -192,7 +212,7 @@ export const parseMediaServer = (
 									),
 								),
 							)
-						: nestedString(payload, [`Provider_${database}`, database]);
+						: movieId(payload, database);
 				if (typeof id === "object") {
 					return id;
 				}

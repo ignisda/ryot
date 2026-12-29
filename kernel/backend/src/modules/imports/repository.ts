@@ -35,7 +35,7 @@ import {
 import type { Message } from "@ryot-io/i18n/message";
 import { jsonValueEquals, stableStringify } from "@ryot-io/ts-utils/json";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, not, or, sql } from "drizzle-orm";
-import { Context, DateTime, Duration, Effect, Layer, Schema, Struct } from "effect";
+import { Array as Arr, Context, DateTime, Duration, Effect, Layer, Schema, Struct } from "effect";
 
 import { PluginConfigEncryptionKey } from "#modules/plugins/configuration/encryption-key";
 import { lockPluginIngestionShared } from "#modules/plugins/packages/ingestion-fence";
@@ -166,10 +166,12 @@ const submissionKey = (integrationId: null | IntegrationId, key: string) =>
 const owned = (scope: IngestionScope) =>
 	and(eq(schema.importRun.id, scope.runId), eq(schema.importRun.userId, scope.userId));
 
+const WAITING_DELIVERIES_LIMIT = 100;
+
 const settledFrom = {
 	completed: ["running"],
 	cancelled: ["cancelling"],
-	failed: ["pending", "running"],
+	failed: ["pending", "blocked", "running"],
 } satisfies Record<string, ReadonlyArray<ImportRunRow["status"]>>;
 
 const preparedReleaseEncryptionPurpose = "ryot/ingestion/prepared-release";
@@ -1156,14 +1158,21 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					return waits.flatMap(({ completes }) => completes ?? []);
 				},
 			);
-			/** The integration's released deliveries waiting for their turn, with the size of each stored envelope. */
+			/**
+			 * The integration's released deliveries that wait for their turn next to each other, with the size of
+			 * each stored envelope. One that is yet to be released ends the list: it may still go in between.
+			 */
 			const listWaitingDeliveries = Effect.fn("ImportsRepository.listWaitingDeliveries")(
-				function* (input: { limit: number; userId: UserId; integrationId: IntegrationId }) {
+				function* (input: { userId: UserId; integrationId: IntegrationId }) {
 					const rows = yield* database.run((db) =>
 						db
-							.select({ item: schema.importItem, runId: schema.importRun.id })
+							.select({
+								item: schema.importItem,
+								runId: schema.importRun.id,
+								released: sql<boolean>`${schema.importRun.plan} is not null`,
+							})
 							.from(schema.importRun)
-							.innerJoin(
+							.leftJoin(
 								schema.importItem,
 								and(
 									publishedOf(schema.importRun.id),
@@ -1174,31 +1183,39 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 								and(
 									eq(schema.importRun.integrationId, input.integrationId),
 									eq(schema.importRun.userId, input.userId),
-									eq(schema.importRun.status, "pending"),
-									isNotNull(schema.importRun.plan),
+									inArray(schema.importRun.status, ["pending", "blocked"]),
 								),
 							)
 							.orderBy(asc(schema.importRun.createdAt), asc(schema.importRun.id))
-							.limit(input.limit),
+							.limit(WAITING_DELIVERIES_LIMIT),
 					);
-					return yield* Effect.forEach(rows, ({ item, runId }) =>
-						Effect.map(decodeCapture(item), ({ payload }) => ({
+					const released = Arr.takeWhile(
+						Arr.dropWhile(rows, (row) => !row.released),
+						(row) => row.released,
+					);
+					return yield* Effect.forEach(released, ({ item, runId }) =>
+						Effect.map(item ? decodeCapture(item) : Effect.succeed(null), (capture) => ({
 							runId: ImportRunId.make(runId),
-							byteSize: payload?.byteSize ?? 0,
+							byteSize: capture?.payload?.byteSize ?? null,
 						})),
 					);
 				},
 			);
-			/** Ends the runs that are still waiting for their turn, answering which those were. */
+			/** Ends waiting runs, answering which. It ends none once the queue no longer starts with `shown`. */
 			const endWaitingDeliveries = Effect.fn("ImportsRepository.endWaitingDeliveries")(
 				function* (input: {
 					endedAt: Date;
 					userId: UserId;
 					integrationId: IntegrationId;
+					shown: ReadonlyArray<ImportRunId>;
 					runIds: ReadonlyArray<ImportRunId>;
 				}) {
 					yield* database.requireTransaction;
 					yield* database.acquireUserWriteLock(input.userId);
+					const waiting = yield* listWaitingDeliveries(input);
+					if (input.shown.some((runId, index) => waiting[index]?.runId !== runId)) {
+						return [];
+					}
 					const rows = yield* database.run((db) =>
 						db
 							.update(schema.importRun)
@@ -1775,6 +1792,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 			) {
 				const run = yield* lockProjection(scope, [
 					"pending",
+					"blocked",
 					"running",
 					"cancelling",
 					"completed",
@@ -2220,6 +2238,22 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				);
 				return rows.length > 0;
 			});
+			/** Frees the run's submission key, so the same request can be made again. */
+			const releaseSubmission = Effect.fn("ImportsRepository.releaseSubmission")(function* (
+				scope: IngestionScope,
+			) {
+				yield* database.run((db) =>
+					db
+						.delete(schema.idempotencyKey)
+						.where(
+							and(
+								eq(schema.idempotencyKey.userId, scope.userId),
+								sql`${schema.idempotencyKey.key} like 'import-submission:%'`,
+								sql`${schema.idempotencyKey.response}->>'runId' = ${scope.runId}`,
+							),
+						),
+				);
+			});
 			const abortAdmission = Effect.fn("ImportsRepository.abortAdmission")(function* (
 				scope: IngestionScope,
 			) {
@@ -2242,17 +2276,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 					return false;
 				}
 				yield* assertPayloadsReleased(scope);
-				yield* database.run((db) =>
-					db
-						.delete(schema.idempotencyKey)
-						.where(
-							and(
-								eq(schema.idempotencyKey.userId, scope.userId),
-								sql`${schema.idempotencyKey.key} like 'import-submission:%'`,
-								sql`${schema.idempotencyKey.response}->>'runId' = ${scope.runId}`,
-							),
-						),
-				);
+				yield* releaseSubmission(scope);
 				yield* database.run((db) => db.delete(schema.importRun).where(owned(scope)));
 				return true;
 			});
@@ -2439,6 +2463,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				claimSubmission,
 				finishActivities,
 				listRecoveryRuns,
+				releaseSubmission,
 				createDeliveryRun,
 				startPayloadWrite,
 				stopPayloadWrites,

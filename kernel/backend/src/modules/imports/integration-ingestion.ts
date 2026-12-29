@@ -508,7 +508,12 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 						.store(envelope)
 						.pipe(
 							Effect.onError(() =>
-								fail(created, { code: "captured-input-unavailable" }).pipe(Effect.ignore),
+								repository
+									.releaseSubmission(created)
+									.pipe(
+										Effect.andThen(fail(created, { code: "captured-input-unavailable" })),
+										Effect.ignore,
+									),
 							),
 						);
 				}

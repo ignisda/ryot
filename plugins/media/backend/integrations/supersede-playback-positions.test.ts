@@ -15,14 +15,15 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const superseded = (
 	provider: string,
-	payloads: ReadonlyArray<readonly [id: string, payload: unknown]>,
-	maximumProgress = 95,
+	payloads: ReadonlyArray<readonly [id: string, payload: unknown, maximumProgress?: number]>,
 ) =>
 	Effect.gen(function* () {
-		const deliveries = yield* Effect.forEach(payloads, ([id, payload]) =>
+		const deliveries = yield* Effect.forEach(payloads, ([id, payload, maximumProgress = 95]) =>
 			Effect.map(encodeJson(payload), (rawBody) => ({
 				id,
 				rawBody,
+				maximumProgress,
+				minimumProgress: 2,
 				contentType: "application/json",
 			})),
 		);
@@ -30,7 +31,7 @@ const superseded = (
 			definition,
 			{ deliveries },
 			defineSandboxTestHost(definition.manifest, {
-				getCurrentIntegration: () => hostSuccess(integrationRecord({ provider, maximumProgress })),
+				getCurrentIntegration: () => hostSuccess(integrationRecord({ provider })),
 			}),
 			execution,
 		);
@@ -95,19 +96,46 @@ it.effect("starts over at a finished title, a jump back and the minimum progress
 			]),
 		).toEqual(["first-40", "back-25"]);
 		expect(
-			yield* superseded(
-				"jellyfin_sink",
-				[
-					["before-10", jellyfin(10)],
-					["before-20", jellyfin(20)],
-					["marked", jellyfin(20, { NotificationType: "MarkPlayed" })],
-					["after-30", jellyfin(30)],
-					["after-40", jellyfin(40)],
-					["finished", jellyfin(100)],
-					["finished-again", jellyfin(100)],
-				],
-				100,
-			),
+			yield* superseded("jellyfin_sink", [
+				["before-10", jellyfin(10)],
+				["before-20", jellyfin(20)],
+				["marked", jellyfin(20, { NotificationType: "MarkPlayed" })],
+				["after-30", jellyfin(30)],
+				["after-40", jellyfin(40)],
+				["finished", jellyfin(100), 100],
+				["finished-again", jellyfin(100), 100],
+			]),
+		).toEqual([]);
+	}),
+);
+
+it.effect("judges a finished title by the limits its own delivery imports with", () =>
+	Effect.gen(function* () {
+		expect(
+			yield* superseded("jellyfin_sink", [
+				["start", jellyfin(10), 80],
+				["finished", jellyfin(90), 80],
+				["later", jellyfin(92), 95],
+			]),
+		).toEqual([]);
+	}),
+);
+
+it.effect("tells titles apart by everything the integration finds them with", () =>
+	Effect.gen(function* () {
+		const movie = { ItemType: "Movie", Provider_tmdb: "7" };
+		const named = { ...movie, Name: "A film" };
+		const nameless = { ...movie, Name: undefined };
+		expect(
+			yield* superseded("jellyfin_sink", [
+				["film-10", jellyfin(10, named)],
+				["film-20", jellyfin(20, named)],
+				["film-5", jellyfin(5, nameless)],
+				["film-30", jellyfin(30, named)],
+				["show-10", jellyfin(10, { SeriesProvider_tmdb: "101" })],
+				["same-name-20", jellyfin(20, { SeriesProvider_tmdb: "202" })],
+				["show-30", jellyfin(30, { SeriesProvider_tmdb: "101" })],
+			]),
 		).toEqual([]);
 	}),
 );
@@ -115,6 +143,7 @@ it.effect("starts over at a finished title, a jump back and the minimum progress
 it.effect("keeps every delivery it cannot read a title and position from", () =>
 	Effect.gen(function* () {
 		const unnamed = { Name: undefined, SeriesName: undefined };
+		const unidentified = { ItemType: "Movie", Provider_tvdb: "7" };
 		expect(
 			yield* superseded("jellyfin_sink", [
 				["text-1", "not a delivery"],
@@ -123,6 +152,9 @@ it.effect("keeps every delivery it cannot read a title and position from", () =>
 				["unnamed-1", jellyfin(10, unnamed)],
 				["unnamed-2", jellyfin(11, unnamed)],
 				["unnamed-3", jellyfin(12, unnamed)],
+				["film-1", jellyfin(10, unidentified)],
+				["film-2", jellyfin(11, unidentified)],
+				["film-3", jellyfin(12, unidentified)],
 				["song-1", jellyfin(10, { ItemType: "Audio" })],
 				["song-2", jellyfin(11, { ItemType: "Audio" })],
 				["song-3", jellyfin(12, { ItemType: "Audio" })],
