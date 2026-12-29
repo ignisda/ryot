@@ -16,6 +16,8 @@ release with its own notes. Agents cut releases with the
    and stages both folders. It removes only the matching draft. Drafts don't affect the version bump.
 2. Review the introduction in `_release.md` and the fragments. Keep advance instructions in
    `before-upgrade` fragments. Preview the notes with `bun tooling/repository/release/notes.ts v<version>`.
+   With `gh` signed in, run `bun tooling/repository/release/issues.ts v<version>` to review the
+   issues that will receive a release comment. Reopen any that still need work.
 3. Commit and open a pull request. The `Release Tag` workflow checks the notes on the pull request;
    merging it is the approval. On the merged commit, the workflow tags `v<version>`, which starts
    the release run.
@@ -40,6 +42,19 @@ in the release's fragments that is not yet published, it fills in an empty affec
 `< <version>` and empty patched versions as `<version>`, then publishes the advisory. Write the
 affected range on the advisory beforehand when it is narrower. An advisory fixed on several release
 lines is published with the first, and the others need its versions edited by hand.
+
+## Issue notifications
+
+Link the issue on the pull request that fixes it, for example with `Fixes #123` in the description.
+The preview looks at commits since the previous stable tag on the release branch, through the
+requested tag if it exists or through `HEAD` otherwise. It only reads GitHub.
+
+After a stable GitHub release is published, `notify-issues` runs `issues.ts` with `--publish`
+on the tagged commit. It looks up merged pull requests and their closing references on GitHub.
+Only Ryot issues still closed as completed by that pull request or a commit in the release qualify.
+An ordinary mention or a manual closure doesn't qualify. The job uses the workflow's
+`GITHUB_TOKEN` to post a link to the release. If it fails, rerun the job. It skips issues
+where GitHub Actions already posted the marker for that tag.
 
 ## What the release run checks and publishes
 
