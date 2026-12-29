@@ -34,6 +34,7 @@ bun browser open <frontendUrl>
 bun browser wait --text "Email address"
 bun browser snapshot -i                 # everything a person can use, with a ref for each
 bun browser fill @e10 <email>
+bun browser fill @e11 <password>
 bun browser press Enter
 bun browser snapshot                    # adds the plain text, such as messages and errors
 bun browser click @e12
@@ -41,7 +42,7 @@ bun browser screenshot tmp/browser/<check>.png
 bun browser set viewport 390 844
 bun browser set media dark
 bun browser console                     # and `errors` for uncaught ones
-bun browser network requests --status 400-599
+bun browser network requests --status 400-599 # requests the server answered with an error
 ```
 
 A new account asks to turn on Media and Fitness: choose Allow. `bun browser --help` lists every command. If Chrome is missing, run `bun browser install` once.

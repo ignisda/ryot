@@ -17,7 +17,7 @@ project's editing rules.
 - [Rustup](https://rustup.rs) and a C/C++ toolchain for the sandbox. Install the channel pinned in
   `kernel/sandbox/native/rust-toolchain.toml` with the default profile, including rustfmt and Clippy.
 - [Docker](https://www.docker.com) with Docker Compose
-- [Node.js](https://nodejs.org) 24 or newer, only to build the iOS and Android apps
+- [Node.js](https://nodejs.org) 24 or newer, only to build the iOS and Android apps or publish the plugin packages
 
 ## Set up a development environment
 
