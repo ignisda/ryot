@@ -4,7 +4,7 @@ import {
 	supersededDeliveriesSchema,
 	type waitingDeliveriesSchema,
 } from "@ryot-io/plugin-backend-sdk/imports";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { findRevisionScriptForSession } from "#modules/plugins/catalog/runtime-resolver";
@@ -39,16 +39,35 @@ export class SupersededDeliveries extends Context.Service<SupersededDeliveries>(
 			const states = yield* ImportSourceStateStore;
 			const repository = yield* ImportsRepository;
 			const findRevisionScript = findRevisionScriptForSession(database);
-			const findOperation = Effect.fnUntraced(function* (revisionId: string, provider: string) {
-				const [revision] = yield* database.run((db) =>
+			/** Reads the active revision, so an updated rule also applies to deliveries pinned before it. */
+			const findOperation = Effect.fnUntraced(function* (
+				userId: IngestionScope["userId"],
+				integrationId: IntegrationId,
+			) {
+				const [active] = yield* database.run((db) =>
 					db
-						.select({ providers: schema.pluginRevision.integrationProviders })
-						.from(schema.pluginRevision)
-						.where(eq(schema.pluginRevision.id, revisionId)),
+						.select({
+							revisionId: schema.pluginRevision.id,
+							provider: schema.integration.provider,
+							providers: schema.pluginRevision.integrationProviders,
+						})
+						.from(schema.integration)
+						.innerJoin(
+							schema.pluginInstallation,
+							eq(schema.pluginInstallation.id, schema.integration.pluginInstallationId),
+						)
+						.innerJoin(schema.plugin, eq(schema.plugin.id, schema.pluginInstallation.pluginId))
+						.innerJoin(
+							schema.pluginRevision,
+							eq(schema.pluginRevision.id, schema.plugin.activeRevisionId),
+						)
+						.where(
+							and(eq(schema.integration.id, integrationId), eq(schema.integration.userId, userId)),
+						),
 				);
-				const declared = revision?.providers.find(({ slug }) => slug === provider);
-				return declared?.lot === "sink" && declared.supersede !== undefined
-					? yield* findRevisionScript(revisionId, declared.supersede)
+				const declared = active?.providers.find(({ slug }) => slug === active.provider);
+				return active && declared?.lot === "sink" && declared.supersede !== undefined
+					? yield* findRevisionScript(active.revisionId, declared.supersede)
 					: null;
 			});
 			/**
@@ -81,9 +100,7 @@ export class SupersededDeliveries extends Context.Service<SupersededDeliveries>(
 				integrationId: IntegrationId,
 			) {
 				const { userId } = scope;
-				const run = yield* repository.getIngestionRunControl(scope);
-				const revisionId = run?.pins?.pluginRevisionId;
-				const operation = revisionId ? yield* findOperation(revisionId, run.source) : null;
+				const operation = yield* findOperation(userId, integrationId);
 				if (!operation) {
 					return 0;
 				}
