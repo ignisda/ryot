@@ -273,9 +273,11 @@ something needs setting up and `pending` otherwise, and deliveries accepted late
 Its transaction also reserves the envelope with its encrypted bytes, so release finishes a store that
 the delivery's own request did not. Only an envelope above the 4 MB recovery limit has no such copy;
 failing to store that one fails the run and frees its submission key, so the sender can deliver it
-again. Until it is stored, repeating the delivery is refused rather than acknowledged. An unreleased
-run expires at a fixed 168-hour deadline from acceptance that readiness checks never extend. The
-database constraint uses elapsed hours, independent of session timezone or daylight-saving changes.
+again. Until it is stored, repeating the delivery is refused rather than acknowledged. A delivery
+keeps its encrypted copies until it starts, so each turn reads all the waiting ones with one query. An
+unreleased run expires at a fixed 168-hour deadline from acceptance that readiness checks never
+extend. The database constraint uses elapsed hours, independent of session timezone or
+daylight-saving changes.
 Expiry releases captured inputs without counting as a source failure for continuous-error disabling.
 Release rechecks the exact installation/settings and retains the prepared selection for recovery.
 

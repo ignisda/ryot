@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 
 import { BunServices } from "@effect/platform-bun";
 import type { IngestionCapture } from "@ryot-io/contract/modules/imports/ingestion";
+import { ImportRunId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { it } from "@ryot-io/testing/effect-test";
@@ -58,6 +59,16 @@ const runStateCase = (changeInput: boolean) =>
 				getCapture: (_scope, id) => Effect.sync(() => captures.get(id) ?? null),
 				getIntegrationInput: () =>
 					Effect.sync(() => ({ lot, envelope: captures.get("admitted-envelope") ?? null })),
+				listInputCopies: ({ ids, runIds }) =>
+					Effect.sync(() =>
+						runIds.flatMap((runId) =>
+							ids.flatMap((id) => {
+								const copy = bytes.get(id);
+								const own = runId === ingestionTestScope.runId;
+								return copy ? [{ id, runId, bytes: Buffer.from(own ? copy : "damaged") }] : [];
+							}),
+						),
+					),
 			}),
 			Layer.mock(IngestionCaptures)({
 				publish,
@@ -138,6 +149,15 @@ const runStateCase = (changeInput: boolean) =>
 			expect(yield* readPayload).toEqual({
 				apiKey: "private-credential",
 				integrationContext: delivery,
+			});
+			const waiting = yield* store.loadWaiting({
+				userId: ingestionTestScope.userId,
+				runIds: [ImportRunId.make("another-run"), ingestionTestScope.runId],
+			});
+			expect([...waiting.keys()]).toEqual([ingestionTestScope.runId]);
+			expect(waiting.get(ingestionTestScope.runId)).toMatchObject({
+				envelope: delivery,
+				state: { sourcePayload: { apiKey: "private-credential" } },
 			});
 		}).pipe(
 			Effect.provideContext(

@@ -877,15 +877,17 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					);
 				},
 			);
+			/** Clears a stored payload's copy. A delivery keeps it until it starts, for `listInputCopies`. */
 			const clearPayloadRecovery = Effect.fn("ImportsRepository.clearPayloadRecovery")(function* (
 				scope: IngestionScope,
 				id: string,
 			) {
-				yield* lockProjection(scope, ["pending", "blocked", "running"]);
+				const run = yield* lockProjection(scope, ["pending", "blocked", "running"]);
+				const waits = run.integrationLot === "sink" && run.status !== "running";
 				const rows = yield* database.run((db) =>
 					db
 						.update(schema.importItem)
-						.set({ recoveryBytes: null })
+						.set({ recoveryBytes: waits ? schema.importItem.recoveryBytes : null })
 						.where(and(itemOf("payload", scope.runId, id), eq(schema.importItem.retiring, false)))
 						.returning({ id: schema.importItem.id }),
 				);
@@ -1079,6 +1081,16 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					if (!started && (yield* readStatus) === "pending") {
 						return yield* new DbError({ message: "Integration can no longer run its delivery" });
 					}
+					if (started) {
+						yield* database.run((db) =>
+							db
+								.update(schema.importItem)
+								.set({ recoveryBytes: null })
+								.where(
+									and(publishedOf(input.scope.runId), isNotNull(schema.importItem.recoveryBytes)),
+								),
+						);
+					}
 					return started;
 				},
 			);
@@ -1201,6 +1213,36 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					);
 				},
 			);
+			/** Reads the copies that waiting deliveries keep of the given payloads. */
+			const listInputCopies = Effect.fn("ImportsRepository.listInputCopies")(function* (input: {
+				userId: UserId;
+				ids: ReadonlyArray<string>;
+				runIds: ReadonlyArray<ImportRunId>;
+			}) {
+				const rows = yield* database.run((db) =>
+					db
+						.select({
+							id: schema.importItem.id,
+							runId: schema.importItem.runId,
+							copy: schema.importItem.recoveryBytes,
+						})
+						.from(schema.importItem)
+						.innerJoin(schema.importRun, eq(schema.importRun.id, schema.importItem.runId))
+						.where(
+							and(
+								publishedOf(schema.importRun.id),
+								eq(schema.importRun.userId, input.userId),
+								inArray(schema.importItem.id, [...input.ids]),
+								inArray(schema.importRun.id, [...input.runIds]),
+							),
+						),
+				);
+				return rows.flatMap(({ id, copy, runId }) =>
+					copy === null
+						? []
+						: [{ id, runId: ImportRunId.make(runId), bytes: Buffer.from(copy, "base64") }],
+				);
+			});
 			/** Ends waiting runs, answering which. It ends none once the queue no longer starts with `shown`. */
 			const endWaitingDeliveries = Effect.fn("ImportsRepository.endWaitingDeliveries")(
 				function* (input: {
@@ -2461,6 +2503,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				getStagingOwner,
 				hasStartedBatch,
 				claimSubmission,
+				listInputCopies,
 				finishActivities,
 				listRecoveryRuns,
 				releaseSubmission,

@@ -526,6 +526,71 @@ layer(
 			expect(yield* takeTurns).toEqual([turnTarget(third)]);
 		}),
 	);
+	test.effect("keeps a delivery's copies of its input until it starts", () =>
+		Effect.gen(function* () {
+			const repository = yield* ImportsRepository;
+			const database = yield* DatabaseSession;
+			const waiting = yield* blockedRun();
+			const started = yield* runningRun();
+			const envelope: IngestionCapture = {
+				ordinal: 33,
+				state: "sealed",
+				checkpoint: null,
+				phase: "collection",
+				id: "admitted-envelope",
+				payload: { byteSize: 1, locator: "envelope", checksum: "envelope" },
+			};
+			const store = Effect.fnUntraced(function* (scope: IngestionScope) {
+				const { id, state, phase, ordinal, payload, checkpoint } = envelope;
+				assert(payload);
+				yield* database.transaction(
+					Effect.gen(function* () {
+						yield* repository.reservePayload(scope, {
+							id,
+							ordinal,
+							payload,
+							checkpoint,
+							capturePhase: phase,
+							recoveryBytes: "YQ==",
+							captureState: "sealed",
+							inputFingerprint: state,
+						});
+						yield* repository.publishCapture(scope, envelope);
+						yield* repository.clearPayloadRecovery(scope, id);
+					}),
+				);
+			});
+			const copies = (owner = userId) =>
+				repository.listInputCopies({
+					userId: owner,
+					ids: [envelope.id],
+					runIds: [waiting.runId, started.runId],
+				});
+			yield* store(waiting);
+			yield* store(started);
+			expect(yield* copies()).toEqual([
+				{ id: envelope.id, runId: waiting.runId, bytes: Buffer.from("a") },
+			]);
+			expect(yield* copies(UserId.make("someone-else"))).toEqual([]);
+			const settle = (scope: IngestionScope) =>
+				repository.settleIngestion({ scope, status: "completed", finishedAt: acceptedAt });
+			expect(yield* settle(started)).toBe(true);
+			expect(
+				yield* repository.releaseDelivery({ plan, pins, scope: waiting, now: acceptedAt }),
+			).toBe(true);
+			expect(
+				yield* database.transaction(
+					repository.startIntegrationIngestion({
+						integrationId,
+						scope: waiting,
+						startedAt: acceptedAt,
+					}),
+				),
+			).toBe(true);
+			expect(yield* copies()).toEqual([]);
+			expect(yield* settle(waiting)).toBe(true);
+		}),
+	);
 	test.effect("lets later deliveries go ahead of one that is yet to be released", () =>
 		Effect.gen(function* () {
 			const repository = yield* ImportsRepository;

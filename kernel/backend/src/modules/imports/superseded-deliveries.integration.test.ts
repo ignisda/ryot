@@ -24,7 +24,6 @@ import { IngestionExecution } from "./execution-service";
 import { ingestionTestState } from "./ingestion.test-support";
 import { makeImportsRepositoryTestLayer } from "./repository.test-support";
 import { ImportSourceStateStore } from "./runtime/source-state-store";
-import { ImportRunError } from "./runtime/workflow-errors";
 import { SupersededDeliveries } from "./superseded-deliveries";
 
 const userId = UserId.make("owner");
@@ -83,18 +82,27 @@ const dropCase = (options: {
 					}),
 			}),
 			Layer.mock(ImportSourceStateStore)({
-				load: () =>
-					Effect.succeed({
-						...ingestionTestState,
-						executionSettings: {
-							userSettings: {},
-							integration: { name: null, providerSpecifics: {}, ...limits },
-						},
-					}),
-				loadEnvelope: ({ runId }) =>
-					runId === "unreadable"
-						? Effect.fail(new ImportRunError({ message: "Envelope is unavailable" }))
-						: Effect.succeed({ rawBody: runId, contentType: "text/plain" }),
+				loadWaiting: ({ runIds }) =>
+					Effect.succeed(
+						new Map(
+							runIds
+								.filter((runId) => runId !== "unreadable")
+								.map((runId) => [
+									runId,
+									{
+										runId,
+										envelope: { rawBody: runId, contentType: "text/plain" },
+										state: {
+											...ingestionTestState,
+											executionSettings: {
+												userSettings: {},
+												integration: { name: null, providerSpecifics: {}, ...limits },
+											},
+										},
+									},
+								]),
+						),
+					),
 			}),
 			makeImportsRepositoryTestLayer({
 				listWaitingDeliveries: () =>

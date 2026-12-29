@@ -32,6 +32,12 @@ const maximumFileBytes = UPLOAD_MAX_FILE_BYTES;
 const encryptionPurpose = "ryot/ingestion/admitted-input";
 const AdmittedEnvelope = Schema.Struct({ rawBody: Schema.String, contentType: Schema.String });
 
+const SOURCE_CAPTURE = "admitted-source";
+const ENVELOPE_CAPTURE = "admitted-envelope";
+
+const decodeState = Schema.decodeEffect(Schema.fromJsonString(DurableSourceState));
+const decodeEnvelope = Schema.decodeEffect(Schema.fromJsonString(AdmittedEnvelope));
+
 export class ImportSourceStateStore extends Context.Service<ImportSourceStateStore>()(
 	"@ryot-io/kernel-backend/modules/imports/runtime/source-state-store/ImportSourceStateStore",
 	{
@@ -41,17 +47,15 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 			const repository = yield* ImportsRepository;
 			const keys = yield* PluginConfigEncryptionKey;
 			const fs = yield* FileSystem.FileSystem;
-			const load = Effect.fn("ImportSourceStateStore.load")(function* (scope: IngestionScope) {
-				const bytes = yield* captures.read(scope, "admitted-source", maximumStateBytes);
+			const decrypt = Effect.fnUntraced(function* (scope: IngestionScope, bytes: Uint8Array) {
 				const envelope = yield* Schema.decodeEffect(Schema.fromJsonString(Ciphertext))(
 					new TextDecoder().decode(bytes),
 				);
-				const plaintext = yield* (yield* keys.load).decryptWithSubkey(
-					encryptionPurpose,
-					envelope,
-					scope,
-				);
-				return yield* Schema.decodeEffect(Schema.fromJsonString(DurableSourceState))(plaintext);
+				return yield* (yield* keys.load).decryptWithSubkey(encryptionPurpose, envelope, scope);
+			});
+			const load = Effect.fn("ImportSourceStateStore.load")(function* (scope: IngestionScope) {
+				const bytes = yield* captures.read(scope, SOURCE_CAPTURE, maximumStateBytes);
+				return yield* decodeState(yield* decrypt(scope, bytes));
 			});
 			/** Stores the state with its input files: those at local paths, and those already captured as `files`. */
 			const store = Effect.fn("ImportSourceStateStore.store")(function* (input: {
@@ -89,7 +93,7 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 					}
 				}
 				const durable = { ...state, files };
-				const previous = yield* repository.getCapture(input.scope, "admitted-source");
+				const previous = yield* repository.getCapture(input.scope, SOURCE_CAPTURE);
 				if (previous) {
 					if (!jsonValueEquals(yield* load(input.scope), durable)) {
 						return yield* new ImportRunError({
@@ -111,8 +115,8 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 					state: "sealed",
 					checkpoint: null,
 					scope: input.scope,
+					id: SOURCE_CAPTURE,
 					phase: "collection",
-					id: "admitted-source",
 					maxBytes: maximumStateBytes,
 					bytes: new TextEncoder().encode(stableStringify(encrypted)),
 					inputFingerprint: yield* (yield* keys.load).fingerprint(durable),
@@ -138,22 +142,46 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 					state: "sealed",
 					checkpoint: null,
 					phase: "collection",
-					id: "admitted-envelope",
+					id: ENVELOPE_CAPTURE,
 					maxBytes: maximumEnvelopeBytes,
 					bytes: new TextEncoder().encode(stableStringify(encrypted)),
 					inputFingerprint: yield* (yield* keys.load).fingerprint(input),
 				});
 			});
-			const loadEnvelope = Effect.fn("ImportSourceStateStore.loadEnvelope")(function* (
-				scope: IngestionScope,
-			) {
-				const bytes = yield* captures.read(scope, "admitted-envelope", maximumEnvelopeBytes);
-				const envelope = yield* Schema.decodeEffect(Schema.fromJsonString(Ciphertext))(
-					new TextDecoder().decode(bytes),
+			const loadEnvelope = Effect.fnUntraced(function* (scope: IngestionScope) {
+				const bytes = yield* captures.read(scope, ENVELOPE_CAPTURE, maximumEnvelopeBytes);
+				return yield* decodeEnvelope(yield* decrypt(scope, bytes));
+			});
+			/** Loads what waiting deliveries were admitted with in one read, leaving out any that can't be opened. */
+			const loadWaiting = Effect.fn("ImportSourceStateStore.loadWaiting")(function* (input: {
+				userId: IngestionScope["userId"];
+				runIds: ReadonlyArray<IngestionScope["runId"]>;
+			}) {
+				const copies = yield* repository.listInputCopies({
+					...input,
+					ids: [SOURCE_CAPTURE, ENVELOPE_CAPTURE],
+				});
+				const copyOf = (runId: IngestionScope["runId"], id: string) =>
+					copies.find((copy) => copy.runId === runId && copy.id === id)?.bytes;
+				const loaded = yield* Effect.forEach(
+					input.runIds,
+					Effect.fnUntraced(
+						function* (runId) {
+							const scope = { runId, userId: input.userId };
+							const source = copyOf(runId, SOURCE_CAPTURE);
+							const envelope = copyOf(runId, ENVELOPE_CAPTURE);
+							return source && envelope
+								? {
+										runId,
+										state: yield* decodeState(yield* decrypt(scope, source)),
+										envelope: yield* decodeEnvelope(yield* decrypt(scope, envelope)),
+									}
+								: null;
+						},
+						Effect.orElseSucceed(() => null),
+					),
 				);
-				return yield* Schema.decodeEffect(Schema.fromJsonString(AdmittedEnvelope))(
-					yield* (yield* keys.load).decryptWithSubkey(encryptionPurpose, envelope, scope),
-				);
+				return new Map(loaded.flatMap((waiting) => (waiting ? [[waiting.runId, waiting]] : [])));
 			});
 			/** What the source handle reads: the admitted source payload, and for an integration run its delivery. */
 			const materializePayload = Effect.fn("ImportSourceStateStore.materializePayload")(function* (
@@ -170,7 +198,7 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 							};
 				return yield* payloads.writeTemporary(new TextEncoder().encode(stableStringify(payload)));
 			});
-			return { load, store, loadEnvelope, sealEnvelope, materializePayload };
+			return { load, store, loadWaiting, sealEnvelope, materializePayload };
 		}),
 	},
 ) {

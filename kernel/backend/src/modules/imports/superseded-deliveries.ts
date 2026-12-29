@@ -69,18 +69,6 @@ export class SupersededDeliveries extends Context.Service<SupersededDeliveries>(
 					? yield* findRevisionScript(active.revisionId, declared.supersede)
 					: null;
 			});
-			const readDelivery = Effect.fnUntraced(function* (scope: IngestionScope) {
-				const envelope = yield* states.loadEnvelope(scope);
-				const { integration } = (yield* states.load(scope)).executionSettings;
-				return integration
-					? {
-							...envelope,
-							id: scope.runId,
-							minimumProgress: integration.minimumProgress,
-							maximumProgress: integration.maximumProgress,
-						}
-					: null;
-			});
 			/**
 			 * Reads the waiting deliveries that fit one call, up to the first that can't be shown: a rule that
 			 * compares neighbours must not see two that aren't. An encrypted envelope is a third larger than the
@@ -99,12 +87,24 @@ export class SupersededDeliveries extends Context.Service<SupersededDeliveries>(
 						byteSize <= DELIVERY_BYTES &&
 						(bytes += byteSize) <= DELIVERIES_BYTES,
 				);
-				const deliveries = yield* Effect.forEach(
-					fitting,
-					({ runId }) =>
-						readDelivery({ runId, userId: input.userId }).pipe(Effect.orElseSucceed(() => null)),
-					{ concurrency: 8 },
-				);
+				if (fitting.length < 2) {
+					return [];
+				}
+				const runIds = fitting.map(({ runId }) => runId);
+				const loaded = yield* states.loadWaiting({ runIds, userId: input.userId });
+				const deliveries = runIds.map((id) => {
+					const delivery = loaded.get(id);
+					const integration = delivery?.state.executionSettings.integration;
+					return delivery && integration
+						? {
+								id,
+								rawBody: delivery.envelope.rawBody,
+								contentType: delivery.envelope.contentType,
+								minimumProgress: integration.minimumProgress,
+								maximumProgress: integration.maximumProgress,
+							}
+						: null;
+				});
 				return Arr.takeWhile(deliveries, (delivery) => delivery !== null);
 			});
 			/** Drops what the deliveries behind `scope`, whose turn it is, supersede. */

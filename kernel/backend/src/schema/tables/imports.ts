@@ -230,7 +230,7 @@ export const importItem = snakeCase.table(
 	"import_item",
 	{
 		id: text().notNull(),
-		/** Base64 of a small payload not yet published, so a restart can write it again. */
+		/** Base64 of a small payload that is not yet published, so a restart can write it again, or that a waiting delivery keeps. */
 		recoveryBytes: text(),
 		operationIds: text().array(),
 		/** A batch's result for later chunks, once applied. */
