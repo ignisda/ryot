@@ -2,7 +2,7 @@ import { integrationWebhookUrl } from "@ryot-io/contract/modules/integrations/sc
 import { definitionOwner } from "@ryot-io/contract/modules/plugins/references";
 import { EventSchemaSlug, IntegrationId } from "@ryot-io/contract/schema/brands";
 import { webRequest } from "@ryot-io/testing/web-request";
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 
 import {
 	createAuthenticatedClient,
@@ -11,6 +11,7 @@ import {
 	getIntegration,
 	listEventsForEntity,
 	listEventSlugs,
+	listIntegrationImportRuns,
 	markEntityPopulated,
 	pollImportRunUntilTerminal,
 	pollUntil,
@@ -228,6 +229,67 @@ describe("Webhook routes", () => {
 });
 
 describe("Progress normalization", () => {
+	it.live("catches up with a busy server and dates the finished play when it arrived", () =>
+		Effect.gen(function* () {
+			const { client } = yield* createAuthenticatedClient();
+			const integration = yield* createIntegration(client, {
+				providerSpecifics: { kind: "jellyfin_sink" },
+				provider: {
+					slug: "jellyfin_sink",
+					owner: definitionOwner((yield* mediaFixtureInstallation(client.target)).id),
+				},
+			});
+			const { tmdbId, episodeId } = yield* seedGlobalShowEpisodeTree(client, {
+				showName: "Jellyfin Backlog Show",
+			});
+			const deliver = (percent: number) =>
+				postIntegrationWebhook(client, integration, {
+					SeasonNumber: 1,
+					EpisodeNumber: 2,
+					RunTimeTicks: 100,
+					ItemType: "Episode",
+					SeriesProvider_tmdb: tmdbId,
+					PlaybackPositionTicks: percent,
+					PlayedToCompletion: percent === 100,
+					NotificationType: percent === 100 ? "PlaybackStop" : "PlaybackProgress",
+				}).pipe(Effect.map(({ runId }) => requirePresent(runId, "Expected runId from webhook")));
+			const positions = yield* Effect.forEach(
+				Array.from({ length: 20 }, (_, index) => 10 + index * 3),
+				deliver,
+			);
+			const sentAt = yield* Clock.currentTimeMillis;
+			const finished = yield* deliver(100);
+			const receivedBy = yield* Clock.currentTimeMillis;
+			const run = yield* pollImportRunUntilTerminal(client, finished, { timeoutMs: 120_000 });
+			expect(run).toMatchObject({ status: "completed", failureReason: null });
+
+			const kept = (yield* listIntegrationImportRuns(
+				client,
+				integration.id,
+				undefined,
+				100,
+			)).items.map(({ id }) => id);
+			expect(
+				[positions[0], positions.at(-1), finished].filter(
+					(id) => !kept.some((keptId) => keptId === id),
+				),
+			).toEqual([]);
+			expect(kept.length).toBeLessThan(positions.length);
+
+			const completion = yield* waitForEventWithSchema(client, episodeId, "complete");
+			const completedAt = Date.parse(completion.occurredAt);
+			expect(completedAt).toBeGreaterThanOrEqual(sentAt);
+			expect(completedAt).toBeLessThanOrEqual(receivedBy);
+			const progress = yield* listEventsForEntity(client, episodeId, undefined, 20, {
+				eventSchemaSlug: "progress",
+			});
+			expect(progress.map(({ properties }) => properties)).toMatchObject([
+				{ progressPercent: 100 },
+				{ progressPercent: 10 },
+			]);
+		}),
+	);
+
 	it.live("flushes only the latest pending progress and records completion inside the window", () =>
 		Effect.gen(function* () {
 			const { client } = yield* createAuthenticatedClient();
