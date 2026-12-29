@@ -12,12 +12,11 @@ export default defineOperation({
 	name: "Emby sink",
 	slug: definitionSlug,
 	output: IntegrationArtifactOutput,
-	run: (input, host, execution) =>
+	run: (input, host) =>
 		captureMediaServer(
 			definitionSlug,
 			{ provider: "Emby", database: "tmdb", findShow: (payload) => findEmbyShow(payload, host) },
 			input,
 			host,
-			execution,
 		),
 });

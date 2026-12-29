@@ -34,7 +34,7 @@ export function* collectMediaIntegrationWindows(
 			source,
 			carry
 				? { ingestionArtifacts: { runId: input.runId, captures: { carry } } }
-				: { artifactHandle: input.sourcePayloadHandle },
+				: { receivedAt: input.command.occurredAt, artifactHandle: input.sourcePayloadHandle },
 		);
 		const prefix = `integration-source-${page}`;
 		sourceFailure = collected.sourceFailure;

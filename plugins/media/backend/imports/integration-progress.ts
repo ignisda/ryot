@@ -165,27 +165,28 @@ export const admitIntegrationProgress = (input: MediaImportWriteChunkInput, host
 					if (latestComparable === (position ?? progressPercent)) {
 						return { reason: "duplicate_progress" };
 					}
-					const now = yield* DateTime.nowAsDate;
 					if (completion) {
 						const config = yield* host.getPluginConfig({
 							optional: ["progressUpdateThresholdHours"],
 						});
 						const hours = toFiniteNumber(config["progressUpdateThresholdHours"]);
 						const thresholdSeconds = hours !== null && hours > 0 ? Math.round(hours * 3600) : 7200;
-						const latestCompletion = matchingEvents.find((item) => {
+						const finishedAt = eventTimestamp(event.occurredAt);
+						const finishedNearby = matchingEvents.some((item) => {
 							const properties = jsonObject(item.properties);
-							return properties !== null && toFiniteNumber(properties["progressPercent"]) === 100;
+							return (
+								properties !== null &&
+								toFiniteNumber(properties["progressPercent"]) === 100 &&
+								Math.abs(finishedAt - eventTimestamp(item.occurredAt)) <= thresholdSeconds * 1000
+							);
 						});
-						if (
-							latestCompletion &&
-							now.getTime() - eventTimestamp(latestCompletion.occurredAt) <= thresholdSeconds * 1000
-						) {
+						if (finishedNearby) {
 							return { reason: "completed_recently" };
 						}
 					}
 					pending.set(fingerprint, [
 						...(pending.get(fingerprint) ?? []),
-						{ ...admitted, createdAt: now.toISOString() },
+						{ ...admitted, createdAt: (yield* DateTime.nowAsDate).toISOString() },
 					]);
 					return {
 						reason: normalize ? "normalized_completion" : "admitted",

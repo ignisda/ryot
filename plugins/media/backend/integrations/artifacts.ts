@@ -25,13 +25,18 @@ export const captureIntegrationRecords = Effect.fn(function* (
 		advancedAt: DateTime.formatIso(yield* DateTime.now),
 	};
 });
-/** Runs a sink's adapter on its delivery. Deliveries need no confirmation of what was applied. */
+/** Runs a sink's adapter on its delivery and when it arrived. Deliveries need no confirmation of what was applied. */
 export const captureSinkRecords = <Failure, Requirements>(
 	source: string,
 	input: typeof SinkInput.Type,
-	collect: Effect.Effect<MediaIntegrationAdapterResult, Failure, Requirements>,
+	collect: (
+		receivedAt: string,
+	) => Effect.Effect<MediaIntegrationAdapterResult, Failure, Requirements>,
 ) =>
-	("ingestionConfirmation" in input ? Effect.succeed(emptyResult()) : collect).pipe(
+	("ingestionConfirmation" in input
+		? Effect.succeed(emptyResult())
+		: collect(input.receivedAt)
+	).pipe(
 		Effect.flatMap((result) => captureIntegrationRecords(source, result)),
 		Effect.map((output) => ({ output })),
 	);

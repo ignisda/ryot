@@ -374,25 +374,28 @@ it.live.each([
 	{ minutes: 30, suppressed: true, threshold: "invalid" },
 	{ minutes: 30, threshold: 0, suppressed: true },
 ])(
-	"debounces against committed history: $minutes minutes, threshold $threshold",
+	"debounces plays finished close to each other, however late they are applied: $minutes minutes, threshold $threshold",
 	({ minutes, threshold, suppressed }) =>
 		Effect.gen(function* () {
-			const now = yield* DateTime.now;
+			const finishedAt = DateTime.makeUnsafe("2026-01-01T12:00:00.000Z");
 			const { host } = createHost({
 				threshold,
 				events: [
 					eventRecord({
-						occurredAt: DateTime.formatIso(DateTime.subtract(now, { minutes })),
+						occurredAt: DateTime.formatIso(DateTime.subtract(finishedAt, { minutes })),
 						properties: { integrationSourceKey, consumedOn: ["Plex"], progressPercent: 100 },
 					}),
 					eventRecord({
-						occurredAt: DateTime.formatIso(DateTime.subtract(now, { minutes: 1 })),
+						occurredAt: DateTime.formatIso(DateTime.subtract(finishedAt, { minutes: 1 })),
 						properties: { progressPercent: 50, integrationSourceKey, consumedOn: ["Plex"] },
 					}),
 				],
 			});
 			const result = yield* admitIntegrationProgress(
-				input({ consumedOn: ["Plex"], progressPercent: 100 }),
+				input(
+					{ consumedOn: ["Plex"], progressPercent: 100 },
+					{ occurredAt: DateTime.formatIso(finishedAt) },
+				),
 				host,
 			);
 			expect(result.entityGroups[0]?.events).toHaveLength(suppressed ? 0 : 1);

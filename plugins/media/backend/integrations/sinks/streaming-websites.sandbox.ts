@@ -66,9 +66,7 @@ export default defineOperation({
 	name: "Streaming websites sink",
 	output: IntegrationArtifactOutput,
 	run: (input) =>
-		captureSinkRecords(
-			definitionSlug,
-			input,
+		captureSinkRecords(definitionSlug, input, () =>
 			Effect.gen(function* () {
 				const { observations } = yield* readBrowserDelivery;
 				const groups = yield* Effect.forEach(observations, watched);

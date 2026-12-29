@@ -1,4 +1,3 @@
-import { executionStartedAt } from "@ryot-io/plugin-backend-sdk/core";
 import { readWebhookDelivery } from "@ryot-io/plugin-backend-sdk/imports";
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
@@ -7,6 +6,7 @@ import { catalogMessage } from "../../../shared/messages.generated";
 import { captureSinkRecords } from "../artifacts";
 import { IntegrationArtifactOutput } from "../schemas";
 import { failureResult, progressResult, showEpisodeRef, SinkInput } from "../shared";
+import type { PlaybackPosition } from "./shared";
 
 const definitionSlug = "integration.kodi";
 
@@ -24,33 +24,52 @@ const PlaybackPayload = Schema.Struct({
 
 const decodePlayback = Schema.decodeEffect(Schema.fromJsonString(PlaybackPayload));
 
+/** The play a payload reports, or the failure of a payload that reports none. */
+const readPlayback = (payload: typeof PlaybackPayload.Type) => {
+	const { lot, progress } = payload;
+	const id = String(payload.identifier ?? "").trim();
+	if (!id) {
+		return failureResult(
+			catalogMessage("integration.webhook.missing-identifier", { provider, database: "TMDB" }),
+		);
+	}
+	const episode =
+		lot === "show"
+			? showEpisodeRef(
+					payload.show_season_number ?? undefined,
+					payload.show_episode_number ?? undefined,
+				)
+			: undefined;
+	return lot === "show" && !episode
+		? failureResult(catalogMessage("integration.webhook.missing-episode", { provider }))
+		: { id, lot, episode, progress };
+};
+
+/** The position a delivery reports, or null when it names no title. */
+export const kodiPosition = (rawBody: string) =>
+	decodePlayback(rawBody).pipe(
+		Effect.map((payload): null | PlaybackPosition => {
+			const playback = readPlayback(payload);
+			return "id" in playback
+				? { percent: playback.progress, title: [playback.id, playback.lot, playback.episode] }
+				: null;
+		}),
+	);
+
 export const parseKodi = (rawBody: string, occurredAt: string) =>
 	decodePlayback(rawBody).pipe(
 		Effect.map((payload) => {
-			const id = String(payload.identifier ?? "").trim();
-			if (!id) {
-				return failureResult(
-					catalogMessage("integration.webhook.missing-identifier", { provider, database: "TMDB" }),
-				);
-			}
-			const locator =
-				payload.lot === "show"
-					? showEpisodeRef(
-							payload.show_season_number ?? undefined,
-							payload.show_episode_number ?? undefined,
-						)
-					: undefined;
-			if (payload.lot === "show" && !locator) {
-				return failureResult(catalogMessage("integration.webhook.missing-episode", { provider }));
-			}
-			return progressResult({
-				occurredAt,
-				externalId: id,
-				episode: locator,
-				lot: payload.lot,
-				consumedOn: provider,
-				progressPercent: payload.progress,
-			});
+			const playback = readPlayback(payload);
+			return "id" in playback
+				? progressResult({
+						occurredAt,
+						lot: playback.lot,
+						consumedOn: provider,
+						externalId: playback.id,
+						episode: playback.episode,
+						progressPercent: playback.progress,
+					})
+				: playback;
 		}),
 		Effect.orElseSucceed(() =>
 			failureResult(catalogMessage("integration.webhook.invalid-payload", { provider })),
@@ -62,13 +81,10 @@ export default defineOperation({
 	name: "Kodi sink",
 	slug: definitionSlug,
 	output: IntegrationArtifactOutput,
-	run: (input, host, execution) =>
-		captureSinkRecords(
-			definitionSlug,
-			input,
+	run: (input, host) =>
+		captureSinkRecords(definitionSlug, input, (occurredAt) =>
 			Effect.gen(function* () {
 				const delivery = yield* readWebhookDelivery;
-				const occurredAt = yield* executionStartedAt(execution);
 				yield* host.getCurrentIntegration();
 				return yield* parseKodi(delivery.rawBody, occurredAt);
 			}),

@@ -18,12 +18,13 @@ import { type IntegrationTestScript, runIntegrationTestScript } from "../artifac
 import type { SinkInput } from "../shared";
 import jellyfinTmdbDefinition from "./jellyfin-tmdb.sandbox";
 import jellyfinTvdbDefinition from "./jellyfin-tvdb.sandbox";
-import { parseKodi } from "./kodi.sandbox";
+import kodiDefinition, { parseKodi } from "./kodi.sandbox";
 import plexDefinition from "./plex.sandbox";
 import streamingDefinition from "./streaming-websites.sandbox";
 
 const plexManifest = plexDefinition.manifest;
 
+const receivedAt = "2025-12-31T21:00:00.000Z";
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const delivered = (rawBody: string, contentType = "application/json") => ({ rawBody, contentType });
 
@@ -36,7 +37,7 @@ const runSink = <Host, Failure>(
 		Effect.flatMap((stored) =>
 			runIntegrationTestScript(
 				script,
-				{ artifactHandle: "delivery" },
+				{ receivedAt, artifactHandle: "delivery" },
 				host,
 				execution,
 				new TextEncoder().encode(stored),
@@ -567,6 +568,36 @@ const plexEpisode = (Guid: Array<{ id: string }>) => ({
 		grandparentTitle: "Foundation",
 	},
 });
+
+it.live("dates a play by when its delivery arrived, however late it is applied", () =>
+	Effect.gen(function* () {
+		const results = [
+			yield* runJellyfin({
+				ItemType: "Movie",
+				RunTimeTicks: 100,
+				Provider_tmdb: "27205",
+				PlaybackPositionTicks: 50,
+				NotificationType: "PlaybackProgress",
+			}),
+			yield* runPlex({
+				event: "media.scrobble",
+				Metadata: { type: "movie", Guid: [{ id: "tmdb://27205" }] },
+			}),
+			yield* runSink(
+				kodiDefinition,
+				delivered(yield* encodeJson({ progress: 50, lot: "movie", identifier: "27205" })),
+				defineSandboxTestHost(kodiDefinition.manifest, {
+					getCurrentIntegration: () => hostSuccess(integrationRecord({ provider: "kodi" })),
+				}),
+			),
+		];
+		expect(results.map(({ entityGroups }) => entityGroups[0]?.events[0]?.occurredAt)).toEqual([
+			receivedAt,
+			receivedAt,
+			receivedAt,
+		]);
+	}),
+);
 
 describe("Plex sink", () => {
 	it.live.each([undefined, 90])("treats scrobble with offset %s as complete", (viewOffset) =>

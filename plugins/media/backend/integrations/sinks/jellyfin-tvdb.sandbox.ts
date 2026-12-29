@@ -12,7 +12,7 @@ export default defineOperation({
 	slug: definitionSlug,
 	name: "Jellyfin sink with TVDB",
 	output: IntegrationArtifactOutput,
-	run: (input, host, execution) =>
+	run: (input, host) =>
 		captureMediaServer(
 			definitionSlug,
 			{
@@ -22,6 +22,5 @@ export default defineOperation({
 			},
 			input,
 			host,
-			execution,
 		),
 });

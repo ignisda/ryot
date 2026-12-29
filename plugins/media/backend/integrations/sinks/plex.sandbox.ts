@@ -1,4 +1,3 @@
-import { executionStartedAt } from "@ryot-io/plugin-backend-sdk/core";
 import { readWebhookDelivery } from "@ryot-io/plugin-backend-sdk/imports";
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
@@ -52,13 +51,10 @@ export default defineOperation({
 	name: "Plex sink",
 	slug: definitionSlug,
 	output: IntegrationArtifactOutput,
-	run: (input, host, execution) =>
-		captureSinkRecords(
-			definitionSlug,
-			input,
+	run: (input, host) =>
+		captureSinkRecords(definitionSlug, input, (occurredAt) =>
 			Effect.gen(function* () {
 				const delivery = yield* readWebhookDelivery;
-				const occurredAt = yield* executionStartedAt(execution);
 				const integration = yield* host.getCurrentIntegration();
 				const body = multipartPayload(delivery.rawBody, delivery.contentType);
 				if (body === null) {

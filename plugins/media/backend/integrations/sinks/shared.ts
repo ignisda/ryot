@@ -1,8 +1,4 @@
-import {
-	type ExecutionMetadata,
-	executionStartedAt,
-	type ScriptHost,
-} from "@ryot-io/plugin-backend-sdk/core";
+import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import { readWebhookDelivery } from "@ryot-io/plugin-backend-sdk/imports";
 import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
@@ -71,13 +67,93 @@ const jellyfinCompletion = (payload: unknown) => {
 	);
 };
 
+/** How far someone got in the title that `title` identifies among an integration's deliveries. */
+export type PlaybackPosition = { readonly percent: number; readonly title: readonly unknown[] };
+
+type MediaServerProvider = "Emby" | "Jellyfin";
+
 type MediaServer = {
 	readonly database: "tmdb" | "tvdb";
-	readonly provider: "Emby" | "Jellyfin";
+	readonly provider: MediaServerProvider;
 	readonly findShow: (
 		payload: unknown,
 	) => Effect.Effect<string | undefined, { readonly message: string }>;
 };
+
+const mediaServerUser = (payload: unknown) =>
+	firstPathText(payload, [["NotificationUsername"], ["Username"], ["User", "Name"]]);
+
+const mediaServerLabel = (payload: unknown, lot: "show" | "movie") =>
+	nestedString(payload, lot === "show" ? ["SeriesName", "Name", "Title"] : ["Name", "Title"]);
+
+/** The play a payload reports, or the result of a payload that reports none. */
+const readPlayback = (provider: MediaServerProvider, payload: unknown) => {
+	const completed = provider === "Jellyfin" ? jellyfinCompletion(payload) : false;
+	if (completed === null) {
+		return emptyResult();
+	}
+	const itemType = (
+		firstPathText(payload, [["ItemType"], ["Item", "Type"]]) ??
+		(provider === "Emby" ? nestedString(payload, ["ItemType", "Type", "MediaType"]) : undefined)
+	)?.toLowerCase();
+	if (itemType !== "movie" && itemType !== "episode") {
+		return provider === "Jellyfin"
+			? emptyResult()
+			: failureResult(catalogMessage("integration.webhook.unsupported-media", { provider }));
+	}
+	const percent = completed
+		? 100
+		: progressPercent(
+				nestedNumber(
+					payload,
+					provider === "Jellyfin" ? ["PlaybackPositionTicks", "PositionTicks"] : ["PositionTicks"],
+				),
+				nestedNumber(payload, ["RunTimeTicks"]),
+			);
+	if (percent === undefined) {
+		return failureResult(catalogMessage("integration.webhook.missing-timing", { provider }));
+	}
+	if (itemType === "movie") {
+		return { percent, lot: "movie" as const };
+	}
+	const episode = showEpisodeRef(
+		nestedNumber(payload, [
+			"ParentIndexNumber",
+			"SeasonNumber",
+			"SeasonNumber00",
+			"SeasonNumber000",
+		]),
+		nestedNumber(payload, ["IndexNumber", "EpisodeNumber", "EpisodeNumber00", "EpisodeNumber000"]),
+	);
+	return episode
+		? { percent, episode, lot: "show" as const }
+		: failureResult(catalogMessage("integration.webhook.missing-episode", { provider }));
+};
+
+const decodePayload = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+/** The position a delivery reports, or null when it names no title and position. */
+export const mediaServerPosition = (provider: MediaServerProvider, rawBody: string) =>
+	decodePayload(rawBody).pipe(
+		Effect.map((payload): null | PlaybackPosition => {
+			const playback = readPlayback(provider, payload);
+			const label = "lot" in playback ? mediaServerLabel(payload, playback.lot) : undefined;
+			return "lot" in playback && label
+				? {
+						percent: playback.percent,
+						title: [
+							label,
+							playback.lot,
+							playback.episode,
+							mediaServerUser(payload),
+							firstPathText(payload, [["ItemId"], ["Item", "Id"]]),
+							nestedString(payload, ["Provider_tmdb", "tmdb"]),
+							nestedString(payload, ["Provider_tvdb", "tvdb"]),
+						],
+					}
+				: null;
+		}),
+	);
 
 export const parseMediaServer = (
 	{ database, findShow, provider }: MediaServer,
@@ -85,60 +161,26 @@ export const parseMediaServer = (
 	integrationSpecifics: unknown,
 	occurredAt: string,
 ) =>
-	Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(rawBody).pipe(
+	decodePayload(rawBody).pipe(
 		Effect.flatMap((payload) =>
 			Effect.gen(function* () {
-				const completed = provider === "Jellyfin" ? jellyfinCompletion(payload) : false;
-				if (completed === null) {
-					return emptyResult();
-				}
-				const itemType = (
-					firstPathText(payload, [["ItemType"], ["Item", "Type"]]) ??
-					(provider === "Emby"
-						? nestedString(payload, ["ItemType", "Type", "MediaType"])
-						: undefined)
-				)?.toLowerCase();
-				let entitySchemaSlug: null | "show" | "movie" = null;
-				if (itemType === "movie") {
-					entitySchemaSlug = "movie";
-				}
-				if (itemType === "episode") {
-					entitySchemaSlug = "show";
-				}
-				if (!entitySchemaSlug) {
-					return provider === "Jellyfin"
-						? emptyResult()
-						: failureResult(catalogMessage("integration.webhook.unsupported-media", { provider }));
-				}
 				const settings = asRecord(integrationSpecifics);
 				const configuredUsername =
 					typeof settings?.["username"] === "string" ? settings["username"].trim() : "";
-				if (provider === "Jellyfin" && configuredUsername) {
-					const username = firstPathText(payload, [
-						["NotificationUsername"],
-						["Username"],
-						["User", "Name"],
-					]);
-					if (username !== configuredUsername) {
-						return emptyResult();
-					}
+				if (
+					provider === "Jellyfin" &&
+					configuredUsername &&
+					mediaServerUser(payload) !== configuredUsername
+				) {
+					return emptyResult();
 				}
-				const percent = completed
-					? 100
-					: progressPercent(
-							nestedNumber(
-								payload,
-								provider === "Jellyfin"
-									? ["PlaybackPositionTicks", "PositionTicks"]
-									: ["PositionTicks"],
-							),
-							nestedNumber(payload, ["RunTimeTicks"]),
-						);
-				if (percent === undefined) {
-					return failureResult(catalogMessage("integration.webhook.missing-timing", { provider }));
+				const playback = readPlayback(provider, payload);
+				if (!("lot" in playback)) {
+					return playback;
 				}
+				const { lot, percent, episode } = playback;
 				const id =
-					entitySchemaSlug === "show"
+					lot === "show"
 						? yield* findShow(payload).pipe(
 								Effect.orElseSucceed(() =>
 									failureResult(
@@ -156,49 +198,24 @@ export const parseMediaServer = (
 				}
 				if (!id) {
 					return failureResult(
-						provider === "Emby" && entitySchemaSlug === "show"
+						provider === "Emby" && lot === "show"
 							? catalogMessage("integration.webhook.lookup-failed", { provider, database: "TMDB" })
 							: catalogMessage("integration.webhook.missing-identifier", {
 									provider,
 									database: database.toUpperCase(),
 								}),
-						entitySchemaSlug === "show" ? "provider_resolution" : "input_transformation",
+						lot === "show" ? "provider_resolution" : "input_transformation",
 					);
 				}
-				const label =
-					nestedString(
-						payload,
-						entitySchemaSlug === "show" ? ["SeriesName", "Name", "Title"] : ["Name", "Title"],
-					) ?? id;
-				const locator =
-					entitySchemaSlug === "show"
-						? showEpisodeRef(
-								nestedNumber(payload, [
-									"ParentIndexNumber",
-									"SeasonNumber",
-									"SeasonNumber00",
-									"SeasonNumber000",
-								]),
-								nestedNumber(payload, [
-									"IndexNumber",
-									"EpisodeNumber",
-									"EpisodeNumber00",
-									"EpisodeNumber000",
-								]),
-							)
-						: undefined;
-				if (entitySchemaSlug === "show" && !locator) {
-					return failureResult(catalogMessage("integration.webhook.missing-episode", { provider }));
-				}
 				return progressResult({
-					label,
+					lot,
+					episode,
 					database,
 					occurredAt,
 					externalId: id,
-					episode: locator,
 					consumedOn: provider,
-					lot: entitySchemaSlug,
 					progressPercent: percent,
+					label: mediaServerLabel(payload, lot) ?? id,
 				});
 			}),
 		),
@@ -212,14 +229,10 @@ export const captureMediaServer = (
 	server: MediaServer,
 	input: typeof SinkInput.Type,
 	host: Pick<ScriptHost, "getCurrentIntegration">,
-	execution: ExecutionMetadata,
 ) =>
-	captureSinkRecords(
-		source,
-		input,
+	captureSinkRecords(source, input, (occurredAt) =>
 		Effect.gen(function* () {
 			const delivery = yield* readWebhookDelivery;
-			const occurredAt = yield* executionStartedAt(execution);
 			const integration = yield* host.getCurrentIntegration();
 			return yield* parseMediaServer(
 				server,
