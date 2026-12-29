@@ -19,7 +19,7 @@ import {
 } from "~/fixtures/kernel";
 import {
 	findMediaEntitySchema,
-	queryInMediaLibraryRelationship,
+	listLibraryMemberships,
 	seedGlobalShowEpisodeTree,
 	seedMediaEntity,
 } from "~/fixtures/plugins/media";
@@ -81,10 +81,7 @@ describe("Watcharr Show Import E2E (episode resolution)", () => {
 					}),
 				);
 				const completedRun = yield* pollImportRunUntilTerminal(client, created.id);
-				const membership = yield* queryInMediaLibraryRelationship(client, showId, "show");
-				expect(
-					membership.data.entity?.type === "rows" ? membership.data.entity.items : [],
-				).toHaveLength(1);
+				expect(yield* listLibraryMemberships(client, showId, "show")).toHaveLength(1);
 
 				expect(completedRun).toMatchObject({ status: "completed", failureReason: null });
 				expect(completedRun.activities.every(({ state }) => state === "completed")).toBe(true);

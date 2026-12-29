@@ -10,36 +10,28 @@ import {
 	and,
 	column,
 	defineRecipe,
-	descending,
-	document,
 	eq,
-	field,
 	literal,
-	rows,
 	selectedAggregate,
+	selectedField,
+	selectedRows,
 	table,
 } from "@ryot-io/ryotql";
+import { IsoDateString } from "@ryot-io/ryotql-recipes/codecs";
+import { eventOrderDescending } from "@ryot-io/ryotql-recipes/events";
 import {
 	foldStatusMeasures,
 	projectionProcessingState,
 } from "@ryot-io/ryotql-recipes/projection-status";
-import { Effect, Result } from "effect";
+import { Effect, Result, Schema } from "effect";
 
 import { manifestText } from "~/fixtures/kernel/manifest-text";
-import { requireObjectRecord } from "~/support/assertions";
 import { expect } from "~/support/effect-test";
 
 import type { Client } from "./auth";
 import { createEntity } from "./entities";
 import { pollUntil } from "./polling";
-import {
-	executeRyotQL,
-	executeRyotQLRecipe,
-	requireRows,
-	requireRyotQLDate,
-	requireRyotQLText,
-	requireRyotQLValue,
-} from "./ryotql";
+import { executeRyotQLRecipe, PropertyRecord } from "./ryotql";
 import { testPluginEntitySchema } from "./test-plugin";
 
 const eventProjectionsRecipe = (() => {
@@ -90,6 +82,31 @@ export const createRatedItem = (client: Client, pluginId: PluginId) =>
 		}),
 	);
 
+const entityEventsRecipe = (entityId: string, eventSchemaSlug: string | undefined) => {
+	const event = table("event", "event");
+	return defineRecipe({
+		map: ({ events }) => Result.succeed(events.items),
+		queries: {
+			events: selectedRows(event, {
+				orderBy: eventOrderDescending(event),
+				where: and(
+					eq(column(event, "entityId"), literal(entityId)),
+					...(eventSchemaSlug
+						? [eq(column(event, "eventSchemaSlug"), literal(eventSchemaSlug))]
+						: []),
+				),
+				selection: {
+					id: selectedField(column(event, "id"), EventId),
+					occurredAt: selectedField(column(event, "occurredAt"), IsoDateString),
+					properties: selectedField(column(event, "properties"), PropertyRecord),
+					eventSchemaSlug: selectedField(column(event, "eventSchemaSlug"), EventSchemaSlug),
+					sessionEntityId: selectedField(column(event, "sessionEntityId"), Schema.NullOr(EntityId)),
+				},
+			}),
+		},
+	});
+};
+
 export const listEventsForEntity = (
 	client: Client,
 	entityId: string,
@@ -97,54 +114,12 @@ export const listEventsForEntity = (
 	limit: number,
 	options: { eventSchemaSlug?: string } = {},
 ) =>
-	Effect.gen(function* () {
-		const event = table("event", "event");
-		const entityPredicate = eq(column(event, "entityId"), literal(entityId));
-		const where = options.eventSchemaSlug
-			? and(entityPredicate, eq(column(event, "eventSchemaSlug"), literal(options.eventSchemaSlug)))
-			: entityPredicate;
-		const result = yield* executeRyotQL(client, {
-			pages: { events: { after: after } },
-			source: {
-				kind: "inline",
-				document: document({
-					events: rows(event, {
-						limit,
-						where,
-						orderBy: [
-							descending(column(event, "occurredAt")),
-							descending(column(event, "createdAt")),
-							descending(column(event, "id")),
-						],
-						fields: [
-							field("id", column(event, "id")),
-							field("occurredAt", column(event, "occurredAt")),
-							field("properties", column(event, "properties")),
-							field("eventSchemaSlug", column(event, "eventSchemaSlug")),
-							field("sessionEntityId", column(event, "sessionEntityId")),
-						],
-					}),
-				}),
-			},
-		});
-		const events = requireRows(result.data.events, "events");
-
-		return events.items.map((item) => {
-			const properties = requireRyotQLValue(item, "properties");
-			const sessionEntityId = requireRyotQLValue(item, "sessionEntityId");
-			if (sessionEntityId !== null && typeof sessionEntityId !== "string") {
-				throw new Error("Expected event sessionEntityId to be text or null");
-			}
-			return {
-				id: EventId.make(requireRyotQLText(item, "id")),
-				occurredAt: requireRyotQLDate(item, "occurredAt"),
-				properties: requireObjectRecord(properties, "Event properties must be an object"),
-				eventSchemaSlug: EventSchemaSlug.make(requireRyotQLText(item, "eventSchemaSlug")),
-				sessionEntityId:
-					typeof sessionEntityId === "string" ? EntityId.make(sessionEntityId) : undefined,
-			};
-		});
-	});
+	executeRyotQLRecipe(
+		client,
+		entityEventsRecipe(entityId, options.eventSchemaSlug),
+		{},
+		{ pages: { events: { after, limit } } },
+	);
 
 export const waitForEventWithSchema = (client: Client, entityId: string, eventSchemaSlug: string) =>
 	pollUntil(

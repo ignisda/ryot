@@ -1,6 +1,5 @@
 import type { ContractPayload } from "@ryot-io/contract/client";
 import type { AuthoredPropertySchema } from "@ryot-io/contract/modules/plugins/manifest-text";
-import type { RowItem, RowsResult, RyotQLResult } from "@ryot-io/contract/modules/ryotql/language";
 import {
 	ExecutionRequest,
 	PluginExecutionRequest,
@@ -8,10 +7,15 @@ import {
 } from "@ryot-io/contract/modules/ryotql/request";
 import type { PluginId } from "@ryot-io/contract/schema/brands";
 import type { PropertySchema } from "@ryot-io/contract/schema/property-schema";
-import type { Recipe } from "@ryot-io/ryotql";
-import { Effect, Schema } from "effect";
+import {
+	type aggregate,
+	countAll,
+	defineRecipe,
+	type Recipe,
+	selectedAggregate,
+} from "@ryot-io/ryotql";
+import { Effect, Result, Schema } from "effect";
 
-import { requireString } from "~/support/assertions";
 import { getSharedHarnessTarget, type HarnessTarget } from "~/support/harness-target";
 
 import type { Client } from "./auth";
@@ -157,22 +161,14 @@ export const pluginRecipeExecutors = <Error, Requirements>(
 		}),
 	);
 
-export const requireRows = (result: undefined | RyotQLResult, key: string): RowsResult => {
-	if (result?.type !== "rows") {
-		throw new Error(`Expected '${key}' rows`);
-	}
-	return result;
-};
+export const PropertyRecord = Schema.Record(Schema.String, Schema.Unknown);
 
-export const requireRyotQLValue = (item: RowItem, key: string): unknown => {
-	if (!(key in item)) {
-		throw new Error(`Expected field '${key}'`);
-	}
-	return item[key];
-};
-
-export const requireRyotQLText = (item: RowItem, key: string) =>
-	requireString(requireRyotQLValue(item, key), `Expected '${key}' to contain text`);
-
-export const requireRyotQLDate = (item: RowItem, key: string) =>
-	requireString(requireRyotQLValue(item, key), `Expected '${key}' to contain a date`);
+/** Counts the rows of `from` that match. */
+export const countRecipe = (
+	from: Parameters<typeof aggregate>[0],
+	input: Pick<Parameters<typeof aggregate>[1], "joins" | "where">,
+) =>
+	defineRecipe({
+		map: ({ total }) => Result.succeed(total.count),
+		queries: { total: selectedAggregate(from, { ...input, measures: { count: countAll } }) },
+	});

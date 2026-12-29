@@ -17,7 +17,7 @@ import { deleteUserAndWait } from "~/fixtures/kernel/user-lifecycle";
 import { logMediaActivity } from "~/fixtures/plugins/media/activity-log";
 import { createBuiltinMediaLifecycleFixture } from "~/fixtures/plugins/media/events";
 import { waitForLibrarySummary } from "~/fixtures/plugins/media/library-summary";
-import { getMediaLibraryEntityId, insertLibraryMembership } from "~/fixtures/plugins/media/media";
+import { getMediaLibrary, insertLibraryMembership } from "~/fixtures/plugins/media/media";
 import { assertCompleted, requirePresent } from "~/support/assertions";
 import { expect, it } from "~/support/effect-test";
 import { nowIso } from "~/support/time";
@@ -191,8 +191,8 @@ it.live("retains Media consumption basis, calendar dates, undated progress and s
 		);
 		expect(sourceProgressEvents.map(({ properties }) => properties)).toEqual(facts.toReversed());
 		expect(sourceProgressEvents.map((event) => event.occurredAt)).toEqual(occurredAt.toReversed());
-		const sourceLibraryId = yield* getMediaLibraryEntityId(source.client);
-		const targetLibraryId = yield* getMediaLibraryEntityId(target.client);
+		const sourceLibraryId = (yield* getMediaLibrary(source.client)).id;
+		const targetLibraryId = (yield* getMediaLibrary(target.client)).id;
 		expect(targetLibraryId).not.toBe(sourceLibraryId);
 		const sourceLibraryEvents = yield* listEventsForEntity(
 			source.client,
@@ -205,9 +205,7 @@ it.live("retains Media consumption basis, calendar dates, undated progress and s
 		const archivedEvents = yield* readBackupSection(bytes, "events.ndjson");
 		expect(archivedEvents).toHaveLength(sourceEvents.length);
 		for (const event of sourceEvents) {
-			expect(archivedEvents).toContainEqual<unknown>(
-				objectContaining({ ...event, sessionEntityId: event.sessionEntityId ?? null }),
-			);
+			expect(archivedEvents).toContainEqual<unknown>(objectContaining(event));
 		}
 		yield* deleteUserAndWait(source.userId);
 		assertCompleted((yield* restoreBackup(target.client, bytes)).run, "Media consumption restore");
@@ -231,7 +229,7 @@ it.live("retains Media consumption basis, calendar dates, undated progress and s
 				id: anyOf(String),
 			})),
 		);
-		const restoredLibraryId = yield* getMediaLibraryEntityId(target.client);
+		const restoredLibraryId = (yield* getMediaLibrary(target.client)).id;
 		expect(restoredLibraryId).toBe(targetLibraryId);
 		const restoredLibraryEvents = yield* listEventsForEntity(
 			target.client,

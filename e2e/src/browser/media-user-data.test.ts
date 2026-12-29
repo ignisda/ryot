@@ -13,7 +13,7 @@ import { mediaPluginFrame } from "~/fixtures/plugins/media/frame";
 import {
 	insertLibraryMembership,
 	insertOwnedCopy,
-	queryInMediaLibraryRelationship,
+	listLibraryMemberships,
 	seedGlobalMovieWithCollection,
 	seedShow,
 } from "~/fixtures/plugins/media/media";
@@ -21,11 +21,6 @@ import { signInThroughHostedOAuth } from "~/support/browser";
 import { expect, it } from "~/support/effect-test";
 import { getFrontendUrl } from "~/support/harness-target";
 import { nowIso } from "~/support/time";
-
-const mediaLibraryRows = (client: Client, entityId: string, schemaSlug: string) =>
-	Effect.map(queryInMediaLibraryRelationship(client, entityId, schemaSlug), (result) =>
-		result.data.entity?.type === "rows" ? result.data.entity.items : [],
-	);
 
 const clickYourDataAction = (
 	media: Playwright.FrameLocator,
@@ -116,7 +111,7 @@ it.live("deletes media data and preserves metadata after reload", () =>
 			.getByText("83 / 100", { exact: true })
 			.waitFor({ state: "hidden" });
 		expect(yield* listEventsForEntity(client, seeded.movie.id, undefined, 100)).toEqual([]);
-		expect(yield* mediaLibraryRows(client, seeded.movie.id, seeded.schemaSlug)).toEqual([]);
+		expect(yield* listLibraryMemberships(client, seeded.movie.id, seeded.schemaSlug)).toEqual([]);
 		expect((yield* getEntity(client, seeded.movie.id)).properties).toMatchObject({
 			publishYear: 2020,
 			description: "Movie metadata remains after user data is removed.",
@@ -173,8 +168,10 @@ it.live("merges data through the same-schema entity picker and opens the destina
 				properties: event.properties,
 			});
 		}
-		expect(yield* mediaLibraryRows(client, source.movie.id, source.schemaSlug)).toEqual([]);
-		expect(yield* mediaLibraryRows(client, target.movie.id, source.schemaSlug)).toHaveLength(1);
+		expect(yield* listLibraryMemberships(client, source.movie.id, source.schemaSlug)).toEqual([]);
+		expect(yield* listLibraryMemberships(client, target.movie.id, source.schemaSlug)).toHaveLength(
+			1,
+		);
 		expect((yield* getEntity(client, source.movie.id)).properties).toMatchObject({
 			description: "Source metadata is unchanged.",
 		});
@@ -215,7 +212,7 @@ it.live("keeps an episodic mapping conflict visible without changing either show
 		const sourceEvents = yield* listEventsForEntity(client, source.episodeId(1, 2), undefined, 100);
 		const sourceRootEvents = yield* listEventsForEntity(client, source.show.id, undefined, 100);
 		const targetEvents = yield* listEventsForEntity(client, target.show.id, undefined, 100);
-		const targetMembership = yield* mediaLibraryRows(client, target.show.id, "show");
+		const targetMembership = yield* listLibraryMemberships(client, target.show.id, "show");
 		const page = yield* (yield* Playwright.Browser).newPage({
 			viewport: { width: 1280, height: 900 },
 		});
@@ -245,8 +242,10 @@ it.live("keeps an episodic mapping conflict visible without changing either show
 		expect(yield* listEventsForEntity(client, target.show.id, undefined, 100)).toEqual(
 			targetEvents,
 		);
-		expect(yield* mediaLibraryRows(client, source.show.id, "show")).toHaveLength(1);
-		expect(yield* mediaLibraryRows(client, source.episodeId(1, 2), "show-episode")).toHaveLength(1);
-		expect(yield* mediaLibraryRows(client, target.show.id, "show")).toEqual(targetMembership);
+		expect(yield* listLibraryMemberships(client, source.show.id, "show")).toHaveLength(1);
+		expect(
+			yield* listLibraryMemberships(client, source.episodeId(1, 2), "show-episode"),
+		).toHaveLength(1);
+		expect(yield* listLibraryMemberships(client, target.show.id, "show")).toEqual(targetMembership);
 	}).pipe(PlaywrightSpawner.withBrowser),
 );

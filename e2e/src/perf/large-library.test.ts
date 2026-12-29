@@ -1,15 +1,14 @@
-import type { Predicate } from "@ryot-io/contract/modules/ryotql/authored";
 import { EntityId, EventSchemaSlug } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { mediaPlugin } from "@ryot-io/media-plugin";
-import { aggregate, and, column, document, eq, literal, measure, table } from "@ryot-io/ryotql";
+import { and, column, eq, literal, table } from "@ryot-io/ryotql";
 import { randomUuid } from "@ryot-io/testing/random";
 import { Clock, Duration, Effect, Schema } from "effect";
 
 import {
 	createAuthenticatedClient,
 	getEntity,
-	getImportRun,
+	pollImportRunUntilTerminal,
 	shippedPluginTestProviders,
 	uploadImportFile,
 	waitForEventProjections,
@@ -18,7 +17,7 @@ import type { Client } from "~/fixtures/kernel/auth";
 import { markEntityPopulated, setEntityPopulatedAt } from "~/fixtures/kernel/entities";
 import { manifestText } from "~/fixtures/kernel/manifest-text";
 import { pollUntil } from "~/fixtures/kernel/polling";
-import { executeRyotQL, requireRyotQLValue } from "~/fixtures/kernel/ryotql";
+import { countRecipe, executeRyotQLRecipe } from "~/fixtures/kernel/ryotql";
 import {
 	findMediaEntitySchema,
 	mediaReferenceForEntity,
@@ -29,7 +28,7 @@ import {
 	requireMediaConsumptionGroup,
 	waitForMediaConsumptionReport,
 } from "~/fixtures/plugins/media/consumption";
-import { assertCompleted, requirePresent } from "~/support/assertions";
+import { assertCompleted } from "~/support/assertions";
 import { beforeAll, describe, expect, it, runPromise } from "~/support/effect-test";
 import { appendReport } from "~/support/perf";
 import { sourceLiteral } from "~/support/source-literal";
@@ -66,32 +65,6 @@ const longShow = (episodes: number) => `{
 }`;
 
 const day = (index: number) => new Date(Date.UTC(2000, 0, 1) + index * 86_400_000).toISOString();
-
-const countRows = (
-	client: Client,
-	name: "event" | "entity",
-	where: (rows: ReturnType<typeof table>) => Predicate,
-) =>
-	Effect.gen(function* () {
-		const rows = table(name, "counted");
-		const result = yield* executeRyotQL(client, {
-			source: {
-				kind: "inline",
-				document: document({
-					total: aggregate(rows, {
-						where: where(rows),
-						measures: [measure("count", { function: "count" })],
-					}),
-				}),
-			},
-		});
-		const { total } = result.data;
-		if (total?.type !== "aggregate") {
-			throw new Error("Expected the 'total' aggregate");
-		}
-		const [row] = total.items;
-		return row ? requireRyotQLValue(row, "count") : 0;
-	});
 
 /** Runs `work`, then reports how long it took beside the nightly import timings. */
 const timed = <A, E, R>(label: string, records: number, work: Effect.Effect<A, E, R>) =>
@@ -196,12 +169,17 @@ export default defineProvider({
 				const { providerId } = yield* attachProvider("show", longShow(EPISODES));
 				const show = yield* seedTitle(providerId, "show");
 				yield* timed("long-show", EPISODES, populate(client, show.id));
+				const episode = table("entity", "episode");
 				expect(
-					yield* countRows(client, "entity", (entity) =>
-						and(
-							eq(column(entity, "providerId"), literal(providerId)),
-							eq(column(entity, "entitySchemaSlug"), literal("show-episode")),
-						),
+					yield* executeRyotQLRecipe(
+						client,
+						countRecipe(episode, {
+							where: and(
+								eq(column(episode, "providerId"), literal(providerId)),
+								eq(column(episode, "entitySchemaSlug"), literal("show-episode")),
+							),
+						}),
+						{},
 					),
 				).toBe(EPISODES);
 			}),
@@ -248,26 +226,18 @@ export default defineProvider({
 				const run = yield* timed(
 					"unreadable-history",
 					PLAYS + UNREADABLE,
-					pollUntil(
-						"the import to end",
-						getImportRun(client, id, undefined, 1).pipe(
-							Effect.map((detail) => {
-								const current = requirePresent(detail.run, "The import run is missing");
-								return ["failed", "completed", "cancelled"].includes(current.status)
-									? current
-									: null;
-							}),
-						),
-						BUDGET_MS,
-					),
+					pollImportRunUntilTerminal(client, id, { issueLimit: 1, timeoutMs: BUDGET_MS }),
 				);
 				assertCompleted(run, "Media history import");
-				const total = (kind: "created" | "unsuccessful") =>
-					run.summary.reduce((sum, { counts }) => sum + counts[kind], 0);
-				expect(total("unsuccessful")).toBe(UNREADABLE);
+				expect(run.summary.reduce((total, { counts }) => total + counts.unsuccessful, 0)).toBe(
+					UNREADABLE,
+				);
+				const play = table("event", "play");
 				expect(
-					yield* countRows(client, "event", (event) =>
-						eq(column(event, "eventSchemaSlug"), literal("complete")),
+					yield* executeRyotQLRecipe(
+						client,
+						countRecipe(play, { where: eq(column(play, "eventSchemaSlug"), literal("complete")) }),
+						{},
 					),
 				).toBe(PLAYS);
 			}),

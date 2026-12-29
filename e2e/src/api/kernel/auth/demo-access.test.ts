@@ -13,7 +13,8 @@ import {
 } from "@ryot-io/contract/oauth";
 import { SandboxProviderId } from "@ryot-io/contract/schema/brands";
 import { mediaPlugin } from "@ryot-io/media-plugin";
-import { and, column, document, eq, field, literal, rows, table } from "@ryot-io/ryotql";
+import { and, column, eq, literal, table } from "@ryot-io/ryotql";
+import { allCollectionsRecipe } from "@ryot-io/ryotql-recipes/collections";
 import { integrationRecipe } from "@ryot-io/ryotql-recipes/integrations";
 import { reserveTestPort } from "@ryot-io/testing/ports";
 import { stopTestProcess } from "@ryot-io/testing/process";
@@ -23,13 +24,14 @@ import { webRequest } from "@ryot-io/testing/web-request";
 import { Effect, Option, Schema } from "effect";
 
 import {
+	collectRyotQLRecipeItems,
+	countRecipe,
 	createApiKey,
 	createCollection,
 	createEntity,
 	createKodiIntegration,
 	createTestAuthClient,
 	createTestUser,
-	executeRyotQL,
 	executeRyotQLRecipe,
 	findPluginInstallationByPackage,
 	getApiClient,
@@ -42,8 +44,6 @@ import {
 	prepareOAuth,
 	requireEventSchemaBySlug,
 	requireRelationshipSchemaBySlug,
-	requireRows,
-	requireRyotQLText,
 	responseCookie,
 	searchProviderEntities,
 	signInWithPassword,
@@ -561,26 +561,25 @@ describe("shared demo access acceptance", () => {
 
 			const entityTable = table("entity", "entity");
 			const relationshipTable = table("relationship", "relationship");
-			const result = yield* executeRyotQL(ownerClient, {
-				source: {
-					kind: "inline",
-					document: document({
-						entities: rows(entityTable, {
-							fields: [field("id", column(entityTable, "id"))],
-							where: eq(column(entityTable, "name"), literal(entityName)),
-						}),
-						relationships: rows(relationshipTable, {
-							fields: [field("id", column(relationshipTable, "id"))],
-							where: and(
-								eq(column(relationshipTable, "sourceEntityId"), literal(source.id)),
-								eq(column(relationshipTable, "targetEntityId"), literal(target.id)),
-							),
-						}),
+			expect(
+				yield* executeRyotQLRecipe(
+					ownerClient,
+					countRecipe(entityTable, { where: eq(column(entityTable, "name"), literal(entityName)) }),
+					{},
+				),
+			).toBe(0);
+			expect(
+				yield* executeRyotQLRecipe(
+					ownerClient,
+					countRecipe(relationshipTable, {
+						where: and(
+							eq(column(relationshipTable, "sourceEntityId"), literal(source.id)),
+							eq(column(relationshipTable, "targetEntityId"), literal(target.id)),
+						),
 					}),
-				},
-			});
-			expect(requireRows(result.data.entities, "entities").items).toHaveLength(0);
-			expect(requireRows(result.data.relationships, "relationships").items).toHaveLength(0);
+					{},
+				),
+			).toBe(0);
 		}),
 	);
 
@@ -622,23 +621,13 @@ describe("shared demo access acceptance", () => {
 					)).includes(integrationWebhookUrl),
 				).toBe(false);
 
-				const collectionEntity = table("entity", "demoCollection");
-				const result = yield* executeRyotQL(demoClient, {
-					source: {
-						kind: "inline",
-						document: document({
-							collection: rows(collectionEntity, {
-								fields: [field("name", column(collectionEntity, "name"))],
-								where: eq(column(collectionEntity, "name"), literal(DEMO_COLLECTION_NAME)),
-							}),
-						}),
-					},
-				});
-				const collections = requireRows(result.data.collection, "collection");
-				expect(collections.items).toHaveLength(1);
-				expect(
-					requireRyotQLText(requirePresent(collections.items[0], "Collection is missing"), "name"),
-				).toBe(DEMO_COLLECTION_NAME);
+				const collections = yield* collectRyotQLRecipeItems(
+					demoClient,
+					allCollectionsRecipe,
+					{},
+					"collections",
+				);
+				expect(collections.filter(({ name }) => name === DEMO_COLLECTION_NAME)).toHaveLength(1);
 			}),
 	);
 });

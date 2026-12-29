@@ -7,23 +7,29 @@ import {
 	PluginId,
 	SandboxProviderId,
 } from "@ryot-io/contract/schema/brands";
-import { and, column, document, eq, field, isNull, literal, rows, table } from "@ryot-io/ryotql";
-import { DateTime, Effect, Schema } from "effect";
+import {
+	and,
+	column,
+	defineRecipe,
+	eq,
+	isNull,
+	literal,
+	selectedField,
+	selectedOptionalRow,
+	selectedRows,
+	table,
+} from "@ryot-io/ryotql";
+import { IsoDateString } from "@ryot-io/ryotql-recipes/codecs";
+import { DateTime, Effect, Result, Schema } from "effect";
 
-import { requireObjectRecord, requirePresent, requireString } from "~/support/assertions";
+import { requireObjectRecord, requirePresent } from "~/support/assertions";
 import type { HarnessTarget } from "~/support/harness-target";
 
 import type { Client } from "./auth";
 import { getApiClient } from "./contract-client";
 import { createPluginSchema } from "./entity-schemas";
 import { pollUntil } from "./polling";
-import {
-	executeRyotQL,
-	requireRows,
-	requireRyotQLDate,
-	requireRyotQLText,
-	requireRyotQLValue,
-} from "./ryotql";
+import { executeRyotQLRecipe, PropertyRecord } from "./ryotql";
 
 type CreateEntityInput = ContractPayload<"entities", "create">;
 type EntitySchemaReference = CreateEntityInput["entitySchema"];
@@ -47,113 +53,93 @@ export const createEntity = (client: Client, body: CreateEntityInput) =>
 		return withRecordProperties(result.entity);
 	});
 
-export const getEntity = (client: Client, entityId: string) =>
-	Effect.gen(function* () {
-		const entityTable = table("entity", "entity");
-		const result = yield* executeRyotQL(client, {
-			source: {
-				kind: "inline",
-				document: document({
-					entity: rows(entityTable, {
-						limit: 1,
-						where: eq(column(entityTable, "id"), literal(entityId)),
-						fields: [
-							field("id", column(entityTable, "id")),
-							field("name", column(entityTable, "name")),
-							field("createdAt", column(entityTable, "createdAt")),
-							field("updatedAt", column(entityTable, "updatedAt")),
-							field("properties", column(entityTable, "properties")),
-							field("entitySchemaSlug", column(entityTable, "entitySchemaSlug")),
-							field("entitySchemaPluginId", column(entityTable, "entitySchemaPluginId")),
-							field("externalId", column(entityTable, "externalId")),
-							field("populatedAt", column(entityTable, "populatedAt")),
-							field("providerCheckedAt", column(entityTable, "providerCheckedAt")),
-							field("providerId", column(entityTable, "providerId")),
-							field("populationStatus", column(entityTable, "populationStatus")),
-							field("translationStatus", column(entityTable, "translationStatus")),
-							field("relatedPopulationStatus", column(entityTable, "relatedPopulationStatus")),
-						],
-					}),
-				}),
-			},
-		});
-		const row = requirePresent(
-			requireRows(result.data.entity, "entity").items[0],
-			`Entity '${entityId}' not found`,
-		);
-		const optionalText = (key: string) => {
-			const value = requireRyotQLValue(row, key);
-			if (value === null) {
-				return null;
-			}
-			return requireString(value, `Expected '${key}' to contain text`);
-		};
-		const properties = requireRyotQLValue(row, "properties");
-		const providerId = optionalText("providerId");
-		const value = requireRyotQLValue(row, "populatedAt");
-		const populatedAt = value === null ? null : requireRyotQLDate(row, "populatedAt");
-		return {
-			populatedAt,
-			name: requireRyotQLText(row, "name"),
-			externalId: optionalText("externalId"),
-			createdAt: requireRyotQLDate(row, "createdAt"),
-			updatedAt: requireRyotQLDate(row, "updatedAt"),
-			id: EntityId.make(requireRyotQLText(row, "id")),
-			providerCheckedAt: optionalText("providerCheckedAt"),
-			providerId: providerId === null ? null : SandboxProviderId.make(providerId),
-			properties: requireObjectRecord(properties, "Entity properties must be an object"),
-			entitySchemaSlug: EntitySchemaSlug.make(requireRyotQLText(row, "entitySchemaSlug")),
-			populationStatus: yield* Schema.decodeUnknownEffect(EnrichmentState)(
-				requireRyotQLValue(row, "populationStatus"),
-			),
-			translationStatus: yield* Schema.decodeUnknownEffect(EnrichmentState)(
-				requireRyotQLValue(row, "translationStatus"),
-			),
-			relatedPopulationStatus: yield* Schema.decodeUnknownEffect(EnrichmentState)(
-				requireRyotQLValue(row, "relatedPopulationStatus"),
-			),
-			entitySchemaPluginId:
-				optionalText("entitySchemaPluginId") === null
-					? null
-					: PluginId.make(requireRyotQLText(row, "entitySchemaPluginId")),
-		};
+const entityTable = table("entity", "entity");
+
+const entityRecipe = (entityId: string) =>
+	defineRecipe({
+		map: ({ row }) => Result.succeed(row),
+		queries: {
+			row: selectedOptionalRow(entityTable, {
+				where: eq(column(entityTable, "id"), literal(entityId)),
+				selection: {
+					id: selectedField(column(entityTable, "id"), EntityId),
+					name: selectedField(column(entityTable, "name"), Schema.String),
+					createdAt: selectedField(column(entityTable, "createdAt"), IsoDateString),
+					updatedAt: selectedField(column(entityTable, "updatedAt"), IsoDateString),
+					properties: selectedField(column(entityTable, "properties"), PropertyRecord),
+					populationStatus: selectedField(column(entityTable, "populationStatus"), EnrichmentState),
+					externalId: selectedField(
+						column(entityTable, "externalId"),
+						Schema.NullOr(Schema.String),
+					),
+					entitySchemaSlug: selectedField(
+						column(entityTable, "entitySchemaSlug"),
+						EntitySchemaSlug,
+					),
+					translationStatus: selectedField(
+						column(entityTable, "translationStatus"),
+						EnrichmentState,
+					),
+					populatedAt: selectedField(
+						column(entityTable, "populatedAt"),
+						Schema.NullOr(IsoDateString),
+					),
+					providerId: selectedField(
+						column(entityTable, "providerId"),
+						Schema.NullOr(SandboxProviderId),
+					),
+					relatedPopulationStatus: selectedField(
+						column(entityTable, "relatedPopulationStatus"),
+						EnrichmentState,
+					),
+					providerCheckedAt: selectedField(
+						column(entityTable, "providerCheckedAt"),
+						Schema.NullOr(IsoDateString),
+					),
+					entitySchemaPluginId: selectedField(
+						column(entityTable, "entitySchemaPluginId"),
+						Schema.NullOr(PluginId),
+					),
+				},
+			}),
+		},
 	});
 
+export const getEntity = (client: Client, entityId: string) =>
+	executeRyotQLRecipe(client, entityRecipe(entityId), {}).pipe(
+		Effect.map((row) => requirePresent(row, `Entity '${entityId}' not found`)),
+	);
+
+const entityByNameRecipe = (input: {
+	readonly name: string;
+	readonly entitySchema: EntitySchemaReference;
+}) => {
+	const { slug, owner } = input.entitySchema;
+	return defineRecipe({
+		map: ({ row }) => Result.succeed(row?.id),
+		queries: {
+			row: selectedOptionalRow(entityTable, {
+				selection: { id: selectedField(column(entityTable, "id"), EntityId) },
+				where: and(
+					eq(column(entityTable, "name"), literal(input.name)),
+					eq(column(entityTable, "entitySchemaSlug"), literal(slug)),
+					owner.kind === "plugin"
+						? eq(column(entityTable, "entitySchemaPluginId"), literal(owner.pluginId))
+						: isNull(column(entityTable, "entitySchemaPluginId")),
+				),
+			}),
+		},
+	});
+};
+
+/** The name must be unique in its schema. */
 export const findEntityIdByName = (
 	client: Client,
-	input: { readonly name: string; readonly entitySchema: EntitySchemaReference },
+	input: Parameters<typeof entityByNameRecipe>[0],
 ) =>
-	Effect.gen(function* () {
-		const entity = table("entity", "entity");
-		const result = yield* executeRyotQL(client, {
-			source: {
-				kind: "inline",
-				document: document({
-					entities: rows(entity, {
-						limit: 2,
-						fields: [field("id", column(entity, "id"))],
-						where: and(
-							eq(column(entity, "name"), literal(input.name)),
-							eq(column(entity, "entitySchemaSlug"), literal(input.entitySchema.slug)),
-							input.entitySchema.owner.kind === "plugin"
-								? eq(
-										column(entity, "entitySchemaPluginId"),
-										literal(input.entitySchema.owner.pluginId),
-									)
-								: isNull(column(entity, "entitySchemaPluginId")),
-						),
-					}),
-				}),
-			},
-		});
-		const [row, ...others] = requireRows(result.data.entities, "entities").items;
-		if (others.length > 0) {
-			throw new Error(`Entity name '${input.name}' is not unique in its schema`);
-		}
-		return EntityId.make(
-			requireRyotQLText(requirePresent(row, `Entity '${input.name}' not found`), "id"),
-		);
-	});
+	executeRyotQLRecipe(client, entityByNameRecipe(input), {}).pipe(
+		Effect.map((id) => requirePresent(id, `Entity '${input.name}' not found`)),
+	);
 
 export const setEntityPopulatedAt = (
 	entityId: string,
@@ -242,49 +228,45 @@ export const seedPopulatedEntity = (input: SeedEntityBase & { target?: HarnessTa
 		return seeded;
 	});
 
-const getEntityByProvenance = (
-	client: Client,
-	input: { externalId: string; providerId: string; entitySchemaSlug: string },
-	globalOnly: boolean,
-) =>
-	Effect.gen(function* () {
-		const entity = table("entity", "entity");
-		const result = yield* executeRyotQL(client, {
-			source: {
-				kind: "inline",
-				document: document({
-					entities: rows(entity, {
-						limit: 1,
-						fields: [
-							field("id", column(entity, "id")),
-							field("name", column(entity, "name")),
-							field("populatedAt", column(entity, "populatedAt")),
-						],
-						where: and(
-							eq(column(entity, "entitySchemaSlug"), literal(input.entitySchemaSlug)),
-							eq(column(entity, "externalId"), literal(input.externalId)),
-							eq(column(entity, "providerId"), literal(input.providerId)),
-							...(globalOnly ? [eq(column(entity, "ownership"), literal("global"))] : []),
-						),
-					}),
-				}),
-			},
-		});
-		const entities = requireRows(result.data.entities, "entities");
-		const entityRow = requirePresent(
-			entities.items[0],
-			`Missing ${globalOnly ? "global" : "visible"} entity for external id '${input.externalId}'`,
-		);
-		const populatedAt = requireRyotQLValue(entityRow, "populatedAt");
-		return {
-			id: requireRyotQLText(entityRow, "id"),
-			name: requireRyotQLText(entityRow, "name"),
-			populatedAt:
-				populatedAt === null
-					? null
-					: requireString(populatedAt, "Expected 'populatedAt' to contain text"),
-		};
+type EntityProvenance = {
+	readonly externalId: string;
+	readonly providerId: string;
+	readonly entitySchemaSlug: string;
+};
+
+const entityByProvenanceRecipe = (input: EntityProvenance, globalOnly: boolean) =>
+	defineRecipe({
+		map: ({ entities }) => Result.succeed(entities.items[0]),
+		queries: {
+			entities: selectedRows(entityTable, {
+				limit: 1,
+				selection: {
+					id: selectedField(column(entityTable, "id"), EntityId),
+					name: selectedField(column(entityTable, "name"), Schema.String),
+					populatedAt: selectedField(
+						column(entityTable, "populatedAt"),
+						Schema.NullOr(IsoDateString),
+					),
+				},
+				where: and(
+					eq(column(entityTable, "entitySchemaSlug"), literal(input.entitySchemaSlug)),
+					eq(column(entityTable, "externalId"), literal(input.externalId)),
+					eq(column(entityTable, "providerId"), literal(input.providerId)),
+					...(globalOnly ? [eq(column(entityTable, "ownership"), literal("global"))] : []),
+				),
+			}),
+		},
 	});
+
+const getEntityByProvenance = (client: Client, input: EntityProvenance, globalOnly: boolean) =>
+	executeRyotQLRecipe(client, entityByProvenanceRecipe(input, globalOnly), {}).pipe(
+		Effect.map((row) =>
+			requirePresent(
+				row,
+				`Missing ${globalOnly ? "global" : "visible"} entity for external id '${input.externalId}'`,
+			),
+		),
+	);
 
 export const getGlobalEntityByProvenance = (
 	client: Client,

@@ -1,5 +1,6 @@
 import { WORKSPACE_VERSION } from "@ryot-io/contract/modules/system/version";
 import {
+	EntityId,
 	EntitySchemaSlug,
 	PluginId,
 	PluginPackageId,
@@ -7,11 +8,20 @@ import {
 	pluginPackageSegments,
 } from "@ryot-io/contract/schema/brands";
 import { readPluginArchive } from "@ryot-io/plugin-archive";
-import { ascending, column, document, eq, field, literal, rows, table } from "@ryot-io/ryotql";
+import {
+	ascending,
+	column,
+	defineRecipe,
+	eq,
+	literal,
+	selectedField,
+	selectedRows,
+	table,
+} from "@ryot-io/ryotql";
 import { arrayContaining, objectContaining } from "@ryot-io/testing/matchers";
 import { randomUuid } from "@ryot-io/testing/random";
 import { webRequest } from "@ryot-io/testing/web-request";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 
 import { type Client, createAuthenticatedClient } from "~/fixtures/kernel/auth";
 import { createEntity } from "~/fixtures/kernel/entities";
@@ -27,7 +37,7 @@ import {
 import { approvedPackageUpdate, installWithApproval } from "~/fixtures/kernel/plugin-approval";
 import { listInstalledPlugins } from "~/fixtures/kernel/plugins";
 import { settledPrivateInstallation } from "~/fixtures/kernel/private-plugin";
-import { executeRyotQL, requireRows } from "~/fixtures/kernel/ryotql";
+import { executeRyotQLRecipe } from "~/fixtures/kernel/ryotql";
 import { uploadTemporaryArchive } from "~/fixtures/kernel/temporary-archive";
 import { describe, expect, it } from "~/support/effect-test";
 import { startIsolatedApiServer } from "~/support/isolated-harness";
@@ -204,24 +214,26 @@ const logNewItem = (
 		return item;
 	});
 
-const trackerItems = (client: Client, trackerId: string) =>
-	Effect.gen(function* () {
-		const item = table("entity", "item");
-		const result = yield* executeRyotQL(client, {
-			source: {
-				kind: "inline",
-				document: document({
-					items: rows(item, {
-						limit: 100,
-						orderBy: [ascending(column(item, "id"))],
-						where: eq(column(item, "entitySchemaPluginId"), literal(trackerId)),
-						fields: [field("id", column(item, "id")), field("name", column(item, "name"))],
-					}),
-				}),
-			},
-		});
-		return requireRows(result.data.items, "items").items;
+const trackerItemsRecipe = (trackerId: string) => {
+	const item = table("entity", "item");
+	return defineRecipe({
+		map: ({ items }) => Result.succeed(items.items),
+		queries: {
+			items: selectedRows(item, {
+				limit: 100,
+				orderBy: [ascending(column(item, "id"))],
+				where: eq(column(item, "entitySchemaPluginId"), literal(trackerId)),
+				selection: {
+					id: selectedField(column(item, "id"), EntityId),
+					name: selectedField(column(item, "name"), Schema.String),
+				},
+			}),
+		},
 	});
+};
+
+const trackerItems = (client: Client, trackerId: string) =>
+	executeRyotQLRecipe(client, trackerItemsRecipe(trackerId), {});
 
 describe("plugin authoring over MCP", () => {
 	it.live(

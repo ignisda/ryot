@@ -2,15 +2,6 @@ import type { DataJsonDocument } from "@ryot-io/contract/modules/imports/data-js
 import { dataJsonSource } from "@ryot-io/contract/modules/imports/data-json";
 import { EntitySchemaSlug, ImportRunId } from "@ryot-io/contract/schema/brands";
 import { managedAssetItemSchema } from "@ryot-io/contract/schema/core";
-import {
-	column,
-	document as queryDocument,
-	eq,
-	field,
-	literal,
-	rows,
-	table,
-} from "@ryot-io/ryotql";
 import { importSourcesRecipe } from "@ryot-io/ryotql-recipes/import-sources";
 import { arrayContaining } from "@ryot-io/testing/matchers";
 import { randomUuid } from "@ryot-io/testing/random";
@@ -24,15 +15,14 @@ import {
 	createEntityFixture,
 	createPluginEntitySchema,
 	dataJsonSourceReference,
-	executeRyotQL,
+	findEntityIdByName,
+	findRelationshipBySchema,
 	getEntity,
 	getImportRun,
 	installTestProvider,
 	listEventsForEntity,
 	listImportedEntityNames,
 	pollImportRunUntilTerminal,
-	requireRows,
-	requireRyotQLText,
 	startDataJsonImport,
 	submitDataJsonImport,
 	uninstallTestProvider,
@@ -43,34 +33,6 @@ import { assertCompleted, requirePresent } from "~/support/assertions";
 import { describe, expect, it } from "~/support/effect-test";
 
 const itemsUnit = { namespace: "kernel", key: "definition.table-column.items" };
-
-const findEntityId = (
-	client: Parameters<typeof createEntityFixture>[0],
-	schemaSlug: string,
-	name: string,
-) =>
-	Effect.gen(function* () {
-		const entity = table("entity", "dataJsonEntity");
-		const response = yield* executeRyotQL(client, {
-			source: {
-				kind: "inline",
-				document: queryDocument({
-					entities: rows(entity, {
-						limit: 100,
-						where: eq(column(entity, "entitySchemaSlug"), literal(schemaSlug)),
-						fields: [field("id", column(entity, "id")), field("name", column(entity, "name"))],
-					}),
-				}),
-			},
-		});
-		const row = requirePresent(
-			requireRows(response.data.entities, "entities").items.find(
-				(item) => requireRyotQLText(item, "name") === name,
-			),
-			`Expected entity '${name}'`,
-		);
-		return requireRyotQLText(row, "id");
-	});
 
 describe("Native data JSON imports", () => {
 	it.live(
@@ -246,45 +208,30 @@ describe("Native data JSON imports", () => {
 				]),
 			);
 			expect(run.summary).toHaveLength(3);
-			const alphaId = yield* findEntityId(user.client, graph.entityA.schemaId, alphaName);
-			const betaId = yield* findEntityId(user.client, graph.entityB.schemaId, betaName);
+			const alphaId = yield* findEntityIdByName(user.client, {
+				name: alphaName,
+				entitySchema: graph.entityA.reference,
+			});
+			const betaId = yield* findEntityIdByName(user.client, {
+				name: betaName,
+				entitySchema: graph.entityB.reference,
+			});
 			const alpha = yield* getEntity(user.client, alphaId);
 			expect(alpha.properties.relatedEntity).toBe(betaId);
 
-			const relationship = table("relationship", "dataJsonRelationship");
-			const relationshipResponse = yield* executeRyotQL(user.client, {
-				source: {
-					kind: "inline",
-					document: queryDocument({
-						relationships: rows(relationship, {
-							limit: 10,
-							where: eq(
-								column(relationship, "relationshipSchemaSlug"),
-								literal(graph.relationship.id),
-							),
-							fields: [
-								field("id", column(relationship, "id")),
-								field("sourceEntityId", column(relationship, "sourceEntityId")),
-								field("targetEntityId", column(relationship, "targetEntityId")),
-							],
-						}),
-					}),
-				},
+			const relationship = yield* findRelationshipBySchema(user.client, {
+				targetEntityId: betaId,
+				sourceEntityId: alphaId,
+				owner: graph.relationship.reference.owner,
+				relationshipSchemaSlug: graph.relationship.id,
 			});
-			const relationshipRow = requirePresent(
-				requireRows(relationshipResponse.data.relationships, "relationships").items[0],
-				"Expected imported relationship",
-			);
-			const relationshipId = requireRyotQLText(relationshipRow, "id");
-			expect(requireRyotQLText(relationshipRow, "sourceEntityId")).toBe(alphaId);
-			expect(requireRyotQLText(relationshipRow, "targetEntityId")).toBe(betaId);
 
 			const events = yield* listEventsForEntity(user.client, alphaId, undefined, 100);
 			expect(events).toHaveLength(1);
 			expect(events[0]?.sessionEntityId).toBe<unknown>(betaId);
 			expect(events[0]?.properties.details).toEqual({
 				entityReference: betaId,
-				relationshipReference: relationshipId,
+				relationshipReference: relationship.id,
 			});
 		}),
 	);
@@ -523,7 +470,10 @@ describe("Native data JSON imports", () => {
 					counts: { created: 1, updated: 0, skipped: 0, unchanged: 0, unsuccessful: 0 },
 				},
 			]);
-			const entityId = yield* findEntityId(user.client, schema.schemaId, name);
+			const entityId = yield* findEntityIdByName(user.client, {
+				name,
+				entitySchema: schema.reference,
+			});
 			expect((yield* getEntity(user.client, entityId)).properties.attachment).toEqual(locator);
 			const stranger = yield* createAuthenticatedClient();
 			const strangerSchema = yield* createPluginEntitySchema(stranger.client, {
