@@ -278,12 +278,27 @@ it.live("shows a rating and a review only after the owner includes each of them"
 it.live("starts a page only from what the library holds, and copies it without its links", () =>
 	Effect.gen(function* () {
 		const { client } = yield* createAuthenticatedClient();
-		const suggested = Effect.map(
-			client.call((api) => api.publishing.sources()),
-			({ startingPoints }) => startingPoints.map(({ reference }) => reference),
+		const sources = client.call((api) => api.publishing.sources());
+		const suggested = Effect.map(sources, ({ startingPoints }) =>
+			startingPoints.map(({ reference }) => reference),
 		);
-		expect((yield* suggested).map(({ kind }) => kind)).not.toContain("plugin");
+		const listed = Effect.map(sources, ({ lists }) =>
+			lists.map(({ source }) => (source.kind === "view" ? source.reference.slug : source.id)),
+		);
+		const { id: shelf } = yield* createCollection(client, { name: "Shelf" });
+		const { id: unsuitable } = yield* createCollection(client, { name: "Unsuitable" });
+		const { schema } = yield* findMediaEntitySchema(client, "movie");
+		const explicit = yield* createEntity(client, {
+			name: "After hours",
+			entitySchema: schema.reference,
+			properties: { sexualContent: true },
+		});
+		yield* addTo(client, unsuitable, explicit.id);
+		expect((yield* suggested).map(({ kind }) => kind)).toEqual([]);
+		expect(yield* listed).toEqual(["collections"]);
 		const { entityId, completeEventSchemaSlug } = yield* createBuiltinMediaLifecycleFixture(client);
+		yield* addTo(client, shelf, entityId);
+		expect(new Set(yield* listed)).toEqual(new Set([shelf, "all-books", "collections"]));
 		yield* client.call((api) =>
 			api.events.create({
 				payload: [

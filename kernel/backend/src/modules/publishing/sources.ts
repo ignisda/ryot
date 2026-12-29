@@ -21,19 +21,19 @@ import {
 	stampNamespace,
 } from "@ryot-io/i18n/message";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { allCollectionsRecipe } from "@ryot-io/ryotql-recipes/collections";
 import {
+	publishableCollectionsRecipe,
 	publishableItemsRecipe,
 	publishableTypesRecipe,
 	publishableViewsRecipe,
 } from "@ryot-io/ryotql-recipes/publishing";
 import { readAllPages } from "@ryot-io/ryotql/paging";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import { generateOpaqueTicket } from "#platform/http/opaque-tickets";
 import type { MessageRegistry } from "#platform/messages";
 
-import { asSharingError, sharingError } from "./errors";
+import { failAsSharingError, sharingError } from "./errors";
 import { schemaKey } from "./fields";
 import type { makePageResolver, ResolvedSection, Viewer } from "./resolve";
 
@@ -188,7 +188,7 @@ export const makePageSources = (
 ) => {
 	const lists = Effect.fnUntraced(function* (viewer: Viewer) {
 		const { items: collections } = yield* readAllPages((after) =>
-			resolver.run(viewer, allCollectionsRecipe, {
+			resolver.run(viewer, publishableCollectionsRecipe, {
 				pages: { collections: after === undefined ? {} : { after } },
 			}),
 		);
@@ -210,6 +210,15 @@ export const makePageSources = (
 			})),
 		];
 	});
+
+	/** Only collections with members are offered, so a view is all that is left to check. */
+	const listsAnything = (
+		viewer: Viewer,
+		{ source, filter }: Pick<Extract<PageSection, { kind: "list" }>, "filter" | "source">,
+	) =>
+		source.kind === "collection"
+			? Effect.succeed(true)
+			: resolver.viewHasMembers(viewer, source.reference, filter);
 
 	/** Every declared number with the choices it starts from, including those without data. */
 	const numbers = Effect.fnUntraced(function* (viewer: Viewer, { plugins }: Library) {
@@ -260,22 +269,20 @@ export const makePageSources = (
 		const owned = new Set((yield* resolver.run(viewer, publishableTypesRecipe)).map(schemaKey));
 		const offered = yield* numbers(viewer, library);
 		const points = [...declaredPoints(library), profile(viewer, options)];
-		const listed = options.map((option) => ({
-			option,
-			source: listSection(option.source, { limit: 1 }),
-		}));
-		const wanted = [
-			...listed.map(({ source }) => source),
-			...offered.map(({ source }) => source),
-			...points.flatMap(({ sections }) =>
-				sections.map(({ source }) => (source.kind === "list" ? { ...source, limit: 1 } : source)),
-			),
-		];
-		const filled = new Map(
-			(yield* resolver.resolve(viewer, wanted, { describe: false })).flatMap((section) =>
-				hasItems(section) ? [[section.source.id, section] as const] : [],
-			),
+		const listed = yield* Effect.filter(options, ({ source }) => listsAnything(viewer, { source }));
+		const suggested = points.flatMap(({ sections }) => sections.map(({ source }) => source));
+		const resolved = yield* resolver.resolve(
+			viewer,
+			[...offered.map(({ source }) => source), ...suggested.filter(({ kind }) => kind !== "list")],
+			{ describe: false },
 		);
+		const numbersFilled = new Map(
+			resolved.filter(hasItems).map((section) => [section.source.id, section]),
+		);
+		const filled = (source: PageSection) =>
+			source.kind === "list"
+				? listsAnything(viewer, source)
+				: Effect.succeed(numbersFilled.has(source.id));
 		const available = [];
 		for (const { choose, sections, ...point } of points) {
 			const [item] = choose
@@ -284,7 +291,11 @@ export const makePageSources = (
 						publishableItemsRecipe({ pluginId: choose.pluginId, slug: choose.entitySchemaSlug }, 1),
 					)
 				: [];
-			if (choose ? item : sections.some(({ source }) => filled.has(source.id))) {
+			if (
+				choose
+					? item
+					: Option.isSome(yield* Effect.findFirst(sections, ({ source }) => filled(source)))
+			) {
 				available.push({
 					choose,
 					icon: point.icon,
@@ -298,8 +309,8 @@ export const makePageSources = (
 			}
 		}
 		return {
+			lists: listed,
 			startingPoints: available,
-			lists: listed.flatMap(({ option, source }) => (filled.has(source.id) ? [option] : [])),
 			items: library.definitions.entitySchemas.flatMap((schema) =>
 				schema.isEffective &&
 				schema.pluginId !== null &&
@@ -315,7 +326,7 @@ export const makePageSources = (
 					: [],
 			),
 			numbers: offered.flatMap(({ label, source }) => {
-				const section = filled.get(source.id);
+				const section = numbersFilled.get(source.id);
 				const name = section?.preview.name;
 				return section
 					? [
@@ -330,7 +341,7 @@ export const makePageSources = (
 					: [];
 			}),
 		} satisfies ShareSources;
-	}, Effect.mapError(asSharingError));
+	}, failAsSharingError);
 
 	const renderer = Effect.fnUntraced(function* (
 		{ user }: Viewer,
@@ -408,7 +419,7 @@ export const makePageSources = (
 				.slice(0, reference.kind === "profile" ? PROFILE_LISTS : MAX_PAGE_SECTIONS)
 				.map(drafted),
 		} satisfies PageDraft;
-	}, Effect.mapError(asSharingError));
+	}, failAsSharingError);
 
 	return { start, sources };
 };

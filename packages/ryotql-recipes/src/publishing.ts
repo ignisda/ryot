@@ -15,18 +15,16 @@ import {
 	and,
 	ascending,
 	column,
-	countAll,
 	defineRecipe,
 	entitySchemaPredicate,
 	eq,
-	groupAscending,
+	exists,
 	inArray,
 	isNull,
 	join,
 	literal,
 	not,
 	relationshipSchemaPredicate,
-	selectedAggregate,
 	selectedField,
 	selectedOptionalRow,
 	selectedRows,
@@ -35,6 +33,7 @@ import {
 import { Result, Schema } from "effect";
 
 import { ENTITY_IDS_PAGE_SIZE } from "./browse";
+import { collectionMembershipPredicate } from "./collection-membership";
 import { decodeRowPresentations } from "./presentations";
 
 const subject = table("entity", BROWSE_SUBJECT_ALIAS);
@@ -176,6 +175,38 @@ const isList = ({ renderer }: { readonly renderer: SavedViewRenderer }) =>
 	renderer.kind === "kernel" &&
 	(renderer.name === "entity-browser" || renderer.name === "collection-browser");
 
+/** The owner's collections with members they can share, in name order. */
+export const publishableCollectionsRecipe = (() => {
+	const collection = table("entity", "collection");
+	const membership = table("relationship", "collectionMembership");
+	const member = table("entity", "collectionMember");
+	return defineRecipe({
+		map: ({ collections }) => Result.succeed(collections),
+		queries: {
+			collections: selectedRows(collection, {
+				limit: 100,
+				orderBy: [ascending(column(collection, "name"))],
+				selection: {
+					id: selectedField(column(collection, "id"), EntityId),
+					name: selectedField(column(collection, "name"), Schema.String),
+				},
+				where: and(
+					entitySchemaPredicate(collection, "collection", { kind: "kernel" }),
+					exists(membership, {
+						joins: [
+							join("inner", member, eq(column(membership, "sourceEntityId"), column(member, "id"))),
+						],
+						where: and(
+							isNull(column(member, "restriction")),
+							collectionMembershipPredicate(membership, { collection: column(collection, "id") }),
+						),
+					}),
+				),
+			}),
+		},
+	});
+})();
+
 /** Visible saved views that list entities. */
 export const publishableViewsRecipe = defineRecipe({
 	map: ({ views }) => Result.succeed({ ...views, items: views.items.filter(isList) }),
@@ -242,22 +273,27 @@ export const publishableItemsRecipe = (
 		},
 	});
 
-/** The types the account has entities of. */
-export const publishableTypesRecipe = defineRecipe({
-	map: ({ types }) => Result.succeed(types.items),
-	queries: {
-		types: selectedAggregate(subject, {
-			limit: 1000,
-			measures: { count: countAll },
-			where: isNull(column(subject, "restriction")),
-			orderBy: [groupAscending("pluginId"), groupAscending("slug")],
-			groupBy: {
-				slug: selectedField(column(subject, "entitySchemaSlug"), Schema.String),
-				pluginId: selectedField(
-					column(subject, "entitySchemaPluginId"),
-					Schema.NullOr(Schema.String),
-				),
-			},
-		}),
-	},
-});
+/** The plugin types the account can see entities of. */
+export const publishableTypesRecipe = (() => {
+	const type = table("entitySchema", "type");
+	return defineRecipe({
+		map: ({ types }) => Result.succeed(types.items),
+		queries: {
+			types: selectedRows(type, {
+				limit: 1000,
+				orderBy: [ascending(column(type, "pluginId")), ascending(column(type, "slug"))],
+				selection: {
+					slug: selectedField(column(type, "slug"), Schema.String),
+					pluginId: selectedField(column(type, "pluginId"), Schema.NullOr(Schema.String)),
+				},
+				where: exists(subject, {
+					where: and(
+						isNull(column(subject, "restriction")),
+						eq(column(subject, "entitySchemaSlug"), column(type, "slug")),
+						eq(column(subject, "entitySchemaPluginId"), column(type, "pluginId")),
+					),
+				}),
+			}),
+		},
+	});
+})();

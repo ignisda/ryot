@@ -57,7 +57,7 @@ import {
 	publishedValuesRecipe,
 	publishedViewRecipe,
 } from "@ryot-io/ryotql-recipes/publishing";
-import { decodeSavedViewIds } from "@ryot-io/ryotql-recipes/saved-views";
+import { decodeSavedViewCount, decodeSavedViewIds } from "@ryot-io/ryotql-recipes/saved-views";
 import { readAllPages } from "@ryot-io/ryotql/paging";
 import { sha256Hex } from "@ryot-io/ts-utils/crypto";
 import { stableStringify } from "@ryot-io/ts-utils/json";
@@ -70,7 +70,7 @@ import { RyotQLService } from "#modules/ryotql/service";
 import { DatabaseSession } from "#platform/db/session";
 import { MessageRegistry } from "#platform/messages";
 
-import { asSharingError, sharingError } from "./errors";
+import { failAsSharingError, sharingError } from "./errors";
 import {
 	collectionFieldId,
 	definitionHash,
@@ -708,6 +708,36 @@ export const makePageResolver = Effect.gen(function* () {
 		};
 	});
 
+	const viewListing = Effect.fnUntraced(function* (viewer: Viewer, reference: SavedViewReference) {
+		const view = yield* run(viewer, publishedViewRecipe(reference));
+		const settings = Schema.decodeUnknownOption(EntityBrowserSavedViewSettings)(view?.settings);
+		return view && Option.isSome(settings) ? { view, query: settings.value.sourceName } : null;
+	});
+
+	/** Whether a view lists anything, without the cost of finding out what comes first. */
+	const viewHasMembers = Effect.fnUntraced(function* (
+		viewer: Viewer,
+		reference: SavedViewReference,
+		filter?: ExecutionRequest["filter"],
+	) {
+		const listing = yield* viewListing(viewer, reference);
+		if (!listing) {
+			return false;
+		}
+		const { query } = listing;
+		const count = yield* unlessLocked(
+			Effect.flatMap(
+				execute(viewer, {
+					...(filter === undefined ? {} : { filter }),
+					source: { query, reference, result: "any", kind: "savedView" },
+				}),
+				(response) => Effect.fromResult(decodeSavedViewCount(query)(response)),
+			),
+			0,
+		);
+		return count > 0;
+	});
+
 	const viewMembers = Effect.fnUntraced(function* (
 		viewer: Viewer,
 		{ definitions }: Library,
@@ -715,16 +745,12 @@ export const makePageResolver = Effect.gen(function* () {
 		reference: SavedViewReference,
 		{ describe }: Options,
 	) {
-		const view = yield* run(viewer, publishedViewRecipe(reference));
-		if (!view) {
+		const found = yield* viewListing(viewer, reference);
+		if (!found) {
 			return null;
 		}
-		const { name, icon: _icon, reference: _reference, ...listing } = view;
-		const settings = Schema.decodeUnknownOption(EntityBrowserSavedViewSettings)(listing.settings);
-		if (Option.isNone(settings)) {
-			return null;
-		}
-		const query = settings.value.sourceName;
+		const { query } = found;
+		const { name, icon: _icon, reference: _reference, ...listing } = found.view;
 		const ids: ExecutionSource = { query, reference, result: "ids", kind: "savedView" };
 		const page = yield* unlessLocked(
 			readAllPages(
@@ -1193,10 +1219,9 @@ export const makePageResolver = Effect.gen(function* () {
 			return drafts.map(finished);
 		},
 		(effect) => db.transaction(effect),
-		Effect.tapCause((cause) => Effect.logDebug("Shared page could not be read", cause)),
-		Effect.mapError(asSharingError),
+		failAsSharingError,
 	);
-	return { run, resolve, library };
+	return { run, resolve, library, viewHasMembers };
 });
 
 /** The approval of a page: its header and everything its sections reveal. */
