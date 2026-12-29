@@ -57,10 +57,14 @@ jobs:
       - name: Require current translations in a release
         if: github.event_name == 'pull_request'
         run: |
-          release="$(bun tooling/repository/release/untagged.ts)"
-          if [[ "$release" != "tag=" ]]; then
-            bun run translations check
-          fi
+          added="$(git diff --name-only --no-renames --diff-filter=A HEAD^1 HEAD -- 'releases/*/_release.md')"
+          for introduction in $added; do
+            version="$(basename "$(dirname "$introduction")")"
+            # A maintenance release is tagged on its own branch before main gets its notes.
+            if ! git rev-parse --quiet --verify "refs/tags/v$version" > /dev/null; then
+              bun run translations check
+            fi
+          done
       - run: bun run check:repo
         env:
           FALLOW_FORMAT: github-annotations
