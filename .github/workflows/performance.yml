@@ -26,7 +26,7 @@ jobs:
           - group: providers
             files: src/perf/provider-calls.test.ts
           - group: imports
-            files: src/perf/imports.test.ts
+            files: src/perf/imports.test.ts src/perf/large-library.test.ts
           - group: flow
             files: src/perf/flow-probes.test.ts
           - group: library
