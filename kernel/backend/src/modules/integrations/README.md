@@ -35,7 +35,8 @@ paused, until it is saved again; Home lists those through `selfPausedIntegration
 
 The contract accepts one text payload per declared content type. Plugin sink ingress captures
 `{ rawBody, contentType }` unchanged through the imports owner before acknowledging delivery: the run
-and its encrypted envelope commit together, so file storage being unavailable loses nothing.
+and its encrypted envelope commit together, so a delivery up to the recovery limit outlasts file
+storage being unavailable for less than its deadline.
 Workflow jobs carry identifiers and execution loads the durable envelope. Provider-specific parsing,
 including multipart boundaries, belongs to the integration script. The kernel Data webhook instead
 requires its submission key and admits its document through the `data-json` source's admission,
