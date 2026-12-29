@@ -1,12 +1,13 @@
 import { expect } from "bun:test";
 
+import { BunCrypto } from "@effect/platform-bun";
 import type { IngestionCapture, IngestionRun } from "@ryot-io/contract/modules/imports/ingestion";
 import { ImportConflictError } from "@ryot-io/contract/modules/imports/schemas";
 import { type ImportRunId, IntegrationId, SandboxScriptId } from "@ryot-io/contract/schema/brands";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { it } from "@ryot-io/testing/effect-test";
 import { anyOf, objectContaining } from "@ryot-io/testing/matchers";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Effect, Layer } from "effect";
 
 import { makeImportsRepositoryTestLayer } from "#modules/imports/repository.test-support";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
@@ -30,8 +31,6 @@ import { ImportSourceStateStore } from "./runtime/source-state-store";
 import { ImportRunError } from "./runtime/workflow-errors";
 import { ImportWorkflowPinning } from "./workflow-pinning";
 
-type IntegrationWebhookDelivery = { readonly rawBody: string; readonly contentType: string };
-
 const integration: IntegrationIngestionSource = {
 	name: null,
 	lot: "sink",
@@ -43,17 +42,31 @@ const integration: IntegrationIngestionSource = {
 	pluginInstallationId: "installation-1",
 	id: IntegrationId.make("integration-1"),
 };
+const ingestionPlan = {
+	operation: "workflow.example-integration",
+	selection: { "integration-adapter": "integration.fixture" },
+};
+const storageUnavailable = new ImportRunError({ message: "Storage is unavailable" });
+const envelopeFixture = {
+	ordinal: 33,
+	checkpoint: null,
+	id: "admitted-envelope",
+	state: "sealed" as const,
+	phase: "collection" as const,
+	payload: { byteSize: 2, checksum: "checksum", locator: "durable-envelope" },
+};
 const runCase = (
 	options: {
 		ready?: boolean;
 		expired?: boolean;
 		released?: boolean;
 		hasRunAhead?: boolean;
+		recoverable?: boolean;
+		storageTakesFrom?: number;
 		interruptPreparation?: boolean;
 		status?: IngestionRun["status"];
 		lot?: "sink" | "yank" | "browser";
 		selection?: Readonly<Record<string, string>>;
-		writeEnvelope?: (envelope: IntegrationWebhookDelivery) => Effect.Effect<void>;
 	} = {},
 ) =>
 	Effect.gen(function* () {
@@ -65,7 +78,16 @@ const runCase = (
 		});
 		let prepared: null | PreparedIngestionRelease = null;
 		let interrupted = false;
+		let reserved: null | IngestionCapture = null;
 		let envelopeCapture: null | IngestionCapture = null;
+		let writes = 0;
+		const writeEnvelope = Effect.suspend(() => {
+			if (reserved && ++writes < (options.storageTakesFrom ?? 1)) {
+				return Effect.fail(storageUnavailable);
+			}
+			envelopeCapture = reserved;
+			return Effect.succeed(reserved ?? envelopeFixture);
+		});
 		const submissions = new Map<string, { readonly digest: string; readonly runId: ImportRunId }>();
 		const calls: { method: string; input: unknown }[] = [];
 		const record = (method: string, input: unknown) =>
@@ -74,30 +96,53 @@ const runCase = (
 			});
 		const dependencies = Layer.mergeAll(
 			uncountedUsageLayer,
+			BunCrypto.layerSecureRandom,
 			Layer.succeed(DeferredCompletions, {
 				complete: ({ executionId }) => record("complete", executionId),
 			}),
 			Layer.mock(ScriptExecutionService)({}),
 			mutationAdmissionTestLayer,
-			Layer.mock(IngestionCaptures)({ recover: () => record("recover", null) }),
-			Layer.mock(IngestionExecution)({ cleanup: (scope) => record("cleanup", scope) }),
+			Layer.mock(IngestionCaptures)({
+				store: () => record("store", null).pipe(Effect.andThen(writeEnvelope)),
+				recover: () => record("recover", null).pipe(Effect.andThen(writeEnvelope)),
+				reserve: (capture) =>
+					record("reserve", capture.id).pipe(
+						Effect.andThen(
+							Effect.sync(() => {
+								reserved = {
+									id: capture.id,
+									phase: capture.phase,
+									state: capture.state,
+									ordinal: capture.ordinal,
+									payload: capture.payload,
+									checkpoint: capture.checkpoint,
+								};
+							}),
+						),
+					),
+			}),
+			Layer.mock(IngestionExecution)({
+				cleanup: (scope) => record("cleanup", scope),
+				prepareSettlement: ({ status }) => Effect.succeed(status),
+				finishSettlement: ({ failureReason }) =>
+					record("settle", failureReason).pipe(Effect.as(true)),
+			}),
 			makeImportsRepositoryTestLayer({
+				listBatches: () => Effect.succeed([]),
 				getCapture: () => Effect.succeed(null),
 				getIngestionRun: () => Effect.sync(() => run),
 				getIngestionRunControl: () => Effect.sync(() => run),
 				getPreparedRelease: () => Effect.sync(() => prepared),
 				awaitIntegrationTurn: () => Effect.succeed(options.hasRunAhead ?? false),
-				expireBlocked: (input) => record("expire", input).pipe(Effect.as(options.expired ?? false)),
-				createBlockedRun: (input) =>
-					record("admit", input).pipe(Effect.as(ingestionTestScope.runId)),
+				expireDelivery: (input) =>
+					record("expire", input).pipe(Effect.as(options.expired ?? false)),
 				getIntegrationInput: () =>
 					Effect.sync(() => ({ envelope: envelopeCapture, lot: options.lot ?? "yank" })),
-				rejectBlocked: (input) =>
-					record("reject", input).pipe(
+				blockDelivery: (_scope, blockReasons) =>
+					record("block", blockReasons).pipe(
 						Effect.andThen(
 							Effect.sync(() => {
-								run = { ...run, status: "failed" };
-								return true;
+								run = { ...run, blockReasons, status: "blocked" };
 							}),
 						),
 					),
@@ -109,7 +154,7 @@ const runCase = (
 						}
 						return claimed;
 					}),
-				releaseBlocked: (input) =>
+				releaseDelivery: (input) =>
 					record("release", input).pipe(
 						Effect.andThen(
 							Effect.sync(() => {
@@ -122,9 +167,34 @@ const runCase = (
 							}),
 						),
 					),
+				createDeliveryRun: (input) =>
+					record("admit", input).pipe(
+						Effect.andThen(
+							Effect.sync(() => {
+								if (submissions.size === 0) {
+									run = {
+										...run,
+										id: input.runId,
+										blockReasons: input.blockReasons,
+										status: input.blockReasons.length > 0 ? "blocked" : "pending",
+									};
+								}
+							}),
+						),
+					),
 			}),
 			Layer.mock(ImportSourceStateStore)({
 				load: () => Effect.succeed(ingestionTestState),
+				sealEnvelope: (scope, envelope) =>
+					record("seal", envelope).pipe(
+						Effect.as({
+							...envelopeFixture,
+							scope,
+							maxBytes: 1024,
+							recoverable: options.recoverable ?? true,
+							bytes: new TextEncoder().encode(envelope.rawBody),
+						}),
+					),
 				store: (input) =>
 					record("state", input).pipe(
 						Effect.andThen(() => {
@@ -135,26 +205,6 @@ const runCase = (
 							return Effect.void;
 						}),
 					),
-				storeEnvelope: (scope, envelope) =>
-					Effect.gen(function* () {
-						yield* record("envelope", { scope, envelope });
-						if (options.writeEnvelope) {
-							yield* options.writeEnvelope(envelope);
-						}
-						envelopeCapture = {
-							ordinal: 33,
-							state: "sealed",
-							checkpoint: null,
-							phase: "collection",
-							id: "admitted-envelope",
-							payload: {
-								checksum: "checksum",
-								locator: "durable-envelope",
-								byteSize: new TextEncoder().encode(envelope.rawBody).length,
-							},
-						};
-						return envelopeCapture;
-					}),
 			}),
 			Layer.mock(PluginUserSettingsReader)({
 				forRevision: () =>
@@ -306,7 +356,7 @@ it.effect.each(["blocked", "pending"] as const)(
 				yield* Effect.exit(service.recoverInput(ingestionTestScope)),
 				new ImportRunError({ message: "Integration admitted envelope is not sealed" }),
 			);
-			expect(test.calls).toEqual([]);
+			expect(test.calls.map((call) => call.method)).toEqual(["recover"]);
 		}),
 );
 
@@ -321,58 +371,63 @@ it.effect(
 				submissionKey: "delivery-1",
 				contentType: "application/json",
 			};
-			const blocked = { ...ingestionTestScope, release: true };
-			expect(yield* service.admitDelivery(integration, delivery)).toEqual(blocked);
-			expect(yield* service.admitDelivery(integration, delivery)).toEqual(blocked);
-			expect(test.calls.filter((call) => call.method === "envelope")).toHaveLength(1);
-			expect(yield* service.release(ingestionTestScope, integration)).toBe(true);
+			const first = yield* service.admitDelivery(integration, delivery);
+			expect(first.release).toBe(true);
+			expect(yield* service.admitDelivery(integration, delivery)).toEqual(first);
+			expect(test.calls.filter((call) => call.method === "reserve")).toHaveLength(1);
+			expect(yield* service.release(first, integration)).toBe(true);
 			expect(yield* service.admitDelivery(integration, delivery)).toEqual({
-				...ingestionTestScope,
+				...first,
 				release: false,
 			});
 			assertExitFails(
 				yield* Effect.exit(service.admitDelivery(integration, { ...delivery, rawBody: "[]" })),
 				new ImportConflictError({
-					reason: { runId: ingestionTestScope.runId, code: "submission-key-conflict" },
+					reason: { runId: first.runId, code: "submission-key-conflict" },
 				}),
 			);
 		}),
 );
 
 it.effect.each(["sink", "browser"] as const)(
-	"does not release or recover a %s delivery until its admitted envelope is sealed",
+	"releases a %s delivery from the copy kept with its run once storage takes it",
 	(lot) =>
 		Effect.gen(function* () {
-			const entered = yield* Deferred.make<void>();
-			const durable = yield* Deferred.make<void>();
-			const test = yield* runCase({
-				lot,
-				writeEnvelope: () =>
-					Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(durable))),
-			});
-			const envelope = {
-				rawBody: "--boundary\r\nß unparsed bytes\r\n",
-				contentType: "multipart/form-data; boundary=boundary",
-			};
+			const test = yield* runCase({ lot, storageTakesFrom: 2 });
 			const service = yield* Effect.provideContext(IntegrationIngestion, test.context);
-			const admission = yield* service
-				.admitDelivery({ ...integration, lot }, envelope)
-				.pipe(Effect.forkChild);
-			yield* Deferred.await(entered);
-			expect(yield* service.release(ingestionTestScope, integration)).toBe(false);
-			assertExitFails(
-				yield* Effect.exit(service.recoverInput(ingestionTestScope)),
-				new ImportRunError({ message: "Integration admitted envelope is not sealed" }),
+			const { release, ...scope } = yield* service.admitDelivery(
+				{ ...integration, lot },
+				{ rawBody: "{}", contentType: "application/json" },
 			);
-			expect(test.calls.map((call) => call.method)).toEqual(["evaluate", "admit", "envelope"]);
-			yield* Deferred.succeed(durable, undefined);
-			expect(yield* Fiber.join(admission)).toEqual({ ...ingestionTestScope, release: true });
-			expect(yield* service.release(ingestionTestScope, integration)).toBe(true);
-			expect(yield* service.recoverInput(ingestionTestScope)).toEqual(ingestionTestState);
+			expect(release).toBe(true);
+			assertExitFails(
+				yield* Effect.exit(service.release(scope, { ...integration, lot })),
+				storageUnavailable,
+			);
+			expect(test.getRun()).toMatchObject({ plan: null, status: "pending" });
+			expect(yield* service.release(scope, { ...integration, lot })).toBe(true);
+			expect(test.getRun()).toMatchObject({ status: "pending", plan: ingestionPlan });
 		}),
 );
 
-it.effect("durably stores the unchanged transport while setup is blocked", () =>
+it.effect("fails a delivery too large to keep a copy of when storage does not take it", () =>
+	Effect.gen(function* () {
+		const test = yield* runCase({ lot: "sink", recoverable: false, storageTakesFrom: 2 });
+		const service = yield* Effect.provideContext(IntegrationIngestion, test.context);
+		assertExitFails(
+			yield* Effect.exit(
+				service.admitDelivery(integration, { rawBody: "{}", contentType: "application/json" }),
+			),
+			storageUnavailable,
+		);
+		expect(test.calls.at(-1)).toEqual({
+			method: "settle",
+			input: { code: "captured-input-unavailable" },
+		});
+	}),
+);
+
+it.effect("records what needs setting up and the unchanged transport with a delivery's run", () =>
 	Effect.gen(function* () {
 		const test = yield* runCase({ ready: false });
 		const envelope = {
@@ -382,14 +437,14 @@ it.effect("durably stores the unchanged transport while setup is blocked", () =>
 		yield* Effect.flatMap(IntegrationIngestion, (service) =>
 			service.admitDelivery(integration, envelope),
 		).pipe(Effect.provideContext(test.context));
-		expect(test.calls.map((call) => call.method)).toEqual(["evaluate", "admit", "envelope"]);
-		expect(test.calls[1]?.input).toEqual<unknown>(
+		expect(test.calls.map((call) => call.method)).toEqual(["evaluate", "seal", "admit", "reserve"]);
+		expect(test.calls[1]?.input).toEqual(envelope);
+		expect(test.calls[2]?.input).toEqual<unknown>(
 			objectContaining({
 				acceptedAt: anyOf(Date),
 				blockReasons: [objectContaining({ key: "token", code: "configuration-required" })],
 			}),
 		);
-		expect(test.calls[2]?.input).toEqual({ envelope, scope: ingestionTestScope });
 	}),
 );
 
@@ -410,22 +465,20 @@ it.effect(
 				"state",
 				"release",
 			]);
-			expect(test.getRun().plan).toEqual({
-				operation: "workflow.example-integration",
-				selection: { "integration-adapter": "integration.fixture" },
-			});
+			expect(test.getRun().plan).toEqual(ingestionPlan);
 		}),
 );
 
-it.effect("does not retain executable authority before prerequisites are ready", () =>
+it.effect("blocks a delivery once, and pins nothing, while something needs setting up", () =>
 	Effect.gen(function* () {
 		const test = yield* runCase({ ready: false });
-		expect(
-			yield* Effect.flatMap(IntegrationIngestion, (service) =>
-				service.release(ingestionTestScope, integration),
-			).pipe(Effect.provideContext(test.context)),
-		).toBe(false);
-		expect(test.calls.map((call) => call.method)).toEqual(["evaluate"]);
+		const release = Effect.flatMap(IntegrationIngestion, (service) =>
+			service.release(ingestionTestScope, integration),
+		).pipe(Effect.provideContext(test.context));
+		expect(yield* release).toBe(false);
+		expect(yield* release).toBe(false);
+		expect(test.calls.map((call) => call.method)).toEqual(["evaluate", "block", "evaluate"]);
+		expect(test.getRun().blockReasons).toEqual([{ key: "token", code: "configuration-required" }]);
 	}),
 );
 
@@ -471,10 +524,7 @@ it.effect(
 					pluginConfigRevisionId: "config-1",
 				},
 			});
-			expect(test.getRun().plan).toEqual({
-				operation: "workflow.example-integration",
-				selection: { "integration-adapter": "integration.fixture" },
-			});
+			expect(test.getRun().plan).toEqual(ingestionPlan);
 		}),
 );
 

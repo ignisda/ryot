@@ -1,5 +1,9 @@
 import { INGESTION_CAPTURE_MAX_BYTES } from "@ryot-io/contract/modules/imports/ingestion";
-import type { IngestionRun, IngestionScope } from "@ryot-io/contract/modules/imports/ingestion";
+import type {
+	IngestionPayload,
+	IngestionRun,
+	IngestionScope,
+} from "@ryot-io/contract/modules/imports/ingestion";
 import { isTerminalImportRunStatus } from "@ryot-io/contract/modules/imports/schemas";
 import { ImportRunId } from "@ryot-io/contract/schema/brands";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
@@ -23,6 +27,23 @@ const inactiveCaptureOwner = (run: null | Pick<IngestionRun, "failureReason">) =
 			? { reason: run.failureReason }
 			: {}),
 	});
+
+type PreparedCapture = CaptureInput & {
+	readonly recoverable: boolean;
+	readonly payload: IngestionPayload;
+};
+
+type CaptureInput = {
+	readonly id: string;
+	readonly ordinal: number;
+	readonly maxBytes: number;
+	readonly bytes: Uint8Array;
+	readonly scope: IngestionScope;
+	readonly checkpoint: JsonValue;
+	readonly inputFingerprint?: string;
+	readonly state: "sealed" | "captured";
+	readonly phase: "collection" | "application";
+};
 
 export class IngestionCaptures extends Context.Service<IngestionCaptures>()(
 	"@ryot-io/kernel-backend/modules/imports/capture-service/IngestionCaptures",
@@ -112,45 +133,42 @@ export class IngestionCaptures extends Context.Service<IngestionCaptures>()(
 				},
 				(effect) => effect.pipe(Effect.mapError(toWorkflowError)),
 			);
-			const publish = Effect.fn("IngestionCaptures.publish")(function* (input: {
-				id: string;
-				ordinal: number;
-				maxBytes: number;
-				bytes: Uint8Array;
-				scope: IngestionScope;
-				checkpoint: JsonValue;
-				inputFingerprint?: string;
-				state: "sealed" | "captured";
-				phase: "collection" | "application";
-			}) {
+			/** Describes a capture for `reserve` and `store`; `recoverable` says whether its reservation keeps a copy. */
+			const prepare = Effect.fn("IngestionCaptures.prepare")(function* (input: CaptureInput) {
+				if (input.bytes.byteLength > input.maxBytes) {
+					return yield* new ImportRunError({ message: "Ingestion capture exceeds its byte limit" });
+				}
+				return {
+					...input,
+					payload: yield* payloads.describe(input),
+					recoverable: input.bytes.byteLength <= INGESTION_CAPTURE_MAX_BYTES,
+				};
+			});
+			/** Records a capture in the caller's transaction, before any of it is stored. */
+			const reserve = Effect.fn("IngestionCaptures.reserve")(function* (capture: PreparedCapture) {
+				yield* repository.reservePayload(capture.scope, {
+					id: capture.id,
+					payload: capture.payload,
+					ordinal: capture.ordinal,
+					captureState: capture.state,
+					capturePhase: capture.phase,
+					checkpoint: capture.checkpoint,
+					inputFingerprint: capture.inputFingerprint ?? ingestionPayloadDigest(capture.bytes),
+					recoveryBytes: capture.recoverable ? Buffer.from(capture.bytes).toString("base64") : null,
+				});
+				yield* admission.admitAccount(capture.scope.userId);
+			});
+			const store = Effect.fn("IngestionCaptures.store")(function* (capture: PreparedCapture) {
+				return yield* write(capture.scope, capture.id, capture.maxBytes, capture.bytes);
+			});
+			const publish = Effect.fn("IngestionCaptures.publish")(function* (input: CaptureInput) {
 				const run = yield* repository.getIngestionRunControl(input.scope);
 				if (!run || !["pending", "blocked", "running"].includes(run.status)) {
 					return yield* inactiveCaptureOwner(run);
 				}
-				if (input.bytes.byteLength > input.maxBytes) {
-					return yield* new ImportRunError({ message: "Ingestion capture exceeds its byte limit" });
-				}
-				const proposed = yield* payloads.describe(input);
-				const reserved = yield* database.transaction(
-					Effect.gen(function* () {
-						const reservation = yield* repository.reservePayload(input.scope, {
-							id: input.id,
-							payload: proposed,
-							ordinal: input.ordinal,
-							captureState: input.state,
-							capturePhase: input.phase,
-							checkpoint: input.checkpoint,
-							inputFingerprint: input.inputFingerprint ?? ingestionPayloadDigest(input.bytes),
-							recoveryBytes:
-								input.bytes.byteLength <= INGESTION_CAPTURE_MAX_BYTES
-									? Buffer.from(input.bytes).toString("base64")
-									: null,
-						});
-						yield* admission.admitAccount(input.scope.userId);
-						return reservation;
-					}),
-				);
-				return yield* write(input.scope, reserved.id, input.maxBytes, input.bytes);
+				const capture = yield* prepare(input);
+				yield* database.transaction(reserve(capture));
+				return yield* store(capture);
 			});
 			const read = Effect.fn("IngestionCaptures.read")(function* (
 				scope: IngestionScope,
@@ -167,7 +185,7 @@ export class IngestionCaptures extends Context.Service<IngestionCaptures>()(
 				return yield* payloads.read(capture.payload, maxBytes);
 			});
 			const resume = Effect.fn("IngestionCaptures.resume")(function* (
-				input: Omit<Parameters<typeof publish>[0], "bytes" | "inputFingerprint">,
+				input: Omit<CaptureInput, "bytes" | "inputFingerprint">,
 			) {
 				const run = yield* repository.getIngestionRunControl(input.scope);
 				if (!run || !["pending", "blocked", "running"].includes(run.status)) {
@@ -346,9 +364,12 @@ export class IngestionCaptures extends Context.Service<IngestionCaptures>()(
 			return {
 				read,
 				stage,
+				store,
 				retire,
 				resume,
+				prepare,
 				publish,
+				reserve,
 				cleanup,
 				recover,
 				stopWrites,

@@ -1,5 +1,6 @@
 import { afterEach, expect } from "bun:test";
 
+import { BunCrypto } from "@effect/platform-bun";
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import type {
 	IngestionActivity,
@@ -177,6 +178,7 @@ it.effect.each(["spotify", "youtube"] as const)(
 				Layer.succeed(WorkflowExecutionStatus, { find: () => Effect.succeed("missing") }),
 				WorkflowExecutionNotifications.layer,
 				uncountedUsageLayer,
+				BunCrypto.layerSecureRandom,
 				deferredCompletionsTestLayer,
 				Layer.mock(IngestionReadinessService)({}),
 				Layer.mock(PluginUserSettingsReader)({}),

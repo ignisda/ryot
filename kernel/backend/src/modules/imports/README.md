@@ -267,12 +267,16 @@ starts, the root owns those resources and records a terminal run instead of dele
 
 ## Restart and configuration pinning
 
-Scheduled integrations require readiness before admission. Accepted webhooks may instead wait
-blocked for setup, with a fixed 168-hour deadline from acceptance that readiness checks never
-extend. The database constraint uses elapsed hours, independent of session timezone or daylight-saving
-changes. Expiry releases captured inputs without counting as a source failure for continuous-error
-disabling. Release rechecks the exact installation/settings and retains the prepared selection for
-recovery.
+Scheduled integrations require readiness before admission. An accepted webhook's run is instead
+unreleased until its envelope is stored and its plan and pins are chosen. It is `blocked` only while
+something needs setting up and `pending` otherwise, and deliveries accepted later may go ahead of it.
+Its transaction also reserves the envelope with its encrypted bytes, so release finishes a store that
+the delivery's own request did not. Only an envelope above the 4 MB recovery limit has no such copy;
+failing to store that one fails the run. An unreleased run expires at a fixed 168-hour deadline from
+acceptance that readiness checks never extend. The database constraint uses elapsed hours, independent
+of session timezone or daylight-saving changes. Expiry releases captured inputs without counting as a
+source failure for continuous-error disabling. Release rechecks the exact installation/settings and
+retains the prepared selection for recovery.
 
 Run status is persisted, workflow execution is durable, and roots and children have deterministic
 IDs. Server restart therefore resumes the same run rather than
@@ -290,7 +294,7 @@ Manual imports capture `executionSettings.userSettings` at admission after defau
 Integration runs also capture `executionSettings.integration` with `name`, `providerSpecifics`,
 `minimumProgress` and `maximumProgress` when execution is released. The existing
 `admitted-source` capture encrypts this state with the `ryot/ingestion/admitted-input` purpose for the
-exact ingestion scope. For a blocked integration delivery, release evaluates readiness and captures
+exact ingestion scope. For an integration delivery, release evaluates readiness and captures
 the same settings used for that readiness and plan. The prepared release is encrypted with
 `PluginConfigEncryptionKey` and bound to the exact ingestion scope; recovery reuses it rather than
 selecting settings again.

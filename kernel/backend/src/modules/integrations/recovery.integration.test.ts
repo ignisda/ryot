@@ -205,9 +205,11 @@ layer(
 				);
 				const owners = [];
 				for (let index = 0; index < 108; index++) {
-					const id = yield* database.transaction(
-						repository.createBlockedRun({
+					const id = ImportRunId.make(`recovery-${index}`);
+					yield* database.transaction(
+						repository.createDeliveryRun({
 							userId,
+							runId: id,
 							integrationId,
 							acceptedAt: date,
 							inputSummary: {},
@@ -244,7 +246,7 @@ layer(
 					const runId = sorted[index];
 					assert(runId);
 					const scope = { runId, userId };
-					yield* repository.releaseBlocked({
+					yield* repository.releaseDelivery({
 						scope,
 						now: date,
 						plan: { selection: {}, operation: "collect" },
@@ -314,9 +316,11 @@ layer(
 			);
 			const runIds = [];
 			for (const fraction of ["000100", "000200", "000300", "001100", "002200"]) {
-				const id = yield* database.transaction(
-					repository.createBlockedRun({
+				const id = ImportRunId.make(`database-time-${fraction}`);
+				yield* database.transaction(
+					repository.createDeliveryRun({
 						userId,
+						runId: id,
 						integrationId,
 						inputSummary: {},
 						acceptedAt: before,

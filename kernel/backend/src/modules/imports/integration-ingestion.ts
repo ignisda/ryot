@@ -22,8 +22,9 @@ import {
 	integrationConfirmationWorkflowResultSchema,
 } from "@ryot-io/plugin-backend-sdk/imports";
 import { sha256Base64Url } from "@ryot-io/ts-utils/crypto";
-import { stableStringify } from "@ryot-io/ts-utils/json";
+import { jsonValueEquals, stableStringify } from "@ryot-io/ts-utils/json";
 import { Context, DateTime, Effect, Exit, Layer, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import { makeAccountAdmission } from "#modules/mutations/account-admission";
 import { IngestionReadinessService } from "#modules/plugins/catalog/readiness-service";
@@ -94,6 +95,7 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 			const usage = yield* UsageObserver;
 			const sandbox = yield* ScriptExecutionService;
 			const completions = yield* DeferredCompletions;
+			const random = yield* SecureRandom.SecureRandom;
 			const inputReady = Effect.fn("IntegrationIngestion.inputReady")(function* (
 				scope: IngestionScope,
 			) {
@@ -299,7 +301,10 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 					return false;
 				}
 				if (!(yield* inputReady(scope))) {
-					return false;
+					yield* captures.recover(scope);
+					if (!(yield* inputReady(scope))) {
+						return false;
+					}
 				}
 				if (run.plan && run.pins) {
 					return run.status === "pending";
@@ -317,6 +322,14 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 						installationId: integration.pluginInstallationId,
 					});
 					if (!evaluated.readiness.ready || !evaluated.readiness.plan || !evaluated.script) {
+						const { blockReasons } = evaluated.readiness;
+						if (
+							integration.lot !== "yank" &&
+							blockReasons.length > 0 &&
+							!jsonValueEquals(run.blockReasons, blockReasons)
+						) {
+							yield* repository.blockDelivery(scope, blockReasons);
+						}
 						return false;
 					}
 					const plan = evaluated.readiness.plan;
@@ -379,14 +392,14 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				const pins = current.pins;
 				yield* states.store({ scope, state: prepared.state });
 				const released = yield* database.transaction(
-					run.status === "blocked"
-						? repository.releaseBlocked({
+					integration.lot === "yank"
+						? repository.pinIngestion({ pins, scope, plan: prepared.plan })
+						: repository.releaseDelivery({
 								pins,
 								scope,
 								plan: prepared.plan,
 								now: yield* DateTime.nowAsDate,
-							})
-						: repository.pinIngestion({ pins, scope, plan: prepared.plan }),
+							}),
 				);
 				if (!released) {
 					yield* execution.cleanup(scope);
@@ -394,10 +407,9 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 				return released;
 			});
 			/**
-			 * Creates a delivery's run and captures its envelope. A delivery with a submission key that
-			 * already names a run answers that run, or a conflict for another request; while that run is
-			 * still blocked, the repeat captures its envelope if the first delivery did not. `release`
-			 * says whether the caller still releases the run.
+			 * Creates a delivery's run together with its encrypted envelope, so whatever `release` could not
+			 * finish, recovery can. A delivery with a submission key that already names a run answers that
+			 * run, or a conflict for another request. `release` says whether the caller still releases the run.
 			 */
 			const admitDelivery = Effect.fn("IntegrationIngestion.admitDelivery")(function* (
 				integration: IntegrationIngestionSource,
@@ -423,12 +435,23 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 								.pipe(Effect.catchTag("IngestionReadinessError", () => Effect.succeed(null)))
 						: null;
 				const digest = sha256Base64Url(stableStringify([delivery.contentType, delivery.rawBody]));
-				const admitted = yield* database
+				const created = {
+					userId: integration.userId,
+					runId: ImportRunId.make(yield* random.uuidV4()),
+				};
+				const envelope = failureReason
+					? null
+					: yield* states.sealEnvelope(created, {
+							rawBody: delivery.rawBody,
+							contentType: delivery.contentType,
+						});
+				const claimed = yield* database
 					.transaction(
 						Effect.gen(function* () {
-							const createdRunId = yield* repository.createBlockedRun({
+							yield* repository.createDeliveryRun({
+								...created,
 								acceptedAt,
-								userId: integration.userId,
+								failureReason,
 								source: integration.provider,
 								integrationId: integration.id,
 								integrationLot: integration.lot,
@@ -442,59 +465,57 @@ export class IntegrationIngestion extends Context.Service<IntegrationIngestion>(
 							});
 							yield* admission.admitAccount(integration.userId);
 							if (delivery.submissionKey !== undefined) {
-								const claimed = yield* repository.claimSubmission({
+								const claim = yield* repository.claimSubmission({
 									digest,
-									runId: createdRunId,
+									runId: created.runId,
 									uploadTokenHash: null,
 									userId: integration.userId,
 									key: delivery.submissionKey,
 									integrationId: integration.id,
 								});
-								if (claimed !== null) {
-									return yield* new SubmissionClaimed(claimed);
+								if (claim !== null) {
+									return yield* new SubmissionClaimed(claim);
 								}
 							}
-							if (failureReason) {
-								yield* repository.rejectBlocked({
-									failureReason,
-									finishedAt: acceptedAt,
-									scope: { runId: createdRunId, userId: integration.userId },
-								});
+							if (envelope) {
+								yield* captures.reserve(envelope);
 							}
-							return { created: true, runId: createdRunId };
+							return null;
 						}),
 					)
-					.pipe(
-						Effect.catchTag("SubmissionClaimed", (claimed) =>
-							claimed.digest === digest
-								? Effect.succeed({ created: false, runId: claimed.runId })
-								: Effect.fail(
-										new ImportConflictError({
-											reason: { runId: claimed.runId, code: "submission-key-conflict" },
-										}),
-									),
-						),
-					);
-				const scope = { runId: admitted.runId, userId: integration.userId };
-				if (failureReason) {
-					if (admitted.created) {
-						yield* usage.importEnded(scope);
+					.pipe(Effect.catchTag("SubmissionClaimed", Effect.succeed));
+				if (claimed) {
+					if (claimed.digest !== digest) {
+						return yield* new ImportConflictError({
+							reason: { runId: claimed.runId, code: "submission-key-conflict" },
+						});
 					}
-					return { ...scope, release: false };
+					const scope = { runId: claimed.runId, userId: integration.userId };
+					const run = yield* repository.getIngestionRunControl(scope);
+					return {
+						...scope,
+						release:
+							!failureReason &&
+							(run?.status === "blocked" || (run?.status === "pending" && run.plan === null)),
+					};
 				}
-				const blocked =
-					admitted.created ||
-					(yield* repository.getIngestionRunControl(scope))?.status === "blocked";
-				if (blocked && (admitted.created || !(yield* inputReady(scope)))) {
-					yield* states.storeEnvelope(scope, {
-						rawBody: delivery.rawBody,
-						contentType: delivery.contentType,
-					});
+				if (!envelope) {
+					yield* usage.importEnded(created);
+					return { ...created, release: false };
 				}
-				return { ...scope, release: blocked };
+				if (!envelope.recoverable) {
+					yield* captures
+						.store(envelope)
+						.pipe(
+							Effect.onError(() =>
+								fail(created, { code: "captured-input-unavailable" }).pipe(Effect.ignore),
+							),
+						);
+				}
+				return { ...created, release: true };
 			});
 			const expire = Effect.fn("IntegrationIngestion.expire")(function* (scope: IngestionScope) {
-				const expired = yield* repository.expireBlocked({ scope, now: yield* DateTime.nowAsDate });
+				const expired = yield* repository.expireDelivery({ scope, now: yield* DateTime.nowAsDate });
 				if (expired) {
 					yield* usage.importEnded(scope);
 					yield* execution.cleanup(scope);

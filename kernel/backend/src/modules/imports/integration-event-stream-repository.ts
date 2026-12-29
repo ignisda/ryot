@@ -1,12 +1,14 @@
 import { DbError } from "@ryot-io/contract/errors";
 import { EntityId, EventSchemaSlug, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
 import { stableStringify } from "@ryot-io/ts-utils/json";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, not, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
 import { user } from "#schema/tables/auth";
 import { importRun, integration, integrationEventStream as table } from "#schema/tables/imports";
+
+import { isUnreleasedDelivery } from "./unreleased-delivery";
 
 export const IntegrationEventStreamKey = Schema.Struct({
 	userId: UserId,
@@ -103,6 +105,7 @@ export const makeIntegrationEventStreamRepository = Effect.gen(function* () {
 						eq(importRun.integrationId, key.integrationId),
 						lt(importRun.createdAt, acceptedBefore),
 						inArray(importRun.status, ["pending", "running", "cancelling"]),
+						not(isUnreleasedDelivery()),
 					),
 				)
 				.limit(1),

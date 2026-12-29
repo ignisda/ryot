@@ -33,6 +33,26 @@ const runStateCase = (changeInput: boolean) =>
 		const captures = new Map<string, IngestionCapture>();
 		const bytes = new Map<string, Uint8Array>();
 		let lot: null | "sink" | "yank" = null;
+		type Capture = Parameters<IngestionCaptures["Service"]["publish"]>[0];
+		const describe = (input: Capture) => ({
+			locator: input.id,
+			byteSize: input.bytes.byteLength,
+			checksum: ingestionPayloadDigest(input.bytes),
+		});
+		const publish = (input: Capture) =>
+			Effect.sync(() => {
+				const capture: IngestionCapture = {
+					id: input.id,
+					phase: input.phase,
+					state: input.state,
+					ordinal: input.ordinal,
+					payload: describe(input),
+					checkpoint: input.checkpoint,
+				};
+				captures.set(input.id, capture);
+				bytes.set(input.id, input.bytes);
+				return capture;
+			});
 		const dependencies = Layer.mergeAll(
 			makeImportsRepositoryTestLayer({
 				getCapture: (_scope, id) => Effect.sync(() => captures.get(id) ?? null),
@@ -40,6 +60,9 @@ const runStateCase = (changeInput: boolean) =>
 					Effect.sync(() => ({ lot, envelope: captures.get("admitted-envelope") ?? null })),
 			}),
 			Layer.mock(IngestionCaptures)({
+				publish,
+				prepare: (input) =>
+					Effect.succeed({ ...input, recoverable: true, payload: describe(input) }),
 				read: (_scope, id) =>
 					Effect.sync(() => {
 						const value = bytes.get(id);
@@ -47,25 +70,6 @@ const runStateCase = (changeInput: boolean) =>
 							throw new Error("capture unavailable");
 						}
 						return Buffer.from(value);
-					}),
-				publish: (input) =>
-					Effect.sync(() => {
-						const payload = {
-							locator: input.id,
-							byteSize: input.bytes.byteLength,
-							checksum: ingestionPayloadDigest(input.bytes),
-						};
-						const capture: IngestionCapture = {
-							payload,
-							id: input.id,
-							phase: input.phase,
-							state: input.state,
-							ordinal: input.ordinal,
-							checkpoint: input.checkpoint,
-						};
-						captures.set(input.id, capture);
-						bytes.set(input.id, input.bytes);
-						return capture;
 					}),
 			}),
 			Layer.mock(IngestionPayloads)({
@@ -130,7 +134,7 @@ const runStateCase = (changeInput: boolean) =>
 				rawBody: "--boundary\r\nß unparsed bytes\r\n",
 				contentType: "multipart/form-data; boundary=boundary",
 			};
-			yield* store.storeEnvelope(ingestionTestScope, delivery);
+			yield* publish(yield* store.sealEnvelope(ingestionTestScope, delivery));
 			expect(yield* readPayload).toEqual({
 				apiKey: "private-credential",
 				integrationContext: delivery,

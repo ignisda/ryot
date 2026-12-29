@@ -55,6 +55,7 @@ import {
 import type { IngestionRecoveryCursor } from "./runtime/recovery-cursor";
 import { ImportSourceState } from "./runtime/source-state";
 import { ImportRunError } from "./runtime/workflow-errors";
+import { isUnreleasedDelivery } from "./unreleased-delivery";
 
 const BLOCKED_IMPORT_WINDOW = Duration.weeks(1);
 
@@ -901,43 +902,60 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 					return yield* Effect.void;
 				},
 			);
-			const createBlockedRun = Effect.fn("ImportsRepository.createBlockedRun")(function* (input: {
+			/**
+			 * Creates a delivery's run: failed when it is refused, blocked while something needs setting up,
+			 * and pending otherwise. It is unreleased until `releaseDelivery` pins what executes it.
+			 */
+			const createDeliveryRun = Effect.fn("ImportsRepository.createDeliveryRun")(function* (input: {
 				userId: UserId;
 				acceptedAt: Date;
+				runId: ImportRunId;
 				source: ImportRunSource;
 				integrationId: IntegrationId;
 				integrationLot: IntegrationLot;
 				pluginInstallationId: null | string;
 				inputSummary: Record<string, unknown>;
 				blockReasons: ReadonlyArray<IngestionBlockReason>;
+				failureReason?: undefined | ImportRunFailureReason;
 			}) {
 				yield* assertAdmissionOwner(input);
+				const { runId, acceptedAt, failureReason, ...run } = input;
 				const blockReasons = yield* Schema.decodeEffect(Schema.Array(IngestionBlockReason))(
 					input.blockReasons,
 				);
-				const [run] = yield* database.run((db) =>
+				yield* database.run((db) =>
 					db
 						.insert(schema.importRun)
 						.values({
-							...input,
+							...run,
+							id: runId,
 							blockReasons,
-							status: "blocked",
-							createdAt: input.acceptedAt,
+							createdAt: acceptedAt,
+							status: blockReasons.length > 0 ? "blocked" : "pending",
 							blockDeadline: DateTime.toDateUtc(
-								DateTime.addDuration(
-									DateTime.fromDateUnsafe(input.acceptedAt),
-									BLOCKED_IMPORT_WINDOW,
-								),
+								DateTime.addDuration(DateTime.fromDateUnsafe(acceptedAt), BLOCKED_IMPORT_WINDOW),
 							),
-						})
-						.returning(),
+							...(failureReason
+								? { failureReason, finishedAt: acceptedAt, status: "failed" as const }
+								: {}),
+						}),
 				);
-				if (!run) {
-					return yield* new DbError({ message: "Blocked run insert returned no row" });
-				}
-				return ImportRunId.make(run.id);
 			});
-			const releaseBlocked = Effect.fn("ImportsRepository.releaseBlocked")(function* (input: {
+			const blockDelivery = Effect.fn("ImportsRepository.blockDelivery")(function* (
+				scope: IngestionScope,
+				reasons: ReadonlyArray<IngestionBlockReason>,
+			) {
+				const blockReasons = yield* Schema.decodeEffect(Schema.Array(IngestionBlockReason))(
+					reasons,
+				);
+				yield* database.run((db) =>
+					db
+						.update(schema.importRun)
+						.set({ blockReasons, status: "blocked" })
+						.where(and(owned(scope), isUnreleasedDelivery())),
+				);
+			});
+			const releaseDelivery = Effect.fn("ImportsRepository.releaseDelivery")(function* (input: {
 				now: Date;
 				plan: IngestionPlan;
 				pins: IngestionPins;
@@ -952,17 +970,17 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 						.where(
 							and(
 								owned(input.scope),
-								eq(schema.importRun.status, "blocked"),
+								isUnreleasedDelivery(),
 								executableOwner(),
 								sql`${schema.importRun.preparedRelease} is null or (${schema.importRun.preparedRelease}->'plan' = ${JSON.stringify(plan)}::jsonb and ${schema.importRun.pins} = ${JSON.stringify(pins)}::jsonb)`,
-								sql`${schema.importRun.blockDeadline} > ${input.now}`,
+								gt(schema.importRun.blockDeadline, input.now),
 							),
 						)
 						.returning({ id: schema.importRun.id }),
 				);
 				return rows.length > 0;
 			});
-			const expireBlocked = Effect.fn("ImportsRepository.expireBlocked")(function* (input: {
+			const expireDelivery = Effect.fn("ImportsRepository.expireDelivery")(function* (input: {
 				now: Date;
 				scope: IngestionScope;
 			}) {
@@ -977,29 +995,10 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 						.where(
 							and(
 								owned(input.scope),
-								eq(schema.importRun.status, "blocked"),
-								sql`${schema.importRun.blockDeadline} <= ${input.now}`,
+								isUnreleasedDelivery(),
+								lte(schema.importRun.blockDeadline, input.now),
 							),
 						)
-						.returning({ id: schema.importRun.id }),
-				);
-				return rows.length > 0;
-			});
-			const rejectBlocked = Effect.fn("ImportsRepository.rejectBlocked")(function* (input: {
-				finishedAt: Date;
-				scope: IngestionScope;
-				failureReason: ImportRunFailureReason;
-			}) {
-				yield* database.requireTransaction;
-				const rows = yield* database.run((db) =>
-					db
-						.update(schema.importRun)
-						.set({
-							status: "failed",
-							finishedAt: input.finishedAt,
-							failureReason: input.failureReason,
-						})
-						.where(and(owned(input.scope), eq(schema.importRun.status, "blocked")))
 						.returning({ id: schema.importRun.id }),
 				);
 				return rows.length > 0;
@@ -1024,7 +1023,7 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 				);
 				return rows.length > 0;
 			});
-			/** Finds a run the integration has underway, or one accepted before this run that has yet to start. */
+			/** Finds a run the integration has underway, or a released one accepted before this run that has yet to start. */
 			const findRunAhead = Effect.fnUntraced(function* (input: {
 				scope: IngestionScope;
 				integrationId: IntegrationId;
@@ -1042,6 +1041,7 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 									inArray(schema.importRun.status, ["running", "cancelling"]),
 									and(
 										eq(schema.importRun.status, "pending"),
+										not(isUnreleasedDelivery()),
 										sql`(${schema.importRun.createdAt}, ${schema.importRun.id}) < (select accepted.created_at, accepted.id from ${schema.importRun} accepted where accepted.id = ${input.scope.runId})`,
 									),
 								),
@@ -1107,7 +1107,10 @@ export class ImportsRepository extends Context.Service<ImportsRepository>()(
 				function* (input: { userId: UserId; integrationId: IntegrationId }) {
 					yield* database.requireTransaction;
 					yield* database.acquireUserWriteLock(input.userId);
-					const isOpen = inArray(schema.importRun.status, ["running", "cancelling", "pending"]);
+					const isOpen = and(
+						inArray(schema.importRun.status, ["running", "cancelling", "pending"]),
+						not(isUnreleasedDelivery()),
+					);
 					const ofIntegration = and(
 						eq(schema.importRun.integrationId, input.integrationId),
 						eq(schema.importRun.userId, input.userId),
@@ -2353,10 +2356,10 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				lockOutcomes,
 				recordOutcome,
 				registerBatch,
-				expireBlocked,
-				rejectBlocked,
+				blockDelivery,
 				deleteRunById,
 				recordRunKeys,
+				expireDelivery,
 				abortAdmission,
 				getBatchIssues,
 				reservePayload,
@@ -2364,8 +2367,8 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				publishCapture,
 				sealCollection,
 				startIngestion,
-				releaseBlocked,
 				runKeyEntities,
+				releaseDelivery,
 				listCleanupPins,
 				cancelIngestion,
 				settleIngestion,
@@ -2376,7 +2379,7 @@ AND o.operation_id=w."operationId" AND o.status='pending'`),
 				claimSubmission,
 				finishActivities,
 				listRecoveryRuns,
-				createBlockedRun,
+				createDeliveryRun,
 				startPayloadWrite,
 				stopPayloadWrites,
 				recordedOutcomeIds,

@@ -34,7 +34,8 @@ paused, until it is saved again; Home lists those through `selfPausedIntegration
 ## Delivery Admission
 
 The contract accepts one text payload per declared content type. Plugin sink ingress captures
-`{ rawBody, contentType }` unchanged through the imports owner before acknowledging delivery.
+`{ rawBody, contentType }` unchanged through the imports owner before acknowledging delivery: the run
+and its encrypted envelope commit together, so file storage being unavailable loses nothing.
 Workflow jobs carry identifiers and execution loads the durable envelope. Provider-specific parsing,
 including multipart boundaries, belongs to the integration script. The kernel Data webhook instead
 requires its submission key and admits its document through the `data-json` source's admission,
@@ -46,8 +47,7 @@ the module. Contract clients encode through its first entry, so `application/jso
 Execution receives no request headers except `content-type`; admission consumes `idempotency-key`
 without forwarding it. A plugin delivery's key is claimed in the transaction that creates its run, with
 a digest of its content type and body; a delivery without one is admitted as before. A repeat while
-the first run is still blocked captures the envelope again if the first delivery did not, and releases
-the run as the first delivery would have.
+the first run is unreleased releases it as the first delivery would have.
 
 Plugin admission failures log the integration ID and, for database failures, SQLSTATE and constraint
 name. Request bodies, webhook tokens, and database error messages are not logged.

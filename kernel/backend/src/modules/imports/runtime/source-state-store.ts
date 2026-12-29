@@ -119,7 +119,8 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 				});
 				return yield* Effect.void;
 			});
-			const storeEnvelope = Effect.fn("ImportSourceStateStore.storeEnvelope")(function* (
+			/** Encrypts a delivery as the capture its run is admitted with. */
+			const sealEnvelope = Effect.fn("ImportSourceStateStore.sealEnvelope")(function* (
 				scope: IngestionScope,
 				input: typeof AdmittedEnvelope.Type,
 			) {
@@ -131,7 +132,7 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 					plaintext,
 					scope,
 				);
-				return yield* captures.publish({
+				return yield* captures.prepare({
 					scope,
 					ordinal: 33,
 					state: "sealed",
@@ -169,7 +170,7 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 							};
 				return yield* payloads.writeTemporary(new TextEncoder().encode(stableStringify(payload)));
 			});
-			return { load, store, storeEnvelope, materializePayload };
+			return { load, store, loadEnvelope, sealEnvelope, materializePayload };
 		}),
 	},
 ) {
