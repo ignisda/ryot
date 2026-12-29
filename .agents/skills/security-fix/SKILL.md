@@ -28,7 +28,7 @@ The maintainer alone:
 7. Private forks have no CI, so test here what a pull request would: `check`, `test`, `test:integration` and the affected e2e files, `bun run mutate` on the changed rules, and the report's own steps, which must now fail while normal use still works.
 8. Stage the changed English catalogs, then translate what `bun run translations` lists until it lists nothing. Nothing checks translations after the merge.
 9. Follow steps 2 to 5 of the [`release` skill](../release/SKILL.md) for this patch version, and commit as `release: v<version>`. Then repeat `bun run check` and build the docs and the server, which read the notes.
-10. Preview the advisories from a second, throwaway worktree of the latest `main`: copy your `releases/<version>/` into it and run `bun tooling/repository/release/advisories.ts v<version>` there. Never run your own branch's copy, because an older one publishes at once. Correct the states, products and versions it reports until it passes, and note whether it will publish the advisories or leave them to the maintainer.
+10. Preview the advisories and the in-app notes from a second, throwaway worktree of the latest `main`: copy your `releases/<version>/` into it and run `bun tooling/repository/release/advisories.ts v<version>` and `notes.ts v<version> --app` there. Never run these two commands from your own branch: an older `advisories.ts` publishes at once, and an older `notes.ts` ignores `--app`. Correct the states, products and versions it reports until it passes, and note whether it will publish the advisories or leave them to the maintainer.
 
 ## Hand over
 

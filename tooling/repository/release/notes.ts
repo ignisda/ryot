@@ -43,7 +43,9 @@ const notes = () => {
 	if (version.prerelease !== undefined) {
 		return { intro: "", fragments: pending.success };
 	}
-	if (pending.success.length > 0 || sourcePaths(introductionPath(released)).length > 0) {
+	const unreleased =
+		pending.success.length > 0 || sourcePaths(introductionPath(released)).length > 0;
+	if (unreleased && !inApp) {
 		throw new Error(
 			`.changes has unreleased notes for ${tag}. Run bun tooling/repository/release/prepare.ts ${released} first.`,
 		);
