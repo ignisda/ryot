@@ -7,16 +7,20 @@ import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { kodiPosition } from "./sinks/kodi.sandbox";
+import { plexPosition } from "./sinks/plex-playback";
 import { mediaServerPosition } from "./sinks/shared";
 
 const encodeTitle = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)));
 
 const positionOf = (
 	{ provider, providerSpecifics }: Pick<IntegrationRecord, "provider" | "providerSpecifics">,
-	rawBody: string,
+	delivery: { readonly rawBody: string; readonly contentType: string },
 ) => {
 	if (provider === "kodi") {
-		return kodiPosition(rawBody);
+		return kodiPosition(delivery.rawBody);
+	}
+	if (provider === "plex_sink") {
+		return plexPosition(delivery);
 	}
 	return mediaServerPosition(
 		provider === "emby"
@@ -25,14 +29,15 @@ const positionOf = (
 					provider: "Jellyfin",
 					database: providerSpecifics["metadataProvider"] === "tvdb" ? "tvdb" : "tmdb",
 				},
-		rawBody,
+		delivery.rawBody,
 	);
 };
 
 /**
- * Media servers report a position every few seconds. While someone plays on through a title, only
- * where they started and where they are now matter, so the positions in between are superseded. A
- * finished title, a jump back and crossing the minimum progress each start over.
+ * Media servers report a position every few seconds, or at each pause and resume. While someone
+ * plays on through a title, only where they started and where they are now matter, so the positions
+ * in between are superseded. A finished title, a jump back and crossing the minimum progress each
+ * start over.
  */
 export default defineOperation({
 	input: waitingDeliveriesSchema,
@@ -47,8 +52,8 @@ export default defineOperation({
 				string,
 				{ readonly percent: number; readonly counts: boolean; readonly latest: null | string }
 			>();
-			for (const { id, rawBody, minimumProgress, maximumProgress } of deliveries) {
-				const position = yield* positionOf(integration, rawBody).pipe(
+			for (const { id, minimumProgress, maximumProgress, ...delivery } of deliveries) {
+				const position = yield* positionOf(integration, delivery).pipe(
 					Effect.orElseSucceed(() => null),
 				);
 				if (position === null) {

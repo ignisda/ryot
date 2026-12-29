@@ -18,17 +18,18 @@ const superseded = (
 	payloads: ReadonlyArray<
 		readonly [id: string, payload: unknown, maximumProgress?: number, minimumProgress?: number]
 	>,
+	envelope = { after: "", before: "", contentType: "application/json" },
 ) =>
 	Effect.gen(function* () {
 		const deliveries = yield* Effect.forEach(
 			payloads,
 			([id, payload, maximumProgress = 95, minimumProgress = 2]) =>
-				Effect.map(encodeJson(payload), (rawBody) => ({
+				Effect.map(encodeJson(payload), (body) => ({
 					id,
-					rawBody,
 					maximumProgress,
 					minimumProgress,
-					contentType: "application/json",
+					contentType: envelope.contentType,
+					rawBody: envelope.before + body + envelope.after,
 				})),
 		);
 		const { output } = yield* runSandboxTestScript(
@@ -49,6 +50,24 @@ const emby = (percent: number) => ({
 });
 
 const kodi = (progress: number) => ({ progress, lot: "movie", identifier: "7" });
+
+const plex = (
+	viewOffset: number,
+	{ user = "ana", event = "media.pause", ...metadata }: Record<string, unknown> = {},
+) => ({
+	event,
+	Account: { title: user },
+	Metadata: {
+		index: 1,
+		viewOffset,
+		duration: 100,
+		parentIndex: 1,
+		type: "episode",
+		grandparentTitle: "A show",
+		Guid: [{ id: "tmdb://7" }],
+		...metadata,
+	},
+});
 
 const jellyfin = (percent: number, overrides: Record<string, unknown> = {}) => ({
 	Name: "Pilot",
@@ -196,5 +215,37 @@ it.effect("reads the positions Emby and Kodi send", () =>
 				]),
 			).toEqual(["next"]);
 		}
+	}),
+);
+
+it.effect("reads the positions Plex sends beside a thumbnail, and never skips a scrobble", () =>
+	Effect.gen(function* () {
+		const film = { type: "movie", Guid: [{ id: "tmdb://8" }] };
+		expect(
+			yield* superseded(
+				"plex_sink",
+				[
+					["episode-10", plex(10)],
+					["film-10", plex(10, film)],
+					["episode-20", plex(20, { event: "media.play" })],
+					["ben-50", plex(50, { user: "ben" })],
+					["next-20", plex(20, { index: 2, Guid: [{ id: "tmdb://9" }] })],
+					["episode-30", plex(30)],
+					["film-20", plex(20, film)],
+					["rated", plex(30, { event: "media.rate" })],
+					["episode-40", plex(40, { event: "media.stop" })],
+					["film-30", plex(30, film)],
+					["scrobbled", plex(41, { event: "media.scrobble" })],
+					["again-0", plex(0, { event: "media.play" })],
+					["again-50", plex(50)],
+				],
+				{
+					contentType: "multipart/form-data; boundary=abc",
+					before: '--abc\r\nContent-Disposition: form-data; name="payload"\r\n\r\n',
+					after:
+						'\r\n--abc\r\nContent-Disposition: form-data; name="thumb"\r\n\r\nimage\r\n--abc--',
+				},
+			),
+		).toEqual(["episode-20", "episode-30", "film-20"]);
 	}),
 );

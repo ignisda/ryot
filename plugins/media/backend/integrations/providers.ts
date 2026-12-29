@@ -46,6 +46,7 @@ export const mediaSourceIntegrationProviders = (
 			providers: tmdb,
 			slug: "plex_sink",
 			adapter: "integration.plex-sink",
+			supersede: "supersede-playback-positions",
 			name: catalogMessage("integration-provider.plex-sink.name"),
 			description: catalogMessage("integration-provider.plex-sink.description"),
 			settingsSchema: providerSettings("plex_sink", {

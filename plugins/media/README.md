@@ -1067,10 +1067,11 @@ dated by when Ryot received its delivery, however late it is imported, and the 1
 the times of the two plays. Auto-completion retains the trigger's time. Numeric normalization stays schema-owned. Source/event indexes and deterministic
 population/write identities preserve attribution when admission filters records.
 
-Jellyfin, Emby and Kodi report a position every few seconds, faster than a delivery imports. While
-deliveries wait, `supersede-playback-positions` drops the positions between where someone started and
-where they are now in the same title. It never drops a finished title, a jump back, the first
-position past the minimum progress, or a delivery it can't read. Plex sends no positions while playing.
+Jellyfin, Emby and Kodi report a position every few seconds, faster than a delivery imports, and Plex
+reports one each time someone plays, pauses, resumes or stops. While deliveries wait,
+`supersede-playback-positions` drops the positions between where a person started and where they are
+now in the same title. It never drops a finished title, a jump back, the first position past the
+minimum progress, or a delivery it can't read.
 
 ### Consumption source facts
 
