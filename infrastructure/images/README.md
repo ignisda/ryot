@@ -107,7 +107,7 @@ publishes the release notes, the chart, bundled extensions, and, for the newest 
 documentation; see [releasing](../../tooling/repository/release/README.md).
 
 Publish PR Preview runs on the protected default branch and accepts a PR number. It finds a
-successful PR Validation run for the current same-repository PR and downloads both OCI archives
-from that run by artifact ID. The workflow verifies archive integrity, rechecks the current merge
+successful PR Validation run for the current same-repository PR, which may be stacked on another, and
+downloads both OCI archives from that run by artifact ID. The workflow verifies archive integrity, rechecks the current merge
 revision, and promotes the images to `ghcr.io/ignisda/ryot-preview:pr-<number>`. Preview code runs
 during PR Validation. The publishing runner handles the archived images as data.

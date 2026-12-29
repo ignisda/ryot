@@ -5,15 +5,15 @@ import { findPreviewSource } from "./preview-source";
 
 const head = "a".repeat(40);
 const revision = "b".repeat(40);
-const repository = { id: 1, default_branch: "main" };
+const repository = { id: 1 };
 
 const pull = {
 	id: 2,
 	state: "open",
 	mergeable: true,
 	merge_commit_sha: revision,
+	base: { repo: repository },
 	head: { sha: head, repo: repository },
-	base: { ref: "main", repo: repository },
 };
 const run = {
 	id: 3,

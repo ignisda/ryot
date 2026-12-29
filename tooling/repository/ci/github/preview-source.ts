@@ -3,7 +3,6 @@ import { Schema } from "effect";
 import { api, output, required } from "./actions";
 
 const idSchema = Schema.Struct({ id: Schema.Finite });
-const repositorySchema = Schema.Struct({ id: Schema.Finite, default_branch: Schema.String });
 const artifactSchema = Schema.Struct({
 	id: Schema.Finite,
 	name: Schema.String,
@@ -23,8 +22,8 @@ const pullSchema = Schema.Struct({
 	state: Schema.String,
 	mergeable: Schema.NullOr(Schema.Boolean),
 	merge_commit_sha: Schema.NullOr(Schema.String),
+	base: Schema.Struct({ repo: Schema.NullOr(idSchema) }),
 	head: Schema.Struct({ sha: Schema.String, repo: Schema.NullOr(idSchema) }),
-	base: Schema.Struct({ ref: Schema.String, repo: Schema.NullOr(idSchema) }),
 });
 type Source = {
 	pull: (number: number) => typeof pullSchema.Type;
@@ -33,11 +32,7 @@ type Source = {
 };
 const isCommit = (value: null | string): value is string => /^[a-f0-9]{40}$/.test(value ?? "");
 
-export function findPreviewSource(
-	github: Source,
-	repository: typeof repositorySchema.Type,
-	input: string,
-) {
+export function findPreviewSource(github: Source, repository: typeof idSchema.Type, input: string) {
 	const source = currentPreviewRevision(github, repository, input);
 	for (const run of github.runs(source.head)) {
 		if (
@@ -65,11 +60,7 @@ export function findPreviewSource(
 	throw new Error("No successful PR validation run has both images for the current merge revision");
 }
 
-function currentPreviewRevision(
-	github: Source,
-	repository: typeof repositorySchema.Type,
-	input: string,
-) {
+function currentPreviewRevision(github: Source, repository: typeof idSchema.Type, input: string) {
 	const number = Number(input);
 	if (!/^[1-9][0-9]*$/.test(input) || !Number.isSafeInteger(number)) {
 		throw new Error("PR number must be a positive integer");
@@ -79,12 +70,9 @@ function currentPreviewRevision(
 	if (
 		pull.state !== "open" ||
 		pull.head.repo?.id !== repository.id ||
-		pull.base.repo?.id !== repository.id ||
-		pull.base.ref !== repository.default_branch
+		pull.base.repo?.id !== repository.id
 	) {
-		throw new Error(
-			"Preview publication requires an open, same-repository PR targeting the default branch",
-		);
+		throw new Error("Preview publication requires an open, same-repository PR");
 	}
 	if (!pull.mergeable || !isCommit(pull.merge_commit_sha) || !isCommit(pull.head.sha)) {
 		throw new Error("GitHub has no validated merge revision for this PR");
@@ -99,7 +87,7 @@ function currentPreviewRevision(
 }
 
 if (import.meta.main) {
-	const repository = api("", repositorySchema);
+	const repository = api("", idSchema);
 	const input = required("PR_NUMBER");
 	const github: Source = {
 		pull: (number) => api("/pulls/" + number, pullSchema),
