@@ -54,7 +54,7 @@ reuses the checkout's local cache. Each job points the
 container's temp directory at a runner directory and sets `E2E_TRACE_DIRECTORY`, so every browser
 context records a Playwright trace that is kept only when its test fails. A failed job uploads the
 server and PostgreSQL logs and those traces as `e2e-output-<shard>`; open a trace with
-`bunx playwright show-trace <file>`. `test:e2e` declares `RYOT_VERSION`, so the harness builds
+`bunx --no-install playwright show-trace <absolute file>` from `apps/website`. `test:e2e` declares `RYOT_VERSION`, so the harness builds
 artifacts under the same Turbo cache keys as the candidate image, and passes `TMPDIR` and
 `E2E_TRACE_DIRECTORY` through.
 
