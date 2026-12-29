@@ -68,8 +68,9 @@ minor release gets fixes by default; [`SECURITY.md`](../../../SECURITY.md) state
 
 The fix and the prepared release go into one pull request in the advisory's
 [temporary private fork](https://docs.github.com/en/code-security/tutorials/fix-reported-vulnerabilities/collaborate-in-a-fork).
-There, GitHub runs no workflows and applies no branch rules, and merges every open pull request of
-the advisory at once. Publishing the advisory deletes the fork.
+There, GitHub runs no workflows, so the required checks never finish and an administrator bypasses
+the branch rules to merge. It merges every open pull request of the advisory at once. Publishing the
+advisory deletes the fork.
 
 The merge makes the fix public. It adds `releases/<version>/` to the maintenance branch, so it also
 starts the tag, the release run and then the advisories. A release run takes about 35 minutes, and

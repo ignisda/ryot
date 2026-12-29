@@ -38,14 +38,14 @@ The maintainer alone:
     - Create one private fork, on the most severe advisory, with `POST …/<id>/forks`. It can take five minutes to appear. Reporters can read the fork of their advisory, so put fixes for different reporters' advisories in one release only if the maintainer agrees that they may see each other's.
     - Push your branch to that fork only: `git push https://github.com/<fork>.git HEAD:refs/heads/<branch>`, where `<fork>` is `.private_fork.full_name` of the advisory.
     - Open the pull request there: `gh pr create --repo <fork> --base release/v<major>.<minor> --head <branch>`. Without `--repo` it would be public. Check that the URL is in the fork, and that this is its only open pull request, with the right base and diff.
-12. Ask the maintainer to merge it from the advisory page when they can watch the release, with no other `Main Publication` run active. If that moves to another day, first amend the date in `_release.md` and force-push the branch to the fork. Until step 15 is done, nothing else merges to `main`.
+12. Ask the maintainer to merge it from the advisory page when they can watch the release, with no other `Main Publication` run active. Tell them GitHub will ask to bypass the branch rules, which is expected because the required checks can't run there. If that moves to another day, first amend the date in `_release.md` and force-push the branch to the fork. Until step 15 is done, nothing else merges to `main`.
 
 ## After the merge
 
 13. Watch `Release Tag` and then `Main Publication`. If anything fails, follow [Recovering a security release](../../../tooling/repository/release/README.md#recovering-a-security-release).
-14. Read each advisory back: published, with the right versions and credit, and with `private_fork` empty. Publishing deletes the fork; if one remains, offer to delete it, but never before the release is out. Check that the images, npm packages and GitHub release are out.
+14. Read each advisory back: published, with the right versions and credit, and with `private_fork` empty. Publishing deletes the fork; if one remains, offer to delete it, but never before the release is out. Check that the images, npm packages and GitHub release are out. npm can take ten minutes to show a new version.
 15. Once the release is live, bring the fix to `main`: fetch, and on a new branch from `origin/main` run `git merge v<version>`, resolve conflicts there, and open an ordinary pull request. The maintainer merges it with a merge commit, not a squash. Afterwards, fetch and confirm that `git merge-base --is-ancestor v<version> origin/main` succeeds and the `develop` build is newer than the release. Then offer to delete the release branch, as [Maintenance branches](../../../tooling/repository/release/README.md#maintenance-branches) describes.
-16. Delete the local worktrees. Report anything in this skill that was wrong or missing.
+16. Delete the local worktrees. Then report what in this skill was wrong or missing, including anything the maintainer had to ask or correct, or say that nothing was.
 
 ## Other cases
 
