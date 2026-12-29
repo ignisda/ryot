@@ -150,7 +150,7 @@ export class RyotQLEngine extends Context.Service<RyotQLEngine>()(
 								: sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`,
 						);
 						yield* transaction.execute(
-							sql`SELECT set_config('statement_timeout', ${timeoutMs.toString()}, true), set_config('plan_cache_mode', 'force_custom_plan', true)`,
+							sql`SELECT set_config('statement_timeout', ${timeoutMs.toString()}, true), set_config('plan_cache_mode', 'force_custom_plan', true), set_config('jit', 'off', true)`,
 						);
 						return yield* body(transaction);
 					}),
