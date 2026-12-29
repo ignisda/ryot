@@ -64,14 +64,46 @@ const pendingIn = ({
 }: Pick<Effect.Success<typeof loadCatalogs>[number], "english" | "locales">) =>
 	Object.keys(english).filter((key) => locales.some(({ pending }) => pending.includes(key)));
 
+/** What is wrong with translations, apart from English itself. */
+const problemsIn = Effect.fn(function* (
+	directory: string,
+	english: typeof Catalog.Type,
+	translations: ReadonlyArray<{ readonly locale: string; readonly catalog: typeof Catalog.Type }>,
+) {
+	const sources = yield* Effect.forEach(
+		[{ locale: "en", catalog: english }, ...translations],
+		({ locale, catalog }) =>
+			Schema.encodeEffect(Catalog)(catalog).pipe(
+				Effect.map((content) => ({ locale, content, path: `${directory}/${locale}.json` })),
+			),
+	);
+	return validateCatalogSources(sources)
+		.diagnostics.filter(({ file }) => !file?.endsWith("/en.json"))
+		.map(formatCatalogDiagnostic);
+});
+
 const check = Effect.gen(function* () {
-	const due = (yield* loadCatalogs).flatMap((catalog) =>
+	const catalogs = yield* loadCatalogs;
+	const due = catalogs.flatMap((catalog) =>
 		pendingIn(catalog).map((key) => `${catalog.directory}: ${key}`),
 	);
 	if (due.length > 0) {
 		return yield* Effect.die(
 			`Update these translations with the translate skill:\n${due.join("\n")}`,
 		);
+	}
+	const problems = yield* Effect.forEach(catalogs, ({ english, locales, directory }) =>
+		problemsIn(
+			directory,
+			english,
+			locales.map(({ locale, translation }) => ({
+				locale,
+				catalog: mergeTranslation({ english, added: {}, translation }),
+			})),
+		),
+	);
+	if (problems.flat().length > 0) {
+		return yield* Effect.die(problems.flat().join("\n"));
 	}
 	return yield* Console.log("Every catalog is translated.");
 });
@@ -93,7 +125,7 @@ const list = Effect.gen(function* () {
 						englishBefore: before === textOf(entry) ? undefined : before,
 						description: typeof entry === "object" ? entry.description : undefined,
 						current: Object.fromEntries(
-							locales.map(({ locale, translation }) => [locale, textOf(translation[key])]),
+							locales.map(({ locale, translation }) => [locale, textOf(translation[key]) ?? null]),
 						),
 					},
 				] as const;
@@ -122,17 +154,9 @@ const apply = Effect.gen(function* () {
 				return { locale, catalog: mergeTranslation({ added, english, translation }) };
 			}),
 		);
-		const sources = yield* Effect.forEach(
-			[{ locale: "en", catalog: english }, ...merged],
-			({ locale, catalog }) =>
-				Schema.encodeEffect(Catalog)(catalog).pipe(
-					Effect.map((content) => ({ locale, content, path: `${directory}/${locale}.json` })),
-				),
-		);
-		const { diagnostics } = validateCatalogSources(sources);
-		const problems = diagnostics.filter(({ file }) => !file?.endsWith("/en.json"));
+		const problems = yield* problemsIn(directory, english, merged);
 		if (problems.length > 0) {
-			return yield* Effect.die(problems.map(formatCatalogDiagnostic).join("\n"));
+			return yield* Effect.die(problems.join("\n"));
 		}
 		yield* Effect.forEach(merged, ({ locale, catalog }) =>
 			writeJson(path.join(absolute, `${locale}.json`), catalog),
