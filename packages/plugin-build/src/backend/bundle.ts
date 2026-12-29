@@ -1,5 +1,6 @@
 import {
 	SANDBOX_ASSISTANT_PROGRAM_IMPORT,
+	SANDBOX_FOLD_EXTERNAL_SPECIFIERS,
 	SANDBOX_RUNTIME_EXTERNAL_SPECIFIERS,
 	SANDBOX_SDK_IMPORTS,
 } from "@ryot-io/plugin-backend-sdk/imports";
@@ -7,7 +8,7 @@ import { Effect } from "effect";
 
 import type { ViteCompilerError, ViteDiagnostic } from "../vite/error";
 import { buildSandboxEsm, buildSandboxEsmPackage } from "../vite/sandbox";
-import type { SandboxEsmBuildResult, SandboxEsmPackageEntry } from "../vite/sandbox";
+import type { SandboxEsmBuildResult } from "../vite/sandbox";
 import type { CompilerWorkspaceOptions } from "../vite/workspace";
 import {
 	type PluginBackendCompilerDiagnostic,
@@ -20,11 +21,13 @@ import { PLUGIN_MANIFEST_IMPORTS } from "./source";
 
 const outputFile = "sandbox.mjs";
 const externalDependencyImports = new Set<string>(SANDBOX_RUNTIME_EXTERNAL_SPECIFIERS);
+const libraryImports = new Set<string>(SANDBOX_SDK_IMPORTS);
+const foldDependencyImports = new Set<string>(SANDBOX_FOLD_EXTERNAL_SPECIFIERS);
 const bundledSdkImports = [
 	...SANDBOX_SDK_IMPORTS,
 	SANDBOX_ASSISTANT_PROGRAM_IMPORT,
 	...PLUGIN_MANIFEST_IMPORTS,
-].filter((specifier) => !externalDependencyImports.has(specifier));
+].filter((specifier) => !foldDependencyImports.has(specifier));
 
 const sandboxDiagnosticMessage = (message: string) =>
 	message
@@ -103,28 +106,38 @@ export const bundleUserScript = (
 		outputFile,
 		workspaceOptions,
 		entry: SANDBOX_SOURCE_FILE,
+		pureImports: libraryImports,
 		aliases: sdkAliases(sdkEntries),
 		approvedExternalSpecifiers: externalDependencyImports,
 		sources: workspaceFiles({ [SANDBOX_SOURCE_FILE]: source }),
 	}).pipe(Effect.mapError(bundleFailure), Effect.flatMap(compiledJavaScript));
 
+type SandboxPackageEntry = {
+	readonly path: string;
+	readonly isFold?: boolean;
+	readonly contents?: string;
+};
+
 export const bundleSandboxPackage = (
 	files: SandboxTypeScriptSources["files"],
-	entries: ReadonlyArray<SandboxEsmPackageEntry>,
+	entries: ReadonlyArray<SandboxPackageEntry>,
 	sdkEntries: Readonly<Record<string, string>>,
 	concurrency: number,
 	workspaceOptions: CompilerWorkspaceOptions = {},
 	sourceMap = true,
 ) =>
 	buildSandboxEsmPackage({
-		entries,
 		sourceMap,
 		outputFile,
 		concurrency,
 		workspaceOptions,
+		pureImports: libraryImports,
 		sources: workspaceFiles(files),
 		aliases: sdkAliases(sdkEntries),
 		approvedExternalSpecifiers: externalDependencyImports,
+		entries: entries.map(({ isFold, ...entry }) =>
+			isFold ? { ...entry, approvedExternalSpecifiers: foldDependencyImports } : entry,
+		),
 	}).pipe(
 		Effect.mapError(bundleFailure),
 		Effect.flatMap((modules) =>

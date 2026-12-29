@@ -1,5 +1,5 @@
 import type { WeekDay } from "@ryot-io/i18n/locale";
-import { Array, DateTime, Option, Order, Record, Result, Schema } from "effect";
+import { Array, DateTime, Option, Result, Schema } from "effect";
 
 import { type Entitlement, type Entitlements, isEntitled } from "../../schema/entitlement";
 import type { AppChoice } from "../../schema/property-schema";
@@ -244,7 +244,7 @@ export const calendarBuckets = <Point>(
 			input.weekStart,
 		),
 	);
-	const dates = Array.sort(Record.keys(grouped), Order.String);
+	const dates = Object.keys(grouped).sort();
 	const first = input.period?.startDate ?? dates[0];
 	const lastDate = dates.at(-1);
 	const last =

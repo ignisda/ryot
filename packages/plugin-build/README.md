@@ -17,7 +17,10 @@ same manifest, scripts and catalogs wherever it builds.
    module, and adds the `en-XA` pseudo-locale.
 3. **Backend.** The `PluginBackendCompiler` port compiles `backend/` and `shared/` into the
    manifest's `scripts` and their compiled modules, and `manifest/` and `shared/` into the compiled
-   manifest module with its runtime imports.
+   manifest module with its runtime imports. Each script is bundled on its own and imports the
+   backend SDK, Plugin Kit and Effect at runtime. Calls into those only build values
+   (`src/vite/pure-library-calls.ts`), so a bundle leaves out the module-level schemas and
+   definitions it never reads; calls to a plugin's own functions always stay.
 4. **Declaration.** `declareCompiledPlugin` (`src/compiled-declarations.ts`) passes the compiled
    manifest module and the first compiled module for each script entry to the `PluginDeclarer`
    port. The port runs the module and returns the JSON from `declarationFragment` in

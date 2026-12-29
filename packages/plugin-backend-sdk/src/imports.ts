@@ -26,17 +26,9 @@ import { DateTime, Effect, Option, Result, Schema } from "@ryot-io/plugin-kit/ef
 import { concatBytes, utf8ByteLength } from "@ryot-io/ts-utils/bytes";
 
 import {
-	PLUGIN_KIT_IMPORT_INPUTS_IMPORT,
-	PLUGIN_KIT_MESSAGES_IMPORT,
-	PLUGIN_KIT_OPERATIONS_IMPORT,
-	PLUGIN_KIT_SCHEMA_IMPORT,
+	SANDBOX_LIBRARY_IMPORTS,
 	SANDBOX_RUNTIME_PLUGIN_SPECIFIERS,
-	SANDBOX_SDK_AUTOMATION_IMPORT,
 	SANDBOX_SDK_FILESYSTEM_IMPORT,
-	SANDBOX_SDK_IMPORT_WIRE_IMPORT,
-	SANDBOX_SDK_PROVIDER_IMPORT,
-	SANDBOX_SDK_ROOT_IMPORT,
-	SANDBOX_SDK_WORKFLOW_IMPORT,
 } from "./runtime-registry";
 import { defineWorkflowReference } from "./workflow/references";
 
@@ -47,27 +39,10 @@ export * from "./runtime-registry";
 export const SANDBOX_ASSISTANT_PROGRAM_IMPORT = "@ryot-io/plugin-backend-sdk/agent";
 
 export const SANDBOX_SDK_IMPORTS = [
-	SANDBOX_SDK_ROOT_IMPORT,
-	SANDBOX_SDK_AUTOMATION_IMPORT,
-	"@ryot-io/plugin-backend-sdk/folds",
-	SANDBOX_SDK_PROVIDER_IMPORT,
-	SANDBOX_SDK_WORKFLOW_IMPORT,
+	...SANDBOX_LIBRARY_IMPORTS,
 	SANDBOX_SDK_FILESYSTEM_IMPORT,
-	SANDBOX_SDK_IMPORT_WIRE_IMPORT,
-	"@ryot-io/plugin-backend-sdk/browser",
 	"@ryot-io/plugin-backend-sdk/csv",
-	"@ryot-io/plugin-backend-sdk/http",
-	"@ryot-io/plugin-backend-sdk/graphql",
 	"@ryot-io/plugin-backend-sdk/import-source",
-	"@ryot-io/plugin-backend-sdk/driver",
-	"@ryot-io/plugin-backend-sdk/markdown-text",
-	"@ryot-io/plugin-backend-sdk/operation",
-	"@ryot-io/plugin-backend-sdk/query",
-	"@ryot-io/plugin-backend-sdk/wire",
-	PLUGIN_KIT_SCHEMA_IMPORT,
-	PLUGIN_KIT_MESSAGES_IMPORT,
-	PLUGIN_KIT_OPERATIONS_IMPORT,
-	PLUGIN_KIT_IMPORT_INPUTS_IMPORT,
 	...SANDBOX_RUNTIME_PLUGIN_SPECIFIERS,
 ] as const;
 

@@ -21,6 +21,7 @@ ignorePatterns = [
 	"kernel/sandbox/native/**",
 	"infrastructure/helm/ryot/templates/**",
 	"kernel/client/src/routeTree.gen.ts",
+	"kernel/sandbox/runtime-exports.json",
 	"kernel/sandbox/protocol-fixtures/**",
 	"apps/docs/src/data/configuration.json",
 ]

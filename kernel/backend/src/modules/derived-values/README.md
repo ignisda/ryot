@@ -137,7 +137,8 @@ it again.
 ## Revisions and replays
 
 `derived_fold_signature` records a hash of each user's fold signature per plugin: each fold the plugin can run
-for the user with its declaration and rollups, a hash of its script's code without the source map, the
+for the user with its declaration and rollups, a hash of its script's code without the source map (a
+fold bundles the backend SDK, so an SDK change it uses counts), the
 definitions of the event schemas it folds and of the entity properties it reads, whatever their owner,
 resolved among the user's plugins, plus the plugin's projected relationship schemas with their keys. Event
 projections count only for the plugin's own event schemas, since a dependent fold never writes another

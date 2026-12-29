@@ -622,8 +622,8 @@ signatures neither the workspace's build nor its active revision declares, which
 bounded by those two revisions; reverting an entry to a form only an older build had makes it
 untried again. Rows outlive builds, so a rebuild that leaves an entry and its script alone keeps it
 tried, and the collector never waits on them; they cascade with the workspace and are not backed
-up. Compiled scripts bundle the backend SDK, so a Ryot upgrade that rebuilds them changes their
-content hashes and resets their trials.
+up. Compiled scripts import the backend SDK from the sandbox, so a Ryot upgrade that rebuilds them
+keeps their trials unless the compiled code changes.
 
 `PluginDraftService.activationUntried` lists the build's operations and declared queries whose
 signature differs from the active revision's (or that it lacks) and from every trial's. Once

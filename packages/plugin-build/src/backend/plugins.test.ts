@@ -77,11 +77,15 @@ it.layer(compilerPlatformLayer)("plugin sandbox compilation", (test) => {
 					compiled.map(({ entry, compiled: module }) => [entry, module.manifest.runtimeImports]),
 				),
 			).toEqual({
-				"alias.sandbox.ts": ["@ryot-io/plugin-kit/effect", "effect"],
-				"forms.sandbox.ts": [
-					"@ryot-io/plugin-backend-sdk/fflate",
+				"alias.sandbox.ts": [
+					"@ryot-io/plugin-backend-sdk/operation",
 					"@ryot-io/plugin-kit/effect",
 					"effect",
+				],
+				"forms.sandbox.ts": [
+					"@ryot-io/plugin-backend-sdk/fflate",
+					"@ryot-io/plugin-backend-sdk/operation",
+					"@ryot-io/plugin-kit/effect",
 				],
 			});
 			const dynamic = yield* Effect.flip(
@@ -139,12 +143,9 @@ it.layer(compilerPlatformLayer)("plugin sandbox compilation", (test) => {
 					expect(Object.keys(result.compiled).sort()).toEqual(["format", "javascript", "manifest"]);
 				}
 				expect(first.map(({ compiled }) => compiled.manifest.runtimeImports)).toEqual([
-					["@ryot-io/plugin-kit/effect", "effect"],
-					["@ryot-io/plugin-kit/effect", "effect"],
+					["@ryot-io/plugin-backend-sdk/operation", "@ryot-io/plugin-kit/effect"],
+					["@ryot-io/plugin-backend-sdk/operation", "@ryot-io/plugin-kit/effect"],
 				]);
-				expect(first[0]?.compiled.javascript).not.toContain(
-					'from "@ryot-io/plugin-backend-sdk/wire"',
-				);
 				expect(first[0]?.compiled.manifest.requiredPluginConfigKeys).toEqual([]);
 				expect(first[0]?.compiled.manifest.capabilities).toEqual([]);
 			}),
@@ -174,7 +175,7 @@ export default defineWorkflow({
 			const importedSchemaBindings = new Set(
 				Array.from(
 					javascript.matchAll(
-						/import\s*\{([^}]*)\}\s*from\s*["'](?:@ryot-io\/plugin-backend-sdk\/effect|effect)["'];/g,
+						/import\s*\{([^}]*)\}\s*from\s*["'](?:@ryot-io\/plugin-kit\/effect|effect)["'];/g,
 					),
 				).flatMap(([, bindings = ""]) =>
 					bindings.split(",").flatMap((binding) => {
@@ -507,7 +508,7 @@ import { IsoDateString } from "@ryot-io/plugin-kit/ryotql";
 import { EntitySchemaSlug } from "@ryot-io/plugin-kit/schema";
 
 export const Row = Schema.Struct({ at: IsoDateString, slug: EntitySchemaSlug });
-export const rowSlug = "shared-row";
+export const rowSlug = Schema.is(Row)({}) ? "" : "shared-row";
 `,
 				},
 				[{ kind: "operation", entry: "backend/operation.sandbox.ts" }],
@@ -519,9 +520,10 @@ export const rowSlug = "shared-row";
 			expect(javascript).not.toContain('from "../shared/row"');
 			expect(compiled[0]?.compiled.manifest.runtimeImports).toContain("@ryot-io/plugin-kit/ryotql");
 			expect(compiled[0]?.compiled.manifest.runtimeImports).toEqual([
+				"@ryot-io/plugin-backend-sdk/operation",
 				"@ryot-io/plugin-kit/effect",
 				"@ryot-io/plugin-kit/ryotql",
-				"effect",
+				"@ryot-io/plugin-kit/schema",
 			]);
 		}),
 	);

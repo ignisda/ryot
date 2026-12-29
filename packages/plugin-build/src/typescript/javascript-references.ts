@@ -1,7 +1,7 @@
 import type { Node } from "@oxc-project/types";
 import { parseAst } from "rolldown/parseAst";
 
-const isAstNode = (value: unknown): value is Node =>
+export const isAstNode = (value: unknown): value is Node =>
 	typeof value === "object" && value !== null && "type" in value && typeof value.type === "string";
 
 export const literalString = (node: Node): string | undefined => {

@@ -54,7 +54,7 @@ harness.effect("compiles one SDK script to an inline-source-mapped ESM module", 
 			executableDependencies: [],
 			requiredPluginConfigKeys: [],
 			optionalPluginConfigKeys: [],
-			runtimeImports: ["@ryot-io/plugin-kit/effect", "effect"],
+			runtimeImports: ["@ryot-io/plugin-backend-sdk/operation", "@ryot-io/plugin-kit/effect"],
 		});
 		expect(compiled.javascript).toContain("export {");
 		expect(compiled.javascript).toContain("sourceMappingURL=data:application/json;base64,");

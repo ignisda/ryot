@@ -292,5 +292,18 @@ membership in `src/host/snapshot-tier.ts`. The crate's build script builds the `
 ops against `native/ops.inventory`, and writes the digest manifest. The isolate surface is `native/js/bootstrap.js`,
 plus `native/js/full.js` on the `full` tier.
 
+The `library` runtime module holds the backend SDK and Plugin Kit helpers of every entry point in
+`SANDBOX_LIBRARY_IMPORTS` once, in the `core` snapshot, so compiled scripts import them instead of
+carrying a copy. The trusted runner keeps its own copy, which plugin code cannot reach. `csv` and
+`import-source` stay bundled, because they need `data` modules. Fold scripts bundle the library: the
+hash of their code is what makes the kernel compute their stored values again (see
+[Revisions and replays](../backend/src/modules/derived-values/README.md#revisions-and-replays)).
+
+A script built by an earlier Ryot runs against the current runtime modules: a private plugin that
+could not be rebuilt after an upgrade, or a workflow still running an older revision.
+`runtime-exports.json` records what those modules export, functions with their parameter count, and
+`check` fails when one is missing or changed. `bun run runtime:exports` records additions and
+accepts such a break, which then needs a release note. It does not catch a change in behavior.
+
 The language catalog is a shared `data` runtime module. Scripts use the neutral Plugin Kit
 import; the registry and host tier selection route it to snapshots containing that module.

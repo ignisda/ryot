@@ -247,4 +247,38 @@ describe("Sandbox ESM package build", () => {
 				expect(unsafe.reason).toBe("invalid-input");
 			}),
 	);
+
+	harness.effect("drops unused library values but keeps what a plugin's own functions do", () =>
+		Effect.gen(function* () {
+			const [module] = yield* buildSandboxEsmPackage({
+				outputFile: "module.mjs",
+				entries: [{ path: "entry.ts" }],
+				pureImports: new Set(["library"]),
+				approvedExternalSpecifiers: new Set(["library"]),
+				sources: [
+					{
+						path: "entry.ts",
+						contents: `
+import { make } from "library";
+export const registry: unknown[] = [];
+const register = (value: unknown) => registry.push(value);
+const base = make.nested("unused-member");
+const piped = base.pipe(make("unused-pipe"));
+class Unused extends make("unused-class")<string>() {}
+const registered = register("own-call");
+const appended = registry.push("own-method");
+const wrapped = make(register("own-argument"));
+export const used = make("used");
+`,
+					},
+				],
+			});
+			const javascript = module?.javascript.split("//# sourceMappingURL")[0] ?? "";
+			expect(javascript).not.toContain("unused-");
+			expect(javascript).toContain('register("own-call")');
+			expect(javascript).toContain('registry.push("own-method")');
+			expect(javascript).toContain('register("own-argument")');
+			expect(javascript).toContain('make("used")');
+		}),
+	);
 });

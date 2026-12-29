@@ -169,8 +169,8 @@ emitted. Normalizing canonical output again gives the same result.
 
 `@ryot-io/plugin-backend-sdk/markdown-text` exports the dependency-free synchronous
 `escapeMarkdownText(input: string): string` for literal input. It escapes punctuation and leading
-whitespace, preserves blank-line paragraphs, and represents line breaks explicitly. This helper is
-compiler-bundled; rich conversion uses the `markdown` runtime in the data and full snapshot tiers.
+whitespace, preserves blank-line paragraphs, and represents line breaks explicitly. Rich
+conversion uses the `markdown` runtime in the data and full snapshot tiers.
 Both helpers require no host capabilities.
 
 `@ryot-io/plugin-backend-sdk/browser` exports `definePageRecognition` for a `browser` integration

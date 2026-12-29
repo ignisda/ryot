@@ -13,7 +13,14 @@ class UnknownSandboxRuntimeImports extends Schema.TaggedError<
 export const snapshotTierAdditions = [
 	{
 		tier: "core",
-		modules: ["effect", "ryotql", "ryotql-execution", "dependency-runtime", "filesystem"],
+		modules: [
+			"effect",
+			"ryotql",
+			"ryotql-execution",
+			"dependency-runtime",
+			"filesystem",
+			"library",
+		],
 	},
 	{
 		tier: "data",

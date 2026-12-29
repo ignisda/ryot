@@ -5,6 +5,7 @@ import type { InlineConfig, Plugin } from "vite";
 
 import type { TypeScriptProjectConfiguration } from "../typescript/session";
 import type { ViteDiagnostic } from "./error";
+import { pureLibraryCallsPlugin } from "./pure-library-calls";
 import { auditSandboxEsmOutput, invalidSandboxOutput } from "./sandbox-audit";
 import { buildWithVite } from "./vite";
 import { acquireCompilerWorkspace, validateRelativePath } from "./workspace";
@@ -37,21 +38,25 @@ export interface SandboxEsmBuildResult {
 	readonly diagnostics: readonly ViteDiagnostic[];
 }
 
-export interface SandboxEsmPackageEntry {
-	readonly path: string;
-	/** Source this entry's build reads at `path` in place of the staged file. */
-	readonly contents?: string;
-}
-
 export interface SandboxEsmPackageBuildOptions extends SandboxEsmBuildCommonOptions {
 	readonly concurrency?: number;
 	readonly sources: readonly WorkspaceFile[];
 	readonly entries: readonly SandboxEsmPackageEntry[];
 }
 
+interface SandboxEsmPackageEntry {
+	readonly path: string;
+	/** Source this entry's build reads at `path` in place of the staged file. */
+	readonly contents?: string;
+	/** The external imports of this entry, when they differ from the package's. */
+	readonly approvedExternalSpecifiers?: ReadonlySet<string>;
+}
+
 interface SandboxEsmBuildCommonOptions {
 	readonly outputFile: string;
 	readonly sourceMap?: boolean;
+	/** Imports whose functions only build values, so an unused result is left out of the bundle. */
+	readonly pureImports?: ReadonlySet<string>;
 	readonly aliases?: readonly SandboxEsmAlias[];
 	readonly workspaceOptions?: CompilerWorkspaceOptions;
 	readonly approvedExternalSpecifiers: ReadonlySet<string>;
@@ -114,6 +119,7 @@ const sandboxConfig = ({
 	plugins,
 	sourceMap,
 	outputFile,
+	pureImports,
 	transformSourceMap,
 	approvedExternalSpecifiers,
 }: {
@@ -122,11 +128,12 @@ const sandboxConfig = ({
 	outputFile: string;
 	sourceMap: boolean;
 	aliases: readonly SandboxEsmAlias[];
+	pureImports: undefined | ReadonlySet<string>;
 	approvedExternalSpecifiers: ReadonlySet<string>;
 	transformSourceMap: ReturnType<typeof sourceMapPath>;
 }): InlineConfig => ({
-	plugins,
 	define: { "globalThis.Bun": "undefined" },
+	plugins: pureImports ? [...plugins, pureLibraryCallsPlugin(pureImports)] : plugins,
 	resolve: {
 		alias: aliases,
 		conditions: ["worker", "browser", "import", "module", "default"],
@@ -141,6 +148,7 @@ const sandboxConfig = ({
 		lib: { entry, formats: ["es"], fileName: () => outputFile },
 		rolldownOptions: {
 			preserveEntrySignatures: "strict",
+			...(pureImports ? { treeshake: { propertyReadSideEffects: false } } : {}),
 			experimental: { attachDebugInfo: "none" },
 			external: (specifier: string) => approvedExternalSpecifiers.has(specifier),
 			output: {
@@ -148,6 +156,7 @@ const sandboxConfig = ({
 				codeSplitting: false,
 				entryFileNames: outputFile,
 				sourcemapExcludeSources: true,
+				comments: { annotation: false },
 				sourcemapPathTransform: transformSourceMap,
 			},
 		},
@@ -197,6 +206,7 @@ const buildStagedEntry = Effect.fn("buildSandboxEsmEntry")(function* (
 			plugins: entryPlugins,
 			outputFile: options.outputFile,
 			aliases: options.aliases ?? [],
+			pureImports: options.pureImports,
 			sourceMap: options.sourceMap ?? true,
 			approvedExternalSpecifiers: options.approvedExternalSpecifiers,
 			transformSourceMap: sourceMapPath(
@@ -270,7 +280,7 @@ export const buildSandboxEsmPackage = Effect.fn("buildSandboxEsmPackage")(functi
 			});
 			const stagedEntries = yield* Effect.forEach(options.entries, (entry) =>
 				Effect.fromResult(validateRelativePath(entry.path)).pipe(
-					Effect.map((staged) => ({ path: staged, contents: entry.contents })),
+					Effect.map((staged) => ({ ...entry, path: staged })),
 				),
 			);
 			return yield* Effect.forEach(
@@ -279,7 +289,11 @@ export const buildSandboxEsmPackage = Effect.fn("buildSandboxEsmPackage")(functi
 					buildStagedEntry(
 						workspace,
 						path.resolve(workspace.sourcePath, entry.path),
-						options,
+						{
+							...options,
+							approvedExternalSpecifiers:
+								entry.approvedExternalSpecifiers ?? options.approvedExternalSpecifiers,
+						},
 						entry.contents,
 					).pipe(
 						Effect.map(

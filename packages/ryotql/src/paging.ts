@@ -1,7 +1,6 @@
 import type { NamedQuery } from "@ryot-io/contract/modules/ryotql/authored";
 import type { RowsPageInfo } from "@ryot-io/contract/modules/ryotql/language";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import { Effect, Schema } from "effect";
 
 export const MAX_PAGE_ROWS = 1000;
 export const MAX_DOCUMENT_QUERIES = 10;

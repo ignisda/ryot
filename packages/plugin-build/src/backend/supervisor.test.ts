@@ -60,7 +60,10 @@ layer(BunServices.layer, { excludeTestServices: true })((test) => {
 			expect(compiled.compiledScripts).toEqual<unknown>([
 				objectContaining({ entry: "backend/operations/echo.sandbox.ts" }),
 			]);
-			expect(compiled.manifestModule).toMatchObject({ format: 1, runtimeImports: ["effect"] });
+			expect(compiled.manifestModule).toMatchObject({
+				format: 1,
+				runtimeImports: ["@ryot-io/plugin-kit/messages", "@ryot-io/plugin-kit/schema", "effect"],
+			});
 			const failure = yield* compiler
 				.compile({
 					catalog: pluginPackageCatalog,

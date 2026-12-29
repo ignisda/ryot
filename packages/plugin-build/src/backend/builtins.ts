@@ -198,9 +198,11 @@ const compileValidatedSandboxEntries = (
 		});
 		const bundled = yield* bundleSandboxPackage(
 			sources.files,
-			modules.map(({ contents, validated }) =>
-				contents === undefined ? { path: validated.entry } : { contents, path: validated.entry },
-			),
+			modules.map(({ contents, manifest, validated }) => ({
+				path: validated.entry,
+				isFold: manifest.kind === "fold",
+				...(contents === undefined ? {} : { contents }),
+			})),
 			dependencies.sdkEntries,
 			SANDBOX_COMPILER_LIMITS.concurrency,
 			workspaceOptions,
