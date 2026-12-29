@@ -9,7 +9,7 @@ import {
 } from "@ryot-io/contract/modules/saved-views/schemas";
 import { EntityId, PluginId, PluginRevisionId, UserId } from "@ryot-io/contract/schema/brands";
 import type { Entitlement } from "@ryot-io/contract/schema/entitlement";
-import { column, table } from "@ryot-io/ryotql";
+import { and, column, isNull, table } from "@ryot-io/ryotql";
 import { membershipCollectionIds, type MembershipSource } from "@ryot-io/ryotql-recipes/controls";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { isObjectRecord } from "@ryot-io/ts-utils/predicates";
@@ -46,16 +46,30 @@ type QueryPin = {
 };
 
 type SavedViewResult =
+	| { readonly kind: "any" }
 	| { readonly kind: "count" }
 	| { readonly kind: "ids"; readonly rowKeys: readonly string[] }
-	| { readonly entityAlias: string; readonly kind: "ids" | "count" };
+	| { readonly entityAlias: string; readonly kind: "any" | "ids" | "count" };
 
 export const projectSavedViewResult = (query: NamedQuery, result: SavedViewResult): NamedQuery => {
 	if (query.output.type !== "rows") {
 		return query;
 	}
-	const id =
-		"entityAlias" in result ? column(table("entity", result.entityAlias), "id") : undefined;
+	const subject = "entityAlias" in result ? table("entity", result.entityAlias) : undefined;
+	if (result.kind === "any") {
+		return {
+			...query,
+			...(subject && {
+				where: and(...(query.where ? [query.where] : []), isNull(column(subject, "restriction"))),
+			}),
+			output: {
+				limit: 1,
+				type: "aggregate",
+				measures: [{ key: "count", aggregation: { function: "count" } }],
+			},
+		};
+	}
+	const id = subject && column(subject, "id");
 	if (result.kind === "count") {
 		return {
 			...query,
@@ -229,10 +243,14 @@ export class RyotQLSources extends Context.Service<RyotQLSources>()(
 						if (source.query !== settings.sourceName) {
 							return yield* sourceUnavailable("savedView");
 						}
-						result =
-							source.result === "count"
-								? { kind: "count" }
-								: { kind: "ids", rowKeys: settings.rowKeyFields };
+						const { rowKeyFields: rowKeys } = settings;
+						result = (
+							{
+								any: { kind: "any" },
+								count: { kind: "count" },
+								ids: { rowKeys, kind: "ids" },
+							} satisfies Record<typeof source.result, SavedViewResult>
+						)[source.result];
 					} else {
 						return yield* sourceUnavailable("savedView");
 					}

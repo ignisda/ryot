@@ -336,6 +336,13 @@ layer(database)((test) => {
 			expect(
 				(yield* run({ source: { ...count, query: "librarySearch" } })).data["librarySearch"]?.items,
 			).toEqual([{ count: 2 }]);
+			const any = { ...source, result: "any" } as const;
+			expect((yield* run({ source: any })).data["items"]?.items).toEqual([{ count: 1 }]);
+			expect(
+				(yield* run({ source: any, filter: { value: "c", field: "id", operator: "is" } })).data[
+					"items"
+				]?.items,
+			).toEqual([{ count: 0 }]);
 		}),
 	);
 
