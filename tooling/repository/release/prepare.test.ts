@@ -26,6 +26,10 @@ it.live(
 				`${changes}/upgrade.md`,
 				"---\nkind: breaking\n---\n\nUpgrade first.",
 			);
+			yield* fs.writeFileString(
+				`${changes}/proxy.md`,
+				"---\nkind: feature\naudience: admins\n---\n\nConfigure a proxy.",
+			);
 			const intro = "Welcome.\n\nRead this first.\n";
 			yield* fs.writeFileString(`${changes}/introductions/2.0.0.md`, intro);
 			yield* fs.writeFileString(`${changes}/introductions/2.1.0.md`, "Coming later.");
@@ -51,6 +55,16 @@ it.live(
 			const preview = run(process.execPath, "tooling/repository/release/notes.ts", "v2.0.0");
 			assert.ok(preview.startsWith(intro));
 			assert.ok(preview.includes("Upgrade first."));
+			assert.ok(preview.includes("Configure a proxy."));
+			const appPreview = run(
+				process.execPath,
+				"tooling/repository/release/notes.ts",
+				"v2.0.0",
+				"--app",
+			);
+			assert.ok(appPreview.startsWith(intro));
+			assert.ok(appPreview.includes("Upgrade first."));
+			assert.ok(!appPreview.includes("Configure a proxy."));
 		}),
 );
 

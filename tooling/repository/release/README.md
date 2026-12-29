@@ -16,7 +16,8 @@ release with its own notes. Agents cut releases with the
    and stages both folders. It removes only the matching draft. Drafts don't affect the version bump.
 2. Combine and reword the fragments as a set, which feature pull requests don't do, and review the
    introduction in `_release.md`. Keep advance instructions in `before-upgrade` fragments. Preview
-   the notes with `bun tooling/repository/release/notes.ts v<version>`.
+   the GitHub notes with `bun tooling/repository/release/notes.ts v<version>`, and what the app shows
+   after upgrading with `--app` added.
    With `gh` signed in, run `bun tooling/repository/release/issues.ts v<version>` to review the
    issues that will receive a release comment. Reopen any that still need work.
 3. Commit and open a pull request. PR Validation fails while `bun run translations check` finds text
@@ -133,5 +134,7 @@ another commit.
 
 The server image bundles the introduction and the `users` entries, without those marked
 `before-upgrade` and without fixes that need no action. A release left with neither isn't shown.
-The "What's new" dialog shows unseen releases. **Settings → What's new** lists every release
-with in-app notes.
+The "What's new" dialog shows the releases above the last version the account saw. A new account
+starts at the newest release its server has notes for, and one brought over from v10 at none. The
+date in `_release.md` is only displayed. **Settings → What's new** lists every release with in-app
+notes.

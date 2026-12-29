@@ -114,20 +114,24 @@ const renderEntryText = ({ body, credits, advisory }: Fragment) => {
 const renderEntry = (fragment: Fragment) =>
 	`- ${renderEntryText(fragment).replaceAll(/\n(?=.)/g, "\n  ")}`;
 
+export const inAppFragments = (fragments: ReadonlyArray<NamedFragment>) =>
+	fragments.filter(
+		({ kind, action, audience }) =>
+			audience === "users" &&
+			action !== "before-upgrade" &&
+			(kind !== "fix" || action === "after-upgrade"),
+	);
+
 export const inAppRelease = (
 	release: Release & { readonly version: Version },
 ): PublishedRelease => ({
 	date: release.date,
 	intro: release.intro,
 	version: formatVersion(release.version),
-	sections: releaseSections(
-		release.fragments.filter(
-			({ kind, action, audience }) =>
-				audience === "users" &&
-				action !== "before-upgrade" &&
-				(kind !== "fix" || action === "after-upgrade"),
-		),
-	).map(({ section, entries }) => ({ section, entries: entries.map(renderEntryText) })),
+	sections: releaseSections(inAppFragments(release.fragments)).map(({ section, entries }) => ({
+		section,
+		entries: entries.map(renderEntryText),
+	})),
 });
 
 export const renderReleaseNotes = ({ intro, fragments }: ReleaseNotes, headingLevel = 2) =>

@@ -78,7 +78,7 @@ if (consumed.length > 0) {
 git("add", "--", directory);
 
 const advisories = fragments.success.flatMap(({ advisory }) => advisory ?? []);
-const review = `Prepared ${directory}. Review ${releaseIntroName} and preview the notes with \`bun tooling/repository/release/notes.ts v${version}\`.`;
+const review = `Prepared ${directory}. Review ${releaseIntroName} and preview the notes with \`bun tooling/repository/release/notes.ts v${version}\`, and again with \`--app\` for what the app shows.`;
 console.log(
 	advisories.length === 0
 		? `${review} Then commit and open a pull request; merging it tags v${version} and starts the release.`

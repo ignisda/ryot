@@ -38,19 +38,15 @@ class SeenVersion extends Context.Service<SeenVersion, Ref.Ref<null | string>>()
 	"@ryot-io/kernel-backend/modules/accounts/release-notes/service.test/SeenVersion",
 ) {}
 
-const serviceLayer = (state: { readonly createdAt: string; readonly seenVersion: null | string }) =>
+const serviceLayer = (seenVersion: null | string) =>
 	Layer.effectContext(
 		Effect.gen(function* () {
-			const seen = yield* Ref.make(state.seenVersion);
+			const seen = yield* Ref.make(seenVersion);
 			return Context.make(
 				AuthService,
 				partialFake<AuthService["Service"]>({
+					getReleaseNotesSeenVersion: () => Ref.get(seen),
 					setReleaseNotesSeenVersion: (_userId: UserId, version: string) => Ref.set(seen, version),
-					releaseNotesState: () =>
-						Effect.map(Ref.get(seen), (seenVersion) => ({
-							seenVersion,
-							createdAt: new Date(state.createdAt),
-						})),
 				}),
 			).pipe(Context.add(ReleaseNotesCatalog, catalog), Context.add(SeenVersion, seen));
 		}),
@@ -62,15 +58,15 @@ const unseenVersions = Effect.gen(function* () {
 	return releases.map(({ version }) => version);
 });
 
-withLayer(() => serviceLayer({ seenVersion: null, createdAt: "2027-01-10T10:00:00Z" })).effect(
-	"shows an account that never dismissed the notes only releases made after the day it was created",
+withLayer(() => serviceLayer(null)).effect(
+	"shows an account without a seen release every release",
 	() =>
 		Effect.gen(function* () {
-			expect(yield* unseenVersions).toEqual(["11.1.0"]);
+			expect(yield* unseenVersions).toEqual(["11.1.0", "11.0.1", "11.0.0"]);
 		}),
 );
 
-withLayer(() => serviceLayer({ seenVersion: "11.0.0", createdAt: "2024-01-01T00:00:00Z" })).effect(
+withLayer(() => serviceLayer("11.0.0")).effect(
 	"shows releases newer than the last one the user saw",
 	() =>
 		Effect.gen(function* () {
@@ -81,7 +77,7 @@ withLayer(() => serviceLayer({ seenVersion: "11.0.0", createdAt: "2024-01-01T00:
 		}),
 );
 
-withLayer(() => serviceLayer({ seenVersion: "11.0.1", createdAt: "2024-01-01T00:00:00Z" })).effect(
+withLayer(() => serviceLayer("11.0.1")).effect(
 	"never moves the seen release backwards or to a release it does not know",
 	() =>
 		Effect.gen(function* () {

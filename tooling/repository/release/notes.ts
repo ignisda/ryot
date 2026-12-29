@@ -1,5 +1,6 @@
 import { formatVersion, parseVersion } from "@ryot-io/contract/modules/system/version";
 import {
+	inAppFragments,
 	joinWrappedLines,
 	parseFragments,
 	parseRelease,
@@ -18,11 +19,12 @@ import {
 	tagExists,
 } from "./repository.js";
 
-const [tag = ""] = Bun.argv.slice(2);
+const [tag = "", option] = Bun.argv.slice(2);
+const inApp = option === "--app";
 const version = parseVersion(tag);
-if (!tag.startsWith("v") || version === undefined) {
+if (!tag.startsWith("v") || version === undefined || (option !== undefined && !inApp)) {
 	throw new Error(
-		"Usage: bun tooling/repository/release/notes.ts v<major>.<minor>.<patch>[-<prerelease>]",
+		"Usage: bun tooling/repository/release/notes.ts v<major>.<minor>.<patch>[-<prerelease>] [--app]",
 	);
 }
 
@@ -66,9 +68,17 @@ const notes = () => {
 	return release.success;
 };
 
+if (inApp && version.prerelease !== undefined) {
+	throw new Error("The app shows no notes for a pre-release.");
+}
+
+const { intro, fragments } = notes();
 const comparison = `**Full diff**: ${repositoryUrl}/compare/${previousTag(base, { stable: version.prerelease === undefined })}...${tag}`;
 console.log(
-	[joinWrappedLines(renderReleaseNotes(notes())), comparison]
-		.filter((block) => block.length > 0)
-		.join("\n\n"),
+	inApp
+		? joinWrappedLines(renderReleaseNotes({ intro, fragments: inAppFragments(fragments) })) ||
+				"The app doesn't show this release: it has no introduction and no notes for users."
+		: [joinWrappedLines(renderReleaseNotes({ intro, fragments })), comparison]
+				.filter((block) => block.length > 0)
+				.join("\n\n"),
 );

@@ -11,20 +11,21 @@ export const makeReleaseNotesService = Effect.gen(function* () {
 	const auth = yield* AuthService;
 	const catalog = yield* ReleaseNotesCatalog;
 
+	const seenVersion = (user: CurrentUserValue) =>
+		Effect.map(auth.getReleaseNotesSeenVersion(user.id), (version) =>
+			version === null ? undefined : parseVersion(version),
+		);
+
 	const list = Effect.succeed({ releases: catalog });
 
 	const unseen = Effect.fn("ReleaseNotesService.unseen")(function* (user: CurrentUserValue) {
-		const { createdAt, seenVersion } = yield* auth.releaseNotesState(user.id);
-		const seen = seenVersion === null ? undefined : parseVersion(seenVersion);
-		const joined = createdAt.toISOString().slice(0, 10);
-		const releases = catalog.filter((release) => {
-			const version = parseVersion(release.version);
-			if (version === undefined) {
-				return false;
-			}
-			return seen === undefined ? release.date > joined : compareStable(version, seen) > 0;
-		});
-		return { releases };
+		const seen = yield* seenVersion(user);
+		return {
+			releases: catalog.filter((release) => {
+				const version = parseVersion(release.version);
+				return version !== undefined && (seen === undefined || compareStable(version, seen) > 0);
+			}),
+		};
 	});
 
 	const markSeen = Effect.fn("ReleaseNotesService.markSeen")(function* (
@@ -35,8 +36,7 @@ export const makeReleaseNotesService = Effect.gen(function* () {
 		if (next === undefined || !catalog.some((release) => release.version === version)) {
 			return;
 		}
-		const { seenVersion } = yield* auth.releaseNotesState(user.id);
-		const seen = seenVersion === null ? undefined : parseVersion(seenVersion);
+		const seen = yield* seenVersion(user);
 		if (seen === undefined || compareStable(next, seen) > 0) {
 			yield* auth.setReleaseNotesSeenVersion(user.id, version);
 		}

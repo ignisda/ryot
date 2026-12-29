@@ -72,6 +72,7 @@ import { SecureRandom } from "effect/crypto";
 import { HttpServerRequest, type HttpServerResponse } from "effect/http";
 import type { HttpApiEndpoint } from "effect/http-api";
 
+import { ReleaseNotesCatalog } from "#modules/accounts/release-notes/catalog";
 import { publishImpersonationEnded } from "#modules/live-updates/publish";
 import { CurrentApplication } from "#platform/application";
 import { AppConfig, type AppConfigValue } from "#platform/config/service";
@@ -246,6 +247,7 @@ const makeOAuthProviderPlugin = (
 
 const makeAuthInstance = (args: {
 	readonly config: AppConfigValue;
+	readonly newestReleaseNotes: null | string;
 	readonly session: DatabaseSession["Service"];
 	readonly resetTransport: ResetCaptureTransport;
 	readonly repository: AuthRepository["Service"];
@@ -321,17 +323,24 @@ const makeAuthInstance = (args: {
 		account: { accountLinking: { enabled: false } },
 		secret: Redacted.value(args.config.server.adminAccessToken),
 		disabledPaths: args.config.users.disableLocalAuth ? ["/sign-in/email"] : [],
-		user: {
-			additionalFields: {
-				disabledAt: { type: "date", input: false, required: false },
-				bootstrapCompletedAt: { type: "date", input: false, required: false },
-			},
-		},
 		session: {
 			storeSessionInDatabase: true,
 			additionalFields: {
 				impersonationExpiresAt: { input: false, type: "date", required: false },
 				accessClass: { input: false, type: "string", required: true, defaultValue: "standard" },
+			},
+		},
+		user: {
+			additionalFields: {
+				disabledAt: { type: "date", input: false, required: false },
+				bootstrapCompletedAt: { type: "date", input: false, required: false },
+				releaseNotesSeenVersion: {
+					input: false,
+					type: "string",
+					returned: false,
+					required: false,
+					defaultValue: args.newestReleaseNotes,
+				},
 			},
 		},
 		emailAndPassword: {
@@ -832,6 +841,7 @@ export class AuthService extends Context.Service<AuthService>()(
 			const values = yield* TransientValues;
 			const resetTransport = makeResetCaptureTransport(values);
 			const repository = yield* AuthRepository;
+			const newestReleaseNotes = (yield* ReleaseNotesCatalog).at(0)?.version ?? null;
 			const userBootstrap = yield* AuthUserBootstrapScheduler;
 			const lifecycle = yield* LifecycleWriteGuard;
 			const sessionGate = yield* makeSessionCreationGate;
@@ -849,6 +859,7 @@ export class AuthService extends Context.Service<AuthService>()(
 				sessionGate,
 				invitations,
 				resetTransport,
+				newestReleaseNotes,
 				impersonationSessions,
 				scheduleUserBootstrap: userBootstrap.schedule,
 				revokeResetToken: (token) => revokeResetToken(token),
@@ -1089,10 +1100,10 @@ export class AuthService extends Context.Service<AuthService>()(
 				writableApp: repository.writableApp,
 				createInvitation: invitations.create,
 				startUserImpersonation: handoffs.create,
-				releaseNotesState: repository.releaseNotesState,
 				updateAuthUserDisabled: repository.updateUserDisabled,
 				dismissGettingStarted: repository.dismissGettingStarted,
 				initializeInterfaceLocale: repository.initializeInterfaceLocale,
+				getReleaseNotesSeenVersion: repository.getReleaseNotesSeenVersion,
 				setReleaseNotesSeenVersion: repository.setReleaseNotesSeenVersion,
 				apiKeyUser: (key: string) => authenticate({ key, kind: "api-key" }),
 				oauthUser: (token: string) => authenticate({ token, kind: "oauth" }),
@@ -1146,10 +1157,16 @@ export class AuthService extends Context.Service<AuthService>()(
 						Effect.catchTag("AuthRateLimited", Effect.die),
 					),
 				createProvisionedUser: Effect.fn("AuthService.createProvisionedUser")(function* (
-					user: Parameters<typeof repository.createProvisionedUser>[0],
+					user: Omit<
+						Parameters<typeof repository.createProvisionedUser>[0],
+						"releaseNotesSeenVersion"
+					>,
 					oidc: Parameters<typeof repository.createProvisionedUser>[1],
 				) {
-					const collision = yield* repository.createProvisionedUser(user, oidc);
+					const collision = yield* repository.createProvisionedUser(
+						{ ...user, releaseNotesSeenVersion: newestReleaseNotes },
+						oidc,
+					);
 					if (!collision) {
 						yield* userBootstrap
 							.schedule(user.id)

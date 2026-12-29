@@ -75,7 +75,10 @@ export class AuthRepository extends Context.Service<AuthRepository>()(
 		make: Effect.gen(function* () {
 			const database = yield* DatabaseSession;
 			const createProvisionedUser = Effect.fn("AuthRepository.createProvisionedUser")(function* (
-				user: Pick<typeof schema.user.$inferInsert, "id" | "name" | "email">,
+				user: Pick<
+					typeof schema.user.$inferInsert,
+					"id" | "name" | "email" | "releaseNotesSeenVersion"
+				>,
 				oidc: null | { readonly id: string; readonly accountId: string },
 			) {
 				const [created] = yield* database.run((db) =>
@@ -257,24 +260,21 @@ export class AuthRepository extends Context.Service<AuthRepository>()(
 						.where(and(eq(schema.user.id, userId), condition))
 						.returning({ preferences: schema.user.preferences }),
 				);
-			const releaseNotesState = Effect.fn("AuthRepository.releaseNotesState")(function* (
-				userId: UserId,
-			) {
-				const [row] = yield* database.run((db) =>
-					db
-						.select({
-							createdAt: schema.user.createdAt,
-							seenVersion: schema.user.releaseNotesSeenVersion,
-						})
-						.from(schema.user)
-						.where(eq(schema.user.id, userId))
-						.limit(1),
-				);
-				if (!row) {
-					return yield* new DbError({ message: "User not found while reading release notes" });
-				}
-				return row;
-			});
+			const getReleaseNotesSeenVersion = Effect.fn("AuthRepository.getReleaseNotesSeenVersion")(
+				function* (userId: UserId) {
+					const [row] = yield* database.run((db) =>
+						db
+							.select({ seenVersion: schema.user.releaseNotesSeenVersion })
+							.from(schema.user)
+							.where(eq(schema.user.id, userId))
+							.limit(1),
+					);
+					if (!row) {
+						return yield* new DbError({ message: "User not found while reading release notes" });
+					}
+					return row.seenVersion;
+				},
+			);
 			const setReleaseNotesSeenVersion = (userId: UserId, version: string) =>
 				database
 					.run((db) =>
@@ -663,7 +663,6 @@ export class AuthRepository extends Context.Service<AuthRepository>()(
 				createInvitation,
 				invitationExists,
 				deleteUserApiKeys,
-				releaseNotesState,
 				consumeInvitation,
 				deleteUserPasskeys,
 				updateUserDisabled,
@@ -683,6 +682,7 @@ export class AuthRepository extends Context.Service<AuthRepository>()(
 				revokeSessionOAuthTokens,
 				initializeInterfaceLocale,
 				upsertInternalOAuthClient,
+				getReleaseNotesSeenVersion,
 				setReleaseNotesSeenVersion,
 				upsertInternalOAuthResource,
 				revokeUserPasswordResetLinks,

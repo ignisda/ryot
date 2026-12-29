@@ -1,0 +1,1 @@
+UPDATE "user" SET "release_notes_seen_version" = '11.0.0' WHERE "release_notes_seen_version" IS NULL AND "created_at" > '2026-12-27T19:15:34Z';

@@ -12,6 +12,7 @@ import {
 } from "./provisioning";
 
 export const startIsolatedApiServer = Effect.fn("startIsolatedApiServer")(function* (input: {
+	readonly cwd?: string;
 	readonly label: string;
 	readonly frontendHost?: string;
 	readonly frontendPort?: number;
@@ -31,7 +32,7 @@ export const startIsolatedApiServer = Effect.fn("startIsolatedApiServer")(functi
 		extraEnv: { ...harnessApiEnv, ...input.extraEnv },
 		frontendUrl: `http://${input.frontendHost ?? "127.0.0.1"}:${input.frontendPort ?? port}`,
 	});
-	const apiProcess = yield* startApiProcess(env, input.label);
+	const apiProcess = yield* startApiProcess(env, input.label, { cwd: input.cwd });
 	return { env, apiProcess, target: apiProcess.target };
 }, acquireInChildScope);
 
