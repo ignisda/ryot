@@ -58,13 +58,29 @@ const loadCatalogs = Effect.gen(function* () {
 const workDirectory = (directory: string) =>
 	`${root}tmp/translations/${directory.replaceAll("/", "-")}`;
 
+const pendingIn = ({
+	english,
+	locales,
+}: Pick<Effect.Success<typeof loadCatalogs>[number], "english" | "locales">) =>
+	Object.keys(english).filter((key) => locales.some(({ pending }) => pending.includes(key)));
+
+const check = Effect.gen(function* () {
+	const due = (yield* loadCatalogs).flatMap((catalog) =>
+		pendingIn(catalog).map((key) => `${catalog.directory}: ${key}`),
+	);
+	if (due.length > 0) {
+		return yield* Effect.die(
+			`Update these translations with the translate skill:\n${due.join("\n")}`,
+		);
+	}
+	return yield* Console.log("Every catalog is translated.");
+});
+
 const list = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem;
 	yield* fs.remove(`${root}tmp/translations`, { force: true, recursive: true });
 	for (const { english, locales, directory, translatedEnglish } of yield* loadCatalogs) {
-		const keys = Object.keys(english).filter((key) =>
-			locales.some(({ pending }) => pending.includes(key)),
-		);
+		const keys = pendingIn({ english, locales });
 		yield* Console.log(`${directory}: ${keys.length} to translate`);
 		if (keys.length > 0) {
 			const work = keys.map((key) => {
@@ -132,11 +148,12 @@ const apply = Effect.gen(function* () {
 
 const commands = new Map<string | undefined, typeof list>([
 	["apply", apply],
+	["check", check],
 	[undefined, list],
 ]);
 
 BunRuntime.runMain(
-	(commands.get(process.argv[2]) ?? Effect.die("Usage: bun run translations [apply]")).pipe(
+	(commands.get(process.argv[2]) ?? Effect.die("Usage: bun run translations [apply | check]")).pipe(
 		Effect.provide(BunServices.layer),
 	),
 );

@@ -54,6 +54,13 @@ jobs:
           filter: blob:none
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
+      - name: Require current translations in a release
+        if: github.event_name == 'pull_request'
+        run: |
+          release="$(bun tooling/repository/release/untagged.ts)"
+          if [[ "$release" != "tag=" ]]; then
+            bun run translations check
+          fi
       - run: bun run check:repo
         env:
           FALLOW_FORMAT: github-annotations
