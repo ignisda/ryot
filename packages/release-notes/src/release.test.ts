@@ -82,7 +82,7 @@ describe("parseReleases", () => {
 });
 
 describe("inAppRelease", () => {
-	it("keeps user entries and credits but omits steps that had to happen before upgrading", () => {
+	it("keeps what users gain or must still do, without ordinary fixes and steps from before upgrading", () => {
 		expect(
 			inAppRelease({
 				date: "2026-12-08",
@@ -92,7 +92,8 @@ describe("inAppRelease", () => {
 					note("sdk", { kind: "feature", audience: "developers" }),
 					note("proxy", { audience: "admins", action: "after-upgrade" }),
 					note("export", { action: "before-upgrade" }),
-					note("crash", { credits: ["dquangpt"] }),
+					note("crash"),
+					note("timeout", { kind: "feature", credits: ["dquangpt"] }),
 					note("cache", { action: "after-upgrade" }),
 				],
 			}),
@@ -102,7 +103,7 @@ describe("inAppRelease", () => {
 			intro: "The intro.",
 			sections: [
 				{ section: "after-upgrade", entries: ["cache text."] },
-				{ section: "fix", entries: ["crash text. Thanks to @dquangpt."] },
+				{ section: "feature", entries: ["timeout text. Thanks to @dquangpt."] },
 			],
 		});
 	});
