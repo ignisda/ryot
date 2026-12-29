@@ -51,6 +51,7 @@ type World = {
 	/** Answers the page's title as its subject, or null for a page called "Home". */
 	readonly lostAnswer: { value: boolean };
 	readonly integrations: BrowserIntegration[];
+	readonly recognitionDelayMs: { value: number };
 	/** How long the server's configuration takes to arrive after the server read it. */
 	readonly configurationDelayMs: { value: number };
 	readonly areas: Record<"local" | "session", StorageArea>;
@@ -63,6 +64,7 @@ const world = (...integrations: BrowserIntegration[]): World => ({
 	pages: new Map(),
 	offline: { value: false },
 	lostAnswer: { value: false },
+	recognitionDelayMs: { value: 0 },
 	configurationDelayMs: { value: 0 },
 	areas: { local: memoryArea(), session: memoryArea() },
 });
@@ -91,7 +93,7 @@ const extension = (state: World) => {
 				return page.title === "Home" || page.title === undefined
 					? null
 					: { label: page.title, subject: page.title };
-			}),
+			}).pipe(Effect.tap(() => Effect.sleep(state.recognitionDelayMs.value))),
 		deliver: (integrationId, key, observations) =>
 			Effect.gen(function* () {
 				yield* reachable(state, () => {
@@ -354,6 +356,31 @@ it.effect("drops what waits for a site once the person excludes it", () => {
 		expect(state.deliveries).toHaveLength(1);
 	});
 });
+
+for (const { sent, when, excluded, recognized } of [
+	{ when: 500, sent: ["First"], recognized: ["First"], excluded: "second.example" },
+	{ when: 1500, sent: ["Second"], excluded: "first.example", recognized: ["First", "Second"] },
+]) {
+	it.effect(`sends nothing from ${excluded} once it is excluded during a flush`, () => {
+		const state = world(integration("videos", { recognizes: true }));
+		const { watch, outbox, connect, controls } = extension(state);
+		return Effect.gen(function* () {
+			yield* connect;
+			state.offline.value = true;
+			yield* watch(show(state, 1, "https://first.example/1", "First"), 0, sample());
+			yield* watch(show(state, 2, "https://second.example/2", "Second"), 0, sample());
+			state.offline.value = false;
+			state.recognitionDelayMs.value = 1000;
+			const flushing = yield* Effect.forkChild(outbox.flush);
+			yield* TestClock.adjust(when);
+			yield* controls.setExcluded(IntegrationId.make("videos"), { site: excluded, excluded: true });
+			yield* TestClock.adjust("3 seconds");
+			yield* Fiber.join(flushing);
+			expect(state.recognized.map(({ title }) => title)).toEqual(recognized);
+			expect(delivered(state).map(({ subject }) => subject)).toEqual(sent);
+		});
+	});
+}
 
 it.effect("keeps a site excluded while an older configuration is still arriving", () => {
 	const state = world(integration("videos"));
