@@ -201,15 +201,15 @@ fn confinement_probe_child() {
 
 #[test]
 fn confinement_denies_files_sockets_and_dangerous_syscalls() {
-    for fallback in [false, true] {
-        check_confinement(fallback);
+    for landlock_error in [None, Some(libc::ENOSYS), Some(libc::EOPNOTSUPP)] {
+        check_confinement(landlock_error);
     }
 }
 
-fn check_confinement(fallback: bool) {
+fn check_confinement(landlock_error: Option<i32>) {
     let mut command = Command::new(std::env::current_exe().expect("test binary"));
-    if fallback {
-        intercept(&mut command, SYS_landlock_create_ruleset, libc::ENOSYS);
+    if let Some(errno) = landlock_error {
+        intercept(&mut command, SYS_landlock_create_ruleset, errno);
     }
     let output = command
         .args([
@@ -219,7 +219,14 @@ fn check_confinement(fallback: bool) {
             "--test-threads",
             "1",
         ])
-        .env(PROBE, if fallback { "fallback" } else { "1" })
+        .env(
+            PROBE,
+            if landlock_error.is_some() {
+                "fallback"
+            } else {
+                "1"
+            },
+        )
         .output()
         .expect("probe");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -388,10 +395,16 @@ fn fail_seccomp_query(command: &mut Command, errno: i32) {
 
 #[test]
 fn serves_without_the_protections_its_kernel_lacks() {
-    for (landlock, seccomp) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (landlock_error, seccomp) in [
+        (None, false),
+        (Some(libc::ENOSYS), false),
+        (Some(libc::EOPNOTSUPP), false),
+        (None, true),
+        (Some(libc::ENOSYS), true),
+    ] {
         let mut command = support::command(Tier::Core, &[]);
-        if landlock {
-            intercept(&mut command, SYS_landlock_create_ruleset, libc::ENOSYS);
+        if let Some(errno) = landlock_error {
+            intercept(&mut command, SYS_landlock_create_ruleset, errno);
         }
         if seccomp {
             intercept(&mut command, libc::SYS_close_range, libc::ENOSYS);
@@ -400,7 +413,10 @@ fn serves_without_the_protections_its_kernel_lacks() {
         let mut sidecar = support::attach(command);
         assert_eq!(
             sidecar.missing_confinement,
-            MissingConfinement { seccomp, landlock }
+            MissingConfinement {
+                seccomp,
+                landlock: landlock_error.is_some(),
+            }
         );
         assert_eq!(
             sidecar
@@ -415,7 +431,6 @@ fn serves_without_the_protections_its_kernel_lacks() {
 fn startup_fails_when_confinement_cannot_be_applied() {
     for (syscall, errno, diagnostic) in [
         (SYS_landlock_create_ruleset, libc::EPERM, "Landlock"),
-        (SYS_landlock_create_ruleset, libc::EOPNOTSUPP, "Landlock"),
         (SYS_landlock_restrict_self, 0, "Landlock did not deny"),
         (libc::SYS_prctl, libc::EPERM, "seccomp query failed"),
         (libc::SYS_prctl, libc::ENOSYS, "seccomp query failed"),
@@ -428,20 +443,29 @@ fn startup_fails_when_confinement_cannot_be_applied() {
         } else {
             intercept(&mut command, syscall, errno);
         }
-        let (_ours, theirs) = std::os::unix::net::UnixStream::pair().expect("socketpair");
-        let fd = std::os::fd::AsRawFd::as_raw_fd(&theirs);
-        // SAFETY: dup2 only rewires the child's descriptor table.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::dup2(fd, 3) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let output = command.output().expect("sidecar");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(71), "{stderr}");
-        assert!(stderr.contains(diagnostic), "{stderr}");
+        assert_startup_fails(command, diagnostic);
     }
+
+    let mut command = support::command(Tier::Core, &[]);
+    intercept(&mut command, SYS_landlock_create_ruleset, libc::EOPNOTSUPP);
+    hide_seccomp(&mut command);
+    assert_startup_fails(command, "Landlock is disabled at boot");
+}
+
+fn assert_startup_fails(mut command: Command, diagnostic: &str) {
+    let (_ours, theirs) = std::os::unix::net::UnixStream::pair().expect("socketpair");
+    let fd = std::os::fd::AsRawFd::as_raw_fd(&theirs);
+    // SAFETY: dup2 only rewires the child's descriptor table.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::dup2(fd, 3) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let output = command.output().expect("sidecar");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(71), "{stderr}");
+    assert!(stderr.contains(diagnostic), "{stderr}");
 }

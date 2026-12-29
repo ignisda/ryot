@@ -166,11 +166,12 @@ ryot-sandboxd --generation <n> --snapshots <dir> --tier core|data|full [--trust 
 
 Startup verifies the tier snapshot against the digest manifest compiled into the binary, then on
 Linux applies Landlock and seccomp before V8 or any other thread starts. The daemon skips only what
-the kernel reports as not implemented: Landlock when its ABI probe returns `ENOSYS`, and seccomp when
-`PR_GET_SECCOMP` returns `EINVAL`. A container policy that returns the same error has the same effect;
-any other failure stops startup. The daemon reports both in `ready.missingConfinement` and the
-supervisor logs a warning. Without seccomp, files and network are closed to an escaped isolate only
-as far as Landlock or UID 1002's permissions reach.
+the kernel reports as unavailable: Landlock when its ABI probe returns `ENOSYS`, or `EOPNOTSUPP` because
+it is disabled at boot, and seccomp when `PR_GET_SECCOMP` returns `EINVAL`. A container policy that
+returns the same error has the same effect. Any other failure stops startup, and so does a Landlock that
+is disabled at boot on a kernel without seccomp, because the host can enable it. The daemon reports both
+in `ready.missingConfinement` and the supervisor logs a warning. Without seccomp, files and network are
+closed to an escaped isolate only as far as Landlock or UID 1002's permissions reach.
 Exit codes: 0 after the backend
 closes the socket or a drain completes, 64 usage, 65 protocol desync, 66 snapshot integrity, 70 an
 execution ignored termination (its handle is reported in a `fatal` frame first), 71 confinement.

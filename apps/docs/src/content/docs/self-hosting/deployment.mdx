@@ -102,7 +102,10 @@ features, seccomp and Landlock, to stop that code from opening files or making i
 If your Linux kernel lacks one of them, Ryot still starts and logs a warning. You don't need to
 configure anything.
 
-- **Without Landlock only**, seccomp alone blocks files and connections.
+- **Without Landlock only**, seccomp alone blocks files and connections. Some systems, such as Proxmox
+  VE, have Landlock but can leave it disabled at boot. To get both layers there,
+  [enable Landlock](https://docs.kernel.org/userspace-api/landlock.html#boot-time-configuration) on the
+  host and restart it.
 - **Without seccomp**, as on Synology NAS devices, isolation is much weaker. Plugins still run as a
   separate user with few rights, but code that breaks out of the plugin runtime could reach your
   network and any file that user can read, and stop other people's running plugins. This applies to
@@ -110,7 +113,8 @@ configure anything.
   To keep full isolation, run Ryot in a virtual machine with a current Linux version.
 
 If you see a warning although your kernel has the feature, check whether your container policy hides
-it. Ryot stops if a feature is there but doesn't work, for example when Landlock is disabled at boot.
+it. Ryot stops if a feature is enabled but doesn't work, or if Landlock is disabled at boot and there is
+no seccomp either.
 
 - Keep the image's users. The server runs as UID/GID 1001 and plugin processes as UID/GID 1002, and
   Ryot can use UID 1003 to stop plugin processes. Don't run anything else as these users in the

@@ -98,9 +98,10 @@ pub fn harden_process() -> Result<(), String> {
 /// Applies every protection this kernel implements and returns the ones it lacks. Must run before
 /// any thread starts so every worker inherits the restrictions.
 pub fn lock_down() -> Result<MissingConfinement, String> {
+    let seccomp = seccomp_missing()?;
     let missing = MissingConfinement {
-        seccomp: seccomp_missing()?,
-        landlock: landlock_missing()?,
+        seccomp,
+        landlock: landlock_missing(seccomp)?,
     };
     if !missing.landlock {
         enforce_landlock()?;
@@ -111,8 +112,10 @@ pub fn lock_down() -> Result<MissingConfinement, String> {
     Ok(missing)
 }
 
-/// The crate maps unexpected ABI probe failures to NotImplemented. Only ENOSYS means missing.
-fn landlock_missing() -> Result<bool, String> {
+/// The crate maps unexpected ABI probe failures to NotImplemented. Only ENOSYS means missing, and
+/// EOPNOTSUPP means disabled at boot. The host can enable it, so that is accepted only when seccomp
+/// denies files and connections without it.
+fn landlock_missing(seccomp_missing: bool) -> Result<bool, String> {
     const LANDLOCK_CREATE_RULESET_VERSION: u32 = 1;
     // SAFETY: the version query takes a null attribute pointer and zero size.
     let abi = unsafe {
@@ -127,10 +130,14 @@ fn landlock_missing() -> Result<bool, String> {
         return Ok(false);
     }
     let error = std::io::Error::last_os_error();
-    if error.raw_os_error() == Some(libc::ENOSYS) {
-        Ok(true)
-    } else {
-        Err(format!("Landlock ABI query failed: {error}"))
+    match error.raw_os_error() {
+        Some(libc::ENOSYS) => Ok(true),
+        Some(libc::EOPNOTSUPP) if seccomp_missing => Err(
+            "Landlock is disabled at boot, and must be enabled on a kernel without seccomp"
+                .to_owned(),
+        ),
+        Some(libc::EOPNOTSUPP) => Ok(true),
+        _ => Err(format!("Landlock ABI query failed: {error}")),
     }
 }
 
