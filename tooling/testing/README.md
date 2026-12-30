@@ -42,8 +42,9 @@ process so isolated test files cannot stop shared infrastructure. Test failures 
 after scoped teardown. Worker processes inherit the provisioned database URL. `testWorkers`
 resolves the worker count (the last `--parallel`, else the shared default) so setup can size shared infrastructure before the runner starts.
 
-`RYOT_TEST_SHARD=<index>/<count>` passes Bun's `--shard` to every run, so CI jobs split each
-package's node, DOM, integration, and e2e files without listing them. An empty shard passes.
+`RYOT_TEST_SHARD=<index>/<count>` passes Bun's `--shard` to every run, so CI jobs split the
+integration and e2e files without listing them. An empty shard passes. Unit tests run in one CI job,
+so their Turbo task doesn't take it.
 
 The runner publishes the native timeout as `RYOT_TEST_TIMEOUT`. `@ryot-io/testing/effect-test`
 defaults every Effect test registration to `testTimeout` from `@ryot-io/testing/test-timeout`, so
