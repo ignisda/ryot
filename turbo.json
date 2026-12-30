@@ -1,6 +1,7 @@
 {
 	"$schema": "https://turbo.build/schema.json",
-	"cacheMaxAge": "1d",
+	"cacheMaxAge": "7d",
+	"cacheMaxSize": "5GB",
 	"futureFlags": { "strictTaskEntrypointSelection": true },
 	"globalDependencies": ["tsconfig.options.json", "tsconfig.effect.json", "bunfig.toml"],
 	"tasks": {
