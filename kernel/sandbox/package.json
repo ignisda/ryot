@@ -44,8 +44,10 @@
 		"test:integration:bun": "ryot-test --integration --timeout=120000",
 		"test:native": "cd native && ryot-turn cargo test",
 		"test:launcher": "cd native && cargo test --bin ryot-sandbox-launcher -- --include-ignored --test-threads=1 && cargo test --test launcher -- --ignored --test-threads=1",
-		"build": "bun run tooling/runtime.ts && cd native && cargo build --release --bins && cargo run --release --bin ryot-sandbox-artifacts -- ../dist",
-		"check": "bun ../../tooling/workspace/check.ts && bun tooling/protocol-fixtures.ts --check && cd native && cargo fmt --check && cargo clippy --all-targets -- -D warnings",
+		"build": "bun tooling/runtime.ts",
+		"build:native": "bash native/build.sh",
+		"check": "bun ../../tooling/workspace/check.ts && bun tooling/protocol-fixtures.ts --check",
+		"check:native": "cd native && cargo fmt --check && cargo clippy --all-targets -- -D warnings",
 		"fix": "bun ../../tooling/workspace/fix.ts && cd native && cargo fmt"
 	},
 	"dependencies": {

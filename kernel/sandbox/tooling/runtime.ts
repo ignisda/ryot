@@ -10,6 +10,7 @@ import { ViteBuildService } from "@ryot-io/plugin-build/vite/vite";
 import { canonicalFileRecordHash } from "@ryot-io/ts-utils/crypto";
 import { encodeJsonOrDie } from "@ryot-io/ts-utils/json";
 import { Effect, FileSystem, Layer, Path, Ref, Schema } from "effect";
+import { ChildProcess } from "effect/process";
 
 import { snapshotTierAdditions } from "../src/host/snapshot-tier";
 
@@ -137,9 +138,27 @@ const compileRuntimePayload = (sandboxDirectory: string) =>
 		yield* Effect.logInfo("Compiled trusted sandbox runtime payload");
 	});
 
+const buildSnapshots = Effect.fn(function* (sandboxDirectory: string) {
+	const exitCode = yield* ChildProcess.make(
+		"native/dist/ryot-sandbox-snapshots",
+		["native/payload", "dist/snapshots"],
+		{ stdout: "inherit", stderr: "inherit", cwd: sandboxDirectory },
+	).pipe(
+		Effect.flatMap((process) => process.exitCode),
+		Effect.scoped,
+	);
+	if (exitCode !== 0) {
+		return yield* new RunnerGenerationError({
+			message: `The snapshot generator exited with code ${exitCode}`,
+		});
+	}
+	return yield* Effect.logInfo("Built sandbox snapshots");
+});
+
 const generateRuntime = (sandboxDirectory: string) =>
 	compileRuntimePayload(sandboxDirectory).pipe(
 		Effect.andThen(compileTrustedRunner(sandboxDirectory)),
+		Effect.andThen(buildSnapshots(sandboxDirectory)),
 	);
 
 const program = Effect.gen(function* () {

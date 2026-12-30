@@ -1,11 +1,30 @@
 {
 	"extends": ["//"],
 	"tasks": {
-		"check": { "dependsOn": ["$TURBO_EXTENDS$", "build"] },
-		"build": {
+		"build:native": {
 			"env": ["RYOT_BUILD_IMAGE"],
-			"outputs": ["native/payload/**", "dist/**"],
-			"inputs": ["$TURBO_DEFAULT$", "!native/payload/**", "!native/target/**"]
+			"outputLogs": "errors-only",
+			"outputs": ["native/dist/**", "dist/ryot-*"],
+			"inputs": [
+				"native/{src,js}/**",
+				"native/{build.sh,ops.inventory,Cargo.toml,Cargo.lock,rust-toolchain.toml}"
+			]
+		},
+		"build": {
+			"dependsOn": ["$TURBO_EXTENDS$", "build:native"],
+			"outputs": ["native/payload/**", "dist/snapshots/**"],
+			"inputs": ["$TURBO_DEFAULT$", "!native/**"]
+		},
+		"check": {
+			"dependsOn": ["$TURBO_EXTENDS$", "check:native"],
+			"inputs": ["$TURBO_EXTENDS$", "!native/**"]
+		},
+		"check:native": {
+			"outputLogs": "errors-only",
+			"inputs": [
+				"native/{src,js,tests}/**",
+				"native/{ops.inventory,Cargo.toml,Cargo.lock,rust-toolchain.toml}"
+			]
 		},
 		"test:integration": {
 			"dependsOn": ["$TURBO_EXTENDS$", "build", "@ryot-io/fixture-plugin#build"]
