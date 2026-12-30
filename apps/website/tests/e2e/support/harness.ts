@@ -336,6 +336,8 @@ export const signInThroughWebsite = Effect.fn(function* (
 	return cookie;
 });
 
+export const findProKey = (text = "") => /\bryot_pro_[0-9a-f]{64}\b/.exec(text)?.[0];
+
 export const readProKey = Effect.fn(function* (
 	inbox: Effect.Success<ReturnType<typeof startInbox>>,
 	email: string,
@@ -346,7 +348,7 @@ export const readProKey = Effect.fn(function* (
 			message.subject === subject &&
 			[message.to].flat().some((to) => to?.value.some((box) => box.address === email)),
 	);
-	const key = /\bryot_pro_[0-9a-f]{64}\b/.exec(messages.at(-1)?.text ?? "")?.[0];
+	const key = findProKey(messages.at(-1)?.text);
 	if (!key) {
 		return yield* new WebsiteFailure({ cause: "Pro key absent from email" });
 	}
