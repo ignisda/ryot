@@ -37,6 +37,7 @@ import { ScriptCalls } from "#modules/scripts/executions/calls";
 import { makeFoldScripts } from "#modules/scripts/executions/fold-scripts";
 import { SandboxRepository } from "#modules/scripts/registry/repository";
 import { DatabaseSession } from "#platform/db/session";
+import { makeStatisticsRefresh } from "#platform/db/table-statistics";
 import type { WriteTransaction } from "#platform/db/write-transaction";
 
 import {
@@ -292,6 +293,7 @@ export class Folds extends Context.Service<Folds>()(
 			const scripts = yield* makeFoldScripts;
 			const calls = yield* ScriptCalls;
 			const random = yield* SecureRandom.SecureRandom;
+			const refreshStatistics = yield* makeStatisticsRefresh;
 
 			const { route, declarations, queuePending, queueResolved, publishUpdated } = marks;
 
@@ -1053,6 +1055,7 @@ export class Folds extends Context.Service<Folds>()(
 				const lost = new Map<string, number>();
 				const kept: Array<string> = [];
 				let entityIds = input.entityIds;
+				yield* refreshStatistics;
 				while (entityIds.length > 0) {
 					const next = new Set<EntityId>();
 					for (const run of yield* runsOf(input.userId, input.pluginId, entityIds)) {

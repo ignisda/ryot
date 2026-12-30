@@ -852,6 +852,34 @@ layer(testLayer)((test) => {
 			),
 	);
 
+	test.effect("folds after a bulk write with planner statistics that count its rows", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const session = yield* DatabaseSession;
+				const countedEntities = session.run((db) =>
+					db.$count(tables.entity).pipe(
+						Effect.zip(
+							db.execute<{ counted: number }>(
+								sql`select reltuples::integer as counted from pg_class where oid = 'entity'::regclass`,
+							),
+						),
+						Effect.map(([rows, statistics]) => ({ rows, counted: statistics.rows[0]?.counted })),
+					),
+				);
+				yield* session.run((db) =>
+					db.execute(sql`alter table entity set (autovacuum_enabled = false)`),
+				);
+				const { first, installed } = yield* setup(countingFold, 6_000);
+				yield* createChanged(installed.pluginId, first, ["imported"]);
+				const { rows, counted } = yield* countedEntities;
+				expect(counted).toBe(rows);
+				const later = yield* setup();
+				yield* createChanged(later.installed.pluginId, later.first, ["added"]);
+				expect(yield* countedEntities).toEqual({ counted, rows: rows + 2 });
+			}),
+		),
+	);
+
 	test.effect("queues a rebuild when an installation reorders rollup measures", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

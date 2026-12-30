@@ -96,7 +96,11 @@ committed and the subject `pending` for its job. Dependent folds never run in th
 are queued to run at once. **Other writes** (imports, integrations, async hooks) and
 provider population only queue.
 
-A fold, from a commit or a job:
+A fold first refreshes the planner statistics of the entity and relationship tables when either has
+doubled since they were taken, because a bulk write that queues folds leaves them out of date until
+autovacuum runs (`platform/db/table-statistics.ts`).
+
+A fold, from a commit or a job, then:
 
 1. Reads its pending subjects' rows, absorbed values and stored changes without locks. A change whose
    images are equal drops out. A subject replays when its row has `replay` set, it holds absorbed
