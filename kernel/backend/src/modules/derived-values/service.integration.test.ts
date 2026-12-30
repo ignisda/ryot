@@ -297,6 +297,36 @@ const runsOf = (subject: FoldSubjectInput) =>
  * Installs a fold over `count` new subjects, recording every run's subjects after checking that its
  * input fits the context bound the run declares. With `split`, a result holds one event projection.
  */
+const insertSubjects = Effect.fn(function* (
+	pluginId: Effect.Success<ReturnType<typeof installRevisionPackage>>["pluginId"],
+	count: number,
+	beforeCommit: Effect.Effect<unknown, DbError> = Effect.void,
+) {
+	const entities = yield* EntitiesRepository;
+	const ids = yield* Effect.replicateEffect(
+		Effect.map(randomUuid, (id) => EntityId.make(id)),
+		count,
+	);
+	const session = yield* DatabaseSession;
+	yield* session.transaction(
+		entities
+			.insertMany(
+				ids.map((id) => ({
+					id,
+					userId,
+					name: id,
+					properties: {},
+					populatedAt: null,
+					scope: "user" as const,
+					entitySchemaPluginId: pluginId,
+					entitySchemaSlug: EntitySchemaSlug.make("folded-entity"),
+				})),
+			)
+			.pipe(Effect.andThen(beforeCommit)),
+	);
+	return ids;
+});
+
 const setup = Effect.fn(function* (
 	fold: SubjectFold = countingFold,
 	count?: number,
@@ -346,26 +376,7 @@ const setup = Effect.fn(function* (
 			};
 		}),
 	);
-	const entities = yield* EntitiesRepository;
-	const ids = yield* Effect.replicateEffect(
-		Effect.map(randomUuid, (id) => EntityId.make(id)),
-		count ?? 2,
-	);
-	const session = yield* DatabaseSession;
-	yield* session.transaction(
-		entities.insertMany(
-			ids.map((id) => ({
-				id,
-				userId,
-				name: id,
-				properties: {},
-				populatedAt: null,
-				scope: "user" as const,
-				entitySchemaPluginId: installed.pluginId,
-				entitySchemaSlug: EntitySchemaSlug.make("folded-entity"),
-			})),
-		),
-	);
+	const ids = yield* insertSubjects(installed.pluginId, count ?? 2);
 	const [first, second] = ids;
 	assert(first !== undefined && second !== undefined);
 	return { ids, runs, first, second, recorded, installed, packageId };
@@ -871,7 +882,19 @@ layer(testLayer)((test) => {
 				);
 				const { first, installed } = yield* setup(countingFold, 6_000);
 				yield* createChanged(installed.pluginId, first, ["imported"]);
+				const imported = yield* countedEntities;
+				expect(imported.counted).toBe(imported.rows);
+				yield* insertSubjects(
+					installed.pluginId,
+					3_000,
+					Effect.andThen(
+						session.detached(session.run((db) => db.execute(sql`analyze entity`))),
+						session.run((db) => db.execute(sql`select pg_stat_force_next_flush()`)),
+					),
+				);
+				yield* createChanged(installed.pluginId, first, ["analyzed before commit"]);
 				const { rows, counted } = yield* countedEntities;
+				expect(rows).toBe(imported.rows + 3_000);
 				expect(counted).toBe(rows);
 				const later = yield* setup();
 				yield* createChanged(later.installed.pluginId, later.first, ["added"]);

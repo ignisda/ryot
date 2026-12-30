@@ -96,9 +96,9 @@ committed and the subject `pending` for its job. Dependent folds never run in th
 are queued to run at once. **Other writes** (imports, integrations, async hooks) and
 provider population only queue.
 
-A fold first refreshes the planner statistics of the entity and relationship tables when either has
-doubled since they were taken, because a bulk write that queues folds leaves them out of date until
-autovacuum runs (`platform/db/table-statistics.ts`).
+A fold first refreshes the planner statistics of the entity and relationship tables when a tenth of
+either changed since they were taken, because a bulk write that queues folds leaves them out of date
+until autovacuum runs (`platform/db/table-statistics.ts`).
 
 A fold, from a commit or a job, then:
 
