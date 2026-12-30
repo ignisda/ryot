@@ -27,6 +27,7 @@ import { LifecyclePolicies } from "#modules/automations/lifecycle/policies";
 import { kernelWriter } from "#modules/changes/changes";
 import { CommitConflict } from "#modules/changes/conflict";
 import { ChangeSets } from "#modules/changes/service";
+import { EntitiesRepository } from "#modules/entities/repository";
 import {
 	installRevisionPackage,
 	revisionPackage,
@@ -50,6 +51,7 @@ import {
 	relationshipSchemaSlug,
 	sourceEntityId,
 	targetEntityId,
+	upsertGlobalRelationship,
 	userId,
 	writeRelationship,
 } from "./lifecycle.test-support";
@@ -105,6 +107,71 @@ describe("Relationships lifecycle owner", () => {
 					command("stale-plugin"),
 				).pipe(Effect.flip),
 			).toMatchObject({ reason: { code: "relationship-schema-not-found" } });
+		}),
+	);
+
+	harness.effect("refuses links between entities their schema does not connect", () =>
+		Effect.gen(function* () {
+			const owner = UserId.make("owner");
+			const session = yield* DatabaseSession;
+			yield* session.run((db) =>
+				db
+					.insert(tables.user)
+					.values({ id: owner, name: "Plugin owner", email: "typed-owner@example.test" }),
+			);
+			const fixture = revisionPackage("typed", "v1", "connected");
+			const [connected] = fixture.manifest.entitySchemas;
+			assert(connected);
+			const installed = yield* installRevisionPackage({
+				...fixture,
+				manifest: {
+					...fixture.manifest,
+					entitySchemas: [connected, { ...connected, slug: "unconnected" }],
+				},
+			});
+			const endpoints = yield* ownedEndpoints(installed, "connected", "global");
+			const [unconnected] = yield* (yield* EntitiesRepository).insertMany([
+				{
+					properties: {},
+					scope: "global",
+					populatedAt: null,
+					name: "Unconnected",
+					id: EntityId.make("unconnected"),
+					entitySchemaPluginId: installed.pluginId,
+					entitySchemaSlug: EntitySchemaSlug.make("unconnected"),
+				},
+			]);
+			assert(unconnected);
+			const input = {
+				...baseInput,
+				...endpoints,
+				userId: owner,
+				properties: {},
+				relationshipSchema: {
+					owner: definitionOwner(installed.pluginId),
+					slug: RelationshipSchemaSlug.make("typed-link"),
+				},
+			};
+			const refused = [
+				{ code: "owner-mismatch", ends: { sourceEntityId } },
+				{ code: "owner-mismatch", ends: { targetEntityId } },
+				{ code: "source-schema-mismatch", ends: { sourceEntityId: unconnected.id } },
+				{ code: "target-schema-mismatch", ends: { targetEntityId: unconnected.id } },
+			];
+			for (const [index, { code, ends }] of refused.entries()) {
+				const wrong = { ...input, ...ends };
+				expect(
+					yield* writeRelationship("upsert", wrong, command(`user-${index}`, owner)).pipe(
+						Effect.flip,
+					),
+				).toMatchObject({ reason: { code } });
+				expect(
+					yield* upsertGlobalRelationship(wrong, command(`global-${index}`)).pipe(Effect.flip),
+				).toMatchObject({ reason: { code: "concurrent-relationship-change" } });
+			}
+			yield* writeRelationship("upsert", input, command("user", owner));
+			yield* upsertGlobalRelationship(input, command("global"));
+			expect(yield* session.run((db) => db.$count(tables.relationship))).toBe(2);
 		}),
 	);
 

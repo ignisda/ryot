@@ -770,6 +770,59 @@ layer(restoreWriterLayer())((test) => {
 		}),
 	);
 
+	test.effect("refuses relationships between entities their schema does not connect", () =>
+		Effect.gen(function* () {
+			const definitions: DefinitionSnapshot = {
+				...provenanceDefinitions,
+				entitySchemas: {
+					...provenanceDefinitions.entitySchemas,
+					[definitionKey("entity", definitionOwner("owner-id"), "unconnected")]: {
+						...provenanceEntityDefinition,
+						eventSchemas: {},
+						slug: "unconnected",
+					},
+					[definitionKey("entity", definitionOwner("foreign-id"), "owner-entity")]: {
+						...provenanceEntityDefinition,
+						eventSchemas: {},
+						pluginId: "foreign-id",
+					},
+				},
+			};
+			const valid = provenanceRecords();
+			const [entity] = valid.entities;
+			const [dependency] = valid.entityDependencies;
+			assert(entity && dependency?.kind === "snapshot");
+			const unconnected = { entitySchemaSlug: "unconnected" };
+			const foreign = { entitySchemaPluginKey: "foreign-key" };
+			const wrongType = "Backup relationship endpoint has the wrong entity schema";
+			const wrongOwner = "Backup relationship endpoint has the wrong schema owner";
+			const cases = [
+				{ message: wrongType, records: { entities: [{ ...entity, ...unconnected }] } },
+				{
+					message: wrongType,
+					records: { entityDependencies: [{ ...dependency, ...unconnected }] },
+				},
+				{ message: wrongOwner, records: { entities: [{ ...entity, ...foreign }] } },
+				{ message: wrongOwner, records: { entityDependencies: [{ ...dependency, ...foreign }] } },
+			];
+			for (const { message, records } of cases) {
+				expect(
+					yield* preflightFixtureRecords(
+						UserId.make("recipient"),
+						{ ...valid, ...records },
+						{ count: 0, sha256: "", read: () => Stream.empty },
+						new Map([
+							["owner-key", "owner-id"],
+							["foreign-key", "foreign-id"],
+						]),
+						definitions,
+						[],
+					).pipe(Effect.flip),
+				).toMatchObject({ message });
+			}
+		}),
+	);
+
 	test.effect("rejects private-owned global snapshots during preflight", () =>
 		Effect.gen(function* () {
 			const packageValue = revisionPackage("whiskey", "v1", "bottle");
