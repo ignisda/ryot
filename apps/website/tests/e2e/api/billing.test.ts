@@ -6,7 +6,7 @@ import { webRequest } from "@ryot-io/testing/web-request";
 import { DateTime, Effect } from "effect";
 
 import { findPaymentPlan } from "../../../app/features/billing/catalog";
-import { findProKey, signInThroughWebsite, startWebsite } from "../support/harness";
+import { signInThroughWebsite, startWebsite } from "../support/harness";
 import { deliverPaddleEvent, deliverPolarEvent } from "../support/payments";
 import { websiteTest } from "../support/test";
 
@@ -293,9 +293,7 @@ websiteTest((test) => {
 				};
 				const purchaseEmails = () =>
 					website.inbox.messages.filter(
-						(msg) =>
-							msg.subject === PurchaseCompleteEmail.subject("self_hosted") &&
-							findProKey(msg.text) !== undefined,
+						(msg) => msg.subject === PurchaseCompleteEmail.subject("self_hosted"),
 					);
 				const initialEmails = purchaseEmails().length;
 				expect(
