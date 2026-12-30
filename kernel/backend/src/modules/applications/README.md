@@ -69,7 +69,8 @@ Journal answers are private. A rated list stores ordered observations and indepe
 favorite marks. Locations, links and photo IDs remain on the entry when the presentation
 changes. Links refer to timeline keys owned by the account. The selected title survives
 a missing target. An optional local calendar date controls grouping without changing
-the instant used for ordering.
+the instant used for ordering. The journal shows entries up to the server's clock, so a
+note from a device that is ahead takes the time the server received it.
 
 A first-party upload stages an immutable original and JPEG thumbnail under the account
 and a random ID. The entry write claims all selected photos under the account lock.

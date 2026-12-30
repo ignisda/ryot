@@ -686,10 +686,11 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 											null,
 										);
 									}
-									const localDate = localDateOf(
-										body.submittedAt,
-										user.preferences.reportingTimeZone,
+									const receivedAt = yield* DateTime.now;
+									const occurredAt = DateTime.toDateUtc(
+										DateTime.min(DateTime.makeUnsafe(body.submittedAt), receivedAt),
 									);
+									const localDate = localDateOf(occurredAt, user.preferences.reportingTimeZone);
 									const itemId = trackerId + "-" + localDate;
 									const day = yield* repository.item(user.id, itemId);
 									if (day && day.itemTypeId !== trackerId) {
@@ -713,12 +714,12 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 										itemId,
 										trackerId,
 										localDate,
+										occurredAt,
 										revision: 1,
 										userId: user.id,
 										itemTypeId: trackerId,
 										answers: { note: body.note },
-										createdAt: yield* DateTime.nowAsDate,
-										occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(body.submittedAt)),
+										createdAt: DateTime.toDateUtc(receivedAt),
 									});
 									return { id, revision: 1, change: null };
 								}
