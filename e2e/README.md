@@ -45,7 +45,9 @@ CI runs e2e on the checkout inside the CI toolchain image through `infrastructur
 [`infrastructure/images`](../infrastructure/images/README.md)), as UID/GID 1001 with the host Docker socket for the PostgreSQL
 and object-storage containers. It runs whenever Turbo reports this workspace affected, as eight
 parallel jobs that each run `test:e2e` with `RYOT_TEST_SHARD`, so each job owns its backend
-and an eighth of every file group. Each job first runs `build:artifacts` on the host network, which
+and part of every file group. `timings.json` holds how long each file takes, so Bun gives the jobs equal
+work and starts the slowest files first. When the jobs drift apart, refresh it with
+`bun run --cwd e2e test:e2e --update-timings`. Each job first runs `build:artifacts` on the host network, which
 restores the harness's builds from the Turbo remote cache into the checkout. The test run then
 gets its own network namespace and reaches the test containers through the host gateway: on the
 host network, Chromium sees every interface a container start or stop adds or removes and aborts its

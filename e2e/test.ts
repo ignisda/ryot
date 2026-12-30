@@ -38,7 +38,7 @@ const files = (roots.get(suite ?? "") ?? [])
 if (
 	!files.length ||
 	requested.some((file) => !files.includes(file)) ||
-	(args.length && !requested.length)
+	(!requested.length && options.some((option) => !option.startsWith("--")))
 ) {
 	throw new Error(
 		`Select .test.ts files belonging to the ${suite} suite, or omit arguments to run the suite`,
@@ -129,7 +129,7 @@ BunRuntime.runMain(
 						groups.map(({ pages, files: groupFiles }) =>
 							runTests({
 								timeout: 180_000,
-								args: [...groupFiles, ...options],
+								args: [...groupFiles, "--timings=timings.json", ...options],
 								env: pages ? { ...env, E2E_PAGES_OPEN: "true" } : env,
 								workers: Math.min(6, Math.max(1, Math.floor(availableParallelism() / 2))),
 							}),
