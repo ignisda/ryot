@@ -52,6 +52,7 @@ import {
 	idempotencyIdentity,
 	makeIdempotencyKeys,
 } from "#modules/mutations/idempotency";
+import { correctDeviceTime } from "#modules/mutations/submission-window";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
 import { RelationshipsRepository } from "#modules/relationships/repository";
 
@@ -639,6 +640,7 @@ export const makeEntityEditor = Effect.fnUntraced(function* (
 		const executionId = AutomationExecutionId.make(
 			`entity-editor-${sha256Base64Url(stableStringify([accountUserId, `entity-editor:${submission.action}`, submission.entitySchema, request.idempotencyKey]))}`,
 		);
+		const corrected = yield* correctDeviceTime(request.submittedAt);
 		const lifecycle = {
 			...rootLifecycleCommand({
 				executionId,
@@ -646,8 +648,8 @@ export const makeEntityEditor = Effect.fnUntraced(function* (
 				accountUserId,
 				lane: "interactive",
 				itemIdentity: "entity-editor",
-				occurredAt: request.submittedAt,
 				initiator: { id: userId, kind: "user" },
+				occurredAt: corrected(request.submittedAt),
 			}),
 			writeContext: null,
 		};

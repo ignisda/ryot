@@ -1100,7 +1100,7 @@ describe("EntityEditorService", () => {
 			const [lifecycle] = yield* Ref.get(seen);
 			expect(lifecycle).toMatchObject({
 				writeContext: null,
-				occurredAt: request.submittedAt,
+				occurredAt: "1970-01-01T00:00:00.000Z",
 				causation: { source: "api", initiator: { id: userId, kind: "user" } },
 			});
 

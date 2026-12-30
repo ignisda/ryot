@@ -65,8 +65,8 @@ that the user-effective `editor` does not list (or whose declared end is not thi
 shared ingestion lock.
 
 The request carries `idempotencyKey` and `submittedAt`. The execution ID hashes the account
-generation, the action, the schema reference, and the key; `submittedAt` becomes the command's
-`occurredAt`. The `entity-editor:save` key retains the entity ID, so an identical retry returns the
+generation, the action, the schema reference, and the key; `submittedAt`, corrected by
+`correctDeviceTime`, becomes the command's `occurredAt`. The `entity-editor:save` key retains the entity ID, so an identical retry returns the
 stored result without dispatching hooks again, while the same key with a different body fails with
 `EntityEditorRefused` (409). Updates carry the loaded entity snapshot and the original user
 relationship groups for every submitted schema, including empty groups. Relationship baselines
