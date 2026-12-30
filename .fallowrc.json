@@ -16,6 +16,7 @@
 		"kernel/client/public/notification-worker.js",
 		"tooling/repository/ci/benchmarks/image-load.ts",
 		"tooling/repository/release/prepare.ts",
+		"tooling/repository/release/runtime-exports.ts",
 		"packages/plugin-backend-sdk/tests/*-types.ts",
 		"plugins/*/backend/**/*.sandbox.ts",
 		"plugins/*/client/entries/**",

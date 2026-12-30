@@ -11,6 +11,8 @@ import {
 	SandboxRuntimeBuildError,
 } from "./registry";
 
+const moduleEntry = "module.ts";
+
 export const buildSandboxRuntimePayload = (resolveFrom: string) =>
 	Effect.gen(function* () {
 		const dependencies = yield* resolveSandboxRuntimeRegistry(resolveFrom);
@@ -33,10 +35,18 @@ export const buildSandboxRuntimePayload = (resolveFrom: string) =>
 				buildSandboxEsm({
 					// Dependency frames are hidden; loading their maps on first Error.stack stalls every process.
 					sourceMap: false,
-					entry: dependency.entrypoint,
+					entry: moduleEntry,
 					aliases: dependency.buildAliases,
 					outputFile: dependency.runtimeFile,
 					approvedExternalSpecifiers: externals,
+					sources: [
+						{
+							path: moduleEntry,
+							contents: dependency.entrypoints
+								.map((entrypoint) => `export * from ${JSON.stringify(entrypoint)};\n`)
+								.join(""),
+						},
+					],
 				}),
 			).pipe(
 				Effect.mapBoth({

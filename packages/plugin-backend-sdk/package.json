@@ -97,10 +97,6 @@
 			"types": "./src/intrinsics.ts",
 			"default": "./src/intrinsics.ts"
 		},
-		"./library": {
-			"types": "./src/library.ts",
-			"default": "./src/library.ts"
-		},
 		"./markdown": {
 			"types": "./src/markdown.ts",
 			"default": "./src/markdown.ts"

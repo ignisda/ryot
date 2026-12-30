@@ -12,10 +12,11 @@ const PackageManifest = Schema.fromJsonString(
 
 export type ResolvedSandboxRuntimeDependency = {
 	readonly version: string;
-	readonly entrypoint: string;
 	readonly runtimeFile: string;
 	readonly aliases: readonly string[];
 	readonly name: RegistryEntry["name"];
+	/** The files whose exports the module holds. */
+	readonly entrypoints: readonly string[];
 	readonly sdkImport: RegistryEntry["sdkImport"];
 	readonly packageName: RegistryEntry["packageName"];
 	readonly runtimeExternals: RegistryEntry["runtimeExternals"];
@@ -58,13 +59,17 @@ export const resolveSandboxRuntimeRegistry = (resolveFrom: string) =>
 			Effect.gen(function* () {
 				const dependencyPackage = yield* resolvePackageManifest(entry.packageName, sdkDirectory);
 				const version = dependencyPackage.manifest.version ?? "workspace";
-				const entrypoint = yield* Effect.try({
-					try: () => Bun.resolveSync(entry.sdkImport, resolveFrom),
-					catch: (cause) =>
-						new SandboxRuntimeBuildError({
-							message: `Could not resolve trusted entry ${entry.sdkImport}: ${String(cause)}`,
+				const entrypoints = yield* Effect.forEach(
+					"mergesAliases" in entry ? [entry.sdkImport, ...entry.aliases] : [entry.sdkImport],
+					(specifier) =>
+						Effect.try({
+							try: () => Bun.resolveSync(specifier, resolveFrom),
+							catch: (cause) =>
+								new SandboxRuntimeBuildError({
+									message: `Could not resolve trusted entry ${specifier}: ${String(cause)}`,
+								}),
 						}),
-				});
+				);
 				const packageDirectory = dependencyPackage.manifestPath.slice(
 					0,
 					dependencyPackage.manifestPath.lastIndexOf("/"),
@@ -93,7 +98,7 @@ export const resolveSandboxRuntimeRegistry = (resolveFrom: string) =>
 				}
 				return {
 					version,
-					entrypoint,
+					entrypoints,
 					buildAliases,
 					name: entry.name,
 					aliases: entry.aliases,

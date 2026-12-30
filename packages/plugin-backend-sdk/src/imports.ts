@@ -25,11 +25,7 @@ import {
 import { DateTime, Effect, Option, Result, Schema } from "@ryot-io/plugin-kit/effect";
 import { concatBytes, utf8ByteLength } from "@ryot-io/ts-utils/bytes";
 
-import {
-	SANDBOX_LIBRARY_IMPORTS,
-	SANDBOX_RUNTIME_PLUGIN_SPECIFIERS,
-	SANDBOX_SDK_FILESYSTEM_IMPORT,
-} from "./runtime-registry";
+import { SANDBOX_RUNTIME_PLUGIN_SPECIFIERS } from "./runtime-registry";
 import { defineWorkflowReference } from "./workflow/references";
 
 export { LifecycleCommand };
@@ -39,8 +35,6 @@ export * from "./runtime-registry";
 export const SANDBOX_ASSISTANT_PROGRAM_IMPORT = "@ryot-io/plugin-backend-sdk/agent";
 
 export const SANDBOX_SDK_IMPORTS = [
-	...SANDBOX_LIBRARY_IMPORTS,
-	SANDBOX_SDK_FILESYSTEM_IMPORT,
 	"@ryot-io/plugin-backend-sdk/csv",
 	"@ryot-io/plugin-backend-sdk/import-source",
 	...SANDBOX_RUNTIME_PLUGIN_SPECIFIERS,

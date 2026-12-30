@@ -3,7 +3,6 @@ export const SANDBOX_SDK_AUTOMATION_IMPORT = "@ryot-io/plugin-backend-sdk/automa
 export const SANDBOX_SDK_PROVIDER_IMPORT = "@ryot-io/plugin-backend-sdk/provider";
 export const SANDBOX_SDK_WORKFLOW_IMPORT = "@ryot-io/plugin-backend-sdk/workflow";
 export const SANDBOX_SDK_FILESYSTEM_IMPORT = "@ryot-io/plugin-backend-sdk/filesystem";
-const SANDBOX_SDK_IMPORT_WIRE_IMPORT = "@ryot-io/plugin-backend-sdk/imports";
 export const SANDBOX_SDK_RYOTQL_EXECUTION_IMPORT = "@ryot-io/plugin-backend-sdk/ryotql-execution";
 
 export const PLUGIN_KIT_EFFECT_IMPORT = "@ryot-io/plugin-kit/effect";
@@ -13,32 +12,13 @@ const PLUGIN_KIT_OPERATIONS_IMPORT = "@ryot-io/plugin-kit/operations";
 const PLUGIN_KIT_SCHEMA_IMPORT = "@ryot-io/plugin-kit/schema";
 const PLUGIN_KIT_MESSAGES_IMPORT = "@ryot-io/plugin-kit/messages";
 export const PLUGIN_KIT_COMPRESSION_IMPORT = "@ryot-io/plugin-kit/compression";
-const PLUGIN_KIT_IMPORT_INPUTS_IMPORT = "@ryot-io/plugin-kit/import-inputs";
 
 const sharedRuntimeExternals = ["effect", "dependency-runtime", "filesystem"] as const;
 
-/** The SDK and Plugin Kit entry points that resolve to the one `library` runtime module. */
-export const SANDBOX_LIBRARY_IMPORTS = [
-	SANDBOX_SDK_ROOT_IMPORT,
-	SANDBOX_SDK_AUTOMATION_IMPORT,
-	SANDBOX_SDK_PROVIDER_IMPORT,
-	SANDBOX_SDK_WORKFLOW_IMPORT,
-	SANDBOX_SDK_IMPORT_WIRE_IMPORT,
-	"@ryot-io/plugin-backend-sdk/browser",
-	"@ryot-io/plugin-backend-sdk/driver",
-	"@ryot-io/plugin-backend-sdk/folds",
-	"@ryot-io/plugin-backend-sdk/graphql",
-	"@ryot-io/plugin-backend-sdk/http",
-	"@ryot-io/plugin-backend-sdk/markdown-text",
-	"@ryot-io/plugin-backend-sdk/operation",
-	"@ryot-io/plugin-backend-sdk/query",
-	"@ryot-io/plugin-backend-sdk/wire",
-	PLUGIN_KIT_SCHEMA_IMPORT,
-	PLUGIN_KIT_MESSAGES_IMPORT,
-	PLUGIN_KIT_OPERATIONS_IMPORT,
-	PLUGIN_KIT_IMPORT_INPUTS_IMPORT,
-] as const;
-
+/**
+ * The modules the sandbox provides to scripts. An entry's aliases resolve to the same module; with
+ * `mergesAliases` the build generates that module from the exports of `sdkImport` and every alias.
+ */
 export const SANDBOX_RUNTIME_REGISTRY = [
 	{
 		aliases: [],
@@ -152,11 +132,29 @@ export const SANDBOX_RUNTIME_REGISTRY = [
 	{
 		runner: false,
 		name: "library",
-		sdkInternal: true,
-		aliases: SANDBOX_LIBRARY_IMPORTS,
+		mergesAliases: true,
+		sdkImport: SANDBOX_SDK_ROOT_IMPORT,
 		packageName: "@ryot-io/plugin-backend-sdk",
-		sdkImport: "@ryot-io/plugin-backend-sdk/library",
 		runtimeExternals: [...sharedRuntimeExternals, "ryotql", "ryotql-execution"],
+		aliases: [
+			"@ryot-io/plugin-backend-sdk/http",
+			"@ryot-io/plugin-backend-sdk/wire",
+			"@ryot-io/plugin-backend-sdk/folds",
+			"@ryot-io/plugin-backend-sdk/query",
+			"@ryot-io/plugin-backend-sdk/driver",
+			"@ryot-io/plugin-backend-sdk/browser",
+			"@ryot-io/plugin-backend-sdk/graphql",
+			"@ryot-io/plugin-backend-sdk/imports",
+			SANDBOX_SDK_PROVIDER_IMPORT,
+			SANDBOX_SDK_WORKFLOW_IMPORT,
+			"@ryot-io/plugin-backend-sdk/operation",
+			SANDBOX_SDK_AUTOMATION_IMPORT,
+			"@ryot-io/plugin-backend-sdk/markdown-text",
+			PLUGIN_KIT_SCHEMA_IMPORT,
+			PLUGIN_KIT_MESSAGES_IMPORT,
+			PLUGIN_KIT_OPERATIONS_IMPORT,
+			"@ryot-io/plugin-kit/import-inputs",
+		],
 	},
 ] as const;
 
