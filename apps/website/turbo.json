@@ -1,7 +1,7 @@
 {
 	"extends": ["//"],
 	"tasks": {
-		"generate": { "dependsOn": ["^build"], "outputs": [".react-router/**"] },
+		"generate": { "inputs": ["$TURBO_DEFAULT$"], "outputs": [".react-router/**"] },
 		"dev": { "dependsOn": ["generate"] },
 		"test:e2e": { "dependsOn": ["build", "^transit"] }
 	}

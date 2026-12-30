@@ -2,7 +2,11 @@
 	"extends": ["//"],
 	"tasks": {
 		"generate": {
-			"dependsOn": ["^build"],
+			"dependsOn": [
+				"^generate",
+				"@ryot-io/media-plugin#build",
+				"@ryot-io/fitness-plugin#build"
+			],
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/releases/**",

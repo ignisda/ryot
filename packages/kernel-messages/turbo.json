@@ -1,9 +1,7 @@
 {
 	"extends": ["//"],
 	"tasks": {
-		"test": { "dependsOn": ["$TURBO_EXTENDS$", "build"] },
-		"check": { "dependsOn": ["$TURBO_EXTENDS$", "build"] },
-		"build": {
+		"generate": {
 			"outputs": ["dist/**"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
@@ -12,7 +10,7 @@
 			]
 		},
 		"check:repo": {
-			"dependsOn": ["build"],
+			"dependsOn": ["generate"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/kernel/*/src/**",

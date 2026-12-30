@@ -1,6 +1,7 @@
 {
 	"$schema": "https://turbo.build/schema.json",
 	"cacheMaxAge": "1d",
+	"futureFlags": { "strictTaskEntrypointSelection": true },
 	"globalDependencies": ["tsconfig.options.json", "tsconfig.effect.json", "bunfig.toml"],
 	"tasks": {
 		"transit": { "dependsOn": ["^transit"] },
@@ -9,7 +10,7 @@
 		"test": {
 			"env": ["RYOT_TEST_SHARD"],
 			"outputLogs": "errors-only",
-			"dependsOn": ["^build", "^check", "generate"]
+			"dependsOn": ["^transit", "generate"]
 		},
 		"test:integration": {
 			"env": ["RYOT_TEST_SHARD"],
@@ -18,20 +19,21 @@
 		},
 		"build": {
 			"outputLogs": "errors-only",
-			"dependsOn": ["^build", "generate"],
+			"dependsOn": ["^transit", "generate"],
 			"outputs": ["dist/**", "build/**"]
 		},
 		"check": {
 			"outputLogs": "errors-only",
-			"dependsOn": ["^check", "^build", "generate"],
+			"dependsOn": ["^transit", "generate"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/tooling/workspace/{check,run,ryot-plugin}.ts"
 			]
 		},
-		"fix": { "cache": false, "outputLogs": "errors-only", "dependsOn": ["^build", "generate"] },
+		"fix": { "cache": false, "outputLogs": "errors-only", "dependsOn": ["generate"] },
 		"generate": {
 			"outputLogs": "errors-only",
+			"dependsOn": ["^generate"],
 			"outputs": ["shared/messages.generated.ts"],
 			"inputs": [
 				"$TURBO_DEFAULT$",

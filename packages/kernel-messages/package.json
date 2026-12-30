@@ -34,7 +34,7 @@
 		}
 	},
 	"scripts": {
-		"build": "bun run tooling/build-catalogs.ts",
+		"generate": "bun run tooling/build-catalogs.ts",
 		"check:repo": "bun run tooling/check-references.ts",
 		"test": "ryot-test",
 		"check": "ryot-check",

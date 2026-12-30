@@ -16,8 +16,7 @@
 				"src/modules/definitions/kernel-scripts/shared/messages.generated.ts",
 				"src/modules/agent-tools/*.generated.ts",
 				"src/modules/plugins/drafts/*.generated.ts"
-			],
-			"dependsOn": ["^build"]
+			]
 		},
 		"test:memory": { "outputLogs": "errors-only", "dependsOn": ["generate"] }
 	}

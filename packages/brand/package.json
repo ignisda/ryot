@@ -30,7 +30,7 @@
 		}
 	},
 	"scripts": {
-		"build": "bun run tooling/build-palette.ts",
+		"generate": "bun run tooling/build-palette.ts",
 		"test": "ryot-test",
 		"check": "ryot-check",
 		"fix": "ryot-fix"

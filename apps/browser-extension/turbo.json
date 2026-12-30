@@ -3,24 +3,14 @@
 	"tasks": {
 		"build": {
 			"env": ["RYOT_VERSION"],
-			"dependsOn": [
-				"^transit",
-				"generate",
-				"@ryot-io/brand#build",
-				"@ryot-io/kernel-messages#build"
-			],
+			"dependsOn": ["^transit", "generate"],
 			"outputs": ["dist/**", "!dist/chrome-mv3-e2e/**"]
 		},
 		"build:e2e": {
 			"env": ["RYOT_VERSION"],
 			"outputLogs": "errors-only",
 			"outputs": ["dist/chrome-mv3-e2e/**"],
-			"dependsOn": [
-				"^transit",
-				"generate",
-				"@ryot-io/brand#build",
-				"@ryot-io/kernel-messages#build"
-			]
+			"dependsOn": ["^transit", "generate"]
 		},
 		"generate": {
 			"outputs": ["dist/messages/**", ".wxt/**"],
