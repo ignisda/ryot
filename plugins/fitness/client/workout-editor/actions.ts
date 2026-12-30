@@ -14,7 +14,7 @@ import {
 	type WorkoutPreferenceSettings,
 	type WorkoutRestSettings,
 } from "../../shared/workout-editor-preferences";
-import { normalizeWorkoutMeasurements, workoutSetScales } from "../../shared/workout-records";
+import { normalizeWorkoutWeight, workoutSetScales } from "../../shared/workout-records";
 import { requiredWorkoutMeasurementsByKind } from "../../shared/workout-set";
 import {
 	energyToKilocalories,
@@ -134,12 +134,13 @@ const convert = (text: string | undefined, factor: (number: number) => number) =
 	return String(Number(factor(Number(text)).toPrecision(12)));
 };
 
+const kilogramsForEditor = (pounds: number) => normalizeWorkoutWeight(poundsToKilograms(pounds));
+
 const poundsForEditor = (kilograms: number) => {
 	const pounds = kilogramsToPounds(kilograms);
 	// Rounding kilograms can shift the last decimal place in pounds. Only shorten values that save identically.
 	const rounded = roundHalfUp(pounds, workoutSetScales.weight - 1);
-	const stored = normalizeWorkoutMeasurements({ weight: poundsToKilograms(rounded) });
-	return stored.weight === kilograms ? rounded : pounds;
+	return kilogramsForEditor(rounded) === kilograms ? rounded : pounds;
 };
 
 export const changeOccurrenceDisplay = (
@@ -155,7 +156,7 @@ export const changeOccurrenceDisplay = (
 			weight:
 				previous.weightUnit === display.weightUnit
 					? set.weight
-					: convert(set.weight, display.weightUnit === "kg" ? poundsToKilograms : poundsForEditor),
+					: convert(set.weight, display.weightUnit === "kg" ? kilogramsForEditor : poundsForEditor),
 			distance:
 				previous.distanceUnit === display.distanceUnit
 					? set.distance

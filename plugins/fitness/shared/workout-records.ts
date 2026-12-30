@@ -48,13 +48,14 @@ export const workoutSetScales = {
 	duration: 3,
 } as const;
 
+export const normalizeWorkoutWeight = (kilograms: number) =>
+	roundHalfUp(kilograms, workoutSetScales.weight);
+
 export const normalizeWorkoutMeasurements = (
 	input: WorkoutSetMeasurements,
 ): WorkoutSetMeasurements => ({
 	...(input.reps === undefined ? {} : { reps: input.reps }),
-	...(input.weight === undefined
-		? {}
-		: { weight: roundHalfUp(input.weight, workoutSetScales.weight) }),
+	...(input.weight === undefined ? {} : { weight: normalizeWorkoutWeight(input.weight) }),
 	...(input.duration === undefined
 		? {}
 		: { duration: roundHalfUp(input.duration, workoutSetScales.duration) }),

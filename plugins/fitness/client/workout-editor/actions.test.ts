@@ -12,7 +12,6 @@ import {
 	type WorkoutEditorSet,
 } from "../../shared/workout-editor-draft";
 import type { WorkoutPreferenceSettings } from "../../shared/workout-editor-preferences";
-import { normalizeWorkoutMeasurements } from "../../shared/workout-records";
 import { storageWorkoutDisplay } from "../../shared/workout-units";
 import { testFitnessText } from "../../tests/client/test-text";
 import {
@@ -397,6 +396,7 @@ describe("workout editor actions", () => {
 									workoutSet("set-3", { weight: "54.431084" }),
 									workoutSet("set-4", { weight: "54.657881" }),
 									workoutSet("set-5", { weight: "54.431085" }),
+									workoutSet("set-6", { weight: "2.664959" }),
 								],
 							}),
 						],
@@ -417,11 +417,9 @@ describe("workout editor actions", () => {
 				expect(imperial.sets.slice(1, 4).map((set) => set.weight)).toEqual(["110", "120", "120.5"]);
 
 				const metric = changeOccurrenceDisplay(imperial, storageWorkoutDisplay);
-				expect(
-					metric.sets.map(
-						(set) => normalizeWorkoutMeasurements({ weight: Number(set.weight) }).weight,
-					),
-				).toEqual(original.sets.map((set) => Number(set.weight)));
+				expect(metric.sets.map((set) => set.weight)).toEqual(
+					original.sets.map((set) => set.weight),
+				);
 				const restored = metric.sets[0];
 				assert(restored);
 				expect(Number(restored.distance)).toBeCloseTo(10);
