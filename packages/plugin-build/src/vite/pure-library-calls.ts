@@ -12,6 +12,13 @@ const FUNCTION_TYPES = new Set([
 	"ArrowFunctionExpression",
 ]);
 
+const EFFECT_TYPES = new Set([
+	"StaticBlock",
+	"UpdateExpression",
+	"AssignmentExpression",
+	"TaggedTemplateExpression",
+]);
+
 const libraryBindings = (program: Program, libraries: ReadonlySet<string>) =>
 	new Set(
 		program.body.flatMap((statement) =>
@@ -78,7 +85,10 @@ export const pureLibraryCallsPlugin = (libraries: ReadonlySet<string>): Plugin =
 			if (!isAstNode(value) || FUNCTION_TYPES.has(value.type)) {
 				return false;
 			}
-			if (value.type === "StaticBlock") {
+			if (
+				EFFECT_TYPES.has(value.type) ||
+				(value.type === "UnaryExpression" && value.operator === "delete")
+			) {
 				return true;
 			}
 			if (value.type !== "CallExpression" && value.type !== "NewExpression") {
