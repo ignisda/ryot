@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { workspaces } from "../../workspaces";
 import { command } from "../github/actions";
@@ -32,8 +32,10 @@ export const affectedFilters = (base: string, paths: ReadonlyArray<string>) => {
 };
 
 export const selectWorkspaces = (filter: string): Array<AffectedWorkspace> =>
-	Schema.decodeSync(WorkspaceList)(
-		command(process.execPath, "turbo", "ls", `--filter=${filter}`, "--output=json"),
+	Effect.runSync(
+		Schema.decodeEffect(WorkspaceList)(
+			command(process.execPath, "turbo", "ls", `--filter=${filter}`, "--output=json"),
+		),
 	).packages.items.map(({ name }) => {
 		const manifest = workspaces.find((workspace) => workspace.manifest.name === name)?.manifest;
 		return {
