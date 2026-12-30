@@ -39,17 +39,12 @@ if (version === undefined || output === undefined) {
 	throw new Error("Usage: bun tooling/repository/publishing/pack.ts <version> <destination>");
 }
 
-const filters = (selected: ReadonlyArray<Workspace>) =>
-	selected.map(({ manifest }) => `--filter=${manifest.name}`);
-run(["bun", "turbo", "run", "generate", ...filters(publishedWorkspaces)]);
 run([
 	"bun",
 	"turbo",
 	"run",
-	"build",
-	...filters(
-		publishedWorkspaces.filter(({ manifest }) => manifest.files?.includes("dist") === true),
-	),
+	"generate",
+	...publishedWorkspaces.map(({ manifest }) => `--filter=${manifest.name}`),
 ]);
 
 const catalog = new Map(Object.entries(rootPackage.catalog));
