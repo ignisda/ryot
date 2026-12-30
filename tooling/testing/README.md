@@ -40,8 +40,7 @@ Callable narrowing assertions use `@ryot-io/testing/assert`. Plain tuple-based p
 `runTests` owns the child runner in an Effect Scope. Database and e2e setup runs in the parent
 process so isolated test files cannot stop shared infrastructure. Test failures propagate
 after scoped teardown. Worker processes inherit the provisioned database URL. `testWorkers`
-resolves the worker count the same way Bun does (the last `--parallel`, else the caller's default)
-so setup can size shared infrastructure before the runner starts.
+resolves the worker count (the last `--parallel`, else the shared default) so setup can size shared infrastructure before the runner starts.
 
 `RYOT_TEST_SHARD=<index>/<count>` passes Bun's `--shard` to every run, so CI jobs split each
 package's node, DOM, integration, and e2e files without listing them. An empty shard passes.
@@ -66,13 +65,18 @@ File filters and native Bun test flags can be passed through the package test sc
 
 ## Taking turns
 
-Suites that start servers or databases overload a computer when they overlap, and their time limits
-then fail at random. `takeSuiteTurn` makes them take turns across every worktree of a clone: e2e,
-website e2e and integration suites run `alone`, while unit suites are `shared` and wait only for
-those. A package script runs any other command alone with `ryot-alone <command>`. `mutate` takes the turn once, before it times anything. A waiting suite says so, but Turbo
-hides that line until the task ends. The lock is a SQLite transaction on `ryot-test-suites.sqlite` in
-the Git directory, so it ends with its process and leaves nothing to clean up. CI and the CI image skip it, and
-so do the processes a suite starts.
+Too many suites at once overload a computer, and their time limits then fail at random. `takeSuiteTurn`
+gives a computer one turn for every three processors or 4 GB of memory, whichever is fewer, and
+shares them between every worktree of a clone. A suite takes `one` turn. Benchmarks, operational tests,
+the whole e2e suite and `mutate` take `all`, because they measure time or fill the computer by
+themselves. A package script gives any other command a turn with `ryot-turn <command>`.
+
+Every suite runs up to four test files at once unless it passes `--parallel`; package scripts leave
+that to the runner. A waiting suite says so, but Turbo hides that line until the task ends.
+
+A turn is a SQLite transaction on a `ryot-test-turn-<n>.sqlite` file in the Git directory, so it ends
+with its process and leaves nothing to clean up. The processes a suite starts share its turn. E2e runs in one
+worktree also wait for each other, because they assemble the server in the same folder.
 
 ## Finding what tests miss
 

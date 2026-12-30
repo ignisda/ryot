@@ -9,9 +9,9 @@
 		"build": "bun run tooling/build.ts",
 		"build:production": "bun run tooling/build.ts --production",
 		"assemble": "bun run tooling/assemble.ts",
-		"fix": "ryot-fix",
-		"test:integration": "ryot-database-test --parallel=2 --timeout=120000",
-		"check": "ryot-check",
+		"fix": "bun ../../tooling/workspace/fix.ts",
+		"test:integration": "ryot-database-test --timeout=120000",
+		"check": "bun ../../tooling/workspace/check.ts",
 		"run-migration": "bun turbo --filter=@ryot-io/kernel-backend --filter=@ryot-io/kernel-renderers generate && RUN_MIGRATION_ONLY=true bun run src/main.ts"
 	},
 	"dependencies": {

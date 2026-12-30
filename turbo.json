@@ -8,7 +8,6 @@
 		"dev": { "cache": false, "persistent": true },
 		"check:repo": { "outputLogs": "errors-only" },
 		"test": {
-			"env": ["RYOT_TEST_SHARD"],
 			"outputLogs": "errors-only",
 			"dependsOn": ["^transit", "generate"]
 		},
@@ -27,7 +26,8 @@
 			"dependsOn": ["^transit", "generate"],
 			"inputs": [
 				"$TURBO_DEFAULT$",
-				"$TURBO_ROOT$/tooling/workspace/{check,run,ryot-plugin}.ts"
+				"$TURBO_ROOT$/tooling/workspace/{check,run,ryot-plugin}.ts",
+				"$TURBO_ROOT$/packages/i18n/src/compiler/phrases.ts"
 			]
 		},
 		"fix": { "cache": false, "outputLogs": "errors-only", "dependsOn": ["generate"] },
