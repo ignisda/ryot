@@ -102,8 +102,8 @@
 	},
 	"scripts": {
 		"test": "bun ./src/run-package-tests.ts --timeout=20000",
-		"check": "ryot-check",
-		"fix": "ryot-fix"
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
 		"@aws-sdk/client-s3": "3.1197.0",

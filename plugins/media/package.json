@@ -132,10 +132,10 @@
 	"scripts": {
 		"build": "ryot plugin build --cache",
 		"generate": "ryot plugin messages",
-		"fix": "ryot-fix",
+		"fix": "bun ../../tooling/workspace/fix.ts",
 		"test": "ryot-test --timeout=120000",
 		"graphql-schemas": "bun tooling/graphql-schemas.ts && bun fmt backend/lib/vendors --write",
-		"check": "ryot-check",
+		"check": "bun ../../tooling/workspace/check.ts",
 		"test:integration": "ryot-database-test --timeout=120000"
 	},
 	"dependencies": {

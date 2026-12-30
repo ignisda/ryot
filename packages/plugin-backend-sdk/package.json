@@ -152,8 +152,8 @@
 	},
 	"scripts": {
 		"test": "ryot-test",
-		"check": "ryot-check tests",
-		"fix": "ryot-fix"
+		"check": "bun ../../tooling/workspace/check.ts tests",
+		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
 		"@nodable/entities": "3.1.0",

@@ -37,8 +37,8 @@
 		"generate": "bun run tooling/build-catalogs.ts",
 		"check:repo": "bun run tooling/check-references.ts",
 		"test": "ryot-test",
-		"check": "ryot-check",
-		"fix": "ryot-fix"
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
 		"@ryot-io/i18n": "workspace:*",

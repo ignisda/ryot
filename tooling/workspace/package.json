@@ -2,13 +2,9 @@
 	"name": "@ryot-io/workspace",
 	"private": true,
 	"type": "module",
-	"bin": {
-		"ryot-check": "./check.ts",
-		"ryot-fix": "./fix.ts"
-	},
 	"scripts": {
-		"check": "ryot-check",
-		"fix": "ryot-fix",
+		"check": "bun ./check.ts",
+		"fix": "bun ./fix.ts",
 		"test": "ryot-test"
 	},
 	"devDependencies": {

@@ -8,9 +8,9 @@
 		"test:live": "bun ./test.ts live",
 		"test:perf": "bun ./test.ts perf",
 		"build:artifacts": "bun ./build.ts",
-		"fix": "ryot-fix",
+		"fix": "bun ../tooling/workspace/fix.ts",
 		"test:operational": "bun ./test.ts operational",
-		"check": "ryot-check"
+		"check": "bun ../tooling/workspace/check.ts"
 	},
 	"devDependencies": {
 		"@better-auth/api-key": "catalog:",

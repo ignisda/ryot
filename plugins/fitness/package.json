@@ -90,8 +90,8 @@
 	"scripts": {
 		"build": "ryot plugin build --cache",
 		"generate": "ryot plugin messages",
-		"check": "ryot-check",
-		"fix": "ryot-fix",
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts",
 		"test": "ryot-test --timeout=120000"
 	},
 	"dependencies": {

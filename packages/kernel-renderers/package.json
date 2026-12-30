@@ -11,8 +11,8 @@
 	"scripts": {
 		"test": "ryot-test",
 		"generate": "bun run tooling/generate-sources.ts",
-		"check": "ryot-check",
-		"fix": "ryot-fix"
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
 		"@ryot-io/ts-utils": "workspace:*"

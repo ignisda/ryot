@@ -6,7 +6,6 @@
       "name": "@ryot-io/root",
       "devDependencies": {
         "@effect/tsgo": "0.80.0",
-        "@ryot-io/workspace": "workspace:*",
         "agent-browser": "0.45.1",
         "bun-types": "catalog:",
         "eslint-plugin-perfectionist": "5.14.0",
@@ -958,10 +957,6 @@
     },
     "tooling/workspace": {
       "name": "@ryot-io/workspace",
-      "bin": {
-        "ryot-check": "./check.ts",
-        "ryot-fix": "./fix.ts",
-      },
       "devDependencies": {
         "@ryot-io/i18n": "workspace:*",
         "@ryot-io/testing": "workspace:*",

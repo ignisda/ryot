@@ -22,8 +22,8 @@
 		"./user": "./src/user.ts"
 	},
 	"scripts": {
-		"check": "ryot-check",
-		"fix": "ryot-fix"
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
 		"effect": "catalog:"

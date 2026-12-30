@@ -26,8 +26,8 @@
 	},
 	"scripts": {
 		"test": "ryot-test",
-		"check": "ryot-check",
-		"fix": "ryot-fix"
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
 		"@ryot-io/ts-utils": "workspace:*",

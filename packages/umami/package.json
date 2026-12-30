@@ -8,8 +8,8 @@
 		"./traffic": "./src/traffic.ts"
 	},
 	"scripts": {
-		"check": "ryot-check",
-		"fix": "ryot-fix",
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts",
 		"test": "ryot-test"
 	},
 	"dependencies": {

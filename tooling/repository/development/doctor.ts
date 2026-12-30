@@ -28,7 +28,7 @@ if (
 if (!available("cc", "--version") || !available("c++", "--version")) {
 	failures.push("Install the platform C and C++ build tools for the sandbox.");
 }
-for (const tool of ["turbo", "effect-tsgo", "ryot-check"]) {
+for (const tool of ["turbo", "effect-tsgo"]) {
 	if (!Bun.which(tool, { PATH: "node_modules/.bin" })) {
 		failures.push(`Missing ${tool}. Run bun install --frozen-lockfile.`);
 	}

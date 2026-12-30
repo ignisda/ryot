@@ -3,9 +3,9 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"check": "ryot-check",
+		"check": "bun ../../tooling/workspace/check.ts",
 		"check:repo": "bun workspace-coverage.ts && bun tool-versions.ts && bun release/check.ts && bun publishing/check.ts",
-		"fix": "ryot-fix",
+		"fix": "bun ../../tooling/workspace/fix.ts",
 		"test": "ryot-test"
 	},
 	"devDependencies": {

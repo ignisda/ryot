@@ -3,8 +3,8 @@
 	"private": true,
 	"scripts": {
 		"dev": "bun --bun email dev --port 6200",
-		"check": "ryot-check",
-		"fix": "ryot-fix"
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
 		"@ryot-io/brand": "workspace:*",

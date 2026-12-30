@@ -8,10 +8,10 @@
 		"test:integration": "ryot-test --integration",
 		"test:e2e": "bun ./tests/e2e/run.ts",
 		"build": "bun --bun react-router build",
-		"fix": "ryot-fix",
+		"fix": "bun ../../tooling/workspace/fix.ts",
 		"dev": "bun --bun react-router dev --port 5200 --host",
 		"generate": "bun --bun react-router typegen && bun --bun safe-routes typegen",
-		"check": "ryot-check"
+		"check": "bun ../../tooling/workspace/check.ts"
 	},
 	"dependencies": {
 		"@conform-to/zod": "1.21.5",

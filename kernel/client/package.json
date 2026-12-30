@@ -6,9 +6,9 @@
 		"#/*": "./src/*"
 	},
 	"scripts": {
-		"fix": "ryot-fix",
+		"fix": "bun ../../tooling/workspace/fix.ts",
 		"dev": "bun --bun vite dev",
-		"check": "ryot-check",
+		"check": "bun ../../tooling/workspace/check.ts",
 		"build": "bun --bun vite build",
 		"generate-routes": "bun --bun tsr generate",
 		"test": "ryot-test --timeout=12000",

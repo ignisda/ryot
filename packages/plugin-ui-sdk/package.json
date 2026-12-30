@@ -60,8 +60,8 @@
 	},
 	"scripts": {
 		"test": "ryot-test",
-		"check": "ryot-check",
-		"fix": "ryot-fix"
+		"check": "bun ../../tooling/workspace/check.ts",
+		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
 		"@base-ui/react": "1.10.0",

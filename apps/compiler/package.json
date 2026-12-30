@@ -7,8 +7,8 @@
 		"./backend": "./src/plugin-backend-compiler-worker.ts"
 	},
 	"scripts": {
-		"fix": "ryot-fix",
-		"check": "ryot-check"
+		"fix": "bun ../../tooling/workspace/fix.ts",
+		"check": "bun ../../tooling/workspace/check.ts"
 	},
 	"dependencies": {
 		"@ryot-io/plugin-build": "workspace:*"
