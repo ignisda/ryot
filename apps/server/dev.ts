@@ -18,6 +18,7 @@ const serverEntry = process.env["RYOT_DEV_SERVER_ENTRY"] ?? "src/main.ts";
 const rendererSourceRoot = `${repositoryRoot}/packages/kernel-renderers/src`;
 
 const sandboxRuntimeGenerator = `${repositoryRoot}/kernel/sandbox/tooling/runtime.ts`;
+const sandboxSnapshots = `${repositoryRoot}/kernel/sandbox/dist/snapshots`;
 const kernelScriptsGenerator = `${repositoryRoot}/kernel/backend/tooling/kernel-scripts.ts`;
 
 const runCommand = (
@@ -58,12 +59,17 @@ const program = Effect.gen(function* () {
 
 	yield* assemble;
 
-	const archiveAssembled = Stream.mergeAll(
-		plugins.map(({ root }) =>
+	const artifactsAssembled = Stream.mergeAll(
+		[
+			...plugins.map(({ root }) =>
+				fs
+					.watch(path.join(root, "dist"), { recursive: true })
+					.pipe(Stream.filter((event) => path.basename(event.path).endsWith(".zip"))),
+			),
 			fs
-				.watch(path.join(root, "dist"), { recursive: true })
-				.pipe(Stream.filter((event) => path.basename(event.path).endsWith(".zip"))),
-		),
+				.watch(sandboxSnapshots)
+				.pipe(Stream.filter((event) => path.basename(event.path) === "snapshots.json")),
+		],
 		{ concurrency: "unbounded" },
 	).pipe(Stream.debounce("500 millis"), Stream.runHead, Effect.andThen(assemble));
 
@@ -89,7 +95,7 @@ const program = Effect.gen(function* () {
 				runCommand([process.execPath, "run", "--watch", serverEntry], serverRoot, {
 					RYOT_VERSION: WORKSPACE_VERSION,
 				}).pipe(Effect.map((exitCode) => ({ exitCode, restart: false as const }))),
-				archiveAssembled.pipe(Effect.as({ restart: true as const })),
+				artifactsAssembled.pipe(Effect.as({ restart: true as const })),
 			);
 			restart = result.restart;
 			if (!result.restart) {
