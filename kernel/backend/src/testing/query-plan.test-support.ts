@@ -8,15 +8,16 @@ import { DatabaseSession } from "#platform/db/session";
 
 type Matches = (statement: string) => boolean;
 
-/** Rows a plan read from `relation`, summed over the loops of every node that scanned it. */
+/** Rows a plan read from `relation`, kept or not, summed over the loops of every node that scanned it. */
 const scannedRows = (node: unknown, relation: string): number => {
 	if (!isObjectRecord(node)) {
 		return 0;
 	}
-	const own =
-		node["Relation Name"] === relation
-			? Number(node["Actual Rows"]) * Number(node["Actual Loops"])
-			: 0;
+	const read =
+		Number(node["Actual Rows"]) +
+		Number(node["Rows Removed by Filter"] ?? 0) +
+		Number(node["Rows Removed by Index Recheck"] ?? 0);
+	const own = node["Relation Name"] === relation ? read * Number(node["Actual Loops"]) : 0;
 	const children = isUnknownArray(node["Plans"]) ? node["Plans"] : [];
 	return own + children.reduce<number>((sum, child) => sum + scannedRows(child, relation), 0);
 };
