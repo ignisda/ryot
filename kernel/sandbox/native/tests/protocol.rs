@@ -428,27 +428,65 @@ fn interleaved_executions_are_attributed_correctly() {
     }
 }
 
-#[test]
-fn startup_rejects_a_snapshot_whose_digest_does_not_match() {
-    let directory =
-        std::env::temp_dir().join(format!("ryot-sandboxd-tampered-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).expect("temp dir");
-    let mut snapshot =
-        std::fs::read(Path::new(support::snapshots()).join("core.snap")).expect("snapshot");
-    let middle = snapshot.len() / 2;
-    snapshot[middle] ^= 0xff;
-    std::fs::write(directory.join("core.snap"), snapshot).expect("tampered snapshot");
+fn edit_manifest(directory: &Path, edit: impl FnOnce(&mut Value)) {
+    let path = directory.join("snapshots.json");
+    let mut manifest =
+        serde_json::from_slice(&std::fs::read(&path).expect("manifest")).expect("manifest json");
+    edit(&mut manifest);
+    std::fs::write(path, manifest.to_string()).expect("altered manifest");
+}
 
-    let mut command = support::command(Tier::Core, &[]);
-    command.args(["--snapshots", directory.to_str().expect("utf-8 path")]);
-    let output = command.output().expect("run sidecar");
-    std::fs::remove_dir_all(&directory).ok();
-    assert_eq!(output.status.code(), Some(66));
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("does not match the manifest digest"),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+#[test]
+fn startup_rejects_an_incomplete_altered_or_foreign_snapshot_set() {
+    type Alteration = fn(&Path);
+    let cases: [(&str, Alteration); 5] = [
+        ("does not match the manifest digest", |directory| {
+            let path = directory.join("core.snap");
+            let mut snapshot = std::fs::read(&path).expect("snapshot");
+            let middle = snapshot.len() / 2;
+            snapshot[middle] ^= 0xff;
+            std::fs::write(path, snapshot).expect("altered snapshot");
+        }),
+        ("snapshots.json: No such file", |directory| {
+            std::fs::remove_file(directory.join("snapshots.json")).expect("remove manifest");
+        }),
+        ("snapshots.json: unknown field `file`", |directory| {
+            edit_manifest(directory, |manifest| {
+                manifest["tiers"]["core"]["file"] = json!("../core.snap");
+            });
+        }),
+        ("the full tier is missing", |directory| {
+            edit_manifest(directory, |manifest| {
+                manifest["tiers"]
+                    .as_object_mut()
+                    .expect("tiers")
+                    .remove("full");
+            });
+        }),
+        ("belong to another build of the sandbox", |directory| {
+            edit_manifest(directory, |manifest| manifest["build"] = json!("other"));
+        }),
+    ];
+    for (index, (message, alter)) in cases.into_iter().enumerate() {
+        let directory =
+            std::env::temp_dir().join(format!("ryot-snapshots-{}-{index}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("temp dir");
+        for file in ["core.snap", "data.snap", "full.snap", "snapshots.json"] {
+            std::fs::copy(
+                Path::new(support::snapshots()).join(file),
+                directory.join(file),
+            )
+            .expect("copy snapshot set");
+        }
+        alter(&directory);
+        let mut command = support::command(Tier::Core, &[]);
+        command.args(["--snapshots", directory.to_str().expect("utf-8 path")]);
+        let output = command.output().expect("run sidecar");
+        std::fs::remove_dir_all(&directory).ok();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(66), "{message}: {stderr}");
+        assert!(stderr.contains(message), "{message}: {stderr}");
+    }
 }
 
 #[test]

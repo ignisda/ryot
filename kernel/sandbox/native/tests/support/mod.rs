@@ -6,6 +6,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use ryot_sandboxd::protocol::{
@@ -20,7 +21,16 @@ pub const GENERATION: u32 = 1;
 pub const MIB: u64 = 1024 * 1024;
 
 pub fn snapshots() -> &'static str {
-    env!("OUT_DIR")
+    static BUILT: Once = Once::new();
+    let directory = concat!(env!("CARGO_TARGET_TMPDIR"), "/snapshots");
+    BUILT.call_once(|| {
+        let status = Command::new(env!("CARGO_BIN_EXE_ryot-sandbox-snapshots"))
+            .args([concat!(env!("CARGO_MANIFEST_DIR"), "/payload"), directory])
+            .status()
+            .expect("run the snapshot generator");
+        assert!(status.success(), "the snapshot generator failed");
+    });
+    directory
 }
 
 pub fn large_heap_limits() -> Limits {
