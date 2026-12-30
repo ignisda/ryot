@@ -17,3 +17,16 @@ export const requireOpenSubmission = Effect.fnUntraced(function* (submittedAt: s
 	}
 	return undefined;
 });
+
+/**
+ * Dates what a submission says already happened no later than the server's time, so a device whose
+ * clock is ahead can't hide it until then. A time after `submittedAt` was chosen, and stays.
+ */
+export const correctDeviceTime = Effect.fnUntraced(function* (submittedAt: string) {
+	const now = yield* DateTime.nowAsDate;
+	const submitted = Date.parse(submittedAt);
+	return (time: string) => {
+		const at = Date.parse(time);
+		return at > now.getTime() && at <= submitted ? now.toISOString() : time;
+	};
+});

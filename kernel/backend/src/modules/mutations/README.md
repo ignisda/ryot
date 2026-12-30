@@ -37,6 +37,11 @@ Keyed requests carry `submittedAt`. A submission whose `submittedAt` is more tha
 server clock, in either direction, fails with `SubmissionExpired` (410); the client must retry with a
 new key. A replay is therefore only possible within 14 days of the original write.
 
+A write dates what it saves through `correctDeviceTime`: a time after the server clock but not after
+`submittedAt` comes from a device that is ahead, and becomes the server's time. A time after
+`submittedAt` was chosen by the person and stays. The request itself is not changed, so a retry keeps
+its fingerprint. Plugin operations correct the `occurredAt` of the events they return when these commit.
+
 A commit holds its result in a key through `keyedReceipt`, a `CommitReceipt` whose `load` reads the
 key under its lock in the commit transaction and whose `record` writes it there; `unrecorded` keeps
 no state. A replay whose fingerprint differs is a defect, since keyed commits derive their key from
