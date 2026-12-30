@@ -34,10 +34,12 @@ hand. Their notes list the fragments still in `.changes/`, which stay there for 
 
 ### Maintenance branches
 
-A maintenance branch exists only while it holds work that no tag has. Create it from the newest tag
-of its line when a fix needs it. Delete it once its last commit is tagged, the release is out, `main`
-has what it needs from it, and no open pull request targets it, because GitHub closes those. The
-tags keep every release. Rulesets let only administrators delete these branches.
+A maintenance branch exists only while it holds work that no tag has. Create it from the newest
+stable tag of its line when a fix needs it. Delete it once its last commit is tagged, every job of
+the release's `Main Publication` run has succeeded, `main` has what it needs from it, and no open
+pull request targets it, because GitHub closes those. A rerun of the release needs the branch while
+the tag isn't on `main`. The tags keep every release. Rulesets let only administrators delete these
+branches.
 
 ## Tagging and advisories
 
