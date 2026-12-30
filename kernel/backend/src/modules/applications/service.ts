@@ -52,7 +52,7 @@ import { Context, DateTime, Effect, Layer, Schema } from "effect";
 import { publishDerivedDataUpdated } from "#modules/live-updates/publish";
 import { makeAccountAdmission } from "#modules/mutations/account-admission";
 import { idempotencyIdentity, makeIdempotencyKeys } from "#modules/mutations/idempotency";
-import { requireOpenSubmission } from "#modules/mutations/submission-window";
+import { correctDeviceTime, requireOpenSubmission } from "#modules/mutations/submission-window";
 import { PluginRuntimeResolver } from "#modules/plugins/catalog/runtime-resolver";
 import { OperationsService } from "#modules/plugins/operations/service";
 import { RyotQLService } from "#modules/ryotql/service";
@@ -686,10 +686,8 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 											null,
 										);
 									}
-									const receivedAt = yield* DateTime.now;
-									const occurredAt = DateTime.toDateUtc(
-										DateTime.min(DateTime.makeUnsafe(body.submittedAt), receivedAt),
-									);
+									const corrected = yield* correctDeviceTime(body.submittedAt);
+									const occurredAt = corrected(body.submittedAt);
 									const localDate = localDateOf(occurredAt, user.preferences.reportingTimeZone);
 									const itemId = trackerId + "-" + localDate;
 									const day = yield* repository.item(user.id, itemId);
@@ -714,12 +712,12 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 										itemId,
 										trackerId,
 										localDate,
-										occurredAt,
 										revision: 1,
 										userId: user.id,
 										itemTypeId: trackerId,
 										answers: { note: body.note },
-										createdAt: DateTime.toDateUtc(receivedAt),
+										createdAt: yield* DateTime.nowAsDate,
+										occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(occurredAt)),
 									});
 									return { id, revision: 1, change: null };
 								}
@@ -790,17 +788,23 @@ export class ApplicationsService extends Context.Service<ApplicationsService>()(
 									if (added.length && !(yield* repository.validLinks(user.id, id, added))) {
 										return yield* unavailable();
 									}
+									const corrected = yield* correctDeviceTime(body.submittedAt);
+									const occurredAt = corrected(change.occurredAt);
+									const localDate =
+										occurredAt === change.occurredAt
+											? (change.localDate ?? previous?.localDate ?? null)
+											: localDateOf(occurredAt, user.preferences.reportingTimeZone);
 									yield* repository.saveEntry({
 										id,
 										answers,
 										revision,
+										localDate,
 										trackerId,
 										itemTypeId,
 										userId: user.id,
 										itemId: change.itemId,
-										localDate: change.localDate ?? previous?.localDate ?? null,
 										createdAt: previous?.createdAt ?? (yield* DateTime.nowAsDate),
-										occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(change.occurredAt)),
+										occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe(occurredAt)),
 									});
 									if (!(yield* repository.attachPhotos(user.id, id, photoIds(answers)))) {
 										return yield* unavailable();

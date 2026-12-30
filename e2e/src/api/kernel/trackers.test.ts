@@ -437,3 +437,42 @@ it.live("keeps a retried note once in the journal and history when its device is
 		expect((yield* other.client.call((api) => api.applications.journal())).recent).toEqual([]);
 	}),
 );
+
+it.live("shows a tracker entry at once when its device is ahead", () =>
+	Effect.gen(function* () {
+		const { client } = yield* createAuthenticatedClient();
+		const apps = yield* client.call((api) => Effect.succeed(api.applications));
+		yield* apps.applyTracker({
+			payload: yield* apps.previewTracker({
+				payload: { design: diary, retired: false, expectedRevision: 0 },
+			}),
+		});
+		const now = yield* DateTime.now;
+		const tomorrow = DateTime.formatIso(DateTime.add(now, { days: 1 }));
+		for (const change of [
+			{ id: "cafe", revision: 0, kind: "item", name: "Cafe" },
+			{
+				id: "visit",
+				revision: 0,
+				kind: "entry",
+				itemId: "cafe",
+				occurredAt: tomorrow,
+				answers: { order: "Tea" },
+				localDate: tomorrow.slice(0, 10),
+			},
+		] as const) {
+			yield* apps.writeTracker({
+				payload: {
+					change,
+					trackerId: diary.id,
+					expectedRevision: 1,
+					submittedAt: tomorrow,
+					idempotencyKey: yield* randomUuid,
+				},
+			});
+		}
+		const [entry] = (yield* apps.trackerPage({ query: { trackerId: diary.id } })).entries;
+		expect(entry?.localDate).toBe(entry?.occurredAt.slice(0, 10));
+		expect((yield* apps.journal()).recent).toHaveLength(1);
+	}),
+);
