@@ -6,7 +6,6 @@ import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { DateTime, Effect } from "effect";
-import { TestClock } from "effect/testing";
 
 import {
 	installRevisionPackage,
@@ -20,7 +19,8 @@ import { historyRepository } from "./history-repository";
 
 const owner = UserId.make("owner");
 
-const occurredAt = "2100-01-02T00:30:00.000Z";
+// The test clock starts here. Moving it would also run the connection pool's timers.
+const occurredAt = "1970-01-01T00:00:00.000Z";
 const at = DateTime.toDateUtc(DateTime.makeUnsafe(occurredAt));
 
 const tracker: TrackerDefinition = {
@@ -154,7 +154,6 @@ withLayer(revisionDatabaseLayer).effect(
 		Effect.gen(function* () {
 			const session = yield* DatabaseSession;
 			const history = historyRepository(session);
-			yield* TestClock.setTime(at.getTime());
 			const pluginId = yield* recordHistory();
 			const entry = {
 				occurredAt,
@@ -198,7 +197,7 @@ withLayer(revisionDatabaseLayer).effect(
 						entityId: "parent",
 						eventSchemaSlug: "checked",
 						eventSchemaPluginId: pluginId,
-						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-02T00:31:00.000Z")),
+						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe("1970-01-01T00:01:00.000Z")),
 					}),
 			);
 			const { days, recent, totals } = yield* history.journalMoments(
@@ -211,7 +210,7 @@ withLayer(revisionDatabaseLayer).effect(
 				{ row: entry, icon: "list", itemIds: [null] },
 				{ icon: "box", itemIds: ["item"], row: { ...event, localDate: occurredAt.slice(0, 10) } },
 			]);
-			expect(days?.at(-1)).toEqual({ count: 1, date: "2100-01-02" });
+			expect(days?.at(-1)).toEqual({ count: 1, date: "1970-01-01" });
 			expect(totals).toEqual([{ count: 1, label: { key: "test.total", namespace: pluginId } }]);
 		}),
 );
