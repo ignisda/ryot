@@ -18,7 +18,7 @@ const target = (index: number) => ({
 
 const continuation = (after: string) => ({
 	after,
-	airingShowIds: ["airing-show"],
+	endedAiringShowIds: ["airing-show"],
 	startedAt: "2026-12-28T00:00:00.000Z",
 });
 

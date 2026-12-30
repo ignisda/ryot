@@ -107,7 +107,7 @@ export const MediaMonitoringTarget = Schema.Struct({
 export const MediaMonitoringPage = Schema.Struct({
 	startedAt: Schema.String,
 	after: Schema.optional(Schema.String),
-	airingShowIds: Schema.Array(Schema.String),
+	endedAiringShowIds: Schema.Array(Schema.String),
 });
 
 export const MediaMonitoringTargetsActivityInput = Schema.Struct({

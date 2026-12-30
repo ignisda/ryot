@@ -58,6 +58,7 @@ withLayer(mediaDatabaseLayer("media_monitoring_sweep")).effect(
 			yield* insertShow("ended-upcoming", "Canceled", 20);
 			yield* insertShow("running-old", "Returning Series", -400);
 			yield* insertShow("unknown-old", null, -400);
+			yield* insertShow("running-upcoming", "Returning Series", 5);
 			yield* insertEntities([
 				{ slug: "movie", id: "movie-today" },
 				{ slug: "movie", id: "movie-unmonitored" },
@@ -104,6 +105,7 @@ withLayer(mediaDatabaseLayer("media_monitoring_sweep")).effect(
 				mediaReference,
 				startedAt.toISOString(),
 			);
+			expect(page.endedAiringShowIds).toEqual(["ended-recent", "ended-upcoming"]);
 			while (page !== null) {
 				const listed: typeof MediaMonitoringTargetsActivityOutput.Type = yield* loadDueTargets(
 					executeRyotql,

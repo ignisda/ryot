@@ -130,6 +130,19 @@ const startedAtField = {
 	description: "When the sweep started; every page measures due titles from it",
 } as const;
 
+const showIdsField = (description: string) =>
+	({
+		description,
+		type: "array",
+		validation: { required: true },
+		label: catalogMessage("query-parameter.titles"),
+		items: {
+			type: "string",
+			description: "Media entity ID",
+			label: catalogMessage("query-parameter.title"),
+		},
+	}) as const;
+
 const hasEnded = (show: ReturnType<typeof table>) =>
 	inArray(
 		kebabCase(propertyText(show, "productionStatus")),
@@ -185,23 +198,33 @@ const airingShowsRecipe = (reference: PluginIdentityReference) => {
 	});
 };
 
+const endedShowsRecipe = (reference: PluginIdentityReference) => {
+	const args = parameters({ fields: { showIds: showIdsField("Shows to keep the ended ones of") } });
+	const show = table("entity", "show");
+	return defineRecipe({
+		parameters: args.schema,
+		map: ({ shows }) => Result.succeed(shows),
+		queries: {
+			shows: selectedRows(show, {
+				limit: 1000,
+				orderBy: [ascending(column(show, "id"))],
+				selection: { id: selectedField(column(show, "id"), Schema.String) },
+				where: and(
+					entitySchemaPredicate(show, showEpisodicKindConfig.parentSchemaSlug, reference),
+					inArray(column(show, "id"), args.list("showIds")),
+					hasEnded(show),
+				),
+			}),
+		},
+	});
+};
+
 /** Pages the due titles, longest unchecked first: finished shows every week, the rest every day. */
 const dueTargetsRecipe = (reference: PluginIdentityReference) => {
 	const args = parameters({
 		fields: {
 			startedAt: startedAtField,
-			airingShowIds: {
-				type: "array",
-				validation: { required: true },
-				label: catalogMessage("query-parameter.titles"),
-				description:
-					"Shows with a recent or coming episode, checked every day even after they ended",
-				items: {
-					type: "string",
-					description: "Media entity ID",
-					label: catalogMessage("query-parameter.title"),
-				},
-			},
+			endedAiringShowIds: showIdsField("Ended shows that are still checked every day"),
 		},
 	});
 	const startedAt = args.value("startedAt");
@@ -235,7 +258,7 @@ const dueTargetsRecipe = (reference: PluginIdentityReference) => {
 								),
 								isNull(propertyText(entity, "productionStatus")),
 								not(hasEnded(entity)),
-								inArray(column(entity, "id"), args.list("airingShowIds")),
+								inArray(column(entity, "id"), args.list("endedAiringShowIds")),
 							),
 						),
 					),
@@ -246,13 +269,16 @@ const dueTargetsRecipe = (reference: PluginIdentityReference) => {
 	});
 };
 
-/** What every page of one sweep shares: a page's cursor only works with the arguments of the first page. */
+/**
+ * What every page of one sweep shares: a page's cursor only works with the arguments of the first page. Only ended
+ * shows are kept, because the list has to fit in a workflow checkpoint.
+ */
 export const startSweep = Effect.fn(function* (
 	executeRyotql: ScriptHost["executeRyotql"],
 	reference: PluginIdentityReference,
 	startedAt: string,
 ) {
-	const { items } = yield* readAllPages((shows) =>
+	const airing = yield* readAllPages((shows) =>
 		executeRyotqlRecipe(
 			executeRyotql,
 			airingShowsRecipe(reference),
@@ -260,23 +286,32 @@ export const startSweep = Effect.fn(function* (
 			{ pages: { shows: { after: shows } } },
 		),
 	);
-	return { startedAt, airingShowIds: items.map(({ id }) => id) };
+	const showIds = airing.items.map(({ id }) => id);
+	const ended = yield* readAllPages((shows) =>
+		executeRyotqlRecipe(
+			executeRyotql,
+			endedShowsRecipe(reference),
+			{ showIds },
+			{ pages: { shows: { after: shows } } },
+		),
+	);
+	return { startedAt, endedAiringShowIds: ended.items.map(({ id }) => id) };
 });
 
 export const loadDueTargets = Effect.fn(function* (
 	executeRyotql: ScriptHost["executeRyotql"],
 	reference: PluginIdentityReference,
 	limit: number,
-	{ after, startedAt, airingShowIds }: typeof MediaMonitoringPage.Type,
+	{ after, startedAt, endedAiringShowIds }: typeof MediaMonitoringPage.Type,
 ) {
 	const { items, nextCursor } = yield* executeRyotqlRecipe(
 		executeRyotql,
 		dueTargetsRecipe(reference),
-		{ startedAt, airingShowIds },
+		{ startedAt, endedAiringShowIds },
 		{ pages: { targets: { after, limit } } },
 	);
 	return {
 		items,
-		next: nextCursor === null ? null : { startedAt, airingShowIds, after: nextCursor },
+		next: nextCursor === null ? null : { startedAt, after: nextCursor, endedAiringShowIds },
 	};
 });

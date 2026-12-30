@@ -12,7 +12,7 @@ import { ryotqlDocumentNodes } from "../../tests/ryotql-test-utils";
 import definition from "./media-monitoring-targets.sandbox";
 
 const { manifest } = definition;
-const sweep = { airingShowIds: ["airing-show"], startedAt: "2026-12-28T00:00:00.000Z" };
+const sweep = { endedAiringShowIds: ["airing-show"], startedAt: "2026-12-28T00:00:00.000Z" };
 
 describe("media monitoring targets", () => {
 	it.live(
