@@ -100,8 +100,14 @@ it needs Ryot Pro.
 4. Restart Ryot to check the key again right away, for example after renewing.
 5. To check that Pro is on, open `<FRONTEND_URL>/api/system/config`. It lists `"pro"` under
    `entitlements` when your key is accepted.
-6. For more detail, download the log file in **Server administration**, under **Server logs**. A
-   warning there says why Ryot couldn't confirm the key.
+6. Look for a warning in the server's console output, or download the log file in **Server
+   administration**, under **Server logs**. The file leaves out warnings if `SERVER_LOG_LEVEL` is
+   `error`.
+   - **Pro Key was not accepted:** Check the key and your subscription, as in steps 1 and 2.
+   - **Pro Key has expired:** Renew your subscription, then restart Ryot.
+   - **Failed to verify Pro Key:** Ryot got no usable answer from `ryot.io`. Check the connection, as
+     in step 3.
+   - **No warning:** Check that `SERVER_PRO_KEY` is set on the `ryot` service and isn't empty.
 
 </Steps>
 

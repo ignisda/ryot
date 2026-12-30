@@ -101,6 +101,18 @@ withLayer(() =>
 	}),
 );
 
+withLayer(() =>
+	fakeVerifierLayer(() => Promise.resolve(new Response(null, { status: 400 }))),
+).effect("treats a malformed key as rejected instead of asking again a minute later", () =>
+	Effect.gen(function* () {
+		const entitlements = yield* EntitlementService;
+		expect(yield* entitlements.has("pro")).toBe(false);
+		yield* TestClock.adjust(Duration.minutes(1));
+		expect(yield* entitlements.has("pro")).toBe(false);
+		expect(yield* (yield* FakeVerifier).requests).toHaveLength(1);
+	}),
+);
+
 const recoveringVerifierLayer = Layer.unwrap(
 	Effect.sync(() => {
 		let attempts = 0;

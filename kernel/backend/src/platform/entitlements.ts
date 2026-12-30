@@ -13,6 +13,7 @@ import { AppConfig } from "./config/service";
 const PRO_KEY_VERIFICATION_TIMEOUT = Duration.seconds(5);
 const PRO_KEY_ANSWER_TTL = Duration.hours(1);
 const PRO_KEY_FAILURE_TTL = Duration.minutes(1);
+const MALFORMED_PRO_KEY_STATUS = 400;
 const decodeVerification = HttpClientResponse.schemaBodyJson(ProKeyVerification);
 
 const makeEntitlementService = Effect.gen(function* () {
@@ -36,8 +37,11 @@ const makeEntitlementService = Effect.gen(function* () {
 			)
 			.pipe(
 				Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-				Effect.flatMap(HttpClientResponse.filterStatusOk),
-				Effect.flatMap(decodeVerification),
+				Effect.flatMap((response) =>
+					response.status === MALFORMED_PRO_KEY_STATUS
+						? Effect.succeed<typeof ProKeyVerification.Type>({ valid: false })
+						: HttpClientResponse.filterStatusOk(response).pipe(Effect.flatMap(decodeVerification)),
+				),
 				Effect.timeout(PRO_KEY_VERIFICATION_TIMEOUT),
 				Effect.tapError(() => Effect.logWarning("Failed to verify Pro Key.")),
 			);
