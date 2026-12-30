@@ -1,17 +1,31 @@
 import { PgClient } from "@effect/sql-pg";
 import { assert } from "@ryot-io/testing/assert";
 import { derivedFake } from "@ryot-io/testing/fakes";
+import { isObjectRecord, isUnknownArray } from "@ryot-io/ts-utils/predicates";
 import { Context, Effect, Layer } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
 
 type Matches = (statement: string) => boolean;
 
+/** Rows a plan read from `relation`, summed over the loops of every node that scanned it. */
+const scannedRows = (node: unknown, relation: string): number => {
+	if (!isObjectRecord(node)) {
+		return 0;
+	}
+	const own =
+		node["Relation Name"] === relation
+			? Number(node["Actual Rows"]) * Number(node["Actual Loops"])
+			: 0;
+	const children = isUnknownArray(node["Plans"]) ? node["Plans"] : [];
+	return own + children.reduce<number>((sum, child) => sum + scannedRows(child, relation), 0);
+};
+
 export class ExecutedStatements extends Context.Service<
 	ExecutedStatements,
 	{
 		readonly plan: (matching: Matches) => Effect.Effect<string, unknown>;
-		readonly analyze: (matching: Matches) => Effect.Effect<unknown, unknown>;
+		readonly scannedRows: (matching: Matches, relation: string) => Effect.Effect<number, unknown>;
 	}
 >()("@ryot-io/kernel-backend/testing/query-plan.test-support/ExecutedStatements") {}
 
@@ -37,15 +51,16 @@ export const explainingDatabaseLayer = Layer.unwrap(
 		return Layer.merge(
 			Layer.succeed(DatabaseSession, session),
 			Layer.succeed(ExecutedStatements, {
-				analyze: (matching) =>
-					Effect.map(
-						explain(matching, "(analyze, format json)"),
-						(rows) => rows[0]?.["QUERY PLAN"],
-					),
 				plan: (matching) =>
 					Effect.map(explain(matching, "(format text)"), (rows) =>
 						rows.map((row) => row["QUERY PLAN"]).join("\n"),
 					),
+				scannedRows: (matching, relation) =>
+					Effect.map(explain(matching, "(analyze, format json)"), ([row]) => {
+						const plan = row?.["QUERY PLAN"];
+						assert(isUnknownArray(plan) && isObjectRecord(plan[0]));
+						return scannedRows(plan[0]["Plan"], relation);
+					}),
 			}),
 		);
 	}),

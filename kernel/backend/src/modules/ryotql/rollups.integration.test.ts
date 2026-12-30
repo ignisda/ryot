@@ -22,7 +22,6 @@ import {
 } from "@ryot-io/ryotql";
 import { assert } from "@ryot-io/testing/assert";
 import { layer } from "@ryot-io/testing/effect-test";
-import { isObjectRecord, isUnknownArray } from "@ryot-io/ts-utils/predicates";
 import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 
@@ -131,19 +130,6 @@ const ranking = (type: "left" | "inner") =>
 		],
 	});
 
-/** Rows a plan read from `relation`, summed over the loops of every node that scanned it. */
-const scannedRows = (node: unknown, relation: string): number => {
-	if (!isObjectRecord(node)) {
-		return 0;
-	}
-	const own =
-		node["Relation Name"] === relation
-			? Number(node["Actual Rows"]) * Number(node["Actual Loops"])
-			: 0;
-	const children = isUnknownArray(node["Plans"]) ? node["Plans"] : [];
-	return own + children.reduce<number>((sum, child) => sum + scannedRows(child, relation), 0);
-};
-
 layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 	test.effect(
 		"reads only the caller's rollup rows and filters a period through the day index",
@@ -201,11 +187,12 @@ layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
 					where r.user_id = 'owner' and r.plugin_id = 'keyed' and r.rollup = 'activity'
 					group by 1, 2, 3 order by total desc, r.dimension2 collate "C", r.dimension1 collate "C" limit 3`),
 				);
-				const plan = yield* (yield* ExecutedStatements).analyze((statement) =>
-					statement.includes('"aggregateGroups"'),
-				);
-				assert(isUnknownArray(plan) && isObjectRecord(plan[0]));
-				expect(scannedRows(plan[0]["Plan"], "entity")).toBeLessThanOrEqual(4);
+				expect(
+					yield* (yield* ExecutedStatements).scannedRows(
+						(statement) => statement.includes('"aggregateGroups"'),
+						"entity",
+					),
+				).toBeLessThanOrEqual(4);
 			}),
 	);
 

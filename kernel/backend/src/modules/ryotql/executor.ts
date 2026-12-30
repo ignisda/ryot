@@ -927,19 +927,6 @@ const pluginVisibilityCondition = (
 		ownedSlugs,
 		scope.pluginId,
 	);
-	if (policy.ownership === "relationshipSchemaSlugs") {
-		return sql`${ownership} AND EXISTS (
-			SELECT 1 FROM definition_relationship_schema declaration
-			JOIN entity relationship_source ON relationship_source.id = ${qualifiedIdentifier(table.relation, "source_entity_id")}
-			JOIN entity relationship_target ON relationship_target.id = ${qualifiedIdentifier(table.relation, "target_entity_id")}
-			WHERE declaration.plugin_revision_id = ${scope.pluginRevisionId}
-			AND declaration.slug = ${qualifiedIdentifier(table.relation, "relationship_schema_slug")}
-			AND relationship_source.entity_schema_plugin_id = ${scope.pluginId}
-			AND relationship_target.entity_schema_plugin_id = ${scope.pluginId}
-			AND (declaration.source_entity_schema_slug IS NULL OR declaration.source_entity_schema_slug = relationship_source.entity_schema_slug)
-			AND (declaration.target_entity_schema_slug IS NULL OR declaration.target_entity_schema_slug = relationship_target.entity_schema_slug)
-		)`;
-	}
 	return policy.globalOnly ? sql`${identifier("user_id")} IS NULL AND ${ownership}` : ownership;
 };
 

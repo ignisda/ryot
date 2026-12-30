@@ -71,7 +71,8 @@
 		"./schema/tables/events": "./src/schema/tables/events.ts",
 		"./testing/effect": "./src/testing/effect.ts",
 		"./testing/isolated-database": "./src/testing/isolated-database.ts",
-		"./testing/plugin-revision": "./src/testing/plugin-revision.ts"
+		"./testing/plugin-revision": "./src/testing/plugin-revision.ts",
+		"./testing/query-plan.test-support": "./src/testing/query-plan.test-support.ts"
 	},
 	"scripts": {
 		"fix": "ryot-fix",

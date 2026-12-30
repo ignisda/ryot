@@ -143,7 +143,7 @@ default: data another user shares with the reader will only ever arrive through 
 sources, which mark its rows with a new `ownership` value, so existing documents and sources never
 start returning it.
 
-System-plugin ownership checks use the exact local plugin ID and pinned declarations, including the containing entity schema for events. Definition queries use the caller's pinned own revision. Trusted user-subject definition contexts also replace only the caller's own definitions with that pin; foreign definitions use their current effective revision.
+System-plugin ownership checks use the exact local plugin ID and pinned declarations, including the containing entity schema for events. A relationship is matched by its declaration alone: its writers refuse endpoints the declaration does not connect, so reads do not load them again. Definition queries use the caller's pinned own revision. Trusted user-subject definition contexts also replace only the caller's own definitions with that pin; foreign definitions use their current effective revision.
 
 | Table                                                                                                      | User visibility                            | Plugin | Admin | Restricted fields                                                                     |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------ | :----: | :---: | ------------------------------------------------------------------------------------- |

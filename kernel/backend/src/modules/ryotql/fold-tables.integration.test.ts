@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 
 import type { NamedQuery } from "@ryot-io/contract/modules/ryotql/authored";
+import { PluginId, PluginPackageId, PluginRevisionId } from "@ryot-io/contract/schema/brands";
 import {
 	aggregate,
 	and,
@@ -32,6 +33,7 @@ import { isolatedDatabaseLayer } from "#testing/isolated-database";
 import { ExecutedStatements, explainingDatabaseLayer } from "#testing/query-plan.test-support";
 
 import { unavailableComputedQueriesLayer } from "./computed.test-support";
+import { RyotQLEngine } from "./engine";
 import { executeQueryItems } from "./query.test-support";
 import { RyotQLService } from "./service";
 
@@ -77,7 +79,8 @@ const seed = Effect.gen(function* () {
 	yield* run(sql`analyze entity, relationship, derived_value, derived_rebuild`);
 });
 
-const databaseLayer = Layer.merge(
+const databaseLayer = Layer.mergeAll(
+	RyotQLEngine.layer,
 	RyotQLService.layer.pipe(Layer.provide(unavailableComputedQueriesLayer)),
 	Layer.effectDiscard(seed),
 ).pipe(
@@ -138,6 +141,39 @@ const openPage = rows(projection, {
 const plainSort = /(^|->\s+)Sort\s+\(/m;
 
 layer(databaseLayer.pipe(Layer.provide(makeAppConfigLayer())))((test) => {
+	test.effect("reads a plugin's links without reading the entities they connect", () =>
+		Effect.gen(function* () {
+			const { data } = yield* (yield* RyotQLEngine).executeForPlugin(
+				{
+					eventSchemas: [],
+					entitySchemaSlugs: [],
+					signalSchemaSlugs: [],
+					pluginId: PluginId.make("keyed"),
+					relationshipSchemaSlugs: ["listed"],
+					packageId: PluginPackageId.make("test/keyed"),
+					pluginRevisionId: PluginRevisionId.make("keyed-revision"),
+				},
+				{
+					source: {
+						kind: "inline",
+						document: {
+							queries: {
+								links: aggregate(link, { measures: [measure("count", { function: "count" })] }),
+							},
+						},
+					},
+				},
+			);
+			expect(data["links"]?.items).toEqual([{ count: LINKS + 1 }]);
+			expect(
+				yield* (yield* ExecutedStatements).scannedRows(
+					(statement) => statement.includes("relationship_schema_slug"),
+					"entity",
+				),
+			).toBe(0);
+		}),
+	);
+
 	test.effect(
 		"pages a filtered relationship projection list by its key index with at most an incremental sort",
 		() =>

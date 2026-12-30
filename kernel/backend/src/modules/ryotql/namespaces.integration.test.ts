@@ -518,13 +518,6 @@ harness.effect(
 						relationshipSchemaSlug: "whiskey-link",
 						relationshipSchemaPluginId: b.pluginId,
 					},
-					{
-						sourceEntityId: "a",
-						targetEntityId: "b",
-						id: "wrong-endpoint",
-						relationshipSchemaSlug: "whiskey-link",
-						relationshipSchemaPluginId: a.pluginId,
-					},
 				]),
 			);
 			const entity = table("entity", "entity");
