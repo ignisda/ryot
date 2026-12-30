@@ -17,7 +17,7 @@ builds it, from the pull request's Actions cache on pull requests.
 
 Only Main Publication publishes the image, before it validates, so a pull request can never place
 an image under a tag that trusted runs consume. A pull request that changes the toolchain builds it
-once per architecture in its `toolchain` job, which saves the layers to the pull request's Actions
+once per architecture in its `prepare` job, which saves the layers to the pull request's Actions
 cache, and every later job in that run builds from those layers.
 
 `run.sh` runs a command in the image against the checkout mounted at `/app`, as UID 1001 with the
@@ -49,8 +49,12 @@ images from Docker Hub directly.
 
 ## Validation
 
-Workspace checks and tests run on the runner, in three `RYOT_TEST_SHARD` jobs for tests. Once they
-pass, `stage-runner.sh` builds the server, client, plugins and sandbox with Turbo in `ryot-ci`.
+The jobs run side by side, and `Validation result` requires all of them. One job on the runner checks
+and tests the affected workspaces. On pull requests, `prepare` builds the plugins, client and sandbox
+once per architecture into the Turbo cache. The image, integration and e2e jobs start after it and
+restore those builds. Main has no such cache, so each job there builds what it needs.
+
+`stage-runner.sh` builds the server, client, plugins and sandbox with Turbo in `ryot-ci`.
 It then writes Brotli and gzip copies of the client's assets, which the server sends instead of
 compressing them for every request; the native apps' builds have none.
 The server's `build:production` task compiles TypeScript directly to Bun AOT on each native Linux
@@ -68,9 +72,8 @@ and waits for a healthy response from `/api/system/health` on first boot and res
 use the matching `main.aot.map` with Node's `module.SourceMap.findEntry(line - 1, column - 1)`.
 Worker stacks use the map named after their JavaScript file.
 
-Integration tests then run in three shards per architecture and e2e in
-eight amd64 shards, each in `ryot-ci` on the checkout, restoring the candidate's builds from the
-Turbo cache. Each of the four operational tests also runs on a separate amd64 runner when e2e is
+Integration tests run in three shards per architecture and e2e in eight amd64 shards, each in
+`ryot-ci` on the checkout. Each of the four operational tests also runs on a separate amd64 runner when e2e is
 selected. When sandbox integration is selected, its Bun tests run on all three shards and its
 Cargo suite runs on shard 1 of each architecture. Integration shard 1 also runs the sandbox
 launcher suite as root. The website's e2e

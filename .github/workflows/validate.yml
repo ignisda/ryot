@@ -44,7 +44,7 @@ jobs:
           FULL_VALIDATION: ${{ inputs.full-validation }}
         run: bun tooling/repository/ci/validation/validation-plan.ts >> "$GITHUB_OUTPUT"
 
-  check-workspaces:
+  validate-workspaces:
     needs: plan
     runs-on: ubuntu-24.04
     steps:
@@ -68,34 +68,12 @@ jobs:
       - run: bun run check:repo
         env:
           FALLOW_FORMAT: github-annotations
-      - name: Check the affected workspaces
+      - name: Check and test the affected workspaces
         env:
           AFFECTED_FILTERS: ${{ needs.plan.outputs.affected-filters }}
         run: |
           read -ra filters <<< "$AFFECTED_FILTERS"
-          bun turbo run check "${filters[@]}"
-
-  test-workspaces:
-    needs: plan
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-      - uses: ./.github/actions/setup-workspace
-      - name: Test the affected workspaces
-        env:
-          AFFECTED_FILTERS: ${{ needs.plan.outputs.affected-filters }}
-          RYOT_TEST_SHARD: ${{ matrix.shard }}/3
-        run: |
-          read -ra filters <<< "$AFFECTED_FILTERS"
-          bun turbo run test --concurrency=100% "${filters[@]}"
+          bun turbo run check test --continue "${filters[@]}"
 
   validate-chart:
     needs: plan
@@ -103,7 +81,7 @@ jobs:
     uses: ./.github/workflows/helm-ci.yml
 
   validate-website:
-    needs: [plan, toolchain]
+    needs: [plan, prepare]
     if: needs.plan.outputs.run-website == 'true'
     runs-on: ubuntu-24.04
     steps:
@@ -156,7 +134,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: bun tooling/repository/publishing/smoke.ts http://localhost:4873/ "$VERSION"
 
-  toolchain:
+  prepare:
     needs: plan
     if: needs.plan.outputs.relevant == 'true' || needs.plan.outputs.run-website == 'true'
     strategy:
@@ -174,16 +152,24 @@ jobs:
         with:
           load: false
           cache: true
+      # Only pull requests share a Turbo cache, so elsewhere the jobs below build for themselves.
+      - if: github.event_name == 'pull_request' && needs.plan.outputs.relevant == 'true'
+        uses: ./.github/actions/ci-container
+      - name: Build what the image and its tests share
+        if: github.event_name == 'pull_request' && needs.plan.outputs.relevant == 'true'
+        env:
+          RYOT_VERSION: ${{ needs.plan.outputs.build-version }}
+        run: bash infrastructure/images/run.sh bun run --cwd e2e build:artifacts
 
   image-candidates:
-    needs: [plan, toolchain, validate-chart, check-workspaces, test-workspaces]
+    needs: [plan, prepare]
     if: needs.plan.outputs.relevant == 'true'
     uses: ./.github/workflows/image-candidate.yml
     with:
       build-version: ${{ needs.plan.outputs.build-version }}
 
   validate-images:
-    needs: [plan, image-candidates]
+    needs: [plan, prepare]
     if: >-
       needs.plan.outputs.relevant == 'true' &&
       (needs.plan.outputs.integration-filters != '' || needs.plan.outputs.run-e2e == 'true')
@@ -234,9 +220,8 @@ jobs:
     name: Validation result
     needs:
       - plan
-      - check-workspaces
-      - test-workspaces
-      - toolchain
+      - validate-workspaces
+      - prepare
       - validate-chart
       - validate-website
       - validate-docs
