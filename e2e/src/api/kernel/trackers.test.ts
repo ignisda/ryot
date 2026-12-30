@@ -1,6 +1,6 @@
 import type { TrackerWrite } from "@ryot-io/contract/modules/applications/trackers";
 import { randomUuid } from "@ryot-io/testing/random";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
 import {
 	createAuthenticatedClient,
@@ -420,7 +420,7 @@ it.live("keeps a retried note once in the journal and history when its device is
 			note: "First light",
 			journalName: "Journal",
 			idempotencyKey: yield* randomUuid,
-			submittedAt: new Date(Date.now() + 86_400_000).toISOString(),
+			submittedAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 1 })),
 		};
 		const saved = yield* apps.addJournalNote({ payload });
 		expect(yield* apps.addJournalNote({ payload })).toEqual(saved);
