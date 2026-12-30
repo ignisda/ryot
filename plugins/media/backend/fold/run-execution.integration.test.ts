@@ -1,14 +1,13 @@
 import { expect } from "bun:test";
 
-import { stampExecutionSource } from "@ryot-io/contract/modules/ryotql/request";
-import { EntityId, EventId, PluginRevisionId } from "@ryot-io/contract/schema/brands";
-import { RyotQLService } from "@ryot-io/kernel-backend/modules/ryotql/service";
+import { EntityId, EventId } from "@ryot-io/contract/schema/brands";
 import { type FoldEventChange, FoldInput } from "@ryot-io/plugin-backend-sdk/folds";
 import { defineSandboxTestHost } from "@ryot-io/plugin-backend-sdk/testing";
 import { layer } from "@ryot-io/testing/effect-test";
 import { Effect, Layer, Schema } from "effect";
 
 import {
+	databaseRyotql,
 	insertEntities,
 	insertEpisodicTitle,
 	insertEvents,
@@ -16,7 +15,6 @@ import {
 	linkToLibrary,
 	mediaDatabaseLayer,
 	type MediaEvent,
-	mediaPluginId,
 } from "../../tests/media-database";
 import definition from "../media-fold.sandbox";
 import type { MediaFoldValue } from "./history";
@@ -113,7 +111,7 @@ const run = Effect.fnUntraced(function* (
 	replayed: null | MediaFoldValue = null,
 	changes: ReadonlyArray<FoldEventChange> = [],
 ) {
-	const service = yield* RyotQLService;
+	const executeRyotql = yield* databaseRyotql;
 	const calls: Record<string, number> = {};
 	const host = defineSandboxTestHost(manifest, {
 		executeRyotql: (request) => {
@@ -121,17 +119,7 @@ const run = Effect.fnUntraced(function* (
 			for (const name of Object.keys(queries)) {
 				calls[name] = (calls[name] ?? 0) + 1;
 			}
-			return service
-				.executeForUser(
-					"owner",
-					null,
-					"plugin",
-					{ ...request, source: stampExecutionSource("media", request.source) },
-					"internal",
-					"standard",
-					{ pluginId: mediaPluginId, pluginRevisionId: PluginRevisionId.make("media-revision") },
-				)
-				.pipe(Effect.orDie);
+			return executeRyotql(request);
 		},
 	});
 	const input = yield* Schema.decodeEffect(FoldInput)({

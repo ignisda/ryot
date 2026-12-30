@@ -26,6 +26,11 @@ describe("media monitoring targets", () => {
 							documents.push(bindTestRequest(document));
 							return {
 								data: {
+									shows: {
+										type: "aggregate",
+										items: [{ episodes: 1, id: "airing-show" }],
+										pageInfo: { limit: 1000, hasMore: false, nextCursor: null },
+									},
 									targets: {
 										type: "rows",
 										pageInfo: { limit: 100, hasMore: true, nextCursor: "next-targets" },
@@ -64,8 +69,8 @@ describe("media monitoring targets", () => {
 						],
 					},
 				});
-				expect(Schema.is(RyotQLDocument)(documents[0])).toBe(true);
-				expect(documents[0]).toMatchObject({
+				expect(Schema.is(RyotQLDocument)(documents[1])).toBe(true);
+				expect(documents[1]).toMatchObject({
 					queries: {
 						targets: {
 							where: { type: "and" },
@@ -74,8 +79,14 @@ describe("media monitoring targets", () => {
 						},
 					},
 				});
-				const nodes = ryotqlDocumentNodes(documents[0]);
-				for (const field of ["relationshipSchemaSlug", "ownership", "providerId", "externalId"]) {
+				const nodes = ryotqlDocumentNodes(documents[1]);
+				for (const field of [
+					"airing-show",
+					"relationshipSchemaSlug",
+					"ownership",
+					"providerId",
+					"externalId",
+				]) {
 					expect(nodes).toContain(field);
 				}
 				expect(nodes).not.toContainEqual(

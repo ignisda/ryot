@@ -1,18 +1,23 @@
-import { Result, Schema } from "@ryot-io/plugin-kit/effect";
+import { executeRyotqlRecipe, type ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
+import { Effect, Result, Schema } from "@ryot-io/plugin-kit/effect";
 import {
 	and,
 	ascending,
 	castDate,
 	coalesce,
 	column,
+	countAll,
 	dateAdd,
 	defineRecipe,
+	entitySchemaPredicate,
 	eq,
 	exists,
+	groupAscending,
 	gt,
 	inArray,
 	isNotNull,
 	isNull,
+	join,
 	kebabCase,
 	literal,
 	lt,
@@ -21,7 +26,10 @@ import {
 	or,
 	parameters,
 	propertyText,
+	readAllPages,
+	relationshipSchemaPredicate,
 	schemaOwnerPredicate,
+	selectedAggregate,
 	selectedField,
 	selectedInclude,
 	selectedRows,
@@ -31,7 +39,6 @@ import type { PluginIdentityReference } from "@ryot-io/plugin-kit/schema";
 
 import {
 	endedProductionStatuses,
-	episodicEpisodeQuery,
 	occursAt,
 	showEpisodicKindConfig,
 } from "../../shared/lifecycle-expressions";
@@ -115,63 +122,93 @@ const WEEKLY_CHECK_HOURS = 156;
 // Longer than the days a release notification can still arrive late.
 const RECENT_RELEASE_DAYS = 4;
 
-const sweepParameters = parameters({
-	fields: {
-		startedAt: {
-			type: "datetime",
-			validation: { required: true },
-			label: catalogMessage("query-parameter.from"),
-			description: "When the sweep started; every page measures due titles from it",
-		},
-	},
-});
+const startedAtField = {
+	type: "datetime",
+	validation: { required: true },
+	label: catalogMessage("query-parameter.from"),
+	description: "When the sweep started; every page measures due titles from it",
+} as const;
 
-/** Titles to check: every day, but a finished show with no recent or coming episode every week. */
-const dueFilter = (entity: ReturnType<typeof table>) => {
-	const startedAt = sweepParameters.value("startedAt");
-	const checkedAt = column(entity, "populatedAt");
-	const productionStatus = propertyText(entity, "productionStatus");
-	const episode = table("entity", "recentEpisode");
-	const episodes = episodicEpisodeQuery(
-		showEpisodicKindConfig,
-		entity,
-		episode,
-		"recent",
-		"any",
-		"all",
+const hasEnded = (show: ReturnType<typeof table>) =>
+	inArray(
+		kebabCase(propertyText(show, "productionStatus")),
+		endedProductionStatuses.map((status) => literal(status)),
 	);
-	return or(
-		isNull(checkedAt),
-		lt(checkedAt, dateAdd(startedAt, -WEEKLY_CHECK_HOURS, "hour")),
-		and(
-			lt(checkedAt, dateAdd(startedAt, -DAILY_CHECK_HOURS, "hour")),
-			or(
-				neq(column(entity, "entitySchemaSlug"), literal(showEpisodicKindConfig.parentSchemaSlug)),
-				isNull(productionStatus),
-				not(
-					inArray(
-						kebabCase(productionStatus),
-						endedProductionStatuses.map((status) => literal(status)),
+
+/**
+ * Shows with a recent or coming episode, followed over the links alone. PostgreSQL misjudges how many links a set
+ * of shows or seasons has, so loading those here would make it read every show's episodes instead of the recent ones.
+ */
+const airingShowsRecipe = (reference: PluginIdentityReference) => {
+	const args = parameters({ fields: { startedAt: startedAtField } });
+	const episode = table("entity", "episode");
+	const showSeason = table("relationship", "showSeason");
+	const seasonEpisode = table("relationship", "seasonEpisode");
+	return defineRecipe({
+		parameters: args.schema,
+		map: ({ shows }) => Result.succeed(shows),
+		queries: {
+			shows: selectedAggregate(episode, {
+				limit: 1000,
+				orderBy: [groupAscending("id")],
+				measures: { episodes: countAll },
+				groupBy: { id: selectedField(column(showSeason, "sourceEntityId"), Schema.String) },
+				joins: [
+					join(
+						"inner",
+						seasonEpisode,
+						eq(column(seasonEpisode, "targetEntityId"), column(episode, "id")),
 					),
+					join(
+						"inner",
+						showSeason,
+						eq(column(showSeason, "targetEntityId"), column(seasonEpisode, "sourceEntityId")),
+					),
+				],
+				where: and(
+					entitySchemaPredicate(episode, showEpisodicKindConfig.episodeSchemaSlug, reference),
+					relationshipSchemaPredicate(
+						seasonEpisode,
+						showEpisodicKindConfig.seasonEpisodeRelationshipSlug,
+						reference,
+					),
+					relationshipSchemaPredicate(
+						showSeason,
+						showEpisodicKindConfig.parentSeasonRelationshipSlug,
+						reference,
+					),
+					gt(occursAt(episode), dateAdd(args.value("startedAt"), -RECENT_RELEASE_DAYS, "day")),
 				),
-				exists(episode, {
-					joins: episodes.joins,
-					where: and(
-						episodes.where,
-						gt(occursAt(episode), dateAdd(startedAt, -RECENT_RELEASE_DAYS, "day")),
-					),
-				}),
-			),
-		),
-	);
+			}),
+		},
+	});
 };
 
-/** Pages the due titles, longest unchecked first. */
-export const mediaMonitoringSweepRecipe = (reference: PluginIdentityReference) => {
+/** Pages the due titles, longest unchecked first: finished shows every week, the rest every day. */
+const dueTargetsRecipe = (reference: PluginIdentityReference) => {
+	const args = parameters({
+		fields: {
+			startedAt: startedAtField,
+			airingShowIds: {
+				type: "array",
+				validation: { required: true },
+				label: catalogMessage("query-parameter.titles"),
+				description:
+					"Shows with a recent or coming episode, checked every day even after they ended",
+				items: {
+					type: "string",
+					description: "Media entity ID",
+					label: catalogMessage("query-parameter.title"),
+				},
+			},
+		},
+	});
+	const startedAt = args.value("startedAt");
 	const entity = table("entity", "entity");
+	const checkedAt = column(entity, "populatedAt");
 	const relationship = table("relationship", "monitoringRelationship");
 	return defineRecipe({
-		parameters: sweepParameters.schema,
+		parameters: args.schema,
 		map: ({ targets }) =>
 			Result.succeed({ items: targets.items, nextCursor: targets.pageInfo.nextCursor }),
 		queries: {
@@ -179,18 +216,56 @@ export const mediaMonitoringSweepRecipe = (reference: PluginIdentityReference) =
 				limit: 100,
 				selection: targetSelection(entity),
 				orderBy: [
-					ascending(
-						coalesce(column(entity, "populatedAt"), castDate(literal("1970-01-01T00:00:00.000Z"))),
-					),
+					ascending(coalesce(checkedAt, castDate(literal("1970-01-01T00:00:00.000Z")))),
 					ascending(column(entity, "id")),
 				],
 				where: and(
 					schemaOwnerPredicate(entity, "entitySchemaPluginId", reference),
 					providerBackedFilter(entity),
-					dueFilter(entity),
+					or(
+						isNull(checkedAt),
+						lt(checkedAt, dateAdd(startedAt, -WEEKLY_CHECK_HOURS, "hour")),
+						and(
+							lt(checkedAt, dateAdd(startedAt, -DAILY_CHECK_HOURS, "hour")),
+							or(
+								neq(
+									column(entity, "entitySchemaSlug"),
+									literal(showEpisodicKindConfig.parentSchemaSlug),
+								),
+								isNull(propertyText(entity, "productionStatus")),
+								not(hasEnded(entity)),
+								inArray(column(entity, "id"), args.list("airingShowIds")),
+							),
+						),
+					),
 					exists(relationship, { where: monitoringRelationshipFilter(entity, relationship) }),
 				),
 			}),
 		},
 	});
 };
+
+export const loadDueTargets = Effect.fn(function* (
+	executeRyotql: ScriptHost["executeRyotql"],
+	reference: PluginIdentityReference,
+	{
+		after,
+		limit,
+		startedAt,
+	}: { readonly limit: number; readonly startedAt: string; readonly after?: string | undefined },
+) {
+	const airing = yield* readAllPages((shows) =>
+		executeRyotqlRecipe(
+			executeRyotql,
+			airingShowsRecipe(reference),
+			{ startedAt },
+			{ pages: { shows: { after: shows } } },
+		),
+	);
+	return yield* executeRyotqlRecipe(
+		executeRyotql,
+		dueTargetsRecipe(reference),
+		{ startedAt, airingShowIds: airing.items.map(({ id }) => id) },
+		{ pages: { targets: { after, limit } } },
+	);
+});

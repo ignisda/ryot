@@ -1,7 +1,8 @@
 import { foldRollupSlots } from "@ryot-io/contract/modules/events/folds";
 import { projectionKeyValues } from "@ryot-io/contract/modules/plugins/manifest/projections";
 import { stampRyotQLDocument } from "@ryot-io/contract/modules/ryotql/authored";
-import { PluginId, UserId } from "@ryot-io/contract/schema/brands";
+import { stampExecutionSource } from "@ryot-io/contract/modules/ryotql/request";
+import { PluginId, PluginRevisionId, UserId } from "@ryot-io/contract/schema/brands";
 import type { JsonValue } from "@ryot-io/contract/schema/json";
 import type { TimeZone } from "@ryot-io/contract/schema/time-zone";
 import { FoldMarks } from "@ryot-io/kernel-backend/modules/derived-values/marks";
@@ -12,6 +13,8 @@ import * as tables from "@ryot-io/kernel-backend/schema/tables/combined";
 import { makeAppConfigLayer } from "@ryot-io/kernel-backend/testing/effect";
 import { isolatedDatabaseLayer } from "@ryot-io/kernel-backend/testing/isolated-database";
 import { seedPluginRevision } from "@ryot-io/kernel-backend/testing/plugin-revision";
+import { explainingDatabaseLayer } from "@ryot-io/kernel-backend/testing/query-plan.test-support";
+import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
 import type { Recipe } from "@ryot-io/plugin-kit/ryotql";
 import type { AuthoredPropertySchema } from "@ryot-io/plugin-kit/schema";
 import { DateTime, Effect, Layer, Result } from "effect";
@@ -103,12 +106,24 @@ const seed = Effect.gen(function* () {
 	);
 });
 
+const services = Layer.mergeAll(
+	RyotQLService.layer.pipe(Layer.provide(unavailableComputedQueriesLayer)),
+	FoldMarks.layer,
+	Layer.effectDiscard(seed),
+);
+
 export const mediaDatabaseLayer = (prefix: string) =>
-	Layer.mergeAll(
-		RyotQLService.layer.pipe(Layer.provide(unavailableComputedQueriesLayer)),
-		FoldMarks.layer,
-		Layer.effectDiscard(seed),
-	).pipe(Layer.provideMerge(isolatedDatabaseLayer(prefix)), Layer.provide(makeAppConfigLayer()));
+	services.pipe(
+		Layer.provideMerge(isolatedDatabaseLayer(prefix)),
+		Layer.provide(makeAppConfigLayer()),
+	);
+
+export const explainingMediaDatabaseLayer = (prefix: string) =>
+	services.pipe(
+		Layer.provideMerge(explainingDatabaseLayer),
+		Layer.provideMerge(isolatedDatabaseLayer(prefix)),
+		Layer.provide(makeAppConfigLayer()),
+	);
 
 type MediaEntity = {
 	readonly id: string;
@@ -294,6 +309,24 @@ export const executeRecipe = <Success, Parameters extends AuthoredPropertySchema
 		);
 		return Result.getOrThrow(recipe.decode(response));
 	});
+
+/** Runs a script's queries as the owner, with the definitions of the seeded revision. */
+export const databaseRyotql = Effect.map(
+	RyotQLService,
+	(service): ScriptHost["executeRyotql"] =>
+		(request) =>
+			service
+				.executeForUser(
+					"owner",
+					null,
+					"plugin",
+					{ ...request, source: stampExecutionSource("media", request.source) },
+					"internal",
+					"standard",
+					{ pluginId: mediaPluginId, pluginRevisionId: PluginRevisionId.make("media-revision") },
+				)
+				.pipe(Effect.orDie),
+);
 
 const derivedValueKey = [
 	tables.derivedValue.userId,

@@ -2,11 +2,13 @@ import { expect } from "bun:test";
 
 import { DatabaseSession } from "@ryot-io/kernel-backend/platform/db/session";
 import * as tables from "@ryot-io/kernel-backend/schema/tables/combined";
+import { ExecutedStatements } from "@ryot-io/kernel-backend/testing/query-plan.test-support";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { Effect } from "effect";
 
 import {
-	executeRecipe,
+	databaseRyotql,
+	explainingMediaDatabaseLayer,
 	insertEntities,
 	insertEpisodicTitle,
 	linkToLibrary,
@@ -15,7 +17,7 @@ import {
 	mediaReference,
 	utcDay,
 } from "../../tests/media-database";
-import { mediaMonitoringSweepRecipe } from "./media-monitoring-ryotql";
+import { loadDueTargets } from "./media-monitoring-ryotql";
 
 const startedAt = utcDay(0);
 const hoursBefore = (hours: number) => new Date(startedAt.getTime() - hours * 3_600_000);
@@ -91,16 +93,14 @@ withLayer(mediaDatabaseLayer("media_monitoring_sweep")).effect(
 				);
 			}
 
-			const recipe = mediaMonitoringSweepRecipe(mediaReference);
 			const pages: string[][] = [];
 			let after: string | undefined;
 			do {
-				const page = yield* executeRecipe(
-					"owner",
-					recipe,
-					{ startedAt: startedAt.toISOString() },
-					{ targets: { limit: 3, ...(after === undefined ? {} : { after }) } },
-				);
+				const page = yield* loadDueTargets(yield* databaseRyotql, mediaReference, {
+					after,
+					limit: 3,
+					startedAt: startedAt.toISOString(),
+				});
 				pages.push(page.items.map(({ entityId }) => entityId));
 				after = page.nextCursor ?? undefined;
 			} while (after !== undefined);
@@ -110,5 +110,44 @@ withLayer(mediaDatabaseLayer("media_monitoring_sweep")).effect(
 				["movie-released", "running-old", "unknown-old"],
 				["ended-recent"],
 			]);
+		}),
+);
+
+withLayer(() => explainingMediaDatabaseLayer("media_monitoring_reads")).effect(
+	"finds the shows still airing from their recent episodes alone",
+	() =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const run = (statement: string) => session.run((db) => db.execute(statement));
+			const seasons = "generate_series(1, 400) s";
+			const episodes = `${seasons}, generate_series(1, 50) e`;
+			yield* run(`insert into entity
+					(id, name, entity_schema_slug, entity_schema_plugin_id, properties)
+				select 'show-' || s, 'Show', 'show', '${mediaPluginId}', '{"productionStatus":"Ended"}'::jsonb
+				from ${seasons}
+				union all select 'season-' || s, 'Season', 'show-season', '${mediaPluginId}', '{"seasonNumber":1}'
+				from ${seasons}
+				union all select 'episode-' || s || '-' || e, 'Episode', 'show-episode', '${mediaPluginId}',
+					'{"episodeNumber":1,"publishDate":"2000-01-01T00:00:00.000Z"}'
+				from ${episodes}`);
+			yield* run(`insert into relationship
+					(id, source_entity_id, target_entity_id, relationship_schema_slug, relationship_schema_plugin_id)
+				select 'show-season-' || s, 'show-' || s, 'season-' || s, 'show-to-show-season', '${mediaPluginId}'
+				from ${seasons}
+				union all select 'season-episode-' || s || '-' || e, 'season-' || s, 'episode-' || s || '-' || e,
+					'show-season-to-show-episode', '${mediaPluginId}'
+				from ${episodes}`);
+			yield* insertShow("ended-upcoming", "Ended", 20);
+			yield* run("analyze entity, relationship");
+
+			yield* loadDueTargets(yield* databaseRyotql, mediaReference, {
+				limit: 100,
+				startedAt: startedAt.toISOString(),
+			});
+			const statements = yield* ExecutedStatements;
+			const scannedRows = (relation: string) =>
+				statements.scannedRows((statement) => statement.includes('"aggregateGroups"'), relation);
+			expect(yield* scannedRows("entity")).toBe(1);
+			expect(yield* scannedRows("relationship")).toBe(2);
 		}),
 );
