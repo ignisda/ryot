@@ -129,8 +129,8 @@ BunRuntime.runMain(
 						groups.map(({ pages, files: groupFiles }) =>
 							runTests({
 								timeout: 180_000,
-								args: [...groupFiles, "--timings=timings.json", ...options],
 								env: pages ? { ...env, E2E_PAGES_OPEN: "true" } : env,
+								args: [...groupFiles, "--timings=timings.json", ...options],
 								workers: Math.min(6, Math.max(1, Math.floor(availableParallelism() / 2))),
 							}),
 						),

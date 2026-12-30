@@ -27,8 +27,8 @@ export function planValidation({
 	eventName: string;
 	fullValidation: boolean;
 	changedPaths: (base: string) => string[];
-	affected: (filter: string) => AffectedWorkspace[];
 	payload: { before?: string; forced?: boolean };
+	affected: (filter: string) => AffectedWorkspace[];
 }) {
 	let filters = ["*"];
 	let paths: null | string[] = null;
@@ -105,11 +105,11 @@ if (import.meta.main) {
 	const plan = planValidation({
 		ref,
 		payload,
+		affected: selectWorkspaces,
 		eventName: required("GITHUB_EVENT_NAME"),
 		fullValidation: process.env.FULL_VALIDATION === "true",
 		changedPaths: (base) =>
 			command("git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0"),
-		affected: selectWorkspaces,
 	});
 	if (plan.warning) {
 		console.error(plan.warning);
