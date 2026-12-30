@@ -14,17 +14,21 @@ class SuiteBusy extends Schema.TaggedError<SuiteBusy, { readonly brand: unique s
 	{},
 ) {}
 
-const suiteMemoryBytes = 4e9;
+const processors = availableParallelism();
 
-/** Suites spend part of their time waiting, so together they may ask for slightly more processors than there are. */
-export const suiteWorkers = Math.min(4, availableParallelism());
+/** How many test files a suite runs at once. */
+export const suiteWorkers = Math.min(4, processors);
+
+// Fewer than a suite's workers, because tests spend part of their time waiting.
+const processorsPerSuite = 3;
+const memoryBytesPerSuite = 4e9;
 const suiteTurns = Math.max(
 	1,
-	Math.min(Math.floor(availableParallelism() / 3), Math.floor(totalmem() / suiteMemoryBytes)),
+	Math.floor(Math.min(processors / processorsPerSuite, totalmem() / memoryBytesPerSuite)),
 );
 
 // SQLite's file lock ends with its process, so a killed suite never blocks the next one.
-const lock = (file: string) =>
+const takeLock = (file: string) =>
 	Effect.suspend(() => {
 		const database = new Database(file, { create: true });
 		try {
@@ -39,7 +43,7 @@ const lock = (file: string) =>
 		}
 	});
 
-const hold = (take: Effect.Effect<Database, SuiteBusy>) =>
+const waitForLock = (take: Effect.Effect<Database, SuiteBusy>) =>
 	Effect.acquireRelease(
 		take.pipe(
 			Effect.tapError(() => Console.error("Waiting for other Ryot test suites to finish.")),
@@ -51,11 +55,11 @@ const hold = (take: Effect.Effect<Database, SuiteBusy>) =>
 
 export const waitForSuiteTurn = (use: "one" | "all", directory: string, turns = suiteTurns) => {
 	const locks = Array.from({ length: turns }, (_, turn) =>
-		lock(`${directory}/ryot-test-turn-${turn}.sqlite`),
+		takeLock(`${directory}/ryot-test-turn-${turn}.sqlite`),
 	);
 	return use === "all"
-		? Effect.forEach(locks, hold, { discard: true })
-		: hold(Effect.firstSuccessOf(locks));
+		? Effect.forEach(locks, waitForLock, { discard: true })
+		: waitForLock(Effect.firstSuccessOf(locks));
 };
 
 const gitDirectory = (option: "--git-dir" | "--git-common-dir") =>
@@ -75,5 +79,6 @@ export const takeSuiteTurn = Effect.fn(function* (use: "one" | "all") {
 
 /** Waits for another run in this worktree that writes the same files. */
 export const takeWorktreeTurn = Effect.fn(function* (name: string) {
-	yield* hold(lock(`${yield* gitDirectory("--git-dir")}/ryot-${name}.sqlite`));
+	const directory = yield* gitDirectory("--git-dir");
+	yield* waitForLock(takeLock(`${directory}/ryot-${name}.sqlite`));
 });

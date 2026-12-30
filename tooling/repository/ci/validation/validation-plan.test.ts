@@ -29,13 +29,14 @@ function plan({
 		eventName,
 		changedPaths: () => input.paths ?? [],
 		fullValidation: input.fullValidation ?? false,
-		affected: (filter) => {
-			filters.push(filter);
-			if (filter === "*") {
-				return catalog;
-			}
-			const names = filter.startsWith("...[") ? (input.workspaces ?? []) : [filter];
-			return catalog.filter(({ name }) => names.includes(name));
+		affected: (selected) => {
+			filters.push(...selected);
+			const names = new Set(
+				selected.flatMap((filter) =>
+					filter.startsWith("...[") ? (input.workspaces ?? []) : [filter],
+				),
+			);
+			return catalog.filter(({ name }) => names.has("*") || names.has(name));
 		},
 	});
 	return { ...result, filters };

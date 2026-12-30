@@ -1,12 +1,7 @@
 import { Schema } from "effect";
 
 import { command, output, required } from "../github/actions";
-import {
-	affectedFilters,
-	type AffectedWorkspace,
-	selectWorkspaces,
-	uniqueWorkspaces,
-} from "./affected";
+import { affectedFilters, type AffectedWorkspace, selectWorkspaces } from "./affected";
 
 const imagePaths =
 	/^(Dockerfile|bun\.lock|bunfig\.toml|package\.json|tsconfig[^/]*\.json|turbo\.json)$|^(apps\/compiler|patches|infrastructure\/images|\.github\/actions)\/|^tooling\/repository\/ci\/((validation|github)\/|benchmarks\/image)|^\.github\/workflows\/(main|pr-ci|validate|image-validation|operational|image-candidate)\.yml$/;
@@ -28,7 +23,7 @@ export function planValidation({
 	fullValidation: boolean;
 	changedPaths: (base: string) => string[];
 	payload: { before?: string; forced?: boolean };
-	affected: (filter: string) => AffectedWorkspace[];
+	affected: (filters: ReadonlyArray<string>) => AffectedWorkspace[];
 }) {
 	let filters = ["*"];
 	let paths: null | string[] = null;
@@ -52,13 +47,13 @@ export function planValidation({
 		}
 	}
 	const changed = (pattern: RegExp) => paths === null || paths.some((path) => pattern.test(path));
-	const affectedWorkspaces = uniqueWorkspaces(filters, affected);
+	const affectedWorkspaces = affected(filters);
 	const workspaces = new Set(affectedWorkspaces.map(({ name }) => name));
 	const imageChanged = changed(imagePaths);
 	const dispatchOnly = dispatch && !full;
 	const integration = dispatchOnly
 		? []
-		: (imageChanged && !filters.includes("*") ? affected("*") : affectedWorkspaces)
+		: (imageChanged && !filters.includes("*") ? affected(["*"]) : affectedWorkspaces)
 				.filter((workspace) => workspace.integration)
 				.map(({ name }) => `--filter=${name}`);
 	const runIntegration = integration.length > 0;

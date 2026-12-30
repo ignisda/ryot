@@ -65,6 +65,7 @@ const benchmarkReports = Effect.gen(function* () {
 const library = files.filter(
 	(file) => file.endsWith("/library-check.test.ts") || file.endsWith("/warm-writes.test.ts"),
 );
+const wholeSuite = requested.length === 0;
 const isolated = suite === "perf" || suite === "operational";
 const batches = isolated
 	? files.filter((file) => !library.includes(file)).map((file) => [file])
@@ -76,7 +77,7 @@ if (library.length) {
 BunRuntime.runMain(
 	Effect.gen(function* () {
 		yield* takeWorktreeTurn("e2e");
-		yield* takeSuiteTurn(isolated || requested.length === 0 ? "all" : "one");
+		yield* takeSuiteTurn(isolated || wholeSuite ? "all" : "one");
 		const target = yield* Config.option(
 			Config.all({
 				url: Config.String("E2E_TARGET_URL"),

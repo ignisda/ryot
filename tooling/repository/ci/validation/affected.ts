@@ -31,12 +31,16 @@ export const affectedFilters = (base: string, paths: ReadonlyArray<string>) => {
 	];
 };
 
-export const selectWorkspaces = (filter: string): Array<AffectedWorkspace> =>
-	Effect.runSync(
-		Schema.decodeEffect(WorkspaceList)(
-			command(process.execPath, "turbo", "ls", `--filter=${filter}`, "--output=json"),
-		),
-	).packages.items.map(({ name }) => {
+export const selectWorkspaces = (filters: ReadonlyArray<string>): Array<AffectedWorkspace> => {
+	const list = command(
+		process.execPath,
+		"turbo",
+		"ls",
+		...filters.map((filter) => `--filter=${filter}`),
+		"--output=json",
+	);
+	const { packages } = Effect.runSync(Schema.decodeEffect(WorkspaceList)(list));
+	return packages.items.map(({ name }) => {
 		const manifest = workspaces.find((workspace) => workspace.manifest.name === name)?.manifest;
 		return {
 			name,
@@ -44,8 +48,4 @@ export const selectWorkspaces = (filter: string): Array<AffectedWorkspace> =>
 			integration: manifest?.scripts?.["test:integration"] !== undefined,
 		};
 	});
-
-export const uniqueWorkspaces = (
-	filters: ReadonlyArray<string>,
-	select: (filter: string) => ReadonlyArray<AffectedWorkspace>,
-) => [...new Map(filters.flatMap(select).map((workspace) => [workspace.name, workspace])).values()];
+};
