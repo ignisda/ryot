@@ -12,6 +12,8 @@ import {
 	type WorkoutEditorSet,
 } from "../../shared/workout-editor-draft";
 import type { WorkoutPreferenceSettings } from "../../shared/workout-editor-preferences";
+import { normalizeWorkoutMeasurements } from "../../shared/workout-records";
+import { storageWorkoutDisplay } from "../../shared/workout-units";
 import { testFitnessText } from "../../tests/client/test-text";
 import {
 	changeOccurrenceDisplay,
@@ -388,8 +390,14 @@ describe("workout editor actions", () => {
 					yield* workoutDraft({
 						occurrences: [
 							workoutOccurrence("occurrence-1", {
-								display: { weightUnit: "kg", distanceUnit: "km", durationUnit: "seconds" },
-								sets: [workoutSet("set-1", { weight: "75", distance: "10", duration: "120" })],
+								display: storageWorkoutDisplay,
+								sets: [
+									workoutSet("set-1", { weight: "75", distance: "10", duration: "120" }),
+									workoutSet("set-2", { weight: "49.895161" }),
+									workoutSet("set-3", { weight: "54.431084" }),
+									workoutSet("set-4", { weight: "54.657881" }),
+									workoutSet("set-5", { weight: "54.431085" }),
+								],
 							}),
 						],
 					}),
@@ -406,14 +414,16 @@ describe("workout editor actions", () => {
 				expect(Number(converted.distance)).toBeCloseTo(10 / 1.609344);
 				expect(Number(converted.duration)).toBe(2);
 
-				const metric = changeOccurrenceDisplay(imperial, {
-					weightUnit: "kg",
-					distanceUnit: "km",
-					durationUnit: "seconds",
-				});
+				expect(imperial.sets.slice(1, 4).map((set) => set.weight)).toEqual(["110", "120", "120.5"]);
+
+				const metric = changeOccurrenceDisplay(imperial, storageWorkoutDisplay);
+				expect(
+					metric.sets.map(
+						(set) => normalizeWorkoutMeasurements({ weight: Number(set.weight) }).weight,
+					),
+				).toEqual(original.sets.map((set) => Number(set.weight)));
 				const restored = metric.sets[0];
 				assert(restored);
-				expect(Number(restored.weight)).toBeCloseTo(75);
 				expect(Number(restored.distance)).toBeCloseTo(10);
 				expect(Number(restored.duration)).toBe(120);
 			}),

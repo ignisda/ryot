@@ -1,5 +1,5 @@
 import { DateTime } from "@ryot-io/plugin-kit/effect";
-import type { TimeZone } from "@ryot-io/plugin-kit/schema";
+import { roundHalfUp, type TimeZone } from "@ryot-io/plugin-kit/schema";
 
 import type { ExerciseKind } from "../../shared/exercise-kinds";
 import type {
@@ -14,6 +14,7 @@ import {
 	type WorkoutPreferenceSettings,
 	type WorkoutRestSettings,
 } from "../../shared/workout-editor-preferences";
+import { normalizeWorkoutMeasurements, workoutSetScales } from "../../shared/workout-records";
 import { requiredWorkoutMeasurementsByKind } from "../../shared/workout-set";
 import {
 	energyToKilocalories,
@@ -133,6 +134,14 @@ const convert = (text: string | undefined, factor: (number: number) => number) =
 	return String(Number(factor(Number(text)).toPrecision(12)));
 };
 
+const poundsForEditor = (kilograms: number) => {
+	const pounds = kilogramsToPounds(kilograms);
+	// Rounding kilograms can shift the last decimal place in pounds. Only shorten values that save identically.
+	const rounded = roundHalfUp(pounds, workoutSetScales.weight - 1);
+	const stored = normalizeWorkoutMeasurements({ weight: poundsToKilograms(rounded) });
+	return stored.weight === kilograms ? rounded : pounds;
+};
+
 export const changeOccurrenceDisplay = (
 	occurrence: WorkoutEditorOccurrence,
 	display: WorkoutEditorDisplay,
@@ -146,10 +155,7 @@ export const changeOccurrenceDisplay = (
 			weight:
 				previous.weightUnit === display.weightUnit
 					? set.weight
-					: convert(
-							set.weight,
-							display.weightUnit === "kg" ? poundsToKilograms : kilogramsToPounds,
-						),
+					: convert(set.weight, display.weightUnit === "kg" ? poundsToKilograms : poundsForEditor),
 			distance:
 				previous.distanceUnit === display.distanceUnit
 					? set.distance
