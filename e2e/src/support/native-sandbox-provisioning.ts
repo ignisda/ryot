@@ -7,6 +7,7 @@ const artifacts = [
 	"snapshots/core.snap",
 	"snapshots/data.snap",
 	"snapshots/full.snap",
+	"snapshots/snapshots.json",
 ];
 
 class NativeSandboxSetupError extends Schema.TaggedError<

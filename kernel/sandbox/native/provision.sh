@@ -23,9 +23,10 @@ for file in "$launcher" "$sidecar"; do
 		exit 1
 	fi
 done
-for tier in core data full; do
-	if [[ ! -f "$snapshots/$tier.snap" ]]; then
-		printf 'launcher setup failure: snapshot is missing: %s/%s.snap\n' "$snapshots" "$tier" >&2
+snapshot_files=(core.snap data.snap full.snap snapshots.json)
+for file in "${snapshot_files[@]}"; do
+	if [[ ! -f "$snapshots/$file" ]]; then
+		printf 'launcher setup failure: snapshot is missing: %s/%s\n' "$snapshots" "$file" >&2
 		exit 1
 	fi
 done
@@ -72,9 +73,8 @@ install -d -o root -g root -m 0755 \
 install -d -o root -g root -m 0700 /run/ryot-sandboxd
 install -o root -g root -m 0600 /dev/null /run/ryot-sandboxd/.lock
 install -o root -g root -m 0555 "$sidecar" /home/ryot/sandboxd/ryot-sandboxd
-for tier in core data full; do
-	install -o root -g root -m 0444 "$snapshots/$tier.snap" \
-		"/home/ryot/sandboxd/snapshots/$tier.snap"
+for file in "${snapshot_files[@]}"; do
+	install -o root -g root -m 0444 "$snapshots/$file" "/home/ryot/sandboxd/snapshots/$file"
 done
 install -o root -g root -m 0755 "$launcher" /usr/local/libexec/ryot-sandbox-launcher
 # uutils coreutils install drops special mode bits, so set and verify setuid separately.

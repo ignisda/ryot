@@ -30,7 +30,8 @@ mod linux {
     const SNAPSHOT_PATH: &CStr = c"/home/ryot/sandboxd/snapshots";
     const LAUNCHER_PATH: &CStr = c"/usr/local/libexec/ryot-sandbox-launcher";
     const ATTESTATION_PATH: &CStr = c"/run/ryot-sandboxd";
-    const SNAPSHOT_FILES: [&CStr; 3] = [c"core.snap", c"data.snap", c"full.snap"];
+    const SNAPSHOT_FILES: [&CStr; 4] =
+        [c"core.snap", c"data.snap", c"full.snap", c"snapshots.json"];
     const LAUNCH_FLAGS: [&str; 8] = [
         "--generation",
         "--tier",
