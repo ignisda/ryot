@@ -15,6 +15,22 @@ pub const OP_INVENTORY: &str = include_str!("../ops.inventory");
 
 const URL_BYTES: usize = 1 << 20;
 
+/// Names the code a snapshot was built with. A snapshot refers to native functions by position, so
+/// loading one into other code would call the wrong functions.
+pub fn identity() -> String {
+    let sources = [
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        include_str!("surface.rs"),
+        BOOTSTRAP_JS,
+        FULL_JS,
+        OP_INVENTORY,
+        include_str!("../Cargo.toml"),
+        include_str!("../Cargo.lock"),
+    ];
+    crate::sha256::hex(sources.join("\0").as_bytes())
+}
+
 pub fn op_inventory() -> impl Iterator<Item = (bool, &'static str)> {
     OP_INVENTORY
         .lines()

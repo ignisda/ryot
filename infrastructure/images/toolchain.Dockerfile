@@ -8,7 +8,7 @@ FROM rust AS sandbox-dependencies
 ENV CARGO_TARGET_DIR=/opt/ryot-sandbox/target
 WORKDIR /opt/ryot-sandbox
 COPY kernel/sandbox/native/Cargo.toml kernel/sandbox/native/Cargo.lock kernel/sandbox/native/rust-toolchain.toml ./
-RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs && echo 'fn main() {}' > build.rs && \
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs && \
     cargo build --release --locked && cargo build --tests --locked && \
     cargo clean --release --package ryot-sandboxd && cargo clean --package ryot-sandboxd
 

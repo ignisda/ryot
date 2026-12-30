@@ -1,8 +1,3 @@
-#[path = "src/sha256.rs"]
-mod sha256;
-#[path = "src/surface.rs"]
-mod surface;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -13,7 +8,10 @@ use deno_core::{
     PollEventLoopOptions, ResolutionKind, RuntimeOptions,
 };
 use deno_error::JsErrorBox;
-use serde_json::{Value, json};
+use ryot_sandboxd::protocol::Tier;
+use ryot_sandboxd::snapshots::publish;
+use ryot_sandboxd::surface;
+use serde_json::Value;
 
 const TRUSTED_RUNNER_SPECIFIER: &str = "ryot-bootstrap:/runner.mjs";
 
@@ -103,7 +101,7 @@ fn build_snapshot(
     payload: &Path,
     imports: BTreeMap<String, String>,
     modules: &[String],
-    tier: &str,
+    tier: Tier,
 ) -> Vec<u8> {
     let tokio = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -122,7 +120,7 @@ fn build_snapshot(
     runtime
         .execute_script("ryot:bootstrap", surface::BOOTSTRAP_JS)
         .expect("bootstrap");
-    if tier == "full" {
+    if tier == Tier::Full {
         runtime
             .execute_script("ryot:full", surface::FULL_JS)
             .expect("full surface");
@@ -141,15 +139,11 @@ fn build_snapshot(
 }
 
 fn main() {
-    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
-    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("out dir"));
-    let payload = manifest_dir.join("payload");
-    for input in ["payload", "js", "ops.inventory", "src/surface.rs"] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            manifest_dir.join(input).display()
-        );
-    }
+    let arguments: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let [payload, output] = arguments.as_slice() else {
+        eprintln!("usage: ryot-sandbox-snapshots <payload-directory> <output-directory>");
+        std::process::exit(64);
+    };
 
     let metadata = read_json(&payload.join("runtime-metadata.json"));
     let mut dependencies: BTreeMap<_, _> = metadata["dependencies"]
@@ -165,14 +159,13 @@ fn main() {
         .collect();
     let tier_additions = read_json(&payload.join("snapshot-tiers.json"));
     let tier_additions = tier_additions.as_array().expect("snapshot tier additions");
-    let tiers = ["core", "data", "full"];
-    assert_eq!(tier_additions.len(), tiers.len(), "snapshot tier count");
+    assert_eq!(tier_additions.len(), Tier::ALL.len(), "snapshot tier count");
 
-    let mut manifest = serde_json::Map::new();
+    let mut snapshots = Vec::new();
     let mut imports = BTreeMap::new();
     let mut modules = Vec::new();
-    for (tier, additions) in tiers.into_iter().zip(tier_additions) {
-        assert_eq!(additions["tier"], tier, "snapshot tier order");
+    for (tier, additions) in Tier::ALL.into_iter().zip(tier_additions) {
+        assert_eq!(additions["tier"], tier.as_str(), "snapshot tier order");
         for name in additions["modules"]
             .as_array()
             .expect("snapshot tier modules")
@@ -195,26 +188,12 @@ fn main() {
             }
             modules.push(target);
         }
-        let snapshot = build_snapshot(&payload, imports.clone(), &modules, tier);
-        let file = format!("{tier}.snap");
-        std::fs::write(out_dir.join(&file), &snapshot).expect("write snapshot");
-        let digest = sha256::hex(&snapshot);
-        manifest.insert(
-            tier.to_owned(),
-            json!({
-                "file": file,
-                "sha256": digest,
-                "imports": imports,
-            }),
-        );
+        let snapshot = build_snapshot(payload, imports.clone(), &modules, tier);
+        snapshots.push((tier, snapshot, imports.clone()));
     }
     assert!(
         dependencies.is_empty(),
         "runtime dependencies without a snapshot tier: {dependencies:?}"
     );
-    std::fs::write(
-        out_dir.join("snapshots.json"),
-        serde_json::to_vec_pretty(&manifest).expect("manifest"),
-    )
-    .expect("write manifest");
+    publish(output, snapshots).unwrap_or_else(|error| panic!("{}: {error}", output.display()));
 }
