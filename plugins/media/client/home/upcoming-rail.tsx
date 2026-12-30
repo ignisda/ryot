@@ -79,6 +79,7 @@ const upcomingTiles = (
 			const more = onePerTitle ? (totals.get(entity.id) ?? 1) - 1 : 0;
 			return {
 				item: entity,
+				actions: "menu",
 				key: occurrence.key,
 				aspect: show ? "wide" : mediaAspectOf(entity.schemaSlug),
 				art: show ? (occurrence.image ?? entity.backdrop ?? entity.image ?? undefined) : undefined,

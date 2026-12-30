@@ -31,6 +31,7 @@ export function TrendingRail(props: { readonly placement?: HomeRailPlacement }) 
 				trending.items.map((item) => ({
 					item,
 					key: item.id,
+					actions: "menu",
 					aspect: mediaAspectOf(item.schemaSlug),
 					isInMediaLibrary: item.isInMediaLibrary,
 				}))

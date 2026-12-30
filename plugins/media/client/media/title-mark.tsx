@@ -36,6 +36,10 @@ import {
 	updateMark,
 } from "./activity-log/title-mark";
 
+export type MenuTitle = Pick<MarkableTitle, "id" | "name"> & {
+	readonly state: null | MarkableTitle["state"];
+};
+
 type TitleProps = { readonly title: MarkableTitle; readonly logger: MediaActivityProfile };
 
 const useTitleMark = () => {
@@ -47,7 +51,6 @@ const useTitleMark = () => {
 	};
 };
 
-/** The round check on a title: one press marks its next episode, or the whole title. */
 export function TitleCheck(props: TitleProps & { readonly tone?: "glass" | "plain" }) {
 	const { title } = props;
 	const { text, local } = useMediaCopy();
@@ -80,7 +83,11 @@ const addToCollection = createRyotMutation<{ readonly entityId: string }, void>(
 	({ input, client }) => client.screens.addToCollection(input).pipe(Effect.asVoid),
 );
 
-export function TitleCardMenu(props: TitleProps & { readonly tone?: "ghost" | "glass" }) {
+export function TitleCardMenu(props: {
+	readonly title: MenuTitle;
+	readonly tone?: "ghost" | "glass";
+	readonly logger: MediaActivityProfile;
+}) {
 	const { title, logger } = props;
 	const text = useMediaMessages();
 	const { item: backlog } = useTitleBacklogItem(title);
@@ -147,8 +154,7 @@ export function TitleBacklogButton(props: { readonly title: MarkableTitle }) {
 	);
 }
 
-/** Adds an untracked title to the backlog; there is nothing to offer for any other. */
-export function useTitleBacklogItem(title: undefined | MarkableTitle) {
+export function useTitleBacklogItem(title: undefined | MenuTitle) {
 	const { local } = useMediaCopy();
 	const { save, failed, pending } = useTitleMark();
 	const mark = title?.state === "untracked" ? backlogMark(title.id) : undefined;

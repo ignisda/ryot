@@ -41,7 +41,7 @@ import type { MarkableTitle } from "./activity-log/title-mark";
 import { mediaDateLabel } from "./date";
 import { MediaLibraryTitle } from "./library-title";
 import { mediaCountLabel } from "./summary-state";
-import { TitleCardMenu, TitleCheck } from "./title-mark";
+import { type MenuTitle, TitleCardMenu, TitleCheck } from "./title-mark";
 
 export type MediaPresentationViewData<Data> = Data & {
 	readonly batchAssets: readonly ManagedAssetLocator[];
@@ -135,24 +135,32 @@ const prepareMediaPresentationRows = <Data extends MediaSavedViewPresentationSub
 	return Object.fromEntries(rows.map((row) => [row.id, { ...row, batchAssets }]));
 };
 
+export type MediaCardTarget =
+	| { readonly actions: "menu"; readonly item: MenuTitle }
+	| { readonly actions: "progress"; readonly item: MarkableTitle };
+
 type MediaTitleStatus = { readonly label: string; readonly tracked: boolean };
 
 type MediaMarks = { readonly title: MarkableTitle; readonly logger: MediaActivityProfile };
 
 export function MediaCardActions(props: {
+	readonly name: string;
 	readonly className: string;
-	readonly title: MarkableTitle;
+	readonly target: MediaCardTarget;
 	readonly logger: MediaActivityProfile;
 }) {
-	const { title, logger } = props;
+	const { name, target, logger } = props;
+	const { id, state } = target.item;
 	return (
 		<div className={clsx("pointer-events-none absolute inset-x-0 top-0", props.className)}>
 			<div className="pointer-events-auto absolute top-1.5 right-1.5">
-				<TitleCardMenu tone="glass" title={title} logger={logger} />
+				<TitleCardMenu tone="glass" logger={logger} title={{ id, name, state }} />
 			</div>
-			<div className="pointer-events-auto absolute right-1.5 bottom-1.5">
-				<TitleCheck tone="glass" title={title} logger={logger} />
-			</div>
+			{target.actions === "menu" ? null : (
+				<div className="pointer-events-auto absolute right-1.5 bottom-1.5">
+					<TitleCheck tone="glass" logger={logger} title={{ ...target.item, name }} />
+				</div>
+			)}
 		</div>
 	);
 }
@@ -260,7 +268,12 @@ function MediaCardContent<Data extends MediaSavedViewPresentationSubject>(props:
 						<MediaEntityArtwork layout="grid" data={props.data} aspect={props.aspect} />
 					</PluginLink>
 					{props.marks === undefined ? null : (
-						<MediaCardActions className="bottom-0" {...props.marks} />
+						<MediaCardActions
+							className="bottom-0"
+							logger={props.marks.logger}
+							name={props.marks.title.name}
+							target={{ actions: "progress", item: props.marks.title }}
+						/>
 					)}
 				</div>
 				<MediaPresentationTitle

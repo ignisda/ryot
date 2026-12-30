@@ -65,6 +65,7 @@ function EntitledSuggestionsRail(props: { readonly placement: undefined | HomeRa
 				suggestions.items.map((item) => ({
 					item,
 					key: item.id,
+					actions: "menu",
 					aspect: mediaAspectOf(item.schemaSlug),
 				}))
 			}

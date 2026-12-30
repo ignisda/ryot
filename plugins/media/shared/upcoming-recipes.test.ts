@@ -9,6 +9,7 @@ import { upcomingRecipe } from "./upcoming-recipes";
 const identity = (id: string, schemaSlug: string) => ({
 	id,
 	schemaSlug,
+	state: null,
 	image: null,
 	backdrop: null,
 	restriction: null,

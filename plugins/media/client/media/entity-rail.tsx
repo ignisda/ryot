@@ -15,10 +15,10 @@ import { Children, type ReactNode } from "react";
 import { mediaActivityProfile } from "../../shared/media-activity-profiles";
 import type { MediaImageAsset } from "../../shared/media-image";
 import { useMediaCopy, useMediaMessages } from "../messages";
-import type { MarkableTitle } from "./activity-log/title-mark";
 import {
 	mediaArtworkClass,
 	MediaCardActions,
+	type MediaCardTarget,
 	mediaRailWidthClass,
 	type MediaSavedViewPresentationSubject,
 } from "./entity-presentation";
@@ -26,6 +26,9 @@ import { MediaLibraryTitle } from "./library-title";
 import { MediaOverviewSection } from "./primitives";
 import { type MediaSyncCounts, mediaSyncCounts } from "./sync-counts";
 
+export type MediaActionTile = MediaCardTarget & {
+	readonly item: { readonly schemaSlug: string } & MediaSavedViewPresentationSubject;
+};
 export type MediaRailStatus =
 	| { readonly kind: "ready" }
 	| { readonly kind: "pending" }
@@ -133,21 +136,23 @@ export function MediaEntityRailSection<
 	);
 }
 
-export function MediaEntityTile(props: {
-	readonly aspect: EntityArtworkShape;
-	readonly art?: undefined | MediaImageAsset;
-	readonly isInMediaLibrary?: boolean | undefined;
-	readonly item: MediaSavedViewPresentationSubject;
-	readonly lines?: undefined | readonly (string | undefined)[];
-	/** Set to offer the title's marks and menu on its artwork. */
-	readonly markable?: undefined | (MarkableTitle & { readonly schemaSlug: string });
-}) {
+export function MediaEntityTile(
+	props: (
+		| MediaActionTile
+		| { readonly actions?: undefined; readonly item: MediaSavedViewPresentationSubject }
+	) & {
+		readonly aspect: EntityArtworkShape;
+		readonly art?: undefined | MediaImageAsset;
+		readonly isInMediaLibrary?: boolean | undefined;
+		readonly lines?: undefined | readonly (string | undefined)[];
+	},
+) {
 	const { compact } = useRyotViewport();
 	const { item } = props;
 	const text = useMediaMessages();
 	const art = props.art ?? item.image ?? undefined;
 	const name = useEntityName()(item);
-	const logger = props.markable && mediaActivityProfile(props.markable.schemaSlug);
+	const logger = props.actions && mediaActivityProfile(props.item.schemaSlug);
 	const artworkClass = mediaArtworkClass({ compact, layout: "rail", aspect: props.aspect });
 	const link = (
 		<PluginLink
@@ -155,7 +160,7 @@ export function MediaEntityTile(props: {
 			aria-label={text("common.open-named", { name })}
 			aria-description={props.isInMediaLibrary ? text("library.in-library") : undefined}
 			className={clsx(
-				props.markable === undefined && liftClass,
+				logger === undefined && liftClass,
 				"group flex flex-col gap-2 rounded-md focus-visible:outline-2 focus-visible:outline-accent",
 				mediaRailWidthClass({ compact, aspect: props.aspect }),
 			)}
@@ -184,16 +189,12 @@ export function MediaEntityTile(props: {
 			)}
 		</PluginLink>
 	);
-	return props.markable === undefined || logger === undefined ? (
+	return props.actions === undefined || logger === undefined ? (
 		link
 	) : (
 		<div className={clsx("relative", liftClass)}>
 			{link}
-			<MediaCardActions
-				logger={logger}
-				className={artworkClass}
-				title={{ ...props.markable, name }}
-			/>
+			<MediaCardActions name={name} target={props} logger={logger} className={artworkClass} />
 		</div>
 	);
 }

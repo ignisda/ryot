@@ -3,11 +3,12 @@ import { afterEach, describe, expect } from "bun:test";
 import type { PluginExecutionRequest } from "@ryot-io/contract/modules/ryotql/request";
 import type { EntityWatch, RyotClientError } from "@ryot-io/plugin-client-sdk";
 import { useLocalToday } from "@ryot-io/plugin-client-sdk/react";
+import { createTestBackgroundSubmissions } from "@ryot-io/plugin-client-sdk/testing";
 import { DateTime, Effect } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { bindRecipe } from "@ryot-io/ryotql-recipes/test-utils";
 import { it } from "@ryot-io/testing/effect-test";
-import { getByRole, getByText, waitFor } from "@testing-library/dom";
+import { getByRole, getByText, queryByRole, waitFor } from "@testing-library/dom";
 
 import {
 	podcastEpisodicKindConfig,
@@ -37,6 +38,7 @@ import {
 } from "../../tests/client/test-support";
 import { ContinueRail } from "./continue-rail";
 import { SuggestionsRail } from "./suggestions-rail";
+import { TrendingRail } from "./trending-rail";
 import { UpcomingRail } from "./upcoming-rail";
 
 const noopAdapter = { query: () => Effect.succeed({}) };
@@ -190,6 +192,7 @@ describe("ContinueRail", () => {
 		);
 
 		const feature = view.container.querySelector('a[aria-label="Open Severance"]')?.parentElement;
+		expect(getByRole(view.container, "button", { name: "Mark as watched, Heat" })).toBeDefined();
 		expect(feature?.textContent).toContain("Trojan's Horse");
 		expect(feature?.parentElement?.textContent).toContain("Mark S2 · E5 watched");
 		expect(tileLines(view.container).slice(1)).toEqual([
@@ -277,6 +280,7 @@ const upcomingEpisodic = (
 	id: identity.id,
 	rows: episodes.map(({ id, image, ...episode }) => ({
 		backdrop: null,
+		state: "in_progress",
 		...identity,
 		...episode,
 		occurrenceId: id,
@@ -293,6 +297,7 @@ const upcomingShow = (total: number, episodes: readonly ReturnType<typeof upcomi
 const upcomingAnime = (id: string, name: string, airings: readonly string[]) => ({
 	...mediaIdentity(id, name, "anime"),
 	backdrop: null,
+	state: "in_progress",
 	total: airings.length,
 	occurrences: includeResult(
 		airings.map((airingAt, index) => ({ airingAt, episodeNumber: index + 4 })),
@@ -325,6 +330,7 @@ describe("UpcomingRail", () => {
 					{
 						...mediaIdentity("movie-1", "Dune", "movie"),
 						backdrop: null,
+						state: "in_progress",
 						publishDate: "2026-10-05",
 					},
 				],
@@ -370,6 +376,7 @@ describe("UpcomingRail", () => {
 				{
 					...mediaIdentity("anime-1", "Frieren", "anime"),
 					backdrop: null,
+					state: "in_progress",
 					publishDate: "2026-09-27",
 				},
 			],
@@ -380,6 +387,9 @@ describe("UpcomingRail", () => {
 		);
 
 		expect(tileLines(view.container)).toEqual([["Open Frieren", "Frieren", "Sunday · +1 more"]]);
+		clickRyotElement(getByRole(view.container, "button", { name: "More actions for Frieren" }));
+		expect(getByRole(document.body, "menuitem", { name: "Log activity" })).toBeDefined();
+		expect(queryByRole(document.body, "menuitem", { name: "Add to backlog" })).toBeNull();
 		view.unmount();
 	});
 
@@ -426,6 +436,14 @@ const respondWith =
 	(queries) =>
 		Effect.succeed({ data: Object.fromEntries(queries.map((name) => [name, data[name]])) });
 
+const trending = (id: string, name: string, isInMediaLibrary: boolean) => ({
+	...mediaIdentity(id, name, "movie"),
+	rank: 1,
+	state: null,
+	isInMediaLibrary,
+	fetchedAt: "2026-09-24T10:00:00.000Z",
+});
+
 describe("lazily queried rails", () => {
 	it.live("hides suggestions without Pro and never queries them", () =>
 		Effect.gen(function* () {
@@ -451,17 +469,47 @@ describe("lazily queried rails", () => {
 		}),
 	);
 
-	it.live("titles suggestions after the completion they come from and watches both", () =>
+	it.live("distinguishes new Trending titles from pending library titles", () =>
 		Effect.gen(function* () {
-			const interests: EntityWatch[] = [];
 			const view = mountRyotClient(
 				respondingAdapter(
 					respondWith({
-						source: rows([mediaIdentity("movie-1", "Heat", "movie")]),
-						items: rows([mediaIdentity("movie-2", "Collateral", "movie")]),
+						trending: rows([
+							trending("movie-1", "Heat", false),
+							trending("movie-2", "Arrival", true),
+						]),
 					}),
-					interests,
 				),
+				<TrendingRail />,
+			);
+			const menu = yield* Effect.promise(() =>
+				waitFor(() => getByRole(view.container, "button", { name: "More actions for Heat" })),
+			);
+			clickRyotElement(menu);
+			expect(getByRole(document.body, "menuitem", { name: "Add to backlog" })).toBeDefined();
+			clickRyotElement(menu);
+			clickRyotElement(getByRole(view.container, "button", { name: "More actions for Arrival" }));
+			expect(getByRole(document.body, "menuitem", { name: "Log activity" })).toBeDefined();
+			expect(queryByRole(document.body, "menuitem", { name: "Add to backlog" })).toBeNull();
+			view.unmount();
+		}),
+	);
+
+	it.live("watches both titles and adds the suggestion to the backlog", () =>
+		Effect.gen(function* () {
+			const interests: EntityWatch[] = [];
+			const background = createTestBackgroundSubmissions(() => Effect.succeed("submission-1"));
+			const view = mountRyotClient(
+				{
+					...background.adapter,
+					...respondingAdapter(
+						respondWith({
+							source: rows([mediaIdentity("movie-1", "Heat", "movie")]),
+							items: rows([mediaIdentity("movie-2", "Collateral", "movie")]),
+						}),
+						interests,
+					),
+				},
 				<SuggestionsRail />,
 			);
 			yield* Effect.promise(() =>
@@ -475,6 +523,20 @@ describe("lazily queried rails", () => {
 				foreground: [],
 				visible: ["movie-1", "movie-2"],
 			});
+			expect(
+				queryByRole(view.container, "button", { name: "Mark as watched, Collateral" }),
+			).toBeNull();
+			clickRyotElement(
+				getByRole(view.container, "button", { name: "More actions for Collateral" }),
+			);
+			clickRyotElement(getByRole(document.body, "menuitem", { name: "Add to backlog" }));
+			yield* Effect.promise(() =>
+				waitFor(() =>
+					expect(background.requests[0]?.input).toMatchObject({
+						entry: { kind: "status", status: "backlog", entityId: "movie-2" },
+					}),
+				),
+			);
 			view.unmount();
 		}),
 	);

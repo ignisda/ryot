@@ -58,6 +58,7 @@ import {
 	episodeReleaseTime,
 	episodicEpisodeQuery,
 	type EpisodicKindConfig,
+	EpisodicLifecycleStateSchema,
 	occursAt,
 	podcastEpisodicKindConfig,
 	publishDate,
@@ -92,7 +93,8 @@ const upcomingParameters = parameters({
 type UpcomingInput = { readonly reference: PluginIdentityReference };
 const TITLE_LIMIT = 20;
 const lastDay = dateAdd(reportingToday, upcomingParameters.value("daysAhead"), "day");
-const upcomingEntitySelection = (entity: Table) => ({
+const upcomingEntitySelection = (entity: Table, lifecycleState: ScalarExpression) => ({
+	state: selectedField(lifecycleState, Schema.NullOr(EpisodicLifecycleStateSchema)),
 	...syncedMediaPresentationSelection(entity),
 	backdrop: selectedField(
 		mediaImageOfPurpose(entity, "backdrop"),
@@ -123,6 +125,7 @@ const windowEpisodes = (config: EpisodicKindConfig, input: UpcomingInput) => {
 		parent,
 		episode,
 		position: scope.position,
+		lifecycleState: follow.lifecycleState,
 		joins: [
 			...scope.joins,
 			join("inner", parent, eq(scope.parentId, column(parent, "id"))),
@@ -142,8 +145,8 @@ const windowEpisodes = (config: EpisodicKindConfig, input: UpcomingInput) => {
 	};
 };
 
-const episodeSelection = (parent: Table, episode: Table) => ({
-	...upcomingEntitySelection(parent),
+const episodeSelection = (parent: Table, episode: Table, lifecycleState: ScalarExpression) => ({
+	...upcomingEntitySelection(parent, lifecycleState),
 	occurrenceId: selectedField(column(episode, "id"), Schema.String),
 	releaseDay: selectedField(episodeReleaseDay(episode), IsoDateString),
 	onePerTitle: selectedField(upcomingParameters.value("onePerTitle"), Schema.Boolean),
@@ -160,12 +163,12 @@ const episodeSelection = (parent: Table, episode: Table) => ({
 });
 
 const episodicEpisodes = (config: EpisodicKindConfig, input: UpcomingInput) => {
-	const { joins, where, parent, episode, position } = windowEpisodes(config, input);
+	const { joins, where, parent, episode, position, lifecycleState } = windowEpisodes(config, input);
 	return selectedRows(episode, {
 		joins,
 		where,
 		limit: WINDOW_EPISODE_LIMIT,
-		selection: episodeSelection(parent, episode),
+		selection: episodeSelection(parent, episode, lifecycleState),
 		orderBy: [
 			...episodeReleaseOrder(episode),
 			...position.map((value) => ascending(value)),
@@ -283,7 +286,7 @@ const animeTitles = (input: UpcomingInput) => {
 			jsonArrayExists(airingSchedule(anime), inWindow),
 		),
 		selection: {
-			...upcomingEntitySelection(anime),
+			...upcomingEntitySelection(anime, follow.lifecycleState),
 			onePerTitle: selectedField(upcomingParameters.value("onePerTitle"), Schema.Boolean),
 			total: selectedField(jsonArrayCount(airingSchedule(anime), inWindow), Schema.Finite),
 		},
@@ -324,7 +327,7 @@ const releaseTitles = (input: UpcomingInput) => {
 		joins: [follow.join],
 		orderBy: [ascending(date), ascending(column(entity, "id"))],
 		selection: {
-			...upcomingEntitySelection(entity),
+			...upcomingEntitySelection(entity, follow.lifecycleState),
 			publishDate: selectedField(propertyText(entity, "publishDate"), Schema.String),
 		},
 		where: and(

@@ -15,16 +15,15 @@ import { isValidElement, type ReactElement } from "react";
 
 import { mediaActivityProfile } from "../../shared/media-activity-profiles";
 import type { MediaImageAsset } from "../../shared/media-image";
-import { type MarkableTitle, titleProgress } from "../media/activity-log/title-mark";
-import {
-	mediaArtworkClass,
-	type MediaSavedViewPresentationSubject,
-} from "../media/entity-presentation";
-import { MediaEntityTile, MediaRailFrame } from "../media/entity-rail";
+import { titleProgress } from "../media/activity-log/title-mark";
+import { mediaArtworkClass } from "../media/entity-presentation";
+import { type MediaActionTile, MediaEntityTile, MediaRailFrame } from "../media/entity-rail";
 import { MediaLibraryTitle } from "../media/library-title";
 import { mediaSyncCounts } from "../media/sync-counts";
 import { TitleCardMenu, TitleLeadActions, useTitleLogForm } from "../media/title-mark";
 import { useMediaMessages } from "../messages";
+
+export type ProgressTile = Extract<HomeTile, { actions: "progress" }>;
 
 /**
  * Where a rail renders: under its own title on the Media screen, where an empty rail is left out,
@@ -33,18 +32,13 @@ import { useMediaMessages } from "../messages";
 export type HomeRailPlacement =
 	{ readonly kind: "screen" } | { readonly kind: "section"; readonly empty: Text | ReactElement };
 
-export type HomeTile = {
+export type HomeTile = MediaActionTile & {
 	readonly key: string;
-	/** Set to offer the title's marks and menu on its artwork. */
-	readonly markable?: HomeMarkable;
 	readonly aspect: EntityArtworkShape;
 	readonly art?: undefined | MediaImageAsset;
 	readonly isInMediaLibrary?: boolean | undefined;
-	readonly item: MediaSavedViewPresentationSubject;
 	readonly lines?: undefined | readonly (string | undefined)[];
 };
-
-type HomeMarkable = MarkableTitle & { readonly schemaSlug: string };
 
 function HomeRailEmpty(props: { readonly placement?: undefined | HomeRailPlacement }) {
 	if (props.placement?.kind !== "section") {
@@ -63,7 +57,7 @@ export function HomeRail<Data>(props: {
 	readonly result: RyotQueryResult<Data>;
 	readonly placement?: undefined | HomeRailPlacement;
 	readonly tiles: (data: Data) => readonly HomeTile[];
-	readonly feature?: undefined | ((data: Data) => HomeTile | undefined);
+	readonly feature?: undefined | ((data: Data) => undefined | ProgressTile);
 }) {
 	const { result } = props;
 	const titleHidden = props.placement?.kind === "section";
@@ -100,35 +94,26 @@ export function HomeRail<Data>(props: {
 					</>
 				}
 			>
-				{tiles.map((tile) => (
-					<MediaEntityTile
-						key={tile.key}
-						art={tile.art}
-						item={tile.item}
-						lines={tile.lines}
-						aspect={tile.aspect}
-						markable={tile.markable}
-						isInMediaLibrary={tile.isInMediaLibrary}
-					/>
+				{tiles.map(({ key, ...tile }) => (
+					<MediaEntityTile key={key} {...tile} />
 				))}
 			</MediaRailFrame>
 		</ManagedAssetProvider>
 	);
 }
 
-function HomeFeature(props: { readonly tile: HomeTile }) {
+function HomeFeature(props: { readonly tile: ProgressTile }) {
 	const { compact } = useRyotViewport();
 	const { tile } = props;
-	const { markable } = tile;
 	const text = useMediaMessages();
 	const art = tileArt(tile);
 	const name = useEntityName()(tile.item);
-	const logger = markable && mediaActivityProfile(markable.schemaSlug);
+	const logger = mediaActivityProfile(tile.item.schemaSlug);
 	const { form, openLog } = useTitleLogForm({ logger, entityId: tile.item.id });
-	const title = markable && { ...markable, name };
-	const progress = title === undefined ? 0 : titleProgress(title);
+	const title = { ...tile.item, name };
+	const progress = titleProgress(title);
 	const actions =
-		title === undefined || logger === undefined ? null : (
+		logger === undefined ? null : (
 			<div className={clsx("flex flex-wrap items-center gap-2", compact || "pt-1")}>
 				<TitleLeadActions title={title} logger={logger} onLog={openLog}>
 					<TitleCardMenu title={title} logger={logger} />

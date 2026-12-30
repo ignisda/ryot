@@ -217,6 +217,7 @@ describe("home gate", () => {
 								{
 									...mediaIdentity("arrival", "Arrival", "movie"),
 									rank: 1,
+									state: null,
 									isInMediaLibrary: false,
 									fetchedAt: "2026-09-24T10:00:00.000Z",
 								},

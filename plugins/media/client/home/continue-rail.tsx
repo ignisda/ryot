@@ -14,7 +14,7 @@ import { PLUGIN_PACKAGE_ID } from "../../shared/plugin-identity";
 import { mediaAspectOf } from "../../shared/schema-aspects";
 import { mediaProgressLabel } from "../media/activity-copy";
 import { type MediaText, useMediaMessages } from "../messages";
-import { HomeRail, type HomeRailPlacement, type HomeTile } from "./home-rail";
+import { HomeRail, type HomeRailPlacement, type ProgressTile } from "./home-rail";
 import { episodePositionLabel, resumeLabel } from "./labels";
 import { createHomeSectionQuery } from "./section-query";
 
@@ -74,10 +74,10 @@ export const libraryStateQuery = createHomeSectionQuery(
 	(data) => libraryEntries(data).map(({ item }) => item.id),
 );
 
-const plainTile = ({ item }: LibraryEntry): HomeTile => ({
+const plainTile = ({ item }: LibraryEntry): ProgressTile => ({
 	item,
 	key: item.id,
-	markable: item,
+	actions: "progress",
 	aspect: mediaAspectOf(item.schemaSlug),
 });
 
@@ -88,7 +88,7 @@ const continueTile = (
 	formatters: Formatters,
 	entry: LibraryEntry,
 	today: string,
-): HomeTile => {
+): ProgressTile => {
 	const base = plainTile(entry);
 	if (entry.kind === "flat") {
 		return { ...base, lines: [mediaProgressLabel({ text, formatters }, entry.item)] };

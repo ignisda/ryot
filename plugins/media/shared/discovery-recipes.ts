@@ -44,6 +44,8 @@ import {
 	mediaLibrarySelection,
 	type Table,
 } from "./entity-selections";
+import { librarySummary, ownLibraryLink } from "./library-summary";
+import { EpisodicLifecycleStateSchema } from "./lifecycle-expressions";
 import { followedMediaSchemaSlugs } from "./media-schema-slugs";
 import { catalogMessage } from "./messages.generated";
 
@@ -115,7 +117,10 @@ export const latestCompletionSuggestionsRecipe = (input: {
 	const target = table("entity", "target");
 	return defineRecipe({
 		map: ({ items, source: sourceRow }) =>
-			Result.succeed({ items: items.items, source: sourceRow ?? null }),
+			Result.succeed({
+				source: sourceRow ?? null,
+				items: items.items.map((item) => ({ ...item, state: "untracked" as const })),
+			}),
 		queries: {
 			source: selectedOptionalRow(source, {
 				orderBy: [ascending(column(source, "id"))],
@@ -168,7 +173,14 @@ export const trendingLatestMediaRecipe = (input: {
 	});
 	return defineRecipe({
 		parameters: inputParameters.schema,
-		map: ({ trending }) => Result.succeed(trending),
+		map: ({ trending }) =>
+			Result.succeed({
+				...trending,
+				items: trending.items.map((item) => ({
+					...item,
+					state: item.isInMediaLibrary ? item.state : ("untracked" as const),
+				})),
+			}),
 		queries: {
 			trending: selectedRows(relationship, {
 				limit: 100,
@@ -180,18 +192,22 @@ export const trendingLatestMediaRecipe = (input: {
 					ascending(column(target, "entitySchemaSlug")),
 					ascending(column(target, "id")),
 				],
-				selection: {
-					...syncedMediaPresentationSelection(target),
-					...mediaLibrarySelection(target),
-					rank: selectedField(rank, Schema.Finite),
-					fetchedAt: selectedField(fetchedAt, IsoDateString),
-				},
 				where: and(
 					relationshipSchemaPredicate(relationship, "media-trending", input.reference),
 					schemaOwnerPredicate(target, "entitySchemaPluginId", input.reference),
 					eq(fetchedAt, latestBatch),
 					isNotSexual(target),
 				),
+				selection: {
+					...syncedMediaPresentationSelection(target),
+					...mediaLibrarySelection(target),
+					rank: selectedField(rank, Schema.Finite),
+					fetchedAt: selectedField(fetchedAt, IsoDateString),
+					state: selectedField(
+						librarySummary(ownLibraryLink(target)).lifecycleState,
+						Schema.NullOr(EpisodicLifecycleStateSchema),
+					),
+				},
 			}),
 		},
 	});
