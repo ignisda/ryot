@@ -7,7 +7,7 @@ const args = process.argv.slice(2);
 const selected = args.some((arg) => arg.endsWith(".test.ts"));
 BunRuntime.runMain(
 	Effect.scoped(
-		takeSuiteTurn("alone").pipe(
+		takeSuiteTurn("one").pipe(
 			Effect.andThen(
 				runTests({ timeout: 150_000, args: selected ? args : ["tests/e2e", ...args] }),
 			),

@@ -2,7 +2,7 @@ import { availableParallelism } from "node:os";
 
 import { BunRuntime } from "@effect/platform-bun";
 import { runTests } from "@ryot-io/testing/runner";
-import { takeSuiteTurn } from "@ryot-io/testing/suite-turn";
+import { takeSuiteTurn, takeWorktreeTurn } from "@ryot-io/testing/suite-turn";
 import { Config, Effect, FileSystem, Option, Path, Result } from "effect";
 
 import setup, { prepareE2e } from "./global-setup";
@@ -75,7 +75,8 @@ if (library.length) {
 
 BunRuntime.runMain(
 	Effect.gen(function* () {
-		yield* takeSuiteTurn("alone");
+		yield* takeWorktreeTurn("e2e");
+		yield* takeSuiteTurn(isolated || requested.length === 0 ? "all" : "one");
 		const target = yield* Config.option(
 			Config.all({
 				url: Config.String("E2E_TARGET_URL"),

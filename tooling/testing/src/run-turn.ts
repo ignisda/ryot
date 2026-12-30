@@ -7,7 +7,7 @@ import { takeSuiteTurn } from "./suite-turn.js";
 
 BunRuntime.runMain(
 	Effect.scoped(
-		takeSuiteTurn("alone").pipe(
+		takeSuiteTurn("one").pipe(
 			Effect.andThen(runSuiteProcess({ env: process.env, command: process.argv.slice(2) })),
 		),
 	),

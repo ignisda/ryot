@@ -18,8 +18,8 @@ const PackageName = Schema.fromJsonString(Schema.Struct({ name: Schema.String })
 BunRuntime.runMain(
 	Effect.scoped(
 		Effect.gen(function* () {
-			yield* takeSuiteTurn("alone");
-			const workers = yield* testWorkers(4);
+			yield* takeSuiteTurn("one");
+			const workers = yield* testWorkers(process.argv.slice(2));
 			const { name } = yield* Schema.decodeEffect(PackageName)(
 				yield* Effect.promise(() => Bun.file("package.json").text()),
 			);

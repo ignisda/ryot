@@ -1,6 +1,6 @@
 import { Config, Effect, Option, Schema } from "effect";
 
-import { suiteTurnHeld } from "./suite-turn.js";
+import { suiteTurnHeld, suiteWorkers } from "./suite-turn.js";
 import { TestTimeout, testTimeout } from "./test-timeout.js";
 
 class TestRunError extends Schema.TaggedError<TestRunError, { readonly brand: unique symbol }>()(
@@ -19,15 +19,12 @@ const testShard = Effect.runSync(
 	),
 );
 
-export const testWorkers = Effect.fn(function* (
-	fallback: number,
-	args: ReadonlyArray<string> = process.argv.slice(2),
-) {
+export const testWorkers = Effect.fn(function* (args: ReadonlyArray<string>) {
 	const argument = args.findLast(
 		(value) => value === "--parallel" || value.startsWith("--parallel="),
 	);
 	if (argument === undefined) {
-		return fallback;
+		return suiteWorkers;
 	}
 	if (argument === "--parallel") {
 		return navigator.hardwareConcurrency;

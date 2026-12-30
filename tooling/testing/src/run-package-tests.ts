@@ -3,7 +3,7 @@ import { BunRuntime } from "@effect/platform-bun";
 import { Effect } from "effect";
 
 import { integrationTestVariable } from "./integration-test.js";
-import { runTests } from "./runner.js";
+import { runTests, testWorkers } from "./runner.js";
 import { takeSuiteTurn } from "./suite-turn.js";
 
 export const runPackageTests = (
@@ -80,6 +80,7 @@ export const runPackageTests = (
 			if (files.length === 0) {
 				return yield* Effect.die(new Error("No matching test files"));
 			}
+			const workers = options.workers ?? (yield* testWorkers(flags));
 			const env = integration ? { ...options.env, [integrationTestVariable]: "true" } : options.env;
 			for (const dom of [false, true]) {
 				const selected = files.filter((file) => file.endsWith(".tsx") === dom);
@@ -89,7 +90,7 @@ export const runPackageTests = (
 				const preloads = dom ? ["--preload", import.meta.resolve("./dom.ts")] : [];
 				yield* runTests({
 					env,
-					workers: options.workers,
+					workers,
 					args: [...flags, ...preloads, ...selected.map((file) => `./${file}`)],
 				});
 			}
@@ -98,11 +99,5 @@ export const runPackageTests = (
 	);
 
 if (import.meta.main) {
-	BunRuntime.runMain(
-		Effect.scoped(
-			takeSuiteTurn(process.argv.includes("--integration") ? "alone" : "shared").pipe(
-				Effect.andThen(runPackageTests()),
-			),
-		),
-	);
+	BunRuntime.runMain(Effect.scoped(takeSuiteTurn("one").pipe(Effect.andThen(runPackageTests()))));
 }

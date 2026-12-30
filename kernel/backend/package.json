@@ -77,7 +77,7 @@
 	"scripts": {
 		"fix": "ryot-fix",
 		"db:generate": "bun --bun drizzle-kit generate",
-		"test": "ryot-test --parallel=4 --timeout=120000",
+		"test": "ryot-test --timeout=120000",
 		"test:integration": "bun ./src/testing/run-database-tests.ts --timeout=120000",
 		"check": "ryot-check plugin-templates",
 		"test:memory": "bun ./src/testing/run-database-tests.ts src/modules/backups/streaming-memory.integration.test.ts --parallel=1 --timeout=120000 --rerun-each 3 --seed 42",

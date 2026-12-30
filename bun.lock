@@ -929,7 +929,7 @@
     "tooling/testing": {
       "name": "@ryot-io/testing",
       "bin": {
-        "ryot-alone": "./src/run-alone.ts",
+        "ryot-turn": "./src/run-turn.ts",
         "ryot-test": "./src/run-package-tests.ts",
       },
       "dependencies": {

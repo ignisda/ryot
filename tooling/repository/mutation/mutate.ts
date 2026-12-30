@@ -89,7 +89,7 @@ const program = Effect.gen(function* () {
 
 	const groups = yield* groupTests(tests);
 	const integration = groups.some(({ script }) => script === "test:integration");
-	yield* takeSuiteTurn(integration ? "alone" : "shared");
+	yield* takeSuiteTurn("all");
 	const databaseUrl = integration
 		? yield* postgresTestSetup({ label: "mutation", maxConnections: 1200 })
 		: undefined;
