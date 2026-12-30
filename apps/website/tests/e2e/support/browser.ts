@@ -32,7 +32,12 @@ export const openWebsiteBrowser = Effect.fn(function* () {
 		fromPromise(() => chromium.launch()),
 		(browserProcess) => fromPromise(() => browserProcess.close()).pipe(Effect.orDie),
 	);
-	const page = yield* fromPromise(() => browser.newPage());
+	const page = yield* Effect.acquireRelease(
+		fromPromise(() => browser.newPage()),
+		// A test can end while its page still loads, and closing the browser fails those requests.
+		(openPage) =>
+			fromPromise(() => openPage.unrouteAll({ behavior: "ignoreErrors" })).pipe(Effect.orDie),
+	);
 	yield* fromPromise(() =>
 		page.route("https://**/*", (route) => {
 			const url = new URL(route.request().url());
