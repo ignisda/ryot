@@ -123,7 +123,7 @@ const runFailure = (error: StampedSandboxExecutionError) => {
 	});
 };
 
-const withEventTimes = (
+const correctEventTimes = (
 	{ events, ...changes }: ChangeSet,
 	corrected: (time: string) => string,
 ): ChangeSet => {
@@ -200,15 +200,15 @@ export class OperationsService extends Context.Service<OperationsService>()(
 					resultIdentity === null
 						? unrecorded(result)
 						: keyedReceipt(keys, resultIdentity, PluginInvokeResult, result);
-				const dated =
+				const correctedChanges =
 					run.changes === undefined || submittedAt === undefined
 						? run.changes
-						: withEventTimes(run.changes, yield* correctDeviceTime(submittedAt));
+						: correctEventTimes(run.changes, yield* correctDeviceTime(submittedAt));
 				return yield* changes
 					.commit({
 						receipt,
-						changes: dated,
 						lane: "interactive",
+						changes: correctedChanges,
 						principal: input.principal,
 						executionId: input.executionId,
 						occurredAt: yield* sandboxStartedAt,
