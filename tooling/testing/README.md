@@ -77,7 +77,8 @@ that to the runner. A waiting suite says so, but Turbo hides that line until the
 
 A turn is a SQLite transaction on a `ryot-test-turn-<n>.sqlite` file in the Git directory, so it ends
 with its process and leaves nothing to clean up. The processes a suite starts share its turn. E2e runs in one
-worktree also wait for each other, because they assemble the server in the same folder.
+worktree also wait for each other, because they assemble the server in the same folder, and so do
+`ryot-turn` commands, because they share build folders.
 
 ## Finding what tests miss
 
