@@ -136,9 +136,9 @@ describe("Media sync checkpoints at scale", () => {
 						100,
 					);
 					for (const snapshot of ["/api/me", "/api/me/items-in-progress"]) {
-						expect(requests.filter(({ path }) => path === snapshot).length).toBeLessThanOrEqual(
-							runs.length,
-						);
+						const fetches = requests.filter(({ path }) => path === snapshot).length;
+						expect(fetches).toBeGreaterThanOrEqual(completedRuns.size);
+						expect(fetches).toBeLessThanOrEqual(runs.length);
 					}
 					yield* Console.log(
 						yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
