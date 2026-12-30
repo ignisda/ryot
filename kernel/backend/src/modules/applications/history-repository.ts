@@ -9,7 +9,7 @@ import { type Message, stampNamespace } from "@ryot-io/i18n/message";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { inArray, type SQL, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
 import type { DatabaseSession } from "#platform/db/session";
 
@@ -208,7 +208,7 @@ join entity x on x.id=s.at
 where s.depth=jsonb_array_length(s.path) and (x.user_id is null or x.user_id=${userId})
 group by s.key,s.path`;
 
-const recentRecordsQuery = (userId: UserId, trackerIds: readonly string[]) => sql`
+const recentRecordsQuery = (userId: UserId, trackerIds: readonly string[], now: SQL) => sql`
 with sources as (
 	select p.id,d.slug,array_agg(de.slug) as types
 	from plugin p
@@ -226,7 +226,7 @@ with sources as (
 		where e.user_id=${userId}
 			and e.event_schema_plugin_id=s.id
 			and e.event_schema_slug=s.slug
-			and e.occurred_at<=now()
+			and e.occurred_at<=${now}
 			and exists(select 1 from entity x where x.id=e.entity_id and x.entity_schema_slug=any(s.types))
 		order by e.occurred_at desc,e.created_at desc,e.id collate "C" desc
 		limit 12
@@ -234,16 +234,21 @@ with sources as (
 )
 select * from ${allRecords(
 	sql`${eventRecords(userId)} and e.id in (select id from candidates)`,
-	sql`${personalRecords(userId)} and ${inArray(sql`t.id`, trackerIds)} and e.occurred_at<=now()
+	sql`${personalRecords(userId)} and ${inArray(sql`t.id`, trackerIds)} and e.occurred_at<=${now}
 		order by e.occurred_at desc,e.id desc limit 32`,
 )}
 where href is not null and "occurredAt" is not null
 order by "sortTime" desc,key desc`;
 
 /** Items counted by scope on each of the last seven days, and over all of them where `date` is null. */
-const weekCountsQuery = (userId: UserId, trackerIds: readonly string[], zone: TimeZone) => sql`
+const weekCountsQuery = (
+	userId: UserId,
+	trackerIds: readonly string[],
+	zone: TimeZone,
+	now: SQL,
+) => sql`
 with dates as (
-	select (now() at time zone ${zone})::date-i as day from generate_series(0,6) i
+	select (${now} at time zone ${zone})::date-i as day from generate_series(0,6) i
 ), event_items as (
 	select
 		case
@@ -266,8 +271,8 @@ with dates as (
 	where ${pluginIsAvailable}
 		and (${unknownDate}) is distinct from 'true'
 		and e.user_id=${userId}
-		and e.occurred_at>=now()-interval '8 days'
-		and e.occurred_at<=now()
+		and e.occurred_at>=${now}-interval '8 days'
+		and e.occurred_at<=${now}
 		and (x.user_id is null or x.user_id=${userId})
 		and d.history is not null
 		and (d.history->>'component') is distinct from 'true'
@@ -278,7 +283,7 @@ with dates as (
 		null::jsonb as name,
 		e.id as item
 	from personal_entry e
-	where e.user_id=${userId} and e.occurred_at<=now() and ${inArray(sql`e.tracker_id`, trackerIds)}
+	where e.user_id=${userId} and e.occurred_at<=${now} and ${inArray(sql`e.tracker_id`, trackerIds)}
 ), items as (
 	select day,scope,name,item from event_items
 	union all
@@ -366,9 +371,10 @@ export const historyRepository = (session: DatabaseSession["Service"]) => {
 		zone: TimeZone,
 	) {
 		const limit = 6;
+		const now = sql`${(yield* DateTime.nowAsDate).toISOString()}::timestamptz`;
 		const seen = new Set<string>();
 		const rows = yield* session.run((db) =>
-			db.execute<Occurrence>(recentRecordsQuery(userId, trackerIds), "objects"),
+			db.execute<Occurrence>(recentRecordsQuery(userId, trackerIds, now), "objects"),
 		);
 		const partOf = yield* partOfNames(userId, rows);
 		const moments: Moment[] = [];
@@ -420,7 +426,7 @@ export const historyRepository = (session: DatabaseSession["Service"]) => {
 				date: null | string;
 				scope: null | string;
 				name: null | HistoryRow["label"];
-			}>(weekCountsQuery(userId, trackerIds, zone), "objects"),
+			}>(weekCountsQuery(userId, trackerIds, zone, now), "objects"),
 		);
 		const days = new Map<string, { date: string; count: number }>();
 		const totals = new Map<string, { count: number; label: HistoryRow["label"] }>();

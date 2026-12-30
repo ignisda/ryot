@@ -5,8 +5,8 @@ import { UserId } from "@ryot-io/contract/schema/brands";
 import { UTC } from "@ryot-io/contract/schema/time-zone";
 import { assert } from "@ryot-io/testing/assert";
 import { withLayer } from "@ryot-io/testing/effect-test";
-import { sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
 	installRevisionPackage,
@@ -19,6 +19,9 @@ import * as tables from "#schema/tables/combined";
 import { historyRepository } from "./history-repository";
 
 const owner = UserId.make("owner");
+
+const occurredAt = "2100-01-02T00:30:00.000Z";
+const at = DateTime.toDateUtc(DateTime.makeUnsafe(occurredAt));
 
 const tracker: TrackerDefinition = {
 	id: "log",
@@ -38,14 +41,6 @@ const tracker: TrackerDefinition = {
 /** An event on a plugin's item, which is part of another one, and an entry in the owner's tracker. */
 const recordHistory = Effect.fn(function* () {
 	const session = yield* DatabaseSession;
-	const [clock] = yield* session.run((db) =>
-		db.execute<{ now: string }>(
-			sql`select to_char(now() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as now`,
-			"objects",
-		),
-	);
-	assert(clock);
-	const at = DateTime.toDateUtc(DateTime.makeUnsafe(clock.now));
 	const plugin = revisionPackage("sample");
 	const [entitySchema] = plugin.manifest.entitySchemas;
 	assert(entitySchema);
@@ -150,15 +145,17 @@ const recordHistory = Effect.fn(function* () {
 				});
 		}),
 	);
-	return { pluginId, occurredAt: clock.now };
+	return pluginId;
 });
 
 withLayer(revisionDatabaseLayer).effect(
-	"lists events with their sentence's nested properties beside personal entries",
+	"lists events with their sentence's nested properties beside personal entries, up to the server's time",
 	() =>
 		Effect.gen(function* () {
-			const history = historyRepository(yield* DatabaseSession);
-			const { pluginId, occurredAt } = yield* recordHistory();
+			const session = yield* DatabaseSession;
+			const history = historyRepository(session);
+			yield* TestClock.setTime(at.getTime());
+			const pluginId = yield* recordHistory();
 			const entry = {
 				occurredAt,
 				title: "Own",
@@ -191,7 +188,20 @@ withLayer(revisionDatabaseLayer).effect(
 				nextCursor: null,
 				entries: [entry, event],
 			});
-			const { recent, totals } = yield* history.journalMoments(
+			yield* session.run((db) =>
+				db
+					.insert(tables.event)
+					.values({
+						id: "later",
+						userId: owner,
+						properties: {},
+						entityId: "parent",
+						eventSchemaSlug: "checked",
+						eventSchemaPluginId: pluginId,
+						occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe("2100-01-02T00:31:00.000Z")),
+					}),
+			);
+			const { days, recent, totals } = yield* history.journalMoments(
 				owner,
 				new Map([[`t:${tracker.id}`, "Checks"]]),
 				[tracker.id],
@@ -201,6 +211,7 @@ withLayer(revisionDatabaseLayer).effect(
 				{ row: entry, icon: "list", itemIds: [null] },
 				{ icon: "box", itemIds: ["item"], row: { ...event, localDate: occurredAt.slice(0, 10) } },
 			]);
+			expect(days?.at(-1)).toEqual({ count: 1, date: "2100-01-02" });
 			expect(totals).toEqual([{ count: 1, label: { key: "test.total", namespace: pluginId } }]);
 		}),
 );
