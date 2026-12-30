@@ -7,8 +7,8 @@ import { takeSuiteTurn, takeWorktreeTurn } from "./suite-turn.js";
 
 BunRuntime.runMain(
 	Effect.scoped(
-		takeWorktreeTurn("run-turn").pipe(
-			Effect.andThen(takeSuiteTurn("one")),
+		takeSuiteTurn("one").pipe(
+			Effect.andThen(takeWorktreeTurn("run-turn")),
 			Effect.andThen(runSuiteProcess({ env: process.env, command: process.argv.slice(2) })),
 		),
 	),
