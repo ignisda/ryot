@@ -68,7 +68,11 @@ const program = Effect.gen(function* () {
 			),
 			fs
 				.watch(sandboxSnapshots)
-				.pipe(Stream.filter((event) => path.basename(event.path) === "snapshots.json")),
+				.pipe(
+					Stream.filter(
+						(event) => event._tag !== "Remove" && path.basename(event.path) === "snapshots.json",
+					),
+				),
 		],
 		{ concurrency: "unbounded" },
 	).pipe(Stream.debounce("500 millis"), Stream.runHead, Effect.andThen(assemble));
