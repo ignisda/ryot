@@ -17,7 +17,11 @@ import {
 	mediaReference,
 	utcDay,
 } from "../../tests/media-database";
-import { loadDueTargets } from "./media-monitoring-ryotql";
+import type {
+	MediaMonitoringPage,
+	MediaMonitoringTargetsActivityOutput,
+} from "../contracts/workflows";
+import { loadDueTargets, startSweep } from "./media-monitoring-ryotql";
 
 const startedAt = utcDay(0);
 const hoursBefore = (hours: number) => new Date(startedAt.getTime() - hours * 3_600_000);
@@ -94,16 +98,23 @@ withLayer(mediaDatabaseLayer("media_monitoring_sweep")).effect(
 			}
 
 			const pages: string[][] = [];
-			let after: string | undefined;
-			do {
-				const page = yield* loadDueTargets(yield* databaseRyotql, mediaReference, {
-					after,
-					limit: 3,
-					startedAt: startedAt.toISOString(),
-				});
-				pages.push(page.items.map(({ entityId }) => entityId));
-				after = page.nextCursor ?? undefined;
-			} while (after !== undefined);
+			const executeRyotql = yield* databaseRyotql;
+			let page: null | typeof MediaMonitoringPage.Type = yield* startSweep(
+				executeRyotql,
+				mediaReference,
+				startedAt.toISOString(),
+			);
+			while (page !== null) {
+				const listed: typeof MediaMonitoringTargetsActivityOutput.Type = yield* loadDueTargets(
+					executeRyotql,
+					mediaReference,
+					3,
+					page,
+				);
+				pages.push(listed.items.map(({ entityId }) => entityId));
+				page = listed.next;
+				yield* insertShow(`announced-${pages.length}`, "Ended", 5);
+			}
 
 			expect(pages).toEqual([
 				["movie-never-checked", "ended-week-ago", "ended-upcoming"],
@@ -140,10 +151,7 @@ withLayer(() => explainingMediaDatabaseLayer("media_monitoring_reads")).effect(
 			yield* insertShow("ended-upcoming", "Ended", 20);
 			yield* run("analyze entity, relationship");
 
-			yield* loadDueTargets(yield* databaseRyotql, mediaReference, {
-				limit: 100,
-				startedAt: startedAt.toISOString(),
-			});
+			yield* startSweep(yield* databaseRyotql, mediaReference, startedAt.toISOString());
 			const statements = yield* ExecutedStatements;
 			const scannedRows = (relation: string) =>
 				statements.scannedRows((statement) => statement.includes('"aggregateGroups"'), relation);

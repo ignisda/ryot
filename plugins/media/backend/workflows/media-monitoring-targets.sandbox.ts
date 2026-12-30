@@ -5,7 +5,7 @@ import {
 	MediaMonitoringTargetsActivityInput,
 	MediaMonitoringTargetsActivityOutput,
 } from "../contracts/workflows";
-import { loadDueTargets } from "../lib/media-monitoring-ryotql";
+import { loadDueTargets, startSweep } from "../lib/media-monitoring-ryotql";
 
 export default defineOperation({
 	slug: "media-monitoring-targets",
@@ -14,12 +14,15 @@ export default defineOperation({
 	output: MediaMonitoringTargetsActivityOutput,
 	run: (input, host) =>
 		Effect.gen(function* () {
-			const startedAt = input.startedAt ?? DateTime.formatIso(yield* DateTime.now);
-			const page = yield* loadDueTargets(
-				host.executeRyotql,
-				{ kind: "self" },
-				{ startedAt, after: input.after, limit: input.limit },
-			);
-			return { output: { ...page, startedAt } };
+			const page =
+				input.page ??
+				(yield* startSweep(
+					host.executeRyotql,
+					{ kind: "self" },
+					DateTime.formatIso(yield* DateTime.now),
+				));
+			return {
+				output: yield* loadDueTargets(host.executeRyotql, { kind: "self" }, input.limit, page),
+			};
 		}),
 });

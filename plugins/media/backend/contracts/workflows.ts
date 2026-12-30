@@ -104,9 +104,14 @@ export const MediaMonitoringTarget = Schema.Struct({
 	entitySchemaSlug: Schema.String,
 });
 
-export const MediaMonitoringTargetsActivityInput = Schema.Struct({
+export const MediaMonitoringPage = Schema.Struct({
+	startedAt: Schema.String,
 	after: Schema.optional(Schema.String),
-	startedAt: Schema.optional(Schema.String),
+	airingShowIds: Schema.Array(Schema.String),
+});
+
+export const MediaMonitoringTargetsActivityInput = Schema.Struct({
+	page: Schema.optional(MediaMonitoringPage),
 	limit: Schema.Number.pipe(
 		Schema.check(Schema.isInt()),
 		Schema.check(Schema.isGreaterThan(0)),
@@ -115,8 +120,7 @@ export const MediaMonitoringTargetsActivityInput = Schema.Struct({
 });
 
 export const MediaMonitoringTargetsActivityOutput = Schema.Struct({
-	startedAt: Schema.String,
-	nextCursor: Schema.NullOr(Schema.String),
+	next: Schema.NullOr(MediaMonitoringPage),
 	items: Schema.Array(MediaMonitoringTarget),
 });
 

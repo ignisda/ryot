@@ -45,6 +45,7 @@ import {
 import { mediaMonitoringParameters } from "../../shared/media-monitoring-operations";
 import { mediaMonitorableEntitySchemaSlugs } from "../../shared/media-schema-slugs";
 import { catalogMessage } from "../../shared/messages.generated";
+import type { MediaMonitoringPage } from "../contracts/workflows";
 
 const providerBackedFilter = (entity: ReturnType<typeof table>) =>
 	and(
@@ -245,16 +246,13 @@ const dueTargetsRecipe = (reference: PluginIdentityReference) => {
 	});
 };
 
-export const loadDueTargets = Effect.fn(function* (
+/** What every page of one sweep shares: a page's cursor only works with the arguments of the first page. */
+export const startSweep = Effect.fn(function* (
 	executeRyotql: ScriptHost["executeRyotql"],
 	reference: PluginIdentityReference,
-	{
-		after,
-		limit,
-		startedAt,
-	}: { readonly limit: number; readonly startedAt: string; readonly after?: string | undefined },
+	startedAt: string,
 ) {
-	const airing = yield* readAllPages((shows) =>
+	const { items } = yield* readAllPages((shows) =>
 		executeRyotqlRecipe(
 			executeRyotql,
 			airingShowsRecipe(reference),
@@ -262,10 +260,23 @@ export const loadDueTargets = Effect.fn(function* (
 			{ pages: { shows: { after: shows } } },
 		),
 	);
-	return yield* executeRyotqlRecipe(
+	return { startedAt, airingShowIds: items.map(({ id }) => id) };
+});
+
+export const loadDueTargets = Effect.fn(function* (
+	executeRyotql: ScriptHost["executeRyotql"],
+	reference: PluginIdentityReference,
+	limit: number,
+	{ after, startedAt, airingShowIds }: typeof MediaMonitoringPage.Type,
+) {
+	const { items, nextCursor } = yield* executeRyotqlRecipe(
 		executeRyotql,
 		dueTargetsRecipe(reference),
-		{ startedAt, airingShowIds: airing.items.map(({ id }) => id) },
+		{ startedAt, airingShowIds },
 		{ pages: { targets: { after, limit } } },
 	);
+	return {
+		items,
+		next: nextCursor === null ? null : { startedAt, airingShowIds, after: nextCursor },
+	};
 });

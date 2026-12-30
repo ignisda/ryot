@@ -7,6 +7,7 @@ import {
 import { Schema } from "@ryot-io/plugin-kit/effect";
 
 import {
+	MediaMonitoringPage,
 	MediaMonitoringSweepWorkflowInput,
 	MediaMonitoringSweepWorkflowOutput,
 	MediaMonitoringTargetsActivityInput,
@@ -43,12 +44,11 @@ export default defineWorkflow({
 	input: MediaMonitoringSweepWorkflowInput,
 	output: MediaMonitoringSweepWorkflowOutput,
 	checkpoint: Schema.Struct({
-		after: Schema.String,
 		pageIndex: Schema.Int,
 		batchIndex: Schema.Int,
 		targetCount: Schema.Int,
 		failedCount: Schema.Int,
-		startedAt: Schema.String,
+		page: MediaMonitoringPage,
 	}),
 	run: (_input, step, checkpoint) =>
 		Effect.gen(function* () {
@@ -58,7 +58,7 @@ export default defineWorkflow({
 			let failedCount = checkpoint?.failedCount ?? 0;
 			const result = yield* step.activity(`targets-${pageIndex}`, listTargets, {
 				limit: BATCH_SIZE,
-				...(checkpoint ? { after: checkpoint.after, startedAt: checkpoint.startedAt } : {}),
+				...(checkpoint ? { page: checkpoint.page } : {}),
 			});
 			targetCount += result.items.length;
 			for (let start = 0; start < result.items.length; start += BATCH_SIZE) {
@@ -76,7 +76,7 @@ export default defineWorkflow({
 				batchIndex += 1;
 			}
 			pageIndex += 1;
-			if (result.nextCursor === null || result.nextCursor === "") {
+			if (result.next === null) {
 				return { output: { failedCount, targetCount, batchCount: batchIndex } };
 			}
 			return yield* step.save({
@@ -84,8 +84,7 @@ export default defineWorkflow({
 				batchIndex,
 				failedCount,
 				targetCount,
-				after: result.nextCursor,
-				startedAt: result.startedAt,
+				page: result.next,
 			});
 		}),
 });

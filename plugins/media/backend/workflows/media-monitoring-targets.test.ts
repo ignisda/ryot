@@ -12,7 +12,7 @@ import { ryotqlDocumentNodes } from "../../tests/ryotql-test-utils";
 import definition from "./media-monitoring-targets.sandbox";
 
 const { manifest } = definition;
-const startedAt = "2026-12-28T00:00:00.000Z";
+const sweep = { airingShowIds: ["airing-show"], startedAt: "2026-12-28T00:00:00.000Z" };
 
 describe("media monitoring targets", () => {
 	it.live(
@@ -26,11 +26,6 @@ describe("media monitoring targets", () => {
 							documents.push(bindTestRequest(document));
 							return {
 								data: {
-									shows: {
-										type: "aggregate",
-										items: [{ episodes: 1, id: "airing-show" }],
-										pageInfo: { limit: 1000, hasMore: false, nextCursor: null },
-									},
 									targets: {
 										type: "rows",
 										pageInfo: { limit: 100, hasMore: true, nextCursor: "next-targets" },
@@ -51,14 +46,13 @@ describe("media monitoring targets", () => {
 				expect(
 					yield* runSandboxTestScript(
 						definition,
-						{ startedAt, limit: 100, after: "targets-cursor" },
+						{ limit: 100, page: { ...sweep, after: "targets-cursor" } },
 						host,
 						execution,
 					),
 				).toEqual({
 					output: {
-						startedAt,
-						nextCursor: "next-targets",
+						next: { ...sweep, after: "next-targets" },
 						items: [
 							{
 								entityId: "entity-a",
@@ -69,8 +63,8 @@ describe("media monitoring targets", () => {
 						],
 					},
 				});
-				expect(Schema.is(RyotQLDocument)(documents[1])).toBe(true);
-				expect(documents[1]).toMatchObject({
+				expect(Schema.is(RyotQLDocument)(documents[0])).toBe(true);
+				expect(documents[0]).toMatchObject({
 					queries: {
 						targets: {
 							where: { type: "and" },
@@ -79,7 +73,7 @@ describe("media monitoring targets", () => {
 						},
 					},
 				});
-				const nodes = ryotqlDocumentNodes(documents[1]);
+				const nodes = ryotqlDocumentNodes(documents[0]);
 				for (const field of [
 					"airing-show",
 					"relationshipSchemaSlug",

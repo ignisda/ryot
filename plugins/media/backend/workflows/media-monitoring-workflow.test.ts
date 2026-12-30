@@ -16,7 +16,11 @@ const target = (index: number) => ({
 	providerId: `provider-${index}`,
 });
 
-const startedAt = "2026-12-28T00:00:00.000Z";
+const continuation = (after: string) => ({
+	after,
+	airingShowIds: ["airing-show"],
+	startedAt: "2026-12-28T00:00:00.000Z",
+});
 
 type DurableRequest = WorkflowReplayEnvelope["requests"][number];
 type ChildRequest = Extract<DurableRequest, { readonly kind: "child" }>;
@@ -47,9 +51,8 @@ it.live("keeps refreshing later pages and counts failed targets across checkpoin
 			if (request.kind === "activity") {
 				const pageIndex = Number(request.name.slice("targets-".length));
 				return {
-					startedAt,
 					items: pages[pageIndex] ?? [],
-					nextCursor: pageIndex < pages.length - 1 ? `cursor-${pageIndex}` : null,
+					next: pageIndex < pages.length - 1 ? continuation(`cursor-${pageIndex}`) : null,
 				};
 			}
 			return { failedCount: request.name === "refresh-0" ? 1 : 0 };
@@ -61,8 +64,8 @@ it.live("keeps refreshing later pages and counts failed targets across checkpoin
 		);
 		expect(activities.map(({ args, name }) => ({ name, input: args.input }))).toEqual([
 			{ name: "targets-0", input: { limit: 100 } },
-			{ name: "targets-1", input: { startedAt, limit: 100, after: "cursor-0" } },
-			{ name: "targets-2", input: { startedAt, limit: 100, after: "cursor-1" } },
+			{ name: "targets-1", input: { limit: 100, page: continuation("cursor-0") } },
+			{ name: "targets-2", input: { limit: 100, page: continuation("cursor-1") } },
 		]);
 		const children = requests.filter(
 			(request): request is ChildRequest => request.kind === "child",
