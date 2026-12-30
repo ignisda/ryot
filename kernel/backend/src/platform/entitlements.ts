@@ -42,7 +42,9 @@ const makeEntitlementService = Effect.gen(function* () {
 				Effect.tapError(() => Effect.logWarning("Failed to verify Pro Key.")),
 			);
 		if (!valid) {
-			yield* Effect.logDebug("Pro Key is no longer valid.");
+			yield* Effect.logWarning(
+				"Pro Key was not accepted. Check that SERVER_PRO_KEY is the whole key from your email and that your subscription is active.",
+			);
 			return false;
 		}
 

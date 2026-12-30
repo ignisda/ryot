@@ -1,9 +1,9 @@
 import { Link, Text } from "react-email";
 
 import Layout from "../layout";
+import ProKey from "../pro-key";
 
 const applicationLink = "https://app.ryot.io";
-const proKeyGuideLink = "https://docs.ryot.io/self-hosting/pro-key.html#activate-pro";
 
 export type PurchaseCompleteEmailProps = {
 	planType: string;
@@ -35,36 +35,28 @@ const PurchaseCompleteEmail = (props: PurchaseCompleteEmailProps) => {
 	return (
 		<Layout lang="en" dir="ltr" previewText={summary} headingText={subject(props.details.kind)}>
 			<Text>{summary}</Text>
-			<Text>
-				{props.details.kind === "self_hosted" ? (
-					<>
-						Your key is <strong>{props.details.key}</strong>. Activate it using the{" "}
-						<Link href={proKeyGuideLink} className="text-link underline">
-							Pro key guide
-						</Link>
-						.
-					</>
-				) : (
-					<>
-						Your account is ready at{" "}
-						<Link href={applicationLink} className="text-link underline">
-							{applicationLink}
-						</Link>
-						{props.details.auth.provider === "google" ? (
-							`. Sign in with Google using ${props.details.auth.email}.`
-						) : (
-							<>
-								{" "}
-								with the username <strong>{props.details.auth.username}</strong>.{" "}
-								<Link className="text-link underline" href={props.details.auth.passwordChangeUrl}>
-									Set your password
-								</Link>
-								, then sign in.
-							</>
-						)}
-					</>
-				)}
-			</Text>
+			{props.details.kind === "self_hosted" ? (
+				<ProKey proKey={props.details.key} />
+			) : (
+				<Text>
+					Your account is ready at{" "}
+					<Link href={applicationLink} className="text-link underline">
+						{applicationLink}
+					</Link>
+					{props.details.auth.provider === "google" ? (
+						`. Sign in with Google using ${props.details.auth.email}.`
+					) : (
+						<>
+							{" "}
+							with the username <strong>{props.details.auth.username}</strong>.{" "}
+							<Link className="text-link underline" href={props.details.auth.passwordChangeUrl}>
+								Set your password
+							</Link>
+							, then sign in.
+						</>
+					)}
+				</Text>
+			)}
 		</Layout>
 	);
 };

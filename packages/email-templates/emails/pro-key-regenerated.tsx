@@ -1,8 +1,7 @@
-import { Link, Text } from "react-email";
+import { Text } from "react-email";
 
 import Layout from "../layout";
-
-const proKeyGuideLink = "https://docs.ryot.io/self-hosting/pro-key.html#activate-pro";
+import ProKey from "../pro-key";
 
 type ProKeyRegeneratedEmailProps = { proKey: string };
 
@@ -15,16 +14,8 @@ const ProKeyRegeneratedEmail = (props: ProKeyRegeneratedEmailProps) => (
 		headingText={subject}
 		previewText="Your previous key no longer works."
 	>
-		<Text>
-			Your previous key no longer works. Your new key is <strong>{props.proKey}</strong>.
-		</Text>
-		<Text>
-			Activate it using the{" "}
-			<Link href={proKeyGuideLink} className="text-link underline">
-				Pro key guide
-			</Link>
-			.
-		</Text>
+		<Text>Your previous key no longer works.</Text>
+		<ProKey proKey={props.proKey} />
 	</Layout>
 );
 
