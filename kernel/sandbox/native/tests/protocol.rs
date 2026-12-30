@@ -1,7 +1,7 @@
 mod support;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ryot_sandboxd::protocol::{
@@ -428,6 +428,17 @@ fn interleaved_executions_are_attributed_correctly() {
     }
 }
 
+fn copy_snapshots() -> PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("ryot-altered-snapshots-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("temp dir");
+    for file in ["core.snap", "data.snap", "full.snap", "snapshots.json"] {
+        let source = Path::new(support::snapshots()).join(file);
+        std::fs::copy(source, directory.join(file)).expect("copy snapshot set");
+    }
+    directory
+}
+
 fn edit_manifest(directory: &Path, edit: impl FnOnce(&mut Value)) {
     let path = directory.join("snapshots.json");
     let mut manifest =
@@ -467,17 +478,8 @@ fn startup_rejects_an_incomplete_altered_or_foreign_snapshot_set() {
             edit_manifest(directory, |manifest| manifest["build"] = json!("other"));
         }),
     ];
-    for (index, (message, alter)) in cases.into_iter().enumerate() {
-        let directory =
-            std::env::temp_dir().join(format!("ryot-snapshots-{}-{index}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("temp dir");
-        for file in ["core.snap", "data.snap", "full.snap", "snapshots.json"] {
-            std::fs::copy(
-                Path::new(support::snapshots()).join(file),
-                directory.join(file),
-            )
-            .expect("copy snapshot set");
-        }
+    for (message, alter) in cases {
+        let directory = copy_snapshots();
         alter(&directory);
         let mut command = support::command(Tier::Core, &[]);
         command.args(["--snapshots", directory.to_str().expect("utf-8 path")]);

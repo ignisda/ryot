@@ -9,7 +9,7 @@ use deno_core::{
 };
 use deno_error::JsErrorBox;
 use ryot_sandboxd::protocol::Tier;
-use ryot_sandboxd::snapshots::publish;
+use ryot_sandboxd::snapshots::{BuiltSnapshot, publish};
 use ryot_sandboxd::surface;
 use serde_json::Value;
 
@@ -188,8 +188,11 @@ fn main() {
             }
             modules.push(target);
         }
-        let snapshot = build_snapshot(payload, imports.clone(), &modules, tier);
-        snapshots.push((tier, snapshot, imports.clone()));
+        snapshots.push(BuiltSnapshot {
+            tier,
+            bytes: build_snapshot(payload, imports.clone(), &modules, tier),
+            imports: imports.clone(),
+        });
     }
     assert!(
         dependencies.is_empty(),
