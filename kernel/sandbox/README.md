@@ -172,9 +172,9 @@ ryot-sandboxd --generation <n> --snapshots <dir> --tier core|data|full [--trust 
   [--max-executions <n>] [--max-rss <bytes>] [--grace-ms <ms>]
 ```
 
-Startup verifies the tier snapshot against the digest manifest compiled into the binary, then on
-Linux applies Landlock and seccomp before V8 or any other thread starts. The daemon skips only what
-the kernel reports as unavailable: Landlock when its ABI probe returns `ENOSYS`, or `EOPNOTSUPP` because
+Startup verifies the tier snapshot against `snapshots.json` in the same directory, which must come
+from the same build as the binary. Then on Linux it applies Landlock and seccomp before V8 or any
+other thread starts. The daemon skips only what the kernel reports as unavailable: Landlock when its ABI probe returns `ENOSYS`, or `EOPNOTSUPP` because
 it is disabled at boot, and seccomp when `PR_GET_SECCOMP` returns `EINVAL`. A container policy that
 returns the same error has the same effect. Any other failure stops startup, and so does a Landlock that
 is disabled at boot on a kernel without seccomp, because the host can enable it. The daemon reports both
@@ -287,10 +287,18 @@ are stale, and both the Rust and TypeScript tests decode and re-encode every fix
 `bun turbo build --filter=@ryot-io/sandbox` runs `tooling/runtime.ts`, which bundles the trusted
 guest runner from `src/guest`, `src/protocol` and the declaration extractor, and the runtime modules,
 into `native/payload/`. Host tier selection and the generated snapshot module order share the
-membership in `src/host/snapshot-tier.ts`. The crate's build script builds the `core`, `data`, and
-`full` snapshots from that payload, checks the registered
-ops against `native/ops.inventory`, and writes the digest manifest. The isolate surface is `native/js/bootstrap.js`,
-plus `native/js/full.js` on the `full` tier.
+membership in `src/host/snapshot-tier.ts`. It then runs `ryot-sandbox-snapshots`, which builds the
+`core`, `data`, and `full` snapshots from that payload into `dist/snapshots/`, checks the registered
+ops against `native/ops.inventory`, and writes `snapshots.json`: each snapshot's digest and imports,
+and the identity of the native code that made them. A snapshot refers to native functions by
+position, so the sidecar refuses a set made by other code. The launcher holds the manifest to the
+same ownership and permissions as the snapshots. `bun dev` rebuilds the snapshots and restarts the
+server when the sources of the payload change.
+
+`build:native` compiles the Rust executables and depends only on the Rust sources, `native/js` and
+`native/ops.inventory`, so changes to TypeScript rebuild the snapshots in seconds without Cargo. The
+generator is written to `native/dist/`, outside the `dist/` that releases ship. The isolate surface
+is `native/js/bootstrap.js`, plus `native/js/full.js` on the `full` tier.
 
 The `library` runtime module holds the backend SDK and Plugin Kit helpers once, in the `core`
 snapshot, so compiled scripts import them instead of carrying a copy. The build generates it from the
