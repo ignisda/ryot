@@ -773,6 +773,60 @@ withLayer(() =>
 	}),
 );
 
+const eventUpdate = (itemIdentity: string, occurredAt: string) => ({
+	itemIdentity,
+	kind: "update",
+	item: { patch: { occurredAt }, eventId: `event-${itemIdentity}` },
+});
+const deviceTime = "1970-01-01T01:00:00.000Z";
+const chosenTime = "1970-01-02T00:00:00.000Z";
+
+withLayer(() =>
+	makeLayer({
+		currentUserId: USER_ONE,
+		available: [systemUserOperation],
+		sandboxValue: {
+			output: "saved",
+			changes: {
+				events: {
+					changes: [
+						{ ...returnedChanges.changes.events.changes[0], occurredAt: deviceTime },
+						eventUpdate("moved", deviceTime),
+						eventUpdate("planned", chosenTime),
+					],
+				},
+			},
+		},
+	}),
+).effect("dates events from a device that is ahead at the server's time", () =>
+	Effect.gen(function* () {
+		const service = yield* OperationsService;
+		const fake = yield* FakeOperationDependencies;
+		yield* service.invoke({
+			payload: {},
+			headers: Headers.empty,
+			submittedAt: deviceTime,
+			packageId: SYSTEM_PACKAGE_ID,
+			operationSlug: OPERATION_SLUG,
+			idempotencyKey: "device-ahead",
+		});
+		const serverTime = "1970-01-01T00:00:00.000Z";
+		expect(yield* fake.commits).toMatchObject([
+			{
+				changes: {
+					events: {
+						changes: [
+							{ itemIdentity: "entry", occurredAt: serverTime },
+							eventUpdate("moved", serverTime),
+							eventUpdate("planned", chosenTime),
+						],
+					},
+				},
+			},
+		]);
+	}),
+);
+
 withLayer(() =>
 	makeLayer({
 		currentUserId: USER_ONE,

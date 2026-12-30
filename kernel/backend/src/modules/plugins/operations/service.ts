@@ -1,6 +1,7 @@
 import { WriteAccessDenied } from "@ryot-io/contract/auth-middleware";
 import { DbError } from "@ryot-io/contract/errors";
 import {
+	type ChangeSet,
 	type CommittedChanges,
 	OutputWithChanges,
 } from "@ryot-io/contract/modules/changes/change-set";
@@ -41,7 +42,7 @@ import {
 	makeIdempotencyKeys,
 	unrecorded,
 } from "#modules/mutations/idempotency";
-import { requireOpenSubmission } from "#modules/mutations/submission-window";
+import { correctDeviceTime, requireOpenSubmission } from "#modules/mutations/submission-window";
 import { samePluginPin, ScriptExecutionPrincipal } from "#modules/scripts/authorization/principal";
 import { ScriptCalls } from "#modules/scripts/executions/calls";
 import type { StampedSandboxExecutionError } from "#modules/scripts/executions/result";
@@ -122,6 +123,34 @@ const runFailure = (error: StampedSandboxExecutionError) => {
 	});
 };
 
+const withEventTimes = (
+	{ events, ...changes }: ChangeSet,
+	corrected: (time: string) => string,
+): ChangeSet => {
+	if (events === undefined) {
+		return changes;
+	}
+	return {
+		...changes,
+		events: {
+			...events,
+			changes: events.changes.map((change) => {
+				if (change.kind === "create" && change.occurredAt !== undefined) {
+					return { ...change, occurredAt: corrected(change.occurredAt) };
+				}
+				if (change.kind === "update" && change.item.patch.occurredAt !== undefined) {
+					const occurredAt = corrected(change.item.patch.occurredAt);
+					return {
+						...change,
+						item: { ...change.item, patch: { ...change.item.patch, occurredAt } },
+					};
+				}
+				return change;
+			}),
+		},
+	};
+};
+
 export class OperationsService extends Context.Service<OperationsService>()(
 	"@ryot-io/kernel-backend/modules/plugins/operations/service/OperationsService",
 	{
@@ -160,6 +189,7 @@ export class OperationsService extends Context.Service<OperationsService>()(
 			const commit = Effect.fn("OperationsService.commit")(function* (
 				input: AdmittedDispatch,
 				run: typeof OperationRunResult.Type,
+				submittedAt: string | undefined,
 			) {
 				const { resultIdentity } = input;
 				const result = (committed: CommittedChanges): PluginInvokeResult => ({
@@ -170,11 +200,15 @@ export class OperationsService extends Context.Service<OperationsService>()(
 					resultIdentity === null
 						? unrecorded(result)
 						: keyedReceipt(keys, resultIdentity, PluginInvokeResult, result);
+				const dated =
+					run.changes === undefined || submittedAt === undefined
+						? run.changes
+						: withEventTimes(run.changes, yield* correctDeviceTime(submittedAt));
 				return yield* changes
 					.commit({
 						receipt,
+						changes: dated,
 						lane: "interactive",
-						changes: run.changes,
 						principal: input.principal,
 						executionId: input.executionId,
 						occurredAt: yield* sandboxStartedAt,
@@ -427,7 +461,7 @@ export class OperationsService extends Context.Service<OperationsService>()(
 						return completed.response;
 					}
 				}
-				return yield* commit(authorized, yield* dispatch(authorized)).pipe(
+				return yield* commit(authorized, yield* dispatch(authorized), input.submittedAt).pipe(
 					Effect.provideService(CurrentUsageOrigin, origin),
 				);
 			});

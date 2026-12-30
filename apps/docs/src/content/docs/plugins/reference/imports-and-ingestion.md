@@ -24,6 +24,10 @@ export const LogEntryInput = Schema.Struct({ ...SubmissionEnvelope.fields, note:
 
 `NonBlankString` rejects whitespace-only text.
 
+A person's device can be ahead of the server. When it is, Ryot dates any event your operation returns with a time
+up to the submission time at the server's time instead, so the event shows up right away. Later times stay as you
+returned them.
+
 ### Follow-ups
 
 When a page saves something with `useBackgroundSubmission`, Ryot shows a message once it's saved. Return `followUps` in
