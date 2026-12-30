@@ -348,6 +348,10 @@ Each entry default-exports exactly one direct definition call. Its `name` and `s
 module-level constants. For public operations the compiler reads the slug and input and output
 schemas from the shared `contract`. An operation's `run` returns an Effect.
 
+A compiled script leaves out module-level values it never uses when the SDK, Plugin Kit or Effect
+makes them. Don't rely on such a value to run a callback or a getter that changes something. Calls to
+your own functions always run.
+
 ```ts title="backend/operations/exercise-note-delete.sandbox.ts"
 import { deleteEventChange } from "@ryot-io/plugin-backend-sdk/core";
 import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";

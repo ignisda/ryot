@@ -20,7 +20,8 @@ same manifest, scripts and catalogs wherever it builds.
    manifest module with its runtime imports. Each script is bundled on its own and imports the
    backend SDK, Plugin Kit and Effect at runtime. Calls into those only build values
    (`src/vite/pure-library-calls.ts`), so a bundle leaves out the module-level schemas and
-   definitions it never reads; calls to a plugin's own functions always stay.
+   definitions it never reads. Calls to a plugin's own functions stay, but a callback passed to one
+   of those libraries or a getter does not run for a value nothing reads.
 4. **Declaration.** `declareCompiledPlugin` (`src/compiled-declarations.ts`) passes the compiled
    manifest module and the first compiled module for each script entry to the `PluginDeclarer`
    port. The port runs the module and returns the JSON from `declarationFragment` in

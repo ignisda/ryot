@@ -268,6 +268,10 @@ class Unused extends make("unused-class")<string>() {}
 const registered = register("own-call");
 const appended = registry.push("own-method");
 const wrapped = make(register("own-argument"));
+const chained = make(register("own-chained-argument")).pipe(make("chained"));
+const writer = { pipe: () => registry.push("own-pipe") };
+const written = writer.pipe();
+const scoped = make(class { static { const make = register; const shadowed = make("own-shadow"); } });
 export const used = make("used");
 `,
 					},
@@ -278,6 +282,9 @@ export const used = make("used");
 			expect(javascript).toContain('register("own-call")');
 			expect(javascript).toContain('registry.push("own-method")');
 			expect(javascript).toContain('register("own-argument")');
+			expect(javascript).toContain('register("own-chained-argument")');
+			expect(javascript).toContain('"own-pipe"');
+			expect(javascript).toContain('"own-shadow"');
 			expect(javascript).toContain('make("used")');
 		}),
 	);
