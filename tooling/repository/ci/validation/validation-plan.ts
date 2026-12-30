@@ -1,18 +1,20 @@
 import { Schema } from "effect";
 
 import { command, output, required } from "../github/actions";
+import {
+	affectedFilters,
+	type AffectedWorkspace,
+	selectWorkspaces,
+	uniqueWorkspaces,
+} from "./affected";
 
 const imagePaths =
 	/^(Dockerfile|bun\.lock|bunfig\.toml|package\.json|tsconfig[^/]*\.json|turbo\.json)$|^(apps\/compiler|patches|infrastructure\/images|\.github\/actions)\/|^tooling\/repository\/ci\/((validation|github)\/|benchmarks\/image)|^\.github\/workflows\/(main|pr-ci|validate|image-validation|operational|image-candidate)\.yml$/;
-const sharedCheckPaths =
-	/^(bunfig\.toml|tsconfig[^/]*\.json|turbo\.json|tooling\/workspace\/(check|run|ryot-plugin)\.ts)$/;
 const kubernetesPaths = /^infrastructure\/helm\/|^\.github\/workflows\/helm-(ci|release)\.yml$/;
 const previewPaths = /^\.github\/workflows\/preview\.yml$/;
 const packagePaths =
 	/^tooling\/repository\/(?!(ci|development)\/)|^apps\/docs\/src\/content\/docs\/plugins\/authoring\/(quick-start\.mdx|backend\.mdx|screens\.md|testing\.md)$/;
-const agentDocsPaths = /^apps\/docs\/src\/content\/docs\/(agents|plugins\/(authoring|reference))\//;
 
-type Workspace = { name: string; published: boolean; integration: boolean };
 export function planValidation({
 	ref,
 	payload,
@@ -25,10 +27,10 @@ export function planValidation({
 	eventName: string;
 	fullValidation: boolean;
 	changedPaths: (base: string) => string[];
-	affected: (filter: string) => Workspace[];
+	affected: (filter: string) => AffectedWorkspace[];
 	payload: { before?: string; forced?: boolean };
 }) {
-	let filter = "*";
+	let filters = ["*"];
 	let paths: null | string[] = null;
 	let warning;
 	const dispatch = eventName === "workflow_dispatch";
@@ -43,38 +45,20 @@ export function planValidation({
 			) {
 				throw new Error("Push has no reliable comparison base");
 			}
-			filter = `...[${before}]`;
 			paths = changedPaths(before);
+			filters = affectedFilters(before, paths);
 		} catch (error) {
 			warning = `Running full validation: ${error instanceof Error ? error.message : String(error)}`;
 		}
 	}
 	const changed = (pattern: RegExp) => paths === null || paths.some((path) => pattern.test(path));
-	if (changed(sharedCheckPaths)) {
-		filter = "*";
-	}
-	const filters = [filter];
-	if (filter !== "*" && changed(agentDocsPaths)) {
-		filters.push("@ryot-io/kernel-backend");
-	}
-	if (filter !== "*" && changed(/^tooling\/repository\/development\//)) {
-		filters.push(
-			"...@ryot-io/server",
-			"...@ryot-io/kernel-client",
-			"...@ryot-io/browser-extension",
-		);
-	}
-	const affectedWorkspaces = [
-		...new Map(
-			filters.flatMap((value) => affected(value)).map((workspace) => [workspace.name, workspace]),
-		).values(),
-	];
+	const affectedWorkspaces = uniqueWorkspaces(filters, affected);
 	const workspaces = new Set(affectedWorkspaces.map(({ name }) => name));
 	const imageChanged = changed(imagePaths);
 	const dispatchOnly = dispatch && !full;
 	const integration = dispatchOnly
 		? []
-		: (imageChanged && filter !== "*" ? affected("*") : affectedWorkspaces)
+		: (imageChanged && !filters.includes("*") ? affected("*") : affectedWorkspaces)
 				.filter((workspace) => workspace.integration)
 				.map(({ name }) => `--filter=${name}`);
 	const runIntegration = integration.length > 0;
@@ -125,40 +109,7 @@ if (import.meta.main) {
 		fullValidation: process.env.FULL_VALIDATION === "true",
 		changedPaths: (base) =>
 			command("git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0"),
-		affected: (filter) => {
-			const data: unknown = JSON.parse(
-				command(process.execPath, "turbo", "ls", "--filter=" + filter, "--output=json"),
-			);
-			if (
-				!Schema.is(
-					Schema.Struct({
-						packages: Schema.Struct({
-							items: Schema.Array(Schema.Struct({ name: Schema.String, path: Schema.String })),
-						}),
-					}),
-				)(data)
-			) {
-				throw new Error("Invalid Turbo workspace list");
-			}
-			return data.packages.items.map(({ name, path }) => {
-				const manifest: unknown = import.meta.require("../../../../" + path + "/package.json");
-				if (
-					!Schema.is(
-						Schema.Struct({
-							publishConfig: Schema.optional(Schema.Unknown),
-							scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-						}),
-					)(manifest)
-				) {
-					throw new Error("Invalid workspace manifest");
-				}
-				return {
-					name,
-					published: manifest.publishConfig !== undefined,
-					integration: typeof manifest.scripts?.["test:integration"] === "string",
-				};
-			});
-		},
+		affected: selectWorkspaces,
 	});
 	if (plan.warning) {
 		console.error(plan.warning);

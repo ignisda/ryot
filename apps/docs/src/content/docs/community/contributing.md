@@ -90,10 +90,10 @@ bun turbo run test --filter=@ryot-io/kernel-client
 Use `bun run fix` to apply lint fixes and formatting. Turbo prepares the required generated
 sources for workspace commands. Run `bun run generate` to refresh them separately.
 
-Before submitting, run `bun run check`, then rerun the tests for affected workspaces as
-described in the root `AGENTS.md`. The full check includes repository-wide rules such as
-message references, package metadata and import boundaries. Run `bun run check:repo` to
-check those rules on their own.
+Before submitting, run `bun run validate`. It compares your branch with `origin/main`, then checks and
+unit tests every workspace your changes affect, including uncommitted ones. It also covers
+repository-wide rules such as message references, package metadata and import boundaries. It ends by
+naming the affected workspaces with database or sandbox tests, which it leaves to you.
 
 ## Pull requests
 
