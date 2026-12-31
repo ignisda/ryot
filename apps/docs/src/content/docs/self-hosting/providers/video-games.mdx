@@ -5,11 +5,11 @@ sidebar:
   order: 6
 ---
 
-import { Steps } from "@astrojs/starlight/components";
+import { Aside, Steps } from "@astrojs/starlight/components";
 
 Ryot can find video games on [IGDB](https://www.igdb.com) and
 [Giant Bomb](https://www.giantbomb.com). Both need credentials, and there is no video game provider
-that works without them. Set up at least one.
+that works without them. Set up IGDB, because Giant Bomb [doesn't work at the moment](#giant-bomb).
 
 ## IGDB
 
@@ -33,6 +33,11 @@ IGDB belongs to Twitch, so you register an app with Twitch to use it.
 </Steps>
 
 ## Giant Bomb
+
+<Aside type="caution" title="Giant Bomb isn't working">
+  Giant Bomb currently blocks requests from apps like Ryot, so searches and details fail even with a
+  valid key. Use IGDB instead. Games you already added from Giant Bomb stay in your library.
+</Aside>
 
 <Steps>
 
