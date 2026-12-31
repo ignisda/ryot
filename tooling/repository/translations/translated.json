@@ -1,7 +1,7 @@
 {
 	"apps/browser-extension/messages": "bd0cdbad86e32120010d90d15a69d1871efb11f1",
-	"packages/kernel-messages/messages": "c353c8f2d6dc942756901eb069b064df3976b59f",
+	"packages/kernel-messages/messages": "f126e298d5f867b713139f6838a950d3d081c341",
 	"plugins/fitness/shared/messages": "8726f748107bf39add9f5789d139835bfc39891e",
 	"plugins/fixture/shared/messages": "f73abeef9cdba91e9207c98b99fbb936e319102a",
-	"plugins/media/shared/messages": "8246535885834d268febd965c90c7c38ecf73cd6"
+	"plugins/media/shared/messages": "f9ca098d60d1c64b783299b247337ae401ccb1d1"
 }
