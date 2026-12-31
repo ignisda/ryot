@@ -22,14 +22,20 @@ make that read bounded. Deliveries created after the cutoff wait for a later syn
 
 ## Repeated Failures
 
-An integration that opts in is disabled after five source failures in a row. Saving it restarts the
-count: only runs created after `failuresCountedFrom` count, and only such a run can disable it, so a
+A scheduled integration that keeps failing syncs less often. From its second source failure in a row it
+waits ten minutes from the start of its last run, then twice as long after each further one, up to
+twelve hours (`scheduledRetryAt`). `prepareYankRuns` skips it until then unless a person asks for the
+sync, and one run that doesn't fail brings back the normal schedule. Its fifth failure in a row
+commits the `integration.failing` signal, once.
+
+Any other integration that opts in is disabled after five source failures in a row. Saving it restarts
+the count: only runs created after `failuresCountedFrom` count, and only such a run can disable it, so a
 run that began before the save cannot undo it. A run that recovery settles counts too, but only a run
 that ends on its own disables the integration.
 
-`integrationsRecipe` derives each integration's `health` from the same runs, so the list counts
-failures as this rule does. `pausedItself` tells an integration this rule disabled from one a person
-paused, until it is saved again; Home lists those through `selfPausedIntegrationsRecipe`.
+`integrationsRecipe` derives each integration's `health` from the same runs, so the list counts failures
+and shows the next try as these rules do. `pausedItself` tells an integration this rule disabled from
+one a person paused, until it is saved again; Home lists those through `selfPausedIntegrationsRecipe`.
 
 ## Delivery Admission
 

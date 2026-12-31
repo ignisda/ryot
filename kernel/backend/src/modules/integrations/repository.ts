@@ -1,5 +1,8 @@
 import { DbError } from "@ryot-io/contract/errors";
-import { integrationHealthExcludedFailureCodes } from "@ryot-io/contract/modules/integrations/health";
+import {
+	INTEGRATION_HEALTH_RUNS,
+	integrationHealthExcludedFailureCodes,
+} from "@ryot-io/contract/modules/integrations/health";
 import type {
 	IntegrationExtraSettings,
 	IntegrationProvider,
@@ -625,35 +628,40 @@ export class IntegrationsRepository extends Context.Service<IntegrationsReposito
 				},
 			);
 
-			const listRecentHealthStatuses = Effect.fn("IntegrationsRepository.listRecentHealthStatuses")(
-				function* (input: { userId: UserId; integrationId: IntegrationId }) {
-					return yield* database.run((db) =>
-						db
-							.select({ status: schema.importRun.status })
-							.from(schema.importRun)
-							.innerJoin(
-								schema.integration,
-								and(
-									eq(schema.integration.id, schema.importRun.integrationId),
-									lte(schema.integration.failuresCountedFrom, schema.importRun.createdAt),
-								),
-							)
-							.where(
-								and(
-									eq(schema.importRun.userId, input.userId),
-									eq(schema.importRun.integrationId, input.integrationId),
-									inArray(schema.importRun.status, ["completed", "failed", "cancelled"]),
-									sql`coalesce(${schema.importRun.failureReason} ->> 'code', '') not in (${sql.join(
-										integrationHealthExcludedFailureCodes.map((code) => sql`${code}`),
-										sql`, `,
-									)})`,
-								),
-							)
-							.orderBy(desc(schema.importRun.createdAt), desc(schema.importRun.id))
-							.limit(5),
-					);
-				},
-			);
+			const listHealthRuns = Effect.fn("IntegrationsRepository.listHealthRuns")(function* (input: {
+				userId: UserId;
+				integrationId: IntegrationId;
+			}) {
+				const runs = yield* database.run((db) =>
+					db
+						.select({ status: schema.importRun.status, createdAt: schema.importRun.createdAt })
+						.from(schema.importRun)
+						.innerJoin(
+							schema.integration,
+							and(
+								eq(schema.integration.id, schema.importRun.integrationId),
+								lte(schema.integration.failuresCountedFrom, schema.importRun.createdAt),
+							),
+						)
+						.where(
+							and(
+								eq(schema.importRun.userId, input.userId),
+								eq(schema.importRun.integrationId, input.integrationId),
+								inArray(schema.importRun.status, ["completed", "failed", "cancelled"]),
+								sql`coalesce(${schema.importRun.failureReason} ->> 'code', '') not in (${sql.join(
+									integrationHealthExcludedFailureCodes.map((code) => sql`${code}`),
+									sql`, `,
+								)})`,
+							),
+						)
+						.orderBy(desc(schema.importRun.createdAt), desc(schema.importRun.id))
+						.limit(INTEGRATION_HEALTH_RUNS),
+				);
+				return runs.map(({ status, createdAt }) => ({
+					status,
+					createdAt: createdAt.toISOString(),
+				}));
+			});
 
 			const hasAutoDisableClaim = Effect.fn("IntegrationsRepository.hasAutoDisableClaim")(
 				function* (importRunId: ImportRunId) {
@@ -728,6 +736,7 @@ export class IntegrationsRepository extends Context.Service<IntegrationsReposito
 				updateForUser,
 				deleteForUser,
 				isUserDisabled,
+				listHealthRuns,
 				listPageForUser,
 				beginRetirement,
 				getByWebhookToken,
@@ -737,7 +746,6 @@ export class IntegrationsRepository extends Context.Service<IntegrationsReposito
 				hasAutoDisableClaim,
 				insertAutoDisableClaim,
 				disableForUserIfEnabled,
-				listRecentHealthStatuses,
 				getUserDisableIntegrations,
 				listPluginProviderSettings,
 				listEnabledYankIntegrations,

@@ -71,6 +71,7 @@ as the provider redirect URI. Some providers require an exact match and accept o
 or loopback `http://127.0.0.1` and `http://[::1]` redirect URIs, so `FRONTEND_URL` must use one of
 those forms.
 
-A provider that rejects a refresh surfaces as a failed integration run. With
-`disableOnContinuousErrors` on, the default, repeated failures disable the integration. Reconnecting
-does not enable it again; the user does that separately.
+A provider that rejects a refresh surfaces as a failed integration run, so
+[repeated failures](../integrations/README.md#repeated-failures) make the integration sync less often or
+disable it. Reconnecting does neither restart that count nor enable the integration again; saving the
+integration does.

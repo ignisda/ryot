@@ -1,12 +1,20 @@
-import { isIntegrationSourceFailure } from "@ryot-io/contract/modules/integrations/health";
+import {
+	consecutiveFailures,
+	INTEGRATION_FAILURE_LIMIT,
+	isIntegrationSourceFailure,
+} from "@ryot-io/contract/modules/integrations/health";
 import type { ImportRunId } from "@ryot-io/contract/schema/brands";
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
 
 import { type IntegrationRecord, IntegrationsRepository } from "./repository";
 import { IntegrationsService } from "./service";
 
+/** What a failed run changed for its integration that the owner should hear about. */
+export const IntegrationHealthChange = Schema.Literals(["paused", "failing"]);
+
+/** A scheduled integration retries less often on its own, so only the others pause. */
 export const finalizeIntegrationRun = Effect.fn("integrationsWorker.finalizeIntegrationRun")(
 	function* (integration: IntegrationRecord, runId: ImportRunId) {
 		const ingestion = yield* IntegrationIngestion;
@@ -22,22 +30,27 @@ export const finalizeIntegrationRun = Effect.fn("integrationsWorker.finalizeInte
 			});
 		}
 
+		const retries = integration.lot === "yank";
 		if (
 			!run ||
 			!isIntegrationSourceFailure(run) ||
-			!integration.extraSettings.disableOnContinuousErrors
+			!(retries || integration.extraSettings.disableOnContinuousErrors)
 		) {
-			return false;
+			return null;
 		}
 
-		const lastRuns = yield* integrations.listRecentHealthStatuses({
-			userId: integration.userId,
-			integrationId: integration.id,
-		});
-		if (lastRuns.length < 5 || lastRuns.some((candidate) => candidate.status !== "failed")) {
-			return false;
+		const failures = consecutiveFailures(
+			yield* integrations.listHealthRuns({
+				userId: integration.userId,
+				integrationId: integration.id,
+			}),
+		);
+		if (retries) {
+			return failures === INTEGRATION_FAILURE_LIMIT ? ("failing" as const) : null;
 		}
-
-		return yield* integrationsService.disableIfEnabled(integration.userId, integration.id, runId);
+		return failures >= INTEGRATION_FAILURE_LIMIT &&
+			(yield* integrationsService.disableIfEnabled(integration.userId, integration.id, runId))
+			? ("paused" as const)
+			: null;
 	},
 );

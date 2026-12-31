@@ -55,7 +55,9 @@ Every integration has these settings under **Integration settings**:
 | **Maximum progress**            | Counts progress above this percentage as finished. Default 95.                                        |
 
 The progress settings ignore a few seconds of accidental playback, and count a movie as watched when
-you skip the end credits. Push integrations and the Data webhook don't have them.
+you skip the end credits. Push integrations and the Data webhook don't have them. Scheduled
+integrations don't have **Pause after repeated errors**, because they
+[try less often](#scheduled-integrations-try-less-often) instead.
 
 ### Choose the name shown in your history
 
@@ -87,11 +89,24 @@ separate.
 A run fails when Ryot can't finish it, such as when the other app can't be reached or a token has
 expired. A few titles Ryot couldn't recognize don't fail the run; they're listed in its report.
 
-After five failed runs in a row, Ryot pauses the integration and sends you a notification. Add a
-[notification channel](/concepts/notifications) to get it. Home also shows which integration is
-paused. Select **Fix** there, correct the settings and select **Save and resume**, or select
-**Keep paused** to leave it off. Saving an integration also restarts the count. To keep it running
-however often it fails, turn off **Pause after repeated errors**.
+### Scheduled integrations try less often
+
+When a [scheduled integration](#scheduled) keeps failing, Ryot waits longer before each new try: about
+10 minutes after the second failure in a row, then twice as long each time, up to 12 hours. As soon as
+a sync works, it goes back to the normal schedule. Your **Integrations** page shows why it failed and
+when the next try is.
+
+To try right away, select **Sync all**. Saving the integration also ends the wait.
+
+After five failed runs in a row, Ryot sends you a notification. Add a
+[notification channel](/concepts/notifications) to get it.
+
+### Other integrations pause
+
+After five failed runs in a row, Ryot pauses the integration and sends you a notification. Home also
+shows which integration is paused. Select **Fix** there, correct the settings and select **Save and
+resume**, or select **Keep paused** to leave it off. Saving an integration also restarts the count. To
+keep it running however often it fails, turn off **Pause after repeated errors**.
 
 While an integration is paused, anything the other app sends is ignored.
 

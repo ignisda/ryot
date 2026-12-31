@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 
 import { UserId } from "@ryot-io/contract/schema/brands";
+import { testPluginPackageId } from "@ryot-io/contract/testing";
 import {
 	integrationsRecipe,
 	selfPausedIntegrationsRecipe,
@@ -10,6 +11,7 @@ import { DateTime, Effect, Layer, Result } from "effect";
 
 import { DatabaseSession } from "#platform/db/session";
 import { user } from "#schema/tables/auth";
+import { plugin, pluginInstallation } from "#schema/tables/core";
 import { importIssue, importRun, integration } from "#schema/tables/imports";
 import { makeAppConfigLayer, makeConfigProviderLayer } from "#testing/effect";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
@@ -37,22 +39,25 @@ const seedIntegration = Effect.fn(function* (
 	id: string,
 	isDisabled: boolean,
 	runs: readonly SeededRun[],
+	lot: "sink" | "yank" = "sink",
 ) {
 	const database = yield* DatabaseSession;
+	const provider = lot === "sink" ? "data-json" : "example";
 	yield* database.run((db) =>
 		db
 			.insert(integration)
 			.values({
 				id,
+				lot,
+				provider,
 				isDisabled,
-				lot: "sink",
 				userId: "owner",
-				provider: "data-json",
 				providerSpecifics: {},
-				webhookToken: `${id}-token`,
 				clientProviderSpecifics: {},
 				failuresCountedFrom: minute(2),
 				extraSettings: { disableOnContinuousErrors: true },
+				webhookToken: lot === "sink" ? `${id}-token` : null,
+				pluginInstallationId: lot === "sink" ? null : "installation",
 			}),
 	);
 	for (const [index, { refused, ...run }] of runs.entries()) {
@@ -64,9 +69,9 @@ const seedIntegration = Effect.fn(function* (
 					...run,
 					id: runId,
 					userId: "owner",
+					source: provider,
 					integrationId: id,
-					source: "data-json",
-					integrationLot: "sink",
+					integrationLot: lot,
 					createdAt: minute(index),
 				}),
 		);
@@ -104,6 +109,16 @@ withLayer(() => testLayer.pipe(Layer.provide(makeAppConfigLayer()))).effect(
 			yield* database.run((db) =>
 				db.insert(user).values({ id: "owner", name: "Owner", email: "owner@example.test" }),
 			);
+			yield* database.run((db) =>
+				db
+					.insert(plugin)
+					.values({ id: "plugin", status: "disabled", packageId: testPluginPackageId() }),
+			);
+			yield* database.run((db) =>
+				db
+					.insert(pluginInstallation)
+					.values({ userId: "owner", id: "installation", pluginId: "plugin" }),
+			);
 			yield* seedIntegration("failing", false, [
 				failed,
 				failed,
@@ -120,6 +135,14 @@ withLayer(() => testLayer.pipe(Layer.provide(makeAppConfigLayer()))).effect(
 			yield* seedIntegration("paused-since-saved", true, [
 				{ ...failed, autoDisabledAt: minute(1) },
 			]);
+
+			yield* seedIntegration(
+				"retrying",
+				false,
+				[{ status: "completed" }, failed, failed, failed],
+				"yank",
+			);
+			yield* seedIntegration("retrying-paused", true, [failed, failed, failed, failed], "yank");
 
 			const service = yield* RyotQLService;
 			const owner = UserId.make("owner");
@@ -141,12 +164,19 @@ withLayer(() => testLayer.pipe(Layer.provide(makeAppConfigLayer()))).effect(
 			const health = new Map(listed.items.map((item) => [String(item.id), item.health]));
 			expect(health.get("failing")).toEqual({
 				failures: 2,
+				nextTryAt: null,
 				pausedItself: false,
 				detail: issueDetail,
 				reason: { code: "source-fetch-failed" },
 			});
 			expect(health.get("paused-by-ryot")).toMatchObject({ failures: 1, pausedItself: true });
 			expect(health.get("paused-since-saved")).toMatchObject({ failures: 0, pausedItself: false });
+
+			expect(health.get("retrying")).toMatchObject({
+				failures: 2,
+				nextTryAt: "2026-09-22T00:13:00.000Z",
+			});
+			expect(health.get("retrying-paused")).toMatchObject({ failures: 2, nextTryAt: null });
 
 			const paused = Result.getOrThrow(
 				selfPausedIntegrationsRecipe.decode(

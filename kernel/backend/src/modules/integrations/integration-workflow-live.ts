@@ -35,7 +35,12 @@ import { toIntegrationWorkflowError } from "./failure-workflow";
 import { ProcessIntegrationRunWorkflow } from "./integration-workflow";
 import { IntegrationRunError, type IntegrationRunJobData } from "./jobs";
 import { IntegrationsRepository } from "./repository";
-import { finalizeIntegrationRun } from "./worker";
+import { finalizeIntegrationRun, IntegrationHealthChange } from "./worker";
+
+const healthSignals = {
+	paused: SignalSchemaSlug.make("integration.disabled"),
+	failing: SignalSchemaSlug.make("integration.failing"),
+} satisfies Record<typeof IntegrationHealthChange.Type, SignalSchemaSlug>;
 
 const IntegrationRecordSchema = Schema.Struct({
 	...IntegrationSnapshot.fields,
@@ -239,15 +244,15 @@ export const runIntegrationRunWorkflow = Effect.fn("ProcessIntegrationRunWorkflo
 		if (status !== "completed" && status !== "failed") {
 			return;
 		}
-		const disabled = yield* makeActivity({
-			success: Schema.Boolean,
+		const change = yield* makeActivity({
 			error: IntegrationRunError,
-			name: "finalize-integration-run",
+			name: "settle-integration-health",
+			success: Schema.NullOr(IntegrationHealthChange),
 			execute: finalizeIntegrationRun(integration, payload.runId).pipe(
 				Effect.mapError(toIntegrationWorkflowError),
 			),
 		});
-		if (disabled) {
+		if (change) {
 			const providerName = yield* makeActivity({
 				success: Message,
 				error: IntegrationRunError,
@@ -268,16 +273,13 @@ export const runIntegrationRunWorkflow = Effect.fn("ProcessIntegrationRunWorkflo
 			yield* makeActivity({
 				success: Schema.Void,
 				error: IntegrationRunError,
-				name: "integration-disabled-signal",
+				name: "integration-health-signal",
 				execute: Effect.flatMap(makeKernelSignals, (kernelSignals) =>
 					kernelSignals.commit({
 						command,
 						userId: payload.userId,
 						properties: { providerName, integrationId: integration.id },
-						reference: {
-							owner: { kind: "kernel" },
-							slug: SignalSchemaSlug.make("integration.disabled"),
-						},
+						reference: { owner: { kind: "kernel" }, slug: healthSignals[change] },
 					}),
 				).pipe(Effect.mapError(toIntegrationWorkflowError)),
 			});

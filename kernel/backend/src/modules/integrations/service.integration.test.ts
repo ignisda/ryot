@@ -23,6 +23,7 @@ import { fixtureManifest } from "@ryot-io/contract/testing";
 import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Context, Effect, Layer, Logger, Ref } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
 	insertManagedAsset,
@@ -551,13 +552,21 @@ describe("prepareYankRuns", () => {
 		description: { key: "test.theta", namespace: "example-plugin" },
 	};
 
-	const layerFor = (admitted: boolean, ready = true, unavailable = false) =>
+	const layerFor = (
+		admitted: boolean,
+		ready = true,
+		unavailable = false,
+		healthRuns: Effect.Success<
+			ReturnType<IntegrationsRepository["Service"]["listHealthRuns"]>
+		> = [],
+	) =>
 		makeServiceLayer({
 			dependencies: ({ record }) => ({
 				catalog: {
 					listIntegrations: () => Effect.succeed([{ script: null, source: registeredYank }]),
 				},
 				repository: {
+					listHealthRuns: () => Effect.succeed(healthRuns),
 					getUserDisableIntegrations: () => Effect.succeed(false),
 					listEnabledYankIntegrations: () => Effect.succeed([yankIntegration]),
 				},
@@ -616,6 +625,36 @@ describe("prepareYankRuns", () => {
 						},
 					})),
 				);
+			}),
+	);
+
+	withLayer(() =>
+		layerFor(
+			true,
+			true,
+			false,
+			Array.from({ length: 3 }, () => ({
+				status: "failed" as const,
+				createdAt: "1970-01-01T00:00:00.000Z",
+			})),
+		),
+	).effect(
+		"leaves a failing integration out until its next try, unless someone asks for a sync",
+		() =>
+			Effect.gen(function* () {
+				const service = yield* IntegrationsService;
+				const admitted = Effect.gen(function* () {
+					const calls = yield* (yield* FakeIntegrationDependencies).calls;
+					return calls.filter(({ method }) => method === "createIntegrationRunIfIdle").length;
+				});
+				yield* TestClock.adjust("19 minutes");
+				yield* service.prepareYankRuns(null);
+				expect(yield* admitted).toBe(0);
+				yield* service.prepareYankRuns(yankIntegration.userId);
+				expect(yield* admitted).toBe(1);
+				yield* TestClock.adjust("1 minute");
+				yield* service.prepareYankRuns(null);
+				expect(yield* admitted).toBe(2);
 			}),
 	);
 

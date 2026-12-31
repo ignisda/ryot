@@ -76,6 +76,9 @@ const baseCommonFields = {
 		description: "Disable this integration",
 		label: kernelMessage("definition.property.integration-disabled"),
 	},
+} satisfies PropertySchema["fields"];
+
+const pauseCommonFields = {
 	disableOnContinuousErrors: {
 		type: "boolean",
 		defaultValue: true,
@@ -123,6 +126,7 @@ export const integrationCommonSchema = (
 ): PropertySchema => ({
 	fields: {
 		...baseCommonFields,
+		...(lot === "yank" ? {} : pauseCommonFields),
 		...(lot === "push" || !supportsProgress ? {} : progressCommonFields),
 		...(lot === "browser" ? browserCommonFields : {}),
 	},

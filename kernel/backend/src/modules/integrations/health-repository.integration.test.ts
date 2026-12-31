@@ -87,18 +87,16 @@ layer(services)((test) => {
 							}),
 					);
 				}
-				expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([
-					{ status: "cancelled" },
-					{ status: "failed" },
-					{ status: "failed" },
-					{ status: "completed" },
-					{ status: "failed" },
+				expect(yield* repository.listHealthRuns(owner)).toEqual([
+					{ status: "cancelled", createdAt: "2026-09-23T00:00:05.000Z" },
+					{ status: "failed", createdAt: "2026-09-23T00:00:04.000Z" },
+					{ status: "failed", createdAt: "2026-09-23T00:00:03.000Z" },
+					{ status: "completed", createdAt: "2026-09-23T00:00:02.000Z" },
+					{ status: "failed", createdAt: "2026-09-23T00:00:01.000Z" },
+					{ status: "failed", createdAt: "2026-09-23T00:00:00.000Z" },
 				]);
 				expect(
-					yield* repository.listRecentHealthStatuses({
-						...owner,
-						userId: UserId.make("other-owner"),
-					}),
+					yield* repository.listHealthRuns({ ...owner, userId: UserId.make("other-owner") }),
 				).toEqual([]);
 			}),
 	);
@@ -128,19 +126,19 @@ layer(services)((test) => {
 				return ImportRunId.make(id);
 			});
 			const earlier = yield* failedRun("before-save", "2026-09-23T00:00:00.000Z");
-			expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([{ status: "failed" }]);
+			expect(yield* repository.listHealthRuns(owner)).toMatchObject([{ status: "failed" }]);
 			expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: earlier })).toBe(
 				true,
 			);
 
 			yield* repository.updateForUser({ ...owner, isDisabled: false });
-			expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([]);
+			expect(yield* repository.listHealthRuns(owner)).toEqual([]);
 			expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: earlier })).toBe(
 				false,
 			);
 
 			const later = yield* failedRun("after-save");
-			expect(yield* repository.listRecentHealthStatuses(owner)).toEqual([{ status: "failed" }]);
+			expect(yield* repository.listHealthRuns(owner)).toMatchObject([{ status: "failed" }]);
 			expect(yield* repository.disableForUserIfEnabled({ ...owner, importRunId: later })).toBe(
 				true,
 			);

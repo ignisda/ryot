@@ -14,6 +14,7 @@ import {
 	ImportConflictError,
 	type ImportRunFailureReason,
 } from "@ryot-io/contract/modules/imports/schemas";
+import { scheduledRetryAt } from "@ryot-io/contract/modules/integrations/health";
 import {
 	type CreateIntegrationBody,
 	INTEGRATION_LIMITS,
@@ -37,7 +38,7 @@ import { formatPropertyIssues } from "@ryot-io/contract/schema/property-validati
 import { parsePropertyValues } from "@ryot-io/contract/schema/property-values";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { generateId } from "better-auth";
-import { Context, Effect, Layer, Result, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Result, Schema } from "effect";
 import { WorkflowEngine } from "effect/workflow/WorkflowEngine";
 
 import {
@@ -757,6 +758,19 @@ export class IntegrationsService extends Context.Service<IntegrationsService>()(
 				},
 			);
 
+			const waitsToRetry = Effect.fn("IntegrationsService.waitsToRetry")(function* (
+				integration: IntegrationRecord,
+			) {
+				const retryAt = scheduledRetryAt(
+					yield* repository.listHealthRuns({
+						userId: integration.userId,
+						integrationId: integration.id,
+					}),
+				);
+				return retryAt !== null && DateTime.isGreaterThan(retryAt, yield* DateTime.now);
+			});
+
+			/** Admits the scheduled syncs that are due, or every one of `userId` when someone asks for a sync. */
 			const prepareYankRuns = Effect.fn("IntegrationsService.prepareYankRuns")(function* (
 				userId: null | UserId,
 			) {
@@ -786,6 +800,9 @@ export class IntegrationsService extends Context.Service<IntegrationsService>()(
 							source.installationId === integration.pluginInstallationId,
 					);
 					if (!registered || !isEntitled(active, registered.source.entitlement)) {
+						continue;
+					}
+					if (userId === null && (yield* waitsToRetry(integration))) {
 						continue;
 					}
 					const evaluated = yield* readiness

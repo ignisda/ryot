@@ -44,7 +44,13 @@ const makeWorkerLayer = (input: {
 				}),
 		}),
 		Layer.mock(IntegrationsRepository)({
-			listRecentHealthStatuses: () => Effect.succeed([...(input.recentStatuses ?? [])]),
+			listHealthRuns: () =>
+				Effect.succeed(
+					(input.recentStatuses ?? []).map(({ status }) => ({
+						status,
+						createdAt: "2026-06-17T12:00:00.000Z",
+					})),
+				),
 		}),
 		Layer.unwrap(
 			Effect.gen(function* () {
@@ -83,9 +89,9 @@ for (const runStatus of [
 		}),
 	).effect(`does not auto-disable from a ${runStatus} run even after older source failures`, () =>
 		Effect.gen(function* () {
-			expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBe(
-				false,
-			);
+			expect(
+				yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1")),
+			).toBeNull();
 			expect(
 				(yield* (yield* FakeIntegrationUpdates).updates).some((update) => update["isDisabled"]),
 			).toBe(false);
@@ -109,9 +115,9 @@ for (const failureReason of [
 		}),
 	).effect(`does not count ${failureReason.code} as a source failure`, () =>
 		Effect.gen(function* () {
-			expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBe(
-				false,
-			);
+			expect(
+				yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1")),
+			).toBeNull();
 			expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
 		}),
 	);
@@ -119,20 +125,41 @@ for (const failureReason of [
 
 withLayer(() =>
 	makeWorkerLayer({
+		disableWins: true,
 		runStatus: "failed",
 		recentStatuses: [
 			{ status: "failed" },
 			{ status: "failed" },
-			{ status: "completed" },
 			{ status: "failed" },
+			{ status: "failed" },
+			{ status: "completed" },
 			{ status: "failed" },
 		],
 	}),
 ).effect("does not disable integrations when recent runs are not all failures", () =>
 	Effect.gen(function* () {
-		const wasDisabled = yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"));
-
-		expect(wasDisabled).toBe(false);
+		expect(yield* finalizeIntegrationRun(makeIntegration(), ImportRunId.make("run_1"))).toBeNull();
 		expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
 	}),
 );
+
+for (const [failures, change] of [
+	[4, null],
+	[5, "failing"],
+	[6, null],
+] as const) {
+	withLayer(() =>
+		makeWorkerLayer({
+			disableWins: true,
+			runStatus: "failed",
+			recentStatuses: Array.from({ length: failures }, () => ({ status: "failed" as const })),
+		}),
+	).effect(`reports a scheduled integration once without pausing it: ${failures} failures`, () =>
+		Effect.gen(function* () {
+			expect(
+				yield* finalizeIntegrationRun(makeIntegration({ lot: "yank" }), ImportRunId.make("run_1")),
+			).toBe(change);
+			expect(yield* (yield* FakeIntegrationUpdates).updates).toEqual([]);
+		}),
+	);
+}

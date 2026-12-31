@@ -53,9 +53,9 @@ const rootCase = (
 	status: IngestionRun["status"],
 	failure: "none" | "source" | "suspend" = "none",
 	options: {
-		disables?: true;
 		runId?: ImportRunId;
 		settle?: () => void;
+		keepsFailing?: "sink" | "yank";
 		engine?: WorkflowEngine["Service"];
 		issues?: readonly IngestionIssue[];
 		execute?: Effect.Effect<void, SandboxRunError>;
@@ -138,14 +138,23 @@ const rootCase = (
 			}),
 			Layer.mock(IntegrationsRepository)({
 				getForUser: () =>
-					Effect.succeed(makeIntegration({ id: integrationId, userId: payload.userId })),
-				listRecentHealthStatuses: () =>
 					Effect.succeed(
-						options.disables ? Array.from({ length: 5 }, () => ({ status: "failed" })) : [],
+						makeIntegration({
+							id: integrationId,
+							userId: payload.userId,
+							lot: options.keepsFailing ?? "sink",
+						}),
+					),
+				listHealthRuns: () =>
+					Effect.succeed(
+						Array.from({ length: options.keepsFailing ? 5 : 0 }, () => ({
+							status: "failed",
+							createdAt: "2026-06-17T12:00:00.000Z",
+						})),
 					),
 			}),
 			Layer.mock(IntegrationsService)({
-				disableIfEnabled: () => Effect.succeed(options.disables === true),
+				disableIfEnabled: () => Effect.succeed(options.keepsFailing === "sink"),
 				recordRunFinished: (input) =>
 					Effect.sync(() => {
 						finished.push(input);
@@ -471,31 +480,36 @@ it.effect(
 		}),
 );
 
-it.effect(
-	"commits the integration.disabled signal through ChangeSets in an activity when the run disables the integration",
-	() =>
-		Effect.gen(function* () {
-			const result = yield* rootCase("running", "source", { disables: true });
-			expect(result.settlements).toEqual(["failed"]);
-			expect(result.commits).toEqual([
-				{
-					inActivity: true,
-					options: { writer: kernelWriter(rootPayload.userId, { kind: "kernel" }) },
-					command: objectContaining({
-						writeContext: null,
-						itemIdentity: stableStringify(["integration-run", rootPayload.runId]),
-					}),
-					changes: {
-						signals: [
-							{
-								discriminator: "kernel",
-								schemaSlug: "integration.disabled",
-								properties: { integrationId, providerName: unavailableMessage },
-							},
-						],
+for (const [keepsFailing, schemaSlug] of [
+	["sink", "integration.disabled"],
+	["yank", "integration.failing"],
+] as const) {
+	it.effect(
+		`commits the ${schemaSlug} signal in an activity when a ${keepsFailing} keeps failing`,
+		() =>
+			Effect.gen(function* () {
+				const result = yield* rootCase("running", "source", { keepsFailing });
+				expect(result.settlements).toEqual(["failed"]);
+				expect(result.commits).toEqual([
+					{
+						inActivity: true,
+						options: { writer: kernelWriter(rootPayload.userId, { kind: "kernel" }) },
+						command: objectContaining({
+							writeContext: null,
+							itemIdentity: stableStringify(["integration-run", rootPayload.runId]),
+						}),
+						changes: {
+							signals: [
+								{
+									schemaSlug,
+									discriminator: "kernel",
+									properties: { integrationId, providerName: unavailableMessage },
+								},
+							],
+						},
 					},
-				},
-			]);
-			expect((yield* rootCase("running", "source")).commits).toEqual([]);
-		}),
-);
+				]);
+				expect((yield* rootCase("running", "source")).commits).toEqual([]);
+			}),
+	);
+}

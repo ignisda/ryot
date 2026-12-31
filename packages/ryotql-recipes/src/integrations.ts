@@ -1,5 +1,10 @@
 import { ImportRunFailureReason, ImportRunStatus } from "@ryot-io/contract/modules/imports/schemas";
-import { integrationHealthExcludedFailureCodes } from "@ryot-io/contract/modules/integrations/health";
+import {
+	consecutiveFailures,
+	INTEGRATION_HEALTH_RUNS,
+	integrationHealthExcludedFailureCodes,
+	scheduledRetryAt,
+} from "@ryot-io/contract/modules/integrations/health";
 import {
 	IntegrationProvider,
 	IntegrationSnapshot,
@@ -34,7 +39,7 @@ import {
 	table,
 } from "@ryot-io/ryotql";
 import { parameters } from "@ryot-io/ryotql/authoring";
-import { Option, Result, Schema } from "effect";
+import { DateTime, Option, Result, Schema } from "effect";
 
 import { IsoDateString } from "./codecs";
 
@@ -69,9 +74,9 @@ const sinceLastSave = and(
 	gte(column(recentRun, "createdAt"), column(integration, "failuresCountedFrom")),
 );
 
-// The runs that decide whether an integration pauses itself, newest first.
+// The runs that decide whether an integration pauses itself or waits to retry, newest first.
 const recentRuns = selectedInclude(recentRun, {
-	limit: 5,
+	limit: INTEGRATION_HEALTH_RUNS,
 	orderBy: [descending(column(recentRun, "createdAt")), descending(column(recentRun, "id"))],
 	where: and(
 		sinceLastSave,
@@ -91,6 +96,7 @@ const recentRuns = selectedInclude(recentRun, {
 	),
 	selection: {
 		status: selectedField(column(recentRun, "status"), ImportRunStatus),
+		createdAt: selectedField(column(recentRun, "createdAt"), IsoDateString),
 		autoDisabledAt: selectedField(
 			column(recentRun, "autoDisabledAt"),
 			Schema.NullOr(IsoDateString),
@@ -117,6 +123,7 @@ const recentRuns = selectedInclude(recentRun, {
 type RecentRuns = {
 	readonly recentRuns: {
 		readonly items: ReadonlyArray<{
+			readonly createdAt: string;
 			readonly status: ImportRunStatus;
 			readonly failureDetail: null | Message;
 			readonly autoDisabledAt: null | string;
@@ -125,18 +132,19 @@ type RecentRuns = {
 	};
 };
 
-const withHealth = <Row extends RecentRuns & { readonly isDisabled: boolean }>({
+const withHealth = <Row extends RecentRuns & Pick<IntegrationSnapshot, "lot" | "isDisabled">>({
 	recentRuns: { items: runs },
 	...row
 }: Row) => {
-	const recovered = runs.findIndex(({ status }) => status !== "failed");
+	const retryAt = row.lot === "yank" && !row.isDisabled ? scheduledRetryAt(runs) : null;
 	const latest = runs.at(0);
 	return {
 		...row,
 		health: {
+			failures: consecutiveFailures(runs),
 			detail: latest?.failureDetail ?? null,
 			reason: latest?.failureReason ?? null,
-			failures: recovered === -1 ? runs.length : recovered,
+			nextTryAt: retryAt === null ? null : DateTime.formatIso(retryAt),
 			pausedItself: row.isDisabled && runs.some(({ autoDisabledAt }) => autoDisabledAt !== null),
 		},
 	};
