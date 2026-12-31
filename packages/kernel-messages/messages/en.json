@@ -1119,7 +1119,11 @@
 	},
 	"client.integrations.problem.failed": {
 		"message": "{count, plural, =1 {Last sync failed} other {Last {count, number} syncs failed}}",
-		"description": "Shown on an integration whose most recent syncs failed. {count} is how many in a row, up to 5."
+		"description": "Shown on an integration whose most recent syncs failed. {count} is how many in a row, up to 9."
+	},
+	"client.integrations.problem.next-try": {
+		"message": "Next try {when}",
+		"description": "Shown on a scheduled integration that keeps failing. {when} is how long until Ryot tries again, for example “in 3 hours”."
 	},
 	"client.integrations.problem.paused": "This integration is paused",
 	"client.integrations.problem.paused-itself": {
@@ -3766,6 +3770,7 @@
 	"definition.saved-view.analytics": "Analytics",
 	"definition.saved-view.calendar": "Calendar",
 	"definition.signal-schema.integration-disabled": "Integration paused",
+	"definition.signal-schema.integration-failing": "Integration keeps failing",
 	"definition.table-column.items": {
 		"message": "Items",
 		"description": "Column with the number of items in a collection."
@@ -3924,6 +3929,10 @@
 	"notification.integration-disabled": {
 		"message": "{provider} was paused after too many errors.",
 		"description": "Notification body. {provider} is the name of the integration provider."
+	},
+	"notification.integration-failing": {
+		"message": "{provider} keeps failing. Ryot will try less often until it works again.",
+		"description": "Notification body sent once when a scheduled integration has failed several times in a row. {provider} is the name of the integration provider."
 	},
 	"notification.plugin-activation-pending": {
 		"message": "{plugin} is waiting for your approval.",

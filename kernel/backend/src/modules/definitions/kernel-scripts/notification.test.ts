@@ -27,12 +27,12 @@ const providerName = {
 	key: "definition.integration-provider.data-json.name",
 };
 
-const inputFor = (executionUserId: null | string) =>
+const inputFor = (executionUserId: null | string, signalSchemaSlug = "integration.disabled") =>
 	signalAutomationInput({
 		executionUserId,
+		signalSchemaSlug,
 		actorUserId: "actor",
 		hookSlug: "automation.notification",
-		signalSchemaSlug: "integration.disabled",
 		properties: { providerName, integrationId: "integration-1" },
 	});
 
@@ -43,6 +43,14 @@ it.effect("builds a kernel message for the trusted execution recipient", () =>
 			{ params: { provider: providerName }, key: "notification.integration-disabled" },
 		]);
 		expect(renderInEnglish(messages)).toEqual(["Data webhook was paused after too many errors."]);
+	}),
+);
+
+it.effect("says that a scheduled integration keeps failing", () =>
+	Effect.gen(function* () {
+		expect(
+			renderInEnglish(yield* notifications(yield* inputFor("recipient", "integration.failing"))),
+		).toEqual(["Data webhook keeps failing. Ryot will try less often until it works again."]);
 	}),
 );
 

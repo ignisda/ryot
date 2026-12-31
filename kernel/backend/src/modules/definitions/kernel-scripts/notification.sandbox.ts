@@ -8,6 +8,11 @@ import { catalogMessage } from "./shared/messages.generated";
 const MessageProperty = Schema.Unknown.pipe(Schema.refine(isMessage));
 
 const notification = signalNotification({
+	"integration.failing": {
+		properties: Schema.Struct({ providerName: MessageProperty }),
+		notify: ({ providerName }) =>
+			catalogMessage("notification.integration-failing", { provider: providerName }),
+	},
 	"integration.disabled": {
 		properties: Schema.Struct({ providerName: MessageProperty }),
 		notify: ({ providerName }) =>

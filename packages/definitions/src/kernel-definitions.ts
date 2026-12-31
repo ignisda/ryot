@@ -254,5 +254,32 @@ export const kernelDefinitionSource = (): DefinitionSource => ({
 				},
 			},
 		},
+		{
+			pluginId: null,
+			catalogState: "active",
+			slug: "integration.failing",
+			audiencePolicy: { kind: "actor" },
+			notificationHookSlug: kernelNotificationHookSlug,
+			name: kernelText("definition.signal-schema.integration-failing"),
+			propertiesSchema: {
+				unknownKeys: "strict",
+				fields: {
+					integrationId: {
+						type: "string",
+						validation: { required: true },
+						description: "Failing integration ID",
+						label: kernelMessage("definition.property.integration-id"),
+					},
+					providerName: {
+						properties: {},
+						type: "object",
+						unknownKeys: "passthrough",
+						validation: { required: true },
+						label: kernelMessage("definition.property.provider-name"),
+						description: "The failing integration provider's name, as a stamped message",
+					},
+				},
+			},
+		},
 	],
 });
