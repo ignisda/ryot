@@ -313,8 +313,9 @@ replay the same way if the server restarts mid-job.
 
 ## Limits
 
-Every run has limits, including 30 seconds of its own time, 64 MiB of memory and 1,000 host calls, with
-at most four in flight at once. Waiting for a host call does not use up that time. Prefer one batched query over many small ones. The full table of
+Every run has limits, including 30 seconds of its own time, 64 MB of memory and 1,000 host calls, with
+at most four in flight at once. Waiting for a host call doesn't use up that time. Prefer one batched
+query over many small ones. The full table of
 limits is in the [sandbox README](https://github.com/IgnisDa/ryot/blob/main/kernel/sandbox/README.md), and the
 [execution reference](/plugins/reference/execution) explains the host-call budget.
 

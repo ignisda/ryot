@@ -305,7 +305,7 @@ export default defineOperation({
   empty for a delivery with nothing to save. `issues` are the reasons its source failed.
 - Answer `null` for a delivery that needs more work, such as fetching the details of something new. Ryot
   then runs the provider's workflow, which must still handle every delivery.
-- Ryot also runs the workflow if the operation fails, or if the delivery is over 1 MiB. It never saves
+- Ryot also runs the workflow if the operation fails, or if the delivery is over 1 MB. It never saves
   `changes` the operation returns.
 
 ### Superseded deliveries
@@ -334,7 +334,7 @@ export default defineOperation({
 
 - Ryot calls it each time a delivery's turn comes and at least two others are waiting. `deliveries`
   holds up to 100 of those, oldest first and with none left out in between. It ends before a delivery over
-  64 KiB, and before 1 MiB in all.
+  64 KB, and before 1 MB in all.
 - Each has its `id`, `rawBody` and `contentType`, and the `minimumProgress` and `maximumProgress` it will
   import with. `host.getCurrentIntegration()` returns the integration they were sent to, whose limits may
   have changed since.

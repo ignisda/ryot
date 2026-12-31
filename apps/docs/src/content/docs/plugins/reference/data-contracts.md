@@ -170,9 +170,9 @@ properties in `freshnessProperties`. When a write changes nothing else, the kern
 value without treating it as a change: no hooks or folds run, and `updatedAt` stays as it was. The
 same holds for a write that only moves `populatedAt` of an entity that already had one.
 
-- A listed property cannot be `immutable`, or be in `mergeIdentityProperties` or
+- A listed property can't be `immutable`, or be in `mergeIdentityProperties` or
   `occursAtProperties`.
-- A fold cannot read one through `entityProperties`.
+- A fold can't read one through `entityProperties`.
 - Queries and signal schedules read the stored value as they read any other property.
 
 ### Restricted entities
@@ -351,7 +351,7 @@ Crons target one script or workflow script by `scriptSlug` and use either `{ cro
 - When the server starts, each cron's latest slot that did not run, for example because the server
   was stopped, runs once. A slot that already ran is not repeated.
 - One run of a cron is active at a time. A slot that comes up while an earlier run is still active is
-  skipped, not queued. Crons of other plugins do not wait for it.
+  skipped, not queued. Crons of other plugins don't wait for it.
 - Dispatch is skipped when `scheduler.disableDispatchers` is enabled.
 - The kernel does not commit changes a cron script returns, so a cron that writes targets a workflow,
   whose steps and activities commit theirs.
