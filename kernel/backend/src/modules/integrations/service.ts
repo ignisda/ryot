@@ -520,9 +520,10 @@ export class IntegrationsService extends Context.Service<IntegrationsService>()(
 							(error) =>
 								Effect.logError("Integration delivery admission failed", {
 									integrationId: integration.id,
-									...(error instanceof DbError
+									// A PostgreSQL message can quote the stored values.
+									...(error instanceof DbError && error.code !== undefined
 										? { code: error.code, constraint: error.constraint }
-										: {}),
+										: { message: error.message }),
 								}).pipe(
 									Effect.andThen(
 										Effect.fail(

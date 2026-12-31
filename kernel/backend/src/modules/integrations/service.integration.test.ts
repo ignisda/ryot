@@ -765,72 +765,76 @@ describe("handleWebhook", () => {
 		provider: "example-sink",
 		pluginInstallationId: "example-installation-id",
 	});
-	withLayer(() =>
-		makeServiceLayer({
-			dependencies: () => ({
-				repository: {
-					getUserDisableIntegrations: () => Effect.succeed(false),
-					getByWebhookToken: () => Effect.succeed(admissionIntegration),
-				},
-				ingestion: {
-					admitDelivery: () =>
-						Effect.fail(
-							new DbError({
-								code: "23514",
-								message: "private-database-message",
-								constraint: "import_run_block_check",
-							}),
-						),
-				},
-				catalog: {
-					resolveOwnedIntegration: () =>
-						Effect.succeed({
-							script: null,
-							source: {
-								...systemPlugin("example"),
-								entitlement: null,
-								slug: "example-sink",
-								capability: "webhook",
-								scriptSlug: "example-webhook",
-								settingsSchema: { fields: {} },
-								name: { key: "test.example-sink", namespace: "example-plugin" },
-								description: { key: "test.example-sink", namespace: "example-plugin" },
-							},
-						}),
-				},
+	for (const { name, error, logged } of [
+		{
+			logged: { code: "23514", constraint: "import_run_block_check" },
+			name: "constraint failures without request or database contents",
+			error: new DbError({
+				code: "23514",
+				message: "private-database-message",
+				constraint: "import_run_block_check",
 			}),
-		}),
-	).effect("logs admission constraint failures without request or database contents", () =>
-		Effect.gen(function* () {
-			const messages: unknown[] = [];
-			const logger = Logger.make<unknown, void>((entry) => {
-				messages.push(entry.message);
-			});
-			const service = yield* IntegrationsService;
-			const error = yield* Effect.flip(
-				service.handleWebhook({
-					rawBody: "private-webhook-body",
-					contentType: "application/json",
-					webhookToken: IntegrationWebhookToken.make("private-webhook-token"),
-				}),
-			).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([logger])));
-
-			expect(error).toMatchObject({
-				_tag: "IntegrationRequestError",
-				reason: { code: "queue-unavailable", operation: "integration-delivery-admission" },
-			});
-			expect(messages).toEqual([
-				[
-					"Integration delivery admission failed",
-					{
-						code: "23514",
-						constraint: "import_run_block_check",
-						integrationId: admissionIntegration.id,
+		},
+		{
+			name: "why Ryot refused the delivery",
+			logged: { message: "Installation ingestion owner has retired" },
+			error: new DbError({ message: "Installation ingestion owner has retired" }),
+		},
+	]) {
+		withLayer(() =>
+			makeServiceLayer({
+				dependencies: () => ({
+					ingestion: { admitDelivery: () => Effect.fail(error) },
+					repository: {
+						getUserDisableIntegrations: () => Effect.succeed(false),
+						getByWebhookToken: () => Effect.succeed(admissionIntegration),
 					},
-				],
-			]);
-		}),
-	);
+					catalog: {
+						resolveOwnedIntegration: () =>
+							Effect.succeed({
+								script: null,
+								source: {
+									...systemPlugin("example"),
+									entitlement: null,
+									slug: "example-sink",
+									capability: "webhook",
+									scriptSlug: "example-webhook",
+									settingsSchema: { fields: {} },
+									name: { key: "test.example-sink", namespace: "example-plugin" },
+									description: { key: "test.example-sink", namespace: "example-plugin" },
+								},
+							}),
+					},
+				}),
+			}),
+		).effect(`logs ${name}`, () =>
+			Effect.gen(function* () {
+				const messages: unknown[] = [];
+				const logger = Logger.make<unknown, void>((entry) => {
+					messages.push(entry.message);
+				});
+				const service = yield* IntegrationsService;
+				const failure = yield* Effect.flip(
+					service.handleWebhook({
+						rawBody: "private-webhook-body",
+						contentType: "application/json",
+						webhookToken: IntegrationWebhookToken.make("private-webhook-token"),
+					}),
+				).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([logger])));
+
+				expect(failure).toMatchObject({
+					_tag: "IntegrationRequestError",
+					reason: { code: "queue-unavailable", operation: "integration-delivery-admission" },
+				});
+				expect(messages).toEqual([
+					[
+						"Integration delivery admission failed",
+						{ ...logged, integrationId: admissionIntegration.id },
+					],
+				]);
+			}),
+		);
+	}
 
 	withLayer(() =>
 		makeServiceLayer({
