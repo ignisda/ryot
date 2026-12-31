@@ -73,5 +73,5 @@ those forms.
 
 A provider that rejects a refresh surfaces as a failed integration run, so
 [repeated failures](../integrations/README.md#repeated-failures) make the integration sync less often or
-disable it. Reconnecting does neither restart that count nor enable the integration again; saving the
-integration does.
+disable it. Reconnecting does neither restart that count nor enable the integration again. Saving the
+integration restarts the count; a disabled one must also be resumed.
