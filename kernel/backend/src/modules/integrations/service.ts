@@ -1,5 +1,4 @@
 import type { CurrentUserValue } from "@ryot-io/contract/auth-middleware";
-import { DbError } from "@ryot-io/contract/errors";
 import { ExcludedSitesFull } from "@ryot-io/contract/modules/browser-sources/connection";
 import { observedBrowserPage } from "@ryot-io/contract/modules/browser-sources/pages";
 import {
@@ -48,6 +47,7 @@ import {
 import { DataImportAdmission } from "#modules/imports/data-admission";
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
 import { IngestionRetirement } from "#modules/imports/retirement-service";
+import { toWorkflowError } from "#modules/imports/runtime/workflow-errors";
 import { ImportsService } from "#modules/imports/service";
 import { makeAccountAdmission } from "#modules/mutations/account-admission";
 import { dispatchAdmittedWorkflow } from "#modules/mutations/workflow-dispatch";
@@ -70,6 +70,12 @@ import { isIntegrationSettingsTooLarge } from "./settings-schema";
 import { IntegrationSyncJob } from "./sync-job";
 
 const defaultExtraSettings = { disableOnContinuousErrors: true } satisfies IntegrationExtraSettings;
+
+/** What to log about a refused delivery. A PostgreSQL message can quote stored values, so it stays out. */
+const refusalOf = (error: { readonly message: string }) => {
+	const { postgres } = toWorkflowError(error);
+	return postgres ?? { message: error.message };
+};
 
 const validateRegisteredSettings = (
 	provider: IntegrationProvider,
@@ -520,10 +526,7 @@ export class IntegrationsService extends Context.Service<IntegrationsService>()(
 							(error) =>
 								Effect.logError("Integration delivery admission failed", {
 									integrationId: integration.id,
-									// A PostgreSQL message can quote the stored values.
-									...(error instanceof DbError && error.code !== undefined
-										? { code: error.code, constraint: error.constraint }
-										: { message: error.message }),
+									...refusalOf(error),
 								}).pipe(
 									Effect.andThen(
 										Effect.fail(

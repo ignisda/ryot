@@ -34,6 +34,7 @@ import { IngestionExecution } from "#modules/imports/execution-service";
 import { ingestionTestRun, ingestionTestScope } from "#modules/imports/ingestion.test-support";
 import { IntegrationIngestion } from "#modules/imports/integration-ingestion";
 import { IngestionRetirement } from "#modules/imports/retirement-service";
+import { toWorkflowError } from "#modules/imports/runtime/workflow-errors";
 import { ImportsService } from "#modules/imports/service";
 import { mutationAdmissionTestLayer } from "#modules/mutations/admission.test-support";
 import { OAuthConnectionsService } from "#modules/oauth-connections/service";
@@ -765,15 +766,22 @@ describe("handleWebhook", () => {
 		provider: "example-sink",
 		pluginInstallationId: "example-installation-id",
 	});
+	const constraintFailure = new DbError({
+		code: "23514",
+		message: "private-database-message",
+		constraint: "import_run_block_check",
+	});
+	const loggedConstraint = { code: "23514", constraint: "import_run_block_check" };
 	for (const { name, error, logged } of [
 		{
-			logged: { code: "23514", constraint: "import_run_block_check" },
+			error: constraintFailure,
+			logged: loggedConstraint,
 			name: "constraint failures without request or database contents",
-			error: new DbError({
-				code: "23514",
-				message: "private-database-message",
-				constraint: "import_run_block_check",
-			}),
+		},
+		{
+			logged: loggedConstraint,
+			error: toWorkflowError(constraintFailure),
+			name: "constraint failures of a stored payload without database contents",
 		},
 		{
 			name: "why Ryot refused the delivery",
