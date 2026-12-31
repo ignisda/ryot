@@ -15,6 +15,19 @@ export const instant = (value: string) => DateTime.toEpochMillis(DateTime.makeUn
 
 export const RELATIVE_TIME_REFRESH_MS = 10_000;
 
+/** How long until `value`, such as "in 3 hours"; undefined once it has passed. */
+export const formatTimeUntil = (formatters: Formatters, value: string, nowMs: number) => {
+	const remaining = instant(value) - nowMs;
+	if (remaining <= 0) {
+		return undefined;
+	}
+	const relative = formatters.relativeTime();
+	const minutes = Math.ceil(remaining / MINUTE_MS);
+	return minutes < 60
+		? relative.format(minutes, "minute")
+		: relative.format(Math.round(remaining / HOUR_MS), "hour");
+};
+
 export const formatRelativeTime = (
 	formatters: Formatters,
 	t: (message: Message) => Text,

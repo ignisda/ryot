@@ -48,10 +48,11 @@ export function IntegrationDetailView(props: {
 	const buttonWidth = useIsDesktop() ? "auto" : "full";
 	const t = useT();
 	const uploadAsset = useSchemaAssetUpload();
+	const formatters = useFormatters();
 	const shareAction = useShareAction();
 	const { webhookUrl, serverAddress } = props.integration;
 	const address = webhookUrl ?? serverAddress;
-	const problem = integrationProblem(props.integration);
+	const problem = integrationProblem(formatters, props.integration, props.nowMs);
 	return (
 		<div className="flex flex-col gap-6 pb-4">
 			{problem === undefined && !props.integration.isDisabled ? null : (
@@ -68,6 +69,7 @@ export function IntegrationDetailView(props: {
 					}
 				>
 					{problem === undefined ? null : <p>{t(problem.reason)}</p>}
+					{problem?.nextTry === undefined ? null : <p>{t(problem.nextTry)}</p>}
 				</Notice>
 			)}
 			{address === undefined ? null : (

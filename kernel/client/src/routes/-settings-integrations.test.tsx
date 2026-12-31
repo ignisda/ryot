@@ -20,7 +20,7 @@ import type { IntegrationDetail, IntegrationSummary } from "@ryot-io/ryotql-reci
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { Effect, Layer, type Option } from "effect";
+import { DateTime, Effect, Layer, type Option } from "effect";
 
 import { AuthenticatedApiError } from "#/api/authenticated";
 import type { AuthenticatedApiOverrides } from "#/api/ports.test-layer";
@@ -156,6 +156,7 @@ const blockedProvider: IntegrationProviderItem = {
 };
 
 type RecentRun = {
+	readonly createdAt?: string;
 	readonly failureDetail?: Message;
 	readonly autoDisabledAt?: string;
 	readonly status: "failed" | "completed";
@@ -169,6 +170,7 @@ const recentRuns = (...runs: readonly RecentRun[]) => ({
 			{
 				failureDetail: null,
 				autoDisabledAt: null,
+				createdAt: "2026-08-20T10:00:00.000Z",
 				failureReason: run.status === "failed" ? { code: "source-fetch-failed" } : null,
 			},
 			run,
@@ -623,6 +625,7 @@ describe("integrations list", () => {
 		Effect.gen(function* () {
 			const failed = { status: "failed" } as const;
 			const refused = { ...failed, failureDetail: testMessage("Try the connection again.") };
+			const justNow = DateTime.formatIso(yield* DateTime.now);
 			mountView(
 				"/settings/integrations",
 				undefined,
@@ -631,6 +634,11 @@ describe("integrations list", () => {
 						listResponse([
 							namedSummary("Failing", {
 								recentRuns: recentRuns(refused, failed, failed, { status: "completed" }, failed),
+							}),
+							namedSummary("Retrying", {
+								recentRuns: recentRuns(
+									...Array.from({ length: 9 }, () => ({ ...refused, createdAt: justNow })),
+								),
 							}),
 							namedSummary("Stopped", {
 								isDisabled: true,
@@ -657,6 +665,8 @@ describe("integrations list", () => {
 				screen.findByRole("link", { name: "Open the Failing integration" }),
 			);
 			expect(rowText("Failing")).toContain("Last 3 syncs failedTry the connection again.");
+			expect(rowText("Failing")).not.toContain("Next try");
+			expect(rowText("Retrying")).toContain("Try the connection again.Next try in 12 hours");
 			expect(rowText("Stopped")).toContain(
 				"Paused because it kept failingTry the connection again.",
 			);

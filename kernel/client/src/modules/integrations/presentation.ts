@@ -6,7 +6,7 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import type { IntegrationSummary } from "@ryot-io/ryotql-recipes/integrations";
 
 import { importRunFailureDetail, importRunFailureNotice } from "#/modules/imports/run-presentation";
-import { formatRelativeTime } from "#/modules/ui/date-time";
+import { formatRelativeTime, formatTimeUntil } from "#/modules/ui/date-time";
 
 export type IntegrationProviderNames = ReadonlyMap<string, string>;
 
@@ -53,15 +53,25 @@ export const integrationSyncLabel = (
 		: kernelMessage("client.integrations.sync.never", { lot: integration.lot });
 };
 
-export const integrationProblem = ({ health }: Pick<IntegrationSummary, "health">) => {
+export const integrationProblem = (
+	formatters: Formatters,
+	{ health }: Pick<IntegrationSummary, "health">,
+	nowMs: number,
+) => {
 	if (health.failures === 0) {
 		return undefined;
 	}
+	const nextTry =
+		health.nextTryAt === null ? undefined : formatTimeUntil(formatters, health.nextTryAt, nowMs);
 	return {
 		reason:
 			health.detail ??
 			importRunFailureDetail(health.reason) ??
 			importRunFailureNotice(health.reason).label,
+		nextTry:
+			nextTry === undefined
+				? undefined
+				: kernelMessage("client.integrations.problem.next-try", { when: nextTry }),
 		title: health.pausedItself
 			? kernelMessage("client.integrations.problem.paused-itself")
 			: kernelMessage("client.integrations.problem.failed", { count: health.failures }),

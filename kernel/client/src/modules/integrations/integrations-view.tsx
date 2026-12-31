@@ -219,7 +219,7 @@ function IntegrationRow(props: {
 	const t = useT();
 	const formatters = useFormatters();
 	const title = integrationTitle(props.integration, props.providerNames);
-	const problem = integrationProblem(props.integration);
+	const problem = integrationProblem(formatters, props.integration, props.nowMs);
 	const synced = integrationSyncLabel(formatters, t, props.integration, props.nowMs);
 	return (
 		<Link
@@ -237,6 +237,9 @@ function IntegrationRow(props: {
 					<>
 						<span className="text-label font-medium text-warning">{t(problem.title)}</span>
 						<span className="line-clamp-3 text-label text-text-muted">{t(problem.reason)}</span>
+						{problem.nextTry === undefined ? null : (
+							<span className="truncate text-label text-text-muted">{t(problem.nextTry)}</span>
+						)}
 					</>
 				)}
 				{problem !== undefined || synced === undefined ? null : (
