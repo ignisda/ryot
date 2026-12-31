@@ -21,11 +21,12 @@ import { PluginCatalogProvider } from "#/modules/plugins/catalog/provider";
 import { PluginCatalogService } from "#/modules/plugins/catalog/service";
 import { WhatsNew } from "#/modules/release-notes/whats-new";
 import { AuthenticatedShell } from "#/modules/shell/authenticated-shell";
+import { LoadingScreen } from "#/modules/shell/loading-screen";
 import { ClientStorage } from "#/persistence/storage";
 
 export const Route = createFileRoute("/_authenticated")({
 	component: AuthenticatedLayout,
-	pendingComponent: RestoringSession,
+	pendingComponent: LoadingScreen,
 	errorComponent: AuthenticatedLoadError,
 	beforeLoad: ({ context, location, abortController }) =>
 		context.runtime.runPromise(
@@ -60,19 +61,6 @@ export const Route = createFileRoute("/_authenticated")({
 			{ signal: abortController.signal },
 		),
 });
-
-function RestoringSession() {
-	const t = useT();
-	const title = t(kernelMessage("client.route.authenticated.loading"));
-	usePageTitle(title);
-	return (
-		<main {...mainContentProps} className="grid min-h-dvh place-content-center px-6 text-center">
-			<div role="status">
-				<h1 className="text-heading font-semibold text-text">{title}</h1>
-			</div>
-		</main>
-	);
-}
 
 function AuthenticatedLoadError() {
 	const t = useT();
@@ -142,7 +130,7 @@ function AuthenticatedLayout() {
 					<AuthenticatedMessages
 						store={i18n}
 						load={loadPluginCatalogs}
-						fallback={<RestoringSession />}
+						fallback={<LoadingScreen />}
 						canInitializeLocale={ownSession}
 						onInterfaceLocale={rememberInterfaceLocale}
 					>

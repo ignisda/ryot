@@ -2,11 +2,11 @@ import { describe, expect } from "bun:test";
 
 import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/react";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 
 import { makePendingAuthorization } from "#/modules/auth/oauth-storage.test-support";
 import { OAuthTokenError } from "#/modules/auth/token-service";
-import { makeOAuthRouteStubs, mountRoute, server } from "#/routes/-route-fixtures";
+import { makeAuthStub, makeOAuthRouteStubs, mountRoute, server } from "#/routes/-route-fixtures";
 
 type Exchange = {
 	readonly code: string;
@@ -87,6 +87,30 @@ describe("OAuth callback", () => {
 			]);
 			expect(location.pathname).toBe("/settings/preferences");
 			expect(location.searchStr).toBe("");
+		}),
+	);
+
+	it.live("keeps the loading screen while a slow sign-in moves to its destination", () =>
+		Effect.gen(function* () {
+			let guarded = false;
+			const exchanged = yield* Deferred.make<void>();
+			const { router } = mountRoute("/auth/callback?code=code-1&state=state", {
+				pendingMs: 0,
+				oauth: makeOAuthRouteStubs({
+					completeAuthorization: () => Deferred.await(exchanged).pipe(Effect.as(pending())),
+				}),
+				overrides: makeAuthStub({
+					settledSession: (_origin, forceRefresh) =>
+						forceRefresh
+							? Effect.succeed({ status: "missing" })
+							: Effect.sync(() => (guarded = true)).pipe(Effect.andThen(Effect.never)),
+				}),
+			});
+			yield* Effect.promise(() => screen.findByRole("heading", { name: "Loading Ryot…" }));
+			yield* Deferred.succeed(exchanged, undefined);
+			yield* settledPath(router);
+			yield* Effect.promise(() => waitFor(() => expect(guarded).toBe(true)));
+			expect(screen.getByRole("heading").textContent).toBe("Loading Ryot…");
 		}),
 	);
 

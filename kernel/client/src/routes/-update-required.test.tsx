@@ -122,7 +122,7 @@ describe("update required route", () => {
 				});
 
 				yield* Effect.promise(() =>
-					screen.findByRole("heading", { name: "Checking server…" }, { timeout: 3000 }),
+					screen.findByRole("heading", { name: "Loading Ryot…" }, { timeout: 3000 }),
 				);
 				answered.resolve();
 				yield* Effect.promise(findResetPage);

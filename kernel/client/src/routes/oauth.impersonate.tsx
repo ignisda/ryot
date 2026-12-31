@@ -9,14 +9,13 @@ import { HostedAuthService } from "#/modules/auth/hosted-service";
 import { parseImpersonationHandoff } from "#/modules/auth/impersonation-handoff";
 import { AuthStatus } from "#/modules/auth/status";
 
-export const Route = createFileRoute("/oauth/impersonate")({
-	component: OAuthImpersonate,
-	beforeLoad: () => parseImpersonationHandoff(window.location.href),
-});
+export const Route = createFileRoute("/oauth/impersonate")({ component: OAuthImpersonate });
 
 function OAuthImpersonate() {
 	const t = useT();
-	const { url, ticket, runtime } = Route.useRouteContext();
+	const { runtime } = Route.useRouteContext();
+	// Removing the ticket from the address reloads the route, so the first address is kept here.
+	const [{ url, ticket }] = useState(() => parseImpersonationHandoff(window.location.href));
 	const auth = runtime.runSync(HostedAuthService);
 	const started = useRef(false);
 	const [error, setError] = useState<Message>();

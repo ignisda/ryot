@@ -23,7 +23,7 @@ import { testCatalog } from "@ryot-io/plugin-client-sdk/testing";
 import type { Recipe } from "@ryot-io/ryotql";
 import type { PluginClientCatalog } from "@ryot-io/ryotql-recipes/plugin-client-catalog";
 import type { userSettingsRecipe } from "@ryot-io/ryotql-recipes/user-settings";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory, type RouterHistory, RouterProvider } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { createElement } from "react";
@@ -604,6 +604,7 @@ export const mountRoute = <Services>(
 	entry: string | readonly string[],
 	options: {
 		readonly pendingMs?: number;
+		readonly history?: RouterHistory;
 		readonly oauth?: typeof OAuthRouteStubs;
 		readonly overrides?: Layer.Layer<Services>;
 		readonly storage?: ClientStorage["Service"];
@@ -635,7 +636,8 @@ export const mountRoute = <Services>(
 	);
 	const router = getRouter(
 		{ i18n, theme, runtime, backInterceptors: createBackInterceptors() },
-		createMemoryHistory({ initialEntries: typeof entry === "string" ? [entry] : [...entry] }),
+		options.history ??
+			createMemoryHistory({ initialEntries: typeof entry === "string" ? [entry] : [...entry] }),
 	);
 	if (options.pendingMs !== undefined) {
 		router.update({

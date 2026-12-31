@@ -3298,7 +3298,6 @@
 	"client.route.onboarding.self-hosted-label": "Self-hosted",
 	"client.route.onboarding.server-url": "Server URL",
 	"client.route.onboarding.server-url-placeholder": "https://ryot.example.com",
-	"client.route.onboarding.status-checking": "Checking server…",
 	"client.route.onboarding.status-failed": "Couldn't connect to Ryot at this address. Check the address and try again.",
 	"client.route.onboarding.status-succeeded": "Server connected. Continuing…",
 	"client.route.page-load-failed": "Couldn't load this page",
