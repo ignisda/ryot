@@ -361,6 +361,7 @@ export const mediaPlugin = definePlugin({
 		{ requests: 30, key: "anilist", intervalMs: 60_000, origins: ["https://graphql.anilist.co"] },
 		{ requests: 90, key: "spotify", intervalMs: 60_000, origins: ["https://api.spotify.com"] },
 		{ requests: 1, intervalMs: 1_000, key: "musicbrainz", origins: ["https://musicbrainz.org"] },
+		{ requests: 4, key: "igdb", intervalMs: 1_000, origins: ["https://api.igdb.com"] },
 		{ requests: 5, key: "youtube", intervalMs: 1_000, origins: ["https://www.youtube.com"] },
 	],
 	memberships: [
