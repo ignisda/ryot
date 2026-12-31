@@ -1,33 +1,30 @@
 import type { AppProfile } from "@ryot-io/contract/modules/applications/profiles";
 
+import defaultManifest from "#/manifest.json";
 import { launchHref } from "#/modules/applications/profiles";
 
-/** The default app stands for the whole product on a Home Screen, so it carries the product's name. */
-const homeScreenName = (app: AppProfile) => (app.isDefault ? "Ryot" : app.name);
-
 export const appManifest = (origin: string, active: AppProfile, apps: readonly AppProfile[]) => ({
-	display: "standalone",
-	name: homeScreenName(active),
-	scope: new URL("/", origin).href,
-	short_name: homeScreenName(active),
+	...defaultManifest,
+	...(active.isDefault ? {} : { name: active.name, short_name: active.name }),
+	scope: new URL(defaultManifest.scope, origin).href,
 	start_url: new URL(launchHref(active), origin).href,
 	shortcuts: apps.map((app) => ({ name: app.name, url: new URL(launchHref(app), origin).href })),
-	icons: [
-		{ size: 192, purpose: "any" },
-		{ size: 512, purpose: "any" },
-		{ size: 512, purpose: "maskable" },
-	].map(({ size, purpose }) => ({
+	icons: defaultManifest.icons.map(({ src, type, sizes, purpose }) => ({
+		type,
+		sizes,
 		purpose,
-		type: "image/png",
-		sizes: `${size}x${size}`,
-		src: new URL(`/icon-${size}.png`, origin).href,
+		src: new URL(src, origin).href,
 	})),
 });
 
 export function installAppManifest(head: HTMLElement, manifest: ReturnType<typeof appManifest>) {
-	const link = head.ownerDocument.createElement("link");
-	link.rel = "manifest";
+	const link = head.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+	if (!link) {
+		return undefined;
+	}
+	const defaultHref = link.href;
 	link.href = `data:application/manifest+json,${encodeURIComponent(JSON.stringify(manifest))}`;
-	head.append(link);
-	return () => link.remove();
+	return () => {
+		link.href = defaultHref;
+	};
 }

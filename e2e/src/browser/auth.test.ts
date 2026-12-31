@@ -23,6 +23,11 @@ it.live("signs up through the hosted OAuth flow", () =>
 		yield* page.waitForURL((url) => url.pathname === "/oauth/login");
 
 		yield* page.getByRole("link", { name: "Privacy policy" }).waitFor();
+		const cdp = yield* page.use((native) => native.context().newCDPSession(native));
+		const { manifest } = yield* Effect.promise(() => cdp.send("Page.getAppManifest"));
+		expect(manifest.display).toBe("kStandalone");
+		expect(manifest.startUrl).toBe(`${frontendUrl}/`);
+
 		const mode = page.getByRole("radiogroup", { name: "Authentication mode" });
 		yield* mode.getByRole("radio", { exact: true, name: "Sign up" }).click();
 		yield* page.getByLabel("Email address").fill(`browser-signup-${yield* randomUuid}@example.com`);
