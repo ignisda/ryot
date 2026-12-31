@@ -4,4 +4,4 @@ audience: developers
 ---
 
 Rebuilding with the current CLI makes plugins smaller by sharing Ryot's backend SDK across scripts and
-omitting unused schemas. Installed plugins keep working without a rebuild.
+omitting unused schemas. The new build format alone doesn't require you to rebuild installed plugins.
