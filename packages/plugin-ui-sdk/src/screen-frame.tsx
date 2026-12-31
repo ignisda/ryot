@@ -146,13 +146,14 @@ export function ScreenFrame({
 					data-scroll-obstruction="top"
 					data-testid="screen-frame-bar"
 					style={{ paddingTop: safeAreaTop }}
-					className="group sticky top-0 z-20 shrink-0"
 					data-solid={isScrolled || searchRow !== undefined ? "" : undefined}
+					className={clsx("group sticky top-0 z-20 shrink-0", hero === undefined && "bg-bg")}
 				>
 					<div
 						aria-hidden="true"
 						className={clsx(
-							"absolute inset-0 border-b border-border bg-bg opacity-0 group-data-[solid]:opacity-100",
+							"absolute inset-0 border-b border-border opacity-0 group-data-[solid]:opacity-100",
+							hero !== undefined && "bg-bg",
 							fade,
 						)}
 					/>
