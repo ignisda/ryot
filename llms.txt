@@ -1,0 +1,136 @@
+# Ryot
+
+> Learn how to use, self-host and extend Ryot.
+
+## Documentation Sets
+
+- [Complete documentation](https://docs.ryot.io/llms-full.txt): every page of the Ryot documentation as Markdown
+- [Plugin authoring](https://docs.ryot.io/llms-plugin-authoring.txt): how to build, test and distribute a Ryot plugin, with the full reference
+
+## Documentation
+
+- [Ryot documentation](https://docs.ryot.io/index.md): Learn how to use, self-host and extend Ryot.
+- [Agent guidance](https://docs.ryot.io/agents.md): The guidance Ryot gives Ryo and AI apps connected over MCP before they read a person's data or build plugins.
+- [Run code with execute](https://docs.ryot.io/agents/execute.md): How agents call Ryot capabilities from TypeScript with the execute tool.
+- [Changelog](https://docs.ryot.io/changelog.md): What changed in each Ryot release, newest first.
+- [Get help](https://docs.ryot.io/community.md): Where to ask questions, report bugs, suggest features and try Ryot before installing it.
+- [Contributing](https://docs.ryot.io/community/contributing.md): Set up a Ryot development environment, validate your changes, and submit a pull request.
+- [Account and security](https://docs.ryot.io/concepts/account-and-security.md): Change your name, avatar and password, add passkeys, turn on two-factor authentication, sign out and manage API keys.
+- [Add items](https://docs.ryot.io/concepts/adding-items.md): Add movies, books, exercises and more to your library from online databases or by hand.
+- [Analytics](https://docs.ryot.io/concepts/analytics.md): Charts and tables of your activity over any period, with comparisons.
+- [Apps](https://docs.ryot.io/concepts/apps.md): Set up separate versions of Ryot for different places, such as a gym tablet or a photo frame.
+- [Calendar](https://docs.ryot.io/concepts/calendar.md): See upcoming episodes, releases and your past workouts on one calendar.
+- [Collections](https://docs.ryot.io/concepts/collections.md): Group anything in your library into your own lists and add details to each item.
+- [Home](https://docs.ryot.io/concepts/home.md): Write today's note, record from shortcuts and pick up what you're in the middle of.
+- [How Ryot works](https://docs.ryot.io/concepts/how-ryot-works.md): The handful of ideas behind Ryot, from plugins and items to views and collections.
+- [Connect an AI app with MCP](https://docs.ryot.io/concepts/mcp.md): Let AI apps such as Claude, ChatGPT or Cursor read and update your Ryot data over MCP.
+- [Mobile apps](https://docs.ryot.io/concepts/mobile-apps.md): The iPhone and Android apps are coming soon. Use the web app on your phone until then.
+- [Notifications](https://docs.ryot.io/concepts/notifications.md): Choose where Ryot sends notifications, what it notifies you about, and how to check delivery.
+- [Preferences](https://docs.ryot.io/concepts/preferences.md): Choose the theme, languages, rating scale, time zone and first day of the week.
+- [Reminders](https://docs.ryot.io/concepts/reminders.md): Get a one-time notification about a title, episode, exercise or workout at a time you choose.
+- [Reporting and hiding](https://docs.ryot.io/concepts/reporting.md): Hide an item you don't want to see, and report items or plugins to your server's administrator.
+- [Ryo, your assistant](https://docs.ryot.io/concepts/ryo.md): Ask Ryo about your data, let it make changes with your approval, or have it build a plugin.
+- [Search and the command center](https://docs.ryot.io/concepts/search.md): Find anything in your library, add new items and jump to any page from one search box.
+- [Shared pages](https://docs.ryot.io/concepts/sharing.md): Send someone a page with a list, an item or your year so far. Choose what they see and who can open it.
+- [Navigation](https://docs.ryot.io/concepts/sidebar.md): Choose which pages appear in the sidebar and in what order, and what search includes.
+- [Personal trackers](https://docs.ryot.io/concepts/trackers.md): Track anything with your own questions, then record, correct, export and share entries.
+- [Views](https://docs.ryot.io/concepts/views.md): Browse, search, filter and sort lists of items.
+- [Fitness](https://docs.ryot.io/fitness.md): Log workouts, follow templates, track exercises and personal bests, and record body measurements.
+- [Exercises and personal bests](https://docs.ryot.io/fitness/exercises.md): See each exercise's history and personal bests, keep private notes, set per-exercise defaults, and create, duplicate or merge exercises.
+- [Body measurements](https://docs.ryot.io/fitness/measurements.md): Track body weight, body fat, waist size or any other number over time, with charts and pinned metrics.
+- [Fitness settings](https://docs.ryot.io/fitness/settings.md): Choose your units, rest timer defaults, sounds and weekly workout goal.
+- [Templates](https://docs.ryot.io/fitness/templates.md): Plan workouts you can start in one tap, with planned sets, rest and notes.
+- [Review and edit workouts](https://docs.ryot.io/fitness/workout-history.md): Look back at past workouts, repeat them, correct sets and times, and delete workouts you do not want.
+- [Log a workout](https://docs.ryot.io/fitness/workouts.md): Start a workout, add exercises, complete sets, use rest timers and supersets, and save the session.
+- [First steps](https://docs.ryot.io/getting-started/first-steps.md): What to do after you sign in to Ryot for the first time.
+- [Install Ryot](https://docs.ryot.io/getting-started/installation.md): Run your own Ryot server with Docker Compose.
+- [What is Ryot?](https://docs.ryot.io/getting-started/introduction.md): Ryot is a private, self-hostable tracker for the media you enjoy and the workouts you do.
+- [AniList](https://docs.ryot.io/importing/anilist.md): Import your AniList anime and manga lists, progress, scores, reviews, favorites and custom lists from a GDPR data download.
+- [Audiobookshelf](https://docs.ryot.io/importing/audiobookshelf.md): Import the audiobooks, ebooks and podcast episodes you have finished in Audiobookshelf.
+- [Community importers](https://docs.ryot.io/importing/community.md): Tools built by other Ryot users to bring data from services Ryot does not import from itself.
+- [Data import (JSON)](https://docs.ryot.io/importing/data-json.md): Reference for Ryot's general JSON import format, which adds entities, relationships and events through an upload or a webhook.
+- [Goodreads](https://docs.ryot.io/importing/goodreads.md): Import your Goodreads books, read dates, ratings, reviews and shelves into Ryot.
+- [Grouvee](https://docs.ryot.io/importing/grouvee.md): Import your Grouvee games, play dates, status updates, ratings, reviews and shelves into Ryot.
+- [Hardcover](https://docs.ryot.io/importing/hardcover.md): Import your Hardcover books, reading dates, ratings, reviews, lists and owned books into Ryot.
+- [Hevy](https://docs.ryot.io/importing/hevy.md): Import your completed workouts from Hevy into Ryot.
+- [IGDB](https://docs.ryot.io/importing/igdb.md): Import an IGDB list of video games into a Ryot collection.
+- [IMDb](https://docs.ryot.io/importing/imdb.md): Import your IMDb watchlist or ratings list into Ryot.
+- [Jellyfin](https://docs.ryot.io/importing/jellyfin.md): Import the movies and episodes you have watched on Jellyfin, and your favorites among them, into Ryot.
+- [Media history (JSON)](https://docs.ryot.io/importing/media-history.md): Write movie, show and podcast history and reviews in a simple JSON format and import it into Ryot.
+- [MediaTracker](https://docs.ryot.io/importing/mediatracker.md): Import your MediaTracker movies, shows, books, audiobooks and games, with watch history, ratings and lists.
+- [Movary](https://docs.ryot.io/importing/movary.md): Import your Movary movie history, comments, ratings and watchlist into Ryot.
+- [MyAnimeList](https://docs.ryot.io/importing/myanimelist.md): Import your MyAnimeList anime and manga lists, progress, scores and status into Ryot.
+- [Netflix](https://docs.ryot.io/importing/netflix.md): Import your Netflix viewing activity, ratings and My List into Ryot from your Netflix data download.
+- [OpenScale](https://docs.ryot.io/importing/open-scale.md): Import your body measurements, such as weight and body fat, from the openScale app into Ryot.
+- [Importing](https://docs.ryot.io/importing/overview.md): Bring your history over from another app or service, check what came across, and fix what did not.
+- [Plex](https://docs.ryot.io/importing/plex.md): Import the movies and episodes you have watched on your Plex Media Server into Ryot.
+- [Spotify](https://docs.ryot.io/importing/spotify.md): Import every song you finished on Spotify from your extended streaming history.
+- [StoryGraph](https://docs.ryot.io/importing/storygraph.md): Import your StoryGraph books, read dates, ratings, reviews and tags into Ryot.
+- [Strong](https://docs.ryot.io/importing/strong-app.md): Import your completed workouts from the Strong app into Ryot.
+- [Trakt](https://docs.ryot.io/importing/trakt.md): Import your Trakt history, ratings, watchlist, lists and collection into Ryot, from an export file or straight from Trakt.
+- [Watcharr](https://docs.ryot.io/importing/watcharr.md): Import your Watcharr movies and shows, episode history, ratings, thoughts and pinned items into Ryot.
+- [YouTube](https://docs.ryot.io/importing/youtube.md): Import the videos you watched, your songs, playlists and channels from a Google Takeout export of YouTube.
+- [AniList](https://docs.ryot.io/integrations/anilist.md): Have Ryot follow your AniList anime and manga list, keeping status and progress in step.
+- [Audiobookshelf](https://docs.ryot.io/integrations/audiobookshelf.md): Keep your in-progress audiobooks, ebooks and podcasts in step between Audiobookshelf and Ryot.
+- [Emby library](https://docs.ryot.io/integrations/emby-library.md): Have Ryot keep a list of the movies and episodes on your Emby server as owned copies.
+- [Emby playback](https://docs.ryot.io/integrations/emby-playback.md): Record the movies and episodes you watch on Emby in Ryot as you watch them, using an Emby webhook.
+- [Jellyfin library](https://docs.ryot.io/integrations/jellyfin-library.md): Have Ryot keep a list of the movies and episodes on your Jellyfin server as owned copies.
+- [Jellyfin playback](https://docs.ryot.io/integrations/jellyfin-playback.md): Record the movies and episodes you watch on Jellyfin in Ryot as you watch them, using a Jellyfin webhook plugin.
+- [Jellyfin watched status](https://docs.ryot.io/integrations/jellyfin-watched-status.md): Mark movies and shows as played in Jellyfin when you finish them in Ryot.
+- [Kodi](https://docs.ryot.io/integrations/kodi.md): Record the movies and episodes you play in Kodi in Ryot, using the Ryot add-on for Kodi.
+- [Komga](https://docs.ryot.io/integrations/komga.md): Keep your reading progress on manga and books in step between Komga and Ryot.
+- [Integrations](https://docs.ryot.io/integrations/overview.md): Keep Ryot in step with the apps and servers you already use, automatically, with webhook, scheduled, push and browser integrations.
+- [Plex library](https://docs.ryot.io/integrations/plex-library.md): Have Ryot check your Plex server on a schedule to import watched titles and the movies and episodes you own.
+- [Plex playback](https://docs.ryot.io/integrations/plex-playback.md): Record the movies and episodes you watch on Plex in Ryot as you watch them, using a Plex webhook.
+- [Radarr](https://docs.ryot.io/integrations/radarr.md): Send movies to Radarr automatically when you add them to chosen Ryot collections.
+- [Sonarr](https://docs.ryot.io/integrations/sonarr.md): Send shows to Sonarr automatically when you add them to chosen Ryot collections.
+- [Spotify](https://docs.ryot.io/integrations/spotify.md): Have Ryot record every song you finish on Spotify, with when you played it.
+- [Streaming websites](https://docs.ryot.io/integrations/streaming-websites.md): Record movies and shows you watch on streaming websites in Ryot, using the Ryot browser extension.
+- [YouTube](https://docs.ryot.io/integrations/youtube.md): Have Ryot record the videos you watch on YouTube and the songs you play in YouTube Music.
+- [Media](https://docs.ryot.io/media.md): Track movies, shows, books, comics, anime, manga, audiobooks, podcasts, video games, music, visual novels and videos in one place.
+- [Custom media](https://docs.ryot.io/media/custom-media.md): Create titles, people, companies and series that no provider has, and edit them later.
+- [Fix your media history](https://docs.ryot.io/media/history-correction.md): Edit or delete activity records for a title, and understand how Ryot updates completions when you do.
+- [Your media library](https://docs.ryot.io/media/library.md): Find titles in your library, track owned copies, see what is coming up, remove or merge titles, and change Media settings.
+- [Follow releases and changes](https://docs.ryot.io/media/monitoring.md): Monitor titles, people and companies to hear about new episodes, releases and credits, and refresh details by hand.
+- [People, companies and groups](https://docs.ryot.io/media/people-and-groups.md): Browse cast and crew, studios and publishers, and groups such as movie series, book series and albums.
+- [Rate and review](https://docs.ryot.io/media/reviews.md): Rate titles, seasons, episodes, people and companies, write reviews and hide spoilers.
+- [Track what you watch, read and play](https://docs.ryot.io/media/tracking.md): Add titles to Media, mark them finished, log progress, episodes and statuses, and fix mistakes.
+- [Write backend code](https://docs.ryot.io/plugins/authoring/backend.md): Add actions, automations, imports and other server-side behavior to your plugin with sandbox scripts.
+- [Build and share your plugin](https://docs.ryot.io/plugins/authoring/building-and-distributing.md): Build a plugin archive, version it, translate it and share it with other Ryot users.
+- [Write copy and design screens](https://docs.ryot.io/plugins/authoring/copy-and-ui.md): Write plain interface text and build screens from Ryot's components so your plugin reads and looks like the rest of Ryot.
+- [Define your data](https://docs.ryot.io/plugins/authoring/data-model.md): Add item types, history and links between items to your plugin's manifest.
+- [How plugins work](https://docs.ryot.io/plugins/authoring/how-plugins-work.md): The parts of a Ryot plugin, where each one runs and how they talk to Ryot.
+- [Build your first plugin](https://docs.ryot.io/plugins/authoring/quick-start.md): Create, build and install a small Houseplants plugin with its own item type and screens.
+- [Build screens](https://docs.ryot.io/plugins/authoring/screens.md): Add pages, item pages and components to your plugin with React and the Ryot client SDK.
+- [Test your plugin](https://docs.ryot.io/plugins/authoring/testing.md): Run your plugin's backend scripts and screens in tests, and try it on a real server.
+- [Build plugins with an agent](https://docs.ryot.io/plugins/authoring/with-agents.md): How Ryo and AI apps connected over MCP create, change, try and switch on private plugins with Ryot's plugin tools.
+- [Install a private plugin](https://docs.ryot.io/plugins/installing.md): Add a plugin to your account from a .zip archive, then configure, update, pause or remove it.
+- [What are plugins?](https://docs.ryot.io/plugins/overview.md): What plugins add to Ryot, the difference between system and private plugins, and how Ryot keeps them in check.
+- [Plugin authoring reference](https://docs.ryot.io/plugins/reference.md): The complete rules, limits and contracts for building Ryot plugins, organized by topic.
+- [CLI](https://docs.ryot.io/plugins/reference/cli.md): The ryot plugin build, ryot plugin push and ryot plugin messages commands, their flags, what a build validates, and the archive it writes.
+- [Data contracts](https://docs.ryot.io/plugins/reference/data-contracts.md): Configuration and user-settings schemas, property schemas, entity schema contracts, crons, operations, change sets and review content.
+- [Execution and authority](https://docs.ryot.io/plugins/reference/execution.md): Who a plugin script runs as, what it may do, how folds derive values, how HTTP rate limits work, and how checkpoint workflows run.
+- [Imports and ingestion](https://docs.ryot.io/plugins/reference/imports-and-ingestion.md): Retry-safe submissions, import sources and their inputs, configuration and integration access from scripts, ingestion setup readiness and run reports.
+- [Lifecycle hooks](https://docs.ryot.io/plugins/reference/lifecycle-hooks.md): Before-policies and after-hooks, their targets, input projections, decisions, batching, retries and causation, plus the plugin installation lifecycle.
+- [Manifest](https://docs.ryot.io/plugins/reference/manifest.md): Every section of the plugin manifest, plus the rules for relationship schemas, client declarations, browse fields, calendar sources and signal schedules.
+- [Messages and languages](https://docs.ryot.io/plugins/reference/messages.md): How plugins own translatable text with message catalogs, which manifest fields take catalog keys, and how backend and client code build and render messages.
+- [Package layout](https://docs.ryot.io/plugins/reference/package-layout.md): How a plugin package is identified, how its source directories are organized, and how the build discovers its scripts.
+- [Queries and recipes](https://docs.ryot.io/plugins/reference/queries.md): Declared queries, RyotQL recipe helpers, operation recipes and entity presentation sources.
+- [Authentication](https://docs.ryot.io/self-hosting/authentication.md): Control how people sign in to your Ryot server, with passwords, passkeys, OpenID Connect single sign-on and API keys.
+- [Back up and restore](https://docs.ryot.io/self-hosting/backups.md): Protect your Ryot data with account backups and whole-server backups, and restore them when you need to.
+- [Configuration](https://docs.ryot.io/self-hosting/configuration.md): Configure your Ryot server with environment variables, from the required basics to Ryo, notifications and health checks.
+- [Deployment](https://docs.ryot.io/self-hosting/deployment.md): Requirements for running Ryot and how to deploy it on Kubernetes, Fly, Railway, Dokku and one-click platforms.
+- [File storage](https://docs.ryot.io/self-hosting/file-storage.md): Choose where Ryot keeps uploaded images, videos and backups, on a local volume or in S3-compatible storage.
+- [Ryot Pro](https://docs.ryot.io/self-hosting/pro-key.md): What Ryot Pro adds to a self-hosted server, how to activate it with a Pro key, and how to fix activation problems.
+- [Metadata providers](https://docs.ryot.io/self-hosting/providers.md): Which metadata providers work without setup, which need credentials, and what each one adds.
+- [Anime and manga](https://docs.ryot.io/self-hosting/providers/anime-and-manga.md): Set up MyAnimeList for anime and manga searches and MyAnimeList imports.
+- [Books](https://docs.ryot.io/self-hosting/providers/books.md): Set up Hardcover and Google Books alongside Open Library for finding books.
+- [Comic books](https://docs.ryot.io/self-hosting/providers/comic-books.md): Set up Metron so Ryot can search for comic books, series and creators.
+- [Movies and shows](https://docs.ryot.io/self-hosting/providers/movies-and-shows.md): Set up TMDB and TVDB so Ryot can search for movies, shows and their cast.
+- [Music](https://docs.ryot.io/self-hosting/providers/music.md): Set up Spotify for music searches, Spotify imports and the Spotify integration.
+- [Podcasts](https://docs.ryot.io/self-hosting/providers/podcasts.md): Set up Listen Notes as a second podcast provider alongside iTunes.
+- [Trakt](https://docs.ryot.io/self-hosting/providers/trakt.md): Set up a Trakt client ID so people can import a Trakt profile or a public Trakt list.
+- [Video games](https://docs.ryot.io/self-hosting/providers/video-games.md): Set up IGDB and Giant Bomb so Ryot can search for video games.
+- [Telemetry](https://docs.ryot.io/self-hosting/telemetry.md): Choose whether to share daily usage statistics and where your server sends them.
+- [Upgrading Ryot](https://docs.ryot.io/self-hosting/upgrading.md): Keep Ryot up to date, and upgrade a v10 server to v11 step by step.
+- [Older migrations](https://docs.ryot.io/self-hosting/upgrading/older.md): Upgrade guides for Ryot versions before v10, to follow in order before upgrading to v11.

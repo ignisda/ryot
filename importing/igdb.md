@@ -1,0 +1,20 @@
+# IGDB
+
+> Import an IGDB list of video games into a Ryot collection.
+
+Bring the games on an [IGDB](https://www.igdb.com) list into a collection of your choice. IGDB lists only hold the games, so no play history, ratings or status come across. Import each list on its own.
+
+## Before you start
+
+Your server administrator needs to have set up IGDB (through Twitch). See [Video games](/self-hosting/providers/video-games).
+
+## Import a list
+
+1. Sign in to IGDB. Export one of the lists on your profile, or one from **My Lists**, as a CSV file.
+2. In Ryot, open **Settings**, then **Import data**. Select **Start an import** and choose **IGDB**.
+3. Upload the file under **IGDB export**.
+4. Under **Collection**, type the name of the collection to add the games to. Ryot creates it if you don’t have it yet.
+5. Select **Continue**, then **Start import**.
+6. Repeat for each list you want.
+
+To record that you played or finished a game, open it in Ryot after the import and log it.

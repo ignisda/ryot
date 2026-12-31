@@ -1,0 +1,45 @@
+# Books
+
+> Set up Hardcover and Google Books alongside Open Library for finding books.
+
+[Open Library](https://openlibrary.org) works without any setup. Add Hardcover or Google Books if Open Library does not have the books you read, or if you want to import from Hardcover.
+
+## Hardcover
+
+1. Create a [Hardcover](https://hardcover.app) account and sign in.
+
+2. Open [API access](https://hardcover.app/account/api) and create an API key with the **Read-Only Stats / Export** preset.
+
+3. Copy the key exactly as Hardcover shows it, add it to your server and restart Ryot:
+
+   **docker-compose.yml**
+
+   ```yaml
+   environment:
+     - RYOT_PLUGIN__RYOT__MEDIA__HARDCOVER_API_KEY=your-api-key
+   ```
+
+Hardcover API keys expire after one year or on January 1, whichever comes first. Create a new key and replace the old one when that happens.
+
+The [Komga integration](/integrations/komga) also needs it for books Komga links to Hardcover.
+
+## Google Books
+
+1. Sign in to the [Google Cloud console](https://console.cloud.google.com) and pick or create a project.
+
+2. Open **APIs & Services**, search for the **Books API** and enable it.
+
+3. Open **Credentials**, select **Create credentials** and choose **API key**.
+
+4. Copy the key, add it to your server and restart Ryot:
+
+   **docker-compose.yml**
+
+   ```yaml
+   environment:
+     - RYOT_PLUGIN__RYOT__MEDIA__GOOGLE_BOOKS_API_KEY=your-api-key
+   ```
+
+## If something goes wrong
+
+**“Hardcover couldn’t complete the search”** Hardcover rejected the key. Check that it has not expired and that you copied all of it. Ryot sends the value to Hardcover unchanged, so if the key you copied did not start with `Bearer `, add `Bearer `in front of it.

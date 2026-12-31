@@ -1,0 +1,1139 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-y6xaul6f><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Data contracts | Ryot</title><link rel="canonical" href="https://docs.ryot.io/plugins/reference/data-contracts.html"/><link rel="sitemap" href="/sitemap-index.xml"/><link rel="shortcut icon" href="/favicon.png" type="image/png"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="Data contracts"/><meta property="og:type" content="article"/><meta property="og:url" content="https://docs.ryot.io/plugins/reference/data-contracts.html"/><meta property="og:locale" content="en"/><meta property="og:description" content="Configuration and user-settings schemas, property schemas, entity schema contracts, crons, operations, change sets and review content."/><meta property="og:site_name" content="Ryot"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Configuration and user-settings schemas, property schemas, entity schema contracts, crons, operations, change sets and review content."/><link rel="alternate" type="text/markdown" href="/plugins/reference/data-contracts.md"/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/_astro/common.CeWNPEKu.css"><style>@layer starlight.components{:root{--sl-badge-default-border:var(--sl-color-accent);--sl-badge-default-bg:var(--sl-color-accent-low);--sl-badge-default-text:#fff;--sl-badge-note-border:var(--sl-color-blue);--sl-badge-note-bg:var(--sl-color-blue-low);--sl-badge-note-text:#fff;--sl-badge-danger-border:var(--sl-color-red);--sl-badge-danger-bg:var(--sl-color-red-low);--sl-badge-danger-text:#fff;--sl-badge-success-border:var(--sl-color-green);--sl-badge-success-bg:var(--sl-color-green-low);--sl-badge-success-text:#fff;--sl-badge-caution-border:var(--sl-color-orange);--sl-badge-caution-bg:var(--sl-color-orange-low);--sl-badge-caution-text:#fff;--sl-badge-tip-border:var(--sl-color-purple);--sl-badge-tip-bg:var(--sl-color-purple-low);--sl-badge-tip-text:#fff}[data-theme=light]:root{--sl-badge-default-bg:var(--sl-color-accent-high);--sl-badge-note-bg:var(--sl-color-blue-high);--sl-badge-danger-bg:var(--sl-color-red-high);--sl-badge-success-bg:var(--sl-color-green-high);--sl-badge-caution-bg:var(--sl-color-orange-high);--sl-badge-tip-bg:var(--sl-color-purple-high)}.sl-badge[data-astro-cid-nt532bxt]{border:1px solid var(--sl-color-border-badge);font-family:var(--sl-font-system-mono);color:var(--sl-color-text-badge);background-color:var(--sl-color-bg-badge);overflow-wrap:anywhere;border-radius:.25rem;line-height:normal;display:inline-block}.sidebar-content .sl-badge[data-astro-cid-nt532bxt]{line-height:1;font-size:var(--sl-text-xs);padding:.125rem .375rem}.sidebar-content a[aria-current=page]>.sl-badge[data-astro-cid-nt532bxt]{--sl-color-bg-badge:transparent;--sl-color-border-badge:currentColor;color:inherit}.default[data-astro-cid-nt532bxt]{--sl-color-bg-badge:var(--sl-badge-default-bg);--sl-color-border-badge:var(--sl-badge-default-border);--sl-color-text-badge:var(--sl-badge-default-text)}.note[data-astro-cid-nt532bxt]{--sl-color-bg-badge:var(--sl-badge-note-bg);--sl-color-border-badge:var(--sl-badge-note-border);--sl-color-text-badge:var(--sl-badge-note-text)}.danger[data-astro-cid-nt532bxt]{--sl-color-bg-badge:var(--sl-badge-danger-bg);--sl-color-border-badge:var(--sl-badge-danger-border);--sl-color-text-badge:var(--sl-badge-danger-text)}.success[data-astro-cid-nt532bxt]{--sl-color-bg-badge:var(--sl-badge-success-bg);--sl-color-border-badge:var(--sl-badge-success-border);--sl-color-text-badge:var(--sl-badge-success-text)}.tip[data-astro-cid-nt532bxt]{--sl-color-bg-badge:var(--sl-badge-tip-bg);--sl-color-border-badge:var(--sl-badge-tip-border);--sl-color-text-badge:var(--sl-badge-tip-text)}.caution[data-astro-cid-nt532bxt]{--sl-color-bg-badge:var(--sl-badge-caution-bg);--sl-color-border-badge:var(--sl-badge-caution-border);--sl-color-text-badge:var(--sl-badge-caution-text)}.small[data-astro-cid-nt532bxt]{font-size:var(--sl-text-xs);padding:.125rem .25rem}.medium[data-astro-cid-nt532bxt]{font-size:var(--sl-text-sm);padding:.175rem .35rem}.large[data-astro-cid-nt532bxt]{font-size:var(--sl-text-base);padding:.225rem .45rem}.sl-markdown-content :is(h1,h2,h3,h4,h5,h6) .sl-badge[data-astro-cid-nt532bxt]{vertical-align:middle}}
+@layer starlight.components.icon{svg[data-astro-cid-dyzyaelb]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+@layer starlight.components{starlight-tabs[data-astro-cid-y2kcywyr]{display:block}.tablist-wrapper[data-astro-cid-y2kcywyr]{overflow-x:auto}[data-astro-cid-y2kcywyr][role=tablist]{border-bottom:2px solid var(--sl-color-gray-5);padding:0;list-style:none;display:flex}.tab[data-astro-cid-y2kcywyr]{display:flex}.tab[data-astro-cid-y2kcywyr]>[data-astro-cid-y2kcywyr][role=tab]{--sl-tab-color-border:var(--sl-color-gray-5);line-height:var(--sl-line-height-headings);box-shadow:0 2px 0 var(--sl-tab-color-border);color:var(--sl-color-gray-3);outline-offset:var(--sl-outline-offset-inside);overflow-wrap:initial;align-items:center;gap:.5rem;padding:.275rem 1.25rem;text-decoration:none;display:flex}.tab[data-astro-cid-y2kcywyr] [data-astro-cid-y2kcywyr][role=tab][aria-selected=true]{--sl-tab-color-border:var(--sl-color-text-accent);color:var(--sl-color-white);font-weight:600}.tablist-wrapper[data-astro-cid-y2kcywyr]~[role=tabpanel]{margin-top:1rem}}
+@layer starlight.components{.sl-steps{--bullet-size:calc(var(--sl-line-height) * 1rem);--bullet-margin:.375rem;counter-reset:steps-counter var(--sl-steps-start,0);padding-inline-start:0;list-style:none}.sl-steps>li{counter-increment:steps-counter;padding-inline-start:calc(var(--bullet-size) + 1rem);min-height:calc(var(--bullet-size) + var(--bullet-margin));padding-bottom:1px;position:relative}.sl-steps>li+li{margin-top:0}.sl-steps>li:before{content:counter(steps-counter);top:0;width:var(--bullet-size);height:var(--bullet-size);line-height:var(--bullet-size);font-size:var(--sl-text-xs);text-align:center;color:var(--sl-color-white);background-color:var(--sl-color-gray-6);box-shadow:inset 0 0 0 1px var(--sl-color-gray-5);border-radius:99rem;font-weight:600;position:absolute;inset-inline-start:0}.sl-steps>li:after{--guide-width:1px;content:"";top:calc(var(--bullet-size) + var(--bullet-margin));bottom:var(--bullet-margin);width:var(--guide-width);background-color:var(--sl-color-hairline-light);position:absolute;inset-inline-start:calc((var(--bullet-size) - var(--guide-width)) / 2)}}@layer starlight.content{.sl-steps>li>:first-child{--lh:calc(1em * var(--sl-line-height));--shift-y:calc(.5 * (var(--bullet-size) - var(--lh)));transform:translateY(var(--shift-y));margin-bottom:var(--shift-y)}.sl-steps>li>:first-child:where(h1,h2,h3,h4,h5,h6){--lh:calc(1em * var(--sl-line-height-headings))}@supports (--prop:1lh){.sl-steps>li>:first-child{--lh:1lh}}}
+@layer starlight.components{starlight-file-tree[data-astro-cid-kdy25x6b]{--x-space:1.5rem;--y-space:.125rem;--y-pad:0;border:1px solid var(--sl-color-gray-5);background-color:var(--sl-color-gray-6);font-size:var(--sl-text-xs);font-family:var(--__sl-font-mono);padding:1rem;display:block;overflow-x:auto}starlight-file-tree[data-astro-cid-kdy25x6b] .directory>details{padding:0;background:0 0;border:0;padding-inline-start:var(--x-space)}starlight-file-tree[data-astro-cid-kdy25x6b] .directory>details>summary{padding:var(--y-pad) .625rem;color:var(--sl-color-white);border:0;max-width:100%;margin-inline-start:calc(-1 * var(--x-space));font-weight:400}starlight-file-tree[data-astro-cid-kdy25x6b] .directory>details>summary::marker,starlight-file-tree[data-astro-cid-kdy25x6b] .directory>details>summary::-webkit-details-marker{color:var(--sl-color-gray-3)}starlight-file-tree[data-astro-cid-kdy25x6b] .directory>details>summary:hover,starlight-file-tree[data-astro-cid-kdy25x6b] .directory>details>summary:hover .tree-icon{cursor:pointer;color:var(--sl-color-text-accent);fill:currentColor}starlight-file-tree[data-astro-cid-kdy25x6b] .directory>details>summary:hover~ul{border-color:var(--sl-color-gray-4)}starlight-file-tree[data-astro-cid-kdy25x6b] .directory>details>summary:hover .highlight .tree-icon{color:var(--sl-color-text-invert);fill:currentColor}starlight-file-tree[data-astro-cid-kdy25x6b] ul{border-inline-start:1px solid var(--sl-color-gray-5);margin-inline-start:.5rem;padding:0;padding-inline-start:.125rem;list-style:none}starlight-file-tree[data-astro-cid-kdy25x6b]>ul{border:0;margin:0;padding:0}starlight-file-tree[data-astro-cid-kdy25x6b] li{margin:var(--y-space) 0;padding:var(--y-pad) 0}starlight-file-tree[data-astro-cid-kdy25x6b] .file{color:var(--sl-color-white);margin-inline-start:calc(var(--x-space) - .125rem)}starlight-file-tree[data-astro-cid-kdy25x6b] .tree-entry{flex-wrap:wrap;align-items:flex-start;max-width:calc(100% - 1rem);display:inline-flex}@media (width>=30em){starlight-file-tree[data-astro-cid-kdy25x6b] .tree-entry{flex-wrap:nowrap}}starlight-file-tree[data-astro-cid-kdy25x6b] .tree-entry>:first-child{flex-shrink:0}starlight-file-tree[data-astro-cid-kdy25x6b] .empty{color:var(--sl-color-gray-3);padding-inline-start:.375rem}starlight-file-tree[data-astro-cid-kdy25x6b] .comment{color:var(--sl-color-gray-3);min-width:12rem;max-width:24rem;padding-inline-start:1.625rem}starlight-file-tree[data-astro-cid-kdy25x6b] .highlight{color:var(--sl-color-text-invert);background-color:var(--sl-color-text-accent);border-radius:.25rem;padding-inline-end:.5rem;display:inline-block}starlight-file-tree[data-astro-cid-kdy25x6b] svg{fill:var(--sl-color-gray-3);vertical-align:middle;width:.875rem;height:.875rem;margin-inline:.25rem .375rem;display:inline;overflow:visible}starlight-file-tree[data-astro-cid-kdy25x6b] .highlight svg.tree-icon{fill:currentColor}}
+</style><script type="module" src="/_astro/page.Bqi_3Aqh.js"></script></head><body data-astro-cid-y6xaul6f><a class="sl-skip-link" href="#_top" data-astro-cid-lex5xvy4>Skip to content</a><div class="page sl-flex" data-astro-cid-bqgadkna><header class="header" data-astro-cid-bqgadkna><div class="band" data-surface="pine" data-astro-cid-nen7h5rs><div class="header" data-astro-cid-tllltrpg><div class="title-wrapper sl-flex" data-astro-cid-tllltrpg><a href="/index.html" class="brand" data-astro-cid-hen6hmfb><span class="mark" aria-hidden="true" data-astro-cid-hen6hmfb></span><span translate="no" data-astro-cid-hen6hmfb>Ryot</span><span class="docs" data-astro-cid-hen6hmfb>Docs</span></a></div><div class="sl-flex print:hidden" data-astro-cid-tllltrpg><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-btfrjr2o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-btfrjr2o><svg data-astro-cid-btfrjr2o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-btfrjr2o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-btfrjr2o><kbd data-astro-cid-btfrjr2o>Ctrl</kbd><kbd data-astro-cid-btfrjr2o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-btfrjr2o><div class="dialog-frame sl-flex" data-astro-cid-btfrjr2o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-btfrjr2o>Cancel</button><div class="search-container" data-astro-cid-btfrjr2o><div id="starlight__search" data-astro-cid-btfrjr2o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.CicCcI23.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-tllltrpg><div class="sl-flex social-icons" data-astro-cid-tllltrpg><a href="https://github.com/ignisda/ryot" rel="me" class="sl-flex" data-astro-cid-ivbkjr76><span class="sr-only" data-astro-cid-ivbkjr76>GitHub</span><svg data-astro-cid-ivbkjr76="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a><a href="https://discord.gg/D9XTg2a7R8" rel="me" class="sl-flex" data-astro-cid-ivbkjr76><span class="sr-only" data-astro-cid-ivbkjr76>Discord</span><svg data-astro-cid-ivbkjr76="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M20.32 4.37a19.8 19.8 0 0 0-4.93-1.51 13.78 13.78 0 0 0-.64 1.28 18.27 18.27 0 0 0-5.5 0 12.64 12.64 0 0 0-.64-1.28h-.05A19.74 19.74 0 0 0 3.64 4.4 20.26 20.26 0 0 0 .11 18.09l.02.02a19.9 19.9 0 0 0 6.04 3.03l.04-.02a14.24 14.24 0 0 0 1.23-2.03.08.08 0 0 0-.05-.07 13.1 13.1 0 0 1-1.9-.92.08.08 0 0 1 .02-.1 10.2 10.2 0 0 0 .41-.31h.04a14.2 14.2 0 0 0 12.1 0l.04.01a9.63 9.63 0 0 0 .4.32.08.08 0 0 1-.03.1 12.29 12.29 0 0 1-1.9.91.08.08 0 0 0-.02.1 15.97 15.97 0 0 0 1.27 2.01h.04a19.84 19.84 0 0 0 6.03-3.05v-.03a20.12 20.12 0 0 0-3.57-13.69ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.15-1.08-2.15-2.42 0-1.33.95-2.42 2.15-2.42 1.22 0 2.18 1.1 2.16 2.42 0 1.34-.94 2.42-2.16 2.42Z"/></svg></a></div><starlight-theme-select data-astro-cid-jw7plael="true"><label style="--sl-select-width: 6.25em" data-astro-cid-t462szj3><span class="sr-only" data-astro-cid-t462szj3>Select theme</span><span class="icon label-icon" data-astro-cid-t462szj3><svg class="sl-theme-icon-dark" data-astro-cid-jw7plael="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-jw7plael="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-jw7plael="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-t462szj3><option value="dark" data-astro-cid-t462szj3>Dark</option><option value="light" data-astro-cid-t462szj3>Light</option><option value="auto" selected data-astro-cid-t462szj3>Auto</option></select><svg class="icon caret" data-astro-cid-t462szj3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-bqgadkna><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-csqctft5><svg class="open-menu" data-astro-cid-csqctft5="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-csqctft5="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-csqctft5>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-bqgadkna="true"><div class="sidebar-content sl-flex" data-astro-cid-bqgadkna><sl-sidebar-state-persist data-hash="0e96460" data-astro-cid-7ucfbq5m="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Start here</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/getting-started/introduction.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>What is Ryot?</span></a></li><li data-astro-cid-rho5y52n><a href="/getting-started/installation.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Installation</span></a></li><li data-astro-cid-rho5y52n><a href="/getting-started/first-steps.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>First steps</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Everyday use</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/concepts/how-ryot-works.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>How Ryot works</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/home.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Home</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/sidebar.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Navigation</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/views.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Views</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/search.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Search</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/adding-items.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Add items</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/calendar.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Calendar</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/analytics.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Analytics</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/preferences.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Preferences</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/account-and-security.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Account and security</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/reporting.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Reporting and hiding</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/mobile-apps.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Mobile apps</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Features</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/concepts/trackers.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Personal trackers</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/apps.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Apps</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/collections.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Collections</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/sharing.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Shared pages</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/reminders.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Reminders</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/notifications.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Notifications</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/ryo.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Ryo</span><span class="sl-badge default small" data-astro-cid-rho5y52n="true" data-astro-cid-nt532bxt>Pro</span></a></li><li data-astro-cid-rho5y52n><a href="/concepts/mcp.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>AI apps (MCP)</span><span class="sl-badge default small" data-astro-cid-rho5y52n="true" data-astro-cid-nt532bxt>Pro</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Media</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/media.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Overview</span></a></li><li data-astro-cid-rho5y52n><a href="/media/tracking.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Track progress</span></a></li><li data-astro-cid-rho5y52n><a href="/media/history-correction.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Fix your history</span></a></li><li data-astro-cid-rho5y52n><a href="/media/reviews.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Rate and review</span></a></li><li data-astro-cid-rho5y52n><a href="/media/library.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Your library</span></a></li><li data-astro-cid-rho5y52n><a href="/media/people-and-groups.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>People and groups</span></a></li><li data-astro-cid-rho5y52n><a href="/media/monitoring.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Releases and monitoring</span></a></li><li data-astro-cid-rho5y52n><a href="/media/custom-media.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Custom media</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Fitness</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/fitness.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Overview</span></a></li><li data-astro-cid-rho5y52n><a href="/fitness/workouts.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Log a workout</span></a></li><li data-astro-cid-rho5y52n><a href="/fitness/workout-history.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Review and edit workouts</span></a></li><li data-astro-cid-rho5y52n><a href="/fitness/templates.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Templates</span></a></li><li data-astro-cid-rho5y52n><a href="/fitness/exercises.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Exercises and personal bests</span></a></li><li data-astro-cid-rho5y52n><a href="/fitness/measurements.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Body measurements</span></a></li><li data-astro-cid-rho5y52n><a href="/fitness/settings.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Settings</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Bring your data</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><details data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Importing</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/importing/overview.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Overview</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/anilist.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>AniList</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/audiobookshelf.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Audiobookshelf</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/goodreads.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Goodreads</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/grouvee.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Grouvee</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/hardcover.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Hardcover</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/hevy.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Hevy</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/igdb.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>IGDB</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/imdb.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>IMDb</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/jellyfin.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Jellyfin</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/mediatracker.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>MediaTracker</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/movary.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Movary</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/myanimelist.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>MyAnimeList</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/netflix.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Netflix</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/open-scale.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>OpenScale</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/plex.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Plex</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/spotify.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Spotify</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/storygraph.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>StoryGraph</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/strong-app.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Strong</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/trakt.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Trakt</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/watcharr.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Watcharr</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/youtube.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>YouTube</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/media-history.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Media history (JSON)</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/data-json.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Data import (JSON)</span></a></li><li data-astro-cid-rho5y52n><a href="/importing/community.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Community importers</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Integrations</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/integrations/overview.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Overview</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/anilist.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>AniList</span><span class="sl-badge default small" data-astro-cid-rho5y52n="true" data-astro-cid-nt532bxt>Pro</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/audiobookshelf.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Audiobookshelf</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/emby-library.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Emby library</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/emby-playback.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Emby playback</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/jellyfin-library.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Jellyfin library</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/jellyfin-playback.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Jellyfin playback</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/jellyfin-watched-status.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Jellyfin watched status</span><span class="sl-badge default small" data-astro-cid-rho5y52n="true" data-astro-cid-nt532bxt>Pro</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/kodi.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Kodi</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/komga.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Komga</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/plex-library.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Plex library</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/plex-playback.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Plex playback</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/radarr.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Radarr</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/sonarr.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Sonarr</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/spotify.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Spotify</span><span class="sl-badge default small" data-astro-cid-rho5y52n="true" data-astro-cid-nt532bxt>Pro</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/streaming-websites.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Streaming websites</span><span class="sl-badge default small" data-astro-cid-rho5y52n="true" data-astro-cid-nt532bxt>Pro</span></a></li><li data-astro-cid-rho5y52n><a href="/integrations/youtube.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>YouTube</span><span class="sl-badge default small" data-astro-cid-rho5y52n="true" data-astro-cid-nt532bxt>Pro</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Plugins</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/plugins/overview.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>What are plugins?</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/installing.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Install a plugin</span><span class="sl-badge default small" data-astro-cid-rho5y52n="true" data-astro-cid-nt532bxt>Pro</span></a></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Build a plugin</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/plugins/authoring/quick-start.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Quick start</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/authoring/how-plugins-work.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>How plugins work</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/authoring/data-model.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Data model</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/authoring/screens.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Screens</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/authoring/copy-and-ui.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Copy and UI</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/authoring/backend.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Backend code</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/authoring/testing.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Testing</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/authoring/building-and-distributing.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Building and sharing</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/authoring/with-agents.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Building with agents</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Reference</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="10"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/plugins/reference.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Overview</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/package-layout.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Package layout</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/manifest.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Manifest</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/data-contracts.html" aria-current="page" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Data contracts</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/queries.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Queries and recipes</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/execution.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Execution and authority</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/lifecycle-hooks.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Lifecycle hooks</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/imports-and-ingestion.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Imports and ingestion</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/messages.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Messages and languages</span></a></li><li data-astro-cid-rho5y52n><a href="/plugins/reference/cli.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>CLI</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Agents</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="11"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/agents.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Guidance</span></a></li><li data-astro-cid-rho5y52n><a href="/agents/execute.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Run code</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Self-hosting</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="12"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/self-hosting/configuration.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Configuration</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/deployment.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Deployment</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/file-storage.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>File storage</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/authentication.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Authentication</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/backups.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Backups</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/pro-key.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Ryot Pro</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/telemetry.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Telemetry</span></a></li><li data-astro-cid-rho5y52n><details data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Metadata providers</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="13"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/self-hosting/providers.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Overview</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/providers/movies-and-shows.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Movies and shows</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/providers/books.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Books</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/providers/comic-books.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Comic books</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/providers/anime-and-manga.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Anime and manga</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/providers/podcasts.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Podcasts</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/providers/video-games.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Video games</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/providers/music.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Music</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/providers/trakt.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Trakt</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><details data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Upgrading</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="14"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/self-hosting/upgrading.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Upgrading</span></a></li><li data-astro-cid-rho5y52n><a href="/self-hosting/upgrading/older.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Older migrations</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rho5y52n><details open data-astro-cid-rho5y52n><summary data-astro-cid-rho5y52n><span class="group-label" data-astro-cid-rho5y52n><span class="large" data-astro-cid-rho5y52n>Community</span></span><svg class="caret" data-astro-cid-rho5y52n="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="15"></sl-sidebar-restore><ul data-astro-cid-rho5y52n><li data-astro-cid-rho5y52n><a href="/community.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Get help</span></a></li><li data-astro-cid-rho5y52n><a href="/community/contributing.html" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Contributing</span></a></li></ul></details></li><li data-astro-cid-rho5y52n><a href="/changelog.html" class="large" data-astro-cid-rho5y52n><span data-astro-cid-rho5y52n>Changelog</span></a></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-hlo6ecbp><div class="social-icons" data-astro-cid-hlo6ecbp><a href="https://github.com/ignisda/ryot" rel="me" class="sl-flex" data-astro-cid-ivbkjr76><span class="sr-only" data-astro-cid-ivbkjr76>GitHub</span><svg data-astro-cid-ivbkjr76="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a><a href="https://discord.gg/D9XTg2a7R8" rel="me" class="sl-flex" data-astro-cid-ivbkjr76><span class="sr-only" data-astro-cid-ivbkjr76>Discord</span><svg data-astro-cid-ivbkjr76="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M20.32 4.37a19.8 19.8 0 0 0-4.93-1.51 13.78 13.78 0 0 0-.64 1.28 18.27 18.27 0 0 0-5.5 0 12.64 12.64 0 0 0-.64-1.28h-.05A19.74 19.74 0 0 0 3.64 4.4 20.26 20.26 0 0 0 .11 18.09l.02.02a19.9 19.9 0 0 0 6.04 3.03l.04-.02a14.24 14.24 0 0 0 1.23-2.03.08.08 0 0 0-.05-.07 13.1 13.1 0 0 1-1.9-.92.08.08 0 0 1 .02-.1 10.2 10.2 0 0 0 .41-.31h.04a14.2 14.2 0 0 0 12.1 0l.04.01a9.63 9.63 0 0 0 .4.32.08.08 0 0 1-.03.1 12.29 12.29 0 0 1-1.9.91.08.08 0 0 0-.02.1 15.97 15.97 0 0 0 1.27 2.01h.04a19.84 19.84 0 0 0 6.03-3.05v-.03a20.12 20.12 0 0 0-3.57-13.69ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.15-1.08-2.15-2.42 0-1.33.95-2.42 2.15-2.42 1.22 0 2.18 1.1 2.16 2.42 0 1.34-.94 2.42-2.16 2.42Z"/></svg></a></div><starlight-theme-select data-astro-cid-jw7plael="true"><label style="--sl-select-width: 6.25em" data-astro-cid-t462szj3><span class="sr-only" data-astro-cid-t462szj3>Select theme</span><span class="icon label-icon" data-astro-cid-t462szj3><svg class="sl-theme-icon-dark" data-astro-cid-jw7plael="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-jw7plael="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-jw7plael="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-t462szj3><option value="dark" data-astro-cid-t462szj3>Dark</option><option value="light" data-astro-cid-t462szj3>Light</option><option value="auto" selected data-astro-cid-t462szj3>Auto</option></select><svg class="icon caret" data-astro-cid-t462szj3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-dyzyaelb><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-bqgadkna><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-qvanbzxx><aside class="right-sidebar-container print:hidden" data-astro-cid-qvanbzxx><div class="right-sidebar" data-astro-cid-qvanbzxx><div class="lg:sl-hidden" data-astro-cid-j7g246lw><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-6ek33x3o="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-6ek33x3o><details id="starlight__mobile-toc" data-astro-cid-6ek33x3o><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-6ek33x3o><span class="toggle sl-flex" data-astro-cid-6ek33x3o>On this page<svg class="caret" data-astro-cid-6ek33x3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-dyzyaelb><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-6ek33x3o></span></summary><div class="dropdown" data-astro-cid-6ek33x3o><ul class="isMobile" style="--depth: 0;" data-astro-cid-gkrva3ho><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#_top" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#configuration-schema" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Configuration schema</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#environment-variables" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Environment variables</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#user-settings" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>User settings</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#reading-settings" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Reading settings</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#writing-settings" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Writing settings</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#property-schemas" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Property schemas</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#ryotql-parameter-labels" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>RyotQL parameter labels</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#entity-schema-contracts" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Entity schema contracts</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#entity-dates" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Entity dates</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#freshness" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Freshness</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#restricted-entities" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Restricted entities</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#user-data" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>User data</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#library-destinations" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Library destinations</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#event-history" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Event history</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#event-groups" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Event groups</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#entity-editor" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Entity editor</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#crons" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Crons</span></a></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#operations" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Operations</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#input-and-output-schemas" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Input and output schemas</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#hints" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Hints</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#numeric-actions" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Numeric actions</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#results-and-errors" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Results and errors</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#change-sets" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Change sets</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#signal-notifications" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Signal notifications</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#review-content" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Review content</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.Dzdv2VBQ.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-j7g246lw><div class="sl-container" data-astro-cid-j7g246lw><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-gkrva3ho><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#_top" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#configuration-schema" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Configuration schema</span></a><ul style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#environment-variables" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Environment variables</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#user-settings" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>User settings</span></a><ul style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#reading-settings" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Reading settings</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#writing-settings" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Writing settings</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#property-schemas" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Property schemas</span></a><ul style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#ryotql-parameter-labels" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>RyotQL parameter labels</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#entity-schema-contracts" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Entity schema contracts</span></a><ul style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#entity-dates" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Entity dates</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#freshness" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Freshness</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#restricted-entities" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Restricted entities</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#user-data" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>User data</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#library-destinations" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Library destinations</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#event-history" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Event history</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#event-groups" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Event groups</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#entity-editor" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Entity editor</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#crons" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Crons</span></a></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#operations" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Operations</span></a><ul style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#input-and-output-schemas" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Input and output schemas</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#hints" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Hints</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#numeric-actions" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Numeric actions</span></a></li><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#results-and-errors" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Results and errors</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#change-sets" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Change sets</span></a><ul style="--depth: 1;" data-astro-cid-gkrva3ho><li style="--depth: 1;" data-astro-cid-gkrva3ho><a href="#signal-notifications" style="--depth: 1;" data-astro-cid-gkrva3ho><span style="--depth: 1;" data-astro-cid-gkrva3ho>Signal notifications</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-gkrva3ho><a href="#review-content" style="--depth: 0;" data-astro-cid-gkrva3ho><span style="--depth: 0;" data-astro-cid-gkrva3ho>Review content</span></a></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-qvanbzxx><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-y6xaul6f><div class="content-panel" data-astro-cid-bivztvpr><div class="sl-container" data-astro-cid-bivztvpr><div class="starlight-llm-actions-row" data-astro-cid-26tq6qjl><h1 id="_top" data-astro-cid-6dgqwql7>Data contracts</h1><div class="page-actions sl-llm-actions" data-state="closed" data-trigger="click" data-markdown-href="/plugins/reference/data-contracts.md" data-close-on-action="true" data-toast-duration="3000" data-pre-open-delay="300" data-astro-cid-v4bpcthp><button class="page-actions-trigger" type="button" aria-label="Copy page" aria-expanded="false" aria-haspopup="menu" data-astro-cid-v4bpcthp><svg class="trigger-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-v4bpcthp><rect x="5" y="5" width="8" height="9" rx="1" data-astro-cid-v4bpcthp></rect><path d="M3 11V3a1 1 0 0 1 1-1h6" data-astro-cid-v4bpcthp></path></svg><span class="trigger-label" data-astro-cid-v4bpcthp>Copy page</span><svg class="trigger-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-v4bpcthp><path d="M3 5l3 3 3-3" data-astro-cid-v4bpcthp></path></svg></button><div class="page-actions-menu" role="menu" hidden data-astro-cid-v4bpcthp><div class="section-label" role="presentation" data-astro-cid-v4bpcthp>Markdown</div><button class="page-actions-item" role="menuitem" tabindex="-1" data-action="copy-md" data-astro-cid-v4bpcthp><span class="item-icon" data-astro-cid-v4bpcthp><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-v4bpcthp><rect x="5" y="5" width="8" height="9" rx="1" data-astro-cid-v4bpcthp></rect><path d="M3 11V3a1 1 0 0 1 1-1h6" data-astro-cid-v4bpcthp></path></svg></span><span class="item-text" data-astro-cid-v4bpcthp><span class="item-title" data-astro-cid-v4bpcthp>Copy page</span><span class="item-desc" data-astro-cid-v4bpcthp>Copy this page as Markdown</span></span></button><button class="page-actions-item" role="menuitem" tabindex="-1" data-action="view-md" data-astro-cid-v4bpcthp><span class="item-icon" data-astro-cid-v4bpcthp><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-v4bpcthp><path d="M3 3h10a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" data-astro-cid-v4bpcthp></path><path d="M5 6h4" data-astro-cid-v4bpcthp></path><path d="M5 9h6" data-astro-cid-v4bpcthp></path></svg></span><span class="item-text" data-astro-cid-v4bpcthp><span class="item-title" data-astro-cid-v4bpcthp>View as Markdown</span><span class="item-desc" data-astro-cid-v4bpcthp>Open this page as plain text</span></span><svg class="item-external" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-astro-cid-v4bpcthp><path d="M9 7v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" data-astro-cid-v4bpcthp></path><path d="M7 2h3v3" data-astro-cid-v4bpcthp></path><path d="M5 7l5-5" data-astro-cid-v4bpcthp></path></svg></button><div class="section-divider" role="separator" data-astro-cid-v4bpcthp></div><div class="section-label" role="presentation" data-astro-cid-v4bpcthp>Open in…</div><div class="section-hint" role="presentation" data-astro-cid-v4bpcthp>Copies page as Markdown to your clipboard</div><div class="openin-list" data-astro-cid-v4bpcthp><button class="page-actions-item" role="menuitem" tabindex="-1" data-action="provider" data-provider-id="chatgpt" data-strategy="url-prompt" data-prompt="Read {md_url}. I want to ask questions about it." data-url-template="https://chatgpt.com/?q={prompt}" data-max-bytes data-fallback-strategy data-astro-cid-v4bpcthp><span class="item-icon" data-astro-cid-v4bpcthp><svg fill="currentColor" fill-rule="evenodd" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"></path></svg></span><span class="item-text" data-astro-cid-v4bpcthp><span class="item-title" data-astro-cid-v4bpcthp>Open in ChatGPT</span><span class="item-desc" data-astro-cid-v4bpcthp>Open this page in ChatGPT</span></span></button><button class="page-actions-item" role="menuitem" tabindex="-1" data-action="provider" data-provider-id="claude" data-strategy="clipboard-open" data-prompt="Read {md_url}. I want to ask questions about it." data-url-template="https://claude.ai/new" data-max-bytes data-fallback-strategy data-astro-cid-v4bpcthp><span class="item-icon" data-astro-cid-v4bpcthp><svg fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg></span><span class="item-text" data-astro-cid-v4bpcthp><span class="item-title" data-astro-cid-v4bpcthp>Open in Claude</span><span class="item-desc" data-astro-cid-v4bpcthp>Copies page, opens Claude</span></span></button><button class="page-actions-item" role="menuitem" tabindex="-1" data-action="provider" data-provider-id="gemini" data-strategy="clipboard-open" data-prompt="Read {md_url}. I want to ask questions about it." data-url-template="https://gemini.google.com/app" data-max-bytes data-fallback-strategy data-astro-cid-v4bpcthp><span class="item-icon" data-astro-cid-v4bpcthp><svg fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></svg></span><span class="item-text" data-astro-cid-v4bpcthp><span class="item-title" data-astro-cid-v4bpcthp>Open in Gemini</span><span class="item-desc" data-astro-cid-v4bpcthp>Copies page, opens Gemini</span></span></button><button class="page-actions-item" role="menuitem" tabindex="-1" data-action="provider" data-provider-id="copilot" data-strategy="url-prompt" data-prompt="Read {md_url}. I want to ask questions about it." data-url-template="https://github.com/copilot?prompt={prompt}" data-max-bytes data-fallback-strategy data-astro-cid-v4bpcthp><span class="item-icon" data-astro-cid-v4bpcthp><svg fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M23.922 16.997C23.061 18.492 18.063 22.02 12 22.02 5.937 22.02.939 18.492.078 16.997A.641.641 0 0 1 0 16.741v-2.869a.883.883 0 0 1 .053-.22c.372-.935 1.347-2.292 2.605-2.656.167-.429.414-1.055.644-1.517a10.098 10.098 0 0 1-.052-1.086c0-1.331.282-2.499 1.132-3.368.397-.406.89-.717 1.474-.952C7.255 2.937 9.248 1.98 11.978 1.98c2.731 0 4.767.957 6.166 2.093.584.235 1.077.546 1.474.952.85.869 1.132 2.037 1.132 3.368 0 .368-.014.733-.052 1.086.23.462.477 1.088.644 1.517 1.258.364 2.233 1.721 2.605 2.656a.841.841 0 0 1 .053.22v2.869a.641.641 0 0 1-.078.256Zm-11.75-5.992h-.344a4.359 4.359 0 0 1-.355.508c-.77.947-1.918 1.492-3.508 1.492-1.725 0-2.989-.359-3.782-1.259a2.137 2.137 0 0 1-.085-.104L4 11.746v6.585c1.435.779 4.514 2.179 8 2.179 3.486 0 6.565-1.4 8-2.179v-6.585l-.098-.104s-.033.045-.085.104c-.793.9-2.057 1.259-3.782 1.259-1.59 0-2.738-.545-3.508-1.492a4.359 4.359 0 0 1-.355-.508Zm2.328 3.25c.549 0 1 .451 1 1v2c0 .549-.451 1-1 1-.549 0-1-.451-1-1v-2c0-.549.451-1 1-1Zm-5 0c.549 0 1 .451 1 1v2c0 .549-.451 1-1 1-.549 0-1-.451-1-1v-2c0-.549.451-1 1-1Zm3.313-6.185c.136 1.057.403 1.913.878 2.497.442.544 1.134.938 2.344.938 1.573 0 2.292-.337 2.657-.751.384-.435.558-1.15.558-2.361 0-1.14-.243-1.847-.705-2.319-.477-.488-1.319-.862-2.824-1.025-1.487-.161-2.192.138-2.533.529-.269.307-.437.808-.438 1.578v.021c0 .265.021.562.063.893Zm-1.626 0c.042-.331.063-.628.063-.894v-.02c-.001-.77-.169-1.271-.438-1.578-.341-.391-1.046-.69-2.533-.529-1.505.163-2.347.537-2.824 1.025-.462.472-.705 1.179-.705 2.319 0 1.211.175 1.926.558 2.361.365.414 1.084.751 2.657.751 1.21 0 1.902-.394 2.344-.938.475-.584.742-1.44.878-2.497Z"/></svg></span><span class="item-text" data-astro-cid-v4bpcthp><span class="item-title" data-astro-cid-v4bpcthp>Open in GitHub Copilot</span><span class="item-desc" data-astro-cid-v4bpcthp>Open this page in GitHub Copilot</span></span></button><button class="page-actions-item" role="menuitem" tabindex="-1" data-action="provider" data-provider-id="perplexity" data-strategy="url-prompt" data-prompt="Read {md_url}. I want to ask questions about it." data-url-template="https://www.perplexity.ai/?q={prompt}" data-max-bytes data-fallback-strategy data-astro-cid-v4bpcthp><span class="item-icon" data-astro-cid-v4bpcthp><svg fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M22.3977 7.0896h-2.3106V.0676l-7.5094 6.3542V.1577h-1.1554v6.1966L4.4904 0v7.0896H1.6023v10.3976h2.8882V24l6.932-6.3591v6.2005h1.1554v-6.0469l6.9318 6.1807v-6.4879h2.8882V7.0896zm-3.4657-4.531v4.531h-5.355l5.355-4.531zm-13.2862.0676 4.8691 4.4634H5.6458V2.6262zM2.7576 16.332V8.245h7.8476l-6.1149 6.1147v1.9723H2.7576zm2.8882 5.0404v-3.8852h.0001v-2.6488l5.7763-5.7764v7.0111l-5.7764 5.2993zm12.7086.0248-5.7766-5.1509V9.0618l5.7766 5.7766v6.5588zm2.8882-5.0652h-1.733v-1.9723L13.3948 8.245h7.8478v8.087z"/></svg></span><span class="item-text" data-astro-cid-v4bpcthp><span class="item-title" data-astro-cid-v4bpcthp>Open in Perplexity</span><span class="item-desc" data-astro-cid-v4bpcthp>Open this page in Perplexity</span></span></button></div></div></div><script>
+  (function () {
+    function init() {
+      var container = document.querySelector('.page-actions');
+      if (!container || container.dataset.initialized) return;
+      container.dataset.initialized = 'true';
+
+      var trigger = container.querySelector('.page-actions-trigger');
+      var menu = container.querySelector('.page-actions-menu');
+      var openinList = container.querySelector('.openin-list');
+      var items = Array.prototype.slice.call(container.querySelectorAll('[role="menuitem"]'));
+      var markdownHref = container.dataset.markdownHref || '';
+      var isHover = container.dataset.trigger === 'hover';
+      var closeOnAction = container.dataset.closeOnAction !== 'false';
+      var toastDuration = parseInt(container.dataset.toastDuration || '3000', 10);
+      var preOpenDelay = parseInt(container.dataset.preOpenDelay || '300', 10);
+
+      function updateScrollAffordance() {
+        if (!openinList) return;
+        var scrollable = openinList.scrollHeight > openinList.clientHeight + 1;
+        openinList.setAttribute('data-scrollable', scrollable ? 'true' : 'false');
+      }
+
+      function open() {
+        container.dataset.state = 'open';
+        trigger.setAttribute('aria-expanded', 'true');
+        if (!isHover) menu.removeAttribute('hidden');
+        updateScrollAffordance();
+        if (items[0]) items[0].focus();
+      }
+
+      function close() {
+        container.dataset.state = 'closed';
+        trigger.setAttribute('aria-expanded', 'false');
+        if (!isHover) menu.setAttribute('hidden', '');
+      }
+
+      trigger.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (container.dataset.state === 'open') close(); else open();
+      });
+
+      document.addEventListener('click', function (e) {
+        if (container.dataset.state === 'open' && !container.contains(e.target)) close();
+      });
+
+      trigger.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(); }
+      });
+
+      container.addEventListener('keydown', function (e) {
+        if (container.dataset.state !== 'open') return;
+        var idx = items.indexOf(document.activeElement);
+        switch (e.key) {
+          case 'Escape': e.preventDefault(); close(); trigger.focus(); break;
+          case 'ArrowDown': e.preventDefault(); items[(idx + 1) % items.length].focus(); break;
+          case 'ArrowUp': e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); break;
+          case 'Home': e.preventDefault(); if (items[0]) items[0].focus(); break;
+          case 'End': e.preventDefault(); if (items[items.length - 1]) items[items.length - 1].focus(); break;
+        }
+      });
+
+      function fetchMarkdown() {
+        return fetch(markdownHref).then(function (res) {
+          if (!res.ok) throw new Error('Not found');
+          return res.text();
+        });
+      }
+
+      function showToast(message, duration) {
+        var existing = document.querySelector('.page-actions-toast');
+        if (existing) existing.remove();
+        var toast = document.createElement('div');
+        toast.className = 'page-actions-toast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+        toast.textContent = message;
+        document.body.appendChild(toast);
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () { toast.classList.add('visible'); });
+        });
+        setTimeout(function () {
+          toast.classList.remove('visible');
+          setTimeout(function () { toast.remove(); }, 300);
+        }, duration);
+      }
+
+      function resolvePrompt(template) {
+        var mdUrl = markdownHref
+          ? new URL(markdownHref, window.location.origin).href
+          : window.location.href;
+        return (template || '')
+          .replace(/\{md_url\}/g, mdUrl)
+          .replace(/\{url\}/g, window.location.href);
+      }
+
+      function buildUrl(template, replacements) {
+        var url = template;
+        for (var key in replacements) {
+          url = url.split('{' + key + '}').join(encodeURIComponent(replacements[key]));
+        }
+        return url;
+      }
+
+      function handleProvider(item) {
+        var strategy = item.dataset.strategy;
+        var template = item.dataset.urlTemplate || '';
+        var prompt = resolvePrompt(item.dataset.prompt);
+        var maxBytes = parseInt(item.dataset.maxBytes || '0', 10);
+        var fallback = item.dataset.fallbackStrategy || '';
+
+        if (strategy === 'url-prompt') {
+          window.open(buildUrl(template, { prompt: prompt }), '_blank');
+          return;
+        }
+
+        if (strategy === 'inline-content') {
+          fetchMarkdown()
+            .then(function (md) {
+              var combined = prompt + '\n\n' + md;
+              var fullUrl = buildUrl(template, { prompt_with_markdown: combined, prompt: prompt });
+              if (!maxBytes || fullUrl.length <= maxBytes) {
+                window.open(fullUrl, '_blank');
+                return;
+              }
+              if (fallback === 'url-prompt') {
+                var promptOnly = buildUrl(template, { prompt_with_markdown: prompt, prompt: prompt });
+                navigator.clipboard.writeText(md).then(function () {
+                  window.open(promptOnly, '_blank');
+                  showToast('Page too large — markdown copied to clipboard', toastDuration);
+                });
+              } else if (fallback === 'clipboard-open') {
+                var baseUrl = template.split('?')[0];
+                navigator.clipboard.writeText(combined).then(function () {
+                  showToast('Copied & opening…', toastDuration);
+                  setTimeout(function () { window.open(baseUrl, '_blank'); }, preOpenDelay);
+                });
+              } else {
+                window.open(fullUrl, '_blank');
+              }
+            })
+            .catch(function () { showToast('Failed to load page', toastDuration); });
+          return;
+        }
+
+        if (strategy === 'clipboard-open') {
+          fetchMarkdown()
+            .then(function (md) {
+              var ctx = prompt + '\n\n' + md;
+              return navigator.clipboard.writeText(ctx).then(function () {
+                showToast('Copied & opening…', toastDuration);
+                setTimeout(function () { window.open(template, '_blank'); }, preOpenDelay);
+              });
+            })
+            .catch(function () { showToast('Failed to copy', toastDuration); });
+        }
+      }
+
+      function handleAction(item) {
+        var action = item.dataset.action;
+        switch (action) {
+          case 'copy-md':
+            fetchMarkdown()
+              .then(function (md) { return navigator.clipboard.writeText(md); })
+              .then(function () { showToast('Copied as Markdown', toastDuration); })
+              .catch(function () { showToast('Failed to copy', toastDuration); });
+            break;
+          case 'view-md':
+            window.open(markdownHref, '_blank');
+            break;
+          case 'pdf':
+            showToast('Opening print dialog…', toastDuration);
+            setTimeout(function () { window.print(); }, 100);
+            break;
+          case 'provider':
+            handleProvider(item);
+            break;
+        }
+        if (closeOnAction) close();
+      }
+
+      items.forEach(function (item) {
+        item.addEventListener('click', function () { handleAction(item); });
+      });
+    }
+
+    init();
+    document.addEventListener('astro:page-load', init);
+  })();
+</script></div></div></div><div class="content-panel" data-astro-cid-bivztvpr><div class="sl-container" data-astro-cid-bivztvpr><div class="sl-markdown-content"><p>Data contracts are the shapes a plugin promises to the kernel: what configuration it accepts, what
+each property looks like, what its operations take and return, and how it writes data.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="configuration-schema">Configuration schema</h2><a class="sl-anchor-link" href="#configuration-schema"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Configuration schema”</span></a></div>
+<p><code dir="auto">configSchema</code> is strict top-level <code dir="auto">PropertySchema</code> data. <code dir="auto">definePluginConfig(packageId, fields)</code> from
+<code dir="auto">@ryot-io/plugin-kit/config</code> builds it from <code dir="auto">stringField</code> and <code dir="auto">integerField</code> entries; its <code dir="auto">schema</code>
+is the manifest’s <code dir="auto">configSchema</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Supported</th>
+<th>Not supported</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">string</code>, <code dir="auto">number</code>, <code dir="auto">integer</code>, <code dir="auto">boolean</code> and <code dir="auto">enum</code> fields</td>
+<td>Nested values, arrays and dates</td>
+</tr>
+<tr>
+<td>Labels, hints, descriptions and secrets</td>
+<td>Translation</td>
+</tr>
+<tr>
+<td>Defaults and ordinary validation</td>
+<td>Normalization and schema rules</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Compiler-derived script keys and import-source configuration requirements must name declared
+fields.</li>
+<li>Script configuration access is derived from <code dir="auto">getPluginConfig</code> calls, not authored as a separate
+list. See <a href="/plugins/reference/imports-and-ingestion#configuration-access">Configuration access</a>.</li>
+<li>A string field with <code dir="auto">format: { kind: "server-url" }</code> holds the address of a server the person runs,
+which the plugin’s scripts may call. See
+<a href="/plugins/reference/manifest#servers-people-enter">Servers people enter</a>.</li>
+<li>A string field with <code dir="auto">format: { kind: "multiline" }</code> holds prose, and forms give it a box of several
+lines.</li>
+<li>A stored configuration may be at most 64 KiB; larger saves and restores are rejected.</li>
+<li>Configuration is never copied into automation input or history.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="environment-variables">Environment variables</h3><a class="sl-anchor-link" href="#environment-variables"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Environment variables”</span></a></div>
+<p>System configuration keys are read from environment variables named
+<code dir="auto">RYOT_PLUGIN__&lt;PUBLISHER&gt;__&lt;NAME&gt;__&lt;CONFIG_KEY&gt;</code>. Each segment is uppercased, camelCase boundaries
+become <code dir="auto">_</code>, and any other non-alphanumeric run (such as <code dir="auto">-</code>) becomes <code dir="auto">_</code>. Two keys that normalize to
+the same variable are rejected.</p>
+<table>
+<thead>
+<tr>
+<th>Package ID</th>
+<th>Config key</th>
+<th>Variable</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">ryot/media</code></td>
+<td><code dir="auto">anilistClientId</code></td>
+<td><code dir="auto">RYOT_PLUGIN__RYOT__MEDIA__ANILIST_CLIENT_ID</code></td>
+</tr>
+</tbody>
+</table>
+<p>Private configuration never reads environment variables.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="user-settings">User settings</h2><a class="sl-anchor-link" href="#user-settings"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “User settings”</span></a></div>
+<p>System and private plugins may declare <code dir="auto">userSettingsSchema</code>: non-secret per-user preferences that
+the kernel renders under <strong>Settings → Plugins</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Supported</th>
+<th>Not supported</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Primitive fields, primitive arrays and static enum choices</td>
+<td>Secrets, uploads, OAuth connections, objects and dynamic choices</td>
+</tr>
+<tr>
+<td><code dir="auto">PropertySchema</code> labels, descriptions, ordering, defaults, validation and rules</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The schema must validate an empty record after applying defaults, so initial preferences and reset
+are always valid.</li>
+<li>Defaults apply to absent keys, not explicit nulls. A field with a default and
+<code dir="auto">validation.required</code> accepts an empty record after defaults while rejecting null choices.</li>
+<li>Values belong to the exact user’s installation, separate from <code dir="auto">configSchema</code>, and are included in
+account backups. Reset removes stored choices.</li>
+<li>Updates follow the same <a href="/plugins/reference/manifest#schema-updates">rules</a> as other schemas.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="reading-settings">Reading settings</h3><a class="sl-anchor-link" href="#reading-settings"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Reading settings”</span></a></div>
+<ul>
+<li>User-scoped backend scripts declare <code dir="auto">getUserSettings</code> and call <code dir="auto">host.getUserSettings()</code> to read
+their own plugin’s current settings with defaults applied. Decode the JSON record with plugin-owned
+Effect schemas.</li>
+<li>Retained execution reads use the pinned manifest schema; durable activity replay retains the
+recorded read.</li>
+<li>System execution without a user can’t read user settings.</li>
+<li><code dir="auto">getUserPreferences</code> returns the kernel-owned <code dir="auto">timeZone</code>, the IANA zone the person’s days are
+counted in, and <code dir="auto">disableIntegrations</code>. Interface locale, entity content language and week start
+remain kernel preferences.</li>
+<li>Client code reads the same resolved settings with the client SDK’s
+<code dir="auto">usePluginUserSettings(pluginId)</code>.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="writing-settings">Writing settings</h3><a class="sl-anchor-link" href="#writing-settings"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Writing settings”</span></a></div>
+<p>An operation changes the execution user’s settings for its own plugin by returning a <code dir="auto">settings</code> patch
+in its <a href="#change-sets">change set</a>.</p>
+<ul>
+<li>The kernel selects the installation from the executing plugin and user, never from the patch.</li>
+<li>Each top-level key replaces the stored value.</li>
+<li>Keys must exist in the pinned manifest schema, and the merged document must validate against the
+active schema and stay within 64 KiB.</li>
+<li>Integration, import and bootstrap executions can’t write settings.</li>
+</ul>
+<aside aria-label="No compare-and-set" class="starlight-aside starlight-aside--caution"><p class="starlight-aside__title" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" class="starlight-aside__icon"><path d="M12 16a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm10.67 1.47-8.05-14a3 3 0 0 0-5.24 0l-8 14A3 3 0 0 0 3.94 22h16.12a3 3 0 0 0 2.61-4.53Zm-1.73 2a1 1 0 0 1-.88.51H3.94a1 1 0 0 1-.88-.51 1 1 0 0 1 0-1l8-14a1 1 0 0 1 1.78 0l8.05 14a1 1 0 0 1 .05 1.02v-.02ZM12 8a1 1 0 0 0-1 1v4a1 1 0 0 0 2 0V9a1 1 0 0 0-1-1Z"/></svg>No compare-and-set</p><div class="starlight-aside__content"><p>Saves from the settings page replace the whole document, a durable run’s recorded <code dir="auto">getUserSettings</code>
+read may be stale, and at-least-once re-execution can reapply a patch over an intervening edit of the
+same key.</p></div></aside>
+<div class="sl-heading-wrapper level-h2"><h2 id="property-schemas">Property schemas</h2><a class="sl-anchor-link" href="#property-schemas"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Property schemas”</span></a></div>
+<p>Every manifest property schema labels fields and static choices with <code dir="auto">catalogMessage(...)</code> from
+<code dir="auto">shared/messages.generated.ts</code>. This covers configuration, user settings, entity, event,
+relationship and signal properties, projections, import inputs, integration settings, search options
+and page settings. Sandbox manifests write the literal <code dir="auto">{ key }</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Audience</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">label</code></td>
+<td>People, in forms</td>
+</tr>
+<tr>
+<td><code dir="auto">hint</code></td>
+<td>People: user-facing help, rendered by forms</td>
+</tr>
+<tr>
+<td><code dir="auto">description</code></td>
+<td>English documentation for models and developers; never shown in forms</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A choice of countries or other regions is <code dir="auto">{ value: "DE", kind: "region" }</code> with an ISO 3166-1
+alpha-2 or UN M49 code and no label. Forms name it in the viewer’s locale and list region choices,
+sorted by that name, after the other choices.</li>
+<li>A <code dir="auto">string</code> field may list <code dir="auto">suggestions</code>: raw values forms offer while still accepting any text.
+Use it instead of an <code dir="auto">enum</code> when the values are not a closed set.</li>
+<li>Keep length and count validation for real constraints of the value, such as a protocol format.
+User-authored text and lists need none: every property document is bounded by one kernel size
+limit, and the kernel rejects larger writes.</li>
+<li>Kernel building blocks such as <code dir="auto">imagesField</code> or <code dir="auto">reviewPropertyFields</code> bring their own kernel
+messages.</li>
+<li><code dir="auto">ryot plugin build</code> and installation reject keys missing from the source catalog, and kernel
+messages that name no English kernel key or whose parameters do not match its arguments.</li>
+<li>Numeric <code dir="auto">normalize.round.scale</code> in manifest property schemas other than <code dir="auto">configSchema</code> applies
+half-up rounding before validation.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="ryotql-parameter-labels">RyotQL parameter labels</h3><a class="sl-anchor-link" href="#ryotql-parameter-labels"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “RyotQL parameter labels”</span></a></div>
+<p>Every document a plugin authors, whether declared in <code dir="auto">queries</code>, a saved view’s <code dir="auto">dataSources</code>, or a
+recipe its backend or client runs inline, is a <code dir="auto">PluginRyotQLDocument</code>.</p>
+<ul>
+<li>Parameter and static choice labels are <code dir="auto">catalogMessage(...)</code> keys, or kernel messages from kernel
+recipe building blocks such as <code dir="auto">reportingParameterFields</code>. Choice labels are optional and usually
+omitted.</li>
+<li><code dir="auto">ryot plugin build</code> and installation check the labels of declared documents, and stored
+definitions carry them stamped with the plugin’s namespace.</li>
+<li>Inline documents are stamped where they enter the kernel: by the sandbox host with the run’s
+plugin, and by the kernel client bridge with the requesting document’s plugin.</li>
+<li>Shared recipe factories that accept parameter schemas constrain them with <code dir="auto">AuthoredPropertySchema</code>
+(from <code dir="auto">@ryot-io/plugin-kit/schema</code>).</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="entity-schema-contracts">Entity schema contracts</h2><a class="sl-anchor-link" href="#entity-schema-contracts"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Entity schema contracts”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">mergeIdentityProperties</code></td>
+<td>Unique top-level entity properties whose persisted JSON values must match before user state can merge. Omission means no property-based merge restriction.</td>
+</tr>
+<tr>
+<td><code dir="auto">occursAtProperties</code></td>
+<td>Top-level date, datetime or string properties, in order, used as the entity’s date (see below)</td>
+</tr>
+<tr>
+<td><code dir="auto">freshnessProperties</code></td>
+<td>Top-level date or datetime properties that only say when a source last confirmed the entity (see <a href="#freshness">Freshness</a>)</td>
+</tr>
+<tr>
+<td><code dir="auto">artworkShape</code></td>
+<td><code dir="auto">portrait</code>, <code dir="auto">square</code>, <code dir="auto">wide</code> or <code dir="auto">logo</code> (whole, on a light square): the shape search results show artwork in. Omission means <code dir="auto">portrait</code></td>
+</tr>
+<tr>
+<td><code dir="auto">editor</code></td>
+<td>Opts the schema into the kernel entity editor (see below)</td>
+</tr>
+<tr>
+<td><code dir="auto">refreshIntervalDays</code></td>
+<td>Provider refresh interval; see <a href="/plugins/reference/package-layout#population-levels">Population levels</a></td>
+</tr>
+<tr>
+<td><code dir="auto">browse</code></td>
+<td>Filters and sorts; see <a href="/plugins/reference/manifest#browse-fields">Browse fields</a></td>
+</tr>
+<tr>
+<td><code dir="auto">restriction</code></td>
+<td>Withholds flagged entities from app-store readers (see below)</td>
+</tr>
+<tr>
+<td><code dir="auto">library</code></td>
+<td>Lists the schema in <strong>Add to library</strong> (see <a href="#library-destinations">Library destinations</a>)</td>
+</tr>
+<tr>
+<td><code dir="auto">userState</code></td>
+<td>What a person’s data about an entity is when it is cleared or merged (see <a href="#user-data">User data</a>)</td>
+</tr>
+<tr>
+<td><code dir="auto">eventSchemas</code></td>
+<td>The schema’s events. Each has a <code dir="auto">slug</code>, <code dir="auto">name</code> and <code dir="auto">propertiesSchema</code>, and optionally a <a href="#event-history"><code dir="auto">history</code></a>, an <a href="#event-groups"><code dir="auto">eventGroup</code></a> and a <a href="/plugins/reference/execution#folds"><code dir="auto">projection</code></a></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="entity-dates">Entity dates</h3><a class="sl-anchor-link" href="#entity-dates"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Entity dates”</span></a></div>
+<p>On every write the kernel stores the first <code dir="auto">occursAtProperties</code> entry holding a valid timestamp as
+the indexed <code dir="auto">occursAt</code> column of the <code dir="auto">entity</code> table, or null when none does.</p>
+<ul>
+<li>A query whose root filters <code dir="auto">occursAt</code> on both sides starts from that date range, so use the column
+instead of casting the property for date windows.</li>
+<li>A revision can add, change or remove the declaration, and existing rows are recomputed when it
+activates.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="freshness">Freshness</h3><a class="sl-anchor-link" href="#freshness"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Freshness”</span></a></div>
+<p>Providers often return the same details again with only a new “last confirmed” date. List such
+properties in <code dir="auto">freshnessProperties</code>. When a write changes nothing else, the kernel stores the new
+value without treating it as a change: no hooks or folds run, and <code dir="auto">updatedAt</code> stays as it was. The
+same holds for a write that only moves <code dir="auto">populatedAt</code> of an entity that already had one.</p>
+<ul>
+<li>A listed property can’t be <code dir="auto">immutable</code>, or be in <code dir="auto">mergeIdentityProperties</code> or
+<code dir="auto">occursAtProperties</code>.</li>
+<li>A fold can’t read one through <code dir="auto">entityProperties</code>.</li>
+<li>Queries and signal schedules read the stored value as they read any other property.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="restricted-entities">Restricted entities</h3><a class="sl-anchor-link" href="#restricted-entities"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Restricted entities”</span></a></div>
+<p><code dir="auto">restriction: { property, label, retainedProperties?, hiddenEventProperties? }</code> names a boolean property that marks an
+entity as unsuitable for app-store builds. The native apps send <code dir="auto">x-ryot-content-restriction</code>, and for
+those readers the kernel withholds every flagged entity’s name, properties other than
+<code dir="auto">retainedProperties</code>, artwork and provider assets. The entity’s <code dir="auto">restriction</code> field then holds the
+translated <code dir="auto">label</code>, such as “Restricted movie”, and is null otherwise.</p>
+<p>Use <code dir="auto">hiddenEventProperties</code> to omit fields from the event properties of a restricted entity.
+For example, Media omits <code dir="auto">text</code> and <code dir="auto">isSpoiler</code> and keeps the numeric rating. When editing an
+event on these clients, patch only the fields on screen so hidden values survive the edit.</p>
+<ul>
+<li>Show it with <code dir="auto">useEntityName()</code> from <code dir="auto">@ryot-io/plugin-client-sdk/react</code>.</li>
+<li>Filter <code dir="auto">isNull(column(entity, "restriction"))</code> where a flagged entity should not appear at all,
+such as recommendations.</li>
+<li>Provider search receives <code dir="auto">restricted: true</code> for these readers; exclude flagged results there.</li>
+<li><code dir="auto">null</code> or a missing value counts as unflagged.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="user-data">User data</h3><a class="sl-anchor-link" href="#user-data"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “User data”</span></a></div>
+<p>A <a href="#change-sets">change set</a> can clear a person’s data about an entity, or merge it into another
+entity of the same schema. <code dir="auto">userState</code> says what that data is. Without it, both are allowed and cover
+the entity’s events and all the person’s relationships.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">deniedOperations</code></td>
+<td>Yes</td>
+<td><code dir="auto">clear</code>, <code dir="auto">merge</code>, both or neither (<code dir="auto">[]</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">relationships</code></td>
+<td>No</td>
+<td>The <code dir="auto">{ slug, owner }</code> of each relationship schema that counts. Others stay unchanged. Omission counts all of them</td>
+</tr>
+<tr>
+<td><code dir="auto">children</code></td>
+<td>No</td>
+<td>Parts of the entity whose data moves with it, such as a show’s episodes</td>
+</tr>
+<tr>
+<td><code dir="auto">evidence</code></td>
+<td>No</td>
+<td>Events on other entities that refer to this one</td>
+</tr>
+</tbody>
+</table>
+<p>Each <code dir="auto">children</code> entry has:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">path</code></td>
+<td>Yes</td>
+<td>Your own relationship schemas to follow from source to target, in order</td>
+</tr>
+<tr>
+<td><code dir="auto">entitySchemaSlug</code></td>
+<td>Yes</td>
+<td>The entity schema the path ends at</td>
+</tr>
+<tr>
+<td><code dir="auto">identityProperties</code></td>
+<td>Yes</td>
+<td>At least one property of that schema that identifies the same child on both entities</td>
+</tr>
+<tr>
+<td><code dir="auto">matchName</code></td>
+<td>No</td>
+<td><code dir="auto">true</code> also requires equal names, ignoring case and outer spaces</td>
+</tr>
+</tbody>
+</table>
+<p>A merge is refused unless every child with data matches exactly one child of the destination.</p>
+<p>Each <code dir="auto">evidence</code> entry has:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">eventSchema</code></td>
+<td>Yes</td>
+<td><code dir="auto">{ slug, owner, entitySchemaSlug }</code> of the event schema</td>
+</tr>
+<tr>
+<td><code dir="auto">subjectProperty</code></td>
+<td>Yes</td>
+<td>Its string property with an <code dir="auto">entity-id</code> reference to this entity</td>
+</tr>
+<tr>
+<td><code dir="auto">transient</code></td>
+<td>No</td>
+<td><code dir="auto">true</code> for events the plugin can rebuild. A merge deletes them instead of moving them, and backups leave them out</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h3"><h3 id="library-destinations">Library destinations</h3><a class="sl-anchor-link" href="#library-destinations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Library destinations”</span></a></div>
+<p>Set <code dir="auto">library</code> on an entity schema to list it in <strong>Add to library</strong>. Search groups types by plugin
+and uses the schema name and icon. A saved view is optional. A single-subject entity browser
+opens the matching type directly.</p>
+<p>Use <code dir="auto">librarySchemaSlug</code> and <code dir="auto">relationshipSlug</code> to identify existing library items. <code dir="auto">entryActions</code>
+lists the buttons on each result that is not in the library yet. Each has an <code dir="auto">icon</code>, a translated
+<code dir="auto">label</code> and the <code dir="auto">eventSchemaSlug</code> to record on the added item, declared on the same entity schema, or
+<code dir="auto">null</code> to only add it. An empty list shows one <strong>Add</strong> button. Register search providers for the entity schema. Each provider
+can supply its own advanced options. A manual creation route belongs in <code dir="auto">client.entities</code>.</p>
+<p><code dir="auto">bulkActions</code> adds buttons to the bar people see after selecting several items in one of the
+schema’s saved views. Each has a <code dir="auto">key</code>, an <code dir="auto">icon</code>, a translated <code dir="auto">label</code> and the <code dir="auto">operationSlug</code> of a
+public operation in the same manifest. The operation is called with <code dir="auto">{ action, entitySchemaSlug, entityIds }</code>, where <code dir="auto">action</code> is the <code dir="auto">key</code>, and with at most 20 entities a call, so a large selection
+takes several calls. When a call fails, the person can try again: Ryot repeats that call with the same
+idempotency key and goes on with the rest. Its input schema declares those three fields. Add a <code dir="auto">warning</code> to an action that
+destroys something: it says what is lost, and the person confirms it first. A screen with its own
+<code dir="auto">EntityBrowserController</code> builds the same buttons with <code dir="auto">libraryBulkAction</code> from
+<code dir="auto">@ryot-io/plugin-client-sdk/browser</code>.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="event-history">Event history</h3><a class="sl-anchor-link" href="#event-history"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Event history”</span></a></div>
+<p>An event schema’s <code dir="auto">history</code> tells the kernel how to describe its records under <strong>Recently</strong> on
+Home and in Analytics. All fields are optional:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">sentences</code></td>
+<td>What a record says happened, such as “Read to page 120”. Without a match, it shows the event’s name</td>
+</tr>
+<tr>
+<td><code dir="auto">together</code></td>
+<td>Text with a <code dir="auto">count</code> argument for one row that stands for every item a day’s records are on</td>
+</tr>
+<tr>
+<td><code dir="auto">totalName</code></td>
+<td>Plural name for a count of the items, for an entity schema that no navigation destination names</td>
+</tr>
+<tr>
+<td><code dir="auto">countedBy</code></td>
+<td><code dir="auto">session</code> to count the records of one session as one. Otherwise each item counts once</td>
+</tr>
+<tr>
+<td><code dir="auto">component</code></td>
+<td><code dir="auto">true</code> for records that are part of another one, such as the sets of a workout</td>
+</tr>
+<tr>
+<td><code dir="auto">role</code></td>
+<td><code dir="auto">completion</code> for finishing the item, or <code dir="auto">session</code> for time spent on it</td>
+</tr>
+<tr>
+<td><code dir="auto">sessionStart</code></td>
+<td>The item property that holds when a session started</td>
+</tr>
+<tr>
+<td><code dir="auto">calendarDate</code></td>
+<td>The event property that holds the day of a record whose time is unknown</td>
+</tr>
+<tr>
+<td><code dir="auto">unknownDate</code></td>
+<td>The event property that is true when the date is unknown</td>
+</tr>
+<tr>
+<td><code dir="auto">importedBy</code></td>
+<td>The event property that is set on imported records</td>
+</tr>
+<tr>
+<td><code dir="auto">calculatedBy</code></td>
+<td>The event property that is set on records the plugin works out from others</td>
+</tr>
+</tbody>
+</table>
+<p><code dir="auto">sentences</code> are tried in order, and the first one whose properties the record has is used. Each is
+row text from <code dir="auto">catalogRowText(key, params)</code>, where a parameter is one of:</p>
+<ul>
+<li><code dir="auto">{ event: "progress" }</code> or <code dir="auto">{ entity: "pages" }</code>: a property of the record or of its item, by its
+dotted path. <code dir="auto">amount</code> converts a number first: <code dir="auto">percent</code>, or <code dir="auto">hours-of-minutes</code>,
+<code dir="auto">minutes-of-minutes</code>, <code dir="auto">hours-of-seconds</code> and <code dir="auto">minutes-of-seconds</code> to split a duration.</li>
+<li><code dir="auto">{ partOf: ["show-season-to-show-episode", "show-to-show-season"] }</code>: the name of what the item is part of, reached by
+following these relationships to their source in turn.</li>
+<li><code dir="auto">{ text: "pages" }</code>: fixed text, such as a value a <code dir="auto">select</code> argument chooses on.</li>
+</ul>
+<div class="expressive-code"><link rel="stylesheet" href="/_astro/ec.w36nc.css"><script type="module" src="/_astro/ec.0vx5m.js"></script><figure class="frame has-title not-content"><figcaption class="header"><span class="title">manifest/schemas/entity.ts</span></figcaption><pre data-language="ts"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">history: {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">role: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">session</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">sessionStart: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">startedAt</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">sentences: [</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#82AAFF;--1:#3B61B0">catalogRowText</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">event-schema.workout.workout-completed.sentence</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">      </span></span><span style="--0:#D6DEEB;--1:#403F53">hours: { entity: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">activeDuration</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, amount: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">hours-of-seconds</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53"> },</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">      </span></span><span style="--0:#D6DEEB;--1:#403F53">minutes: { entity: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">activeDuration</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, amount: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">minutes-of-seconds</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53"> },</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">}),</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">],</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">},</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="history: {  role: &quot;session&quot;,  sessionStart: &quot;startedAt&quot;,  sentences: [    catalogRowText(&quot;event-schema.workout.workout-completed.sentence&quot;, {      hours: { entity: &quot;activeDuration&quot;, amount: &quot;hours-of-seconds&quot; },      minutes: { entity: &quot;activeDuration&quot;, amount: &quot;minutes-of-seconds&quot; },    }),  ],},"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="event-groups">Event groups</h3><a class="sl-anchor-link" href="#event-groups"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Event groups”</span></a></div>
+<p><code dir="auto">eventGroup</code> on an event schema makes its events anchors. Each anchor and its dependent events in the
+same session are written all together or not at all, such as an exercise and its sets in a workout.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">keyProperties</code></td>
+<td>Yes</td>
+<td>Properties whose values identify one anchor in a session</td>
+</tr>
+<tr>
+<td><code dir="auto">positionProperty</code></td>
+<td>No</td>
+<td>A property whose value is also unique among a session’s anchors</td>
+</tr>
+<tr>
+<td><code dir="auto">immutableProperties</code></td>
+<td>Yes</td>
+<td>Properties that can’t change after the anchor is created. Can be empty. Can’t be event references</td>
+</tr>
+<tr>
+<td><code dir="auto">dependents</code></td>
+<td>Yes</td>
+<td>At least one <code dir="auto">{ eventSchemaSlug, matchProperties }</code>. <code dir="auto">matchProperties</code> must include every key property</td>
+</tr>
+</tbody>
+</table>
+<div class="expressive-code"><figure class="frame has-title not-content"><figcaption class="header"><span class="title">manifest/schemas/entity.ts</span></figcaption><pre data-language="ts"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">eventGroup: {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">positionProperty: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">exerciseOrder</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">keyProperties: [</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">occurrenceKey</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">],</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">immutableProperties: [</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">occurrenceKey</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">exerciseKind</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">targets</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">equipment</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">],</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">dependents: [</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">{ eventSchemaSlug: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">workout-set</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, matchProperties: [</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">occurrenceKey</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">exerciseKind</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">] },</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">],</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">},</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="eventGroup: {  positionProperty: &quot;exerciseOrder&quot;,  keyProperties: [&quot;occurrenceKey&quot;],  immutableProperties: [&quot;occurrenceKey&quot;, &quot;exerciseKind&quot;, &quot;targets&quot;, &quot;equipment&quot;],  dependents: [    { eventSchemaSlug: &quot;workout-set&quot;, matchProperties: [&quot;occurrenceKey&quot;, &quot;exerciseKind&quot;] },  ],},"><div></div></button></div></figure></div>
+<ul>
+<li>Key, position and match properties are single values, not lists or objects. Match properties have
+the same type on both schemas.</li>
+<li>A dependent is another event schema of the same entity schema. It belongs to one group and has no
+<code dir="auto">eventGroup</code> of its own.</li>
+<li>A dependent must match an anchor of its session: the same entity and equal match properties. It
+can’t move to another anchor.</li>
+<li>An anchor keeps its session, and needs at least one dependent of every declared schema. To delete
+the last one, delete the anchor in the same change set.</li>
+<li>A write that breaks these rules is refused.</li>
+</ul>
+<p><a href="/plugins/reference/imports-and-ingestion#import-writes">Import writes</a> have more rules for groups.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="entity-editor">Entity editor</h3><a class="sl-anchor-link" href="#entity-editor"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Entity editor”</span></a></div>
+<p><code dir="auto">editor: { relationships }</code> opts an entity schema into the kernel entity editor. Users can then
+create and edit their own entities of that schema, together with the listed relationships, through
+<code dir="auto">EntityEditorScreen</code> and the kernel editor save. No plugin operation is involved.</p>
+<ul>
+<li>Each entry is <code dir="auto">{ slug, direction }</code>, where <code dir="auto">direction</code> is <code dir="auto">outgoing</code>, <code dir="auto">incoming</code> or <code dir="auto">parent</code>.</li>
+<li>Each slug must be unique and name a relationship schema declared in the same manifest that is
+anchored on this entity schema: its source for <code dir="auto">outgoing</code>, its target for <code dir="auto">incoming</code> and <code dir="auto">parent</code>.</li>
+<li><code dir="auto">createTitle</code> titles the form for a new entity, such as “New book”. Without it, the form is titled by
+the schema’s name.</li>
+<li><code dir="auto">leadingFields</code> lists the fields the form shows first. <code dir="auto">providerFields</code> lists optional fields only a
+provider fills in: the form leaves them out, and a save keeps their values.</li>
+<li>A relationship can have its own <code dir="auto">name</code> in the form, and <code dir="auto">leading: true</code> puts it right after the name.</li>
+<li><code dir="auto">deletable: true</code> lets people delete their own entities of the schema from the editor.</li>
+<li>Omission means the schema has no editor.</li>
+<li>Adding, changing or removing an editor is an allowed evolution.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="crons">Crons</h2><a class="sl-anchor-link" href="#crons"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Crons”</span></a></div>
+<p>Crons target one script or workflow script by <code dir="auto">scriptSlug</code> and use either <code dir="auto">{ cron }</code> or
+<code dir="auto">{ tier: "infrequent" }</code> as their <code dir="auto">schedule</code>.</p>
+<ul>
+<li>They run with system subject through durable execution.</li>
+<li>When the server starts, each cron’s latest slot that did not run, for example because the server
+was stopped, runs once. A slot that already ran is not repeated.</li>
+<li>One run of a cron is active at a time. A slot that comes up while an earlier run is still active is
+skipped, not queued. Crons of other plugins don’t wait for it.</li>
+<li>Dispatch is skipped when <code dir="auto">scheduler.disableDispatchers</code> is enabled.</li>
+<li>The kernel does not commit changes a cron script returns, so a cron that writes targets a workflow,
+whose steps and activities commit theirs.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="operations">Operations</h2><a class="sl-anchor-link" href="#operations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Operations”</span></a></div>
+<p>An operation definition with <code dir="auto">public</code> is callable by clients and the assistant; one without is
+internal and only workflows, crons and user bootstrap run it. <code dir="auto">ryot plugin build</code> lists each public
+operation in the archive manifest’s <code dir="auto">operations</code>, under the definition’s <code dir="auto">slug</code>, with JSON Schema
+documents derived from its <code dir="auto">input</code> and <code dir="auto">output</code>. <code dir="auto">operations</code> is never authored. Ryo and AI tools
+never list operations for a demo account.</p>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">public</code> field</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">title</code></td>
+<td>Yes</td>
+<td>A short imperative phrase, such as “Log entry”, that Ryo shows when a person approves the operation</td>
+</tr>
+<tr>
+<td><code dir="auto">description</code></td>
+<td>Yes</td>
+<td>Behavior, including writes, deletes, conflicts and per-item misses</td>
+</tr>
+<tr>
+<td><code dir="auto">hints</code></td>
+<td>Yes</td>
+<td><code dir="auto">{ destructive, idempotent }</code></td>
+</tr>
+<tr>
+<td><code dir="auto">demoAccess</code></td>
+<td>Yes</td>
+<td><code dir="auto">allowed</code> or <code dir="auto">protected</code>: whether a demo account may call it from a screen</td>
+</tr>
+<tr>
+<td><code dir="auto">entitlement</code></td>
+<td>No</td>
+<td>Entitlement required to invoke it</td>
+</tr>
+<tr>
+<td><code dir="auto">numericAction</code></td>
+<td>No</td>
+<td>Lets Home record one number through the operation (see <a href="#numeric-actions">Numeric actions</a>)</td>
+</tr>
+</tbody>
+</table>
+<div class="expressive-code"><figure class="frame has-title not-content"><figcaption class="header"><span class="title">backend/operations/exercise-note-delete.sandbox.ts</span></figcaption><pre data-language="ts"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">export</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">default</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">defineOperation</span><span style="--0:#D6DEEB;--1:#403F53">({</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">name: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">Delete exercise note</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">contract: exerciseNoteDeleteContract,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">public: {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">demoAccess: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">protected</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">title: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">Delete exercise note</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">hints: { destructive: </span><span style="--0:#FF6A83;--1:#A24848">true</span><span style="--0:#D6DEEB;--1:#403F53">, idempotent: </span><span style="--0:#FF6A83;--1:#A24848">false</span><span style="--0:#D6DEEB;--1:#403F53"> },</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">description:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">Permanently delete an existing private exercise note and return the deleted count.</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">},</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#82AAFF;--1:#3B61B0">run</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">(</span><span style="--1:#403F53"><span style="--0:#D7DBE0">input</span><span style="--0:#D6DEEB">, </span><span style="--0:#D7DBE0">host</span></span><span style="--0:#D9F5DD;--1:#111111">)</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">=&gt;</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">deleteNote</span><span style="--0:#D6DEEB;--1:#403F53">(input, host),</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">});</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="export default defineOperation({  name: &quot;Delete exercise note&quot;,  contract: exerciseNoteDeleteContract,  public: {    demoAccess: &quot;protected&quot;,    title: &quot;Delete exercise note&quot;,    hints: { destructive: true, idempotent: false },    description:      &quot;Permanently delete an existing private exercise note and return the deleted count.&quot;,  },  run: (input, host) => deleteNote(input, host),});"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h3"><h3 id="input-and-output-schemas">Input and output schemas</h3><a class="sl-anchor-link" href="#input-and-output-schemas"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Input and output schemas”</span></a></div>
+<p>Create each public contract with <code dir="auto">defineOperationContract</code> from <code dir="auto">@ryot-io/plugin-kit/operations</code>.
+Declare the package ID, a literal <code dir="auto">operationSlug</code>, and the <code dir="auto">input</code> and <code dir="auto">output</code> schemas. The build
+reads the slug from the contract and generates both JSON Schema documents from its codecs. For a
+backend-only operation, declare <code dir="auto">slug</code>, <code dir="auto">input</code> and <code dir="auto">output</code> directly on the definition.</p>
+<p>Keep the contract in the owning plugin’s <code dir="auto">shared/</code> directory so its handlers and screens import
+the same value. An npm consumer can import a published contract subpath. Other plugins can import only <a href="/plugins/reference/package-layout#dependencies">declared client exports</a>
+through a dependency alias. Publishing an npm subpath does not expose it to their screens.</p>
+<ul>
+<li>The helper rejects opaque declarations and non-JSON types, retains referenced definitions, and
+describes the encoded wire values as draft 2020-12 JSON Schema.</li>
+<li>The sandbox decodes every definition’s input through its JSON codec, so the wire values the schema
+describes, such as <code dir="auto">null</code> for an optional key, decode as they do for any JSON caller.</li>
+<li>It publishes representable structural constraints. Custom business checks such as timestamp
+ordering remain authoritative runtime Effect validation. Passing the published schema does not
+guarantee that the script decoder or business validation will accept the input.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="hints">Hints</h3><a class="sl-anchor-link" href="#hints"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Hints”</span></a></div>
+<ul>
+<li>Every operation writes or calls another service, so callers confirm each run. A read is a
+<a href="/plugins/authoring/backend#computed-queries">computed query</a>, not an operation.</li>
+<li><code dir="auto">destructive</code> marks an operation that deletes or overwrites data, independently of <code dir="auto">demoAccess</code>.</li>
+<li><code dir="auto">idempotent</code> marks an operation whose repetition has no additional effect, including a
+destructive one.</li>
+<li>Descriptions should explain writes, deletes, conflicts and per-item misses so people and tool
+clients can choose operations safely.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="numeric-actions">Numeric actions</h3><a class="sl-anchor-link" href="#numeric-actions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Numeric actions”</span></a></div>
+<p>A <code dir="auto">numericAction</code> lets a person record one number, such as their weight, from Home without opening
+your page. Name the operation in a tracker’s
+<a href="/plugins/reference/manifest#trackers"><code dir="auto">action</code></a> to use it in <strong>Log</strong>. People can also add it to Home
+as a shortcut.</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="ts"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">numericAction: {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">rows: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">metrics</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">query: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">measurement-metrics</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">title: </span><span style="--0:#82AAFF;--1:#3B61B0">catalogMessage</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">client.measurements.log</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">),</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">},</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="numericAction: {  rows: &quot;metrics&quot;,  query: &quot;measurement-metrics&quot;,  title: catalogMessage(&quot;client.measurements.log&quot;),},"><div></div></button></div></figure></div>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">title</code></td>
+<td>Manifest text that names the action</td>
+</tr>
+<tr>
+<td><code dir="auto">query</code></td>
+<td>A <a href="/plugins/reference/queries#declared-queries">declared query</a> of the same plugin, written as a document and not computed</td>
+</tr>
+<tr>
+<td><code dir="auto">rows</code></td>
+<td>The name of a rows output in that query that lists what the number can be for. It projects <code dir="auto">id</code>, <code dir="auto">name</code> and <code dir="auto">unit</code>, where <code dir="auto">unit</code> can be null</td>
+</tr>
+</tbody>
+</table>
+<p>The operation’s input must accept these fields and require no others. If the input is a union, one of
+its variants must. <code dir="auto">NumericActionInput</code> from <code dir="auto">@ryot-io/plugin-kit/schema</code> declares exactly these:</p>
+<table>
+<thead>
+<tr>
+<th>Input field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">value</code></td>
+<td>The number</td>
+</tr>
+<tr>
+<td><code dir="auto">optionId</code></td>
+<td>The <code dir="auto">id</code> of the chosen row</td>
+</tr>
+<tr>
+<td><code dir="auto">occurredAt</code></td>
+<td>When it happened, as a UTC timestamp</td>
+</tr>
+<tr>
+<td><code dir="auto">submissionId</code>, <code dir="auto">submittedAt</code></td>
+<td>The <a href="/plugins/reference/imports-and-ingestion#submissions">submission</a> fields</td>
+</tr>
+</tbody>
+</table>
+<p>Installation refuses a manifest that breaks these rules.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="results-and-errors">Results and errors</h3><a class="sl-anchor-link" href="#results-and-errors"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Results and errors”</span></a></div>
+<p>An operation’s <code dir="auto">run</code> returns <code dir="auto">{ output, changes? }</code>. <code dir="auto">output</code> is what the caller receives and what
+the declared <code dir="auto">output</code> schema describes. <code dir="auto">changes</code> is a <a href="#change-sets">change set</a> the kernel commits
+after the run ends; every operation returns its writes this way. The kernel commits them atomically,
+runs event policies over them, and answers <code dir="auto">{ result, committed }</code>, where <code dir="auto">committed</code> carries the root
+entity ID and each written event ID by item identity.</p>
+<table>
+<thead>
+<tr>
+<th>Outcome</th>
+<th>HTTP status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">reject(message)</code> from <code dir="auto">@ryot-io/plugin-backend-sdk/operation</code></td>
+<td>422, with the message</td>
+</tr>
+<tr>
+<td>A policy rejection of the changes</td>
+<td>422</td>
+</tr>
+<tr>
+<td>A stale baseline</td>
+<td>409 <code dir="auto">changes-conflict</code></td>
+</tr>
+<tr>
+<td>Any other invalid or unauthorized change set</td>
+<td>502</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Refuse a request that can’t succeed as submitted with <code dir="auto">reject(message)</code>; outputs are
+success-only.</li>
+<li>An operation that finds its baseline gone while reading fails with
+<code dir="auto">StaleBaselineError({ conflict })</code>, which reaches the caller the same way as a stale baseline.</li>
+</ul>
+<p>Pass <code dir="auto">{ contract, input }</code> and any write identity to either client method.
+<code dir="auto">client.operations.invoke</code> resolves the output.
+<code dir="auto">client.operations.invokeCommitted</code> resolves <code dir="auto">{ output, committed }</code> (<code dir="auto">CommittedChanges</code>). Both fail a
+stale baseline with <code dir="auto">ChangesConflict</code> (<code dir="auto">isChangesConflict</code>), carrying the commit’s <code dir="auto">conflict</code> code, and
+a refusal with <code dir="auto">OperationRejected</code> (<code dir="auto">isOperationRejected</code>).</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="change-sets">Change sets</h2><a class="sl-anchor-link" href="#change-sets"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Change sets”</span></a></div>
+<p>Scripts never write directly. They return a change set that the kernel commits atomically after the
+run. <code dir="auto">@ryot-io/plugin-backend-sdk/core</code> exports the <code dir="auto">ChangeSet</code> type, <code dir="auto">CHANGE_SET_LIMITS</code> and the
+item types, plus these helpers:</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Helpers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>References</td>
+<td><code dir="auto">rootEntity</code>, <code dir="auto">existingEntity(id)</code>, <code dir="auto">upsertedGlobalEntity(entitySchemaSlug, externalId)</code></td>
+</tr>
+<tr>
+<td>Baselines</td>
+<td><code dir="auto">entityUpdateTarget(entity)</code>, <code dir="auto">expectedEventFields(event, editable?)</code>, <code dir="auto">expectedRelationshipProperties(properties, checked)</code></td>
+</tr>
+<tr>
+<td>Builders</td>
+<td><code dir="auto">createEventChange</code>, <code dir="auto">updateEventChange</code>, <code dir="auto">deleteEventChange</code></td>
+</tr>
+</tbody>
+</table>
+<p>Every part names the writing plugin’s own schemas by slug, each declared by its revision.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Writes</th>
+<th>Writer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">entity</code></td>
+<td>A root user entity create, or an update with its expected name, properties and <code dir="auto">updatedAt</code></td>
+<td>User executions</td>
+</tr>
+<tr>
+<td><code dir="auto">entities.updates</code></td>
+<td>Up to 100 existing user entities, each once, with its expected name, properties and <code dir="auto">updatedAt</code></td>
+<td>User executions</td>
+</tr>
+<tr>
+<td><code dir="auto">entities.deletes</code></td>
+<td>User entities, cascading their events</td>
+<td>User executions</td>
+</tr>
+<tr>
+<td><code dir="auto">entities.clears</code></td>
+<td>An entity’s <a href="#user-data">user data</a>: its events and relationships</td>
+<td>User executions</td>
+</tr>
+<tr>
+<td><code dir="auto">entities.merges</code></td>
+<td>One entity’s user data into another of the same plugin schema</td>
+<td>User executions</td>
+</tr>
+<tr>
+<td><code dir="auto">entities.ensures</code></td>
+<td>One user entity per schema, created only when absent</td>
+<td>The plugin’s user bootstrap script</td>
+</tr>
+<tr>
+<td><code dir="auto">relationships</code></td>
+<td><code dir="auto">upserts</code> (<code dir="auto">merge</code>/<code dir="auto">replace</code>, optionally <code dir="auto">expected</code>) and <code dir="auto">deletes</code> between root or existing entities, or by <code dir="auto">relationshipId</code></td>
+<td>User executions and user automation runs</td>
+</tr>
+<tr>
+<td><code dir="auto">events</code></td>
+<td>One <code dir="auto">changes</code> list of <code dir="auto">create</code>, <code dir="auto">update</code> and <code dir="auto">delete</code> items, with <code dir="auto">expected</code> session events and <code dir="auto">baselines</code></td>
+<td>User executions and user automation runs</td>
+</tr>
+<tr>
+<td><code dir="auto">settings</code></td>
+<td>A patch of the plugin’s settings for the execution user</td>
+<td>User executions, except integrations, imports and bootstraps</td>
+</tr>
+<tr>
+<td><code dir="auto">signals</code></td>
+<td>Signal emissions with a discriminator and optional subject entity</td>
+<td>Automation runs; system ones need a system plugin automation</td>
+</tr>
+<tr>
+<td><code dir="auto">notifications</code></td>
+<td>Messages from the plugin catalog for the run’s account</td>
+<td>User automation runs</td>
+</tr>
+<tr>
+<td><code dir="auto">globalEntities</code></td>
+<td>Provider-owned global entities by external ID</td>
+<td>System executions of a system plugin’s provider</td>
+</tr>
+<tr>
+<td><code dir="auto">globalRelationships</code></td>
+<td>Groups with a <code dir="auto">self</code> selector (one entity schema’s self relationships) or <code dir="auto">anchored</code> one; existing or upserted endpoints</td>
+<td>System executions of a system plugin</td>
+</tr>
+<tr>
+<td><code dir="auto">folds</code></td>
+<td>Requests that the plugin’s folds of entities, its own or another owner’s, fold them again with no change, for the execution user (<code dir="auto">user</code>) or every user who folded them (<code dir="auto">all-users</code>)</td>
+<td>User executions; <code dir="auto">all-users</code> from a system execution needs a system plugin</td>
+</tr>
+<tr>
+<td><code dir="auto">populationRequests</code></td>
+<td>The plugin’s provider-backed entities whose full provider details, related data included, the kernel fetches in the background after the commit, when it has none yet</td>
+<td>User executions and user automation runs</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>A <code dir="auto">{ kind: "root" }</code> reference requires <code dir="auto">entity</code>.</li>
+<li>User entities never carry provenance, global scope, ownership or <code dir="auto">populatedAt</code>.</li>
+<li>Relationship upserts must choose <code dir="auto">merge</code> or <code dir="auto">replace</code>; membership upserts use <code dir="auto">merge</code> to preserve
+annotations.</li>
+<li>Global writes run no policies.</li>
+<li>Notifications are queued for delivery after the commit.</li>
+<li>A part the writer may not write fails the whole change set.</li>
+</ul>
+<p>See <a href="https://github.com/IgnisDa/ryot/blob/main/kernel/backend/src/modules/scripts/README.md#script-writes">Script writes</a>
+for how the kernel commits them.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="signal-notifications">Signal notifications</h3><a class="sl-anchor-link" href="#signal-notifications"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Signal notifications”</span></a></div>
+<p>A signal notification automation builds its <code dir="auto">run</code> and trigger <code dir="auto">targets</code> with
+<code dir="auto">signalNotification(signals)</code> from <code dir="auto">@ryot-io/plugin-backend-sdk/automation</code>. Each signal schema
+slug names a properties schema and a <code dir="auto">notify</code> formatter. The targets are the emits of exactly those
+signals, and <code dir="auto">run</code> returns the formatted message as a change-set notification; undecodable
+properties fail with <code dir="auto">SignalNotificationError</code>. The trigger’s <code dir="auto">inputProjection</code> stays a literal
+because the compiler reads it statically.</p>
+<div class="expressive-code"><figure class="frame has-title not-content"><figcaption class="header"><span class="title">backend/automations/notification.sandbox.ts</span></figcaption><pre data-language="ts"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">const </span><span style="--0:#82AAFF;--1:#3B61B0">notification</span><span style="--0:#C792EA;--1:#8844AE"> = </span><span style="--0:#82AAFF;--1:#3B61B0">signalNotification</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#C792EA;--1:#8844AE">{</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">goal.reached</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C792EA;--1:#8844AE">: {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#C792EA;--1:#8844AE">    </span></span><span style="--0:#C792EA;--1:#8844AE">properties: </span><span style="--0:#D6DEEB;--1:#403F53">Schema</span><span style="--0:#C792EA;--1:#8844AE">.</span><span style="--0:#82AAFF;--1:#3B61B0">Struct</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#C792EA;--1:#8844AE">{ message: </span><span style="--0:#D6DEEB;--1:#403F53">Schema</span><span style="--0:#C792EA;--1:#8844AE">.</span><span style="--0:#7FDBCA;--1:#096E72">String</span><span style="--0:#C792EA;--1:#8844AE"> }</span><span style="--0:#D6DEEB;--1:#403F53">)</span><span style="--0:#C792EA;--1:#8844AE">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#82AAFF;--1:#3B61B0">notify</span><span style="--0:#C792EA;--1:#8844AE">: </span><span style="--0:#D9F5DD;--1:#111111">(</span><span style="--0:#C792EA;--1:#8844AE">{ </span><span style="--0:#D7DBE0;--1:#403F53">message</span><span style="--0:#C792EA;--1:#8844AE"> }</span><span style="--0:#D9F5DD;--1:#111111">)</span><span style="--0:#C792EA;--1:#8844AE"> =&gt; </span><span style="--0:#82AAFF;--1:#3B61B0">catalogMessage</span><span style="--0:#D6DEEB;--1:#403F53">(</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">notification.goal-reached</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C792EA;--1:#8844AE">, { </span><span style="--0:#D6DEEB;--1:#403F53">message</span><span style="--0:#C792EA;--1:#8844AE"> }</span><span style="--0:#D6DEEB;--1:#403F53">)</span><span style="--0:#C792EA;--1:#8844AE">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#C792EA;--1:#8844AE">  </span></span><span style="--0:#C792EA;--1:#8844AE">},</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">}</span><span style="--0:#D6DEEB;--1:#403F53">);</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">export</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">default</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">defineAutomation</span><span style="--0:#D6DEEB;--1:#403F53">({</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">slug: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">notification</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">name: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">Notification</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">run: notification</span><span style="--0:#C792EA;--1:#8844AE">.</span><span style="--0:#7FDBCA;--1:#096E72">run</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">trigger: {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">inputProjection: { signal: { properties: [</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">message</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">] } },</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">targets: notification</span><span style="--0:#C792EA;--1:#8844AE">.</span><span style="--0:#7FDBCA;--1:#096E72">targets</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">},</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">});</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="const notification = signalNotification({  &quot;goal.reached&quot;: {    properties: Schema.Struct({ message: Schema.String }),    notify: ({ message }) => catalogMessage(&quot;notification.goal-reached&quot;, { message }),  },});export default defineAutomation({  slug: &quot;notification&quot;,  name: &quot;Notification&quot;,  run: notification.run,  trigger: {    inputProjection: { signal: { properties: [&quot;message&quot;] } },    targets: notification.targets,  },});"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="review-content">Review content</h2><a class="sl-anchor-link" href="#review-content"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Review content”</span></a></div>
+<p><code dir="auto">@ryot-io/plugin-kit/schema</code> exposes shared review helpers:</p>
+<table>
+<thead>
+<tr>
+<th>Export</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">ReviewContent</code></td>
+<td>Review content fields for operation inputs</td>
+</tr>
+<tr>
+<td><code dir="auto">ReviewRating</code></td>
+<td>The rating field on its own</td>
+</tr>
+<tr>
+<td><code dir="auto">requireReviewContent</code></td>
+<td>The shared content check</td>
+</tr>
+<tr>
+<td><code dir="auto">reviewProperties</code></td>
+<td>Maps review input to stored properties</td>
+</tr>
+<tr>
+<td><code dir="auto">reviewPropertiesPatch</code></td>
+<td>Builds a properties patch from review input</td>
+</tr>
+<tr>
+<td><code dir="auto">reviewPropertyKeys</code></td>
+<td>The review property keys</td>
+</tr>
+<tr>
+<td><code dir="auto">reviewRatingField</code></td>
+<td>The rating property field</td>
+</tr>
+<tr>
+<td><code dir="auto">reviewPropertyFields</code></td>
+<td>The review property fields, with their own kernel messages</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Compose operation inputs from the content fields and apply the shared content check, or reuse
+<code dir="auto">ReviewRating</code> with a plugin-owned text rule.</li>
+<li>The mapper omits absent text and rating, and stores the spoiler flag only with text and only when
+the input carries one.</li>
+<li>The patch sets those properties and removes every other review key.</li>
+<li>Ratings are stored 0–100 whatever scale the user enters them in.</li>
+<li>Manifest fields accept plugin-owned descriptive copy.</li>
+<li>Plugins keep target admission, lifecycle hooks and operation execution.</li>
+</ul>
+</div><div data-doc-page="/plugins/reference/data-contracts" data-pagefind-ignore data-astro-cid-jo6i4kqk><form hidden id="docs-feedback" data-astro-cid-jo6i4kqk><div class="choices" data-astro-cid-jo6i4kqk><strong data-astro-cid-jo6i4kqk>Was this page helpful?</strong><button type="submit" value="yes" data-astro-cid-jo6i4kqk>Yes</button><button type="button" aria-expanded="false" aria-controls="feedback-details" data-astro-cid-jo6i4kqk>No</button></div><div id="feedback-details" hidden data-astro-cid-jo6i4kqk><label data-astro-cid-jo6i4kqk>What could we improve?<select name="reason" data-astro-cid-jo6i4kqk><option value="" data-astro-cid-jo6i4kqk>Choose a reason (optional)</option><option value="other" data-astro-cid-jo6i4kqk>Other</option><option value="missing" data-astro-cid-jo6i4kqk>Something is missing</option><option value="broken" data-astro-cid-jo6i4kqk>Something didn&#39;t work</option><option value="unclear" data-astro-cid-jo6i4kqk>Instructions are unclear</option><option value="outdated" data-astro-cid-jo6i4kqk>Information is outdated</option></select></label><label data-astro-cid-jo6i4kqk>Tell us more (optional)<textarea name="comment" rows="3" maxlength="1000" data-astro-cid-jo6i4kqk></textarea></label><p data-astro-cid-jo6i4kqk>Leave out personal details, passwords and access keys. <a href="https://ryot.io/privacy#website" data-astro-cid-jo6i4kqk>Privacy policy</a></p><button type="submit" value="no" data-astro-cid-jo6i4kqk>Send feedback</button></div><p role="status" data-astro-cid-jo6i4kqk></p></form></div><footer class="sl-flex" data-astro-cid-pydqqjvw><div class="meta sl-flex" data-astro-cid-pydqqjvw><a href="https://github.com/ignisda/ryot/edit/main/apps/docs/src/content/docs/plugins/reference/data-contracts.md" class="sl-flex print:hidden" data-astro-cid-vk6eg76q><svg data-astro-cid-vk6eg76q="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-dyzyaelb><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-31T06:24:12.000Z">Dec 31, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-ywdzl2vm><a href="/plugins/reference/manifest.html" rel="prev" data-astro-cid-ywdzl2vm><svg data-astro-cid-ywdzl2vm="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-dyzyaelb><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-ywdzl2vm>Previous<br data-astro-cid-ywdzl2vm><span class="link-title" data-astro-cid-ywdzl2vm>Manifest</span></span></a><a href="/plugins/reference/queries.html" rel="next" data-astro-cid-ywdzl2vm><svg data-astro-cid-ywdzl2vm="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-dyzyaelb><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-ywdzl2vm>Next<br data-astro-cid-ywdzl2vm><span class="link-title" data-astro-cid-ywdzl2vm>Queries and recipes</span></span></a></div></footer><script type="module" src="/_astro/Footer.astro_astro_type_script_index_0_lang.Dq3l59ZB.js"></script></div></div></main></div></div></div></div></body></html>
