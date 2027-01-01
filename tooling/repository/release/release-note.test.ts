@@ -55,3 +55,19 @@ test("a change that no release ships adds no fragment", () => {
 	assert.equal(problem([note]), undefined);
 	assert.equal(problem(["D\t.changes/checkout.md", "M\tapps/website/server.ts"]), undefined);
 });
+
+test("test helpers beside shipped code need no fragment", () => {
+	assert.equal(
+		problem([
+			"M\tkernel/sandbox/native/tests/admission.rs",
+			"M\tplugins/media/tests/client/screen-fixture.tsx",
+			"M\tkernel/client/src/persistence/storage.test-layer.ts",
+			"M\tkernel/backend/src/modules/plugins/test-support.ts",
+		]),
+		undefined,
+	);
+	assert.notEqual(
+		problem(["M\tkernel/client/src/modules/notifications/test-outcome.tsx"]),
+		undefined,
+	);
+});
