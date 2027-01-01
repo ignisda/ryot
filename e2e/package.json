@@ -15,6 +15,7 @@
 	"devDependencies": {
 		"@better-auth/api-key": "catalog:",
 		"@effect/platform-bun": "catalog:",
+		"@ryot-io/browser": "workspace:*",
 		"@ryot-io/browser-extension": "workspace:*",
 		"@ryot-io/cli": "workspace:*",
 		"@ryot-io/contract": "workspace:*",

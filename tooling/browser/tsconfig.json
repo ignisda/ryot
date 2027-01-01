@@ -1,0 +1,9 @@
+{
+	"extends": "../../tsconfig.options.json",
+	"compilerOptions": {
+		"types": ["bun-types"],
+		"lib": ["ESNext", "DOM"],
+		"moduleDetection": "force",
+		"noUncheckedIndexedAccess": true
+	}
+}

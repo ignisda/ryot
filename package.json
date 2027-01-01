@@ -54,7 +54,7 @@
 		"generate": "turbo run generate",
 		"mutate": "bun tooling/repository/mutation/mutate.ts",
 		"translations": "bun tooling/repository/translations/run.ts",
-		"browser": "mkdir -p tmp/browser && agent-browser --session $(agent-browser session id --scope worktree --prefix ryot)",
+		"browser": "bun tooling/browser/src/browser.ts",
 		"check": "bun run check:repo && turbo run check",
 		"validate": "bun tooling/repository/development/validate.ts",
 		"dev:docs": "turbo run dev --filter=@ryot-io/docs",

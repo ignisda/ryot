@@ -8,6 +8,7 @@
 		{ "path": "apps/docs" },
 		{ "path": "apps/server" },
 		{ "path": "apps/website" },
+		{ "path": "tooling/browser" },
 		{ "path": "tooling/repository" },
 		{ "path": "tooling/workspace" },
 		{ "path": "packages/cli" },

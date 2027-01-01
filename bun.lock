@@ -204,6 +204,7 @@
       "devDependencies": {
         "@better-auth/api-key": "catalog:",
         "@effect/platform-bun": "catalog:",
+        "@ryot-io/browser": "workspace:*",
         "@ryot-io/browser-extension": "workspace:*",
         "@ryot-io/cli": "workspace:*",
         "@ryot-io/contract": "workspace:*",
@@ -919,6 +920,19 @@
         "jsdom": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",
+      },
+    },
+    "tooling/browser": {
+      "name": "@ryot-io/browser",
+      "dependencies": {
+        "@effect/platform-bun": "catalog:",
+        "@ryot-io/ts-utils": "workspace:*",
+        "effect": "catalog:",
+        "effect-playwright": "0.9.0",
+      },
+      "devDependencies": {
+        "@ryot-io/testing": "workspace:*",
+        "bun-types": "catalog:",
       },
     },
     "tooling/repository": {
@@ -1757,6 +1771,8 @@
     "@rollup/rollup-win32-x64-msvc": ["@rollup/rollup-win32-x64-msvc@5.2.1", "", { "os": "win32", "cpu": "x64" }, "sha512-WrLwQSmETRyVHHNJ8Qq8gERnJMXShdPe53Lb6vbNVUd/NAxkfJL6vbmdBaWATbF+l4XdxCIhiksYqn0Dn7mnlg=="],
 
     "@ryot-io/brand": ["@ryot-io/brand@workspace:packages/brand"],
+
+    "@ryot-io/browser": ["@ryot-io/browser@workspace:tooling/browser"],
 
     "@ryot-io/browser-extension": ["@ryot-io/browser-extension@workspace:apps/browser-extension"],
 

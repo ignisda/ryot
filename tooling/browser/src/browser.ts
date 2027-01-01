@@ -1,0 +1,238 @@
+import { BunRuntime, BunServices } from "@effect/platform-bun";
+import { sortBy } from "@ryot-io/ts-utils/lodash";
+import { $ } from "bun";
+import { Console, DateTime, Effect, FileSystem, Layer, Path } from "effect";
+import { Playwright } from "effect-playwright";
+
+import { recordMotion } from "./record";
+import {
+	chooseFrames,
+	chooseRegion,
+	describeMotion,
+	describeRecording,
+	type DrawnFrame,
+	findChangedRegion,
+	type Finding,
+} from "./report";
+import { drawStrip, PIXELS_WIDE, readPixels, readRecording, type Screenshot } from "./strip";
+
+const FRAMES_IN_STRIP = 12;
+
+/** Commands a person's own action would match. The rest only look at the page or set it up. */
+const actions = new Set([
+	"tap",
+	"back",
+	"drag",
+	"find",
+	"check",
+	"click",
+	"press",
+	"select",
+	"forward",
+	"uncheck",
+	"dblclick",
+]);
+
+const isAction = ([command = "", ...rest]: ReadonlyArray<string>) =>
+	actions.has(command) &&
+	!(command === "find" && rest.some((word) => word === "fill" || word === "type"));
+
+const levels = { ok: "ok     ", check: "CHECK  ", problem: "PROBLEM" } as const;
+
+const session = Effect.promise(() =>
+	$`agent-browser session id --scope worktree --prefix ryot`.text(),
+).pipe(Effect.map((name) => name.trim()));
+
+const pass = (name: string, args: ReadonlyArray<string>) =>
+	Effect.promise(
+		() =>
+			Bun.spawn(["agent-browser", "--session", name, ...args], {
+				stdin: "inherit",
+				stdout: "inherit",
+				stderr: "inherit",
+			}).exited,
+	);
+
+const ask = (name: string, ...args: ReadonlyArray<string>) =>
+	Effect.promise(() => $`agent-browser --session ${name} ${args}`.quiet().nothrow().text()).pipe(
+		Effect.map((text) => text.trim()),
+	);
+
+const connect = Effect.fn(function* (name: string) {
+	const playwright = yield* Playwright.Playwright;
+	return yield* playwright.connectCDPScoped(yield* ask(name, "get", "cdp-url"), {
+		noDefaults: true,
+	});
+});
+
+const openStudio = (browser: Playwright.Browser) =>
+	browser.newContext().pipe(Effect.flatMap((context) => context.newPage));
+
+const report = Effect.fn(function* (
+	studio: Playwright.Page,
+	input: {
+		readonly start: number;
+		readonly title: string;
+		readonly heading: string;
+		readonly nothingFound: string;
+		readonly findings: ReadonlyArray<Finding>;
+		readonly screenshots: ReadonlyArray<Screenshot>;
+		readonly frames: ReadonlyArray<Screenshot & DrawnFrame>;
+		readonly screen: { readonly width: number; readonly height: number };
+	},
+) {
+	const fs = yield* FileSystem.FileSystem;
+	const path = yield* Path.Path;
+	const { start, frames, screen, findings } = input;
+	const region = chooseRegion(findings, screen) ?? findChangedRegion(frames, PIXELS_WIDE);
+	const chosen = chooseFrames(
+		region ? yield* readPixels(studio, input.screenshots, region) : frames,
+		findings,
+		FRAMES_IN_STRIP,
+	);
+	const flagged = findings.filter(({ level }) => level !== "ok");
+	const directory = path.resolve("tmp/browser/motion");
+	yield* fs.makeDirectory(directory, { recursive: true });
+	const slug = input.title.replaceAll(/[^\w]+/g, "-").slice(-50);
+	const clock = DateTime.formatIso(yield* DateTime.now)
+		.slice(11, 19)
+		.replaceAll(":", "");
+	const file = path.join(directory, `${clock}-${slug}.png`);
+	yield* drawStrip(studio, {
+		region,
+		screen,
+		path: file,
+		title: input.title,
+		frames: chosen.map(({ time, image }, position) => {
+			const previous = chosen[position - 1]?.time ?? Infinity;
+			return {
+				image,
+				label: time < start ? "before" : `${Math.round(time - start)} ms`,
+				isFlagged: flagged.some((finding) => finding.time > previous && finding.time <= time),
+			};
+		}),
+	});
+	yield* Console.log(
+		[
+			input.heading,
+			...findings.map(
+				({ time, text, level }) =>
+					`  ${levels[level]} ${String(Math.round(time - start)).padStart(5)}  ${text}`,
+			),
+			...(findings.length === 0 ? [`  ${input.nothingFound}`] : []),
+			`  Frames: ${file}`,
+		].join("\n"),
+	);
+});
+
+const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
+	const url = yield* ask(name, "get", "url");
+	const browser = yield* connect(name);
+	const page = browser
+		.contexts()
+		.flatMap((context) => context.pages())
+		.findLast((candidate) => candidate.url() === url);
+	if (!page) {
+		return yield* pass(name, args);
+	}
+
+	const screenshots: Screenshot[] = [];
+	const chrome = yield* page.use((raw) => raw.context().newCDPSession(raw));
+	chrome.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+		screenshots.push({ image: data, time: (metadata.timestamp ?? 0) * 1000 });
+		void chrome.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+	});
+	const screen = yield* page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+	yield* Effect.promise(() =>
+		chrome.send("Page.startScreencast", {
+			quality: 75,
+			format: "jpeg",
+			maxHeight: 2000,
+			maxWidth: screen.width > 700 ? 1040 : 800,
+		}),
+	);
+	yield* Effect.sleep("150 millis");
+	const motion = yield* recordMotion(page, pass(name, args));
+	yield* Effect.promise(() => chrome.send("Page.stopScreencast"));
+	const { end, start, places, recordings, isUnfinished, result: exitCode } = motion;
+	if (exitCode !== 0) {
+		return exitCode;
+	}
+
+	const studio = yield* openStudio(browser);
+	const ordered = sortBy(screenshots, ({ time }) => time);
+	const frames = yield* readPixels(studio, ordered);
+	const findings = describeMotion({ end, start, frames, places, recordings });
+	if (findings.length === 0 && chooseFrames(frames, findings, 2).length < 2) {
+		yield* Console.log("Motion: nothing on screen changed.");
+		return exitCode;
+	}
+	yield* report(studio, {
+		start,
+		screen,
+		frames,
+		findings,
+		screenshots: ordered,
+		title: args.join(" "),
+		nothingFound:
+			"No menu, dialog or sheet was seen opening or closing, and nothing jumped. The frames show what changed.",
+		heading: `Motion, in ms after the action (${frames.length} frames until ${Math.round(end - start)} ms${isUnfinished ? ", and something was still loading" : ""}):`,
+	});
+	return exitCode;
+});
+
+const LONGEST_PART_S = 10;
+
+const describeFile = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
+	const path = yield* Path.Path;
+	const [file, first = "0", last] = args;
+	const from = Number(first);
+	const to = Math.min(Number(last ?? Infinity), from + LONGEST_PART_S);
+	if (file === undefined || !(to > from)) {
+		yield* Console.error("Usage: bun browser frames <recording> [from second] [to second]");
+		return 1;
+	}
+	const fs = yield* FileSystem.FileSystem;
+	if (!(yield* fs.exists(file))) {
+		yield* Console.error(`There is no file at ${file}.`);
+		return 1;
+	}
+	const studio = yield* openStudio(yield* connect(name));
+	const recording = yield* readRecording(studio, { to, from, path: file });
+	if (!recording) {
+		yield* Console.error(`Chrome can't play ${file}. Convert it to an H.264 MP4 first.`);
+		return 1;
+	}
+	const { duration } = recording;
+	const frames = yield* readPixels(studio, recording.frames);
+	yield* report(studio, {
+		frames,
+		start: 0,
+		screen: recording,
+		screenshots: recording.frames,
+		nothingFound: "Nothing moved.",
+		findings: describeRecording(frames),
+		title: ["frames", path.basename(file), ...args.slice(1)].join(" "),
+		heading: `Recording, in ms from its start (${from} to ${Math.min(to, duration).toFixed(1)} of ${duration.toFixed(1)} s):`,
+	});
+	return 0;
+});
+
+const program = Effect.gen(function* () {
+	const args = process.argv.slice(2);
+	const [command, ...rest] = args;
+	const name = yield* session;
+	const isOpen = (yield* ask(name, "session", "list")).includes(name);
+	if (command === "frames") {
+		if (!isOpen) {
+			yield* pass(name, ["open", "about:blank"]);
+		}
+		process.exitCode = yield* describeFile(name, rest);
+		return;
+	}
+	process.exitCode = yield* isOpen && isAction(args) ? record(name, args) : pass(name, args);
+});
+
+BunRuntime.runMain(
+	Effect.scoped(program).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, Playwright.layer))),
+);

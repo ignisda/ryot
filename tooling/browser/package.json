@@ -1,0 +1,30 @@
+{
+	"name": "@ryot-io/browser",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./record": {
+			"types": "./src/record.ts",
+			"default": "./src/record.ts"
+		},
+		"./report": {
+			"types": "./src/report.ts",
+			"default": "./src/report.ts"
+		}
+	},
+	"scripts": {
+		"test": "ryot-test",
+		"fix": "bun ../../tooling/workspace/fix.ts",
+		"check": "bun ../../tooling/workspace/check.ts"
+	},
+	"dependencies": {
+		"@effect/platform-bun": "catalog:",
+		"@ryot-io/ts-utils": "workspace:*",
+		"effect": "catalog:",
+		"effect-playwright": "0.9.0"
+	},
+	"devDependencies": {
+		"@ryot-io/testing": "workspace:*",
+		"bun-types": "catalog:"
+	}
+}

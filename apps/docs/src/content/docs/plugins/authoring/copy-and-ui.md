@@ -229,6 +229,14 @@ components instead of styling your own versions:
 Playful touches are welcome when they don't distract: rating faces, a poster lifting on hover, a
 short highlight when a value settles.
 
+- Motion explains where something came from and where it went. Keep it quick and quiet: 100 ms for
+  menus, 150 ms for dialogs, 250 ms for sheets, and no bounce.
+- Nothing the person is looking at appears, disappears or changes size in a single frame. That
+  includes an edit form that takes the place of the buttons that opened it.
+- When one thing takes another's place, the old one is gone before the new one shows. Two half-faded
+  sets of controls on top of each other read as a fault.
+- Keep content you already have on screen while it refreshes. A placeholder is only for the first
+  load, and takes the same space as what replaces it, so nothing jumps.
 - Animate continuously only while work is in flight. Ryo, the assistant, sits still while idle and
   moves only while working or thinking.
 - Never pulse or glow an indicator on a static item, such as a "live" dot beside a normal row.
