@@ -16,7 +16,11 @@ export function ExerciseCards(props: LoadedEditorProps) {
 		<fieldset disabled={editor.status.locked} className="grid min-w-0 gap-3 border-0 p-0">
 			<ManagedAssetProvider
 				assets={collectManagedAssetLocators(
-					(editor.exercises.data ?? []).map((exercise) => exercise.images?.[0]),
+					draft.occurrences.map(
+						({ exerciseId }) =>
+							(editor.exercises.find(exerciseId) ?? editor.exercises.findPicked(exerciseId))
+								?.images?.[0],
+					),
 				)}
 			>
 				<MotionList className="grid gap-3">

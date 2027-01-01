@@ -587,7 +587,6 @@ function ShowEpisodesWithOrder(props: {
 	} else if (result.hasNextPage) {
 		pagination = (
 			<LoadMoreButton
-				disabled={result.isFetching}
 				onClick={result.fetchNextPage}
 				label={text("episodes.seasons-load-more")}
 				isFetchingNextPage={result.isFetchingNextPage}

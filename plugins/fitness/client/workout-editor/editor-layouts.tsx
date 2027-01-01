@@ -15,6 +15,7 @@ import { type ComponentProps, type ReactNode, useRef } from "react";
 import type { WorkoutEditorDraft } from "../../shared/workout-editor-draft";
 import { useAccountTimeZone } from "../account-time-zone";
 import { useFitnessMessages } from "../messages";
+import { allSetsDone } from "./actions";
 import { clockTime } from "./clock";
 import { EditorNotices } from "./editor-notices";
 import { ExerciseCards } from "./exercise-cards";
@@ -63,6 +64,8 @@ export function CompactBarActions({ draft, editor }: DraftProps) {
 	const text = useFitnessMessages();
 	const { clock, status, overlays } = editor;
 	const actionsTrigger = useRef<HTMLButtonElement>(null);
+	const finishInDock =
+		allSetsDone(draft) && !draft.restCountdown && !draft.pendingRest && !draft.executionCountdown;
 	return (
 		<>
 			{status.live ? (
@@ -91,14 +94,16 @@ export function CompactBarActions({ draft, editor }: DraftProps) {
 					...workoutMenuItems(text, editor, draft),
 				]}
 			/>
-			<Button
-				size="sm"
-				className="ml-1"
-				disabled={status.saveBlocked}
-				onClick={() => overlays.open("finish")}
-			>
-				{status.live ? text("client.editor.finish") : text("common.action.save")}
-			</Button>
+			{finishInDock ? null : (
+				<Button
+					size="sm"
+					className="ml-1"
+					disabled={status.saveBlocked}
+					onClick={() => overlays.open("finish")}
+				>
+					{status.live ? text("client.editor.finish") : text("common.action.save")}
+				</Button>
+			)}
 		</>
 	);
 }

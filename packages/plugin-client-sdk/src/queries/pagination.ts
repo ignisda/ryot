@@ -16,6 +16,7 @@ type PaginationOperation = "append" | "initial" | "refresh";
 
 type PaginationSnapshot<Page, Param> = {
 	readonly stale: boolean;
+	readonly appendQueued: boolean;
 	readonly pages: readonly Page[];
 	readonly nextPageParam: null | Param;
 	readonly pageParams: readonly Param[];
@@ -38,6 +39,7 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 		stale: false,
 		pageParams: [],
 		operation: null,
+		appendQueued: false,
 		nextPageParam: null,
 		errorOperation: null,
 	};
@@ -58,11 +60,19 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 			complete();
 		}
 		waiters.clear();
-		publish({ ...snapshot, operation: null });
+		publish({ ...snapshot, operation: null, appendQueued: false });
 	};
 	const execute: (operation: PaginationOperation) => Effect.Effect<void> = Effect.fnUntraced(
 		function* (operation: PaginationOperation) {
 			if (running) {
+				if (
+					operation === "append" &&
+					snapshot.operation === "refresh" &&
+					snapshot.nextPageParam !== null &&
+					!snapshot.appendQueued
+				) {
+					publish({ ...snapshot, appendQueued: true });
+				}
 				return;
 			}
 			const version = generation;
@@ -144,12 +154,14 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 				return;
 			}
 			running = false;
+			const appendQueued = snapshot.appendQueued;
 			if (Exit.isSuccess(result)) {
 				publish({
 					...result.value,
 					cause: null,
 					stale: false,
 					operation: null,
+					appendQueued: false,
 					errorOperation: null,
 				});
 			} else {
@@ -162,6 +174,10 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 					stale:
 						previous.stale || (error instanceof PaginationError && error.reason === "stale-page"),
 				});
+			}
+			if (appendQueued && Exit.isSuccess(result) && snapshot.nextPageParam !== null) {
+				yield* execute("append");
+				return;
 			}
 			if (queuedRefresh) {
 				queuedRefresh = false;

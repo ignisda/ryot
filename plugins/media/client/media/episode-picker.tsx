@@ -200,7 +200,6 @@ export function ActivitySeasonSelector(props: {
 			) : null}
 			{query.hasNextPage ? (
 				<LoadMoreButton
-					disabled={query.isFetching}
 					onClick={query.fetchNextPage}
 					label={text("episodes.seasons-load-more")}
 					isFetchingNextPage={query.isFetchingNextPage}

@@ -200,7 +200,6 @@ function NotificationChannelsRoute() {
 				onRetry={listed.refetch}
 				enabledCount={enabledCount}
 				onShowMore={listed.loadMore}
-				isFetching={listed.isFetching}
 				deleteFailedId={deleteFailedId}
 				isDemoProtected={isDemoProtected}
 				onSendTest={() => void sendTest()}

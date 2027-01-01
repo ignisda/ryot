@@ -176,20 +176,18 @@ export function EditorNotices(props: { readonly editor: EditorModel }) {
 					{text("client.notices.alerts-unavailable")}
 				</Notice>
 			) : null}
-			{ready !== undefined && Object.values(ready.alertStatus).includes("inexact") ? (
+			{ready?.canAllowExactAlerts && Object.values(ready.alertStatus).includes("inexact") ? (
 				<Notice
 					tone="warning"
 					icon={timerIcon}
 					action={
-						ready.canAllowExactAlerts ? (
-							<Button
-								size="sm"
-								variant="secondary"
-								onClick={() => actions.run(controller.allowExactAlerts())}
-							>
-								{text("client.notices.allow-alerts")}
-							</Button>
-						) : undefined
+						<Button
+							size="sm"
+							variant="secondary"
+							onClick={() => actions.run(controller.allowExactAlerts())}
+						>
+							{text("client.notices.allow-alerts")}
+						</Button>
 					}
 				>
 					{text("client.notices.alerts-inexact")}

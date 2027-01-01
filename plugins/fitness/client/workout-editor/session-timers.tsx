@@ -16,7 +16,7 @@ import type { WorkoutEditorDraft } from "../../shared/workout-editor-draft";
 import { type FitnessText, useFitnessMessages } from "../messages";
 import { setTitles } from "../set-lots";
 import { joinMeta } from "../workout/format";
-import { workoutProgressTarget } from "./actions";
+import { allSetsDone, finalRest, workoutProgressTarget } from "./actions";
 import { focusOccurrence } from "./draft-ops";
 import {
 	activeDurationSeconds,
@@ -47,10 +47,14 @@ const upNext = (text: FitnessText, { draft, editor }: TimerProps) => {
 		occurrence.sets.map(({ setLot }) => setLot),
 	);
 	return {
-		setId: set.clientId,
-		occurrenceId: occurrence.clientId,
 		title: titles[occurrence.sets.indexOf(set)] ?? "",
 		name: editor.exercises.names.get(occurrence.exerciseId) ?? text("client.editor.exercise"),
+		jump: () => {
+			editor.actions.change((current) =>
+				focusOccurrence(current, occurrence.clientId, set.clientId),
+			);
+			editor.scrollTo(`set-${set.clientId}`, `occurrence-${occurrence.clientId}`);
+		},
 	};
 };
 
@@ -132,6 +136,7 @@ function CountdownBlock(props: {
 	readonly kind: CountdownKey;
 	readonly editor: EditorModel;
 	readonly countdown: Countdown;
+	readonly jump?: undefined | (() => void);
 }) {
 	const text = useFitnessMessages();
 	const schedule = useRyotSchedule();
@@ -141,7 +146,7 @@ function CountdownBlock(props: {
 	const rest = props.kind === "restCountdown";
 	const paused = countdown.pausedRemainingSeconds !== undefined;
 	const remaining = remainingSeconds(countdown, clock.now);
-	const total = Math.max(countdown.durationSeconds, remaining);
+	const total = countdown.durationSeconds;
 	const toggle = () =>
 		actions.change(
 			(draft) =>
@@ -163,11 +168,17 @@ function CountdownBlock(props: {
 				<div className="min-w-0 flex-1">
 					<p
 						className={clsx(
-							"truncate text-label font-semibold",
+							"line-clamp-2 text-label font-semibold [overflow-wrap:anywhere]",
 							rest ? "text-accent-text" : "text-info",
 						)}
 					>
-						{props.heading}
+						{props.jump ? (
+							<button type="button" onClick={props.jump} className="block w-full text-left">
+								{props.heading}
+							</button>
+						) : (
+							props.heading
+						)}
 					</p>
 					<p className={timeClass(props.dock)}>
 						<span
@@ -201,7 +212,7 @@ function CountdownBlock(props: {
 				) : null}
 				{props.dock && !rest ? (
 					<Button disabled={disabled} onClick={actions.finishExecution}>
-						{text("common.action.done")}
+						{text("client.timers.complete-set")}
 					</Button>
 				) : null}
 			</div>
@@ -242,7 +253,7 @@ function CountdownBlock(props: {
 					{text("client.timers.plus-15")}
 				</Button>
 				<Button size="sm" onClick={skip} variant="ghost" disabled={disabled}>
-					{rest ? text("client.timers.skip-rest") : text("client.timers.skip-timer")}
+					{rest ? text("client.timers.skip-rest") : text("client.timers.cancel-timer")}
 				</Button>
 				{!props.dock && !rest ? (
 					<Button
@@ -251,7 +262,7 @@ function CountdownBlock(props: {
 						disabled={disabled}
 						onClick={actions.finishExecution}
 					>
-						{text("client.timers.done-now")}
+						{text("client.timers.complete-set")}
 					</Button>
 				) : null}
 			</div>
@@ -294,6 +305,7 @@ const activeTimer = (text: FitnessText, props: TimerProps, dock: boolean) => {
 			<CountdownBlock
 				dock={dock}
 				editor={editor}
+				jump={next?.jump}
 				kind="restCountdown"
 				countdown={countdown}
 				heading={
@@ -304,7 +316,7 @@ const activeTimer = (text: FitnessText, props: TimerProps, dock: boolean) => {
 			/>
 		);
 	}
-	return undefined;
+	return allSetsDone(draft) ? <CompletedWorkout dock={dock} {...props} /> : undefined;
 };
 
 const timerStateKey = (draft: WorkoutEditorDraft) => {
@@ -373,7 +385,6 @@ export function DockTimers(props: TimerProps) {
 	const running = draft.stopwatchStartedAt !== undefined;
 	const stopwatch = stopwatchSeconds(draft, clock.now);
 	const next = upNext(text, props);
-	const hasSets = draft.occurrences.some(({ sets }) => sets.length > 0);
 	return (
 		<MotionSwap stateKey="idle">
 			<div className="flex items-center gap-2">
@@ -392,20 +403,9 @@ export function DockTimers(props: TimerProps) {
 					</ChipButton>
 				) : null}
 				{next === undefined ? (
-					<p className="min-w-0 flex-1 text-body font-semibold">
-						{hasSets ? text("client.timers.all-done") : null}
-					</p>
+					<span className="flex-1" />
 				) : (
-					<button
-						type="button"
-						className="min-w-0 flex-1 py-0.5 text-left"
-						onClick={() => {
-							editor.actions.change((current) =>
-								focusOccurrence(current, next.occurrenceId, next.setId),
-							);
-							editor.scrollTo(`set-${next.setId}`);
-						}}
-					>
+					<button type="button" onClick={next.jump} className="min-w-0 flex-1 py-0.5 text-left">
 						<span className="block text-label text-text-muted">
 							{text("client.timers.up-next")}
 						</span>
@@ -424,5 +424,31 @@ export function DockTimers(props: TimerProps) {
 				</Button>
 			</div>
 		</MotionSwap>
+	);
+}
+
+function CompletedWorkout({ dock, draft, editor }: TimerProps & { readonly dock: boolean }) {
+	const text = useFitnessMessages();
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			<span className="flex-1 text-body font-semibold text-success">
+				{text("client.timers.all-done")}
+			</span>
+			{finalRest(draft) === undefined ? null : (
+				<Button
+					size="sm"
+					variant="secondary"
+					disabled={editor.status.locked}
+					onClick={editor.actions.startRest}
+				>
+					{text("client.timers.start-rest")}
+				</Button>
+			)}
+			{dock ? (
+				<Button disabled={editor.status.saveBlocked} onClick={() => editor.overlays.open("finish")}>
+					{text("client.editor.finish")}
+				</Button>
+			) : null}
+		</div>
 	);
 }

@@ -482,7 +482,6 @@ export function ProviderSearchResults(
 			{!retry && pagination.hasNextPage ? (
 				<LoadMoreButton
 					onClick={pagination.loadMore}
-					disabled={pagination.isFetching}
 					isFetchingNextPage={pagination.isFetchingNextPage}
 					label={t(kernelMessage("client.provider-add.results.load-more"))}
 					loadingLabel={t(kernelMessage("client.provider-add.results.loading-more"))}

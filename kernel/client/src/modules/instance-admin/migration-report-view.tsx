@@ -99,7 +99,6 @@ export function MigrationReportView(props: {
 						type="button"
 						onClick={pagination.fetchNextPage}
 						isFetchingNextPage={pagination.isFetchingNextPage}
-						disabled={pagination.isFetching && !pagination.isFetchingNextPage}
 						label={t(kernelMessage("client.instance-admin.migration-report.load-more"))}
 						loadingLabel={t(kernelMessage("client.instance-admin.migration-report.loading-more"))}
 					/>

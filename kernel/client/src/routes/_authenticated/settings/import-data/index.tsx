@@ -95,7 +95,6 @@ function ImportDataRoute() {
 				onRetry={runs.refetch}
 				onStartImport={wizard.open}
 				onShowOlder={runs.loadMore}
-				isFetching={runs.isFetching}
 				isFetchingNextPage={runs.isFetchingNextPage}
 				sourceNames={importSourceNames(sourceResult.data ?? [], t)}
 			/>

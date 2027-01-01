@@ -309,6 +309,7 @@ export function EditorOverlays(props: { readonly editor: EditorModel }) {
 					onClosed={closeSheet}
 					now={editor.clock.now}
 					open={kind === "finish"}
+					disabled={status.saveBlocked}
 					draft={currentSheetDraft ?? sheet.draft}
 					names={currentSheetDraft === undefined ? sheet.names : names}
 					saving={isWorkoutEditorSaving(snapshot) || draft === undefined}

@@ -4,13 +4,14 @@ import {
 	Button,
 	Card,
 	Field,
+	IconButton,
 	MenuButton,
 	MultiSelect,
 	SearchField,
 	TextField,
 } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
-import type { RefObject } from "react";
+import { type RefObject, useState } from "react";
 
 import {
 	exerciseForces,
@@ -101,20 +102,35 @@ export function PickerToolbar({
 	const text = useFitnessMessages();
 	const labels = useExerciseLabels();
 	const { filters, options, onFilter } = props;
+	const [filtersOpen, setFiltersOpen] = useState(false);
 	const appliedPreset = props.presets.find(({ id }) => id === props.activePresetId);
 	return (
-		<div className="sticky -top-3 z-10 -mx-5 grid gap-2.5 bg-raised px-5 pt-3 pb-2">
-			<SearchField
-				value={props.search}
-				inputRef={searchRef}
-				onChange={props.onSearch}
-				label={text("client.picker.search")}
-				placeholder={text("client.picker.search-placeholder")}
-			/>
+		<div className="sticky -top-3 z-10 -mx-5 grid gap-2 bg-raised px-5 pt-3">
+			<div className="flex items-center gap-2">
+				<div className="min-w-0 flex-1">
+					<SearchField
+						value={props.search}
+						inputRef={searchRef}
+						onChange={props.onSearch}
+						label={text("client.picker.search")}
+						placeholder={text("client.picker.search-placeholder")}
+					/>
+				</div>
+				<div className="hidden [@container_sheet_(height<32rem)]:block">
+					<IconButton
+						aria-expanded={filtersOpen}
+						label={text("client.picker.filters")}
+						onClick={() => setFiltersOpen(!filtersOpen)}
+					>
+						<AppIcon name="sliders-horizontal" />
+					</IconButton>
+				</div>
+			</div>
 			<div
 				role="toolbar"
+				data-expanded={filtersOpen}
 				aria-label={text("client.picker.filters")}
-				className="-mx-5 flex gap-1.5 overflow-x-auto px-5 pb-0.5 [scrollbar-width:none]"
+				className="-mx-5 flex gap-1.5 overflow-x-auto px-5 pb-0.5 [scrollbar-width:none] [@container_sheet_(height<32rem)]:data-[expanded=false]:hidden"
 			>
 				<MenuButton
 					trigger="chip"

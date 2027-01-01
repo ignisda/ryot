@@ -185,7 +185,6 @@ function ExistingEntities(props: {
 			) : null}
 			{pagination.hasNextPage ? (
 				<LoadMoreButton
-					disabled={pagination.isFetching}
 					onClick={pagination.fetchNextPage}
 					isFetchingNextPage={pagination.isFetchingNextPage}
 					label={t(kernelMessage("client.provider-add.existing.load-more"))}

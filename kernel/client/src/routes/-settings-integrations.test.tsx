@@ -709,14 +709,14 @@ describe("integrations list", () => {
 			);
 			fireEvent.click(screen.getByRole("button", { name: "Sync all integrations" }));
 			yield* Effect.promise(() => waitFor(() => expect(afters).toEqual([undefined, undefined])));
-			expect(more.hasAttribute("disabled")).toBe(true);
+			expect(more.hasAttribute("disabled")).toBe(false);
 			expect(more.getAttribute("aria-busy")).toBe(null);
 
+			fireEvent.click(more);
 			pendingRefresh.resolve(listResponse([makeSummary({ name: "Refreshed" })], true));
 			yield* Effect.promise(() =>
 				screen.findByRole("link", { name: "Open the Refreshed integration" }),
 			);
-			fireEvent.click(more);
 			yield* Effect.promise(() =>
 				waitFor(() => expect(afters).toEqual([undefined, undefined, "next"])),
 			);

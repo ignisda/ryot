@@ -232,7 +232,6 @@ export function UsersAdministration(props: UsersAdministrationProps) {
 						onClick={pagination.fetchNextPage}
 						isFetchingNextPage={pagination.isFetchingNextPage}
 						label={t(kernelMessage("client.instance-admin.users.load-more"))}
-						disabled={pagination.isFetching && !pagination.isFetchingNextPage}
 						loadingLabel={t(kernelMessage("client.instance-admin.users.loading-more"))}
 					/>
 				</div>

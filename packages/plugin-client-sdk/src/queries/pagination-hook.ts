@@ -101,7 +101,7 @@ export const usePagination = <Page, Param>(
 		isFetching: snapshot.operation !== null,
 		isRefreshing: snapshot.operation === "refresh",
 		isSuccess: snapshot.pages.length > 0 && !isError,
-		isFetchingNextPage: snapshot.operation === "append",
+		isFetchingNextPage: snapshot.operation === "append" || snapshot.appendQueued,
 		error:
 			error === null || error instanceof Error ? error : new Error("Pagination request failed"),
 	};

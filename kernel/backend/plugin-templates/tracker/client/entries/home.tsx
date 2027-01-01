@@ -90,11 +90,7 @@ export default function Home() {
 				}
 			</QueryStatus>
 			{items.hasNextPage ? (
-				<LoadMoreButton
-					onClick={items.loadMore}
-					disabled={items.isFetching}
-					isFetchingNextPage={items.isFetchingNextPage}
-				/>
+				<LoadMoreButton onClick={items.loadMore} isFetchingNextPage={items.isFetchingNextPage} />
 			) : null}
 		</PluginScreenFrame>
 	);

@@ -88,7 +88,6 @@ export function ContentReportsView(props: {
 						type="button"
 						onClick={pagination.fetchNextPage}
 						isFetchingNextPage={pagination.isFetchingNextPage}
-						disabled={pagination.isFetching && !pagination.isFetchingNextPage}
 						label={t(kernelMessage("client.instance-admin.reports.load-more"))}
 						loadingLabel={t(kernelMessage("client.instance-admin.reports.loading-more"))}
 					/>

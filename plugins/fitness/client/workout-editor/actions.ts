@@ -342,6 +342,11 @@ export const workoutProgressTarget = (draft: WorkoutEditorDraft) => {
 	return occurrence === undefined || set === undefined ? undefined : { set, occurrence };
 };
 
+export const allSetsDone = (draft: WorkoutEditorDraft) =>
+	draft.mode.kind === "live" &&
+	draft.occurrences.some(({ sets }) => sets.length > 0) &&
+	draft.occurrences.every(({ sets }) => sets.every(({ included }) => included));
+
 const advanceWorkout = (draft: WorkoutEditorDraft, occurrenceId: string): WorkoutEditorDraft => {
 	const target = nextWorkoutOccurrence(draft, occurrenceId);
 	const focused = focusOccurrence(
@@ -387,6 +392,12 @@ export const completeWorkoutSet = (
 		return draft;
 	}
 	let next = setExplicitRest(confirmed.draft, input.occurrenceId, input.setId, rest.seconds);
+	if (allSetsDone(next)) {
+		return advanceWorkout(
+			{ ...next, pendingRest: undefined, restCountdown: undefined },
+			input.occurrenceId,
+		);
+	}
 	if (input.prompt && rest.seconds > 0) {
 		return advanceWorkout(
 			{
@@ -476,13 +487,40 @@ export const reconcileWorkoutTimers = (
 	return { feedback, draft: next, changed: next !== draft };
 };
 
+export const finalRest = (draft: WorkoutEditorDraft) => {
+	if (!allSetsDone(draft)) {
+		return undefined;
+	}
+	let latest:
+		undefined | { setId: string; seconds: number; confirmedAt: string; occurrenceId: string };
+	for (const occurrence of draft.occurrences) {
+		for (const set of occurrence.sets) {
+			if (
+				set.confirmedAt !== undefined &&
+				(latest === undefined || set.confirmedAt > latest.confirmedAt)
+			) {
+				latest = {
+					setId: set.clientId,
+					confirmedAt: set.confirmedAt,
+					occurrenceId: occurrence.clientId,
+					seconds:
+						set.restTimerStartedAt === undefined && set.restChoice.kind === "explicit"
+							? Number(set.restChoice.seconds)
+							: 0,
+				};
+			}
+		}
+	}
+	return latest !== undefined && latest.seconds > 0 ? latest : undefined;
+};
+
 export const resolvePendingRest = (
 	draft: WorkoutEditorDraft,
 	now: number,
 	id: string,
 	skip: boolean,
 ) => {
-	const pending = draft.pendingRest;
+	const pending = draft.pendingRest ?? (skip ? undefined : finalRest(draft));
 	if (pending === undefined) {
 		return draft;
 	}

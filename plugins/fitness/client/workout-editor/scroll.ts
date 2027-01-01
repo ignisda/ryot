@@ -58,11 +58,22 @@ export function useEditorScroll(input: {
 			const top = Math.max(viewport.top, header?.bottom ?? viewport.top);
 			const bottom = Math.min(viewport.bottom, dock?.top ?? viewport.bottom);
 			const context = elements.find(({ id }) => id === request.contextId)?.getBoundingClientRect();
+			const available = bottom - top - 32;
+			const nextRow = target.nextElementSibling;
+			const nextBottom = nextRow?.id.startsWith("set-")
+				? nextRow.getBoundingClientRect().bottom
+				: bounds.bottom;
 			const targetTop =
-				context !== undefined && bounds.bottom - context.top <= bottom - top - 32
+				context !== undefined && bounds.bottom - context.top <= available
 					? context.top
 					: bounds.top;
-			const sample = [bounds.top, bounds.bottom, top, bottom]
+			let targetBottom = bounds.bottom;
+			if (context !== undefined && context.height <= available) {
+				targetBottom = context.bottom;
+			} else if (nextBottom - targetTop <= available) {
+				targetBottom = nextBottom;
+			}
+			const sample = [targetTop, targetBottom, top, bottom]
 				.map((value) => value.toFixed(1))
 				.join(":");
 			stable = sample === previous ? stable + 1 : 0;
@@ -71,7 +82,7 @@ export function useEditorScroll(input: {
 			if (reduced || (elapsed >= 250 && stable >= 3)) {
 				const offset = revealOffset(
 					{ top: top + 16, bottom: bottom - 16 },
-					{ top: targetTop, bottom: bounds.bottom },
+					{ top: targetTop, bottom: targetBottom },
 				);
 				if (Math.abs(offset) > 1) {
 					scrolled = true;

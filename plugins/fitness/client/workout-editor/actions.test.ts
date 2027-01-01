@@ -15,11 +15,13 @@ import type { WorkoutPreferenceSettings } from "../../shared/workout-editor-pref
 import { storageWorkoutDisplay } from "../../shared/workout-units";
 import { testFitnessText } from "../../tests/client/test-text";
 import {
+	allSetsDone,
 	changeOccurrenceDisplay,
 	completeWorkoutSet,
 	cycleWorkoutSuperset,
 	defaultWorkoutName,
 	editSet,
+	finalRest,
 	finishWorkoutDraft,
 	newWorkoutSet,
 	nextWorkoutOccurrence,
@@ -303,6 +305,26 @@ describe("workout timer reconciliation", () => {
 		}),
 	);
 
+	it.effect("finishes the last timed set in a superset without prompting for another rest", () =>
+		Effect.gen(function* () {
+			const ready = editSet(yield* executionDraft(), "second", "second-set", (set) => ({
+				...set,
+				included: true,
+			}));
+			const result = reconcileWorkoutTimers(ready, startTime + 20000, {
+				prompt: true,
+				settings: preferences(),
+			});
+			expect(result.draft.pendingRest).toBeUndefined();
+			expect(result.draft.restCountdown).toBeUndefined();
+			expect(findSet(result.draft, "first", "first-set")).toMatchObject({
+				included: true,
+				duration: "20",
+			});
+			const optional = resolvePendingRest(result.draft, startTime + 30000, "manual", false);
+			expect(optional.restCountdown).toMatchObject({ setId: "first-set", durationSeconds: 60 });
+		}),
+	);
 	it.effect(
 		"does not expire the new rest when execution replaces an overdue independent rest",
 		() =>
@@ -313,7 +335,13 @@ describe("workout timer reconciliation", () => {
 					included: true,
 				}));
 				const resting = startRest(
-					included,
+					{
+						...included,
+						occurrences: [
+							...included.occurrences,
+							findOccurrence(yield* workoutDraft(), "occurrence-1"),
+						],
+					},
 					"second",
 					"second-set",
 					20,
@@ -327,7 +355,7 @@ describe("workout timer reconciliation", () => {
 				expect(findSet(completed.draft, "first", "first-set").confirmedAt).toBe(
 					isoAt(startTime + 20000),
 				);
-				expect(completed.draft.activeOccurrenceId).toBeUndefined();
+				expect(completed.draft.activeOccurrenceId).toBe("occurrence-1");
 				expect(completed.draft.restCountdown).toMatchObject({
 					clientId: "execution:rest",
 					deadline: isoAt(startTime + 80000),
@@ -616,7 +644,7 @@ describe("workout editor actions", () => {
 			const value = yield* workoutDraft({
 				occurrences: [
 					workoutOccurrence("occurrence-1", {
-						sets: [workoutSet("set-1", { reps: "0", weight: "0" })],
+						sets: [workoutSet("set-1", { reps: "0", weight: "0" }), workoutSet("set-2")],
 					}),
 				],
 			});
@@ -716,6 +744,40 @@ describe("workout editor actions", () => {
 		}),
 	);
 
+	it.effect("only offers unused rest from the most recently confirmed set, even out of order", () =>
+		Effect.gen(function* () {
+			const finished = yield* workoutDraft({
+				occurrences: [
+					workoutOccurrence("first", {
+						sets: [
+							workoutSet("last", {
+								included: true,
+								confirmedAt: isoAt(startTime + 1000),
+								restChoice: { seconds: "45", kind: "explicit" },
+							}),
+							workoutSet("earlier", {
+								included: true,
+								confirmedAt: startedAt,
+								restChoice: { seconds: "20", kind: "explicit" },
+							}),
+						],
+					}),
+				],
+			});
+			expect(finalRest(finished)?.setId).toBe("last");
+			const started = resolvePendingRest(finished, startTime + 2000, "optional", false);
+			expect(finalRest({ ...started, restCountdown: undefined })).toBeUndefined();
+			const withoutRest = editSet(finished, "first", "last", (set) => ({
+				...set,
+				restChoice: { seconds: "0", kind: "explicit" },
+			}));
+			expect(finalRest(withoutRest)).toBeUndefined();
+			const empty = yield* workoutDraft({
+				occurrences: [workoutOccurrence("empty", { sets: [] })],
+			});
+			expect(allSetsDone(empty)).toBe(false);
+		}),
+	);
 	it.effect("leaves the final exercise open without selecting a completed set", () =>
 		Effect.gen(function* () {
 			const result = completeWorkoutSet(yield* workoutDraft(), {
@@ -725,7 +787,15 @@ describe("workout editor actions", () => {
 				timerId: "rest-final",
 				setId: "occurrence-1-set",
 				occurrenceId: "occurrence-1",
-				settings: preferences({ normalRestTime: 0 }),
+				settings: preferences({ normalRestTime: 45 }),
+			});
+			expect(result.restCountdown).toBeUndefined();
+			expect(result.pendingRest).toBeUndefined();
+			const rested = resolvePendingRest(result, startTime + 3000, "optional-rest", false);
+			expect(rested.restCountdown).toMatchObject({
+				durationSeconds: 45,
+				setId: "occurrence-1-set",
+				deadline: isoAt(startTime + 48000),
 			});
 			expect(findOccurrence(result, "occurrence-1").isCollapsed).toBe(false);
 			expect(result.activeOccurrenceId).toBeUndefined();

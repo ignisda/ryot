@@ -252,7 +252,6 @@ const ResultsTableContent = ({
 					{state.pageInfo?.hasMore && !result.isError && (
 						<LoadMoreButton
 							className="self-center"
-							disabled={result.isFetching}
 							onClick={result.fetchNextPage}
 							isFetchingNextPage={result.isFetchingNextPage}
 							label={t(kernelMessage("sdk.browser.load-more-results"))}

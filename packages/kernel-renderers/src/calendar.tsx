@@ -8,12 +8,12 @@ import {
 	useRyotViewport,
 } from "@ryot-io/plugin-client-sdk/plugin";
 import {
+	AssetArtWell,
 	createRyotQuery,
 	type Formatters,
 	ManagedAssetProvider,
 	PreferencesGate,
 	type Text,
-	useAssetUrl,
 	useFormatters,
 	useRyot,
 	useRyotQuery,
@@ -44,7 +44,6 @@ import {
 	useValueChange,
 } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
-import { EntityArtWell } from "@ryot-io/plugin-ui-sdk/sync";
 import {
 	type CalendarOccurrence,
 	calendarOccurrencesPageRecipe,
@@ -236,13 +235,12 @@ function SourceDot({
 }
 
 function OccurrenceArt({ size, entry }: { readonly entry: Entry; readonly size: "sm" | "md" }) {
-	const url = useAssetUrl(entry.occurrence.art ?? undefined);
 	const box = size === "md" ? "h-14 w-14" : "h-12 w-12";
 	if (entry.occurrence.art !== null) {
 		return (
-			<EntityArtWell
-				url={url}
+			<AssetArtWell
 				state="ready"
+				asset={entry.occurrence.art}
 				className={clsx(box, "shrink-0 rounded-md")}
 				monogram={entry.occurrence.subject.name.slice(0, 1).toUpperCase()}
 			/>

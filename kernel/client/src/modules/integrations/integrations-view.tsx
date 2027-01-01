@@ -46,7 +46,6 @@ type IntegrationsViewProps = {
 	readonly isSyncing: boolean;
 	readonly readOnly?: boolean;
 	readonly onRetry: () => void;
-	readonly isFetching?: boolean;
 	readonly onConnect: () => void;
 	readonly onSyncAll: () => void;
 	readonly syncSucceeded: boolean;
@@ -153,7 +152,6 @@ export function IntegrationsView(props: IntegrationsViewProps) {
 							type="button"
 							variant="ghost"
 							onClick={props.onShowMore}
-							disabled={props.isFetching}
 							isFetchingNextPage={props.isFetchingNextPage}
 							label={t(kernelMessage("client.integrations.list.show-more"))}
 							className="self-start py-2 text-body font-medium text-accent-text"

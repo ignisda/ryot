@@ -248,7 +248,7 @@ combined attributes and content remain below 4096 bytes.
 `assets.resolve` accepts 1 to 64 managed local or S3 locators and returns signed URLs with expiry, leaving out files that belong to someone else or are missing from local storage.
 Remote images do not use it. `AssetArtWell` resolves a locator through the nearest provider and
 renders it with the shared artwork component. `ManagedAssetProvider` owns stable sorting, deduplication, batches of at
-most 64, retained URLs during refresh, and renewal before the earliest expiry. Nested providers
+most 64, and renewal before the earliest expiry. Page refreshes reuse signed links. An already loaded picture stays visible through renewal, and a failed picture can request a fresh link once. Nested providers
 reuse the locators registered by their ancestors. Disposing a bridge session aborts pending resolution, but
 an issued URL remains valid until expiry.
 
@@ -334,8 +334,7 @@ caller-supplied keys, retaining the latest values in first-seen order. Pages tha
 assets can instead render `pages` individually to preserve page-local asset ownership.
 
 `isPending` describes initial loading; `isRefreshing` describes replacement of already loaded pages;
-`isFetchingNextPage` describes an explicit append. `isFetching` covers all three and may disable
-interaction, but must not drive a load-more label. `errorOperation` distinguishes initial, refresh,
+`isFetchingNextPage` covers a requested append, including one queued during a refresh. Keep Load more available during refresh. A queued request follows the new cursor once, and is discarded when the refresh fails, the list ends or the selection changes. `errorOperation` distinguishes initial, refresh,
 and append failures; `retry` repeats the failed operation without discarding successful pages.
 
 Only one operation runs at a time. Duplicate append requests are ignored, and refresh hints during

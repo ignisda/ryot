@@ -38,6 +38,11 @@ const storedDraft = (page: Playwright.Page) =>
 		),
 	);
 
+const waitForDraftChange = (page: Playwright.Page, before: null | string) =>
+	storedDraft(page).pipe(
+		Effect.repeat({ until: (value) => value !== before, schedule: Schedule.spaced("20 millis") }),
+	);
+
 const swipeBack = (page: Playwright.Page) =>
 	Effect.gen(function* () {
 		yield* page.getByTestId("edge-gesture").waitFor({ state: "visible" });
@@ -367,13 +372,14 @@ it.live("keeps a rest timer after reopening a workout from Home without native a
 		const deny = page.getByRole("button", { exact: true, name: "Don't allow" });
 		yield* page.getByRole("dialog", { name: "Let Fitness use this device?" }).waitFor();
 		yield* deny.click();
-		const saved = yield* storedDraft(page);
+		const initial = yield* storedDraft(page);
 		yield* frame.getByRole("button", { exact: true, name: "Complete set 1" }).click();
+		yield* frame.getByText("All sets done", { exact: true }).waitFor();
+		const completed = yield* waitForDraftChange(page, initial);
+		yield* frame.getByRole("button", { exact: true, name: "Start rest" }).click();
 		const rest = frame.getByRole("timer", { name: "Rest remaining" });
 		yield* rest.waitFor();
-		yield* storedDraft(page).pipe(
-			Effect.repeat({ until: (value) => value !== saved, schedule: Schedule.spaced("20 millis") }),
-		);
+		yield* waitForDraftChange(page, completed);
 		yield* page.reload();
 		yield* rest.waitFor();
 		yield* frame.getByText("Bench press", { exact: true }).first().waitFor();

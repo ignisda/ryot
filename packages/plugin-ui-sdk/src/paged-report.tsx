@@ -98,7 +98,6 @@ export function PagedReport(props: {
 							variant="secondary"
 							label={copy.showMore}
 							className="self-center"
-							disabled={result.isFetching}
 							onClick={result.fetchNextPage}
 							isFetchingNextPage={result.isFetchingNextPage}
 						/>

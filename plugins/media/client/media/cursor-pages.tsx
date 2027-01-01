@@ -64,7 +64,6 @@ export function MediaCursorPages<Item, Selection, Input>(
 			{!result.hasNextPage || result.errorOperation === "append" ? null : (
 				<div className="pt-1">
 					<LoadMoreButton
-						disabled={result.isFetching}
 						onClick={result.fetchNextPage}
 						onVisible={result.fetchNextPage}
 						isFetchingNextPage={result.isFetchingNextPage}

@@ -2,7 +2,7 @@ import { describe, expect } from "bun:test";
 
 import type { ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import { it } from "@ryot-io/testing/effect-test";
-import { waitFor } from "@testing-library/dom";
+import { fireEvent, waitFor } from "@testing-library/dom";
 import { Effect } from "effect";
 import { act, type ReactNode } from "react";
 
@@ -10,6 +10,7 @@ import type { RyotClientAdapter } from "../client/adapter";
 import { RyotClientError } from "../client/errors";
 import { RyotProvider } from "../queries/provider";
 import { setupReactTests } from "../react.test-support";
+import { AssetArtWell } from "./art";
 import { ManagedAssetProvider, useManagedAssetUrl } from "./provider";
 
 const { makeRoot, makeClock } = setupReactTests();
@@ -106,14 +107,17 @@ describe("ManagedAssetProvider", () => {
 		}),
 	);
 
-	it.live("retains the cached URL when an expiry refresh fails", () =>
+	it.live("retries network failures until access is denied", () =>
 		Effect.gen(function* () {
 			const asset = { type: "s3", key: "cover" } as const;
 			let calls = 0;
 			const clock = makeClock({
 				resolveAssets: (assets) => {
 					calls++;
-					if (calls > 1) {
+					if (calls > 2) {
+						return Effect.fail(new RyotClientError({ reason: "asset-failed" }));
+					}
+					if (calls === 2) {
 						return Effect.fail(new RyotClientError({ reason: "transport" }));
 					}
 					return Effect.succeed(
@@ -144,6 +148,132 @@ describe("ManagedAssetProvider", () => {
 			yield* Effect.promise(() => clock.advance(4 * 60_000));
 			yield* Effect.promise(() => waitFor(() => expect(calls).toBe(2)));
 			expect(container.textContent).toBe("https://cdn.test/stable-cover");
+			yield* Effect.promise(() => clock.advance(60_000));
+			yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("placeholder")));
+			yield* Effect.promise(() => clock.advance(120_000));
+			expect(calls).toBe(3);
+		}),
+	);
+
+	it.live(
+		"keeps a loaded picture through page refresh, pagination and renewal until access is lost",
+		() =>
+			Effect.gen(function* () {
+				const asset: ManagedAssetLocator = { type: "s3", key: "cover" };
+				const extra: ManagedAssetLocator = { type: "s3", key: "row" };
+				const calls: (readonly ManagedAssetLocator[])[] = [];
+				const clock = makeClock({
+					resolveAssets: (assets) => {
+						calls.push(assets);
+						return Effect.succeed(
+							calls.length > 3
+								? []
+								: assets.map((requested) => ({
+										asset: requested,
+										expiresAt: "2026-09-04T12:05:00.000Z",
+										url: `https://cdn.test/${requested.key}/${calls.length}`,
+									})),
+						);
+					},
+				});
+				yield* Effect.promise(() => clock.setTime(Date.parse("2026-09-04T12:00:00.000Z")));
+				const { root, container } = makeRoot();
+				const view = (assets: readonly ManagedAssetLocator[]) =>
+					act(() =>
+						root.render(
+							<RyotProvider runtime={clock.runtime}>
+								<ManagedAssetProvider assets={assets}>
+									<AssetArtWell asset={asset} monogram="Cover" className="size-10" />
+								</ManagedAssetProvider>
+							</RyotProvider>,
+						),
+					);
+				view([asset]);
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(container.querySelector("img")?.src).toBe("https://cdn.test/cover/1"),
+					),
+				);
+				const img = container.querySelector("img");
+				if (!img) {
+					throw new Error("Missing image");
+				}
+				act(() => {
+					fireEvent.load(img);
+				});
+				yield* clock.client.mutationCompleted.refresh;
+				view([asset, extra]);
+				yield* Effect.promise(() => waitFor(() => expect(calls).toEqual([[asset], [extra]])));
+				yield* Effect.promise(() => clock.advance(4 * 60000));
+				expect(container.querySelector("img")).toBe(img);
+				expect(img.src).toBe("https://cdn.test/cover/1");
+				yield* Effect.promise(() => clock.advance(60000));
+				yield* Effect.promise(() =>
+					waitFor(() => expect(container.querySelector("img")).toBeNull()),
+				);
+			}),
+	);
+	it.live("cancels a discarded batch and stops renewal after a rejected request", () =>
+		Effect.gen(function* () {
+			const assets = makeLocators(1);
+			let cancelled = false;
+			let calls = 0;
+			const { clock, rerender } = render(
+				{
+					resolveAssets: () => {
+						calls++;
+						return calls === 1
+							? Effect.never.pipe(
+									Effect.onInterrupt(() =>
+										Effect.sync(() => {
+											cancelled = true;
+										}),
+									),
+								)
+							: Effect.fail(new RyotClientError({ reason: "asset-failed" }));
+					},
+				},
+				<ManagedAssetProvider assets={assets}>first</ManagedAssetProvider>,
+			);
+			yield* Effect.promise(() => waitFor(() => expect(calls).toBe(1)));
+			rerender(<ManagedAssetProvider assets={[]}>empty</ManagedAssetProvider>);
+			yield* Effect.promise(() => clock.advance(1));
+			yield* Effect.promise(() => waitFor(() => expect(cancelled).toBe(true)));
+			rerender(<ManagedAssetProvider assets={assets}>again</ManagedAssetProvider>);
+			yield* Effect.promise(() => waitFor(() => expect(calls).toBe(2)));
+			yield* Effect.promise(() => clock.advance(120000));
+			expect(calls).toBe(2);
+		}),
+	);
+	it.live("renews a failed managed image once and drops it on removal", () =>
+		Effect.gen(function* () {
+			const asset: ManagedAssetLocator = { type: "s3", key: "one" };
+			let calls = 0;
+			const view = (assets: readonly ManagedAssetLocator[]) => (
+				<ManagedAssetProvider assets={assets}>
+					<AssetArtWell asset={asset} monogram="One" className="size-10" />
+				</ManagedAssetProvider>
+			);
+			const { rerender, container } = render(
+				{
+					resolveAssets: () =>
+						Effect.succeed([
+							{ asset, url: `https://cdn.test/${++calls}`, expiresAt: "2026-09-04T12:05:00.000Z" },
+						]),
+				},
+				view([asset]),
+			);
+			for (const id of [1, 2]) {
+				yield* Effect.promise(() =>
+					waitFor(() => expect(container.querySelector("img")?.src).toBe(`https://cdn.test/${id}`)),
+				);
+				act(() => {
+					container.querySelector("img")?.dispatchEvent(new Event("error"));
+				});
+			}
+			expect(calls).toBe(2);
+			rerender(view([]));
+			expect(container.querySelector("img")).toBeNull();
 		}),
 	);
 });

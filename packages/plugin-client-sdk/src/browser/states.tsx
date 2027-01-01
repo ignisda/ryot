@@ -32,18 +32,15 @@ export function BrowserInlineError({
 }
 
 export function BrowserPagination({
-	disabled,
 	onLoadMore,
 	isFetchingNextPage,
 }: {
-	readonly disabled: boolean;
 	readonly onLoadMore: () => void;
 	readonly isFetchingNextPage: boolean;
 }) {
 	const t = useT();
 	return (
 		<LoadMoreButton
-			disabled={disabled}
 			onClick={onLoadMore}
 			isFetchingNextPage={isFetchingNextPage}
 			icon={<AppIcon name="chevron-down" className="text-text" />}

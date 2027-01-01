@@ -2,10 +2,11 @@ import {
 	type PluginNavigationTarget,
 	usePluginScreenSurface,
 } from "@ryot-io/plugin-client-sdk/plugin";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { WorkoutEditorDraft } from "../../shared/workout-editor-draft";
 import { useMeasurementLogger } from "../measurements/measurement-logger";
+import { workoutProgressTarget } from "./actions";
 import type { WorkoutEditorContext } from "./controller-types";
 import { draftContent } from "./draft-ops";
 import { useEditorScroll } from "./scroll";
@@ -84,17 +85,34 @@ export function useEditorModel(input: WorkoutEditorRequest) {
 		onPrepared: (initial) =>
 			setPrepared({ draftId: initial.draftId, content: draftContent(initial) }),
 	});
-	const activeSetId = draft?.activeSetId;
-	const activeOccurrenceId = draft?.activeOccurrenceId;
+	const progress =
+		draft === undefined || draft.activeOccurrenceId !== undefined
+			? undefined
+			: workoutProgressTarget(draft);
+	const activeSetId =
+		draft?.executionCountdown?.setId ?? draft?.activeSetId ?? progress?.set.clientId;
+	const activeOccurrenceId =
+		draft?.executionCountdown?.occurrenceId ??
+		draft?.activeOccurrenceId ??
+		progress?.occurrence.clientId;
+	const timerId = draft?.executionCountdown?.clientId ?? draft?.restCountdown?.clientId;
+	const target = useMemo(
+		() =>
+			activeOccurrenceId === undefined
+				? undefined
+				: {
+						timerId,
+						contextId: `occurrence-${activeOccurrenceId}`,
+						id:
+							activeSetId === undefined ? `occurrence-${activeOccurrenceId}` : `set-${activeSetId}`,
+					},
+		[activeOccurrenceId, activeSetId, timerId],
+	);
 	useEffect(() => {
-		if (activeOccurrenceId === undefined || !isActive) {
-			return;
+		if (isActive && target !== undefined) {
+			scrollTo(target.id, target.contextId);
 		}
-		scrollTo(
-			activeSetId === undefined ? `occurrence-${activeOccurrenceId}` : `set-${activeSetId}`,
-			`occurrence-${activeOccurrenceId}`,
-		);
-	}, [activeOccurrenceId, activeSetId, isActive, scrollTo]);
+	}, [target, isActive, scrollTo]);
 
 	const clock = useSessionClock({ draft, active: isActive, change: actions.change });
 	const heading = useEditorHeading(draft, session.saved);

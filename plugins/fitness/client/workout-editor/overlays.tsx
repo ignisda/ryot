@@ -162,9 +162,9 @@ export function HistoryOverlay(props: {
 						className="w-full"
 						variant="secondary"
 						onClick={history.fetchNextPage}
+						disabled={history.isError || invalidCursor}
 						label={text("client.history.more-sessions")}
 						isFetchingNextPage={history.isFetchingNextPage}
-						disabled={history.isFetching || history.isError || invalidCursor}
 					/>
 				) : undefined
 			}

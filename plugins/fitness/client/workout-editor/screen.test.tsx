@@ -423,7 +423,7 @@ const pickerExercise = (id: string, name: string, kind: null | ExerciseKind) => 
 });
 
 describe("WorkoutEditorScreen", () => {
-	it.live("appends a pending exercise once and clears the add request", () =>
+	it.live("adds a pending exercise once and keeps its first set when history fills in", () =>
 		Effect.gen(function* () {
 			const clock = createTestRyotClock();
 			try {
@@ -433,14 +433,27 @@ describe("WorkoutEditorScreen", () => {
 						encodeWorkoutEditorDraft(yield* editorDraft([editorOccurrence("reps_and_weight")])),
 					),
 				};
+				const previous = {
+					...previousWeightSet,
+					weight: null,
+					recordedKind: "reps",
+					exerciseId: "exercise-reps",
+				};
 				const { page, answerPending } = openEditor(
 					clock,
 					storage,
 					[],
 					{ pendingAddExerciseId: "exercise-reps" },
 					true,
-					[],
-					[],
+					[previous, { ...previous, reps: 9, setOrder: 1, id: "second-set" }],
+					[
+						{
+							comment: null,
+							id: previous.workoutId,
+							name: "Earlier session",
+							startedAt: previous.workoutStartedAt,
+						},
+					],
 					[pickerExercise("exercise-reps", "Reps exercise", "reps")],
 				);
 				yield* waitForEditor(answerPending);
@@ -455,13 +468,26 @@ describe("WorkoutEditorScreen", () => {
 						});
 					}),
 				);
-				for (let turn = 0; turn < 10; turn += 1) {
-					answerPending();
-					yield* waitForMessagePortMacrotask;
-				}
-				const decoded = decodeWorkoutEditorDraft(storage.value);
-				assert(decoded._tag === "Success");
-				expect(decoded.success.occurrences.map(({ exerciseId }) => exerciseId)).toEqual<unknown>([
+				const saved = yield* Effect.promise(() =>
+					waitFor(() => {
+						answerPending();
+						const draft = decodeWorkoutEditorDraft(storage.value);
+						assert(draft._tag === "Success");
+						expect(draft.success.occurrences[1]?.sets.map(({ reps }) => reps)).toEqual(["7", "9"]);
+						return draft.success;
+					}),
+				);
+				const firstIds = page.clientMessages().flatMap((request) => {
+					if (request.type !== "device-storage-request" || request.action !== "set") {
+						return [];
+					}
+					const draft = decodeWorkoutEditorDraft(request.value);
+					assert(draft._tag === "Success");
+					const added = draft.success.occurrences[1];
+					return added ? [added.sets[0]?.clientId] : [];
+				});
+				expect(new Set(firstIds).size).toBe(1);
+				expect(saved.occurrences.map(({ exerciseId }) => exerciseId)).toEqual<unknown>([
 					"exercise-reps-and-weight",
 					"exercise-reps",
 				]);
@@ -1197,7 +1223,7 @@ describe("WorkoutEditorScreen", () => {
 		}),
 	);
 
-	it.live("supports prompted rest start and skip for zero-valued set measurements", () =>
+	it.live("supports skipping prompted rest and choosing an optional rest after the last set", () =>
 		Effect.gen(function* () {
 			const clock = createTestRyotClock();
 			try {
@@ -1239,9 +1265,9 @@ describe("WorkoutEditorScreen", () => {
 				yield* Effect.promise(() =>
 					waitFor(() => {
 						answerPending();
-						expect(screen.getByRole("status", { name: "Rest prompt" }).textContent).toContain(
-							"Rest for 0:20?",
-						);
+						expect(screen.queryByRole("status", { name: "Rest prompt" })).toBeNull();
+						expect(screen.getByText("All sets done")).toBeTruthy();
+						expect(screen.queryByRole("timer", { name: "Rest remaining" })).toBeNull();
 					}),
 				);
 				click(screen.getByRole("button", { name: "Start rest" }));

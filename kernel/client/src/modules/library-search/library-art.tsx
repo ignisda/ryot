@@ -1,7 +1,6 @@
 import type { AssetLocator, ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import { HttpUrl } from "@ryot-io/contract/schema/utils";
-import { useAssetUrl } from "@ryot-io/plugin-client-sdk/react";
-import { EntityArtWell } from "@ryot-io/plugin-ui-sdk/sync";
+import { AssetArtWell } from "@ryot-io/plugin-client-sdk/react";
 import clsx from "clsx";
 import { Schema } from "effect";
 
@@ -21,14 +20,13 @@ export function LibraryArt(props: {
 	readonly icon?: string | undefined;
 	readonly image: null | AssetLocator;
 }) {
-	const url = useAssetUrl(displayableImage(props.image));
 	return (
-		<EntityArtWell
-			url={url}
+		<AssetArtWell
 			state="absent"
 			icon={props.icon}
 			monogram={props.label}
 			referrerPolicy="no-referrer"
+			asset={displayableImage(props.image)}
 			className={clsx(
 				"shrink-0 rounded-sm text-label",
 				props.large === true ? "h-14 w-10" : "h-9 w-6.5",

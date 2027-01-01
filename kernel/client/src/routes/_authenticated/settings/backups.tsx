@@ -269,7 +269,6 @@ function BackupsStandard() {
 						type="button"
 						onClick={pagination.fetchNextPage}
 						isFetchingNextPage={pagination.isFetchingNextPage}
-						disabled={pagination.isFetching && !pagination.isFetchingNextPage}
 						label={t(kernelMessage("client.route.settings.backups.load-more"))}
 					/>
 				</div>

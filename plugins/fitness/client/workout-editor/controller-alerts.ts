@@ -198,6 +198,19 @@ export const createAlertSynchronizer = (host: {
 			if (cancelled !== undefined && cancelled.status !== "denied") {
 				alertAttempts.delete(timer);
 			}
+			host.updateReady((current) => {
+				if (current.alertStatus[timer] === undefined) {
+					return current;
+				}
+				const alertStatus = { ...current.alertStatus };
+				delete alertStatus[timer];
+				return {
+					...current,
+					alertStatus,
+					canAllowExactAlerts:
+						current.canAllowExactAlerts && Object.values(alertStatus).includes("inexact"),
+				};
+			});
 		});
 
 	const syncAlerts = (draft: undefined | WorkoutEditorDraft, removedDraftId?: string) =>

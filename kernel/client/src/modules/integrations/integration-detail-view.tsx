@@ -34,7 +34,6 @@ export function IntegrationDetailView(props: {
 	readonly form: SchemaFormApi;
 	readonly onResume: () => void;
 	readonly hasMoreRuns: boolean;
-	readonly isFetchingRuns: boolean;
 	readonly isFetchingNextRuns: boolean;
 	readonly onShowOlderRuns: () => void;
 	readonly uploadFile: SchemaFileUpload;
@@ -157,7 +156,6 @@ export function IntegrationDetailView(props: {
 						type="button"
 						variant="ghost"
 						onClick={props.onShowOlderRuns}
-						disabled={props.isFetchingRuns}
 						isFetchingNextPage={props.isFetchingNextRuns}
 						label={t(kernelMessage("client.integrations.detail.older-runs"))}
 						className="self-start py-2 text-body font-medium text-accent-text"

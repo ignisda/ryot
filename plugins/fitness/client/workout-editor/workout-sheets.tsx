@@ -91,6 +91,7 @@ export function WorkoutPreferencesSheet(props: {
 					text("client.wsheets.duration-timer-description"),
 				)}
 			</RowGroup>
+			<p className="mt-3 text-label text-text-muted">{text("client.wsheets.background-alerts")}</p>
 		</Dialog>
 	);
 }
@@ -194,6 +195,7 @@ export function FinishReview(props: {
 	readonly now: number;
 	readonly open: boolean;
 	readonly saving: boolean;
+	readonly disabled: boolean;
 	readonly onSave: () => void;
 	readonly onClose: () => void;
 	readonly onClosed: () => void;
@@ -235,7 +237,7 @@ export function FinishReview(props: {
 							? text("client.overlays.keep-editing")
 							: text("client.overlays.keep-logging")}
 					</Button>
-					<Button loading={props.saving} onClick={props.onSave}>
+					<Button loading={props.saving} onClick={props.onSave} disabled={props.disabled}>
 						{template ? text("client.editor.save-template") : text("client.wsheets.save-workout")}
 					</Button>
 				</>

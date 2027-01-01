@@ -554,7 +554,6 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 				{hasItems && result.hasNextPage && !result.isError && (
 					<div className="flex w-full flex-col items-center gap-2.5 py-2 @2xl:py-7">
 						<BrowserPagination
-							disabled={result.isFetching}
 							onLoadMore={result.fetchNextPage}
 							isFetchingNextPage={result.isFetchingNextPage}
 						/>

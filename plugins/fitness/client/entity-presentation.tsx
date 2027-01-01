@@ -9,10 +9,10 @@ import {
 	useRyotViewport,
 } from "@ryot-io/plugin-client-sdk/plugin";
 import {
+	AssetArtWell,
 	collectManagedAssetLocators,
 	type Formatters,
 	ManagedAssetProvider,
-	useAssetUrl,
 	useFormatters,
 } from "@ryot-io/plugin-client-sdk/react";
 import { Result } from "@ryot-io/plugin-kit/effect";
@@ -20,7 +20,6 @@ import type { TimeZone } from "@ryot-io/plugin-kit/schema";
 import { resultCardClass } from "@ryot-io/plugin-ui-sdk";
 import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import {
-	EntityArtWell,
 	entityArtworkClassName,
 	fieldSyncState,
 	isTitleProvisional,
@@ -150,10 +149,9 @@ function FitnessArtwork(props: {
 }) {
 	const { compact } = useRyotViewport();
 	const asset = props.data.image ?? undefined;
-	const url = useAssetUrl(asset);
 	return (
-		<EntityArtWell
-			url={url}
+		<AssetArtWell
+			asset={asset}
 			monogram={props.data.name}
 			state={fieldSyncState(asset, props.reference)}
 			className={clsx("shrink-0", entityArtworkClassName(props.layout, compact))}

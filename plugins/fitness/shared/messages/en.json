@@ -1115,7 +1115,6 @@
 	"client.picker.add-count": "{count, plural, one {Add # exercise} other {Add # exercises}}",
 	"client.picker.add-from-provider": "Search online",
 	"client.picker.cancel": "Cancel exercise selection",
-	"client.picker.choose-one": "Choose one exercise",
 	"client.picker.collection": "Collection",
 	"client.picker.create": "Create exercise",
 	"client.picker.create-named": {
@@ -1137,7 +1136,6 @@
 		"message": "No exercises match “{search}”",
 		"description": "{search} is the text the user searched for."
 	},
-	"client.picker.nothing": "Nothing selected",
 	"client.picker.provider-failed": "Online search failed.",
 	"client.picker.remove": {
 		"message": "Remove {name}",
@@ -1325,7 +1323,7 @@
 	"client.timers.active": "Active",
 	"client.timers.add": "Add 15 seconds",
 	"client.timers.all-done": "All sets done",
-	"client.timers.done-now": "Done now",
+	"client.timers.complete-set": "Complete set",
 	"client.timers.execution-remaining": "Set time remaining",
 	"client.timers.minus-15": "−15s",
 	"client.timers.of-total": {
@@ -1352,7 +1350,7 @@
 	"client.timers.resume": "Resume",
 	"client.timers.set-completed": "Set completed",
 	"client.timers.skip-rest": "Skip rest",
-	"client.timers.skip-timer": "Skip timer",
+	"client.timers.cancel-timer": "Cancel timer",
 	"client.timers.start-rest": "Start rest",
 	"client.timers.start-stopwatch": "Start stopwatch",
 	"client.timers.stopwatch": "Stopwatch",
@@ -1539,6 +1537,7 @@
 	},
 	"client.workouts.volume-unchanged": "Same volume",
 	"client.wsheets.active-time": "Active time",
+	"client.wsheets.background-alerts": "In a browser, timer alerts may arrive late while you use another app. Timers still end on time.",
 	"client.wsheets.apply-only": "Apply to this workout only.",
 	"client.wsheets.ask-rest": "Ask before resting",
 	"client.wsheets.attachments-body": {

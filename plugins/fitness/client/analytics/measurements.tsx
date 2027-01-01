@@ -290,7 +290,6 @@ function ReadingsTable(props: {
 				<LoadMoreButton
 					variant="secondary"
 					className="self-center"
-					disabled={query.isFetching}
 					onClick={query.fetchNextPage}
 					isFetchingNextPage={query.isFetchingNextPage}
 					label={text("client.analytics.measurements.load-more-readings")}
@@ -400,7 +399,6 @@ function MetricPicker(props: {
 					<LoadMoreButton
 						variant="secondary"
 						className="self-center"
-						disabled={metricsQuery.isFetching}
 						onClick={metricsQuery.fetchNextPage}
 						isFetchingNextPage={metricsQuery.isFetchingNextPage}
 						label={text("client.analytics.measurements.load-more-metrics")}

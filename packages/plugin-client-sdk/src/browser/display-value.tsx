@@ -1,11 +1,11 @@
 import { useFormatters, useT } from "@ryot-io/i18n/react";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { RatingValue } from "@ryot-io/plugin-ui-sdk";
-import { EntityArtWell, type FieldSyncState } from "@ryot-io/plugin-ui-sdk/sync";
+import type { FieldSyncState } from "@ryot-io/plugin-ui-sdk/sync";
 import { displayValueText } from "@ryot-io/plugin-ui-sdk/table";
 import type { EntityBrowserResult } from "@ryot-io/ryotql-recipes/saved-views";
 
-import { useAssetUrl } from "../assets/provider";
+import { AssetArtWell } from "../assets/art";
 import { useUserPreferences } from "../queries/account";
 
 type SavedViewCellValue = SavedViewCell["value"];
@@ -41,8 +41,14 @@ export function CellThumbnail({
 	readonly state: FieldSyncState;
 	readonly asset: undefined | SavedViewCellAsset;
 }) {
-	const url = useAssetUrl(asset ?? undefined);
-	return <EntityArtWell url={url} state={state} monogram={monogram} className={className} />;
+	return (
+		<AssetArtWell
+			state={state}
+			monogram={monogram}
+			className={className}
+			asset={asset ?? undefined}
+		/>
+	);
 }
 
 export function CellValue({

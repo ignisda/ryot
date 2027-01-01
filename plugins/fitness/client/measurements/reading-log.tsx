@@ -119,7 +119,6 @@ export function ReadingLog(props: {
 						<LoadMoreButton
 							variant="secondary"
 							className="self-center"
-							disabled={result.isFetching}
 							onClick={result.fetchNextPage}
 							isFetchingNextPage={result.isFetchingNextPage}
 							label={text("client.measurements.log-show-more")}

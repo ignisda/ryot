@@ -163,7 +163,7 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
 						.getByRole("button", { exact: true, name: `Expand ${names[0]}` })
 						.getAttribute("aria-expanded"),
 				).toBe("false");
-				yield* waitInScrollBand(next.getByRole("group", { exact: true, name: "Set 1" }));
+				yield* waitInScrollBand(next);
 				yield* first.getByRole("button", { exact: true, name: `Expand ${names[0]}` }).click();
 				yield* first
 					.getByRole("button", { exact: true, name: "Set 1, Normal. Set options" })

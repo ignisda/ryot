@@ -333,8 +333,7 @@ callers add only layout classes such as `relative`.
 ## Controls
 
 `LoadMoreButton` uses `isFetchingNextPage` for its loading label and spinner. Its independent
-`disabled` prop can block interaction during background refresh without claiming that another page
-is loading. Labels default to the kernel's "Load more" and "Loading more…"; callers pass `label` or
+`disabled` prop is for actions that conflict with pagination. Keep it available during background refresh. Labels default to the kernel's "Load more" and "Loading more…"; callers pass `label` or
 `loadingLabel` only for more specific text. The component does not depend on query or transport
 services.
 

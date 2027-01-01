@@ -21,32 +21,23 @@ export function PickerSelectionTray(props: {
 				<p aria-live="polite" className="sr-only">
 					{text("client.picker.selected", { count: selected.length })}
 				</p>
-				{selected.length === 0 ? (
-					<span className="text-body text-text-muted">
-						{replacing ? text("client.picker.choose-one") : text("client.picker.nothing")}
-					</span>
-				) : (
-					<ul
-						aria-label={text("client.picker.selected-label")}
-						className="flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none]"
-					>
-						{selected.map((exercise) => (
-							<li key={exercise.id} className="shrink-0">
-								<RemovableChip
-									label={displayText(exercise.name)}
-									onRemove={() => props.onRemove(exercise)}
-									removeLabel={text("client.picker.remove", { name: exercise.name })}
-								/>
-							</li>
-						))}
-					</ul>
-				)}
+
+				<ul
+					aria-label={text("client.picker.selected-label")}
+					className="flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none]"
+				>
+					{selected.map((exercise) => (
+						<li key={exercise.id} className="shrink-0">
+							<RemovableChip
+								label={displayText(exercise.name)}
+								onRemove={() => props.onRemove(exercise)}
+								removeLabel={text("client.picker.remove", { name: exercise.name })}
+							/>
+						</li>
+					))}
+				</ul>
 			</div>
-			<Button
-				className="flex-none"
-				onClick={props.onApply}
-				disabled={selected.length === 0 || props.disabled}
-			>
+			<Button className="flex-none" onClick={props.onApply} disabled={props.disabled}>
 				{replacing
 					? (props.applyLabel ?? text("client.card.replace"))
 					: text("client.picker.add-count", { count: selected.length })}

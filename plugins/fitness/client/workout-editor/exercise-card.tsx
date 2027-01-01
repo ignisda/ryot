@@ -148,11 +148,17 @@ export function ExerciseCard(
 			className="grid scroll-mt-6 gap-2 px-2.5 pt-3 pb-1.5 outline-none"
 		>
 			<div className="flex items-start gap-2.5 px-1">
-				<AssetArtWell
-					monogram={name}
-					asset={(exercise ?? picked)?.images?.[0]}
-					className={compact ? "size-10 shrink-0" : "size-11 shrink-0"}
-				/>
+				<button
+					type="button"
+					onClick={() => openSheet("notes")}
+					aria-label={text("client.card.notes")}
+				>
+					<AssetArtWell
+						monogram={name}
+						asset={(exercise ?? picked)?.images?.[0]}
+						className={compact ? "size-10 shrink-0" : "size-11 shrink-0"}
+					/>
+				</button>
 				<div className="min-w-0 flex-1">
 					<h2 className="text-body leading-5 font-semibold">
 						<button
@@ -197,15 +203,6 @@ export function ExerciseCard(
 				<MenuButton
 					label={text("client.card.actions", { name })}
 					items={[
-						...(compact && !template
-							? [
-									{
-										key: "history",
-										label: text("client.history.title"),
-										onSelect: () => openSheet("history"),
-									},
-								]
-							: []),
 						{ key: "notes", label: text("client.card.notes"), onSelect: () => openSheet("notes") },
 						{
 							key: "attachments",
@@ -219,9 +216,6 @@ export function ExerciseCard(
 							label: text("client.card.defaults"),
 							onSelect: () => openSheet("defaults"),
 						},
-						...(props.grouped
-							? [{ key: "cycle", onSelect: cycle, label: text("client.card.cycle") }]
-							: []),
 						{
 							key: "replace",
 							label: text("client.card.replace"),
@@ -288,7 +282,7 @@ export function ExerciseCard(
 							return rest.kind === "resolved" ? rest.seconds : undefined;
 						}}
 					/>
-					<div className="flex items-center gap-1">
+					<div className="flex flex-wrap items-center gap-1">
 						<Button
 							size="sm"
 							variant="ghost"
@@ -312,7 +306,7 @@ export function ExerciseCard(
 								});
 								if (added) {
 									actions.feedback("add-set");
-									editor.scrollTo(`set-${setId}`);
+									editor.scrollTo(`set-${setId}`, `occurrence-${occurrence.clientId}`);
 								}
 							}}
 						>
@@ -325,6 +319,20 @@ export function ExerciseCard(
 								{text("property.note")}
 							</Button>
 						</Collapse>
+						{compact && !template ? (
+							<IconButton
+								size="sm"
+								label={text("client.history.title")}
+								onClick={() => openSheet("history")}
+							>
+								<AppIcon name="history" />
+							</IconButton>
+						) : null}
+						{props.grouped ? (
+							<IconButton size="sm" onClick={cycle} label={text("client.card.cycle")}>
+								<AppIcon name="arrow-right" />
+							</IconButton>
+						) : null}
 						<span className="flex-1" />
 						{normalRest.kind === "resolved" ? (
 							<span className="pr-2 text-label text-text-muted tabular-nums">

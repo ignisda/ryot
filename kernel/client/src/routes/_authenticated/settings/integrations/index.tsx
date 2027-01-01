@@ -173,7 +173,6 @@ function IntegrationsRoute() {
 					isSyncing={sync.isPending}
 					onShowMore={listed.loadMore}
 					syncSucceeded={syncSucceeded}
-					isFetching={listed.isFetching}
 					onSyncAll={() => void syncAll()}
 					isFetchingNextPage={listed.isFetchingNextPage}
 					onPauseChange={(paused) => void changePause(paused)}

@@ -92,14 +92,18 @@ export const shiftCountdown = (
 	if (current === undefined || current.clientId !== clientId) {
 		return draft;
 	}
+	const remaining = remainingSeconds(current, now);
+	const adjusted = Math.max(0, remaining + seconds);
+	if (adjusted === 0) {
+		return { ...draft, [key]: undefined };
+	}
 	return {
 		...draft,
 		[key]: {
 			...current,
-			deadline: toIso(Math.max(now, Date.parse(current.deadline) + seconds * 1000)),
-			...(current.pausedRemainingSeconds === undefined
-				? {}
-				: { pausedRemainingSeconds: Math.max(0, current.pausedRemainingSeconds + seconds) }),
+			deadline: toIso(now + adjusted * 1000),
+			durationSeconds: current.durationSeconds + seconds,
+			...(current.pausedRemainingSeconds === undefined ? {} : { pausedRemainingSeconds: adjusted }),
 		},
 	};
 };

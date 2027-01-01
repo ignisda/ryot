@@ -153,6 +153,7 @@ it.effect("keeps all prior pages and continuation when a refresh fails part-way"
 		);
 		yield* Effect.yieldNow;
 		expect(requests[3]).toMatchObject({ refresh: true, param: "new-second" });
+		yield* pagination.fetchNextPage();
 		resume(requests, 3, Effect.fail(new RyotClientError({ reason: "transport" })));
 		yield* Fiber.join(refreshing);
 
@@ -160,6 +161,8 @@ it.effect("keeps all prior pages and continuation when a refresh fails part-way"
 		expect(pagination.snapshot().pageParams).toEqual(previous.pageParams);
 		expect(pagination.snapshot().nextPageParam).toBe(previous.nextPageParam);
 		expect(pagination.snapshot().errorOperation).toBe("refresh");
+		expect(pagination.snapshot().appendQueued).toBe(false);
+		expect(requests).toHaveLength(4);
 		expect(pagination.snapshot().cause).not.toBeNull();
 	}),
 );

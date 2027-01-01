@@ -34,7 +34,6 @@ type SourceNames = ReadonlyMap<string, Text>;
 type ImportDataViewProps = {
 	readonly nowMs: number;
 	readonly onRetry: () => void;
-	readonly isFetching?: boolean;
 	readonly onShowOlder: () => void;
 	readonly sourceNames: SourceNames;
 	readonly onStartImport: () => void;
@@ -109,7 +108,6 @@ export function ImportDataView(props: ImportDataViewProps) {
 					hasMore={ready.hasMore}
 					sourceNames={props.sourceNames}
 					onShowOlder={props.onShowOlder}
-					isFetching={props.isFetching === true}
 					isFetchingNextPage={props.isFetchingNextPage}
 				/>
 			)}
@@ -191,7 +189,6 @@ function LiveImportRunCard(props: {
 function ImportHistory(props: {
 	readonly nowMs: number;
 	readonly hasMore: boolean;
-	readonly isFetching?: boolean;
 	readonly onShowOlder: () => void;
 	readonly sourceNames: SourceNames;
 	readonly isFetchingNextPage: boolean;
@@ -215,7 +212,6 @@ function ImportHistory(props: {
 					type="button"
 					variant="ghost"
 					onClick={props.onShowOlder}
-					disabled={props.isFetching}
 					isFetchingNextPage={props.isFetchingNextPage}
 					label={t(kernelMessage("client.imports.show-older"))}
 					aria-label={t(kernelMessage("client.imports.show-older"))}

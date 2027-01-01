@@ -359,11 +359,7 @@ export default function Home() {
         }
       </QueryStatus>
       {plants.hasNextPage ? (
-        <LoadMoreButton
-          onClick={plants.loadMore}
-          disabled={plants.isFetching}
-          isFetchingNextPage={plants.isFetchingNextPage}
-        />
+        <LoadMoreButton onClick={plants.loadMore} isFetchingNextPage={plants.isFetchingNextPage} />
       ) : null}
     </PluginScreenFrame>
   );

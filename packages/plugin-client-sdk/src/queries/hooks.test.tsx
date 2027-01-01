@@ -201,7 +201,7 @@ describe("Effect-native React definitions", () => {
 				yield* Effect.promise(() => waitFor(() => expect(container.textContent).toBe("current")));
 			}),
 	);
-	it.live("keeps pagination idle through an atomic background refresh of all loaded pages", () =>
+	it.live("accepts a load-more tap during background refresh and uses the refreshed cursor", () =>
 		Effect.gen(function* () {
 			type Page = {
 				readonly items: readonly string[];
@@ -233,7 +233,7 @@ describe("Effect-native React definitions", () => {
 								(item) => item,
 							).join(",")}
 						</p>
-						<button disabled={result.isFetching} onClick={result.fetchNextPage}>
+						<button onClick={result.fetchNextPage} disabled={result.isFetchingNextPage}>
 							{result.isFetchingNextPage ? "Loading more" : "Load more"}
 						</button>
 						<output>{result.isRefreshing ? "refreshing" : "idle"}</output>
@@ -273,10 +273,15 @@ describe("Effect-native React definitions", () => {
 			expect(requests[3]?.after).toBe("fresh");
 			expect(container.querySelector("p")?.textContent).toBe("first,second");
 			expect(getByRole(container, "button", { name: "Load more" })).toBeTruthy();
+			act(() => {
+				fireEvent.click(getByRole(container, "button", { name: "Load more" }));
+			});
+			expect(getByRole(container, "button", { name: "Loading more" })).toBeTruthy();
+			expect(requests).toHaveLength(4);
 			act(() =>
 				requests[3]?.resume({
 					items: ["second updated"],
-					pageInfo: { hasMore: false, nextCursor: null },
+					pageInfo: { hasMore: true, nextCursor: "fresh-last" },
 				}),
 			);
 			yield* Effect.promise(() =>
@@ -285,7 +290,12 @@ describe("Effect-native React definitions", () => {
 				),
 			);
 			expect(container.querySelector("output")?.textContent).toBe("idle");
+			expect(requests[4]?.after).toBe("fresh-last");
+			act(() =>
+				requests[4]?.resume({ items: ["third"], pageInfo: { hasMore: false, nextCursor: null } }),
+			);
 			yield* Fiber.join(refreshed);
+			expect(container.querySelector("p")?.textContent).toBe("first updated,second updated,third");
 		}),
 	);
 

@@ -99,7 +99,6 @@ export function ShortVideoDays(props: {
 			{days.hasNextPage && !days.isError ? (
 				<LoadMoreButton
 					className="self-center"
-					disabled={days.isFetching}
 					onClick={days.fetchNextPage}
 					isFetchingNextPage={days.isFetchingNextPage}
 				/>

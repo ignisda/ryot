@@ -59,6 +59,10 @@ the same way every Ryot screen does, on phones and desktops:
 The frame also takes `actions`, `menuActions` (collected into a **More actions** menu) and a `hero`
 image area.
 
+For thumbnails, register managed files with `ManagedAssetProvider` and pass the asset to
+`AssetArtWell` from `@ryot-io/plugin-client-sdk/react`. It keeps the loaded picture visible when
+a signed link renews and requests a fresh link once if the picture fails to load.
+
 Build the content with components from `@ryot-io/plugin-ui-sdk`, such as `Button`,
 `StatusMessage`, `QueryStatus`, `Modal`, `Tabs` and `TextField`, and style it with Tailwind utility
 classes. Ryot's colors are available as classes such as `text-text`, `text-text-muted`, `bg-surface`
@@ -102,7 +106,7 @@ data once it has loaded.
 Queries refresh automatically after your plugin's actions change data. A page can hold fewer rows
 than its limit, so follow `hasMore` rather than counting rows; see
 [Paging](/plugins/reference/queries#paging). For long lists, use `useRyotInfiniteQuery` with
-`LoadMoreButton`, and show its loading state from `isFetchingNextPage`. A screen you share reads its
+`LoadMoreButton`, and show its loading state from `isFetchingNextPage`. Keep the button available during a refresh. The SDK queues one tap and uses the updated cursor. A screen you share reads its
 data through declared queries instead, and a read that needs code runs as a
 [computed query](/plugins/authoring/backend#computed-queries); both go through
 `client.data.queryDeclared`, as in

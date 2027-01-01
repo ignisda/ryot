@@ -634,6 +634,8 @@ describe("workout editor controller", () => {
 					expect(requests.filter((request) => request.action === "schedule")).toHaveLength(1);
 					now += 60000;
 					yield* harness.controller.reconcile();
+					const ended = harness.controller.getSnapshot();
+					expect(ended.status === "ready" && ended.alertStatus.execution).toBeUndefined();
 					const completed = decodeWorkoutEditorDraft(harness.stored);
 					expect(
 						completed._tag === "Success" && completed.success.occurrences[0]?.sets[0]?.confirmedAt,

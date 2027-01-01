@@ -133,6 +133,8 @@ type ArtPlaceholderProps = {
 
 type ArtImageProps = {
 	readonly fit?: ArtFit | undefined;
+	readonly onImageError?: () => void;
+	readonly onImageLoad?: (url: string) => void;
 	readonly sizes?: ImgHTMLAttributes<HTMLImageElement>["sizes"];
 	readonly srcSet?: ImgHTMLAttributes<HTMLImageElement>["srcSet"];
 	readonly loading?: ImgHTMLAttributes<HTMLImageElement>["loading"];
@@ -210,8 +212,14 @@ function ArtImage(
 				srcSet={props.srcSet}
 				loading={props.loading ?? "lazy"}
 				referrerPolicy={props.referrerPolicy}
-				onError={() => props.onError(props.url)}
-				onLoad={() => setState((current) => (current === "held" ? current : "arrived"))}
+				onError={() => {
+					props.onError(props.url);
+					props.onImageError?.();
+				}}
+				onLoad={() => {
+					props.onImageLoad?.(props.url);
+					setState((current) => (current === "held" ? current : "arrived"));
+				}}
 				ref={(node) => {
 					if (node?.complete === true) {
 						setState((current) => (current === "waiting" ? "held" : current));

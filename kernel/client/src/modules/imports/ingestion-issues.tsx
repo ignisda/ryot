@@ -120,7 +120,6 @@ export function IngestionIssues(
 			{query.hasNextPage ? (
 				<LoadMoreButton
 					variant="secondary"
-					disabled={query.isFetching}
 					isFetchingNextPage={query.isFetchingNextPage}
 					onClick={appendFailed ? query.retry : query.fetchNextPage}
 					label={t(

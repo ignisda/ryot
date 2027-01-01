@@ -184,12 +184,10 @@ export function ServerLogsView(props: {
 					<LoadMoreButton
 						type="button"
 						onClick={pagination.fetchNextPage}
+						disabled={downloading !== undefined}
 						isFetchingNextPage={pagination.isFetchingNextPage}
 						label={t(kernelMessage("client.instance-admin.logs.load-more"))}
 						loadingLabel={t(kernelMessage("client.instance-admin.logs.loading-more"))}
-						disabled={
-							downloading !== undefined || (pagination.isFetching && !pagination.isFetchingNextPage)
-						}
 					/>
 				</div>
 			)}

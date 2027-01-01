@@ -363,7 +363,7 @@ export function useEditorActions(input: {
 		if (appended) {
 			feedback("add-set");
 			if (appendedSets.firstId !== undefined) {
-				scrollTo(`set-${appendedSets.firstId}`);
+				scrollTo(`set-${appendedSets.firstId}`, `occurrence-${occurrence.clientId}`);
 			}
 		}
 		overlays.close();
@@ -389,8 +389,12 @@ export function useEditorActions(input: {
 					const first = rows.find(({ recordedKind }) => recordedKind === current.exerciseKind);
 					const copied = rows
 						.filter((row) => first !== undefined && row.exerciseOrder === first.exerciseOrder)
-						.flatMap((row) => {
-							const set = historySetForOccurrence(row, current, createUuid());
+						.flatMap((row, index) => {
+							const set = historySetForOccurrence(
+								row,
+								current,
+								current.sets[index]?.clientId ?? createUuid(),
+							);
 							return set === undefined ? [] : [set];
 						});
 					return copied.length === 0
@@ -465,7 +469,8 @@ export function useEditorActions(input: {
 			change((draft) => ({ ...draft, occurrences: [...draft.occurrences, ...additions] }))
 		) {
 			feedback("add-set");
-			scrollTo(`occurrence-${first.clientId}`);
+			const card = `occurrence-${first.clientId}`;
+			scrollTo(first.sets[0] ? `set-${first.sets[0].clientId}` : card, card);
 		}
 		for (const occurrence of additions) {
 			run(prefillFromHistory(occurrence));

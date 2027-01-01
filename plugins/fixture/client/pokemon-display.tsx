@@ -1,5 +1,5 @@
-import { useAssetUrl, useFormatters, useMessages } from "@ryot-io/plugin-client-sdk/react";
-import { EntityArtWell, type FieldSyncState } from "@ryot-io/plugin-ui-sdk/sync";
+import { AssetArtWell, useFormatters, useMessages } from "@ryot-io/plugin-client-sdk/react";
+import type { FieldSyncState } from "@ryot-io/plugin-ui-sdk/sync";
 
 import { catalogMessage } from "../shared/messages.generated";
 import { PLUGIN_PACKAGE_ID } from "../shared/plugin-identity";
@@ -16,10 +16,7 @@ export const PokemonArtwork = ({
 	readonly state: FieldSyncState;
 	readonly asset: undefined | PokemonArtworkAsset;
 }) => {
-	const url = useAssetUrl(asset);
-	return (
-		<EntityArtWell url={url} state={state} shape="rounded" monogram={name} className={className} />
-	);
+	return <AssetArtWell asset={asset} state={state} monogram={name} className={className} />;
 };
 
 export const PokemonDetails = ({ height, weight, abilities }: PokemonDetailsData) => {

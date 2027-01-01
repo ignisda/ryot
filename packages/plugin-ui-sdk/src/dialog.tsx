@@ -10,8 +10,8 @@ import { useViewport } from "./viewport";
 const sizeClasses = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-2xl" } as const;
 
 const containerClasses = {
-	sheet: "items-end",
 	side: "justify-end",
+	sheet: "items-end [container:sheet/size]",
 	center: "items-center justify-center p-4",
 } as const;
 
@@ -65,7 +65,7 @@ export function Dialog(props: {
 			{placement === "sheet" && (
 				<div
 					aria-hidden="true"
-					className="flex h-7 shrink-0 touch-none items-center justify-center"
+					className="flex h-7 [@container_sheet_(height<32rem)]:h-4 shrink-0 touch-none items-center justify-center"
 				>
 					<div className="h-1.25 w-9 rounded-pill bg-border-emphasis" />
 				</div>
@@ -73,7 +73,8 @@ export function Dialog(props: {
 			<header
 				className={clsx(
 					"flex items-start gap-3 px-5 pt-5",
-					placement === "sheet" && "touch-none select-none pt-2",
+					placement === "sheet" &&
+						"touch-none select-none pt-2 [@container_sheet_(height<32rem)]:pt-0",
 					props.children === undefined ? "pb-5" : "pb-1",
 				)}
 			>
@@ -109,13 +110,17 @@ export function Dialog(props: {
 			)}
 			{footed && (
 				<footer
-					style={
-						placement === "sheet" ? { paddingBottom: Math.max(14, safeAreaBottom + 12) } : undefined
-					}
 					className={clsx(
 						"flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3.5",
 						placement === "sheet" && "*:flex-auto",
 					)}
+					style={
+						placement === "sheet"
+							? {
+									paddingBottom: `clamp(14px, 100cqh - 30rem, ${Math.max(14, safeAreaBottom + 12)}px)`,
+								}
+							: undefined
+					}
 				>
 					{props.footer}
 				</footer>

@@ -222,26 +222,23 @@ const restDraft = (pausedRemainingSeconds?: number) =>
 	});
 
 describe("shiftCountdown", () => {
-	it("moves a running deadline by whole steps and never before now", () => {
+	it("preserves elapsed time when adjusting running and paused rests", () => {
+		const running = shiftCountdown(restDraft(), "restCountdown", "rest", 15, now);
+		expect(running.restCountdown).toMatchObject({
+			durationSeconds: 75,
+			deadline: "2026-10-15T10:00:35.000Z",
+		});
+		const paused = shiftCountdown(restDraft(10), "restCountdown", "rest", 15, now);
+		expect(paused.restCountdown).toMatchObject({ durationSeconds: 75, pausedRemainingSeconds: 25 });
+		const resumed = resumeCountdown(paused, "restCountdown", now + 30000, "rest").draft;
 		expect(
-			shiftCountdown(restDraft(), "restCountdown", "rest", 15, now).restCountdown?.deadline,
-		).toBe("2026-10-15T10:00:35.000Z");
+			shiftCountdown(resumed, "restCountdown", "rest", -15, now + 30000).restCountdown,
+		).toMatchObject({ durationSeconds: 60, deadline: "2026-10-15T10:00:40.000Z" });
+		expect(shiftCountdown(paused, "restCountdown", "rest", -30, now).restCountdown).toBeUndefined();
 		expect(
-			shiftCountdown(restDraft(), "restCountdown", "rest", -30, now).restCountdown?.deadline,
-		).toBe(startTime);
+			shiftCountdown(restDraft(), "restCountdown", "rest", -30, now).restCountdown,
+		).toBeUndefined();
 	});
-
-	it("shifts paused time without going below zero", () => {
-		expect(
-			shiftCountdown(restDraft(10), "restCountdown", "rest", -15, now).restCountdown
-				?.pausedRemainingSeconds,
-		).toBe(0);
-		expect(
-			shiftCountdown(restDraft(10), "restCountdown", "rest", 15, now).restCountdown
-				?.pausedRemainingSeconds,
-		).toBe(25);
-	});
-
 	it("leaves the draft unchanged for a replaced countdown", () => {
 		const unchanged = restDraft();
 		expect(shiftCountdown(unchanged, "restCountdown", "other", 15, now)).toBe(unchanged);

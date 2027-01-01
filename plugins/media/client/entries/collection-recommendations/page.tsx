@@ -357,7 +357,6 @@ function RecommendationResults(props: {
 			) : null}
 			{!result.hasNextPage || result.errorOperation === "append" ? null : (
 				<LoadMoreButton
-					disabled={result.isFetching}
 					onClick={result.fetchNextPage}
 					onVisible={result.fetchNextPage}
 					isFetchingNextPage={result.isFetchingNextPage}

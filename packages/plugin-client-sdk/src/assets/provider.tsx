@@ -5,16 +5,21 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
-	useEffectEvent,
 	useMemo,
 	useState,
 } from "react";
 
 import type { ManagedAssetResolution } from "../client/adapter";
+import { RyotClientError } from "../client/errors";
 import { createRyotQuery } from "../queries/definitions";
 import { useRyotQuery } from "../queries/hooks";
-import { useRyotSchedule } from "../queries/provider";
-import { canonicalAssetBatchKey, managedAssetBatches, managedAssetKey } from "./keys";
+import { RyotContext, useRyotSchedule } from "../queries/provider";
+import {
+	canonicalAssetBatchKey,
+	type ManagedAssetBatch,
+	managedAssetBatches,
+	managedAssetKey,
+} from "./keys";
 
 const ASSET_REFRESH_LEAD_MS = 60_000;
 
@@ -28,108 +33,156 @@ const useStableManagedAssetLocators = (locators: readonly ManagedAssetLocator[])
 	return stable.locators;
 };
 
-const managedAssetBatchQuery = createRyotQuery<string, readonly ManagedAssetResolution[]>(
-	({ input, client }) => {
-		// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The key is created only from schema-validated locator values.
-		const locators = JSON.parse(input) as readonly ManagedAssetLocator[];
-		return client.assets.resolve(locators);
-	},
-	{ cancelOnUnmount: true },
-);
+const managedAssetBatchQuery = createRyotQuery<
+	readonly ManagedAssetLocator[],
+	readonly ManagedAssetResolution[]
+>(({ input, client }) => client.assets.resolve(input), { cancelOnUnmount: true });
+
+type ResolvedAsset = { readonly url: string; readonly refresh: () => void };
 
 const ManagedAssetContext = createContext<{
 	readonly keys: ReadonlySet<string>;
-	readonly urls: ReadonlyMap<string, string>;
-}>({ keys: new Set(), urls: new Map() });
-
-export function useManagedAssetUrl(asset: undefined | ManagedAssetLocator) {
-	const { urls } = useContext(ManagedAssetContext);
-	return asset === undefined ? undefined : urls.get(managedAssetKey(asset));
-}
+	readonly resolved: ReadonlyMap<string, ResolvedAsset>;
+}>({ keys: new Set(), resolved: new Map() });
 
 export function useAssetUrl(asset: undefined | AssetLocator) {
-	const managedUrl = useManagedAssetUrl(asset?.type === "remote" ? undefined : asset);
-	return asset?.type === "remote" ? asset.url : managedUrl;
+	return useResolvedAsset(asset)?.url;
+}
+
+export function useManagedAssetUrl(asset: undefined | ManagedAssetLocator) {
+	return useResolvedAsset(asset)?.url;
+}
+
+export function useResolvedAsset(asset: undefined | AssetLocator) {
+	const { resolved } = useContext(ManagedAssetContext);
+	if (asset === undefined) {
+		return undefined;
+	}
+	return asset.type === "remote"
+		? { url: asset.url, refresh: undefined }
+		: resolved.get(managedAssetKey(asset));
 }
 
 export function ManagedAssetProvider(props: {
 	readonly children: ReactNode;
 	readonly assets: readonly ManagedAssetLocator[];
 }) {
-	const { keys: parentKeys, urls: parentUrls } = useContext(ManagedAssetContext);
+	const client = useContext(RyotContext)?.client;
+	const parent = useContext(ManagedAssetContext);
 	const stableAssets = useStableManagedAssetLocators(props.assets);
-	const keys = useMemo(
-		() => new Set([...parentKeys, ...stableAssets.map(managedAssetKey)]),
-		[parentKeys, stableAssets],
+	const owned = useMemo(
+		() => stableAssets.filter((asset) => !parent.keys.has(managedAssetKey(asset))),
+		[parent.keys, stableAssets],
 	);
-	const batches = useMemo(
-		() =>
-			managedAssetBatches(stableAssets.filter((asset) => !parentKeys.has(managedAssetKey(asset)))),
-		[parentKeys, stableAssets],
-	);
-	const [resolvedBatches, setResolvedBatches] = useState<
-		ReadonlyMap<string, ReadonlyMap<string, string>>
-	>(new Map());
-
-	const onResolved = useCallback((batchKey: string, urls: ReadonlyMap<string, string>) => {
-		setResolvedBatches((previous) => new Map(previous).set(batchKey, urls));
-	}, []);
-
-	const value = useMemo(() => {
-		const merged = new Map(parentUrls);
-		for (const batch of batches) {
-			for (const [key, url] of resolvedBatches.get(batch.key) ?? []) {
-				merged.set(key, url);
+	const [state, setState] = useState(() => ({
+		owned,
+		client,
+		batches: managedAssetBatches(owned),
+		resolved: new Map<string, ResolvedAsset>(),
+	}));
+	if (state.owned !== owned || state.client !== client) {
+		const keys = new Set(owned.map(managedAssetKey));
+		const kept =
+			state.client === client
+				? state.batches.filter((batch) =>
+						batch.locators.every((asset) => keys.has(managedAssetKey(asset))),
+					)
+				: [];
+		const resolved = new Map<string, ResolvedAsset>();
+		if (state.client === client) {
+			for (const [key, value] of state.resolved) {
+				if (keys.has(key)) {
+					resolved.set(key, value);
+				}
 			}
 		}
-		return { keys, urls: merged };
-	}, [keys, parentUrls, batches, resolvedBatches]);
-
+		for (const batch of kept) {
+			for (const asset of batch.locators) {
+				keys.delete(managedAssetKey(asset));
+			}
+		}
+		setState({
+			owned,
+			client,
+			resolved,
+			batches: [
+				...kept,
+				...managedAssetBatches(owned.filter((asset) => keys.has(managedAssetKey(asset)))),
+			],
+		});
+	}
+	const onResolved = useCallback(
+		(batch: ManagedAssetBatch, values: readonly ManagedAssetResolution[], refresh: () => void) => {
+			setState((previous) => {
+				if (!previous.batches.includes(batch)) {
+					return previous;
+				}
+				const resolved = new Map(previous.resolved);
+				for (const asset of batch.locators) {
+					resolved.delete(managedAssetKey(asset));
+				}
+				for (const { url, asset } of values) {
+					resolved.set(managedAssetKey(asset), { url, refresh });
+				}
+				return { ...previous, resolved };
+			});
+		},
+		[],
+	);
+	const keys = useMemo(
+		() => new Set([...parent.keys, ...owned.map(managedAssetKey)]),
+		[parent.keys, owned],
+	);
+	const value = useMemo(
+		() => ({ keys, resolved: new Map([...parent.resolved, ...state.resolved]) }),
+		[keys, parent.resolved, state.resolved],
+	);
 	return (
 		<ManagedAssetContext.Provider value={value}>
-			{batches.map((batch) => (
-				<ManagedAssetBatchResolver key={batch.key} batchKey={batch.key} onResolved={onResolved} />
+			{state.batches.map((batch) => (
+				<ManagedAssetBatchResolver batch={batch} key={batch.key} onResolved={onResolved} />
 			))}
 			{props.children}
 		</ManagedAssetContext.Provider>
 	);
 }
 
-function ManagedAssetBatchResolver(props: {
-	readonly batchKey: string;
-	readonly onResolved: (batchKey: string, urls: ReadonlyMap<string, string>) => void;
+function ManagedAssetBatchResolver({
+	batch,
+	onResolved,
+}: {
+	readonly batch: ManagedAssetBatch;
+	readonly onResolved: (
+		batch: ManagedAssetBatch,
+		values: readonly ManagedAssetResolution[],
+		refresh: () => void,
+	) => void;
 }) {
 	const schedule = useRyotSchedule();
-	const result = useRyotQuery(managedAssetBatchQuery, props.batchKey);
-	const refresh = useEffectEvent(() => result.refetch());
-	const publish = useEffectEvent((urls: ReadonlyMap<string, string>) =>
-		props.onResolved(props.batchKey, urls),
+	const { data, error, refetch, isFetching } = useRyotQuery(
+		managedAssetBatchQuery,
+		batch.locators,
+		{ refreshOnMutation: false },
 	);
-	const resolutions = result.data;
 
+	const retry = error instanceof RyotClientError && error.reason === "transport";
+	const rejected = error !== null && !retry;
 	useEffect(() => {
-		publish(
-			new Map(
-				(resolutions ?? []).map((resolution) => [
-					managedAssetKey(resolution.asset),
-					resolution.url,
-				]),
-			),
-		);
-	}, [resolutions]);
-
+		if (rejected) {
+			onResolved(batch, [], refetch);
+		} else if (data !== undefined) {
+			onResolved(batch, data, refetch);
+		}
+	}, [data, rejected, batch, refetch, onResolved]);
 	useEffect(() => {
-		if (resolutions === undefined || resolutions.length === 0) {
+		if (isFetching || rejected || (!retry && !data?.length)) {
 			return undefined;
 		}
-		const earliestExpiry = Math.min(
-			...resolutions.map((resolution) => Date.parse(resolution.expiresAt)),
-		);
-		return schedule.after(
-			Math.max(ASSET_REFRESH_LEAD_MS, earliestExpiry - ASSET_REFRESH_LEAD_MS - schedule.now()),
-			refresh,
-		);
-	}, [resolutions, schedule]);
-
+		const earliestExpiry = Math.min(...(data ?? []).map((value) => Date.parse(value.expiresAt)));
+		const delay = retry
+			? ASSET_REFRESH_LEAD_MS
+			: Math.max(ASSET_REFRESH_LEAD_MS, earliestExpiry - ASSET_REFRESH_LEAD_MS - schedule.now());
+		return schedule.after(delay, refetch);
+	}, [data, isFetching, rejected, retry, schedule, refetch]);
 	return null;
 }

@@ -46,7 +46,6 @@ type NotificationChannelsViewProps = {
 	readonly onAdd: () => void;
 	readonly isTesting: boolean;
 	readonly onRetry: () => void;
-	readonly isFetching?: boolean;
 	readonly enabledCount: number;
 	readonly onSendTest: () => void;
 	readonly onShowMore: () => void;
@@ -155,7 +154,6 @@ export function NotificationChannelsView(props: NotificationChannelsViewProps) {
 							type="button"
 							variant="ghost"
 							onClick={props.onShowMore}
-							disabled={props.isFetching}
 							isFetchingNextPage={props.isFetchingNextPage}
 							label={t(kernelMessage("client.notifications.show-more"))}
 							className="self-start py-2 text-body font-medium text-accent-text"

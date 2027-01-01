@@ -309,7 +309,6 @@ function StandardIntegrationDetail(props: { readonly integration: IntegrationCli
 				hasMoreRuns={runs.hasNextPage}
 				onShowOlderRuns={runs.loadMore}
 				onSave={() => submitForm(form)}
-				isFetchingRuns={runs.isFetching}
 				oauthDisabledReason={oauth.disabledReason}
 				isFetchingNextRuns={runs.isFetchingNextPage}
 				saveDetail={saveDetail === undefined ? undefined : t(saveDetail)}

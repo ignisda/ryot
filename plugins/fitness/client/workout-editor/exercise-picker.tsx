@@ -274,20 +274,22 @@ export function ExercisePicker(props: ExercisePickerProps) {
 					: undefined
 			}
 			footer={
-				<PickerSelectionTray
-					selected={selected}
-					replacing={replacing}
-					onRemove={toggleExercise}
-					disabled={providerSearch.pending}
-					applyLabel={replacement?.applyLabel}
-					onApply={() => {
-						props.onApply(selected);
-						props.onClose();
-					}}
-				/>
+				selected.length === 0 ? undefined : (
+					<PickerSelectionTray
+						selected={selected}
+						replacing={replacing}
+						onRemove={toggleExercise}
+						disabled={providerSearch.pending}
+						applyLabel={replacement?.applyLabel}
+						onApply={() => {
+							props.onApply(selected);
+							props.onClose();
+						}}
+					/>
+				)
 			}
 		>
-			<div className="grid gap-3">
+			<div className="grid gap-2">
 				<PickerToolbar
 					sort={sort}
 					search={search}
@@ -441,7 +443,6 @@ export function ExercisePicker(props: ExercisePickerProps) {
 							{exercises.hasNextPage && !invalidCursor && !exercises.isError ? (
 								<LoadMoreButton
 									variant="ghost"
-									disabled={exercises.isFetching}
 									onClick={exercises.fetchNextPage}
 									label={text("client.picker.show-more")}
 									isFetchingNextPage={exercises.isFetchingNextPage}
