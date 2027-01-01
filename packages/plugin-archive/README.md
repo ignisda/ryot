@@ -77,6 +77,5 @@ bytes). `pluginSourceHash` hashes a tree's paths and bytes in canonical order.
 `PLUGIN_ARCHIVE_LIMITS` in `src/index.ts` defines entry counts, path bytes, compressed bytes, record
 and manifest bytes, compiled backend/client bytes, metadata bounds, message catalog count and bytes,
 and total decompressed bytes; `PLUGIN_SOURCE_LIMITS` bounds the source entries, whose bytes fail
-with `source-bytes-exceeded`. The same bounds apply to every archive. Readers enforce compressed and decompressed limits while streaming and
-terminate the active entry immediately on overflow. `PluginArchiveErrorReason` is the canonical set
+with `source-bytes-exceeded`. The same bounds apply to every archive. `PluginArchiveErrorReason` is the canonical set
 of stable rejection reasons.

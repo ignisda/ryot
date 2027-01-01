@@ -106,8 +106,7 @@ uppercase translated text with CSS. Use tabular digits for changing values.
 Artwork carries identity: give tiles one aspect per shelf or grid, keep chrome away from art, and put
 one primary action per region with secondary actions in a `MenuButton`.
 
-Controls grow under `pointer-coarse:`; plugin iframe width is not device size. `theme.css` stops
-animation under reduced motion in every kernel and plugin document.
+Controls grow under `pointer-coarse:`; plugin iframe width is not device size.
 
 ## Component Usage
 

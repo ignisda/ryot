@@ -1,8 +1,7 @@
 # Plugin Kit
 
 `@ryot-io/plugin-kit` is the only plugin-facing path for environment-neutral code shared across the
-manifest, backend sandbox and client. Each symbol is exported from one entry, here or in a plugin
-SDK; plugin sources never import `@ryot-io/contract`, `@ryot-io/ryotql`,
+manifest, backend sandbox and client. Plugin sources never import `@ryot-io/contract`, `@ryot-io/ryotql`,
 `@ryot-io/ryotql-recipes` or `effect` directly.
 
 | Entry                                 | Provides                                                                       |

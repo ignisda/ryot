@@ -94,8 +94,7 @@ renderer-owned parameters such as the analytics selection pass through in-place 
 restoration unchanged.
 
 Document-declared page shortcuts register in the kernel realm alongside iframe registrations and
-are removed when the bridge closes. The desktop sidebar and mobile drawer share the authenticated
-loader's navigation data; consumers do not mutate that snapshot.
+are removed when the bridge closes.
 
 Protocol schemas and bridge identity live in
 [`@ryot-io/plugin-client-contract`](../../packages/plugin-client-contract/README.md). SDK runtime
@@ -113,8 +112,7 @@ transfers and ticket-based downloads use transport helpers in `api`. Visitor req
 browser origin and use the unauthenticated public client.
 
 Authenticated kernel settings and account screens load and change data through the same shared query
-and mutation layer as client pages. Route loaders retain access decisions, redirects, and not-found
-checks. Pre-authentication routes have no authenticated API scope. Server administration calls use
+and mutation layer as client pages. Pre-authentication routes have no authenticated API scope. Server administration calls use
 the administration token.
 
 `boot/layers.ts` merges feature-owned layers for authentication, server selection, navigation,
@@ -264,7 +262,7 @@ Provider search names its failure: a `search-failed` refusal with cause `missing
 configuration field is missing, `provider-error` says the provider could not complete the search, and
 only real transport failures show the connection message.
 
-Saved-view renderers own their title and icon inside the iframe. Entity-browser layout selection is
+Entity-browser layout selection is
 stored locally, with explicit URL state taking precedence. The shell handles entity picking,
 collection editing and membership, collection reviews, reminders, reporting, and sharing for
 plugin, entity, and saved-view documents. The bridge validates each tagged request and its variant's
@@ -338,8 +336,7 @@ Overlay dismissal follows ownership:
   or the page is left for another, so it never discards steps ahead. It carries the router's own
   state unread, under the `ryotVisitStep` mark; the router sees neither the copy nor the mark, so
   `canGoBack`, entry keys, scroll and focus ignore it.
-- URL-state overlays push a history entry and close by popping it, with replace only for direct
-  entry. Closing one from the browser's Back lets that same step through.
+- Closing a URL-state overlay from the browser's Back lets that same step through.
 - The app's own steps back go through `useStepBack`, which closes nothing on the way.
 
 The UI SDK owns document-local focus, Escape, outside dismissal and shortcut scope. The kernel
@@ -347,9 +344,6 @@ selects which document receives semantic Back, giving open shell overlays priori
 iframe. The frame reports how many overlays are open and how many of them cover the screen; only
 covering ones change the shell's chrome, so a menu leaves it alone. A dismissal acknowledgment
 completes the request, and subsequent overlay state comes from the frame's registration lifecycle.
-
-Every route has one `<main>`, one `<h1>`, and one `usePageTitle` owner, including pending, error,
-not-found, and plugin-ready branches. The root owns the skip link and route announcer.
 
 ## Plugin permissions
 

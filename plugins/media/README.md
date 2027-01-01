@@ -83,9 +83,8 @@ An episode descriptor may supply `credits` from `createMediaEpisodeCredits`, bui
 related availability is not `none`, its details modal shows bounded guest-star and crew sections
 with the shared related-status notices, opens the full cast and crew in the credits modal, and
 offers **Refresh details** in its More menu. Opening the modal foregrounds the episode, which populates its
-credits once; later changes need an explicit refresh. Episode lists are top-level cursor-paged queries,
-never includes. Shared SDK pagination appends individual requests and preserves page-local asset
-scopes; container counts come from aggregates rather than loaded pages. Show episodes ascend;
+credits once; later changes need an explicit refresh. Shared SDK pagination appends
+individual requests and preserves page-local asset scopes. Show episodes ascend;
 podcast episodes are newest first. Next-up resolves server-side
 independently of loaded pages.
 

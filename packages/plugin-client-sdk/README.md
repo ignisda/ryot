@@ -637,8 +637,6 @@ frame renders it and publishes it unrendered, and the host renders it in the she
 messages only from namespaces the document receives. `useStampedMessages(packageId, catalogMessage)`
 builds the plugin's own messages stamped with its namespace for such props.
 
-Shared Layers construct synchronously and React context distributes their services. Location,
-screen, and active-screen contexts remain per-screen because several retained screens coexist.
 `RyotNavigationService` exists only in plugin artifact runtimes; drawer requests and title publication
 belong to router navigation rather than public `RyotClient` capabilities.
 
