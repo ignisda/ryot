@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, FileSystem } from "effect";
 import type { Playwright } from "effect-playwright";
 
 import type { Box } from "./probe";
@@ -60,29 +60,33 @@ export const readRecording = Effect.fn(function* (
 	page: Playwright.Page,
 	recording: { readonly to: number; readonly path: string; readonly from: number },
 ) {
-	yield* page.setContent("<input type=file><video muted></video><canvas></canvas>");
-	yield* page.locator("input").setInputFiles(recording.path);
-	const video = yield* page.evaluate(() => {
-		const loaded = Promise.withResolvers<
-			undefined | { width: number; height: number; duration: number }
-		>();
-		const player = document.querySelector("video");
-		const canvas = document.querySelector("canvas");
-		const file = document.querySelector("input")?.files?.[0];
-		if (!player || !canvas || !file) {
-			return undefined;
-		}
-		player.addEventListener("error", () => loaded.resolve(undefined));
-		player.addEventListener("loadeddata", () => {
-			const { duration, videoWidth, videoHeight } = player;
-			const scale = Math.min(1, 800 / Math.min(videoWidth, videoHeight));
-			canvas.width = Math.round(videoWidth * scale);
-			canvas.height = Math.round(videoHeight * scale);
-			loaded.resolve({ duration, width: canvas.width, height: canvas.height });
-		});
-		player.src = URL.createObjectURL(file);
-		return loaded.promise;
-	});
+	const fs = yield* FileSystem.FileSystem;
+	const bytes = Buffer.from(yield* fs.readFile(recording.path)).toString("base64");
+	yield* page.setContent("<video muted></video><canvas></canvas>");
+	const video = yield* page.evaluate(
+		(source) => {
+			const loaded = Promise.withResolvers<
+				undefined | { width: number; height: number; duration: number }
+			>();
+			const player = document.querySelector("video");
+			const canvas = document.querySelector("canvas");
+			if (!player || !canvas) {
+				return undefined;
+			}
+			player.addEventListener("error", () => loaded.resolve(undefined));
+			player.addEventListener("loadeddata", () => {
+				const { duration, videoWidth, videoHeight } = player;
+				const scale = Math.min(1, 800 / Math.min(videoWidth, videoHeight));
+				canvas.width = Math.round(videoWidth * scale);
+				canvas.height = Math.round(videoHeight * scale);
+				loaded.resolve({ duration, width: canvas.width, height: canvas.height });
+			});
+			player.src = source;
+			return loaded.promise;
+		},
+		// Chrome works out the real format by itself, but refuses a .mov that is labelled as one.
+		`data:video/mp4;base64,${bytes}`,
+	);
 	if (!video) {
 		return undefined;
 	}

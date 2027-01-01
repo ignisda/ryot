@@ -13,6 +13,7 @@ const screen = `
 	<main>
 		<div id="part"><section aria-label="Buttons">Update page</section></div>
 		<p>Start workout</p>
+		<div role="dialog" aria-label="Settings" hidden>Settings</div>
 	</main>
 	<script>
 		const part = document.querySelector("#part");
@@ -23,6 +24,7 @@ const screen = `
 			d: () => {
 				document.body.insertAdjacentHTML("beforeend", '<div role="dialog" aria-label="Log">Log</div>');
 			},
+			h: () => { document.querySelector("[aria-label=Settings]").toggleAttribute("hidden"); },
 			c: () => {
 				part.style.display = "grid";
 				part.insertAdjacentHTML("beforeend", form("grid-area: 1/1; animation: appear 200ms linear"));
@@ -53,6 +55,9 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 		expect(yield* watch("f")).toEqual([]);
 		expect(yield* watch("d")).toEqual([
 			'problem: dialog "Log" pops in: its first frame is already its final one, so no entrance played',
+		]);
+		expect(yield* watch("h")).toEqual([
+			'problem: dialog "Settings" pops in: its first frame is already its final one, so no entrance played',
 		]);
 		expect(yield* watch("c")).toEqual([
 			'check: section "Buttons" is still fading out where form "Page number" fades in, so both show at once',

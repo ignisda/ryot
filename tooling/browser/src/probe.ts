@@ -83,11 +83,14 @@ export function installMotionProbe() {
 		samples: SurfaceSample[];
 	};
 	const surfaces = new Map<Element, Surface>();
+	/** Those that were hidden but stay in the page, where they can open again. */
+	const hidden: Surface[] = [];
 	const seen = new WeakSet<Animation>();
 	const inputs: number[] = [];
 	const stalls: Array<{ time: number; duration: number }> = [];
 	const animations: Array<{ time: number; duration: number }> = [];
 	const shifts: Array<{ time: number; score: number; moved: string[] }> = [];
+	const media = "img,svg,canvas,video,input";
 	const shiftType = "layout-shift";
 	const longestName = 40;
 	const longestList = 3;
@@ -118,16 +121,13 @@ export function installMotionProbe() {
 		const text = label.trim().replaceAll(/\s+/g, " ").slice(0, longestName);
 		return `${element.getAttribute("role") ?? element.tagName.toLowerCase()}${text ? ` "${text}"` : ""}`;
 	};
+	const follow = (element: Element, wasPresent: boolean) => {
+		surfaces.set(element, { name: "", wasPresent, samples: [], animatedAt: [], removedAt: null });
+	};
 	const watch = (wasPresent: boolean) => {
 		for (const element of document.querySelectorAll(overlays)) {
 			if (!surfaces.has(element)) {
-				surfaces.set(element, {
-					name: "",
-					wasPresent,
-					samples: [],
-					animatedAt: [],
-					removedAt: null,
-				});
+				follow(element, wasPresent);
 			}
 		}
 	};
@@ -178,7 +178,9 @@ export function installMotionProbe() {
 	};
 	/** Wrappers and backdrops have nothing to read or look at. */
 	const isEmpty = (element: Element) =>
-		textOf(element).trim() === "" && element.querySelector("img,svg,canvas,video,input") === null;
+		textOf(element).trim() === "" &&
+		!element.matches(media) &&
+		element.querySelector(media) === null;
 	const isOverlay = (element: Element) =>
 		element.matches(overlays) || element.querySelector(overlays) !== null;
 
@@ -390,6 +392,10 @@ export function installMotionProbe() {
 			}
 			const { x, y, width, height } = element.getBoundingClientRect();
 			if (width * height === 0) {
+				if (surface.samples.length > 0) {
+					hidden.push({ ...surface, removedAt: at(time) });
+				}
+				follow(element, false);
 				continue;
 			}
 			surface.name = nameOf(element);
@@ -469,6 +475,7 @@ export function installMotionProbe() {
 	window.ryotMotion = {
 		stop: () => {
 			running = false;
+			delete window.ryotMotion;
 			mutations.disconnect();
 			layout.disconnect();
 			for (const type of ["pointerdown", "keydown"]) {
@@ -487,7 +494,7 @@ export function installMotionProbe() {
 			overlaps: [...overlapping.values()],
 			hasNavigated: location.pathname !== firstPath,
 			reducesMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
-			surfaces: [...surfaces.values()].filter(({ samples }) => samples.length > 0),
+			surfaces: [...hidden, ...surfaces.values()].filter(({ samples }) => samples.length > 0),
 		}),
 	};
 }

@@ -64,6 +64,18 @@ export const recordMotion = <A, E, R>(page: Playwright.Page, action: Effect.Effe
 				),
 			);
 
+		yield* Effect.addFinalizer(() =>
+			page.frames.pipe(
+				Effect.flatMap(
+					Effect.forEach((frame) => frame.evaluate(() => window.ryotMotion?.stop()), {
+						discard: true,
+						concurrency: "unbounded",
+					}),
+				),
+				Effect.timeout("500 millis"),
+				Effect.ignore,
+			),
+		);
 		yield* page.addInitScript(installMotionProbe);
 		yield* page.frames.pipe(
 			Effect.flatMap(

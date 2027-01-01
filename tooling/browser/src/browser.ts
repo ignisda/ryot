@@ -1,7 +1,7 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { sortBy } from "@ryot-io/ts-utils/lodash";
 import { $ } from "bun";
-import { Console, DateTime, Effect, FileSystem, Layer, Path } from "effect";
+import { Cause, Console, DateTime, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { Playwright } from "effect-playwright";
 
 import { recordMotion } from "./record";
@@ -75,6 +75,7 @@ const report = Effect.fn(function* (
 		readonly title: string;
 		readonly heading: string;
 		readonly nothingFound: string;
+		readonly print: typeof Console.log;
 		readonly findings: ReadonlyArray<Finding>;
 		readonly screenshots: ReadonlyArray<Screenshot>;
 		readonly frames: ReadonlyArray<Screenshot & DrawnFrame>;
@@ -95,8 +96,8 @@ const report = Effect.fn(function* (
 	yield* fs.makeDirectory(directory, { recursive: true });
 	const slug = input.title.replaceAll(/[^\w]+/g, "-").slice(-50);
 	const clock = DateTime.formatIso(yield* DateTime.now)
-		.slice(11, 19)
-		.replaceAll(":", "");
+		.slice(11, 23)
+		.replaceAll(/[:.]/g, "");
 	const file = path.join(directory, `${clock}-${slug}.png`);
 	yield* drawStrip(studio, {
 		region,
@@ -112,7 +113,7 @@ const report = Effect.fn(function* (
 			};
 		}),
 	});
-	yield* Console.log(
+	yield* input.print(
 		[
 			input.heading,
 			...findings.map(
@@ -125,19 +126,39 @@ const report = Effect.fn(function* (
 	);
 });
 
+const Tabs = Schema.fromJsonString(
+	Schema.Struct({
+		data: Schema.Struct({
+			tabs: Schema.Array(Schema.Struct({ active: Schema.Boolean, targetId: Schema.String })),
+		}),
+	}),
+);
+
+const findActivePage = Effect.fn(function* (name: string, browser: Playwright.Browser) {
+	const { data } = yield* Schema.decodeEffect(Tabs)(yield* ask(name, "tab", "list", "--json"));
+	const activeId = data.tabs.find(({ active }) => active)?.targetId;
+	const pages = yield* Effect.forEach(
+		browser.contexts().flatMap((context) => context.pages()),
+		(page) =>
+			Effect.gen(function* () {
+				const chrome = yield* page.use((raw) => raw.context().newCDPSession(raw));
+				const { targetInfo } = yield* Effect.promise(() => chrome.send("Target.getTargetInfo"));
+				return { page, chrome, id: targetInfo.targetId };
+			}),
+	);
+	return pages.find(({ id }) => id === activeId);
+});
+
 const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
-	const url = yield* ask(name, "get", "url");
+	const print = args.includes("--json") ? Console.error : Console.log;
 	const browser = yield* connect(name);
-	const page = browser
-		.contexts()
-		.flatMap((context) => context.pages())
-		.findLast((candidate) => candidate.url() === url);
-	if (!page) {
+	const active = yield* findActivePage(name, browser);
+	if (!active) {
 		return yield* pass(name, args);
 	}
+	const { page, chrome } = active;
 
 	const screenshots: Screenshot[] = [];
-	const chrome = yield* page.use((raw) => raw.context().newCDPSession(raw));
 	chrome.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
 		screenshots.push({ image: data, time: (metadata.timestamp ?? 0) * 1000 });
 		void chrome.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
@@ -153,31 +174,39 @@ const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
 	);
 	yield* Effect.sleep("150 millis");
 	const motion = yield* recordMotion(page, pass(name, args));
-	yield* Effect.promise(() => chrome.send("Page.stopScreencast"));
 	const { end, start, places, recordings, isUnfinished, result: exitCode } = motion;
 	if (exitCode !== 0) {
 		return exitCode;
 	}
 
-	const studio = yield* openStudio(browser);
-	const ordered = sortBy(screenshots, ({ time }) => time);
-	const frames = yield* readPixels(studio, ordered);
-	const findings = describeMotion({ end, start, frames, places, recordings });
-	if (findings.length === 0 && chooseFrames(frames, findings, 2).length < 2) {
-		yield* Console.log("Motion: nothing on screen changed.");
-		return exitCode;
-	}
-	yield* report(studio, {
-		start,
-		screen,
-		frames,
-		findings,
-		screenshots: ordered,
-		title: args.join(" "),
-		nothingFound:
-			"No menu, dialog or sheet was seen opening or closing, and nothing jumped. The frames show what changed.",
-		heading: `Motion, in ms after the action (${frames.length} frames until ${Math.round(end - start)} ms${isUnfinished ? ", and something was still loading" : ""}):`,
+	const describe = Effect.gen(function* () {
+		const studio = yield* openStudio(browser);
+		const ordered = sortBy(screenshots, ({ time }) => time);
+		const frames = yield* readPixels(studio, ordered);
+		const findings = describeMotion({ end, start, frames, places, recordings });
+		if (findings.length === 0 && chooseFrames(frames, findings, 2).length < 2) {
+			yield* print("Motion: nothing on screen changed.");
+			return;
+		}
+		yield* report(studio, {
+			print,
+			start,
+			screen,
+			frames,
+			findings,
+			screenshots: ordered,
+			title: args.join(" "),
+			nothingFound:
+				"No menu, dialog or sheet was seen opening or closing, and nothing jumped. The frames show what changed.",
+			heading: `Motion, in ms after the action (${frames.length} frames until ${Math.round(end - start)} ms${isUnfinished ? ", and something was still loading" : ""}):`,
+		});
 	});
+	// The action is done, so a failure here must not look like one that is worth repeating.
+	yield* describe.pipe(
+		Effect.catchCause((cause) =>
+			Console.error(`The action worked, but its motion can't be shown: ${Cause.pretty(cause)}`),
+		),
+	);
 	return exitCode;
 });
 
@@ -204,11 +233,16 @@ const describeFile = Effect.fn(function* (name: string, args: ReadonlyArray<stri
 		return 1;
 	}
 	const { duration } = recording;
+	if (recording.frames.length === 0) {
+		yield* Console.error(`${file} ends after ${duration.toFixed(1)} s, before ${from} s.`);
+		return 1;
+	}
 	const frames = yield* readPixels(studio, recording.frames);
 	yield* report(studio, {
 		frames,
 		start: 0,
 		screen: recording,
+		print: Console.log,
 		screenshots: recording.frames,
 		nothingFound: "Nothing moved.",
 		findings: describeRecording(frames),

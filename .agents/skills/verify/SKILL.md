@@ -15,7 +15,7 @@ Write three to seven checks from the request, before looking at the implementati
 - one case that is empty, invalid or interrupted
 - one neighbouring feature the change could have broken
 
-For a bug, reproduce it first, as it was reported: the same screen and window size, and the same kind of record, with as long a name, as many items and the same details filled in. A bare sample record can hide the bug, or a fault in your fix. When the report comes with a recording, run `bun browser frames <file>` to see it frame by frame, and compare yours with it. Without a reproduction you cannot show that it is fixed.
+For a bug, reproduce it first, as it was reported: the same screen and window size, and the same kind of record, with as long a name, as many items and the same details filled in. A bare sample record can hide the bug, or a fault in your fix. When the report comes with a recording, run `bun browser frames <file>` to see its most telling frames, and compare yours with it. Without a reproduction you cannot show that it is fixed.
 
 ## 2. Start Ryot
 
@@ -42,7 +42,7 @@ bun browser screenshot tmp/browser/<check>.png
 bun browser set viewport 390 844
 bun browser set media dark
 bun browser set offline on              # and `off`
-bun browser frames <video> 1.5 3        # those seconds of a screen recording, frame by frame
+bun browser frames <video> 1.5 3        # those seconds of a recording, at most 10; fewer seconds show more detail
 bun browser console                     # and `errors` for uncaught ones
 bun browser network requests --status 400-599 # requests the server answered with an error
 ```
@@ -69,7 +69,7 @@ Motion, in ms after the action (19 frames until 822 ms):
 The picture shows the moments in between side by side, up close when the change is in one part of the screen.
 
 - Anything that opens, closes, loads or moves because of your change needs a check of its own in step 1, such as "the sheet slides up, and slides down again when closed".
-- Open the frames of each of those checks. For every one between the first and the last, ask whether the app would look broken if it stopped there: something cut off, shown twice, half faded over something else, or in a place it never rests. If so, it isn't done. The printed lines find common faults, not ugly motion.
+- Open the frames of each of those checks. For every one between the first and the last, ask whether the app would look broken if it stopped there: something cut off by accident, shown twice, or half faded over something else. If so, it isn't done. The printed lines find common faults, not ugly motion.
 - Fix every `PROBLEM` your change causes. Look at the frames for each `CHECK` and decide; another tab's content may change at once, but a part that opens, closes or makes room may not. For one that was there before your change, say so in the report and leave it.
 - Try the way out as well as the way in: Escape, Back, the close button, and the same action a second time, when data is already loaded.
 - Repeat an action before trusting a single odd result. The first visit after `bun dev` starts is slower than any other.

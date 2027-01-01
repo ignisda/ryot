@@ -78,6 +78,13 @@ describe("dialogs", () => {
 		]);
 	});
 
+	it("sees an open dialog jump right after the action", () => {
+		const samples = [...slide(990, [100]), ...slide(1010, [200])];
+		expect(judge([surface(samples, { wasPresent: true })])).toEqual([
+			'check: dialog "Log" jumps in one frame while open (y 100→200)',
+		]);
+	});
+
 	it("doesn't take the menu that opened a dialog for one it replaces", () => {
 		const menu = surface(slide(500, [100]), { name: "menu", removedAt: 1017, wasPresent: true });
 		expect(judge([menu, surface(slide(1010, [844, 700, 594]))])).toEqual([

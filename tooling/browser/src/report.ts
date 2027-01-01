@@ -51,12 +51,13 @@ const isDialog = ({ name }: Surface) => /^(alert)?dialog/.test(name);
 
 const isSameMoment = (a: number, b: number) => Math.abs(a - b) <= 2 * FRAME_MS;
 
-const splitMovements = (samples: ReadonlyArray<SurfaceSample>) => {
+const splitMovements = ({ samples, wasPresent }: Surface) => {
 	const movements: Array<[SurfaceSample, ...SurfaceSample[]]> = [];
 	let previous: undefined | SurfaceSample;
-	for (const sample of samples) {
+	for (const [index, sample] of samples.entries()) {
 		const current = movements.at(-1);
-		if (current && previous && sample.time - previous.time <= MOVEMENT_GAP_MS) {
+		const followsRest = wasPresent && index === 1;
+		if (current && previous && !followsRest && sample.time - previous.time <= MOVEMENT_GAP_MS) {
 			current.push(sample);
 		} else {
 			movements.push([sample]);
@@ -85,7 +86,7 @@ const describeEntrance = (
 	others: ReadonlyArray<Surface>,
 	reducesMotion: boolean,
 ): Finding | undefined => {
-	const [entry] = splitMovements(surface.samples);
+	const [entry] = splitMovements(surface);
 	if (!entry) {
 		return undefined;
 	}
@@ -151,7 +152,7 @@ const describeExit = (
 			text: `${surface.name} disappears at once, as reduced motion asks`,
 		};
 	}
-	const movements = splitMovements(surface.samples);
+	const movements = splitMovements(surface);
 	const isStillEntering = !surface.wasPresent && movements.length === 1;
 	const from = Math.max(start, leavesAt - LONGEST_EXIT_MS);
 	const exit = (movements.at(-1) ?? []).filter(({ time }) => time >= from);
@@ -188,7 +189,7 @@ const describeExit = (
 };
 
 const describeJumps = (surface: Surface, start: number, end: number): ReadonlyArray<Finding> => {
-	const movements = splitMovements(surface.samples);
+	const movements = splitMovements(surface);
 	return movements.flatMap((movement, index) => {
 		const from = movements[index - 1]?.at(-1);
 		const [to] = movement;
@@ -342,7 +343,11 @@ const partFindings = (
 	return [
 		...swaps
 			.filter(
-				({ time }) => !hasNavigated && !reducesMotion && isBetween(time, start, start + ANSWER_MS),
+				({ time }) =>
+					!hasNavigated &&
+					!reducesMotion &&
+					openedAt <= start &&
+					isBetween(time, start, start + ANSWER_MS),
 			)
 			.map(({ box, time, added, removed }) => {
 				let text = `${added} appears in one frame`;
