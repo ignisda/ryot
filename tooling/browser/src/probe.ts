@@ -430,8 +430,9 @@ export function installMotionProbe() {
 			if (!isSame) {
 				activeAt = at(time);
 				surface.samples.push(next);
-			} else if (last.endsAt !== null && next.endsAt === null && next.time < last.endsAt) {
-				surface.samples[surface.samples.length - 1] = { ...last, endsAt: next.time };
+			} else if (last.endsAt !== null) {
+				const endsAt = next.endsAt ?? Math.min(last.endsAt, next.time);
+				surface.samples[surface.samples.length - 1] = { ...last, endsAt };
 			}
 		}
 	};
@@ -465,22 +466,22 @@ export function installMotionProbe() {
 		const fading = new Set<Element>();
 		const endings = new Map<Element, number>();
 		for (const animation of document.getAnimations()) {
-			const { effect } = animation;
+			const { effect, playState } = animation;
 			const target = effect instanceof KeyframeEffect ? effect.target : null;
-			if (!target || animation.playState !== "running") {
+			const isPaused = playState === "paused";
+			if (!target || (playState !== "running" && !isPaused)) {
 				continue;
 			}
 			const duration = Number(effect?.getComputedTiming().endTime);
 			if (!Number.isFinite(duration)) {
-				isLoading ||= target.checkVisibility() && target.getBoundingClientRect().height > 0;
+				isLoading ||=
+					!isPaused && target.checkVisibility() && target.getBoundingClientRect().height > 0;
 				continue;
 			}
 			const property = animation instanceof CSSTransition ? animation.transitionProperty : "";
 			if (/color|shadow|outline|fill|stroke/.test(property)) {
 				continue;
 			}
-			activeAt = at(now);
-			faded.add(target);
 			const properties =
 				effect instanceof KeyframeEffect ? effect.getKeyframes().flatMap(Object.keys) : [];
 			if (properties.some((name) => moving.test(name))) {
@@ -489,6 +490,11 @@ export function installMotionProbe() {
 				const endsAt = at(now + left / Math.abs(animation.playbackRate));
 				endings.set(target, Math.max(endings.get(target) ?? 0, endsAt));
 			}
+			if (isPaused) {
+				continue;
+			}
+			activeAt = at(now);
+			faded.add(target);
 			if (!isOverlay(target) && !isEmpty(target) && properties.includes("opacity")) {
 				fading.add(target);
 			}

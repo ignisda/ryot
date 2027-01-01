@@ -26,6 +26,8 @@ const screen = `
 	<script>
 		const part = document.querySelector("#part");
 		const form = (style = "") => '<form aria-label="Page number" style="' + style + '">200</form>';
+		const afterFrames = (count, next) =>
+			requestAnimationFrame(() => (count > 1 ? afterFrames(count - 1, next) : next()));
 		const actions = {
 			s: () => { part.innerHTML = form(); },
 			f: () => { part.innerHTML = form("animation: appear 200ms"); },
@@ -55,14 +57,20 @@ const screen = `
 				const filters = document.querySelector("[aria-label=Filters]");
 				const fade = [{ opacity: 1 }, { opacity: 0, offset: 0.3 }, { opacity: 0 }];
 				const exit = filters.animate(fade, { duration: 1000, fill: "forwards" });
-				const afterFrames = (count, next) =>
-					requestAnimationFrame(() => (count > 1 ? afterFrames(count - 1, next) : next()));
 				const finish = () => {
 					exit.finish();
 					afterFrames(2, () => filters.remove());
 				};
 				const wait = () => afterFrames(2, exit.currentTime < 300 ? wait : finish);
 				wait();
+			},
+			q: () => {
+				const filters = document.querySelector("[aria-label=Filters]");
+				const exit = filters.animate([{ opacity: 1 }, { opacity: 0 }], 600);
+				setTimeout(() => {
+					exit.pause();
+					afterFrames(3, () => filters.remove());
+				}, 200);
 			},
 			j: () => {
 				const filters = document.querySelector("[aria-label=Filters]");
@@ -132,6 +140,9 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 		]);
 		expect((yield* watch("e")).map((text) => text.replace(/ over .*/, ""))).toEqual([
 			'ok: dialog "Filters" animates out',
+		]);
+		expect(yield* watch("q")).toEqual([
+			'problem: dialog "Filters" is cut off while it animates out',
 		]);
 		expect(yield* watch("j")).toEqual([
 			'check: dialog "Filters" jumps in one frame while open (y 400→500)',
