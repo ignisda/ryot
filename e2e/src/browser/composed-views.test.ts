@@ -734,12 +734,12 @@ it.live("keeps one rich mixed entity browser runtime across pagination and layou
 		});
 		const { workoutId } = yield* seedExerciseWorkout(client, {
 			exerciseId,
-			endedAt: "2026-09-07T09:30:00.000Z",
+			endedAt: "2020-09-07T09:30:00.000Z",
 			name: "04 Composed Strength Workout",
-			startedAt: "2026-09-07T08:00:00.000Z",
+			startedAt: "2020-09-07T08:00:00.000Z",
 			sets: [
 				{
-					occurredAt: "2026-09-07T08:15:00.000Z",
+					occurredAt: "2020-09-07T08:15:00.000Z",
 					properties: { reps: 8, weight: 60, setLot: "normal" },
 				},
 			],
@@ -800,7 +800,7 @@ it.live("keeps one rich mixed entity browser runtime across pagination and layou
 		});
 
 		const browser = yield* Playwright.Browser;
-		const page = yield* browser.newPage();
+		const page = yield* browser.newPage({ locale: "en-US", timezoneId: "UTC" });
 		yield* page.use((native) =>
 			native
 				.context()
@@ -945,7 +945,7 @@ it.live("keeps one rich mixed entity browser runtime across pagination and layou
 		const workoutGrid = runtime.locator(`[data-entity-id="${workoutId}"][data-layout="grid"]`);
 		const pokemonGrid = runtime.locator(`[data-entity-id="${pokemon.id}"][data-layout="card"]`);
 		yield* expectRichEntities(showGrid, workoutGrid, pokemonGrid);
-		yield* expectVisibleText(workoutGrid, "Mon, Sep 7");
+		yield* expectVisibleText(workoutGrid, "Mon, Sep 7, 2020");
 		yield* expectVisibleText(workoutGrid, "8:00 AM");
 		yield* expectVisibleText(workoutGrid, exercise.name);
 		const runtimeUrl = yield* clientImportUrl(frame, "@ryot-io/plugin-client-sdk/plugin");
