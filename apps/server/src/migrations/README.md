@@ -55,7 +55,7 @@ Users are inserted first. Disabled users keep their IDs and data even if they ne
 or linked an OIDC identity. They stay disabled until reactivated and can then set a first password
 through the normal reset flow. An enabled account missing both sign-in methods aborts the upgrade.
 
-Deterministic IDs, exact installation identities, conflict guards, active revision/configuration validation, and persistent claims make completed work safe to encounter after restart; claims created by an earlier attempt are not replaced. Media NSFW, Media where-you-consume lists, and Fitness preferences are written after exact installations resolve, with every mapped record validated against its persisted active settings schema. The preference phase and its report commit together; a completed report prevents restart from replacing user choices. Normal bootstrap then creates built-in views, with plugin user-bootstrap dispatch disabled. Only documented omissions and restart guards may skip data; all other unexpected state fails the migration.
+Deterministic IDs, exact installation identities, conflict guards, active revision/configuration validation, and persistent claims make completed work safe to encounter after restart; claims created by an earlier attempt are not replaced. Media NSFW, Media where-you-consume lists, and Fitness preferences are written after exact installations resolve, with every mapped record validated against its persisted active settings schema. The preference phase and its report commit together; a completed report prevents restart from replacing user choices. Normal bootstrap then creates built-in views, with plugin user-bootstrap dispatch disabled.
 
 ## Mappings And Omissions
 
@@ -309,9 +309,8 @@ Any warning whose code is not in `AnomalyCode`, and any other unexpected state, 
 
 Per-record details are emitted set-based through `buildAnomalyReportSql` with `buildReportDetailSql`,
 or through bound parameters with `insertAnomalyReport`. Their `key`, `label`, `sentence`, and
-`provenance` fields are display-ready; Server administration does not interpret anomaly codes. Legacy SQL
-uses quoted bare table names so `search_path` selects the schema. Only controlled values are inlined
-through `quoteSqlString`; legacy user input is never interpolated into SQL text.
+`provenance` fields are display-ready; Server administration does not interpret anomaly codes. Controlled
+values are inlined through `quoteSqlString`.
 
 A `RAISE EXCEPTION` rolls back its own `DO $$` block, so an abort can leave nothing behind in `migration_report`; the exception message is the only thing an operator sees. Abort messages therefore state what was found — with a bounded sample of offending identifiers — why it blocks the migration, and whether the fix is to change the V1 data, use a different build, or report a migration defect.
 

@@ -50,9 +50,7 @@ which validates and stores it; its run then executes that source's kernel script
 integration script.
 
 `integrationWebhookContentTypes` declares accepted types; other types receive `415` before entering
-the module. Contract clients encode through its first entry, so `application/json` remains first.
-Execution receives no request headers except `content-type`; admission consumes `idempotency-key`
-without forwarding it. A plugin delivery's key is claimed in the transaction that creates its run, with
+the module. A plugin delivery's key is claimed in the transaction that creates its run, with
 a digest of its content type and body; a delivery without one is admitted as before. A repeat while
 the first run is unreleased releases it as the first delivery would have.
 

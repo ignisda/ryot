@@ -716,8 +716,7 @@ Private config never reads environment values. The persisted catalog is authorit
 is serialized.
 
 Boot resolution sets `plugin.environment_config_revision_id` under the ingestion lock. Installation configuration pointer
-activation uses the same ingestion lock. Retained executions use exact revision/configuration pins,
-not current environment values. Automation hooks use stable plugin ID and authored hook slug;
+activation uses the same ingestion lock. Automation hooks use stable plugin ID and authored hook slug;
 scripts resolve by immutable revision ID, script slug, and content hash.
 
 Ingestion readiness uses configured-key metadata from the exact revision and configuration owner,

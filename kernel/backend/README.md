@@ -15,10 +15,8 @@ belong to no zone.
 
 ## Persistence And Transactions
 
-Routes decode requests and call services. Services own access control, business rules, and transaction
-boundaries; repositories own row normalization and persistence through their captured
-`DatabaseSession`. Owners acquire private repositories and transaction-aware helpers through factories.
-Their `session.run` selects the active executor and maps native database failures.
+Repositories persist through their captured `DatabaseSession`, whose `session.run` selects the active executor and maps native
+database failures.
 Shared writes join the caller's transaction without passing raw executors between services. Owners
 that require a top-level transaction reject an already active one. State a feature keeps for one
 transaction, such as the locks it holds or a catalog reading, is keyed on the transaction's
@@ -29,13 +27,10 @@ Runtime writes from imports, collections, provider population, reminders, signal
 the change sets scripts return, bootstrap, the entity editor, and HTTP commit
 through [`ChangeSets`](src/modules/changes/README.md), whose owning services prepare and persist each
 part. [Backup restore](src/modules/backups/README.md) is a separate command over the same repository
-writes. Batch inserts go through the repository's `insertMany`, built on `insertRows`
+writes. A repository's `insertMany` is built on `insertRows`
 (`src/platform/db/insert-many.ts`): one statement per batch of `INSERT_BATCH_ROWS`, binding one array
 per column and `unnest`ing them, so a statement's parameters do not grow with its rows. A JSON column binds
-as one JSON array document rather than escaped array text. Schema-backed entity,
-event, and relationship properties are validated before persistence. Account preferences use the
-canonical user-row schema and atomic validated patches; Better Auth sessions neither own nor expose
-those preferences.
+as one JSON array document rather than escaped array text.
 
 `DefinitionCatalog` reads each user's resolved plugins from the trigger-maintained `user_plugin`
 table (see [user plugin state](src/modules/plugins/README.md#user-plugin-state)) and resolves
@@ -58,8 +53,7 @@ advisory lock before migrations and holds it through shutdown. A second backend 
 loss of the ownership connection interrupts application work. Stop the old process before starting
 its replacement. Multiple backend processes require additional engineering.
 
-Feature Layers compose dependencies; boot composes features. Upward effects use generic durable
-queue hooks or transaction-scoped ports rather than reverse module dependencies. A write's
+Feature Layers compose dependencies; boot composes features. A write's
 transaction admits its pinned [after-hook runs](src/modules/automations/README.md) and queues a
 `script-run` job for each, along with its [fold jobs](src/modules/derived-values/README.md); the job
 queue runs and retries them after commit.
@@ -70,8 +64,7 @@ before-stage policies before committing pinned after hooks.
 
 The [job queue](src/platform/jobs/README.md) is the only dispatcher: it claims, retries, delays and
 recovers all background work. Work that needs no replay is a job queued in the transaction that causes
-it. The frequent cron is one such job and queues its own next occurrence. Internal jobs can call Effect
-operations directly using dependencies provided by feature or boot layers.
+it. The frequent cron is one such job and queues its own next occurrence.
 
 Activities and workflows use `makeActivity` and `implementWorkflow` from
 `src/platform/workflow/scope.ts` and run on the kernel's
@@ -80,9 +73,8 @@ execution in activation jobs. A workflow waits on a job with `awaitJob`. A scrip
 runs its sandbox replays inside its activation, over the `workflow_step` journal it already holds, and
 each background script run, after hook, workflow or model-written `execute` code, keeps one `script_run` history row for
 `AUTOMATIONS_HISTORY_RETENTION_DAYS` (see [script execution](src/modules/scripts/README.md)). Kernel and script writes commit
-synchronously through [`ChangeSets`](src/modules/changes/README.md); durable callers run the commit
-inside an activity, where policies run through `LifecyclePolicies` as request work rather than
-journaling them, and after hooks are dispatched as jobs.
+synchronously through [`ChangeSets`](src/modules/changes/README.md), which dispatches after
+hooks as jobs.
 
 Detailed behavior belongs to [automations](src/modules/automations/README.md),
 [mutation admission](src/modules/mutations/README.md), [events and folds](src/modules/events/README.md),
@@ -134,8 +126,7 @@ The [MCP transport](src/modules/mcp/README.md) exposes the shared per-user agent
 
 ## Tests
 
-`test` runs host tests; `test:integration` runs the `*.integration.test.ts` files that need the
-database or the sandbox sidecar. Integration runs go through `ryot-database-test`
+Integration runs go through `ryot-database-test`
 (`src/testing/run-database-tests.ts`), which provisions one PostgreSQL for the run, reusing
 `TEST_DATABASE_URL` when supplied, and then runs `ryot-test --integration`. The server and database-backed plugins run the same command.
 
@@ -151,11 +142,8 @@ the end of the run. Unnamed `layer(...)((test) => ...)` blocks are all built bef
 test and kept until it ends; use `withLayer(...)` from `@ryot-io/testing/effect-test` for per-test
 harnesses so each test owns its lifetime, or give shared `layer(...)` blocks a name.
 
-Database suites isolate schemas or databases. Missing setup never
-causes silent skips.
-
-Use `assertExitFails` from `@ryot-io/testing/effect-assertions` for typed failures: structural
-`Exit.fail` equality omits error messages. Operations only the e2e server has are described in
+`assertExitFails` from `@ryot-io/testing/effect-assertions` exists because structural `Exit.fail`
+equality omits error messages. Operations only the e2e server has are described in
 [`modules/test-support/README.md`](src/modules/test-support/README.md).
 
 The [assistant repository](src/modules/assistant/README.md) stores owner-scoped conversations,
