@@ -1,6 +1,6 @@
 import { CheckoutEventNames, type Paddle } from "@paddle/paddle-js";
 import { Effect } from "effect";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
 	Form,
 	Link,
@@ -31,7 +31,8 @@ export const meta = () => {
 type AccountData = Route.ComponentProps["loaderData"];
 
 const Notice = (props: { title: string; body: ReactNode }) => {
-	const revalidator = useRevalidator();
+	const { revalidate } = useRevalidator();
+	const [refreshing, startRefresh] = useTransition();
 	return (
 		<div role="status" className="notice">
 			<p>
@@ -39,11 +40,11 @@ const Notice = (props: { title: string; body: ReactNode }) => {
 			</p>
 			<button
 				type="button"
+				disabled={refreshing}
 				className="btn btn-secondary"
-				disabled={revalidator.state !== "idle"}
-				onClick={() => void revalidator.revalidate()}
+				onClick={() => startRefresh(revalidate)}
 			>
-				{revalidator.state === "idle" ? "Refresh" : "Refreshing…"}
+				{refreshing ? "Refreshing…" : "Refresh"}
 			</button>
 		</div>
 	);
@@ -53,36 +54,34 @@ const PurchaseConfirmation = () => {
 	const { revalidate } = useRevalidator();
 	const [delayed, setDelayed] = useState(false);
 	useEffect(() => {
-		const refresh = Effect.promise(revalidate);
 		const polling = Effect.runFork(
-			Effect.gen(function* () {
-				for (let attempt = 0; attempt < 30; attempt++) {
-					yield* Effect.sleep("2 seconds");
-					yield* refresh;
-				}
-				setDelayed(true);
-			}),
+			Effect.promise(revalidate).pipe(
+				Effect.delay("2 seconds"),
+				Effect.forever,
+				Effect.timeoutOption("1 minute"),
+				Effect.andThen(Effect.sync(() => setDelayed(true))),
+			),
 		);
 		return () => polling.interruptUnsafe();
 	}, [revalidate]);
 
-	if (delayed) {
-		return (
-			<Notice
-				title="Confirmation is taking longer than usual."
-				body={
-					<>
-						You don't need to check out again. Refresh to check your plan or{" "}
-						<Link to={$path("/support")}>contact support</Link>.
-					</>
-				}
-			/>
-		);
-	}
 	return (
-		<p role="status" className="lede">
-			Your plan will appear here automatically. You don't need to check out again.
-		</p>
+		<>
+			<div role="status">
+				<h1 className="page-title">Confirming your purchase…</h1>
+			</div>
+			{delayed ? (
+				<Notice
+					title="Confirmation is taking longer than usual."
+					body={
+						<>
+							You don't need to check out again. Refresh to check your plan or{" "}
+							<Link to={$path("/support")}>contact support</Link>.
+						</>
+					}
+				/>
+			) : null}
+		</>
 	);
 };
 
@@ -312,7 +311,6 @@ export default function Page() {
 	const [paddle, setPaddle] = useState<Paddle>();
 	const account = useLoaderData<typeof loader>();
 	const { customerDetails } = account;
-	const accountTitle = customerDetails.purchases.length ? "Your account" : "Choose a plan";
 	const paddleCustomerId = customerDetails.paddleCustomerId;
 	useEffect(finishSignIn, []);
 	useEffect(() => {
@@ -433,10 +431,13 @@ export default function Page() {
 		<section className="page">
 			<div className="wrap">
 				<div className="page-head">
-					<h1 className="page-title">
-						{account.isPurchaseInProgress ? "Confirming your purchase…" : accountTitle}
-					</h1>
-					{account.isPurchaseInProgress ? <PurchaseConfirmation /> : null}
+					{account.isPurchaseInProgress ? (
+						<PurchaseConfirmation />
+					) : (
+						<h1 className="page-title">
+							{customerDetails.purchases.length ? "Your account" : "Choose a plan"}
+						</h1>
+					)}
 					<p className={account.isPurchaseInProgress ? "small" : "lede"}>
 						You're signed in as <b>{customerDetails.email}</b>.
 					</p>
