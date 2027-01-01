@@ -22,7 +22,6 @@ const paddle = `
 		Update(options) { this.options = { ...this.options, ...options }; },
 		Checkout: {
 			open(options) { document.body.dataset.paddleCheckout = JSON.stringify(options); },
-			close() {},
 		},
 	};
 `;

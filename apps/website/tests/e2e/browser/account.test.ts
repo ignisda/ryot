@@ -188,7 +188,7 @@ websiteTest((test) => {
 			}),
 	);
 
-	test.effect("opens Paddle once for a signed-in choice and lets the customer change plans", () =>
+	test.effect("lets buyers change Paddle plans and updates after checkout", () =>
 		Effect.gen(function* () {
 			const website = yield* startWebsite();
 			const email = "purchase@ryot.test";
@@ -213,6 +213,7 @@ websiteTest((test) => {
 					Schema.Struct({
 						transactionId: Schema.String,
 						customer: Schema.Struct({ email: Schema.String }),
+						settings: Schema.Struct({ successUrl: Schema.String }),
 					}),
 				),
 			)(checkoutData);
@@ -225,6 +226,11 @@ websiteTest((test) => {
 					items: [{ quantity: 1, price_id: "pri_01kzgt9sztgq4jrd6sc408mbse" }],
 				},
 			});
+			yield* fromPromise(() => page.goto(checkout.settings.successUrl));
+			yield* fromPromise(() => page.getByRole("main").getByRole("status").waitFor());
+			expect(yield* fromPromise(() => page.getByRole("button", { name: /^Choose / }).count())).toBe(
+				0,
+			);
 			const paid = yield* deliverPaddleEvent(website.origin, {
 				customerId,
 				plan: "lifetime",
@@ -232,7 +238,6 @@ websiteTest((test) => {
 				providerCustomerId: "purchase-paddle-customer",
 			});
 			expect(paid.status).toBe(200);
-			yield* fromPromise(() => page.reload());
 			yield* fromPromise(() => page.getByRole("heading", { name: "Self-hosted" }).waitFor());
 			yield* fromPromise(() => page.getByText("Lifetime", { exact: true }).waitFor());
 			yield* fromPromise(() => page.getByRole("heading", { name: "Pro key" }).waitFor());

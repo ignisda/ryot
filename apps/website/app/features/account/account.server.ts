@@ -7,11 +7,6 @@ import { $path } from "safe-routes";
 import { match } from "ts-pattern";
 
 import * as schema from "~/drizzle/schema.server";
-import { checkoutPrice } from "~/features/billing/catalog";
-import {
-	getPurchaseInProgress,
-	setPurchaseInProgress,
-} from "~/features/billing/checkout-status.server";
 import {
 	cancelSubscription,
 	pendingPayment,
@@ -64,15 +59,14 @@ export const loadAccount = (request: Request) =>
 			const session = yield* fromPromise(() =>
 				getDb().query.checkoutSession.findFirst({
 					columns: { productType: true },
-					where: { id: checkoutId, provider: "polar", customerId: customer.id },
+					where: { id: checkoutId, customerId: customer.id, provider: customer.paymentProvider },
 				}),
 			);
 			if (!session || !available.some((product) => product.type === session.productType)) {
 				return replace($path("/me"));
 			}
 		}
-		const isPurchaseInProgress =
-			!!checkoutId || available.some((product) => getPurchaseInProgress(customer.id, product.type));
+		const isPurchaseInProgress = !!checkoutId;
 		return {
 			isCancelling,
 			customerDetails,
@@ -129,7 +123,7 @@ const performAction = (request: Request) =>
 				}
 				return cancelSubscription(customer, purchase).pipe(Effect.as(data({ success: true })));
 			})
-			.with("checkoutPolar", "checkoutPaddle", "checkoutCompleted", () =>
+			.with("checkoutPolar", "checkoutPaddle", () =>
 				Effect.gen(function* () {
 					if (
 						!customer ||
@@ -142,13 +136,6 @@ const performAction = (request: Request) =>
 					if (typeof priceId !== "string") {
 						return new Response(null, { status: 400 });
 					}
-					if (intent === "checkoutCompleted") {
-						const product = checkoutPrice(getPrices("paddle"), priceId)?.product;
-						if (product && !customer.purchases.some((p) => p.productType === product.type)) {
-							setPurchaseInProgress(customer.id, product.type);
-						}
-						return data({ success: true });
-					}
 					const result = yield* startCheckout(customer, priceId, form.get("source"));
 					if (!result) {
 						return data(
@@ -156,7 +143,9 @@ const performAction = (request: Request) =>
 							{ status: 409 },
 						);
 					}
-					return result.url ? redirect(result.url) : data({ transactionId: result.id });
+					return "url" in result
+						? redirect(result.url)
+						: data({ transactionId: result.id, successUrl: result.successUrl });
 				}),
 			)
 			.with("generateResetLink", () =>

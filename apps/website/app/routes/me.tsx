@@ -343,15 +343,6 @@ export default function Page() {
 									) {
 										checkoutEvent("checkout-failed", { provider: "paddle", reason: event.name });
 									}
-									if (event.name === CheckoutEventNames.CHECKOUT_COMPLETED) {
-										paddleInstance.Checkout.close();
-										const formData = new FormData();
-										formData.set("priceId", event.data?.items[0]?.price_id ?? "");
-										void submit(formData, {
-											method: "POST",
-											action: withQuery(".", { intent: "checkoutCompleted" }),
-										});
-									}
 								},
 							});
 							setPaddle(paddleInstance);
@@ -362,7 +353,6 @@ export default function Page() {
 		}
 	}, [
 		paddle,
-		submit,
 		account.isSandbox,
 		account.clientToken,
 		account.paymentProvider,
@@ -376,9 +366,11 @@ export default function Page() {
 		}
 		paddle?.Checkout.open({
 			transactionId: checkout.transactionId,
-			settings: paddleCustomerId ? { allowLogout: false } : undefined,
-
 			customer: paddleCustomerId ? { id: paddleCustomerId } : { email: customerDetails.email },
+			settings: {
+				successUrl: checkout.successUrl,
+				allowLogout: paddleCustomerId ? false : undefined,
+			},
 		});
 	}, [checkout, paddle, paddleCustomerId, customerDetails.email]);
 

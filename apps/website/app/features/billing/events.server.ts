@@ -4,10 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 
 import { billingEvent, checkoutSession, customer, customerPurchase } from "~/drizzle/schema.server";
-import {
-	revokeCancellation,
-	revokePurchaseInProgress,
-} from "~/features/billing/checkout-status.server";
+import { revokeCancellation } from "~/features/billing/checkout-status.server";
 import { formatLongDate } from "~/lib/general";
 import { getDb, paymentEnvironment } from "~/server/config.server";
 import { fromPromise, WebsiteFailure } from "~/server/effect.server";
@@ -348,9 +345,6 @@ const processEvent = Effect.fn(function* (account: Customer, incoming: PaymentEv
 	}
 	if (purchase && values.cancelledOn) {
 		revokeCancellation(purchase.id);
-	}
-	if (event.orderId) {
-		revokePurchaseInProgress(account.id, productType);
 	}
 	return undefined;
 });
