@@ -2,6 +2,7 @@
 	"files": [],
 	"extends": "./tsconfig.options.json",
 	"references": [
+		{ "path": "cloud-e2e" },
 		{ "path": "e2e" },
 		{ "path": "apps/compiler" },
 		{ "path": "apps/docs" },

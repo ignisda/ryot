@@ -1,0 +1,10 @@
+{
+	"extends": ["//"],
+	"tasks": {
+		"test:e2e": {
+			"env": ["RYOT_VERSION"],
+			"passThroughEnv": ["TMPDIR"],
+			"dependsOn": ["^transit", "@ryot-io/website#build"]
+		}
+	}
+}

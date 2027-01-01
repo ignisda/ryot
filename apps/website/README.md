@@ -79,7 +79,7 @@ before running browser tests. The tests use a local SMTP inbox and fake provider
 ```sh
 bun turbo --filter=@ryot-io/website check
 bun turbo --filter=@ryot-io/website test test:e2e
-bun turbo --filter=@ryot-io/e2e test:e2e -- src/api/website/cloud-purchase.test.ts
+bun turbo --filter=@ryot-io/cloud-e2e test:e2e
 ```
 
 ## Account deletion

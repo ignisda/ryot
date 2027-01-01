@@ -21,7 +21,7 @@ const S3_BUCKET_NAME = "ryot-test";
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const serverCwd = fileURLToPath(new URL("../apps/server", import.meta.url));
 
-export const prepareE2e = Effect.fnUntraced(function* (args: readonly string[]) {
+export const prepareE2e = Effect.fnUntraced(function* () {
 	if (process.platform === "darwin") {
 		yield* Effect.acquireRelease(
 			Effect.sync(() =>
@@ -37,9 +37,7 @@ export const prepareE2e = Effect.fnUntraced(function* (args: readonly string[]) 
 				}),
 		);
 	}
-	yield* buildE2eArtifacts({
-		website: args.some((file) => /(?:^|\/)api\/website\/.+\.test\.ts$/.test(file)),
-	});
+	yield* buildE2eArtifacts;
 	yield* verifyNativeSandboxProvisioning(repositoryRoot);
 
 	const assembly = Bun.spawnSync(["bun", "run", "assemble"], {
@@ -65,7 +63,7 @@ export default Effect.fn(function* (args: readonly string[]) {
 	return yield* provideE2eServices(
 		resources.run(
 			Effect.gen(function* () {
-				const proKeyEnv = yield* prepareE2e(args);
+				const proKeyEnv = yield* prepareE2e();
 				const statementStats = args.some((file) =>
 					/\/perf\/(flow-probes|library-check|warm-writes)\.test\.ts$/.test(file),
 				);

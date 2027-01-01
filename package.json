@@ -7,6 +7,7 @@
 		"packages/*",
 		"plugins/*",
 		"e2e",
+		"cloud-e2e",
 		"tooling/*"
 	],
 	"catalog": {

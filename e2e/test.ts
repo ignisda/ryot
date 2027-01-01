@@ -95,7 +95,7 @@ BunRuntime.runMain(
 				Effect.gen(function* () {
 					const selfHosted = batch.every((file) => selfHostedOperationalTests.has(file));
 					const sharedEnv = external ?? (selfHosted ? undefined : yield* setup(batch));
-					const env = sharedEnv ?? (yield* provideE2eServices(prepareE2e(batch)));
+					const env = sharedEnv ?? (yield* provideE2eServices(prepareE2e()));
 					if (!external && sharedEnv && batch === library) {
 						setFileHarnessTarget({
 							apiUrl: sharedEnv.E2E_API_URL,

@@ -188,6 +188,17 @@
         "vite": "catalog:",
       },
     },
+    "cloud-e2e": {
+      "name": "@ryot-io/cloud-e2e",
+      "devDependencies": {
+        "@effect/platform-bun": "catalog:",
+        "@ryot-io/e2e": "workspace:*",
+        "@ryot-io/ryotql-recipes": "workspace:*",
+        "@ryot-io/testing": "workspace:*",
+        "@ryot-io/website": "workspace:*",
+        "effect": "catalog:",
+      },
+    },
     "e2e": {
       "name": "@ryot-io/e2e",
       "devDependencies": {
@@ -212,7 +223,6 @@
         "@ryot-io/server": "workspace:*",
         "@ryot-io/testing": "workspace:*",
         "@ryot-io/ts-utils": "workspace:*",
-        "@ryot-io/website": "workspace:*",
         "@testcontainers/postgresql": "catalog:",
         "better-auth": "catalog:",
         "effect": "catalog:",
@@ -1750,6 +1760,8 @@
     "@ryot-io/browser-extension": ["@ryot-io/browser-extension@workspace:apps/browser-extension"],
 
     "@ryot-io/cli": ["@ryot-io/cli@workspace:packages/cli"],
+
+    "@ryot-io/cloud-e2e": ["@ryot-io/cloud-e2e@workspace:cloud-e2e"],
 
     "@ryot-io/compiler": ["@ryot-io/compiler@workspace:apps/compiler"],
 

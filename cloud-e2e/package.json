@@ -1,0 +1,18 @@
+{
+	"name": "@ryot-io/cloud-e2e",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test:e2e": "bun ./test.ts",
+		"fix": "bun ../tooling/workspace/fix.ts",
+		"check": "bun ../tooling/workspace/check.ts"
+	},
+	"devDependencies": {
+		"@effect/platform-bun": "catalog:",
+		"@ryot-io/e2e": "workspace:*",
+		"@ryot-io/ryotql-recipes": "workspace:*",
+		"@ryot-io/testing": "workspace:*",
+		"@ryot-io/website": "workspace:*",
+		"effect": "catalog:"
+	}
+}

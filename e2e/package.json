@@ -34,7 +34,6 @@
 		"@ryot-io/server": "workspace:*",
 		"@ryot-io/testing": "workspace:*",
 		"@ryot-io/ts-utils": "workspace:*",
-		"@ryot-io/website": "workspace:*",
 		"@testcontainers/postgresql": "catalog:",
 		"better-auth": "catalog:",
 		"effect": "catalog:",

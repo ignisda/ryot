@@ -62,7 +62,6 @@
 		"src/api/plugins/media/shared-pages.test.ts": 50000,
 		"src/api/plugins/media/suggestion-source.test.ts": 4000,
 		"src/api/plugins/media/youtube-music-full-sidecar.test.ts": 10000,
-		"src/api/website/cloud-purchase.test.ts": 95000,
 		"src/browser/analytics-home-links.test.ts": 21000,
 		"src/browser/analytics-image-export.test.ts": 43000,
 		"src/browser/analytics.test.ts": 31000,
