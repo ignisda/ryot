@@ -18,6 +18,10 @@ const screen = `
 		<div id="part"><section aria-label="Buttons">Update page</section></div>
 		<p>Start workout</p>
 		<div role="dialog" aria-label="Settings" hidden>Settings</div>
+		<div role="dialog" aria-label="Filters" style="position: fixed; top: 400px">Filters</div>
+		<div id="page">
+			<iframe srcdoc='<div role="dialog" aria-label="Review">Review</div>'></iframe>
+		</div>
 	</main>
 	<script>
 		const part = document.querySelector("#part");
@@ -35,6 +39,22 @@ const screen = `
 					const until = performance.now() + 200;
 					while (performance.now() < until);
 				});
+			},
+			o: () => {
+				const filters = document.querySelector("[aria-label=Filters]");
+				filters.animate([{ opacity: 1 }, { opacity: 0 }], 600);
+				setTimeout(() => filters.remove(), 200);
+			},
+			p: () => {
+				const review = document.querySelector("iframe").contentDocument.querySelector("div");
+				review.animate([{ opacity: 1 }, { opacity: 0 }], 600).finished.then(() => review.remove());
+				setTimeout(() => { document.querySelector("#page").style.visibility = "hidden"; }, 200);
+			},
+			b: () => {
+				const backdrop = document.createElement("section");
+				backdrop.style = "position: fixed; inset: 0; animation: appear 200ms";
+				document.body.append(backdrop);
+				part.animate([{ opacity: 1 }, { opacity: 0 }], 200);
 			},
 			c: () => {
 				part.style.display = "grid";
@@ -55,9 +75,9 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 			Effect.gen(function* () {
 				yield* page.goto("about:blank");
 				yield* page.setContent(screen);
-				const { end, start, recordings } = yield* recordMotion(page, page.keyboard.press(key));
-				return describeMotion({ end, start, recordings, frames: [] }).map(
-					({ text, level }) => `${level}: ${text}`,
+				const motion = yield* recordMotion(page, page.keyboard.press(key));
+				return describeMotion({ ...motion, frames: [] }).map(
+					({ text, level }) => `${level}: ${text.replace(/, \d+ ms before .*/, "")}`,
 				);
 			});
 		expect(yield* watch("s")).toEqual([
@@ -73,6 +93,13 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 		expect((yield* watch("z")).map((text) => text.replace(/\d+/, "some"))).toEqual([
 			"check: movement freezes for some ms",
 		]);
+		expect(yield* watch("o")).toEqual([
+			'problem: dialog "Filters" is cut off while it animates out',
+		]);
+		expect(yield* watch("p")).toEqual([
+			'problem: dialog "Review" is cut off while it animates out',
+		]);
+		expect(yield* watch("b")).toEqual([]);
 		expect(yield* watch("c")).toEqual([
 			'check: section "Buttons" is still fading out where form "Page number" fades in, so both show at once',
 		]);

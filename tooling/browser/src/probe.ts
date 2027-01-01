@@ -1,12 +1,17 @@
-/** Where a surface was and how opaque. Every `time` here is in milliseconds since the Unix epoch. */
-export type SurfaceSample = Box & { readonly time: number; readonly opacity: number };
-
 /** In CSS pixels from the top left corner of the recorded document. */
 export type Box = {
 	readonly x: number;
 	readonly y: number;
 	readonly width: number;
 	readonly height: number;
+};
+
+/** Where a surface was and how opaque. Every `time` here is in milliseconds since the Unix epoch. */
+export type SurfaceSample = Box & {
+	readonly time: number;
+	readonly opacity: number;
+	/** When the animation that moves it would finish. */
+	readonly endsAt: null | number;
 };
 
 export type MotionRecording = {
@@ -64,7 +69,12 @@ type LayoutShift = PerformanceEntry & {
 
 declare global {
 	interface Window {
-		ryotMotion?: { readonly stop: () => void; readonly read: () => MotionRecording };
+		ryotMotion?: {
+			readonly stop: () => void;
+			readonly read: () => MotionRecording;
+			/** When this document first hid one of its iframes, which the iframe itself can't tell. */
+			readonly hiddenAt: (iframe: Node) => null | number;
+		};
 	}
 }
 
@@ -384,7 +394,7 @@ export function installMotionProbe() {
 		document.addEventListener(type, onInput, true);
 	}
 
-	const measure = (time: number) => {
+	const measure = (time: number, endings: ReadonlyMap<Element, number>) => {
 		for (const [element, surface] of surfaces) {
 			if (!element.isConnected) {
 				surface.removedAt ??= at(time);
@@ -407,6 +417,7 @@ export function installMotionProbe() {
 				width: Math.round(width),
 				height: Math.round(height),
 				opacity: geometry.opacityOf(element),
+				endsAt: endings.get(element) ?? null,
 			};
 			const isSame =
 				last?.x === next.x &&
@@ -420,8 +431,20 @@ export function installMotionProbe() {
 			}
 		}
 	};
+	const iframes = new Map<Node, null | number>();
+	const watchIframes = (time: number) => {
+		for (const iframe of document.querySelectorAll("iframe")) {
+			const isVisible = iframe.checkVisibility({ visibilityProperty: true });
+			if (isVisible && !iframes.has(iframe)) {
+				iframes.set(iframe, null);
+			} else if (!isVisible && iframes.get(iframe) === null) {
+				iframes.set(iframe, at(time));
+			}
+		}
+	};
+	watchIframes(performance.now());
 	// What is already open must be known before the action, which may close it within a frame.
-	measure(performance.now());
+	measure(performance.now(), new Map());
 
 	let previous = performance.now();
 	const tick = () => {
@@ -436,6 +459,7 @@ export function installMotionProbe() {
 		previous = now;
 		isLoading = false;
 		const fading = new Set<Element>();
+		const endings = new Map<Element, number>();
 		for (const animation of document.getAnimations()) {
 			const { effect } = animation;
 			const target = effect instanceof KeyframeEffect ? effect.target : null;
@@ -453,8 +477,11 @@ export function installMotionProbe() {
 			}
 			activeAt = at(now);
 			faded.add(target);
+			const left = (duration - Number(animation.currentTime)) / Math.abs(animation.playbackRate);
+			endings.set(target, Math.max(endings.get(target) ?? 0, at(now + left)));
 			if (
 				!isOverlay(target) &&
+				!isEmpty(target) &&
 				effect instanceof KeyframeEffect &&
 				effect.getKeyframes().some((keyframe) => "opacity" in keyframe)
 			) {
@@ -469,12 +496,14 @@ export function installMotionProbe() {
 		followSwaps();
 		findSwaps(now);
 		findOverlaps(now, fading);
-		measure(now);
+		measure(now, endings);
+		watchIframes(now);
 		requestAnimationFrame(tick);
 	};
 	requestAnimationFrame(tick);
 
 	window.ryotMotion = {
+		hiddenAt: (iframe) => iframes.get(iframe) ?? null,
 		stop: () => {
 			running = false;
 			delete window.ryotMotion;

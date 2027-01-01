@@ -2,11 +2,17 @@ import { sortBy } from "@ryot-io/ts-utils/lodash";
 
 import type { Box, MotionRecording, SurfaceSample } from "./probe";
 
-/** Where each document is on the page, by the time it began. */
-export type Places = ReadonlyMap<number, null | Pick<Box, "x" | "y">>;
+/** By the time each document began. */
+export type Places = ReadonlyMap<number, Place>;
 
 /** A frame Chrome drew, shrunk to a few thousand grey pixels. */
 export type DrawnFrame = { readonly time: number; readonly pixels: Uint8Array };
+
+/** Where a document is on the page, and when the page hid it. */
+export type Place = {
+	readonly hiddenAt: null | number;
+	readonly corner: null | Pick<Box, "x" | "y">;
+};
 
 export type Finding = {
 	readonly time: number;
@@ -21,6 +27,8 @@ const FRAME_MS = 17;
 const MOVEMENT_GAP_MS = 120;
 const FLASH_MS = 400;
 const LONGEST_EXIT_MS = 1000;
+/** An animation that ends this much early has all but arrived. */
+const CUT_OFF_MS = 50;
 const LISTED_JUMPS = 3;
 /** Later changes are data arriving, which the person didn't cause in that instant. */
 const ANSWER_MS = 300;
@@ -167,6 +175,13 @@ const describeExit = (
 			text: `${surface.name} disappears at once, as reduced motion asks`,
 		};
 	}
+	const isReplaced = others.some(
+		(other) =>
+			isDialog(surface) &&
+			isDialog(other) &&
+			!other.wasPresent &&
+			isSameMoment(other.samples[0]?.time ?? 0, leavesAt),
+	);
 	const movements = splitMovements(surface);
 	const isStillEntering = !surface.wasPresent && movements.length === 1;
 	const from = Math.max(start, leavesAt - LONGEST_EXIT_MS);
@@ -181,19 +196,20 @@ const describeExit = (
 		hasAnimated(surface, exit, from, leavesAt)
 	) {
 		const resting = surface.samples.findLast(({ time }) => time < moved.time) ?? moved;
+		const missing = (last.endsAt ?? leavesAt) - leavesAt;
+		if (missing > CUT_OFF_MS && !isReplaced) {
+			return {
+				time: leavesAt,
+				level: "problem",
+				text: `${surface.name} is cut off while it animates out, ${Math.round(missing)} ms before the end (${describeChange(resting, last)})`,
+			};
+		}
 		return {
 			level: "ok",
 			time: moved.time,
 			text: `${surface.name} animates out over ${Math.round(leavesAt - moved.time)} ms (${describeChange(resting, last)})`,
 		};
 	}
-	const isReplaced = others.some(
-		(other) =>
-			isDialog(surface) &&
-			isDialog(other) &&
-			!other.wasPresent &&
-			isSameMoment(other.samples[0]?.time ?? 0, leavesAt),
-	);
 	return isReplaced
 		? undefined
 		: {
@@ -208,7 +224,7 @@ const describeJumps = (surface: Surface, start: number, end: number): ReadonlyAr
 	return movements.flatMap((movement, index) => {
 		const from = movements[index - 1]?.at(-1);
 		const [to] = movement;
-		if (!from || movement.length > 2 || !isBetween(to.time, start, end)) {
+		if (!from || to.endsAt !== null || movement.length > 2 || !isBetween(to.time, start, end)) {
 			return [];
 		}
 		const distance = Math.max(
@@ -226,12 +242,27 @@ const describeJumps = (surface: Surface, start: number, end: number): ReadonlyAr
 	});
 };
 
+/** Nobody sees the rest of a movement once the page hides the document around it. */
+const endWhenHidden = (surface: Surface, hiddenAt: null | number): Surface => {
+	if (hiddenAt === null) {
+		return surface;
+	}
+	const samples = surface.samples.filter(({ time }) => time <= hiddenAt);
+	const isMoving = (samples.at(-1)?.endsAt ?? 0) > hiddenAt + CUT_OFF_MS;
+	return isMoving ? { ...surface, samples, removedAt: hiddenAt } : surface;
+};
+
 const surfaceFindings = (
 	recordings: ReadonlyArray<MotionRecording>,
 	start: number,
 	end: number,
+	places: Places,
 ): ReadonlyArray<Finding> => {
-	const surfaces = recordings.flatMap((recording) => recording.surfaces);
+	const surfaces = recordings.flatMap((recording) =>
+		recording.surfaces.map((surface) =>
+			endWhenHidden(surface, places.get(recording.openedAt)?.hiddenAt ?? null),
+		),
+	);
 	const reducesMotion = recordings.some((recording) => recording.reducesMotion);
 	return surfaces.flatMap((surface) => {
 		const others = surfaces.filter((other) => other !== surface);
@@ -352,7 +383,7 @@ const partFindings = (
 	hasNavigated: boolean,
 ): ReadonlyArray<Finding> => {
 	const level = "check";
-	const place = places.get(openedAt);
+	const place = places.get(openedAt)?.corner;
 	const onPage = (box: Box): Box | undefined =>
 		place ? { ...box, x: box.x + place.x, y: box.y + place.y } : undefined;
 	return [
@@ -404,16 +435,17 @@ export const describeMotion = (input: {
 	readonly places?: Places;
 	readonly frames: ReadonlyArray<DrawnFrame>;
 	readonly recordings: ReadonlyArray<MotionRecording>;
-}): ReadonlyArray<Finding> =>
-	sortBy(
+}): ReadonlyArray<Finding> => {
+	const places: Places = input.places ?? new Map();
+	return sortBy(
 		[
-			...surfaceFindings(input.recordings, input.start, input.end),
+			...surfaceFindings(input.recordings, input.start, input.end, places),
 			...documentFindings(input.recordings, input.start, input.end),
 			...input.recordings.flatMap((recording) =>
 				partFindings(
 					recording,
 					input.start,
-					input.places ?? new Map(),
+					places,
 					input.recordings.some((other) => other.hasNavigated),
 				),
 			),
@@ -422,6 +454,7 @@ export const describeMotion = (input: {
 		],
 		({ time }) => time,
 	);
+};
 
 type Step = { readonly time: number; readonly share: number };
 

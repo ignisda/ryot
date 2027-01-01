@@ -2,31 +2,34 @@ import { Clock, Effect, Schedule } from "effect";
 import type { Playwright } from "effect-playwright";
 
 import { installMotionProbe, type MotionRecording } from "./probe";
-import { inputTime, type Places } from "./report";
+import { inputTime, type Place, type Places } from "./report";
 
 const SETTLED_MS = 500;
 const LONGEST_RECORDING_MS = 10_000;
 
-const placeFrames = (page: Playwright.Page) =>
+const findPlaces = (page: Playwright.Page) =>
 	page
 		.use((raw) =>
 			Promise.all(
 				raw.frames().map(
 					// @effect-diagnostics-next-line asyncFunction:off -- Playwright's own objects take promises.
-					async (frame) => {
+					async (frame): Promise<readonly [number, Place]> => {
 						const origin = await frame.evaluate(() => performance.timeOrigin);
 						if (frame === raw.mainFrame()) {
-							return { origin, place: { x: 0, y: 0 } };
+							return [origin, { hiddenAt: null, corner: { x: 0, y: 0 } }];
 						}
 						const element = await frame.frameElement();
-						return { origin, place: await element.boundingBox() };
+						const hiddenAt = await element.evaluate(
+							(iframe) => window.ryotMotion?.hiddenAt(iframe) ?? null,
+						);
+						return [origin, { hiddenAt, corner: await element.boundingBox() }];
 					},
 				),
 			),
 		)
 		.pipe(
 			Effect.timeout("1 second"),
-			Effect.map((places): Places => new Map(places.map(({ place, origin }) => [origin, place]))),
+			Effect.map((places): Places => new Map(places)),
 			Effect.orElseSucceed(() => new Map()),
 		);
 
@@ -110,7 +113,7 @@ export const recordMotion = <A, E, R>(page: Playwright.Page, action: Effect.Effe
 		);
 		yield* read;
 		const end = yield* Clock.currentTimeMillis;
-		const places = yield* placeFrames(page);
+		const places = yield* findPlaces(page);
 		const all = [...recordings.values()];
 		return {
 			end,

@@ -9,7 +9,8 @@ happens between two screens:
 
 1. `probe.ts` runs in every frame of the page, including plugin frames. On each animation frame it
    notes where open menus and dialogs are, which parts came or went without moving or fading, and
-   which fade in over something still fading out. It also collects layout shifts and stalls.
+   which fade in over something still fading out. It also collects layout shifts and stalls, and
+   when the page hides a frame, because a plugin can't tell that its closing sheet is out of sight.
 2. `record.ts` installs the probe, runs the action and reads the probes until nothing has moved or
    loaded for half a second, at most ten seconds. It reads them all along, because a frame that goes
    away takes its measurements with it.

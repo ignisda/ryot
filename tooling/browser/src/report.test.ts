@@ -21,6 +21,7 @@ const slide = (from: number, positions: ReadonlyArray<number>): ReadonlyArray<Su
 		width: 390,
 		opacity: 1,
 		height: 250,
+		endsAt: null,
 		time: from + index * 17,
 	}));
 
@@ -73,6 +74,10 @@ describe("dialogs", () => {
 			wasPresent: true,
 		});
 		expect(judge([leaving])).toEqual(['ok: dialog "Log" animates out over 55 ms (y 594→840)']);
+		const samples = leaving.samples.map((sample) => ({ ...sample, endsAt: 1220 }));
+		expect(judge([{ ...leaving, samples }])).toEqual([
+			'problem: dialog "Log" is cut off while it animates out, 145 ms before the end (y 594→840)',
+		]);
 		expect(judge([surface(open, { removedAt: 1020, wasPresent: true })])).toEqual([
 			'problem: dialog "Log" pops out: it was removed in one frame, so no exit played',
 		]);
