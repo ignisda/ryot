@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 
 import { parseNameStatus, releaseNoteProblem } from "./release-note";
 
-const problem = (lines: string[]) => releaseNoteProblem(parseNameStatus(lines.join("\n")));
+const problem = (lines: string[], labeled = false) =>
+	releaseNoteProblem(parseNameStatus(lines.join("\n")), { labeled });
 
 test("a shipped change needs a fragment", () => {
 	assert.match(
@@ -54,6 +55,14 @@ test("a change that no release ships adds no fragment", () => {
 	assert.equal(problem([note, "M\tbun.lock"]), undefined);
 	assert.equal(problem([note]), undefined);
 	assert.equal(problem(["D\t.changes/checkout.md", "M\tapps/website/server.ts"]), undefined);
+});
+
+test("the label excuses a missing fragment but not a needless one", () => {
+	assert.equal(problem(["M\tkernel/client/src/main.tsx"], true), undefined);
+	assert.notEqual(
+		problem(["A\t.changes/checkout.md", "M\tapps/website/server.ts"], true),
+		undefined,
+	);
 });
 
 test("test helpers beside shipped code need no fragment", () => {

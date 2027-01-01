@@ -49,8 +49,8 @@ function missingNoteProblem(changes: Changes) {
 	return `This pull request changes shipped code (${list(shipped)}) without a release-note fragment. Add one to .changes/ as described in .changes/README.md, or add the no-release-note label if users, administrators and developers would not notice the change.`;
 }
 
-export const releaseNoteProblem = (changes: Changes) =>
-	missingNoteProblem(changes) ?? needlessNoteProblem(changes);
+export const releaseNoteProblem = (changes: Changes, { labeled }: { readonly labeled: boolean }) =>
+	(labeled ? undefined : missingNoteProblem(changes)) ?? needlessNoteProblem(changes);
 
 export const git = (...args: string[]) => {
 	const result = Bun.spawnSync(["git", ...args]);
@@ -75,7 +75,9 @@ function changedFiles(base?: string) {
 }
 
 if (import.meta.main) {
-	const problem = releaseNoteProblem(changedFiles(process.argv[2]));
+	const problem = releaseNoteProblem(changedFiles(process.argv[2]), {
+		labeled: process.env.NO_RELEASE_NOTE === "true",
+	});
 	if (problem !== undefined) {
 		console.error(problem);
 		process.exit(1);
