@@ -80,7 +80,7 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 			let param = options.initialPageParam;
 			if (operation === "append") {
 				const next = snapshot.nextPageParam;
-				if (next === null) {
+				if (snapshot.stale || next === null) {
 					return;
 				}
 				param = next;
@@ -211,8 +211,8 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 		refresh,
 		snapshot: () => snapshot,
 		subscribe: listeners.subscribe,
+		fetchNextPage: () => execute("append"),
 		hasNextPage: () => snapshot.nextPageParam !== null,
-		fetchNextPage: () => (snapshot.stale ? Effect.void : execute("append")),
 		configure: (next: PaginationOptions<Page, Param>) => {
 			options = next;
 		},

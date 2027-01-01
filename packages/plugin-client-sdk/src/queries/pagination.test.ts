@@ -349,15 +349,16 @@ it.effect(
 				initialPageParam: null,
 				getNextPageParam: nextPageCursor,
 				load: (after: null | string) =>
-					Effect.sync(() => {
+					Effect.gen(function* () {
 						requests.push(after);
+						yield* Effect.yieldNow;
 						return {
 							items: [revision],
 							pageInfo: {
 								stale,
-								hasMore: true,
-								nextCursor: `next-${revision}`,
+								hasMore: after === null,
 								sourceRevisions: { source: revision },
+								nextCursor: after === null ? `next-${revision}` : null,
 							},
 						};
 					}),
@@ -370,8 +371,13 @@ it.effect(
 			expect(pagination.snapshot().stale).toBe(true);
 			yield* pagination.fetchNextPage();
 			expect(requests).toEqual([null, "next-1"]);
-			yield* pagination.retry();
-			expect(requests).toEqual([null, "next-1", null]);
+			const recovering = yield* Effect.forkChild(pagination.retry(), { startImmediately: true });
+			yield* pagination.fetchNextPage();
+			yield* pagination.fetchNextPage();
+			expect(pagination.snapshot().appendQueued).toBe(true);
+			yield* Fiber.join(recovering);
+			expect(requests).toEqual([null, "next-1", null, "next-2"]);
+			expect(pagination.snapshot().pages).toHaveLength(2);
 			expect(pagination.snapshot().pages[0]?.items).toEqual([2]);
 			expect(pagination.snapshot().stale).toBe(false);
 			stale = true;
