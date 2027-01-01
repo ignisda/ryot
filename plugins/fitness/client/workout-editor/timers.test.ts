@@ -3,7 +3,10 @@ import { describe, expect, it } from "bun:test";
 import { EntityId } from "@ryot-io/plugin-kit/schema";
 import { assert } from "@ryot-io/testing/assert";
 
-import type { WorkoutEditorDraft } from "../../shared/workout-editor-draft";
+import {
+	encodeWorkoutEditorDraft,
+	type WorkoutEditorDraft,
+} from "../../shared/workout-editor-draft";
 import { exerciseOccurrence, liveDraft, startTime } from "../../tests/client/draft-fixtures";
 import { reconcileWorkoutTimers } from "./actions";
 import {
@@ -238,6 +241,17 @@ describe("shiftCountdown", () => {
 		expect(
 			shiftCountdown(restDraft(), "restCountdown", "rest", -30, now).restCountdown,
 		).toBeUndefined();
+	});
+	it("can save a restored rest after shortening it by more than its original duration", () => {
+		let restored = restDraft(120);
+		for (let turn = 0; turn < 5; turn++) {
+			restored = shiftCountdown(restored, "restCountdown", "rest", -15, now);
+		}
+		expect(restored.restCountdown).toMatchObject({
+			durationSeconds: 45,
+			pausedRemainingSeconds: 45,
+		});
+		expect(encodeWorkoutEditorDraft(restored)._tag).toBe("Success");
 	});
 	it("leaves the draft unchanged for a replaced countdown", () => {
 		const unchanged = restDraft();

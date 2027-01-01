@@ -201,7 +201,11 @@ describe("kernel Ryot client", () => {
 		new UploadBadRequest({ reason: { code: "asset-forbidden" } }),
 		new UploadInternalError({ reason: { code: "unexpected-error" } }),
 	]) {
-		it.live(`classifies ${failure._tag} as asset-failed`, () => {
+		const reason =
+			failure instanceof AuthRateLimited || failure instanceof UploadInternalError
+				? "transport"
+				: "asset-failed";
+		it.live(`classifies ${failure._tag} as ${reason}`, () => {
 			const runtime = ManagedRuntime.make(
 				Layer.mergeAll(
 					makeEntityWatchService(),
@@ -216,7 +220,7 @@ describe("kernel Ryot client", () => {
 					yield* Effect.flip(
 						client.assets.resolve([{ type: "local", key: "permanent/local.png" }]),
 					),
-				).toMatchObject({ reason: "asset-failed" });
+				).toMatchObject({ reason });
 			}).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
 		});
 	}

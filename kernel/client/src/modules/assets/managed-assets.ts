@@ -1,9 +1,7 @@
-import { AuthRateLimited } from "@ryot-io/contract/auth-middleware";
 import {
 	type DownloadResolutionResponse,
 	type ManagedAssetLocator,
 	UploadBadRequest,
-	UploadInternalError,
 } from "@ryot-io/contract/modules/assets/schemas";
 import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
 import type {
@@ -26,20 +24,13 @@ class ManagedAssetResolutionError extends Schema.TaggedError<
 	{ readonly brand: unique symbol }
 >()("ManagedAssetResolutionError", { cause: Schema.Unknown }) {}
 
-const isUploadFailure = Schema.is(Schema.Union([UploadBadRequest, UploadInternalError]));
+const isRejectedAssetRequest = Schema.is(Schema.Union([UploadBadRequest, AuthUnauthorized]));
 
-const isAuthenticationFailure = Schema.is(Schema.Union([AuthRateLimited, AuthUnauthorized]));
-
-const classifyManagedAssetCause = (
-	cause: unknown,
-	isAccessFailure: (cause: unknown) => boolean,
-): PluginAssetBridgeErrorReason =>
-	isUploadFailure(cause) || isAccessFailure(cause) ? "asset-failed" : "transport";
+const classifyManagedAssetCause = (cause: unknown): PluginAssetBridgeErrorReason =>
+	isRejectedAssetRequest(cause) ? "asset-failed" : "transport";
 
 export const classifyManagedAssetFailure = (error: unknown): PluginAssetBridgeErrorReason =>
-	error instanceof AuthenticatedApiError
-		? classifyManagedAssetCause(error.cause, isAuthenticationFailure)
-		: "transport";
+	error instanceof AuthenticatedApiError ? classifyManagedAssetCause(error.cause) : "transport";
 
 export const mapManagedAssetResolutions = (
 	serverUrl: ServerOrigin,
@@ -78,12 +69,14 @@ export class ManagedAssetsService extends Context.Service<ManagedAssetsService>(
 			): Effect.Effect<PluginAssetOutcome> =>
 				read(scope, assets).pipe(
 					Effect.match({
-						onSuccess: (resolutions) => ({ outcome: "success", value: resolutions }) as const,
-						onFailure: (error) =>
-							({
-								outcome: "failure",
-								reason: classifyManagedAssetCause(error.cause, isAuthenticationFailure),
-							}) as const,
+						onSuccess: (resolutions): PluginAssetOutcome => ({
+							outcome: "success",
+							value: resolutions,
+						}),
+						onFailure: (error): PluginAssetOutcome => ({
+							outcome: "failure",
+							reason: classifyManagedAssetCause(error.cause),
+						}),
 					}),
 				);
 			return { read, outcome };

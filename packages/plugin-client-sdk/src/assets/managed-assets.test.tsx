@@ -3,7 +3,7 @@ import { describe, expect } from "bun:test";
 import type { ManagedAssetLocator } from "@ryot-io/contract/modules/assets/schemas";
 import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, waitFor } from "@testing-library/dom";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import { act, type ReactNode } from "react";
 
 import type { RyotClientAdapter } from "../client/adapter";
@@ -207,6 +207,15 @@ describe("ManagedAssetProvider", () => {
 				yield* Effect.promise(() => clock.advance(4 * 60000));
 				expect(container.querySelector("img")).toBe(img);
 				expect(img.src).toBe("https://cdn.test/cover/1");
+				act(() => {
+					fireEvent.error(img);
+				});
+				yield* Effect.promise(() =>
+					waitFor(() =>
+						expect(container.querySelector("img")?.src).toBe("https://cdn.test/cover/3"),
+					),
+				);
+				expect(calls).toHaveLength(4);
 				yield* Effect.promise(() => clock.advance(60000));
 				yield* Effect.promise(() =>
 					waitFor(() => expect(container.querySelector("img")).toBeNull()),
@@ -245,35 +254,52 @@ describe("ManagedAssetProvider", () => {
 			expect(calls).toBe(2);
 		}),
 	);
-	it.live("renews a failed managed image once and drops it on removal", () =>
-		Effect.gen(function* () {
-			const asset: ManagedAssetLocator = { type: "s3", key: "one" };
-			let calls = 0;
-			const view = (assets: readonly ManagedAssetLocator[]) => (
-				<ManagedAssetProvider assets={assets}>
-					<AssetArtWell asset={asset} monogram="One" className="size-10" />
-				</ManagedAssetProvider>
-			);
-			const { rerender, container } = render(
-				{
-					resolveAssets: () =>
-						Effect.succeed([
-							{ asset, url: `https://cdn.test/${++calls}`, expiresAt: "2026-09-04T12:05:00.000Z" },
-						]),
-				},
-				view([asset]),
-			);
-			for (const id of [1, 2]) {
-				yield* Effect.promise(() =>
-					waitFor(() => expect(container.querySelector("img")?.src).toBe(`https://cdn.test/${id}`)),
+	for (const repeated of [false, true]) {
+		it.live(`retries a failed picture once with a ${repeated ? "repeated" : "new"} link`, () =>
+			Effect.gen(function* () {
+				const asset: ManagedAssetLocator = { type: "s3", key: "one" };
+				let calls = 0;
+				const renew = yield* Deferred.make<void>();
+				const { container } = render(
+					{
+						resolveAssets: () => {
+							calls++;
+							const url = `https://cdn.test/${repeated ? 1 : calls}`;
+							const result = [{ url, asset, expiresAt: "2026-09-04T12:05:00.000Z" }];
+							return calls === 1
+								? Effect.succeed(result)
+								: Effect.as(Deferred.await(renew), result);
+						},
+					},
+					<ManagedAssetProvider assets={[asset]}>
+						<AssetArtWell asset={asset} monogram="One" className="size-10" />
+					</ManagedAssetProvider>,
 				);
+				const picture = (id: number) =>
+					Effect.promise(() =>
+						waitFor(() => {
+							const img = container.querySelector("img");
+							if (!img) {
+								throw new Error("Missing picture");
+							}
+							expect(img.src).toBe(`https://cdn.test/${id}`);
+							return img;
+						}),
+					);
+				const first = yield* picture(1);
 				act(() => {
-					container.querySelector("img")?.dispatchEvent(new Event("error"));
+					fireEvent.error(first);
 				});
-			}
-			expect(calls).toBe(2);
-			rerender(view([]));
-			expect(container.querySelector("img")).toBeNull();
-		}),
-	);
+				yield* Effect.promise(() => waitFor(() => expect(calls).toBe(2)));
+				expect(container.querySelector("img")).toBeNull();
+				yield* Deferred.succeed(renew, undefined);
+				const second = yield* picture(repeated ? 1 : 2);
+				act(() => {
+					fireEvent.error(second);
+				});
+				expect(container.querySelector("img")).toBeNull();
+				expect(calls).toBe(2);
+			}),
+		);
+	}
 });

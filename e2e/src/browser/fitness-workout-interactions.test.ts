@@ -91,11 +91,11 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
 	it.live(`brings the next superset exercise into view with motion ${reducedMotion}`, () =>
 		Effect.gen(function* () {
 			const names = [`Superset first ${yield* randomUuid}`, `Superset next ${yield* randomUuid}`];
-			const { frame, picker } = yield* startWorkoutWith(names, reducedMotion);
+			const { page, frame, picker } = yield* startWorkoutWith(names, reducedMotion);
 			yield* picker.waitFor({ state: "hidden" });
 			for (const name of names) {
 				const exercise = frame.getByRole("region", { name, exact: true });
-				for (let index = 1; index < 5; index += 1) {
+				for (let index = 1; index < 6; index += 1) {
 					yield* exercise.getByRole("button", { exact: true, name: "Add set" }).click();
 				}
 			}
@@ -108,6 +108,7 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
 			yield* supersets.getByRole("button", { exact: true, name: "Create superset" }).click();
 			yield* supersets.getByRole("button", { exact: true, name: "Done" }).click();
 			yield* supersets.waitFor({ state: "hidden" });
+			yield* page.setViewportSize({ width: 390, height: 550 });
 			for (let index = 1; index <= 2; index += 1) {
 				for (const [position, name] of names.entries()) {
 					const exercise = frame.getByRole("region", { name, exact: true });
@@ -124,12 +125,10 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
 						exact: true,
 						name: names[(position + 1) % names.length],
 					});
-					yield* waitInScrollBand(
-						next.getByRole("group", {
-							exact: true,
-							name: `Set ${position === 0 ? index : index + 1}`,
-						}),
-					);
+					const active = position === 0 ? index : index + 1;
+					for (const row of [active, active + 1]) {
+						yield* waitInScrollBand(next.getByRole("group", { exact: true, name: `Set ${row}` }));
+					}
 				}
 			}
 		}).pipe(PlaywrightSpawner.withBrowser),

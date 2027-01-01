@@ -38,7 +38,7 @@ const managedAssetBatchQuery = createRyotQuery<
 	readonly ManagedAssetResolution[]
 >(({ input, client }) => client.assets.resolve(input), { cancelOnUnmount: true });
 
-type ResolvedAsset = { readonly url: string; readonly refresh: () => void };
+export type ResolvedAsset = { readonly url: string; readonly refresh: () => void };
 
 const ManagedAssetContext = createContext<{
 	readonly keys: ReadonlySet<string>;

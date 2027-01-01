@@ -3,7 +3,7 @@ import { EntityArtWell } from "@ryot-io/plugin-ui-sdk/sync";
 import { type ComponentProps, useState } from "react";
 
 import { assetKey } from "./keys";
-import { useResolvedAsset } from "./provider";
+import { type ResolvedAsset, useResolvedAsset } from "./provider";
 
 type ArtWellProps = ComponentProps<typeof EntityArtWell>;
 
@@ -21,31 +21,29 @@ export function AssetArtWell({
 	if (asset === undefined || !resolved?.refresh) {
 		return <EntityArtWell {...art} url={resolved?.url} />;
 	}
-	return (
-		<ManagedArt art={art} url={resolved.url} key={assetKey(asset)} refresh={resolved.refresh} />
-	);
+	return <ManagedArt art={art} key={assetKey(asset)} resolution={resolved} />;
 }
 
 function ManagedArt({
 	art,
-	url,
-	refresh,
+	resolution,
 }: {
-	readonly url: string;
-	readonly refresh: () => void;
+	readonly resolution: ResolvedAsset;
 	readonly art: Omit<ArtWellProps, "url">;
 }) {
 	const [loaded, setLoaded] = useState<string>();
-	const [retried, setRetried] = useState(false);
+	const [failed, setFailed] = useState<ResolvedAsset>();
+	const { url, refresh } = resolution;
 	return (
 		<EntityArtWell
 			{...art}
 			url={loaded ?? url}
 			onImageLoad={setLoaded}
+			key={failed && failed !== resolution ? "retry" : "initial"}
 			onImageError={() => {
 				setLoaded(undefined);
-				if (!retried && (loaded === undefined || loaded === url)) {
-					setRetried(true);
+				if (!failed && (loaded === undefined || loaded === url)) {
+					setFailed(resolution);
 					refresh();
 				}
 			}}

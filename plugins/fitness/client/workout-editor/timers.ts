@@ -102,7 +102,7 @@ export const shiftCountdown = (
 		[key]: {
 			...current,
 			deadline: toIso(now + adjusted * 1000),
-			durationSeconds: current.durationSeconds + seconds,
+			durationSeconds: Math.max(current.durationSeconds, remaining) + seconds,
 			...(current.pausedRemainingSeconds === undefined ? {} : { pausedRemainingSeconds: adjusted }),
 		},
 	};

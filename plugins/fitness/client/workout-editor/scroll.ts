@@ -57,21 +57,26 @@ export function useEditorScroll(input: {
 				?.getBoundingClientRect();
 			const top = Math.max(viewport.top, header?.bottom ?? viewport.top);
 			const bottom = Math.min(viewport.bottom, dock?.top ?? viewport.bottom);
-			const context = elements.find(({ id }) => id === request.contextId)?.getBoundingClientRect();
+			const card = elements.find(({ id }) => id === request.contextId);
+			const context = card?.getBoundingClientRect();
 			const available = bottom - top - 32;
-			const nextRow = target.nextElementSibling;
-			const nextBottom = nextRow?.id.startsWith("set-")
-				? nextRow.getBoundingClientRect().bottom
-				: bounds.bottom;
-			const targetTop =
-				context !== undefined && bounds.bottom - context.top <= available
-					? context.top
-					: bounds.top;
+			let targetTop = bounds.top;
 			let targetBottom = bounds.bottom;
 			if (context !== undefined && context.height <= available) {
+				targetTop = context.top;
 				targetBottom = context.bottom;
-			} else if (nextBottom - targetTop <= available) {
-				targetBottom = nextBottom;
+			} else if (card && card !== target) {
+				const rows = [...card.querySelectorAll('[role="group"][id^="set-"]')].filter(
+					(row) => !row.closest("[inert]"),
+				);
+				const index = rows.indexOf(target);
+				const next = index === -1 ? undefined : rows[index + 1]?.getBoundingClientRect();
+				if (next && next.bottom - targetTop <= available) {
+					targetBottom = next.bottom;
+				}
+				if (context && targetBottom - context.top <= available) {
+					targetTop = context.top;
+				}
 			}
 			const sample = [targetTop, targetBottom, top, bottom]
 				.map((value) => value.toFixed(1))
