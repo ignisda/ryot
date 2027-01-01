@@ -18,13 +18,11 @@ harness and `bun dev` give the servers they start.
 
 ## Test Runner
 
-`bun run test` runs workspace host tests. Use filtered root-level Turbo runs for affected packages
-and select explicit e2e files through the e2e package script. Do not invoke `bun test` at the
+Do not invoke `bun test` at the
 repository root: client packages need the shared environment dispatcher and integration suites need
 parent-owned setup.
 
-Tests that need the provisioned database or the sandbox sidecar are integration tests, named
-`*.integration.test.ts`. `ryot-test` skips them; `ryot-test --integration` runs only them and sets
+`ryot-test` skips integration tests; `ryot-test --integration` runs only them and sets
 `RYOT_TEST_INTEGRATION`. Test support that provides the database or the live sidecar requires that
 variable through `requireIntegrationTest` or `integrationTestLayer` from
 `@ryot-io/testing/integration-test`, so a misnamed file fails with an instruction to rename it.

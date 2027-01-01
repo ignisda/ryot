@@ -4,7 +4,7 @@ API and browser integration tests run with Bun's native test runner and file iso
 
 ## Commands
 
-Do not run the entire e2e suite together. For final acceptance, run files separately so failures remain isolated:
+Name the files to run:
 
 ```bash
 bun turbo --filter=@ryot-io/e2e test:e2e -- '<file1>' '<file2>'
@@ -92,9 +92,9 @@ Up to six files, and no more than half the machine's available parallelism, shar
 
 System plugins are instance-wide, so installing, updating, or removing one on the shared backend marks every open page stale and covers it with the update prompt. The test launcher runs browser files and `src/api/kernel/pages` before other API files. API files may change system plugins on the shared backend. A file that changes system plugins while pages in other files may be open, or whose own pages must survive such changes, calls `runFileOnIsolatedServer` at module level; the helper points the file's fixture defaults at its own server. The launcher sets `E2E_PAGES_OPEN` for that group, and the test-support system plugin fixtures then fail at once on the shared backend instead of covering another file's open pages with the update prompt.
 
-Fixtures mirror ownership: generic platform fixtures live under `src/fixtures/kernel`, plugin-owned domain fixtures under `src/fixtures/plugins/<plugin>`, and cross-cutting harness code under `src/support`. There is no aggregate fixture barrel. Kernel suites that need plugin-owned schemas import that plugin fixture explicitly.
+Fixtures mirror ownership: generic platform fixtures live under `src/fixtures/kernel`, plugin-owned domain fixtures under `src/fixtures/plugins/<plugin>`, and cross-cutting harness code under `src/support`. Kernel suites that need plugin-owned schemas import that plugin fixture explicitly.
 
-Effect-native fixtures return effects. `it.live` supplies per-test `Scope` and the shared E2E services (HTTP client, Playwright spawner, child process spawner, plugin compilers) without `TestClock`; do not use `it.effect` for real-time waits. Scoped network resources use `Effect.acquireRelease`; `startFakeHttpServerScoped` closes its server with the test Scope. Bun hooks run Effect setup with the harness `runPromise`, which provides the same services, and await `stop()` cleanup. Wrap unavoidable third-party Promise APIs at fixture boundaries with typed `Effect.tryPromise` errors.
+Effect-native fixtures return effects. `it.live` supplies per-test `Scope` and the shared E2E services (HTTP client, Playwright spawner, child process spawner, plugin compilers) without `TestClock`. Scoped network resources use `Effect.acquireRelease`; `startFakeHttpServerScoped` closes its server with the test Scope. Bun hooks run Effect setup with the harness `runPromise`, which provides the same services, and await `stop()` cleanup. Wrap unavoidable third-party Promise APIs at fixture boundaries with typed `Effect.tryPromise` errors.
 
 E2E enforces the normal Effect async, HTTP, JSON, and platform rules. Keep local inline suppressions only where Playwright evaluates an async callback in the browser or an external API requires a Promise callback; state the boundary in the comment.
 
@@ -213,7 +213,7 @@ and plugin ID), shortcut key caps and the test user's data; month, weekday and l
 
 ## Capacity
 
-The shared harness uses at most six workers (no more than half the available parallelism), server resources fixed in `apps/server/src/main.test-support.ts` that plan ten sandbox slots, and PostgreSQL `max_connections=400`. Keep production Effect Cluster expiry behavior so recovery regressions remain visible. Do not raise worker, sandbox, or pool settings without fresh load evidence.
+The shared harness uses at most six workers (no more than half the available parallelism), server resources fixed in `apps/server/src/main.test-support.ts` that plan ten sandbox slots, and PostgreSQL `max_connections=400`. Keep production Effect Cluster expiry behavior so recovery regressions remain visible.
 
 Watch app-pool waits, cross-suite timeouts, connection ceilings, lock waits,
 stalled progress, and overlapping sandbox work.
