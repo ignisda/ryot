@@ -2,7 +2,7 @@ import ProKeyRegeneratedEmail from "@ryot-io/email-templates/emails/pro-key-rege
 import { UserId } from "@ryot-io/instance-contract/user";
 import { eq } from "drizzle-orm";
 import { Effect, Struct } from "effect";
-import { data, redirect, replace } from "react-router";
+import { createCookie, data, redirect, replace } from "react-router";
 import { $path } from "safe-routes";
 import { match } from "ts-pattern";
 
@@ -27,6 +27,13 @@ import {
 	getCustomerWithActivePurchases,
 	signOutCustomer,
 } from "./session.server";
+
+const checkoutCookie = createCookie("WebsiteCheckout", {
+	path: "/",
+	httpOnly: true,
+	sameSite: "lax",
+	maxAge: 60 * 10,
+});
 
 export const loadAccount = (request: Request) =>
 	Effect.gen(function* () {
@@ -54,7 +61,13 @@ export const loadAccount = (request: Request) =>
 		const available = getPrices(customerDetails.paymentProvider).filter(
 			(product) => !customer.purchases.some((p) => p.productType === product.type),
 		);
-		const checkoutId = new URL(request.url).searchParams.get("checkout_id");
+		const returnedId = new URL(request.url).searchParams.get("checkout_id");
+		const cookie = yield* fromPromise((): Promise<unknown> =>
+			checkoutCookie.parse(request.headers.get("cookie")),
+		);
+		const savedId = typeof cookie === "string" ? cookie : null;
+		const checkoutId = returnedId?.length ? returnedId : savedId;
+		const headers = new Headers();
 		if (checkoutId) {
 			const session = yield* fromPromise(() =>
 				getDb().query.checkoutSession.findFirst({
@@ -63,19 +76,38 @@ export const loadAccount = (request: Request) =>
 				}),
 			);
 			if (!session || !available.some((product) => product.type === session.productType)) {
-				return replace($path("/me"));
+				if (checkoutId === savedId) {
+					headers.set(
+						"Set-Cookie",
+						yield* fromPromise(() => checkoutCookie.serialize("", { maxAge: 0 })),
+					);
+				}
+				return replace($path("/me"), { headers });
+			}
+			if (checkoutId !== savedId) {
+				headers.set(
+					"Set-Cookie",
+					yield* fromPromise(() =>
+						checkoutCookie.serialize(checkoutId, {
+							secure: new URL(serverVariables.FRONTEND_URL).protocol === "https:",
+						}),
+					),
+				);
 			}
 		}
 		const isPurchaseInProgress = !!checkoutId;
-		return {
-			isCancelling,
-			customerDetails,
-			isPurchaseInProgress,
-			isSandbox: !!serverVariables.PADDLE_SANDBOX,
-			prices: isPurchaseInProgress ? [] : available,
-			clientToken: serverVariables.PADDLE_CLIENT_TOKEN,
-			paymentProvider: customerDetails.paymentProvider,
-		};
+		return data(
+			{
+				isCancelling,
+				customerDetails,
+				isPurchaseInProgress,
+				isSandbox: !!serverVariables.PADDLE_SANDBOX,
+				prices: isPurchaseInProgress ? [] : available,
+				clientToken: serverVariables.PADDLE_CLIENT_TOKEN,
+				paymentProvider: customerDetails.paymentProvider,
+			},
+			{ headers },
+		);
 	});
 
 const performAction = (request: Request) =>

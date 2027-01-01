@@ -227,7 +227,13 @@ websiteTest((test) => {
 				},
 			});
 			yield* fromPromise(() => page.goto(checkout.settings.successUrl));
-			yield* fromPromise(() => page.getByRole("main").getByRole("status").waitFor());
+			const status = page.getByRole("main").getByRole("status");
+			yield* fromPromise(() => status.waitFor());
+			yield* fromPromise(() => page.getByRole("link", { name: "Your account" }).click());
+			yield* fromPromise(() => page.waitForURL("**/me"));
+			yield* fromPromise(() => status.waitFor());
+			yield* fromPromise(() => page.reload());
+			yield* fromPromise(() => status.waitFor());
 			expect(yield* fromPromise(() => page.getByRole("button", { name: /^Choose / }).count())).toBe(
 				0,
 			);
