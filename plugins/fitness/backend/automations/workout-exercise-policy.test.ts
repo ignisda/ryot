@@ -115,7 +115,7 @@ const host = (hasMore = false, reads: Array<unknown> = []) =>
 		},
 	});
 
-it.effect("captures identities and roles for every occurrence from one taxonomy read", () =>
+it.effect("captures current taxonomy without overwriting the recorded tracking type", () =>
 	Effect.gen(function* () {
 		const reads: Array<unknown> = [];
 		const single = yield* input("create", { exerciseKind: "duration" });
@@ -134,11 +134,7 @@ it.effect("captures identities and roles for every occurrence from one taxonomy 
 				draft: {
 					properties: {
 						remove: [],
-						set: {
-							exerciseKind: "reps",
-							equipment: ["barbell"],
-							targets: [{ entityId: "chest", role: "secondary" }],
-						},
+						set: { equipment: ["barbell"], targets: [{ entityId: "chest", role: "secondary" }] },
 					},
 				},
 			},
@@ -193,7 +189,6 @@ it.effect("freezes every link of an exercise whose inline read was cut, in entit
 					properties: {
 						remove: [],
 						set: {
-							exerciseKind: "reps",
 							equipment: ["barbell", "rack"],
 							targets: [
 								{ role: null, entityId: "back" },
@@ -227,9 +222,7 @@ it.effect("freezes no links for an exercise the same change creates", () =>
 			action: "transform",
 			patch: {
 				resource: "event",
-				draft: {
-					properties: { remove: [], set: { targets: [], equipment: [], exerciseKind: "reps" } },
-				},
+				draft: { properties: { remove: [], set: { targets: [], equipment: [] } } },
 			},
 		});
 	}),

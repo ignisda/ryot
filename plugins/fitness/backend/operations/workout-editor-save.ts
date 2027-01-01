@@ -468,6 +468,8 @@ const validateWorkoutOccurrences = Effect.fn("validateWorkoutOccurrences")(funct
 	proAvailable: boolean,
 	host: ScriptHost,
 ) {
+	const repeatedFromId = data.target.kind === "create" ? data.target.repeatedFromId : undefined;
+	let remaining: undefined | Effect.Success<ReturnType<typeof readWorkoutOccurrences>>;
 	for (const occurrence of data.occurrences) {
 		const currentKind = exerciseKindOf(exercises.find(({ id }) => id === occurrence.exerciseId));
 		const sourceSets =
@@ -484,12 +486,26 @@ const validateWorkoutOccurrences = Effect.fn("validateWorkoutOccurrences")(funct
 			proAvailable,
 			host,
 		);
+		let occurrenceKind = sourceSets[0]?.set.exerciseKind ?? currentKind;
+		const requestedKind = occurrence.sets[0]?.exerciseKind ?? occurrenceKind;
+		if (repeatedFromId !== undefined && requestedKind !== occurrenceKind) {
+			remaining ??= yield* readWorkoutOccurrences(host, repeatedFromId);
+			const match = remaining.find(
+				(item) =>
+					item.entityId === occurrence.exerciseId && item.properties.exerciseKind === requestedKind,
+			);
+			if (!match) {
+				return yield* invalid("invalid-exercise-kind");
+			}
+			remaining = remaining.filter((item) => item !== match);
+			occurrenceKind = match.properties.exerciseKind;
+		}
 		for (const set of occurrence.sets) {
 			const original = baseline?.sets.find(({ id }) => id === set.eventId);
 			if (!proAvailable && set.note?.trim() && set.note !== original?.set.note) {
 				return yield* proRequired();
 			}
-			const kind = original?.set.exerciseKind ?? sourceSets[0]?.set.exerciseKind ?? currentKind;
+			const kind = original?.set.exerciseKind ?? occurrenceKind;
 			if (
 				kind !== set.exerciseKind ||
 				!jsonValueEquals(

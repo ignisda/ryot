@@ -130,7 +130,6 @@ export default defineAutomationPolicy({
 					return contextMissing;
 				}
 				return setDraftProperties("event", {
-					exerciseKind: exerciseKind.success,
 					equipment: links.equipment.map(({ id }) => id),
 					targets: links.targets.map(({ id, role }) => ({ entityId: id, role: role ?? null })),
 				});

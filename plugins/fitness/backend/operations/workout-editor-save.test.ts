@@ -212,6 +212,60 @@ const harness = (
 };
 
 describe("workout editor save", () => {
+	it.effect("keeps the recorded measurements of a repeated exercise after a catalog change", () =>
+		Effect.gen(function* () {
+			const source = yield* input();
+			assert(source.data.kind === "workout");
+			const [occurrence] = source.data.occurrences;
+			const set = occurrence?.sets[0];
+			assert(occurrence && set);
+			const reps: typeof set = { ...set, exerciseKind: "reps", measurements: { reps: 20 } };
+			const repeated = {
+				...occurrence,
+				clientId: "repeat",
+				sets: [reps, { ...reps, clientId: "added-set" }],
+			};
+			const recorded = {
+				...original,
+				properties: { reps: 12, setOrder: 0, occurrenceKey: 0, exerciseKind: "reps" },
+			};
+			const { host } = harness({ baseline: { ...baseline, sets: [recorded] } });
+			const data: typeof source.data = {
+				...source.data,
+				target: { kind: "create", repeatedFromId: entityId },
+				occurrences: [{ ...occurrence, sets: [{ ...set, clientId: "fresh" }] }, repeated],
+			};
+			const result = yield* run({ ...source, data }, host);
+			expect(result.changes.events.changes).toMatchObject([
+				{ properties: { exerciseKind: "reps_and_weight" } },
+				{ properties: { weight: 0, exerciseKind: "reps_and_weight" } },
+				{ properties: { exerciseKind: "reps" } },
+				{ properties: { reps: 20, exerciseKind: "reps" } },
+				{ properties: { reps: 20, exerciseKind: "reps" } },
+				{ eventSchemaSlug: "workout-completed" },
+			]);
+			const duplicate = {
+				...repeated,
+				clientId: "duplicate",
+				sets: [{ ...reps, clientId: "extra" }],
+			};
+			expect(
+				yield* Effect.flip(
+					save({ ...source, data: { ...data, occurrences: [repeated, duplicate] } }, host),
+				),
+			).toMatchObject(rejected("invalid-exercise-kind"));
+			for (const other of [
+				original,
+				{ ...recorded, entityId: EntityId.make("another-exercise") },
+			]) {
+				const unrelated = harness({ baseline: { ...baseline, sets: [other] } });
+				expect(yield* Effect.flip(save({ ...source, data }, unrelated.host))).toMatchObject(
+					rejected("invalid-exercise-kind"),
+				);
+			}
+		}),
+	);
+
 	it.effect("fails occurrence evidence that disagrees with its sets as a stale baseline", () =>
 		Effect.gen(function* () {
 			const occurrence: WorkoutEditorEvent = {

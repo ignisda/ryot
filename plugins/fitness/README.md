@@ -28,6 +28,12 @@ Provider refreshes own their canonical name and properties, including the source
 Existing workout sets retain their recorded `exerciseKind`; a provider correction does not rewrite
 historical set meaning or measurements.
 
+Repeating a workout keeps each exercise's recorded tracking type. When it differs from the current
+library entry, the editor save matches it to one unused occurrence of that exercise and type in
+the source workout. This works after reordering or changing the number of sets. New exercises use
+the current type. The occurrence policy captures current targets and equipment while leaving the
+recorded type intact for the event group to match against its sets.
+
 The daily `exercise-library` cron writes the Fitness Catalog targets and equipment and every Free
 Exercise DB exercise as global entities, then the links each of those exercises has. A link write is
 anchored on the exercise, because writing from the muscle would drop the links other exercises gained
