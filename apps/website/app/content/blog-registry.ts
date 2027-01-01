@@ -32,6 +32,8 @@ const posts: Record<string, BlogPost> = Object.fromEntries(
 	]),
 );
 
+export const blogSlugs = Object.keys(posts);
+
 export function getBlogPost(slug: string | undefined) {
 	return slug && Object.hasOwn(posts, slug) ? posts[slug] : undefined;
 }
