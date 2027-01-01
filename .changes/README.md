@@ -1,12 +1,21 @@
 # Release-note fragments
 
-Every pull request that changes what Ryot ships adds one Markdown file here per change it makes to
-what people see or must do. A release collects the fragments into its notes, so this text is what
-users, administrators and plugin developers read. A pull request that changes nothing they would
-notice, such as a refactor, test or documentation change, carries the `no-release-note` label
-instead. The `Release Note` workflow enforces one or the other; run
-`bun tooling/repository/release/release-note.ts origin/main`, naming the pull request's base branch, to check
-before opening it. `bun run check` validates every fragment and introduction. [Releasing](../tooling/repository/release/README.md) describes how fragments become release notes.
+A release collects these fragments into its notes, so users, administrators and plugin developers
+read this text. Whether a pull request adds one depends on what it changes:
+
+| Change                                                                     | What it needs                       |
+| -------------------------------------------------------------------------- | ----------------------------------- |
+| Something readers would notice in what a release ships                     | One Markdown file here per change   |
+| What a release ships, but nothing readers would notice, such as a refactor | The `no-release-note` label         |
+| Only the website, docs, tests or repository tooling                        | Nothing, and it must not add a file |
+
+A release ships the app, its plugins, image and Helm chart, the published packages, the browser
+extension and the Kodi add-on.
+
+The `Release Note` workflow enforces this. To check before opening the pull request, run
+`bun tooling/repository/release/release-note.ts origin/main`, naming its base branch. `bun run check` validates
+every fragment, introduction and release, including links to the docs.
+[Releasing](../tooling/repository/release/README.md) describes how fragments become release notes.
 
 To draft a release introduction, write Markdown in `.changes/introductions/<version>.md`, such as
 `.changes/introductions/11.0.0.md`. Omit front matter and headings, and use full URLs for links.
@@ -29,17 +38,16 @@ credits: [dquangpt]
 Uploads used by imports now require a session and are deleted once the import has run.
 ```
 
-| Field      | Required | Values                                                                                                                                                                                                                                    |
-| ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`     | Yes      | `breaking` (needs a major release), `security`, `deprecation` (something will be removed or become required later), `feature` (new or improved behavior), `fix`                                                                         |
-| `audience` | No       | `users` (default), `admins` for people who run an instance (configuration, deployment, images, the Helm chart), `developers` for people building on Ryot (plugin SDKs and CLI, the HTTP API, MCP)                                       |
-| `action`   | No       | `before-upgrade` or `after-upgrade` when the reader must do something, such as set an environment variable, take a backup, run a job, or reinstall the app                                                                              |
-| `advisory` | No       | The `GHSA-…` identifier of the repository security advisory, only on `security` notes                                                                                                                                                    |
-| `credits`  | No       | GitHub usernames, without `@`, of the people who reported or contributed the change                                                                                                                                                       |
+| Field      | Required | Values                                                                                                                                                                                                                              |
+| ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`     | Yes      | `breaking` (an existing setup, data or API stops working until the reader acts; needs a major release), `security`, `deprecation` (something will be removed or become required later), `feature` (new or improved behavior), `fix` |
+| `audience` | No       | `users` (default), `admins` for people who run an instance (configuration, deployment, images, the Helm chart), `developers` for people building on Ryot (plugin SDKs and CLI, the HTTP API, MCP)                                   |
+| `action`   | No       | `before-upgrade` or `after-upgrade` when the reader must do something, such as set an environment variable, take a backup, run a job, or reinstall the app                                                                          |
+| `advisory` | No       | The `GHSA-…` identifier of the repository security advisory, only on `security` notes                                                                                                                                               |
+| `credits`  | No       | GitHub usernames, without `@`, of the people who reported or contributed the change                                                                                                                                                 |
 
-A note about a vulnerability that isn't public yet never goes in a public pull request. Report it as
-[`SECURITY.md`](../SECURITY.md) describes; it ships through a
-[security release](../tooling/repository/release/README.md#security-releases).
+A vulnerability that isn't public yet gets its note in a
+[security release](../tooling/repository/release/README.md#security-releases), never here.
 
 Write the text for the reader, not the code:
 
@@ -52,6 +60,5 @@ Write the text for the reader, not the code:
   release pull request combines and rewords them as a set.
 - Leave out pull request and issue numbers or links, commit hashes, `@` mentions, internal names
   and advisory links; the release adds advisory links and `credits`, and links the full diff.
-  `bun run check` rejects all of these except internal names.
 - Mark paid features with `[PRO]` and unfinished ones with `[BETA]`. Images are allowed. Headings
   are not, because the release notes group fragments under their own headings.

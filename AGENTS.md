@@ -1,6 +1,6 @@
 # Ryot Change Guidelines
 
-Before editing in a directory, read every `AGENTS.md` between it and the repository root. READMEs own architecture, protocols and runbooks; [`ARCHITECTURE.md`](ARCHITECTURE.md) maps each workspace to its responsibility. Keep `AGENTS.md` files to stable rules the code and checks don't show; children don't repeat parents.
+Before editing in a directory, read every `AGENTS.md` between it and the repository root. READMEs own architecture, protocols and runbooks; [`ARCHITECTURE.md`](ARCHITECTURE.md) maps each workspace to its responsibility. State each instruction in one place and link to it from elsewhere. `AGENTS.md` files hold stable rules the code and checks don't show; children don't repeat parents, and READMEs explain how things work without repeating the rules.
 
 ## Approach
 
@@ -32,7 +32,7 @@ Before editing in a directory, read every `AGENTS.md` between it and the reposit
 
 - Read the [copy and UI guide](apps/docs/src/content/docs/plugins/authoring/copy-and-ui.md) before changing any text or screen. Text describes the person's task, never the machinery.
 - Build kernel client and plugin UI from UI SDK primitives, theme tokens and `AppIcon` sizes.
-- Compose text with ICU arguments or locale formatters, never string joins. Change only the English catalog; `.agents/skills/translate` updates the other languages before a release.
+- Change only the English catalog; `.agents/skills/translate` updates the other languages before a release.
 
 ## Tests
 
@@ -46,9 +46,11 @@ Before editing in a directory, read every `AGENTS.md` between it and the reposit
 1. Do branch work in its own worktree. If your tools can move this session there, do that before the first edit, so the person sees the right branch and changes. Don't move for throwaway checkouts.
 2. While working, run one package's tasks with root-level `bun turbo run check test --filter=<package>`. Pass no extra arguments and don't force reruns, so results stay cached. Test suites wait for each other across worktrees, so a quiet run may only be waiting. `check` only verifies; `fix` formats.
 3. If a review is requested, reviewers only read and report. Address the findings once, without another round.
-4. Add a release-note fragment for changes people running or building on Ryot would notice, following [`.changes/README.md`](.changes/README.md). Otherwise the pull request carries the `no-release-note` label.
+4. Follow [`.changes/README.md`](.changes/README.md) on whether the change needs a release note.
 5. When people can see or use the change in the app, try it with `.agents/skills/verify` and show the screenshots.
 6. After a code change is complete, run `.agents/skills/codebase-cleanup` in the main session.
 7. Finish with `bun run validate`, which checks and unit tests everything the branch affects. Then run `test:integration` for the packages whose database or sandbox behavior changed, and only the affected e2e files, never the whole suite. Leave benchmarks to their nightly workflow. Report the results.
+
+When a check or test already fails on `main`, fix its cause in the same pull request as a separate commit, and say so.
 
 Re-run a failed CI job once, and only when its log shows a timeout and no assertion failure; report the re-run and investigate every other failure.

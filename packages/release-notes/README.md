@@ -10,8 +10,7 @@ describes fragments for authors, and [releasing](../../tooling/repository/releas
   then entries for developers, then the rest by kind. Each entry lists its advisory and credits.
   The GitHub release uses level-two section headings; the docs changelog nests them under versions.
 - `sections` groups entries into the sections every rendering uses, in order. `inAppRelease` keeps
-  the introduction and the `users` entries except those marked `before-upgrade` and fixes that need
-  no action. It includes each entry's advisory and credits. Those entries reach the client as English Markdown, the one
+  what the app shows, with each entry's advisory and credits. Those entries reach the client as English Markdown, the one
   exception to the rule that user-facing text crosses boundaries as a `Message`: notes are written
   once per release and not translated, like the documentation. Section headings are kernel messages.
 - `version` works out, for release tags read with `parseVersion` from
