@@ -23,17 +23,12 @@ Run this pass yourself in the main session; do not delegate it. The root `AGENTS
 
 ## Candidates
 
-- Compatibility paths, bridges, fallbacks, adapters, version-labelled names, and old code paths the work replaced.
-- Comments that restate code, narrate history ("now", "previously", "moved from"), or refer to tasks or plans, including task-tagged TODOs.
-- Lint suppressions, casts, and non-null assertions that a real fix removes.
-- Re-exports and aliases of another module's symbols, and exports used only inside their own module.
-- Hand-written types that mirror a schema, recipe result, or contract type.
-- Consumers that parse `RowItem` values instead of using recipe decoders.
-- Duplicated helpers, predicates, validation, and test fixtures that express the same rule.
-- Functions, endpoints, repository methods, files, and package dependencies left unused.
-- Test-only accessors on production code, mocks and spies, tests of old behavior, redundant negative cases, and schema checks.
+Everything the root `AGENTS.md` rules out, and:
+
+- Comments and docs that narrate history ("now", "previously", "moved from"), name removed or renamed code, or refer to tasks or plans, including task-tagged TODOs.
+- Functions, exports, endpoints, repository methods, files, and package dependencies left unused outside their own module.
+- Test-only accessors on production code, tests of old behavior, and redundant negative cases.
 - Temporary logging, diagnostics, `.only` or `.skip`, sleeps, enlarged timeouts, scratch files, and benchmark output.
-- Documentation and `AGENTS.md` text that names removed or renamed code or records history.
 
 ## Readability
 
