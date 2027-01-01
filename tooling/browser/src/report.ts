@@ -524,7 +524,7 @@ export const findChangedRegion = (
 		: { y: down.from, x: across.from, height: down.share, width: across.share };
 };
 
-/** The first and last frame, the first after each thing to look at, then those that changed most. */
+/** The first and last frame, the first after each problem, then each check, then the largest changes. */
 export const chooseFrames = <Frame extends DrawnFrame>(
 	frames: ReadonlyArray<Frame>,
 	findings: ReadonlyArray<Finding>,
@@ -538,13 +538,16 @@ export const chooseFrames = <Frame extends DrawnFrame>(
 			distinct.push({ frame, change });
 		}
 	}
-	const important = new Set([
+	const flagged = sortBy(
+		findings.filter(({ level }) => level !== "ok"),
+		({ level }) => (level === "problem" ? 0 : 1),
+	);
+	const wanted = new Set([
 		distinct[0],
 		distinct.at(-1),
-		...findings
-			.filter(({ level }) => level !== "ok")
-			.map(({ time }) => distinct.find(({ frame }) => frame.time >= time)),
+		...flagged.map(({ time }) => distinct.find(({ frame }) => frame.time >= time)),
 	]);
+	const important = new Set([...wanted].slice(0, limit));
 	const rest = new Set(
 		sortBy(
 			distinct.filter((entry) => !important.has(entry)),

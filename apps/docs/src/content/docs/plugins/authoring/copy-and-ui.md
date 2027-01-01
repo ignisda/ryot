@@ -233,7 +233,7 @@ short highlight when a value settles.
   menus, 150 ms for dialogs, 250 ms for sheets, and no bounce.
 - Unless the person asked for reduced motion, nothing they are looking at appears, disappears or
   changes size in a single frame. That includes an edit form that takes the place of the buttons
-  that opened it.
+  that opened it. Only the content of another tab may change at once.
 - When one thing takes another's place, the old one is gone before the new one shows. Two half-faded
   sets of controls on top of each other read as a fault.
 - Keep content you already have on screen while it refreshes. A placeholder is only for the first

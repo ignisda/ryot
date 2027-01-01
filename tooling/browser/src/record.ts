@@ -57,6 +57,7 @@ export const recordMotion = <A, E, R>(page: Playwright.Page, action: Effect.Effe
 		const isUnfinished = page
 			.evaluate(() => document.body.innerText.trim() === "")
 			.pipe(
+				Effect.timeout("500 millis"),
 				Effect.orElseSucceed(() => true),
 				Effect.map(
 					(isEmpty) =>

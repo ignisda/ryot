@@ -143,21 +143,19 @@ const findActivePage = Effect.fn(function* (name: string, browser: Playwright.Br
 			Effect.gen(function* () {
 				const chrome = yield* page.use((raw) => raw.context().newCDPSession(raw));
 				const { targetInfo } = yield* Effect.promise(() => chrome.send("Target.getTargetInfo"));
-				return { page, chrome, id: targetInfo.targetId };
-			}),
+				return targetInfo.targetId === activeId ? [{ page, chrome }] : [];
+			}).pipe(Effect.catchCause(() => Effect.succeed([]))),
 	);
-	return pages.find(({ id }) => id === activeId);
+	return pages.flat()[0];
 });
 
-const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
-	const print = args.includes("--json") ? Console.error : Console.log;
+const startWatching = Effect.fn(function* (name: string) {
 	const browser = yield* connect(name);
 	const active = yield* findActivePage(name, browser);
 	if (!active) {
-		return yield* pass(name, args);
+		return undefined;
 	}
 	const { page, chrome } = active;
-
 	const screenshots: Screenshot[] = [];
 	chrome.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
 		screenshots.push({ image: data, time: (metadata.timestamp ?? 0) * 1000 });
@@ -173,6 +171,17 @@ const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
 		}),
 	);
 	yield* Effect.sleep("150 millis");
+	return { page, screen, browser, screenshots };
+});
+
+const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
+	const print = args.includes("--json") ? Console.error : Console.log;
+	const watched = yield* startWatching(name).pipe(Effect.catchCause(() => Effect.undefined));
+	if (!watched) {
+		yield* Console.error("The page can't be watched, so this action has no motion report.");
+		return yield* pass(name, args);
+	}
+	const { page, screen, browser, screenshots } = watched;
 	const motion = yield* recordMotion(page, pass(name, args));
 	const { end, start, places, recordings, isUnfinished, result: exitCode } = motion;
 	if (exitCode !== 0) {
@@ -182,7 +191,9 @@ const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
 	const describe = Effect.gen(function* () {
 		const studio = yield* openStudio(browser);
 		const ordered = sortBy(screenshots, ({ time }) => time);
-		const frames = yield* readPixels(studio, ordered);
+		const atRest = ordered.findLastIndex(({ time }) => time <= start);
+		const shown = ordered.slice(Math.max(0, atRest));
+		const frames = yield* readPixels(studio, shown);
 		const findings = describeMotion({ end, start, frames, places, recordings });
 		if (findings.length === 0 && chooseFrames(frames, findings, 2).length < 2) {
 			yield* print("Motion: nothing on screen changed.");
@@ -194,7 +205,7 @@ const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
 			screen,
 			frames,
 			findings,
-			screenshots: ordered,
+			screenshots: shown,
 			title: args.join(" "),
 			nothingFound:
 				"No menu, dialog or sheet was seen opening or closing, and nothing jumped. The frames show what changed.",
