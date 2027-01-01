@@ -56,44 +56,16 @@ address, database and sign-in details are in `tmp/dev.json`. It uses the admin t
 and assistant keys from the main checkout's `apps/server/.env`, ignores the rest of that file and sends no
 notifications.
 
-| Command               | What it does                                                                 |
-| --------------------- | ---------------------------------------------------------------------------- |
-| `bun dev --copy-data` | Fills a new worktree with the main checkout's data instead of the sample one |
-| `bun run dev:reset`   | Deletes this worktree's data. The next `bun dev` starts fresh                |
-| `bun run dev:clean`   | Deletes the data of worktrees you have removed                               |
+| Command                                                    | What it does                                                  |
+| ---------------------------------------------------------- | ------------------------------------------------------------- |
+| `bun turbo run check test --filter=@ryot-io/kernel-client` | Checks and unit tests one workspace, here the client          |
+| `bun run fix`                                              | Applies lint fixes and formatting                             |
+| `bun run generate`                                         | Refreshes generated sources, which the other commands also do |
+| `bun run validate`                                         | Checks and unit tests everything your branch affects          |
 
-:::caution
-Copied data includes connected integrations, and the worktree runs them too.
-:::
-
-### Optional: traces and metrics
-
-Start the observability services and point the server at the collector:
-
-```bash
-docker compose -f infrastructure/development/docker-compose.yml --profile observability up -d
-```
-
-Then add `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` to `apps/server/.env` in the main
-checkout. Leave that setting out when the collector is not running.
-
-## Validate your changes
-
-Use a Turbo filter for the workspace you are editing. For example, to check the client and
-then run its unit tests, use these commands from the root.
-
-```bash
-bun turbo run check --filter=@ryot-io/kernel-client
-bun turbo run test --filter=@ryot-io/kernel-client
-```
-
-Use `bun run fix` to apply lint fixes and formatting. Turbo prepares the required generated
-sources for workspace commands. Run `bun run generate` to refresh them separately.
-
-Before submitting, run `bun run validate`. It compares your branch with `origin/main`, then checks and
-unit tests every workspace your changes affect, including uncommitted ones. It also covers
-repository-wide rules such as message references, package metadata and import boundaries. It ends by
-naming the affected workspaces with database or sandbox tests, which it leaves to you.
+`bun run validate` compares your branch with `origin/main` and includes uncommitted changes. It also
+checks repository-wide rules such as import boundaries, and ends by naming the affected workspaces
+with database or sandbox tests, which it leaves to you.
 
 ## Pull requests
 
@@ -101,10 +73,9 @@ Every pull request is checked automatically: CI builds the Linux image and runs 
 parts of the repository your change touches. A maintainer can publish a preview image of your pull
 request once these checks pass.
 
-If your change is something people using, running or building on Ryot would notice, add a
-release-note fragment as described in
-[`.changes/README.md`](https://github.com/ignisda/ryot/blob/main/.changes/README.md). It becomes
-part of the [changelog](/changelog). A maintainer labels the other pull requests `no-release-note`.
+[`.changes/README.md`](https://github.com/IgnisDa/ryot/blob/main/.changes/README.md) says whether your
+change needs a release note, which becomes part of the [changelog](/changelog). A maintainer adds
+the label if it needs one.
 
 ## Contributor License Agreement
 
