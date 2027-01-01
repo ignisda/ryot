@@ -1,7 +1,15 @@
 import { CheckoutEventNames, type Paddle } from "@paddle/paddle-js";
 import { Effect } from "effect";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Form, useFetcher, useLoaderData, useRevalidator, useSearchParams } from "react-router";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+	Form,
+	Link,
+	useFetcher,
+	useLoaderData,
+	useRevalidator,
+	useSearchParams,
+} from "react-router";
+import { $path } from "safe-routes";
 import { withQuery } from "ufo";
 
 import { loadAccount, updateAccount } from "~/features/account/account.server";
@@ -22,7 +30,7 @@ export const meta = () => {
 
 type AccountData = Route.ComponentProps["loaderData"];
 
-const Notice = (props: { body: string; title: string }) => {
+const Notice = (props: { title: string; body: ReactNode }) => {
 	const revalidator = useRevalidator();
 	return (
 		<div role="status" className="notice">
@@ -41,22 +49,42 @@ const Notice = (props: { body: string; title: string }) => {
 	);
 };
 
-const AccountNotices = (props: { account: AccountData }) => (
-	<>
-		{props.account.isPurchaseInProgress ? (
+const PurchaseConfirmation = () => {
+	const { revalidate } = useRevalidator();
+	const [delayed, setDelayed] = useState(false);
+	useEffect(() => {
+		const refresh = Effect.promise(revalidate);
+		const polling = Effect.runFork(
+			Effect.gen(function* () {
+				for (let attempt = 0; attempt < 30; attempt++) {
+					yield* Effect.sleep("2 seconds");
+					yield* refresh;
+				}
+				setDelayed(true);
+			}),
+		);
+		return () => polling.interruptUnsafe();
+	}, [revalidate]);
+
+	if (delayed) {
+		return (
 			<Notice
-				title="We're confirming your purchase."
-				body="This can take a minute. Refresh to see your plan."
+				title="Confirmation is taking longer than usual."
+				body={
+					<>
+						You don't need to check out again. Refresh to check your plan or{" "}
+						<Link to={$path("/support")}>contact support</Link>.
+					</>
+				}
 			/>
-		) : null}
-		{props.account.isCancelling ? (
-			<Notice
-				title="We're processing your cancellation."
-				body="This can take a minute. Refresh to see the change."
-			/>
-		) : null}
-	</>
-);
+		);
+	}
+	return (
+		<p role="status" className="lede">
+			Your plan will appear here automatically. You don't need to check out again.
+		</p>
+	);
+};
 
 const SignOut = () => (
 	<Form method="POST" action={withQuery(".", { intent: "logout" })}>
@@ -284,6 +312,7 @@ export default function Page() {
 	const [paddle, setPaddle] = useState<Paddle>();
 	const account = useLoaderData<typeof loader>();
 	const { customerDetails } = account;
+	const accountTitle = customerDetails.purchases.length ? "Your account" : "Choose a plan";
 	const paddleCustomerId = customerDetails.paddleCustomerId;
 	useEffect(finishSignIn, []);
 	useEffect(() => {
@@ -405,13 +434,19 @@ export default function Page() {
 			<div className="wrap">
 				<div className="page-head">
 					<h1 className="page-title">
-						{customerDetails.purchases.length ? "Your account" : "Choose a plan"}
+						{account.isPurchaseInProgress ? "Confirming your purchase…" : accountTitle}
 					</h1>
-					<p className="lede">
+					{account.isPurchaseInProgress ? <PurchaseConfirmation /> : null}
+					<p className={account.isPurchaseInProgress ? "small" : "lede"}>
 						You're signed in as <b>{customerDetails.email}</b>.
 					</p>
 				</div>
-				<AccountNotices account={account} />
+				{account.isCancelling ? (
+					<Notice
+						title="We're processing your cancellation."
+						body="This can take a minute. Refresh to see the change."
+					/>
+				) : null}
 				{checkout && "error" in checkout ? <p role="alert">{checkout.error}</p> : null}
 				{customerDetails.purchases.map((purchase) => (
 					<AccountDetails key={purchase.id} account={account} purchase={purchase} />

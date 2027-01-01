@@ -98,8 +98,8 @@ const polarCheckoutFor = Effect.fn(function* (
 		customer_email: customer.email,
 		external_customer_id: customer.id,
 		customer_id: customer.polarCustomerId ?? undefined,
-		success_url: `${getServerVariables().FRONTEND_URL}/me`,
 		products: [productId, ...products.filter((id) => id !== productId)],
+		success_url: `${getServerVariables().FRONTEND_URL}/me?checkout_id={CHECKOUT_ID}`,
 	});
 	if (result.status === "open") {
 		return { id: result.id, url: result.url };

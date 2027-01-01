@@ -2,7 +2,8 @@ import ProKeyRegeneratedEmail from "@ryot-io/email-templates/emails/pro-key-rege
 import { UserId } from "@ryot-io/instance-contract/user";
 import { eq } from "drizzle-orm";
 import { Effect, Struct } from "effect";
-import { data, redirect } from "react-router";
+import { data, redirect, replace } from "react-router";
+import { $path } from "safe-routes";
 import { match } from "ts-pattern";
 
 import * as schema from "~/drizzle/schema.server";
@@ -58,17 +59,28 @@ export const loadAccount = (request: Request) =>
 		const available = getPrices(customerDetails.paymentProvider).filter(
 			(product) => !customer.purchases.some((p) => p.productType === product.type),
 		);
-		const pending = (product: (typeof available)[number]) =>
-			getPurchaseInProgress(customerDetails.id, product.type);
-		const isPurchaseInProgress = available.some(pending);
+		const checkoutId = new URL(request.url).searchParams.get("checkout_id");
+		if (checkoutId) {
+			const session = yield* fromPromise(() =>
+				getDb().query.checkoutSession.findFirst({
+					columns: { productType: true },
+					where: { id: checkoutId, provider: "polar", customerId: customer.id },
+				}),
+			);
+			if (!session || !available.some((product) => product.type === session.productType)) {
+				return replace($path("/me"));
+			}
+		}
+		const isPurchaseInProgress =
+			!!checkoutId || available.some((product) => getPurchaseInProgress(customer.id, product.type));
 		return {
 			isCancelling,
 			customerDetails,
 			isPurchaseInProgress,
 			isSandbox: !!serverVariables.PADDLE_SANDBOX,
+			prices: isPurchaseInProgress ? [] : available,
 			clientToken: serverVariables.PADDLE_CLIENT_TOKEN,
 			paymentProvider: customerDetails.paymentProvider,
-			prices: available.filter((product) => !pending(product)),
 		};
 	});
 
