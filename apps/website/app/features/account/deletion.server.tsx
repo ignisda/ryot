@@ -185,7 +185,7 @@ export const startDeletions = Effect.gen(function* () {
 		Effect.forkChild,
 	);
 	return yield* resumeRequests.pipe(Effect.delay("30 seconds"), Effect.forever);
-}).pipe(Effect.forkDetach);
+}).pipe(Effect.forkScoped);
 
 export const deletionPage = Effect.fn(function* (request: Request) {
 	const url = new URL(request.url);

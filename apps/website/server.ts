@@ -6,7 +6,7 @@ import express, { json, static as serveStatic } from "express";
 import morgan from "morgan";
 import type { ServerBuild } from "react-router";
 
-import type { startWebsite, submitFeedback, submitReport } from "./app/entry.server";
+import type { runWebsite, submitFeedback, submitReport } from "./app/entry.server";
 
 process.env.NODE_ENV ??= "production";
 
@@ -24,23 +24,22 @@ if (!isServerBuild(build)) {
 	throw new Error(`${buildPath} is not a React Router server build`);
 }
 
-const hasStartup = (
+const hasWebsite = (
 	entry: ServerBuild["entry"]["module"],
 ): entry is ServerBuild["entry"]["module"] & {
+	runWebsite: typeof runWebsite;
 	submitReport: typeof submitReport;
-	startWebsite: typeof startWebsite;
 	submitFeedback: typeof submitFeedback;
 } =>
 	"submitFeedback" in entry &&
 	typeof entry.submitFeedback === "function" &&
 	"submitReport" in entry &&
 	typeof entry.submitReport === "function" &&
-	"startWebsite" in entry &&
-	typeof entry.startWebsite === "function";
-if (!hasStartup(build.entry.module)) {
-	throw new Error("Missing website startup");
+	"runWebsite" in entry &&
+	typeof entry.runWebsite === "function";
+if (!hasWebsite(build.entry.module)) {
+	throw new Error("Missing website entry points");
 }
-await build.entry.module.startWebsite();
 const app = express();
 
 app.disable("x-powered-by");
@@ -115,10 +114,29 @@ app.all("/{*splat}", createRequestHandler({ build, mode: process.env.NODE_ENV })
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
-const server = app.listen(port, host, () => {
-	console.log(`[website] Listening on ${host}:${port}`);
-});
-
-for (const signal of ["SIGTERM", "SIGINT"]) {
-	process.once(signal, () => server.close());
-}
+await build.entry.module.runWebsite(
+	Effect.callback<void>((resume) => {
+		const server = app.listen(port, host, (error) => {
+			if (error) {
+				resume(Effect.die(error));
+				return;
+			}
+			process.once("SIGTERM", shutdown);
+			process.once("SIGINT", shutdown);
+			console.log(`[website] Listening on ${host}:${port}`);
+		});
+		// A connection busy at shutdown can become idle after Bun's initial sweep.
+		server.on("request", (_request, response) => {
+			response.once("close", () => {
+				if (!server.listening) {
+					server.closeIdleConnections();
+				}
+			});
+		});
+		function shutdown() {
+			process.off("SIGTERM", shutdown);
+			process.off("SIGINT", shutdown);
+			server.close((error) => resume(error ? Effect.die(error) : Effect.void));
+		}
+	}),
+);

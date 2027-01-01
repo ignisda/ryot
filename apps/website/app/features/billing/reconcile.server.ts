@@ -64,5 +64,5 @@ const reconcileSubscriptions = Effect.fn(function* () {
 export const startReconciliation = reconcileSubscriptions().pipe(
 	Effect.catchCause((cause) => Effect.logError("Subscription reconciliation failed", { cause })),
 	Effect.repeat(Schedule.spaced("6 hours")),
-	Effect.forkDetach,
+	Effect.forkScoped,
 );

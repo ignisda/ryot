@@ -63,5 +63,5 @@ export const startReportCleanup = fromPromise(() =>
 ).pipe(
 	Effect.catch(() => Effect.logError("Report expiration failed")),
 	Effect.repeat(Schedule.spaced("1 hour")),
-	Effect.forkDetach,
+	Effect.forkScoped,
 );

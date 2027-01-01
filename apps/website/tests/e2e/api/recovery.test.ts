@@ -35,6 +35,34 @@ const failFirstUpdate = () => {
 };
 
 websiteTest((test) => {
+	test.effect("shutdown finishes an in-flight billing webhook and exits cleanly", () =>
+		Effect.gen(function* () {
+			const site = yield* startWebsite({
+				keyUpdate: (): Effect.Effect<Response> =>
+					Effect.sync(() => {
+						site.process.kill("SIGTERM");
+						return Response.json({ data: {}, meta: { requestId: "shutdown" } });
+					}),
+			});
+			const { sale, customerId } = yield* subscription(site);
+			expect((yield* deliverPaddleEvent(site.origin, sale)).status).toBe(200);
+			yield* site.giveLegacyProKey(customerId, "key_shutdown");
+			const eventId = yield* randomUuid;
+			const response = yield* deliverPaddleEvent(site.origin, {
+				...sale,
+				eventId,
+				status: "past_due",
+				updatedOn: "2027-01-02T00:00:00Z",
+			});
+			expect(response.status).toBe(200);
+			const exitCode = yield* Effect.promise(() => site.process.exited).pipe(
+				Effect.timeout("2 seconds"),
+			);
+			expect(exitCode).toBe(0);
+			expect(yield* site.completedEvent(eventId)).toMatchObject({ pending: null });
+		}),
+	);
+
 	test.effect(
 		"a signed cancellation settles an interrupted Cloud order during a provider outage once the instance confirms it",
 		() =>

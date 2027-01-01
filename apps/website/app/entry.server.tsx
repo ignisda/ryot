@@ -1,9 +1,10 @@
-import { Effect } from "effect";
+import { Effect, Scope } from "effect";
 import { isbot } from "isbot";
 import { renderToReadableStream } from "react-dom/server";
 import { type EntryContext, ServerRouter } from "react-router";
 
 import { startDeletions } from "~/features/account/deletion.server";
+import { closeCustomerLocks } from "~/features/billing/customer-lock.server";
 import { startReconciliation } from "~/features/billing/reconcile.server";
 import { receiveFeedback } from "~/features/feedback.server";
 import { receiveReport, startReportCleanup } from "~/features/reports.server";
@@ -11,18 +12,23 @@ import { startTicketCleanup } from "~/features/support/tickets.server";
 import { getDb } from "~/server/config.server";
 import { runMigrations } from "~/server/database.server";
 import { WebsiteFailure } from "~/server/effect.server";
-import { runPromise } from "~/server/runtime.server";
+import { disposeEffect, runPromise, websiteScope } from "~/server/runtime.server";
 
 export const submitFeedback = (body: unknown) => receiveFeedback(getDb(), body);
 export const submitReport = (body: unknown) => receiveReport(body);
-export const startWebsite = () =>
+export const runWebsite = (serve: Effect.Effect<void>) =>
 	runPromise(
-		runMigrations(getDb()).pipe(
-			Effect.andThen(startReconciliation),
-			Effect.andThen(startDeletions),
-			Effect.andThen(startReportCleanup),
-			Effect.andThen(startTicketCleanup),
-		),
+		Effect.gen(function* () {
+			const db = getDb();
+			yield* Effect.addFinalizer(() => Effect.promise(() => db.$client.end()));
+			yield* Effect.addFinalizer(() => closeCustomerLocks);
+			yield* runMigrations(db);
+			yield* startReconciliation;
+			yield* startDeletions;
+			yield* startReportCleanup;
+			yield* startTicketCleanup;
+			yield* serve;
+		}).pipe(Scope.provide(websiteScope), Effect.ensuring(disposeEffect)),
 	);
 
 if (import.meta.env.DEV) {

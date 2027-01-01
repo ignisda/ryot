@@ -5,6 +5,7 @@ import { HttpClient } from "effect/http";
 
 import type { TPlanTypes, TProductTypes } from "~/drizzle/schema.server";
 import { getServerVariables, paymentEnvironment } from "~/server/config.server";
+import { websiteScope } from "~/server/runtime.server";
 
 import type { initialConversion } from "./conversion";
 import type { PaymentEvent } from "./purchase";
@@ -39,6 +40,6 @@ export const reportConversion = Effect.fn(function* (
 		url: source ? `/checkout?${source}` : "/checkout",
 	}).pipe(
 		Effect.catchCause(() => Effect.logWarning("Conversion submission failed")),
-		Effect.forkDetach,
+		Effect.forkIn(websiteScope),
 	);
 });

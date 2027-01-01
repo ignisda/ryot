@@ -256,6 +256,9 @@ export const startWebsite = Effect.fn(function* (
 		giveCloudGrant,
 		insertPurchase,
 		giveLegacyProKey,
+		get process() {
+			return child;
+		},
 		expireClosedTickets: fromPromise(() => db.update(ticket).set({ updatedOn: new Date(0) })),
 		expireReports: fromPromise(() => db.update(responseReport).set({ created: new Date(0) })),
 		reportTotals: fromPromise(() =>

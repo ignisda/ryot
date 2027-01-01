@@ -101,7 +101,7 @@ export const startTicketCleanup = fromPromise(() =>
 ).pipe(
 	Effect.catch(() => Effect.logError("Support ticket cleanup failed")),
 	Effect.repeat(Schedule.spaced("1 hour")),
-	Effect.forkDetach,
+	Effect.forkScoped,
 );
 
 const ticketColumns = {

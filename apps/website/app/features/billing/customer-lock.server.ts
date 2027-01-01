@@ -7,6 +7,8 @@ import { fromPromise } from "~/server/effect.server";
 
 const getLocks = memoize(() => postgres(getServerVariables().DATABASE_URL, { max: 4 }));
 
+export const closeCustomerLocks = Effect.promise(() => getLocks().end());
+
 export const withCustomerLock = <A, E, R>(id: string, work: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
 		const context = yield* Effect.context<R>();
