@@ -3,7 +3,7 @@ export const releasePath = /^releases\/[^/]+\/_release\.md$/;
 const shippedPaths =
 	/^(kernel|plugins|packages)\/|^apps\/(server|browser-extension|kodi)\/|^infrastructure\/helm\/|^Dockerfile$/;
 const unshippedPaths =
-	/^(tooling|e2e|\.github|\.agents)\/|^apps\/(website|docs)\/|^packages\/product-facts\/|^plugins\/fixture\/|(^|\/)(fixtures|test-fixtures)\/|\.test(-support)?\.tsx?$|\.md$/;
+	/^(tooling|(cloud-)?e2e|\.github|\.agents)\/|^apps\/(website|docs)\/|^packages\/product-facts\/|^plugins\/fixture\/|(^|\/)(fixtures|test-fixtures)\/|\.test(-support)?\.tsx?$|\.md$/;
 
 type Changes = ReturnType<typeof parseNameStatus>;
 
