@@ -244,7 +244,7 @@ const describeJumps = (surface: Surface, start: number, end: number): ReadonlyAr
 
 /** Nobody sees the rest of a movement once the page hides the document around it. */
 const endWhenHidden = (surface: Surface, hiddenAt: null | number): Surface => {
-	if (hiddenAt === null) {
+	if (hiddenAt === null || (surface.removedAt !== null && surface.removedAt <= hiddenAt)) {
 		return surface;
 	}
 	const samples = surface.samples.filter(({ time }) => time <= hiddenAt);

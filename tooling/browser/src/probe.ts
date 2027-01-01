@@ -101,6 +101,8 @@ export function installMotionProbe() {
 	const animations: Array<{ time: number; duration: number }> = [];
 	const shifts: Array<{ time: number; score: number; moved: string[] }> = [];
 	const media = "img,svg,canvas,video,input";
+	const moving =
+		/^(opacity|transform|translate|scale|rotate|top|left|right|bottom|(max|min)?(width|height))$|^(inset|margin)/i;
 	const shiftType = "layout-shift";
 	const longestName = 40;
 	const longestList = 3;
@@ -477,14 +479,15 @@ export function installMotionProbe() {
 			}
 			activeAt = at(now);
 			faded.add(target);
-			const left = (duration - Number(animation.currentTime)) / Math.abs(animation.playbackRate);
-			endings.set(target, Math.max(endings.get(target) ?? 0, at(now + left)));
-			if (
-				!isOverlay(target) &&
-				!isEmpty(target) &&
-				effect instanceof KeyframeEffect &&
-				effect.getKeyframes().some((keyframe) => "opacity" in keyframe)
-			) {
+			const properties =
+				effect instanceof KeyframeEffect ? effect.getKeyframes().flatMap(Object.keys) : [];
+			if (properties.some((name) => moving.test(name))) {
+				const played = Number(animation.currentTime);
+				const left = animation.playbackRate < 0 ? played : duration - played;
+				const endsAt = at(now + left / Math.abs(animation.playbackRate));
+				endings.set(target, Math.max(endings.get(target) ?? 0, endsAt));
+			}
+			if (!isOverlay(target) && !isEmpty(target) && properties.includes("opacity")) {
 				fading.add(target);
 			}
 			if (!seen.has(animation)) {

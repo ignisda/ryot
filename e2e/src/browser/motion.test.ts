@@ -45,6 +45,17 @@ const screen = `
 				filters.animate([{ opacity: 1 }, { opacity: 0 }], 600);
 				setTimeout(() => filters.remove(), 200);
 			},
+			r: () => {
+				const filters = document.querySelector("[aria-label=Filters]");
+				const exit = filters.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+				exit.reverse();
+				exit.finished.then(() => filters.remove());
+			},
+			j: () => {
+				const filters = document.querySelector("[aria-label=Filters]");
+				filters.animate([{ color: "red" }, { color: "blue" }], 600);
+				filters.style.top = "500px";
+			},
 			p: () => {
 				const review = document.querySelector("iframe").contentDocument.querySelector("div");
 				review.animate([{ opacity: 1 }, { opacity: 0 }], 600).finished.then(() => review.remove());
@@ -95,6 +106,12 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 		]);
 		expect(yield* watch("o")).toEqual([
 			'problem: dialog "Filters" is cut off while it animates out',
+		]);
+		expect((yield* watch("r")).map((text) => text.replace(/ over .*/, ""))).toEqual([
+			'ok: dialog "Filters" animates out',
+		]);
+		expect(yield* watch("j")).toEqual([
+			'check: dialog "Filters" jumps in one frame while open (y 400→500)',
 		]);
 		expect(yield* watch("p")).toEqual([
 			'problem: dialog "Review" is cut off while it animates out',

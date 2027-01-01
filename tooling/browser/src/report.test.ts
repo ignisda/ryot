@@ -25,11 +25,16 @@ const slide = (from: number, positions: ReadonlyArray<number>): ReadonlyArray<Su
 		time: from + index * 17,
 	}));
 
-const judge = (surfaces: ReadonlyArray<Surface>, reducesMotion = false) =>
+const judge = (
+	surfaces: ReadonlyArray<Surface>,
+	reducesMotion = false,
+	hiddenAt: null | number = null,
+) =>
 	describeMotion({
 		end: 2000,
 		frames: [],
 		start: 1000,
+		places: new Map([[0, { hiddenAt, corner: null }]]),
 		recordings: [
 			{
 				surfaces,
@@ -75,9 +80,11 @@ describe("dialogs", () => {
 		});
 		expect(judge([leaving])).toEqual(['ok: dialog "Log" animates out over 55 ms (y 594→840)']);
 		const samples = leaving.samples.map((sample) => ({ ...sample, endsAt: 1220 }));
-		expect(judge([{ ...leaving, samples }])).toEqual([
-			'problem: dialog "Log" is cut off while it animates out, 145 ms before the end (y 594→840)',
-		]);
+		for (const hiddenAt of [null, 1100]) {
+			expect(judge([{ ...leaving, samples }], false, hiddenAt)).toEqual([
+				'problem: dialog "Log" is cut off while it animates out, 145 ms before the end (y 594→840)',
+			]);
+		}
 		expect(judge([surface(open, { removedAt: 1020, wasPresent: true })])).toEqual([
 			'problem: dialog "Log" pops out: it was removed in one frame, so no exit played',
 		]);
