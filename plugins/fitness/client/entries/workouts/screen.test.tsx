@@ -1,12 +1,12 @@
-import { afterEach, describe, expect } from "bun:test";
+import { afterEach, beforeEach, describe, expect } from "bun:test";
 
 import type {
 	AggregateResult,
 	RowsResult,
 	RyotQLResult,
 } from "@ryot-io/contract/modules/ryotql/language";
-import { testFormatters } from "@ryot-io/kernel-messages/testing";
 import {
+	createTestRyotClock,
 	disposePluginBridges,
 	mountPluginPage,
 	pluginContributor,
@@ -15,7 +15,6 @@ import {
 } from "@ryot-io/plugin-client-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { TimeZone } from "@ryot-io/plugin-kit/schema";
-import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import { encodeFilterParam } from "@ryot-io/ryotql-recipes/filters";
 import { assert } from "@ryot-io/testing/assert";
 import { it } from "@ryot-io/testing/effect-test";
@@ -31,9 +30,17 @@ import WorkoutsPage from "./screen";
 
 const serialize = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-afterEach(disposePluginBridges);
-const HOUR_MS = 3600000;
-const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR_MS).toISOString();
+let clock: ReturnType<typeof createTestRyotClock>;
+
+beforeEach(() => {
+	clock = createTestRyotClock();
+	return Promise.resolve(clock.setTime(Date.parse("2027-01-01T12:00:00.000Z")));
+});
+
+afterEach(() => {
+	disposePluginBridges();
+	return clock.dispose();
+});
 
 const rows = (items: RowsResult["items"], nextCursor: null | string = null): RowsResult => ({
 	items,
@@ -59,28 +66,28 @@ const listExercise = (id: string, name: string) => ({
 	]),
 });
 
-const listWorkout = (entityId: string, name: string, startedAt: string) => ({
-	name,
-	entityId,
-	startedAt,
+const listWorkout = {
 	setCount: 2,
+	name: "Legs",
 	volume: 1000,
+	entityId: "w1",
 	muscleCount: 2,
 	exerciseCount: 2,
 	personalBests: 1,
 	template: rows([]),
-	endedAt: startedAt,
 	processing: "ready",
 	activeDuration: 3600,
 	repeatedFromId: "prior",
 	previousTemplateWorkoutId: null,
-	comparisons: rows([{ id: "prior", volume: 800, startedAt: hoursAgo(24 * 7) }]),
+	endedAt: "2027-01-01T11:00:00.000Z",
+	startedAt: "2027-01-01T10:00:00.000Z",
+	comparisons: rows([{ id: "prior", volume: 800, startedAt: "2026-12-25T10:00:00.000Z" }]),
 	exercises: rows([listExercise("squat", "Back Squat"), listExercise("press", "Leg Press")]),
 	muscles: rows([
 		{ sets: 1, id: "quadriceps", name: "Quadriceps" },
 		{ sets: 0.5, id: "glutes", name: "Glutes" },
 	]),
-});
+};
 type Queries = ReturnType<typeof bindWorkoutRequest>["queries"];
 type Answers = {
 	readonly pro?: boolean;
@@ -105,12 +112,7 @@ const respond = (queries: Queries, answers: Answers) => {
 		return {
 			workouts:
 				answers.list?.(list.output.pagination.after) ??
-				rows([
-					{
-						...listWorkout("w1", "Legs", hoursAgo(1)),
-						processing: answers.projectionPending ? "pending" : "ready",
-					},
-				]),
+				rows([{ ...listWorkout, processing: answers.projectionPending ? "pending" : "ready" }]),
 		};
 	}
 
@@ -141,6 +143,7 @@ const openPage = (answers: Answers = {}, search = "") => {
 	const page = mountPluginPage(WorkoutsPage, {
 		entitlements,
 		catalogs: fitnessCatalogs,
+		bootstrap: clock.bootstrap,
 		location: routeLocation("/v/all-workouts", search),
 		userPreferences: { weekStart: 1, ratingScale: "hundred", timeZone: TimeZone.make("UTC") },
 		page: {
@@ -330,7 +333,7 @@ describe("all workouts page", () => {
 					"ExerciseSetsBest set",
 					"Back Squat1100 kg × 5",
 					"Leg Press1100 kg × 5",
-					`Repeated from ${formatDate(testFormatters, "dayMonth", hoursAgo(24 * 7), TimeZone.make("UTC"))}↑ 25% volume`,
+					"Repeated from Dec 25, 2026↑ 25% volume",
 				]),
 			);
 		}),
@@ -372,8 +375,7 @@ describe("all workouts page", () => {
 			const cursors: Array<string | undefined> = [];
 			const { page, answerPending } = openPage({
 				total: 3,
-				list: (after) =>
-					after === undefined ? rows([listWorkout("w1", "Legs", hoursAgo(1))], "older") : rows([]),
+				list: (after) => (after === undefined ? rows([listWorkout], "older") : rows([])),
 				ids: (after) => {
 					cursors.push(after);
 					return after === undefined
