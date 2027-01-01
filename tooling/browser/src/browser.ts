@@ -176,7 +176,10 @@ const startWatching = Effect.fn(function* (name: string) {
 
 const record = Effect.fn(function* (name: string, args: ReadonlyArray<string>) {
 	const print = args.includes("--json") ? Console.error : Console.log;
-	const watched = yield* startWatching(name).pipe(Effect.catchCause(() => Effect.undefined));
+	const watched = yield* startWatching(name).pipe(
+		Effect.timeout("5 seconds"),
+		Effect.catchCause(() => Effect.undefined),
+	);
 	if (!watched) {
 		yield* Console.error("The page can't be watched, so this action has no motion report.");
 		return yield* pass(name, args);

@@ -77,13 +77,15 @@ export const recordMotion = <A, E, R>(page: Playwright.Page, action: Effect.Effe
 				Effect.ignore,
 			),
 		);
-		yield* page.addInitScript(installMotionProbe);
+		// The action still has to run when a frame is gone or doesn't answer.
+		yield* Effect.ignore(page.addInitScript(installMotionProbe));
 		yield* page.frames.pipe(
 			Effect.flatMap(
-				Effect.forEach((frame) => Effect.ignore(frame.evaluate(installMotionProbe)), {
-					discard: true,
-					concurrency: "unbounded",
-				}),
+				Effect.forEach(
+					(frame) =>
+						frame.evaluate(installMotionProbe).pipe(Effect.timeout("1 second"), Effect.ignore),
+					{ discard: true, concurrency: "unbounded" },
+				),
 			),
 		);
 		// A page that goes away takes its measurements with it, so they are read while the action runs.
