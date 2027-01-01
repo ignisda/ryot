@@ -111,11 +111,13 @@ describe("user settings", () => {
 			const owner = yield* createAuthenticatedClient();
 			const other = yield* createAuthenticatedClient();
 			const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+			const beforeCreation = yield* Clock.currentTimeMillis;
 			const created = yield* owner.client.call((c) =>
 				c.account.createApiKey({
-					payload: { name: "Scripts", expiresInDays: 30, writeAccess: "unattended" },
+					payload: { name: "Scripts", expiresInDays: 1, writeAccess: "unattended" },
 				}),
 			);
+			const afterCreation = yield* Clock.currentTimeMillis;
 			const permanent = yield* owner.client.call((c) =>
 				c.account.createApiKey({
 					payload: { name: "Sync", expiresInDays: null, writeAccess: "none" },
@@ -147,10 +149,10 @@ describe("user settings", () => {
 				},
 			]);
 			expect(keys.find(({ id }) => id === permanent.id)?.expiresAt).toBeNull();
-			const expiresAt = keys.find(({ id }) => id === created.id)?.expiresAt;
-			expect(Date.parse(expiresAt ?? "") - (yield* Clock.currentTimeMillis)).toBeGreaterThan(
-				29 * 24 * 60 * 60 * 1000,
-			);
+			const expiresAt = Date.parse(keys.find(({ id }) => id === created.id)?.expiresAt ?? "");
+			const dayMs = 24 * 60 * 60 * 1000;
+			expect(expiresAt).toBeGreaterThanOrEqual(beforeCreation + dayMs);
+			expect(expiresAt).toBeLessThanOrEqual(afterCreation + dayMs);
 			expect((yield* getApiKeys(other.client)).items).toEqual([]);
 
 			const script = makeSession(owner.client.target, { "x-api-key": created.key });

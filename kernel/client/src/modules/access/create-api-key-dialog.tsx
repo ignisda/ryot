@@ -1,11 +1,23 @@
+import {
+	API_KEY_MAX_EXPIRY_DAYS,
+	CreateApiKeyBody,
+} from "@ryot-io/contract/modules/account/schemas";
 import type { WriteAccess } from "@ryot-io/contract/oauth";
 import { useT } from "@ryot-io/i18n/react";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { useRyotMutation, useRyotSchedule } from "@ryot-io/plugin-client-sdk/react";
-import { Button, CopyField, Dialog, Notice, SegmentedControl } from "@ryot-io/plugin-ui-sdk";
+import {
+	Button,
+	CopyField,
+	Dialog,
+	Field,
+	Notice,
+	Select,
+	TextField,
+} from "@ryot-io/plugin-ui-sdk";
 import { Form, useAppForm } from "@ryot-io/plugin-ui-sdk/form";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { type RefObject, useRef, useState } from "react";
 
 import { useShareAction } from "#/modules/device/share";
@@ -16,15 +28,19 @@ import { WriteAccessField } from "./write-access";
 const DAY_MS = 86_400_000;
 
 const expiryOptions = [
-	{ days: 30, value: "30", label: kernelMessage("client.access.expiry.days", { count: 30 }) },
-	{ days: 90, value: "90", label: kernelMessage("client.access.expiry.days", { count: 90 }) },
-	{ days: 365, value: "365", label: kernelMessage("client.access.expiry.years", { count: 1 }) },
-	{ days: null, value: "never", label: kernelMessage("client.access.expiry.never") },
+	{ value: "30", label: kernelMessage("client.access.expiry.days", { count: 30 }) },
+	{ value: "90", label: kernelMessage("client.access.expiry.days", { count: 90 }) },
+	{ value: "365", label: kernelMessage("client.access.expiry.years", { count: 1 }) },
+	{ value: "custom", label: kernelMessage("client.access.expiry.custom") },
+	{ value: "never", label: kernelMessage("client.access.expiry.never") },
 ] as const;
 
-type Expiry = (typeof expiryOptions)[number]["value"];
-
 type Created = { readonly key: string; readonly name: string };
+
+type Expiry = {
+	readonly customDays: string;
+	readonly option: (typeof expiryOptions)[number]["value"];
+};
 
 type CreateApiKeyValues = {
 	readonly name: string;
@@ -32,17 +48,28 @@ type CreateApiKeyValues = {
 	readonly writeAccess: WriteAccess;
 };
 
-const defaultValues: CreateApiKeyValues = { name: "", expiry: "90", writeAccess: "confirm" };
+const defaultValues: CreateApiKeyValues = {
+	name: "",
+	writeAccess: "confirm",
+	expiry: { option: "90", customDays: "" },
+};
 
-const expiryDays = (expiry: Expiry) =>
-	expiryOptions.find((option) => option.value === expiry)?.days ?? null;
+const isExpiryDays = Schema.is(CreateApiKeyBody.fields.expiresInDays);
+
+const expiryDays = ({ option, customDays }: Expiry) => {
+	if (option === "never") {
+		return null;
+	}
+	const input = option === "custom" ? customDays : option;
+	const days = Number(input);
+	return /^\d+$/.test(input) && isExpiryDays(days) ? days : undefined;
+};
 
 export function CreateApiKeyDialog(props: {
 	readonly onClose: () => void;
 	readonly triggerRef: RefObject<null | HTMLButtonElement>;
 }) {
 	const t = useT();
-	const schedule = useRyotSchedule();
 	const create = useRyotMutation(createApiKeyMutation);
 	const nameRef = useRef<HTMLInputElement>(null);
 	const [created, setCreated] = useState<null | Created>(null);
@@ -50,13 +77,13 @@ export function CreateApiKeyDialog(props: {
 		defaultValues,
 		onSubmit: ({ value }) => {
 			const name = value.name.trim();
+			const expiresInDays = expiryDays(value.expiry);
+			if (expiresInDays === undefined) {
+				return undefined;
+			}
 			return Effect.runPromise(
 				create
-					.mutateEffect({
-						name,
-						writeAccess: value.writeAccess,
-						expiresInDays: expiryDays(value.expiry),
-					})
+					.mutateEffect({ name, expiresInDays, writeAccess: value.writeAccess })
 					.pipe(
 						Effect.match({
 							onFailure: () => undefined,
@@ -66,6 +93,10 @@ export function CreateApiKeyDialog(props: {
 			);
 		},
 	});
+
+	const invalidExpiry = t(
+		kernelMessage("client.access.expiry.invalid", { maximum: API_KEY_MAX_EXPIRY_DAYS }),
+	);
 
 	if (created !== null) {
 		return (
@@ -135,37 +166,23 @@ export function CreateApiKeyDialog(props: {
 						/>
 					)}
 				</form.Field>
-				<form.Field name="expiry">
-					{(field) => {
-						const days = expiryDays(field.value);
-						return (
-							<div className="grid gap-1.5">
-								<span aria-hidden="true" className="text-label font-medium text-text">
-									{t(kernelMessage("client.access.create.expiration"))}
-								</span>
-								<SegmentedControl
-									fill
-									value={field.value}
-									onChange={field.handleChange}
-									label={t(kernelMessage("client.access.create.expiration"))}
-									options={expiryOptions.map((option) => ({
-										value: option.value,
-										label: t(option.label),
-										content: t(option.label),
-									}))}
-								/>
-								<p className="text-label text-text-muted">
-									{t(
-										days === null
-											? kernelMessage("client.access.create.expiry-never-hint")
-											: kernelMessage("client.access.create.expiry-date-hint", {
-													date: new Date(schedule.now() + days * DAY_MS),
-												}),
-									)}
-								</p>
-							</div>
-						);
-					}}
+				<form.Field
+					name="expiry"
+					validators={[
+						{
+							triggers: ["change", "blur"],
+							run: ({ value }) => (expiryDays(value) === undefined ? invalidExpiry : undefined),
+						},
+					]}
+				>
+					{(field) => (
+						<ExpiryField
+							value={field.value}
+							onBlur={field.handleBlur}
+							onChange={field.handleChange}
+							error={field.errors[0]?.message}
+						/>
+					)}
 				</form.Field>
 				{create.error !== null ? (
 					<Notice tone="danger">{t(kernelMessage("client.access.create.failed"))}</Notice>
@@ -200,6 +217,66 @@ function RevealedKey(props: { readonly created: Created }) {
 			<Notice tone="warning" icon={<AppIcon name="lock" />}>
 				{t(kernelMessage("client.access.create.leak-warning"))}
 			</Notice>
+		</div>
+	);
+}
+
+function ExpiryField(props: {
+	readonly value: Expiry;
+	readonly onBlur: () => void;
+	readonly error: string | undefined;
+	readonly onChange: (value: Expiry) => void;
+}) {
+	const t = useT();
+	const schedule = useRyotSchedule();
+	const expiryLabel = t(kernelMessage("client.access.create.expiration"));
+	const { option, customDays } = props.value;
+	const days = expiryDays(props.value);
+	return (
+		<div className="grid gap-1.5">
+			<div className="grid auto-cols-fr grid-flow-col gap-3">
+				<Field label={expiryLabel}>
+					{({ id }) => (
+						<Select
+							id={id}
+							value={option}
+							label={expiryLabel}
+							onChange={(next) => props.onChange({ customDays, option: next })}
+							choices={expiryOptions.map(({ value, label }) => ({ value, label: t(label) }))}
+						/>
+					)}
+				</Field>
+				{option === "custom" && (
+					<Field error={props.error} label={t(kernelMessage("client.access.expiry.custom-days"))}>
+						{(control) => (
+							<TextField
+								{...control}
+								value={customDays}
+								inputMode="numeric"
+								onBlur={props.onBlur}
+								className="min-w-0 w-full"
+								onChange={(event) =>
+									props.onChange({ option, customDays: event.currentTarget.value })
+								}
+								placeholder={t(
+									kernelMessage("client.access.expiry.range", { maximum: API_KEY_MAX_EXPIRY_DAYS }),
+								)}
+							/>
+						)}
+					</Field>
+				)}
+			</div>
+			{days !== undefined && (
+				<p className="text-label text-text-muted">
+					{t(
+						days === null
+							? kernelMessage("client.access.create.expiry-never-hint")
+							: kernelMessage("client.access.create.expiry-date-hint", {
+									date: new Date(schedule.now() + days * DAY_MS),
+								}),
+					)}
+				</p>
+			)}
 		</div>
 	);
 }

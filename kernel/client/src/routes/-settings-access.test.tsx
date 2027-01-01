@@ -98,6 +98,13 @@ const mountView = (options: {
 	return { queries };
 };
 
+const chooseExpiry = (name: string) => {
+	fireEvent.click(screen.getByRole("combobox", { name: /^Expiration:/ }));
+	const option = screen.getByRole("option", { name });
+	fireEvent.pointerDown(option, { pointerType: "mouse" });
+	fireEvent.click(option);
+};
+
 it.live("creates a named key and shows its secret once", () =>
 	Effect.gen(function* () {
 		const requests: CreateRequest[] = [];
@@ -120,7 +127,9 @@ it.live("creates a named key and shows its secret once", () =>
 		expect(requests).toEqual([]);
 
 		fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "  Laptop " } });
-		fireEvent.click(within(dialog).getByRole("radio", { name: "Never" }));
+		chooseExpiry("Custom");
+		fireEvent.change(within(dialog).getByLabelText("Number of days"), { target: { value: "366" } });
+		chooseExpiry("Never");
 		expect(within(dialog).getByText("The key works until you revoke it.")).toBeTruthy();
 		const submit = within(dialog).getByRole("button", { name: "Create key" });
 		yield* Effect.promise(() => waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false)));
@@ -137,6 +146,34 @@ it.live("creates a named key and shows its secret once", () =>
 		yield* Effect.promise(() => screen.findByRole("listitem"));
 		expect(screen.getByText("Laptop")).toBeTruthy();
 		expect(screen.queryByText("abc123secretvalue")).toBeNull();
+	}),
+);
+
+it.live("validates custom key lifetimes and submits the selected number of days", () =>
+	Effect.gen(function* () {
+		const requests: CreateRequest[] = [];
+		mountView({ keys: () => [makeKey()], created: (request) => requests.push(request) });
+		yield* Effect.promise(() => screen.findByText("Home server"));
+		fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+		const dialog = within(yield* Effect.promise(() => screen.findByRole("dialog")));
+		fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Import" } });
+		chooseExpiry("Custom");
+		const days = dialog.getByLabelText("Number of days");
+		const submit = dialog.getByRole("button", { name: "Create key" });
+		for (const value of ["0", "1.5", "366", ""]) {
+			fireEvent.change(days, { target: { value } });
+			fireEvent.blur(days);
+			yield* Effect.promise(() =>
+				waitFor(() => expect(submit.hasAttribute("disabled")).toBe(true)),
+			);
+		}
+		fireEvent.change(days, { target: { value: "1" } });
+		yield* Effect.promise(() => waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false)));
+		fireEvent.click(submit);
+		yield* Effect.promise(() => screen.findByRole("dialog", { name: "Save your API key" }));
+		expect(requests).toEqual([
+			{ payload: { name: "Import", expiresInDays: 1, writeAccess: "confirm" } },
+		]);
 	}),
 );
 

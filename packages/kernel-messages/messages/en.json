@@ -56,11 +56,21 @@
 		"description": "{name} is the name of an API key or connected app."
 	},
 	"client.access.credentials.revoking": "Revoking…",
+	"client.access.expiry.custom": "Custom",
+	"client.access.expiry.custom-days": "Number of days",
 	"client.access.expiry.days": {
 		"message": "{count, plural, one {# day} other {# days}}",
 		"description": "An API key lifetime option. {count} is the number of days."
 	},
+	"client.access.expiry.invalid": {
+		"message": "Enter a whole number from 1 to {maximum, number}.",
+		"description": "{maximum} is the longest API key lifetime in days."
+	},
 	"client.access.expiry.never": "Never",
+	"client.access.expiry.range": {
+		"message": "1–{maximum, number}",
+		"description": "Placeholder showing the allowed range of days for a custom API key lifetime."
+	},
 	"client.access.expiry.years": {
 		"message": "{count, plural, one {# year} other {# years}}",
 		"description": "An API key lifetime option. {count} is the number of years."
