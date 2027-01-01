@@ -148,18 +148,20 @@ const createEditorSession = (
 		acquire: (key: symbol) => {
 			if (screens.size === 0) {
 				players = createWorkoutEditorSounds();
-				const resumeAudio = () => {
+				const synchronizeAudio = () => {
 					if (document.visibilityState === "visible") {
 						schedule.run(players.resume, noop);
+					} else {
+						players.stop();
 					}
 				};
-				document.addEventListener("pointerdown", resumeAudio, true);
-				document.addEventListener("visibilitychange", resumeAudio);
-				window.addEventListener("focus", resumeAudio);
+				document.addEventListener("pointerup", synchronizeAudio, true);
+				document.addEventListener("visibilitychange", synchronizeAudio);
+				window.addEventListener("focus", synchronizeAudio);
 				releaseAudio = () => {
-					document.removeEventListener("pointerdown", resumeAudio, true);
-					document.removeEventListener("visibilitychange", resumeAudio);
-					window.removeEventListener("focus", resumeAudio);
+					document.removeEventListener("pointerup", synchronizeAudio, true);
+					document.removeEventListener("visibilitychange", synchronizeAudio);
+					window.removeEventListener("focus", synchronizeAudio);
 				};
 				unregisterFlush = client.persistence.registerFlush(() =>
 					controller

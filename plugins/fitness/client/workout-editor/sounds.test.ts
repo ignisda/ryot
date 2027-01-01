@@ -25,7 +25,6 @@ const createFakeContext = (
 		startCalls: 0,
 		decodeCalls: 0,
 		resumeCalls: 0,
-		suspendCalls: 0,
 		disconnectCalls: 0,
 	};
 	const audioBuffer: AudioBuffer = {
@@ -48,11 +47,6 @@ const createFakeContext = (
 		decodeAudioData: () => {
 			record.decodeCalls += 1;
 			return Promise.resolve(audioBuffer);
-		},
-		suspend: () => {
-			record.suspendCalls += 1;
-			state = "suspended";
-			return Promise.resolve();
 		},
 		resume: () => {
 			record.resumeCalls += 1;
@@ -115,22 +109,36 @@ const createRecordedSounds = (createContext: CreateContext, loadedSources: strin
 	});
 
 describe("workout editor sounds", () => {
-	it.live("suspends the context once the last sound ends and resumes it for the next one", () =>
+	it.live("keeps audio running between cues and releases only the finished sources", () =>
 		Effect.gen(function* () {
 			const fake = createFakeContext();
 			const sounds = createRecordedSounds(() => fake.context, []);
 
-			expect(yield* sounds.play("check", false)).toBe(true);
-			expect(yield* sounds.play("add-set", false)).toBe(true);
+			yield* sounds.play("timer-completed", false);
 			fake.record.endings[0]?.dispatchEvent(new Event("ended"));
-			expect(fake.record.suspendCalls).toBe(0);
-			fake.record.endings[1]?.dispatchEvent(new Event("ended"));
-			yield* Effect.yieldNow;
-			expect(fake.record.suspendCalls).toBe(1);
-
+			expect(fake.record.disconnectCalls).toBe(1);
 			expect(yield* sounds.play("check", false)).toBe(true);
+			expect(fake.record.resumeCalls).toBe(0);
+			yield* sounds.dispose();
+			expect(fake.record.stopCalls).toBe(1);
+		}),
+	);
+
+	it.live("drops an interrupted timer and resumes only the next cue", () =>
+		Effect.gen(function* () {
+			const fake = createFakeContext();
+			const sounds = createRecordedSounds(() => fake.context, []);
+
+			yield* sounds.play("timer-completed", false);
+			fake.setState("suspended");
+			sounds.stop();
+			expect(fake.record.stopCalls).toBe(1);
+			expect(fake.record.disconnectCalls).toBe(1);
+			yield* sounds.resume;
+			expect(fake.record.startCalls).toBe(1);
+			expect(yield* sounds.play("check", false)).toBe(true);
+			expect(fake.record.startCalls).toBe(2);
 			expect(fake.record.resumeCalls).toBe(1);
-			expect(fake.record.startCalls).toBe(3);
 		}),
 	);
 
@@ -194,7 +202,7 @@ describe("workout editor sounds", () => {
 		}),
 	);
 
-	it.live("does not start a source when loading completes after dispose", () =>
+	it.live("discards a pending cue across a background switch and allows a fresh cue", () =>
 		Effect.gen(function* () {
 			const started = yield* Deferred.make<void>();
 			const release = yield* Deferred.make<ArrayBuffer>();
@@ -212,11 +220,12 @@ describe("workout editor sounds", () => {
 			});
 
 			yield* Deferred.await(started);
-			yield* sounds.dispose();
+			sounds.stop();
 			yield* Deferred.succeed(release, new ArrayBuffer(1));
 			expect(yield* Fiber.join(playing)).toBe(false);
 			expect(fake.record.sources).toHaveLength(0);
-			expect(fake.record.startCalls).toBe(0);
+			expect(yield* sounds.play("check", false)).toBe(true);
+			expect(fake.record.startCalls).toBe(1);
 		}),
 	);
 });

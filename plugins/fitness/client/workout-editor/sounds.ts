@@ -21,10 +21,9 @@ type SoundSource = Pick<
 	AudioBufferSourceNode,
 	"stop" | "start" | "buffer" | "disconnect" | "addEventListener"
 >;
-type SoundContext = Pick<
-	AudioContext,
-	"state" | "close" | "resume" | "suspend" | "decodeAudioData"
-> & { createBufferSource: () => SoundSource };
+type SoundContext = Pick<AudioContext, "state" | "close" | "resume" | "decodeAudioData"> & {
+	createBufferSource: () => SoundSource;
+};
 
 const loadSound = (source: string) =>
 	HttpClient.get(source).pipe(
@@ -39,7 +38,6 @@ export const createWorkoutEditorSounds = (
 		return {
 			close: () => context.close(),
 			resume: () => context.resume(),
-			suspend: () => context.suspend(),
 			get state() {
 				return context.state;
 			},
@@ -56,7 +54,15 @@ export const createWorkoutEditorSounds = (
 	const sources = new Set<SoundSource>();
 	let context: undefined | SoundContext;
 	let disposed = false;
-	const isDisposed = () => disposed;
+	let generation = 0;
+	const stop = () => {
+		generation += 1;
+		for (const source of sources) {
+			source.stop();
+			source.disconnect();
+		}
+		sources.clear();
+	};
 	const resume = Effect.gen(function* () {
 		if (disposed) {
 			return undefined;
@@ -73,17 +79,14 @@ export const createWorkoutEditorSounds = (
 		return current;
 	});
 	return {
+		stop,
 		resume: resume.pipe(Effect.ignore),
 		dispose: () => {
 			if (disposed) {
 				return Effect.void;
 			}
 			disposed = true;
-			for (const source of sources) {
-				source.stop();
-				source.disconnect();
-			}
-			sources.clear();
+			stop();
 			buffers.clear();
 			const current = context;
 			return current === undefined
@@ -92,11 +95,12 @@ export const createWorkoutEditorSounds = (
 		},
 		play: (sound: WorkoutEditorSound, muted: boolean) =>
 			Effect.gen(function* () {
-				if (muted || isDisposed()) {
+				if (muted) {
 					return false;
 				}
+				const playbackGeneration = generation;
 				const current = yield* resume;
-				if (current === undefined) {
+				if (current === undefined || playbackGeneration !== generation) {
 					return false;
 				}
 				let buffer = buffers.get(sound);
@@ -106,13 +110,15 @@ export const createWorkoutEditorSounds = (
 						catch: soundError,
 						try: () => current.decodeAudioData(data),
 					});
+					if (playbackGeneration !== generation) {
+						return false;
+					}
 					buffers.set(sound, buffer);
 				}
-				if (isDisposed()) {
+				if (current.state !== "running") {
 					return false;
 				}
 				const decoded = buffer;
-				const services = yield* Effect.context();
 				return yield* Effect.try({
 					catch: soundError,
 					try: () => {
@@ -121,18 +127,14 @@ export const createWorkoutEditorSounds = (
 						source.addEventListener(
 							"ended",
 							() => {
-								sources.delete(source);
-								source.disconnect();
-								if (sources.size === 0 && !isDisposed()) {
-									Effect.runForkWith(services)(
-										Effect.promise(() => current.suspend()).pipe(Effect.ignoreCause),
-									);
+								if (sources.delete(source)) {
+									source.disconnect();
 								}
 							},
 							{ once: true },
 						);
-						sources.add(source);
 						source.start();
+						sources.add(source);
 						return true;
 					},
 				});
