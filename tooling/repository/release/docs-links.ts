@@ -7,8 +7,8 @@ const docsLinks = /https:\/\/docs\.ryot\.io(\/[^)\s#`]*)?(?:#([^)\s`]+))?/g;
 const headingIds = (page: string) => {
 	const slugger = new GithubSlugger();
 	const prose = page.replaceAll(/^\s*(`{3,}|~{3,})[\s\S]*?^\s*\1/gm, "");
-	return Array.from(prose.matchAll(/^#{1,6} (.+)$/gm), ([, heading = ""]) =>
-		slugger.slug(heading.replaceAll(/<[^>]+>/g, "").replaceAll(/\[([^\]]*)\]\([^)]*\)/g, "$1")),
+	return Array.from(prose.matchAll(/^#{1,6} (.+?)(?:<.*)?$/gm), ([, heading = ""]) =>
+		slugger.slug(heading),
 	);
 };
 
