@@ -13,6 +13,7 @@
 				"$TURBO_ROOT$/LICENSE",
 				"$TURBO_ROOT$/.changes/**",
 				"$TURBO_ROOT$/releases/**",
+				"$TURBO_ROOT$/apps/docs/src/content/docs/**",
 				"$TURBO_ROOT$/Dockerfile",
 				"$TURBO_ROOT$/apps/*/Dockerfile",
 				"$TURBO_ROOT$/infrastructure/images/*.Dockerfile",

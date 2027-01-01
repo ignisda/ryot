@@ -922,6 +922,7 @@
         "@ryot-io/ts-utils": "workspace:*",
         "bun-types": "catalog:",
         "effect": "catalog:",
+        "github-slugger": "2.0.0",
         "oxc-parser": "0.164.0",
       },
     },
