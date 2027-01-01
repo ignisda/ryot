@@ -43,7 +43,7 @@ const createEditorSession = (
 	const screens = new Map<symbol, boolean>();
 	const awakeSemaphore = Semaphore.makeUnsafe(1);
 	let awakeRequested: boolean | undefined;
-	let players = createWorkoutEditorSounds();
+	let players: undefined | ReturnType<typeof createWorkoutEditorSounds>;
 	let unregisterFlush = noop;
 	let unsubscribe = noop;
 	let cancelLoad = noop;
@@ -51,7 +51,7 @@ const createEditorSession = (
 	let reconciling = false;
 	const feedback = (): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			if (document.visibilityState !== "visible" || ![...screens.values()].some(Boolean)) {
+			if (document.visibilityState !== "visible" || !players) {
 				return;
 			}
 			const current = controller.getSnapshot();
@@ -99,18 +99,27 @@ const createEditorSession = (
 					Effect.catchIf(isChangesConflict, () => Effect.succeed({ kind: "conflict" } as const)),
 				),
 	});
-	const synchronizeAwake = () =>
+	const activeDraft = () => {
+		const snapshot = controller.getSnapshot();
+		return snapshot.status === "ready" &&
+			snapshot.draft.submission === undefined &&
+			[...screens.values()].some(Boolean)
+			? snapshot.draft
+			: undefined;
+	};
+	const synchronizeSession = () => {
+		if (activeDraft()) {
+			players ??= createWorkoutEditorSounds();
+		} else if (players) {
+			schedule.run(players.dispose(), noop);
+			players = undefined;
+		}
 		schedule.run(
 			awakeSemaphore
 				.withPermit(
 					Effect.gen(function* () {
-						const snapshot = controller.getSnapshot();
-						const awake =
-							[...screens.values()].some(Boolean) &&
-							snapshot.status === "ready" &&
-							snapshot.draft.mode.kind === "live" &&
-							snapshot.draft.endedAt === undefined &&
-							snapshot.draft.submission === undefined;
+						const draft = activeDraft();
+						const awake = draft?.mode.kind === "live" && draft.endedAt === undefined;
 						if (awake === awakeRequested) {
 							return;
 						}
@@ -121,15 +130,16 @@ const createEditorSession = (
 				.pipe(Effect.ignore),
 			() => undefined,
 		);
+	};
 	return {
 		controller,
 		activate: (key: symbol, active: boolean) => {
 			screens.set(key, active);
-			synchronizeAwake();
+			synchronizeSession();
 		},
 		sounds: {
 			play: (...args: Parameters<ReturnType<typeof createWorkoutEditorSounds>["play"]>) =>
-				Effect.suspend(() => players.play(...args)),
+				Effect.suspend(() => players?.play(...args) ?? Effect.succeed(false)),
 		},
 		reconcile: () =>
 			Effect.gen(function* () {
@@ -147,8 +157,10 @@ const createEditorSession = (
 			}),
 		acquire: (key: symbol) => {
 			if (screens.size === 0) {
-				players = createWorkoutEditorSounds();
 				const synchronizeAudio = () => {
+					if (!players) {
+						return;
+					}
 					if (document.visibilityState === "visible") {
 						schedule.run(players.resume, noop);
 					} else {
@@ -174,20 +186,19 @@ const createEditorSession = (
 							),
 						),
 				);
-				unsubscribe = controller.subscribe(synchronizeAwake);
+				unsubscribe = controller.subscribe(synchronizeSession);
 				cancelLoad = schedule.run(controller.load().pipe(Effect.ignore), () => undefined);
 			}
 			screens.set(key, false);
 			return () => {
 				screens.delete(key);
-				synchronizeAwake();
+				synchronizeSession();
 				if (screens.size === 0) {
 					cancelLoad();
 					unsubscribe();
 					unregisterFlush();
 					controller.dispose();
 					releaseAudio();
-					schedule.run(players.dispose(), noop);
 				}
 			};
 		},
