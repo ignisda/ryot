@@ -49,6 +49,12 @@ images from Docker Hub directly.
 
 ## Validation
 
+A pull request or push runs only the jobs its changes affect. A change to the website alone builds no
+image: it runs the website's own tests and the `cloud-e2e` ones.
+[Full Validation](../../.github/workflows/full-validation.yml) runs every job on `main` each Sunday at
+04:17 UTC and publishes nothing, so a gap in that selection, or a test that depends on the date,
+shows up within a week.
+
 The jobs run side by side, and `Validation result` requires all of them. One job on the runner checks
 and tests the affected workspaces. On pull requests, `prepare` builds the plugins, client and sandbox
 once per architecture into the Turbo cache. The image, integration and e2e jobs start after it and

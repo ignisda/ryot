@@ -26,6 +26,7 @@ jobs:
       integration-filters: ${{ steps.plan.outputs.integration-filters }}
       run-e2e: ${{ steps.plan.outputs.run-e2e }}
       run-website: ${{ steps.plan.outputs.run-website }}
+      run-cloud-e2e: ${{ steps.plan.outputs.run-cloud-e2e }}
       run-kubernetes: ${{ steps.plan.outputs.run-kubernetes }}
       run-docs: ${{ steps.plan.outputs.run-docs }}
       run-packages: ${{ steps.plan.outputs.run-packages }}
@@ -89,7 +90,35 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-container
-      - run: bash infrastructure/images/run.sh bun turbo --filter=@ryot-io/website test:e2e
+      - run: bash infrastructure/images/run.sh bun turbo --filter=@ryot-io/website test:integration test:e2e
+
+  validate-cloud:
+    needs: [plan, prepare]
+    if: needs.plan.outputs.run-cloud-e2e == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      RYOT_VERSION: ${{ needs.plan.outputs.build-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-container
+      - name: Build the e2e artifacts into the checkout's Turbo cache
+        run: bash infrastructure/images/run.sh bun run --cwd e2e build:artifacts
+      - name: Prepare the test output directory
+        run: mkdir -p "$RUNNER_TEMP/e2e-output"
+      - name: Test a Cloud purchase against an instance
+        env:
+          TEST_OUTPUT_DIR: ${{ runner.temp }}/e2e-output
+        run: bash infrastructure/images/run.sh --sandbox bun turbo --filter=@ryot-io/cloud-e2e test:e2e
+      - name: Upload the server logs
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-output-cloud
+          path: ${{ runner.temp }}/e2e-output/ryot-*
+          if-no-files-found: ignore
+          retention-days: 7
 
   validate-docs:
     needs: plan
@@ -136,7 +165,7 @@ jobs:
 
   prepare:
     needs: plan
-    if: needs.plan.outputs.relevant == 'true' || needs.plan.outputs.run-website == 'true'
+    if: needs.plan.outputs.relevant == 'true' || needs.plan.outputs.run-website == 'true' || needs.plan.outputs.run-cloud-e2e == 'true'
     strategy:
       matrix:
         include:
@@ -224,6 +253,7 @@ jobs:
       - prepare
       - validate-chart
       - validate-website
+      - validate-cloud
       - validate-docs
       - validate-packages
       - image-candidates

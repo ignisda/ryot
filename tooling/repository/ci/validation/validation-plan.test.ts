@@ -5,12 +5,14 @@ import { planValidation } from "./validation-plan";
 
 const before = "a".repeat(40);
 const catalog = [
+	{ published: false, integration: false, name: "@ryot-io/cloud-e2e" },
 	{ published: false, integration: false, name: "@ryot-io/docs" },
 	{ published: false, integration: false, name: "@ryot-io/e2e" },
 	{ published: false, integration: true, name: "@ryot-io/kernel-backend" },
 	{ published: false, integration: false, name: "@ryot-io/kernel-client" },
 	{ published: true, integration: false, name: "@ryot-io/plugin-kit" },
 	{ published: false, integration: true, name: "@ryot-io/sandbox" },
+	{ published: false, integration: true, name: "@ryot-io/website" },
 ];
 const everyIntegration = "--filter=@ryot-io/kernel-backend --filter=@ryot-io/sandbox";
 
@@ -55,10 +57,23 @@ test("a pull request limited to the docs builds only the docs", () => {
 		"run-docs": true,
 		"run-website": false,
 		"run-packages": false,
+		"run-cloud-e2e": false,
 		"run-kubernetes": false,
 		"integration-filters": "",
 		"affected-filters": "--filter=...[HEAD^1]",
 	});
+});
+
+test("a website change tests only the website and Cloud purchases", () => {
+	const { outputs } = plan({
+		paths: ["apps/website/app/routes/me.tsx"],
+		workspaces: ["@ryot-io/cloud-e2e", "@ryot-io/website"],
+	});
+	assert.equal(outputs["run-website"], true);
+	assert.equal(outputs["run-cloud-e2e"], true);
+	assert.equal(outputs["run-e2e"], false);
+	assert.equal(outputs["integration-filters"], "");
+	assert.equal(outputs.relevant, false);
 });
 
 for (const path of [
@@ -74,6 +89,8 @@ for (const path of [
 		assert.equal(outputs.relevant, true);
 		assert.equal(outputs["integration-filters"], everyIntegration);
 		assert.equal(outputs["run-e2e"], true);
+		assert.equal(outputs["run-website"], true);
+		assert.equal(outputs["run-cloud-e2e"], true);
 		assert.equal(outputs["run-kubernetes"], true);
 	});
 }
@@ -197,19 +214,19 @@ test("a manual run without full validation only publishes", () => {
 		"run-docs": false,
 		"run-website": false,
 		"run-packages": false,
+		"run-cloud-e2e": false,
 		"run-kubernetes": false,
 		"integration-filters": "",
 		"affected-filters": "--filter=*",
 	});
 });
 
-test("a manual full validation runs every image validation", () => {
-	const { outputs } = plan({
-		fullValidation: true,
-		ref: "refs/heads/main",
-		eventName: "workflow_dispatch",
+for (const eventName of ["schedule", "workflow_dispatch"]) {
+	test(`a full validation started by ${eventName} runs everything`, () => {
+		const { outputs, warning } = plan({ eventName, fullValidation: true, ref: "refs/heads/main" });
+		assert.equal(warning, undefined);
+		assert.equal(outputs["integration-filters"], everyIntegration);
+		assert.equal(outputs["run-e2e"], true);
+		assert.equal(outputs["run-kubernetes"], true);
 	});
-	assert.equal(outputs["integration-filters"], everyIntegration);
-	assert.equal(outputs["run-e2e"], true);
-	assert.equal(outputs["run-kubernetes"], true);
-});
+}

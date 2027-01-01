@@ -29,7 +29,7 @@ export function planValidation({
 	let paths: null | string[] = null;
 	let warning;
 	const dispatch = eventName === "workflow_dispatch";
-	const full = dispatch ? fullValidation : ref.startsWith("refs/tags/");
+	const full = fullValidation || ref.startsWith("refs/tags/");
 	if (!full && !dispatch) {
 		try {
 			const pullRequest = eventName === "pull_request";
@@ -54,10 +54,12 @@ export function planValidation({
 	const integration = dispatchOnly
 		? []
 		: (imageChanged && !filters.includes("*") ? affected(["*"]) : affectedWorkspaces)
-				.filter((workspace) => workspace.integration)
+				// The website's tests run in its own job, because its changes never reach the image.
+				.filter((workspace) => workspace.integration && workspace.name !== "@ryot-io/website")
 				.map(({ name }) => `--filter=${name}`);
 	const runIntegration = integration.length > 0;
 	const runE2e = !dispatchOnly && (imageChanged || workspaces.has("@ryot-io/e2e"));
+	const runCloudE2e = !dispatchOnly && (imageChanged || workspaces.has("@ryot-io/cloud-e2e"));
 	const runKubernetes = !dispatchOnly && (imageChanged || changed(kubernetesPaths));
 	const runPackages =
 		!dispatchOnly &&
@@ -69,11 +71,12 @@ export function planValidation({
 		outputs: {
 			"run-e2e": runE2e,
 			"run-packages": runPackages,
+			"run-cloud-e2e": runCloudE2e,
 			"run-kubernetes": runKubernetes,
 			"integration-filters": integration.join(" "),
 			"run-docs": !dispatchOnly && workspaces.has("@ryot-io/docs"),
-			"run-website": !dispatchOnly && workspaces.has("@ryot-io/website"),
 			"affected-filters": filters.map((value) => `--filter=${value}`).join(" "),
+			"run-website": !dispatchOnly && (imageChanged || workspaces.has("@ryot-io/website")),
 			relevant:
 				runIntegration ||
 				runE2e ||
@@ -110,7 +113,7 @@ if (import.meta.main) {
 		console.error(plan.warning);
 	}
 	output(plan.outputs);
-	if (plan.outputs.relevant) {
+	if (plan.outputs.relevant || plan.outputs["run-cloud-e2e"]) {
 		const version = ref.startsWith("refs/tags/")
 			? command("git", "describe", "--tags", "--exact-match", "--match", "v[0-9]*").trim()
 			: /^version=(.+)$/m.exec(
