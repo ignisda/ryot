@@ -231,6 +231,8 @@ short highlight when a value settles.
 
 - Motion explains where something came from and where it went. Keep it quick and quiet: 100 ms for
   menus, 150 ms for dialogs, 250 ms for sheets, and no bounce.
+- `Dialog` and `Modal` animate in and out by themselves. Render one while it is open and stop
+  rendering it to close it; don't keep its content around for the exit.
 - Unless the person asked for reduced motion, nothing they are looking at appears, disappears or
   changes size in a single frame. That includes an edit form that takes the place of the buttons
   that opened it. Only the content of another tab may change at once.

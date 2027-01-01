@@ -341,8 +341,9 @@ Overlay dismissal follows ownership:
 
 The UI SDK owns document-local focus, Escape, outside dismissal and shortcut scope. The kernel
 selects which document receives semantic Back, giving open shell overlays priority over the active
-iframe. The frame reports how many overlays are open and how many of them cover the screen; only
-covering ones change the shell's chrome, so a menu leaves it alone. A dismissal acknowledgment
+iframe. The frame reports how many overlays are open and how many cover the screen; only covering
+ones change the shell's chrome, so a menu leaves it alone. A closing dialog no longer takes Back but
+covers the screen until it is out of sight, so the chrome returns after it has gone. A dismissal acknowledgment
 completes the request, and subsequent overlay state comes from the frame's registration lifecycle.
 
 ## Plugin permissions

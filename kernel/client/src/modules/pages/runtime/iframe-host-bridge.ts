@@ -5,6 +5,7 @@ import type { RefObject } from "react";
 import {
 	isDisplayTextAllowed,
 	openPluginBridge,
+	type PluginBridgeHostHandlers,
 	type PluginBridgeLocaleState,
 	type PluginBridgeSession,
 } from "#/modules/pages/bridge/session";
@@ -26,9 +27,9 @@ export function openHostBridge(options: {
 	readonly locale: PluginBridgeLocaleState;
 	readonly updatePending: RefObject<boolean>;
 	readonly latest: RefObject<PageIframeHostProps>;
-	readonly onOverlayCount: (count: number) => void;
 	readonly onContentHeight: (height: number) => void;
 	readonly bridge: RefObject<undefined | PluginBridgeSession>;
+	readonly onOverlays: PluginBridgeHostHandlers["onOverlayState"];
 	readonly onPageShortcuts: (shortcuts: readonly PageShortcutKey[]) => void;
 }) {
 	const connection: { failed: boolean; session?: PluginBridgeSession } = { failed: false };
@@ -75,7 +76,7 @@ export function openHostBridge(options: {
 			Effect.runSync(Effect.logError("Plugin bridge request failed", { type, requestId }, cause)),
 		onOverlayState: (overlays) => {
 			if (isCurrent()) {
-				options.onOverlayCount(overlays.count);
+				options.onOverlays(overlays);
 				latest.current.onOverlayState(overlays);
 			}
 		},

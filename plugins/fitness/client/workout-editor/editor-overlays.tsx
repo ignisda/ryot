@@ -24,12 +24,10 @@ import type { SavedEntityId } from "./use-editor-actions";
 import type { EditorModel } from "./use-editor-model";
 import { FinishReview, WorkoutDetailsSheet, WorkoutPreferencesSheet } from "./workout-sheets";
 
-type RetainedSheet = (
-	| { readonly kind: "reorder"; readonly scrollTarget?: string }
-	| { readonly kind: "finish"; readonly savedId?: SavedEntityId }
-) & {
+/** Saving clears the draft, but the page opens only once the review has left the screen. */
+type Review = {
+	readonly savedId?: SavedEntityId;
 	readonly draft: WorkoutEditorDraft;
-	readonly occurrenceId: string | undefined;
 	readonly names: ReadonlyMap<string, string>;
 };
 
@@ -43,31 +41,14 @@ export function EditorOverlays(props: { readonly editor: EditorModel }) {
 	const { names } = exercises;
 	const kind = typeof overlay === "string" ? overlay : overlay?.kind;
 	const occurrenceId = typeof overlay === "object" ? overlay.occurrenceId : undefined;
-	const [sheet, setSheet] = useState<RetainedSheet>();
+	const [review, setReview] = useState<Review>();
 	if (
+		kind === "finish" &&
 		draft !== undefined &&
-		(kind === "reorder" || kind === "finish") &&
-		(sheet?.kind !== kind ||
-			sheet.draft !== draft ||
-			sheet.names !== names ||
-			sheet.occurrenceId !== occurrenceId ||
-			(sheet.kind === "reorder" && sheet.scrollTarget !== undefined))
+		(review?.draft !== draft || review.names !== names)
 	) {
-		setSheet({ kind, draft, names, occurrenceId });
+		setReview({ draft, names });
 	}
-	const closeSheet = () => {
-		setSheet(undefined);
-		if (sheet?.kind === "finish" && sheet.savedId !== undefined) {
-			editor.onSaved?.(sheet.savedId);
-		} else if (
-			kind === undefined &&
-			sheet?.kind === "reorder" &&
-			sheet.scrollTarget !== undefined
-		) {
-			editor.scrollTo(`occurrence-${sheet.scrollTarget}`);
-		}
-	};
-	const currentSheetDraft = draft?.draftId === sheet?.draft.draftId ? draft : undefined;
 	const currentOccurrence = draft?.occurrences.find(({ clientId }) => clientId === occurrenceId);
 	const currentExercise =
 		currentOccurrence === undefined ? undefined : exercises.find(currentOccurrence.exerciseId);
@@ -207,21 +188,19 @@ export function EditorOverlays(props: { readonly editor: EditorModel }) {
 					preferences={actions.local}
 				/>
 			) : null}
-			{sheet?.kind === "reorder" ? (
+			{kind === "reorder" && draft !== undefined ? (
 				<ReorderOverlay
+					draft={draft}
+					names={names}
 					key="reorder"
 					onClose={onClose}
-					onClosed={closeSheet}
 					onChange={actions.change}
-					draft={currentSheetDraft ?? sheet.draft}
-					initialOccurrenceId={sheet.occurrenceId}
-					open={kind === "reorder" && draft !== undefined}
+					initialOccurrenceId={occurrenceId}
 					onPickUp={() => actions.hapticFeedback("impact")}
 					onDrop={() => actions.hapticFeedback("selection")}
-					names={currentSheetDraft === undefined ? sheet.names : names}
 					onMoved={(id) => {
-						setSheet({ ...sheet, scrollTarget: id });
 						onClose();
+						editor.scrollTo(`occurrence-${id}`);
 					}}
 				/>
 			) : null}
@@ -302,25 +281,30 @@ export function EditorOverlays(props: { readonly editor: EditorModel }) {
 					onConfirm={() => actions.reloadSaved(request.markStarted)}
 				/>
 			) : null}
-			{sheet?.kind === "finish" ? (
+			{review === undefined ? null : (
 				<FinishReview
 					key="finish"
 					onClose={onClose}
-					onClosed={closeSheet}
+					names={review.names}
+					draft={review.draft}
 					now={editor.clock.now}
 					open={kind === "finish"}
 					disabled={status.saveBlocked}
-					draft={currentSheetDraft ?? sheet.draft}
-					names={currentSheetDraft === undefined ? sheet.names : names}
 					saving={isWorkoutEditorSaving(snapshot) || draft === undefined}
 					onSave={() =>
 						actions.save((savedId) => {
-							setSheet({ ...sheet, savedId });
+							setReview({ ...review, savedId });
 							onClose();
 						})
 					}
+					onClosed={() => {
+						setReview(undefined);
+						if (review.savedId !== undefined) {
+							editor.onSaved?.(review.savedId);
+						}
+					}}
 				/>
-			) : null}
+			)}
 			{kind === "leave" && draft !== undefined ? (
 				<Dialog
 					size="sm"

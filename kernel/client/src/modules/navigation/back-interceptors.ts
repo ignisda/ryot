@@ -8,7 +8,7 @@ export type BackInterceptors = {
 	readonly subscribe: (opened: () => void) => () => void;
 	readonly register: (
 		interceptor: () => boolean,
-		options?: { readonly popover?: boolean; readonly priority?: "iframe" | "kernel" },
+		options?: { readonly priority?: "iframe" | "kernel" },
 	) => () => void;
 };
 

@@ -4,7 +4,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import type { PluginBridgeHostHandlers, PluginBridgeSession } from "#/modules/pages/bridge/session";
 import { useSafeAreaInsets } from "#/modules/shell/safe-area";
 
-/** Long enough for a closing overlay to finish its transition before its frame shrinks. */
+/** Long enough for a closing menu, which covers nothing, to fade before its frame shrinks. */
 const OVERLAY_EXIT_MS = 200;
 
 /** Where the inline frame's space sits in the window, and which part its scroll area shows. */

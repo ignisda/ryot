@@ -3,6 +3,10 @@ import { describeMotion } from "@ryot-io/browser/report";
 import { Effect } from "effect";
 import { Playwright, PlaywrightSpawner } from "effect-playwright";
 
+import { createAuthenticatedClient } from "~/fixtures/kernel";
+import { createBuiltinMediaLifecycleFixture } from "~/fixtures/plugins/media";
+import { mediaPluginFrame } from "~/fixtures/plugins/media/frame";
+import { signInThroughHostedOAuth } from "~/support/browser";
 import { expect, it } from "~/support/effect-test";
 
 const screen = `
@@ -62,5 +66,53 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 		expect(yield* watch("c")).toEqual([
 			'check: section "Buttons" is still fading out where form "Page number" fades in, so both show at once',
 		]);
+	}).pipe(PlaywrightSpawner.withBrowser),
+);
+
+it.live("moves dialogs in and out of the app and its plugins", () =>
+	Effect.gen(function* () {
+		const { email, client, password } = yield* createAuthenticatedClient();
+		const { entityId } = yield* createBuiltinMediaLifecycleFixture(client);
+		const browser = yield* Playwright.Browser;
+		const page = yield* browser.newPage({ viewport: { width: 390, height: 844 } });
+		yield* signInThroughHostedOAuth(page, email, password, { entryPath: "/home" });
+		const watch = <E, R>(action: Effect.Effect<unknown, E, R>) =>
+			recordMotion(page, action).pipe(
+				Effect.map(({ end, start, recordings }) =>
+					describeMotion({ end, start, recordings, frames: [] })
+						.filter(({ text }) => text.startsWith("dialog"))
+						.map(({ text }) => text.replace(/ over \d.*/, "")),
+				),
+			);
+		const close = page.keyboard.press("Escape");
+		const log = page.getByRole("button", { name: "Log", exact: true });
+		yield* log.waitFor();
+		expect(yield* watch(log.click())).toEqual(['dialog "Log" animates in']);
+		expect(yield* watch(close)).toEqual(['dialog "Log" animates out']);
+
+		yield* page.use((raw) => raw.emulateMedia({ reducedMotion: "reduce" }));
+		expect(yield* watch(log.click())).toEqual([
+			'dialog "Log" appears at once, as reduced motion asks',
+		]);
+		expect(yield* watch(close)).toEqual([
+			'dialog "Log" disappears at once, as reduced motion asks',
+		]);
+		yield* page.use((raw) => raw.emulateMedia({ reducedMotion: "no-preference" }));
+
+		yield* page.goto(new URL(`/e/${entityId}`, page.url()).toString());
+		const media = mediaPluginFrame(page, { visible: true }).contentFrame();
+		yield* media.getByRole("button", { exact: true, name: "More actions" }).click();
+		const copies = media.getByRole("menuitem", { exact: true, name: "Owned copies" });
+		expect(yield* watch(copies.click())).toEqual(['dialog "Owned copies" animates in']);
+		const add = media.getByRole("button", { exact: true, name: "Add copy" });
+		expect(yield* watch(add.click())).toEqual([
+			'dialog "Add copy" takes over from dialog "Owned copies"',
+		]);
+		const bar = page.getByTestId("phone-bar");
+		yield* close;
+		yield* media.locator("[role=dialog][data-ending-style]").waitFor({ state: "attached" });
+		expect(yield* bar.count).toBe(0);
+		yield* media.locator("[role=dialog]").waitFor({ state: "detached" });
+		yield* bar.waitFor();
 	}).pipe(PlaywrightSpawner.withBrowser),
 );

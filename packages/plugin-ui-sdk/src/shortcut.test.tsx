@@ -83,12 +83,15 @@ describe("back guard", () => {
 		const onGuard = () => {
 			guarded += 1;
 		};
-		const covering: boolean[] = [];
+		let covers = 0;
 		const handlers: Array<() => boolean> = [];
 		const adapter: Parameters<typeof OverlayBackProvider>[0]["adapter"] = {
-			register: (handler, { popover }) => {
+			cover: () => {
+				covers += 1;
+				return () => {};
+			},
+			register: (handler) => {
 				handlers.push(handler);
-				covering.push(!popover);
 				return () => {
 					handlers.splice(handlers.indexOf(handler), 1);
 				};
@@ -96,7 +99,7 @@ describe("back guard", () => {
 		};
 		const back = () => handlers.at(-1)?.() ?? false;
 		const view = render(<GuardedPage blocked adapter={adapter} onGuard={onGuard} />);
-		expect(covering).toEqual([false]);
+		expect(covers).toBe(0);
 
 		act(() => expect(back()).toBe(true));
 		expect(guarded).toBe(0);

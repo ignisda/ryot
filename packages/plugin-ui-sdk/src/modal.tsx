@@ -8,8 +8,14 @@ import type { ReactElement, ReactNode, RefObject } from "react";
 import { IconButton } from "./button";
 import { revealFocusedField } from "./focused-field";
 import { AppIcon } from "./icon";
+import { useModalMotion } from "./modal-motion";
 import { returnFocusTo } from "./return-focus";
-import { dismissTopOverlay, ShortcutScopeContext, useOverlayScope } from "./shortcut";
+import {
+	dismissTopOverlay,
+	ShortcutScopeContext,
+	useOverlayScope,
+	useScreenCover,
+} from "./shortcut";
 
 type ModalPlacement =
 	| {
@@ -42,9 +48,12 @@ type ModalProps = ModalPlacement & {
 };
 
 const backdropClassName =
-	"absolute inset-0 z-50 bg-overlay transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none";
+	"absolute inset-0 z-50 bg-overlay transition-opacity data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none";
 const popupClassName =
-	"relative pointer-events-auto outline-none transition-[opacity,transform,translate] duration-150 ease-out motion-reduce:transition-none";
+	"relative pointer-events-auto outline-none transition-[opacity,transform,translate] motion-reduce:transition-none";
+const dialogPace = "duration-150 ease-out";
+/** A sheet crosses much of the screen, so it takes longer and slows down as it arrives. */
+const drawerPace = "duration-250 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:duration-200";
 const dialogOffset = {
 	side: "data-ending-style:translate-x-6 data-starting-style:translate-x-6",
 	center: "data-ending-style:translate-y-1.5 data-starting-style:translate-y-1.5",
@@ -79,6 +88,11 @@ export function Modal({
 	dismissible = true,
 	...props
 }: ModalProps) {
+	const cover = useScreenCover();
+	const { attachPopup, attachBackdrop } = useModalMotion(
+		props.placement ?? "center",
+		backEnabled ? cover : undefined,
+	);
 	const requestClose = () => {
 		if (!dismissible) {
 			return false;
@@ -119,6 +133,7 @@ export function Modal({
 	};
 	const popup = {
 		id: props.id,
+		ref: attachPopup,
 		"aria-label": props.label,
 		...(props.labelledBy === undefined ? {} : { "aria-labelledby": props.labelledBy }),
 		initialFocus: props.initialFocusRef,
@@ -140,8 +155,10 @@ export function Modal({
 				<Drawer.Portal>
 					<Drawer.Backdrop
 						forceRender
+						ref={attachBackdrop}
 						className={clsx(
 							backdropClassName,
+							drawerPace,
 							"opacity-[calc(1-var(--drawer-swipe-progress,0))] data-swiping:transition-none",
 						)}
 					/>
@@ -150,6 +167,7 @@ export function Modal({
 							{...popup}
 							className={clsx(
 								popupClassName,
+								drawerPace,
 								drawerOffset[placement],
 								"data-swiping:translate-none data-swiping:transition-none",
 								props.className,
@@ -167,12 +185,17 @@ export function Modal({
 	return (
 		<Surface.Root {...root}>
 			<Surface.Portal>
-				<Surface.Backdrop forceRender className={backdropClassName} />
+				<Surface.Backdrop
+					forceRender
+					ref={attachBackdrop}
+					className={clsx(backdropClassName, dialogPace)}
+				/>
 				<Surface.Viewport className={viewportClassName}>
 					<Surface.Popup
 						{...popup}
 						className={clsx(
 							popupClassName,
+							dialogPace,
 							dialogOffset[props.placement ?? "center"],
 							"data-ending-style:opacity-0 data-starting-style:opacity-0",
 							props.className,

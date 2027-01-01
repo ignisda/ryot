@@ -194,12 +194,10 @@ describe("workout editor overlays", () => {
 			let result: WorkoutEditorDraft = draft;
 			yield* mountDialogInPluginPage(() => (
 				<ReorderOverlay
-					open
 					draft={draft}
 					names={names}
 					onDrop={() => {}}
 					onClose={() => {}}
-					onClosed={() => {}}
 					onPickUp={() => {}}
 					onMoved={(id) => events.push(`moved:${id}`)}
 					onChange={(transform) => {

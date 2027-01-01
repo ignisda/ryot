@@ -111,7 +111,7 @@ export const PluginBridgeOverlayState = strictStruct({
 	type: Schema.Literal("overlay-state"),
 	/** Every open overlay, each of which one Back closes. */
 	count: Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
-	/** How many of them cover the screen, unlike a menu. */
+	/** How many cover the screen, unlike a menu, until they are out of sight. */
 	covering: Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
 });
 

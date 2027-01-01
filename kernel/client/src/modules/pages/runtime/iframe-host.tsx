@@ -32,6 +32,7 @@ import {
 } from "#/modules/pages/runtime/iframe-host-states";
 
 const PLUGIN_BACK_SETTLE_MS = 500;
+const noOverlays = { count: 0, covering: 0 };
 const afterFlush = (
 	session: undefined | PluginBridgeSession,
 	act: (flushed: boolean) => void,
@@ -83,7 +84,7 @@ export function PageIframeHost(props: PageIframeHostProps) {
 	const bridge = useRef<PluginBridgeSession>(undefined);
 	const freshnessRevision = useRef(props.freshnessCheckRevision);
 	const documentKey = useRef(props.documentKey);
-	const [overlayCount, setOverlayCount] = useState(0);
+	const [overlays, setOverlays] = useState(noOverlays);
 	const [pageShortcuts, setPageShortcuts] = useState<readonly PageShortcutKey[]>([]);
 	const [contentHeight, setContentHeight] = useState(0);
 	const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -133,9 +134,9 @@ export function PageIframeHost(props: PageIframeHostProps) {
 		bridge.current?.close();
 		bridge.current = undefined;
 		latest.current.onScreenState(null);
-		setOverlayCount(0);
+		setOverlays(noOverlays);
 		setPageShortcuts([]);
-		latest.current.onOverlayState({ count: 0, covering: 0 });
+		latest.current.onOverlayState(noOverlays);
 	};
 	const retryDocument = () => {
 		afterFlush(bridge.current, (flushed) => {
@@ -202,9 +203,9 @@ export function PageIframeHost(props: PageIframeHostProps) {
 				documentKey.current = requestedKey;
 				const current = latest.current;
 				setUpdateAvailable(false);
-				setOverlayCount(0);
+				setOverlays(noOverlays);
 				setPageShortcuts([]);
-				current.onOverlayState({ count: 0, covering: 0 });
+				current.onOverlayState(noOverlays);
 				current.onScreenState(null);
 				current.onHeader({
 					title: null,
@@ -259,14 +260,15 @@ export function PageIframeHost(props: PageIframeHostProps) {
 		[props.theme],
 	);
 
+	const isDismissible = overlays.count > 0;
 	useEffect(() => {
-		if (!props.active || overlayCount === 0) {
+		if (!props.active || !isDismissible) {
 			return undefined;
 		}
 		return props.backInterceptors.register(() => bridge.current?.requestOverlayDismiss() ?? false, {
 			priority: "iframe",
 		});
-	}, [overlayCount, props.active, props.backInterceptors]);
+	}, [isDismissible, props.active, props.backInterceptors]);
 
 	const inline = props.embedded === "inline";
 	const { expanded, inlineSpace } = useInlineExpansion({
@@ -274,7 +276,7 @@ export function PageIframeHost(props: PageIframeHostProps) {
 		bridge,
 		contentHeight,
 		viewport: props.viewport,
-		open: inline && frameStatus === "ready" && overlayCount > 0,
+		open: inline && frameStatus === "ready" && (isDismissible || overlays.covering > 0),
 	});
 
 	const { onCaptureReady } = props;
@@ -300,9 +302,9 @@ export function PageIframeHost(props: PageIframeHostProps) {
 			bridge,
 			documentKey,
 			updatePending,
+			onOverlays: setOverlays,
 			onFailure: failHandshake,
 			locale: latestLocale.current,
-			onOverlayCount: setOverlayCount,
 			onContentHeight: setContentHeight,
 			onPageShortcuts: setPageShortcuts,
 			onReady: () => setFrameStatus("ready"),

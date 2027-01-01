@@ -43,6 +43,21 @@ const waitForDraftChange = (page: Playwright.Page, before: null | string) =>
 		Effect.repeat({ until: (value) => value !== before, schedule: Schedule.spaced("20 millis") }),
 	);
 
+/** Closing a sheet before it has moved leaves no exit to see. */
+const slowExitOnceOpen = (sheet: Playwright.Locator) =>
+	Effect.gen(function* () {
+		yield* sheet.waitForFunction((element) => element.getAnimations().length === 0);
+		yield* sheet.evaluate((element) => {
+			if (element instanceof HTMLElement) {
+				element.style.transitionDuration = "500ms";
+			}
+		});
+	});
+
+/** A sheet on its way out is hidden from assistive technology, so its role does not find it. */
+const closingSheet = (frame: Playwright.FrameLocator) =>
+	frame.locator("[role=dialog][data-ending-style]");
+
 const swipeBack = (page: Playwright.Page) =>
 	Effect.gen(function* () {
 		yield* page.getByTestId("edge-gesture").waitFor({ state: "visible" });
@@ -201,14 +216,10 @@ it.live("retries a committed workout after a lost response and reload without du
 		}
 		yield* frame.getByRole("button", { exact: true, name: "Reorder" }).click();
 		const reorder = overlay(frame, "Reorder exercises");
-		yield* reorder.evaluate((element) => {
-			if (element instanceof HTMLElement) {
-				element.style.transitionDuration = "500ms";
-			}
-		});
+		yield* slowExitOnceOpen(reorder);
 		yield* reorder.getByRole("button", { exact: true, name: `Reorder ${second}` }).press("ArrowUp");
-		yield* reorder.and(frame.locator("[data-ending-style]")).waitFor({ state: "attached" });
-		yield* reorder.waitFor({ state: "detached" });
+		yield* closingSheet(frame).waitFor({ state: "attached" });
+		yield* closingSheet(frame).waitFor({ state: "detached" });
 		yield* page.getByRole("link", { exact: true, name: "Open settings" }).click();
 		yield* page.waitForURL((url) => url.pathname === "/settings/preferences");
 		yield* page.getByRole("button", { exact: true, name: "Resume workout" }).click();
@@ -297,13 +308,9 @@ it.live("repeats, recovers, saves and edits a workout through registered Fitness
 		yield* frame.getByRole("button", { exact: true, name: "Complete set 1" }).click();
 		yield* frame.getByRole("button", { exact: true, name: "Finish" }).click();
 		const finish = overlay(frame, "Finish workout?");
-		yield* finish.evaluate((element) => {
-			if (element instanceof HTMLElement) {
-				element.style.transitionDuration = "500ms";
-			}
-		});
+		yield* slowExitOnceOpen(finish);
 		yield* finish.getByRole("button", { exact: true, name: "Save workout" }).click();
-		yield* finish.and(frame.locator("[data-ending-style]")).waitFor({ state: "attached" });
+		yield* closingSheet(frame).waitFor({ state: "attached" });
 		expect(new URL(page.url()).pathname).toBe("/p/ryot/fitness/workout-editor");
 		yield* page.waitForURL((url) => url.pathname.startsWith("/e/"));
 		yield* frame

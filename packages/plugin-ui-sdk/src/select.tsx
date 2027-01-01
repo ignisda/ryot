@@ -237,7 +237,7 @@ function AnchoredSelect<Value extends string>(
 ) {
 	const [open, setOpen] = useState(false);
 	const actions = useRef<BaseSelect.Root.Actions>(null);
-	const overlay = useOverlayScope(open, () => actions.current?.close(), { popover: true });
+	const overlay = useOverlayScope(open, () => actions.current?.close());
 	return (
 		<BaseSelect.Root<Value>
 			open={open}
@@ -306,7 +306,7 @@ function ChoiceCombobox<Value extends string, Multiple extends boolean>(
 	const [open, setOpen] = useState(false);
 	const actions = useRef<Combobox.Root.Actions>(null);
 	const input = useRef<HTMLInputElement>(null);
-	const overlay = useOverlayScope(open, () => actions.current?.close(), { popover: true });
+	const overlay = useOverlayScope(open, () => actions.current?.close());
 	const { contains } = Combobox.useFilter({ locale });
 	const items = useMemo(
 		() =>

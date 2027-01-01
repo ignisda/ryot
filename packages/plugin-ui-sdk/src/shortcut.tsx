@@ -21,8 +21,9 @@ const overlays: OverlayEntry[] = [];
 
 export const ShortcutScopeContext = createContext(rootScope);
 type OverlayBackAdapter = {
-	/** `popover` marks what leaves the screen in use, so it does not count as covering it. */
-	readonly register: (dismiss: () => boolean, options: { readonly popover: boolean }) => () => void;
+	/** Marks the screen as covered, which outlasts Back: it ends once the overlay is out of sight. */
+	readonly cover?: () => () => void;
+	readonly register: (dismiss: () => boolean) => () => void;
 };
 const OverlayBackContext = createContext<undefined | OverlayBackAdapter>(undefined);
 
@@ -68,6 +69,26 @@ export const dismissTopOverlay = () => {
 	return true;
 };
 
+/** Runs `onBack` in place of a Back press while `enabled`; an open overlay takes the press first. */
+export function useBackGuard(enabled: boolean, onBack: () => void) {
+	const adapter = useContext(OverlayBackContext);
+	const handleBack = useEffectEvent(onBack);
+	useLayoutEffect(
+		() =>
+			enabled
+				? adapter?.register(() => {
+						if (topOverlay() === undefined) {
+							handleBack();
+						} else {
+							dismissTopOverlay();
+						}
+						return true;
+					})
+				: undefined,
+		[adapter, enabled],
+	);
+}
+
 export function useShortcut(
 	key: RegisterableHotkey,
 	handler: () => void,
@@ -84,35 +105,9 @@ export function useShortcut(
 	});
 }
 
-/** Runs `onBack` in place of a Back press while `enabled`; an open overlay takes the press first. */
-export function useBackGuard(enabled: boolean, onBack: () => void) {
-	const adapter = useContext(OverlayBackContext);
-	const handleBack = useEffectEvent(onBack);
-	useLayoutEffect(
-		() =>
-			enabled
-				? adapter?.register(
-						() => {
-							if (topOverlay() === undefined) {
-								handleBack();
-							} else {
-								dismissTopOverlay();
-							}
-							return true;
-						},
-						{ popover: true },
-					)
-				: undefined,
-		[adapter, enabled],
-	);
-}
+export const useScreenCover = () => useContext(OverlayBackContext)?.cover;
 
-/** `popover` marks a small surface, such as a menu, that leaves the screen around it in use. */
-export function useOverlayScope(
-	open: boolean,
-	onBack?: () => void,
-	{ popover = false }: { readonly popover?: boolean } = {},
-) {
+export function useOverlayScope(open: boolean, onBack?: () => void) {
 	const adapter = useContext(OverlayBackContext);
 	const parent = useContext(ShortcutScopeContext);
 	const [scope] = useState<ShortcutScope>(() => ({ parent }));
@@ -126,7 +121,7 @@ export function useOverlayScope(
 		const entry = { scope, back: handlesBack ? handleBack : undefined };
 		overlays.push(entry);
 		forgetFocusReturn();
-		const unregister = handlesBack ? adapter?.register(dismissTopOverlay, { popover }) : undefined;
+		const unregister = handlesBack ? adapter?.register(dismissTopOverlay) : undefined;
 		notify();
 		return () => {
 			const index = overlays.lastIndexOf(entry);
@@ -136,7 +131,7 @@ export function useOverlayScope(
 			unregister?.();
 			notify();
 		};
-	}, [adapter, handlesBack, open, popover, scope]);
+	}, [adapter, handlesBack, open, scope]);
 
 	return { scope, isTop: () => topScope() === scope };
 }

@@ -162,26 +162,23 @@ type MutationSubscriber = {
 };
 
 export const createRyotClient = (adapter: RyotClientAdapter) => {
-	const overlays: Array<{ readonly popover: boolean; readonly dismiss: () => boolean }> = [];
-	adapter.overlays?.setDismissHandler(() => overlays.at(-1)?.dismiss() ?? false);
-	const publishOverlays = () =>
-		adapter.overlays?.setOpen({
-			count: overlays.length,
-			covering: overlays.filter(({ popover }) => !popover).length,
-		});
+	const dismissals = new Set<{ readonly dismiss: () => boolean }>();
+	const covers = new Set<object>();
+	adapter.overlays?.setDismissHandler(() => [...dismissals].at(-1)?.dismiss() ?? false);
+	const publish = () =>
+		adapter.overlays?.setOpen({ covering: covers.size, count: dismissals.size });
+	const hold = <Overlay extends object>(overlays: Set<Overlay>, overlay: Overlay) => {
+		overlays.add(overlay);
+		publish();
+		return () => {
+			if (overlays.delete(overlay)) {
+				publish();
+			}
+		};
+	};
 	const overlayBack = {
-		register: (dismiss: () => boolean, { popover }: { readonly popover: boolean }) => {
-			const overlay = { dismiss, popover };
-			overlays.push(overlay);
-			publishOverlays();
-			return () => {
-				const index = overlays.indexOf(overlay);
-				if (index !== -1) {
-					overlays.splice(index, 1);
-					publishOverlays();
-				}
-			};
-		},
+		cover: () => hold(covers, {}),
+		register: (dismiss: () => boolean) => hold(dismissals, { dismiss }),
 	};
 	const mutationSubscribers = new Set<MutationSubscriber>();
 	const mutationCompleted = {

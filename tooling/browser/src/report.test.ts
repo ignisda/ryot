@@ -93,6 +93,17 @@ describe("dialogs", () => {
 		]);
 	});
 
+	it("accepts a taller dialog that rises from the one it replaces", () => {
+		const loading = surface(slide(500, [700]), {
+			removedAt: 1100,
+			wasPresent: true,
+			name: 'dialog "Loading"',
+		});
+		expect(judge([loading, surface(slide(1100, [690, 640, 594]))])).toEqual([
+			'ok: dialog "Log" takes over from dialog "Loading" over 34 ms (y 700→594)',
+		]);
+	});
+
 	it("notices a dialog that enters again over the one it replaces", () => {
 		const loading = surface(slide(500, [594]), {
 			removedAt: 1100,

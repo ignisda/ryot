@@ -73,6 +73,14 @@ const describeChange = (from: SurfaceSample, to: SurfaceSample) =>
 		.map((property) => `${property} ${from[property]}→${to[property]}`)
 		.join(", ");
 
+/** Whether a movement sets off from where something else was, rather than from elsewhere. */
+const continuesFrom = (old: SurfaceSample, first: SurfaceSample, last: SurfaceSample) =>
+	(["x", "y", "opacity"] as const).every((property) => {
+		const tolerance = property === "opacity" ? 0.02 : 2;
+		const distance = Math.abs(last[property] - old[property]);
+		return Math.abs(first[property] - old[property]) <= distance / 2 + tolerance;
+	});
+
 /** A slow machine draws few frames of an animation that did run, so its start counts as well. */
 const hasAnimated = (
 	surface: Surface,
@@ -109,7 +117,15 @@ const describeEntrance = (
 				}
 			: { time, level: "ok", text: `${surface.name} appears at once, as reduced motion asks` };
 	}
+	const old = replaced?.samples.at(-1);
 	if (hasAnimated(surface, entry, time, time + 2 * FRAME_MS)) {
+		if (replaced && old && continuesFrom(old, first, last)) {
+			return {
+				time,
+				level: "ok",
+				text: `${surface.name} takes over from ${replaced.name} over ${Math.round(last.time - time)} ms (${describeChange(old, last)})`,
+			};
+		}
 		return replaced
 			? {
 					time,
@@ -122,7 +138,6 @@ const describeEntrance = (
 					text: `${surface.name} animates in over ${Math.round(last.time - time)} ms (${describeChange(first, last)})`,
 				};
 	}
-	const old = replaced?.samples.at(-1);
 	if (replaced && old) {
 		const change = describeChange(old, first);
 		return {

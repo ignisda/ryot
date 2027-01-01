@@ -272,9 +272,13 @@ Use `MotionScrollRoot` for a scroll container containing layout-animated element
 uses it for each plugin screen. `ScreenFrame` and `ActionDock` mark top and bottom scroll obstructions.
 
 The UI SDK bundles Base UI privately. Modal and anchored popup components own their portals,
-focus, Escape, outside dismissal and position in their own document. Use controlled `open` for
-overlays whose owners persist across close so primitive transitions run to completion. Keep the
-SDK's centered and side dialogs, swipeable sheets, and alerts on their respective modal
+focus, Escape, outside dismissal and position in their own document. Every modal animates in and out
+however its owner renders it. One removed while open has its elements put back, inert and hidden
+from assistive technology, until its exit has played, so owners render `{editing && <Dialog />}` and
+keep nothing for the exit. A modal that takes another's place in the same commit continues from
+where that one was. Use `open` and `onClosed` only for an owner that stays mounted and must act
+after the exit. Back is released as soon as a modal starts to close, but the screen counts as
+covered until it is out of sight. Keep the SDK's centered and side dialogs, swipeable sheets, and alerts on their respective modal
 primitives. Bottom sheets keep their content scrollable and leave the bridged safe-area values
 to the SDK layout.
 

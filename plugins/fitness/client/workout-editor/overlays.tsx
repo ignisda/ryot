@@ -306,12 +306,7 @@ function HistorySession(props: {
 const sectionHeading = "text-label font-semibold text-text-muted";
 
 export function ReorderOverlay(
-	props: DraftOverlayProps & {
-		readonly open: boolean;
-		readonly onDrop: () => void;
-		readonly onClosed: () => void;
-		readonly onPickUp: () => void;
-	},
+	props: DraftOverlayProps & { readonly onDrop: () => void; readonly onPickUp: () => void },
 ) {
 	const text = useFitnessMessages();
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -320,9 +315,7 @@ export function ReorderOverlay(
 	const groups = supersetNames(text, props.draft);
 	return (
 		<Dialog
-			open={props.open}
 			onClose={props.onClose}
-			onClosed={props.onClosed}
 			title={text("client.reorder.title")}
 			closeLabel={text("client.reorder.close")}
 			footer={<Button onClick={props.onClose}>{text("common.action.done")}</Button>}

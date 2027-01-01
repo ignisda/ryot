@@ -5,12 +5,20 @@ import { it } from "@ryot-io/testing/effect-test";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import * as axe from "axe-core";
 import { Effect } from "effect";
-import { useRef, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { render } from "./i18n.test-support";
 import { Menu } from "./menu";
 import { Modal } from "./modal";
 import { OverlayBackProvider } from "./shortcut";
+
+function Draft(props: { readonly open: boolean }) {
+	return (
+		<Modal open={props.open} onClose={() => {}} label={testText("Draft")}>
+			Unsaved
+		</Modal>
+	);
+}
 
 function backHarness() {
 	const handlers: Array<() => boolean> = [];
@@ -101,6 +109,30 @@ describe("Modal", () => {
 			yield* Effect.promise(() => waitFor(() => expect(document.activeElement).toBe(opener)));
 		}),
 	);
+
+	it("stops covering the screen whether it is closed or removed while open", () => {
+		let covers = 0;
+		const adapter: Parameters<typeof OverlayBackProvider>[0]["adapter"] = {
+			register: () => () => {},
+			cover: () => {
+				covers += 1;
+				return () => {
+					covers -= 1;
+				};
+			},
+		};
+		const show = (modal: null | ReactElement) => (
+			<OverlayBackProvider adapter={adapter}>{modal}</OverlayBackProvider>
+		);
+		const view = render(show(<Draft open />));
+		expect(covers).toBe(1);
+		view.rerender(show(<Draft open={false} />));
+		expect(covers).toBe(0);
+		view.rerender(show(<Draft open />));
+		expect(covers).toBe(1);
+		view.rerender(show(null));
+		expect(covers).toBe(0);
+	});
 
 	it.live("labels an open dialog and hides its background from assistive technology", () =>
 		Effect.gen(function* () {
