@@ -1,5 +1,7 @@
 import { expect } from "bun:test";
 
+import { DatabaseSession } from "@ryot-io/kernel-backend/platform/db/session";
+import { ExecutedStatements } from "@ryot-io/kernel-backend/testing/query-plan.test-support";
 import {
 	and,
 	ascending,
@@ -13,11 +15,12 @@ import {
 	selectedRows,
 	table,
 } from "@ryot-io/plugin-kit/ryotql";
-import { layer } from "@ryot-io/testing/effect-test";
+import { layer, withLayer } from "@ryot-io/testing/effect-test";
 import { Effect, Schema } from "effect";
 
 import {
 	executeRecipe,
+	explainingMediaDatabaseLayer,
 	foldLibrarySummary,
 	insertEntities,
 	insertEpisodicTitle,
@@ -801,3 +804,31 @@ layer(mediaDatabaseLayer("media_library_summary"), { excludeTestServices: true }
 		}),
 	);
 });
+
+withLayer(() => explainingMediaDatabaseLayer("show_summary_reads")).live(
+	"reads a long show's relationships once across counts, next release and next episode",
+	() =>
+		Effect.gen(function* () {
+			const episodes = Array.from({ length: 400 }, (_, index) => ({
+				days: index - 300,
+				id: `ep-${index}`,
+			}));
+			yield* insertEpisodicTitle("long", "show", episodes);
+			yield* insertEvents(watch("complete", "long", ["ep-2"], -1));
+			yield* (yield* DatabaseSession).run((db) => db.execute("analyze entity, relationship"));
+			const result = yield* executeRecipe(
+				"owner",
+				librarySummarySourceRecipe({ kind: showEpisodicKindConfig }),
+				{ entityIds: ["long"] },
+			);
+			expect(result).toMatchObject([
+				{ airedEpisodes: 301, upcomingEpisodes: 99, nextUpEpisodeId: "ep-3" },
+			]);
+			const statements = yield* ExecutedStatements;
+			const reads = yield* statements.scannedRows(
+				(statement) => statement.includes('"ryotqlPage"'),
+				"relationship",
+			);
+			expect(reads).toBeLessThan(episodes.length * 3);
+		}),
+);

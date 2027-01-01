@@ -1,4 +1,4 @@
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, PlatformError, Predicate } from "effect";
 import {
 	type HttpServerError,
 	HttpServerRequest,
@@ -31,8 +31,14 @@ const isAsset = (pathname: string) => pathname.startsWith("/assets/");
 const isPage = (request: HttpServerRequest.HttpServerRequest, pathname: string) =>
 	!/\.\w+$/.test(pathname) || (request.headers["accept"] ?? "").includes("text/html");
 
+const nameTooLong = (error: unknown) =>
+	PlatformError.isPlatformError(error) &&
+	Predicate.hasProperty(error.cause, "code") &&
+	error.cause.code === "ENAMETOOLONG";
+
 const orNotFound = (error: HttpServerError.HttpServerError) =>
-	error.reason._tag === "RouteNotFound"
+	error.reason._tag === "RouteNotFound" ||
+	(error.reason._tag === "InternalError" && nameTooLong(error.reason.cause))
 		? Effect.succeed(HttpServerResponse.empty({ status: 404 }))
 		: Effect.fail(error);
 
@@ -54,7 +60,9 @@ export const makeClientFiles = Effect.fn("makeClientFiles")(function* (root: str
 		for (const { encoding, extension } of encodings) {
 			if (
 				acceptsEncoding(request.headers["accept-encoding"], encoding) &&
-				(yield* fs.exists(`${root}${pathname}${extension}`))
+				(yield* fs
+					.exists(`${root}${pathname}${extension}`)
+					.pipe(Effect.catchIf(nameTooLong, () => Effect.succeed(false))))
 			) {
 				return { encoding, pathname: `${pathname}${extension}` };
 			}

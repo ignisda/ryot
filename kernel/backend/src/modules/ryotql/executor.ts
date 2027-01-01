@@ -59,12 +59,19 @@ import {
 	planQuery,
 	planScopes,
 	referencedGroups,
+	sharedJoins,
 } from "./planner";
 
 type SqlFragment = ReturnType<typeof sql>;
 type AggregateQuery = NamedQuery & { readonly output: AggregateOutput };
 type CastTarget = Extract<ScalarExpression, { type: "cast" }>["target"];
 type Order = { readonly expr: ScalarExpression; readonly direction: "asc" | "desc" };
+type SharedScan = {
+	readonly alias: string;
+	readonly source: string;
+	readonly remaining: readonly Predicate[];
+	readonly columns: ReadonlyMap<string, string>;
+};
 type Context = {
 	readonly fused: boolean;
 	readonly hoisted: boolean;
@@ -73,6 +80,7 @@ type Context = {
 	readonly element: string | undefined;
 	/** SQL aliases whose table source's join does not follow them yet. */
 	readonly unjoined?: ReadonlySet<string>;
+	readonly scans?: ReadonlyMap<number, SharedScan>;
 };
 type CursorValue =
 	| { readonly value: null; readonly kind: "null" }
@@ -553,6 +561,10 @@ const compileExpression = (expr: ScalarExpression, ctx: Context): SqlFragment =>
 		)})`;
 	}
 	const table = lookupTable(ctx.scope, expr.tableAlias);
+	const scan = ctx.scans?.get(ownerScope(ctx.scope, expr.tableAlias).id);
+	if (scan) {
+		return qualifiedIdentifier(scan.alias, `${scan.columns.get(expr.tableAlias)}_${expr.field}`);
+	}
 	const field = resolveCatalogField(table.table, expr.field, ctx.scope.execution);
 	if (!field) {
 		throw new Error(`RyotQL compiler received unknown field '${expr.field}'`);
@@ -593,7 +605,12 @@ const fieldTextComparison = (
 	const texts = values.flatMap((value) =>
 		value.type === "literal" && typeof value.value === "string" ? [value.value] : [],
 	);
-	if (!compare || table.joinedNullable || texts.length !== values.length) {
+	if (
+		!compare ||
+		ctx.scans?.has(ownerScope(ctx.scope, expr.tableAlias).id) ||
+		table.joinedNullable ||
+		texts.length !== values.length
+	) {
 		return undefined;
 	}
 	const context = fieldContext(table.sqlAlias, ctx);
@@ -1101,59 +1118,11 @@ const withCtes = (root: PlannedScope, query: SqlFragment, extra: readonly SqlFra
 	return ctes.length > 0 ? sql`WITH ${sql.join(ctes, sql`, `)} ${query}` : query;
 };
 
-const querySetSql = (
-	query: QuerySet,
-	ctx: Context,
-	additionalConditions: readonly SqlFragment[] = [],
-	page?: { readonly rootSource?: SqlFragment; readonly groups?: ReadonlySet<string> },
-): SqlFragment => {
+const lateralJoins = (ctx: Context, selected?: ReadonlySet<string>) => {
 	const { scope } = ctx;
-	const joinCtx: Context = { ...ctx, fused: false };
-	const hoistedPredicates = new Set(
-		[...scope.hoisted.values()].flatMap((hoisted) =>
-			hoisted.local.map((predicate) => stableStringify(predicate)),
-		),
-	);
-	const condition = (predicate: Predicate, conditionCtx: Context) => {
-		if (hoistedPredicates.size === 0) {
-			return compilePredicate(predicate, conditionCtx);
-		}
-		const remaining = conjuncts(predicate).filter(
-			(conjunct) => !hoistedPredicates.has(stableStringify(conjunct)),
-		);
-		return remaining.length > 0
-			? sql`(${sql.join(
-					remaining.map((conjunct) => compilePredicate(conjunct, conditionCtx)),
-					sql` AND `,
-				)})`
-			: sql`true`;
-	};
-	const root = lookupTable(scope, query.from.alias);
-	const rootSource =
-		page?.rootSource ??
-		(scope.materializedRoot === undefined
-			? tableSource(scope, query.from.alias, root)
-			: identifier(scope.materializedRoot));
-	const joins = (query.joins ?? []).map((join) => {
-		if (join.type === "jsonElements") {
-			const elements = lookupTable(scope, join.alias);
-			const array = compileExpression(join.expr, joinCtx);
-			const source = sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${array}) = 'array' THEN ${array} ELSE '[]'::jsonb END) WITH ORDINALITY AS ${sql.raw(elements.sqlAlias)}(${identifier("value")}, ${identifier("ordinal")})`;
-			return join.mode === "inner"
-				? sql`CROSS JOIN LATERAL ${source}`
-				: sql`LEFT JOIN LATERAL ${source} ON true`;
-		}
-		const joined = lookupTable(scope, join.table.alias);
-		const joinType = join.type === "inner" ? sql`INNER JOIN` : sql`LEFT JOIN`;
-		const onCtx: Context = {
-			...joinCtx,
-			unjoined: new Set([...(ctx.unjoined ?? []), joined.sqlAlias]),
-		};
-		return sql`${joinType} ${tableSource(scope, join.table.alias, joined)} ${sql.raw(joined.sqlAlias)} ON ${condition(join.on, onCtx)} ${sourceJoin(scope, joined)}`;
-	});
 	const included = <Group>(groups: ReadonlyMap<string, Group>) =>
 		[...groups].flatMap(([key, group]) =>
-			page?.groups === undefined || page.groups.has(key) ? [group] : [],
+			selected === undefined || selected.has(key) ? [group] : [],
 		);
 	// A guard reads unguarded laterals only, so guarded ones follow them and skip rows it rejects.
 	const guardCondition = (guard: undefined | Predicate) =>
@@ -1183,28 +1152,91 @@ const querySetSql = (
 		};
 	});
 	const laterals = [...aggregates, ...firsts];
-	const ordered = [
+	return [
 		...laterals.filter((lateral) => lateral.guard === undefined),
 		...laterals.filter((lateral) => lateral.guard !== undefined),
 	];
+};
+
+const joinLaterals = (group: ReturnType<typeof lateralJoins>) =>
+	sql.join(
+		group.map((lateral) => lateral.join),
+		sql` `,
+	);
+
+const querySetSql = (
+	query: QuerySet,
+	ctx: Context,
+	additionalConditions: readonly SqlFragment[] = [],
+	page?: {
+		readonly projection?: SqlFragment;
+		readonly rootSource?: SqlFragment;
+		readonly groups?: ReadonlySet<string>;
+	},
+): SqlFragment => {
+	const { scope } = ctx;
+	const scan = ctx.scans?.get(scope.id);
+	const joinCtx: Context = { ...ctx, fused: false };
+	const hoistedPredicates = new Set(
+		[...scope.hoisted.values()].flatMap((hoisted) =>
+			hoisted.local.map((predicate) => stableStringify(predicate)),
+		),
+	);
+	const condition = (predicate: Predicate, conditionCtx: Context) => {
+		if (hoistedPredicates.size === 0) {
+			return compilePredicate(predicate, conditionCtx);
+		}
+		const remaining = conjuncts(predicate).filter(
+			(conjunct) => !hoistedPredicates.has(stableStringify(conjunct)),
+		);
+		return remaining.length > 0
+			? sql`(${sql.join(
+					remaining.map((conjunct) => compilePredicate(conjunct, conditionCtx)),
+					sql` AND `,
+				)})`
+			: sql`true`;
+	};
+	const root = lookupTable(scope, query.from.alias);
+	const rootSource =
+		page?.rootSource ??
+		(scope.materializedRoot === undefined
+			? tableSource(scope, query.from.alias, root)
+			: identifier(scope.materializedRoot));
+	const joins = (scan ? [] : (query.joins ?? [])).map((join) => {
+		if (join.type === "jsonElements") {
+			const elements = lookupTable(scope, join.alias);
+			const array = compileExpression(join.expr, joinCtx);
+			const source = sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${array}) = 'array' THEN ${array} ELSE '[]'::jsonb END) WITH ORDINALITY AS ${sql.raw(elements.sqlAlias)}(${identifier("value")}, ${identifier("ordinal")})`;
+			return join.mode === "inner"
+				? sql`CROSS JOIN LATERAL ${source}`
+				: sql`LEFT JOIN LATERAL ${source} ON true`;
+		}
+		const joined = lookupTable(scope, join.table.alias);
+		const joinType = join.type === "inner" ? sql`INNER JOIN` : sql`LEFT JOIN`;
+		const onCtx: Context = {
+			...joinCtx,
+			unjoined: new Set([...(ctx.unjoined ?? []), joined.sqlAlias]),
+		};
+		return sql`${joinType} ${tableSource(scope, join.table.alias, joined)} ${sql.raw(joined.sqlAlias)} ON ${condition(join.on, onCtx)} ${sourceJoin(scope, joined)}`;
+	});
+	const ordered = lateralJoins(ctx, page?.groups);
 	// PostgreSQL cannot look a table up by a value from a lateral that follows it, so the laterals
 	// that do not read this scope's tables come first.
 	const leading = ordered.filter((lateral) => !lateral.readsOwnTables);
 	const following = ordered.filter((lateral) => lateral.readsOwnTables);
-	const from = sql`${rootSource} ${sql.raw(root.sqlAlias)}`;
-	const joinLaterals = (group: typeof laterals) =>
-		sql.join(
-			group.map((lateral) => lateral.join),
-			sql` `,
-		);
+	const from = scan
+		? sql`${identifier(scan.source)} ${identifier(scan.alias)}`
+		: sql`${rootSource} ${sql.raw(root.sqlAlias)} ${sourceJoin(scope, root)}`;
 	const conditions = [
-		...(query.where ? [condition(query.where, ctx)] : []),
+		...(scan?.remaining ?? (query.where ? [query.where] : [])).map((predicate) =>
+			condition(predicate, ctx),
+		),
 		...additionalConditions,
 	];
 	return sql`
-		FROM ${leading.length > 0 ? sql`(SELECT 1) "outerRow" ${joinLaterals(leading)} CROSS JOIN ${from}` : from} ${sourceJoin(scope, root)}
+		FROM ${leading.length > 0 ? sql`(SELECT 1) "outerRow" ${joinLaterals(leading)} CROSS JOIN ${from}` : from}
 		${sql.join(joins, sql` `)}
-		${joinLaterals(following)}
+		${joinLaterals(following)} ${page?.projection ?? sql``}
 		${conditions.length > 0 ? sql`WHERE ${sql.join(conditions, sql` AND `)}` : sql``}
 	`;
 };
@@ -1604,6 +1636,7 @@ const pagedRoot = (
 			)})`
 		: sql`(${sql.join(keys, sql`, `)}) IN (SELECT ${sql.join(names, sql`, `)} FROM "ryotqlPage")`;
 	return {
+		groups,
 		rootSource: sql`(
 			SELECT ${alias}.* FROM ${tableSource(plan, query.from.alias, root)} ${alias}
 			WHERE ${onPage}
@@ -1621,13 +1654,43 @@ const pagedRoot = (
 	};
 };
 
+const sharedProjection = (root: PlannedScope) => {
+	const scans = new Map<number, SharedScan>();
+	const ctes = sharedJoins(root).map(({ scope, query, readers }) => {
+		const source = `shared${scope.id}`;
+
+		const columns: SqlFragment[] = [];
+		const ctx = rootContext(scope);
+		for (const [index, [alias, table]] of [...scope.tables].entries()) {
+			for (const field of table.fields) {
+				const expr = compileExpression({ field, type: "column", tableAlias: alias }, ctx);
+				columns.push(sql`${expr} AS ${identifier(`t${index}_${field}`)}`);
+			}
+		}
+		for (const { remaining, scope: reader } of readers) {
+			scans.set(reader.id, {
+				source,
+				remaining,
+				alias: `scan${reader.id}`,
+				columns: new Map([...reader.tables.keys()].map((alias, i) => [alias, `t${i}`])),
+			});
+		}
+		return sql`${identifier(source)} AS MATERIALIZED (SELECT ${sql.join(columns, sql`, `)} ${querySetSql(query, ctx, [], { groups: new Set() })})`;
+	});
+	return { ctes, scans };
+};
+
 const compileRowsQuery = (
 	query: RowsQuery,
 	plan: PlannedScope,
 	orders: readonly Order[],
 	cursor: undefined | readonly CursorValue[],
 ): SqlFragment => {
-	const ctx = rootContext(plan);
+	const base = rootContext(plan);
+	const cursorCondition = cursor ? [compileCursorPredicate(orders, cursor, base)] : [];
+	const paged = pagedRoot(query, plan, orders, base, cursorCondition);
+	const shared = paged && !paged.groups.size ? sharedProjection(plan) : undefined;
+	const ctx: Context = shared ? { ...base, scans: shared.scans } : base;
 	const fieldColumns = query.output.fields.flatMap((field, index) =>
 		compileOutputColumns(field.expr, ctx, `f${index}v`, `f${index}k`),
 	);
@@ -1637,15 +1700,24 @@ const compileRowsQuery = (
 	const includeColumns = (query.output.include ?? []).map(
 		(include, index) => sql`${compileInclude(include, ctx)} AS ${identifier(`i${index}`)}`,
 	);
-	const columns = [...fieldColumns, ...includeColumns, ...orderColumns];
-	const cursorCondition = cursor ? [compileCursorPredicate(orders, cursor, ctx)] : [];
-	const paged = pagedRoot(query, plan, orders, ctx, cursorCondition);
+	const columns = sql.join([...fieldColumns, ...includeColumns, ...orderColumns], sql`, `);
+	const projection = shared?.ctes.length
+		? sql`CROSS JOIN LATERAL (
+			WITH ${sql.join(shared.ctes, sql`, `)}
+			SELECT ${columns}
+			FROM (SELECT 1) seed ${joinLaterals(lateralJoins(ctx))}
+		) projected`
+		: undefined;
+	const page = paged && {
+		rootSource: paged.rootSource,
+		...(projection ? { projection, groups: paged.groups } : {}),
+	};
 	return withCtes(
 		plan,
 		sql`
-		SELECT ${sql.join(columns, sql`, `)}
-		${querySetSql(query, ctx, cursorCondition, paged && { rootSource: paged.rootSource })}
-		ORDER BY ${expressionOrderSql(orders, ctx)}
+		SELECT ${projection ? sql`projected.*` : columns}
+		${querySetSql(query, base, cursorCondition, page)}
+		ORDER BY ${expressionOrderSql(orders, base)}
 		LIMIT ${query.output.pagination.limit + 1}
 	`,
 		paged ? [paged.cte] : [],

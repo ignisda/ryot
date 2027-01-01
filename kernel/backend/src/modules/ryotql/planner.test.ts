@@ -69,3 +69,22 @@ it("fuses identical correlated query sets into one group per scope, except in jo
 	expect([...planned.groups.values()].map((group) => group.measures.size)).toEqual([2]);
 	expect(planned.children.size).toBe(1);
 });
+
+it("keeps JSON joins indexable when an equality chain binds the session to the outer row", () => {
+	const other = table("event", "other");
+	const session = column(event, "sessionEntityId");
+	const keyed = column(other, "sessionEntityId");
+	const joined = (constraint: typeof correlation) => {
+		const query = {
+			where: constraint,
+			joins: [
+				join("inner", other, and(eq(slot(event), slot(other)), eq(keyed, session))),
+				join("inner", batch, eq(column(batch, "id"), session)),
+			],
+		};
+		const planned = plan(rows(root, { fields: [field("count", count(event, query))] }));
+		return [...planned.groups.values()].flatMap((group) => Array.from(group.scope.hoisted.keys()));
+	};
+	expect(joined(eq(column(root, "id"), column(batch, "id")))).toEqual([]);
+	expect(joined(correlation)).toEqual(["other"]);
+});

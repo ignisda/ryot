@@ -69,6 +69,10 @@ withLayer(PlatformLive).effect(
 			expect(yield* request("/favicon.png")).toMatchObject({ body: "icon", cache: "no-cache" });
 
 			expect(yield* request("/assets/index-0.js")).toMatchObject({ body: "", status: 404 });
+			expect(yield* request(`/assets/${"%78".repeat(1024)}`)).toMatchObject({ status: 404 });
+			expect(
+				yield* request(`/assets/${"x".repeat(1024)}.js`, { "accept-encoding": "br, gzip" }),
+			).toMatchObject({ status: 404 });
 			expect(yield* request("/robots.txt")).toMatchObject({ body: "", status: 404 });
 		}),
 );

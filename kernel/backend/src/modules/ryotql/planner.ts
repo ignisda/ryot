@@ -1,10 +1,11 @@
-import type {
-	AggregationSpec,
-	CorrelatedQuerySet,
-	Include,
-	Predicate,
-	ScalarExpression,
-	TableReference,
+import {
+	type AggregationSpec,
+	type CorrelatedQuerySet,
+	type Include,
+	languageMapper,
+	type Predicate,
+	type ScalarExpression,
+	type TableReference,
 } from "@ryot-io/contract/modules/ryotql/language";
 import { resolveCatalogField } from "@ryot-io/ryotql/catalog";
 import { type KindResolver, scalarExpressionKind } from "@ryot-io/ryotql/expression-kind";
@@ -43,6 +44,7 @@ export type AliasScope = {
 
 export type PlannedScope = {
 	readonly id: number;
+	readonly query: QuerySet;
 	readonly execution: RyotQLExecutionScope;
 	readonly parent: undefined | PlannedScope;
 	readonly materializedRoot: string | undefined;
@@ -295,6 +297,43 @@ const joinKeys = (
 	return [...keys.values()];
 };
 
+// Inner joins can bind a column to an outer row through several equalities.
+const outerBoundAliases = (predicates: readonly Predicate[], scope: AliasScope) => {
+	const bound = new Set<string>();
+	const links = new Map<string, { alias: string; adjacent: Set<string> }>();
+	const connect = (
+		column: Extract<ScalarExpression, { type: "column" }>,
+		other: Extract<ScalarExpression, { type: "column" }>,
+	) => {
+		const key = stableStringify(column);
+		const link = links.get(key) ?? { alias: column.tableAlias, adjacent: new Set<string>() };
+		link.adjacent.add(stableStringify(other));
+		links.set(key, link);
+		if (isAncestorAlias(scope.parent, column.tableAlias)) {
+			bound.add(key);
+		}
+	};
+	for (const predicate of predicates) {
+		if (
+			predicate.type !== "comparison" ||
+			predicate.operator !== "eq" ||
+			predicate.left.type !== "column" ||
+			predicate.right.type !== "column"
+		) {
+			continue;
+		}
+		const { left, right } = predicate;
+		connect(left, right);
+		connect(right, left);
+	}
+	for (const key of bound) {
+		for (const next of links.get(key)?.adjacent ?? []) {
+			bound.add(next);
+		}
+	}
+	return new Set([...links].filter(([key]) => bound.has(key)).map(([, link]) => link.alias));
+};
+
 // A fused aggregate runs once per outer row. A reference whose filter or JSON join keys do not
 // depend on the outer row is evaluated once instead: a closed date range is selective enough to
 // scan once, and precomputed keys avoid re-extracting JSON for every outer row.
@@ -316,6 +355,7 @@ const hoistSources = (
 		...(query.where ? conjuncts(query.where) : []),
 		...joins.flatMap((join) => (join.type === "inner" ? conjuncts(join.on) : [])),
 	];
+	const bound = outerBoundAliases(predicates, scope);
 	for (const [index, reference] of references.entries()) {
 		const local = predicates.filter(
 			(predicate) =>
@@ -330,7 +370,10 @@ const hoistSources = (
 			collectColumns(predicate, columns);
 			return [...columns.keys()].every((alias) => !isAncestorAlias(scope.parent, alias));
 		});
-		if (hasClosedDateRange(local, scope) || (keys.length > 0 && independent)) {
+		if (
+			hasClosedDateRange(local, scope) ||
+			(keys.length > 0 && independent && !bound.has(reference.alias))
+		) {
 			hoisted.set(reference.alias, {
 				local,
 				name: `hoisted${id}_${index}`,
@@ -501,6 +544,7 @@ const planScope = (
 		execution,
 		groups: new Map(),
 		firsts: new Map(),
+		query: input.query,
 		children: new Map(),
 		hoisted: hoist ? hoistSources(input.query, aliasScope, id) : new Map<string, HoistedSource>(),
 		materializedRoot:
@@ -700,3 +744,82 @@ export const planScopes = (scope: PlannedScope): PlannedScope[] => [
 	...[...scope.groups.values()].flatMap((group) => planScopes(group.scope)),
 	...[...scope.firsts.values()].flatMap((group) => planScopes(group.scope)),
 ];
+
+const simpleComparison = (predicate: Predicate) =>
+	predicate.type === "comparison" &&
+	[predicate.left, predicate.right].every(
+		(expr) => expr.type === "column" || expr.type === "literal" || expr.type === "pluginId",
+	);
+
+const sharedJoinCandidate = (scope: PlannedScope, root: PlannedScope) => {
+	const { from, joins, where } = scope.query;
+	if (
+		!joins ||
+		!where ||
+		scope.hoisted.size ||
+		joins.some((join) => join.type !== "inner" || !simpleComparison(join.on))
+	) {
+		return undefined;
+	}
+	const aliases = [...scope.tables.keys()];
+	const filters = conjuncts(where);
+	const common = filters.filter(simpleComparison);
+	const query: CorrelatedQuerySet = { from, joins, where: { type: "and", predicates: common } };
+	const columns = new Map<string, Set<string>>();
+	for (const predicate of querySetNodes(query)) {
+		collectColumns(predicate, columns);
+	}
+	const outer = [...columns.keys()].filter((alias) => !scope.tables.has(alias));
+	const correlated = common.some(
+		(predicate) =>
+			predicate.type === "comparison" &&
+			predicate.operator === "eq" &&
+			predicate.left.type === "column" &&
+			predicate.right.type === "column" &&
+			scope.tables.has(predicate.left.tableAlias) !== scope.tables.has(predicate.right.tableAlias),
+	);
+	if (!correlated || !outer.every((alias) => root.tables.has(alias))) {
+		return undefined;
+	}
+	const mapper = languageMapper({
+		alias: (alias) =>
+			scope.tables.has(alias) ? `local:${aliases.indexOf(alias)}` : `outer:${alias}`,
+	});
+	return {
+		scope,
+		query,
+		key: stableStringify(mapper.querySet(query)),
+		remaining: filters.filter((predicate) => !simpleComparison(predicate)),
+	};
+};
+
+// A page can read the same inner joins for counts and ordered selections, including
+// selections nested in another one. Keep each reader's other conditions on its own scan.
+export const sharedJoins = (root: PlannedScope) => {
+	const aggregates = new Set([...root.groups.values()].map((group) => group.scope));
+	const candidates = planScopes(root).flatMap((scope) => {
+		const candidate = scope === root ? undefined : sharedJoinCandidate(scope, root);
+		return candidate ? [candidate] : [];
+	});
+	return Object.values(Object.groupBy(candidates, (candidate) => candidate.key)).flatMap(
+		(group) => {
+			const first = group?.[0];
+			if (!first || group.length < 2 || !group.some((item) => aggregates.has(item.scope))) {
+				return [];
+			}
+			const sources = group.map(({ scope }) => [...scope.tables.values()]);
+			const tables = new Map(
+				[...first.scope.tables].map(([alias, table], index) => {
+					const fields = new Set(table.table.primaryKey);
+					for (const source of sources) {
+						for (const field of source[index]?.fields ?? []) {
+							fields.add(field);
+						}
+					}
+					return [alias, { ...table, fields }];
+				}),
+			);
+			return [{ readers: group, query: first.query, scope: { ...first.scope, tables } }];
+		},
+	);
+};
