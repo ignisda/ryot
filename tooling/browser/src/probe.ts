@@ -10,7 +10,7 @@ export type Box = {
 export type SurfaceSample = Box & {
 	readonly time: number;
 	readonly opacity: number;
-	/** When the animation that moves it would finish. */
+	/** When the animation that moves it would finish, or when it stopped if that came first. */
 	readonly endsAt: null | number;
 };
 
@@ -430,6 +430,8 @@ export function installMotionProbe() {
 			if (!isSame) {
 				activeAt = at(time);
 				surface.samples.push(next);
+			} else if (last.endsAt !== null && next.endsAt === null && next.time < last.endsAt) {
+				surface.samples[surface.samples.length - 1] = { ...last, endsAt: next.time };
 			}
 		}
 	};

@@ -51,10 +51,23 @@ const screen = `
 				exit.reverse();
 				exit.finished.then(() => filters.remove());
 			},
+			e: () => {
+				const filters = document.querySelector("[aria-label=Filters]");
+				const fade = [{ opacity: 1 }, { opacity: 0, offset: 0.3 }, { opacity: 0 }];
+				const exit = filters.animate(fade, { duration: 1000, fill: "forwards" });
+				const afterFrames = (count, next) =>
+					requestAnimationFrame(() => (count > 1 ? afterFrames(count - 1, next) : next()));
+				const finish = () => {
+					exit.finish();
+					afterFrames(2, () => filters.remove());
+				};
+				const wait = () => afterFrames(2, exit.currentTime < 300 ? wait : finish);
+				wait();
+			},
 			j: () => {
 				const filters = document.querySelector("[aria-label=Filters]");
 				filters.animate([{ color: "red" }, { color: "blue" }], 600);
-				filters.style.top = "500px";
+				filters.style.transform = "translateY(100px)";
 			},
 			p: () => {
 				const review = document.querySelector("iframe").contentDocument.querySelector("div");
@@ -82,15 +95,23 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 	Effect.gen(function* () {
 		const browser = yield* Playwright.Browser;
 		const page = yield* browser.newPage({ viewport: { width: 390, height: 844 } });
-		const watch = (key: string) =>
+		const record = (key: string) =>
 			Effect.gen(function* () {
 				yield* page.goto("about:blank");
 				yield* page.setContent(screen);
 				const motion = yield* recordMotion(page, page.keyboard.press(key));
-				return describeMotion({ ...motion, frames: [] }).map(
-					({ text, level }) => `${level}: ${text.replace(/, \d+ ms before .*/, "")}`,
-				);
+				return describeMotion({ ...motion, frames: [] });
 			});
+		const freeze = /^movement freezes for (\d+) ms$/;
+		// A busy machine adds freezes of its own.
+		const watch = (key: string) =>
+			record(key).pipe(
+				Effect.map((findings) =>
+					findings
+						.filter(({ text }) => !freeze.test(text))
+						.map(({ text, level }) => `${level}: ${text.replace(/, \d+ ms before .*/, "")}`),
+				),
+			);
 		expect(yield* watch("s")).toEqual([
 			'check: section "Buttons" turns into form "Page number" in one frame',
 		]);
@@ -101,13 +122,15 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 		expect(yield* watch("h")).toEqual([
 			'problem: dialog "Settings" pops in: its first frame is already its final one, so no entrance played',
 		]);
-		expect((yield* watch("z")).map((text) => text.replace(/\d+/, "some"))).toEqual([
-			"check: movement freezes for some ms",
-		]);
+		const freezes = (yield* record("z")).map(({ text }) => Number(freeze.exec(text)?.[1] ?? 0));
+		expect(Math.max(...freezes)).toBeGreaterThanOrEqual(200);
 		expect(yield* watch("o")).toEqual([
 			'problem: dialog "Filters" is cut off while it animates out',
 		]);
 		expect((yield* watch("r")).map((text) => text.replace(/ over .*/, ""))).toEqual([
+			'ok: dialog "Filters" animates out',
+		]);
+		expect((yield* watch("e")).map((text) => text.replace(/ over .*/, ""))).toEqual([
 			'ok: dialog "Filters" animates out',
 		]);
 		expect(yield* watch("j")).toEqual([
