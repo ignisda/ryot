@@ -53,6 +53,7 @@ test("a change that no release ships adds no fragment", () => {
 	);
 	assert.equal(problem([note, "M\tapps/website/server.ts", "M\tDockerfile"]), undefined);
 	assert.equal(problem([note, "M\tbun.lock"]), undefined);
+	assert.equal(problem([note, "M\tapps/docs/src/content/docs/agents/index.md"]), undefined);
 	assert.equal(problem([note]), undefined);
 	assert.equal(problem(["D\t.changes/checkout.md", "M\tapps/website/server.ts"]), undefined);
 });

@@ -1,11 +1,11 @@
 import { Effect, Schema } from "effect";
 
+import { agentDocsPaths } from "../../agent-docs-paths";
 import { workspaces } from "../../workspaces";
 import { command } from "../github/actions";
 
 const everyWorkspacePaths =
 	/^(bunfig\.toml|tsconfig[^/]*\.json|turbo\.json|tooling\/workspace\/(check|run|ryot-plugin)\.ts)$/;
-const agentDocsPaths = /^apps\/docs\/src\/content\/docs\/(agents|plugins\/(authoring|reference))\//;
 const developmentPaths = /^tooling\/repository\/development\//;
 
 const WorkspaceList = Schema.fromJsonString(

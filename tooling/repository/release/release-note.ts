@@ -1,3 +1,5 @@
+import { agentDocsPaths } from "../agent-docs-paths";
+
 const fragmentPath = /^\.changes\/(?!README\.md$)[^/]+\.md$/;
 export const releasePath = /^releases\/[^/]+\/_release\.md$/;
 const shippedPaths =
@@ -28,7 +30,7 @@ function needlessNoteProblem(changes: Changes) {
 	if (
 		notes.length === 0 ||
 		others.length === 0 ||
-		!others.every(({ path }) => unshippedPaths.test(path))
+		others.some(({ path }) => !unshippedPaths.test(path) || agentDocsPaths.test(path))
 	) {
 		return undefined;
 	}

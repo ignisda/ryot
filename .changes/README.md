@@ -10,7 +10,8 @@ read this text. Whether a pull request adds one depends on what it changes:
 | Only the website, docs, tests or repository tooling                        | Nothing, and it must not add a file |
 
 A release ships the app, its plugins, image and Helm chart, the published packages, the browser
-extension and the Kodi add-on.
+extension and the Kodi add-on. The server also gives agents the docs pages under `agents`,
+`plugins/authoring` and `plugins/reference`, so a change there that readers would notice can have a file.
 
 The `Release Note` workflow enforces this. To check before opening the pull request, run
 `bun tooling/repository/release/release-note.ts origin/main`, naming its base branch. `bun run check` validates
