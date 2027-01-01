@@ -90,7 +90,8 @@ export const recordMotion = <A, E, R>(page: Playwright.Page, action: Effect.Effe
 		);
 		// A page that goes away takes its measurements with it, so they are read while the action runs.
 		yield* read.pipe(Effect.repeat(Schedule.spaced("60 millis")), Effect.forkScoped);
-		const calledAt = yield* Clock.currentTimeMillis;
+		// The page works out its clock from whole milliseconds, so it can run almost one behind.
+		const calledAt = (yield* Clock.currentTimeMillis) - 1;
 		const result = yield* action;
 		const actedAt = yield* Clock.currentTimeMillis;
 		yield* Effect.all({ unfinished: isUnfinished, now: Clock.currentTimeMillis }).pipe(

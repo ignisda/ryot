@@ -432,6 +432,8 @@ export function installMotionProbe() {
 			stalls.push({ time: at(previous), duration: Math.round(time - previous) });
 		}
 		previous = time;
+		// A frame can be stamped earlier than the input it already shows.
+		const now = performance.now();
 		isLoading = false;
 		const fading = new Set<Element>();
 		for (const animation of document.getAnimations()) {
@@ -449,7 +451,7 @@ export function installMotionProbe() {
 			if (/color|shadow|outline|fill|stroke/.test(property)) {
 				continue;
 			}
-			activeAt = at(time);
+			activeAt = at(now);
 			faded.add(target);
 			if (
 				!isOverlay(target) &&
@@ -460,14 +462,14 @@ export function installMotionProbe() {
 			}
 			if (!seen.has(animation)) {
 				seen.add(animation);
-				surfaces.get(target)?.animatedAt.push(at(time));
-				animations.push({ time: at(time), duration: Math.round(duration) });
+				surfaces.get(target)?.animatedAt.push(at(now));
+				animations.push({ time: at(now), duration: Math.round(duration) });
 			}
 		}
 		followSwaps();
-		findSwaps(time);
-		findOverlaps(time, fading);
-		measure(time);
+		findSwaps(now);
+		findOverlaps(now, fading);
+		measure(now);
 		requestAnimationFrame(tick);
 	};
 	requestAnimationFrame(tick);
