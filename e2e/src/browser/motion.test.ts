@@ -29,6 +29,13 @@ const screen = `
 				document.body.insertAdjacentHTML("beforeend", '<div role="dialog" aria-label="Log">Log</div>');
 			},
 			h: () => { document.querySelector("[aria-label=Settings]").toggleAttribute("hidden"); },
+			z: () => {
+				part.animate([{ opacity: 1 }, { opacity: 0.5 }], 400);
+				requestAnimationFrame(() => {
+					const until = performance.now() + 200;
+					while (performance.now() < until);
+				});
+			},
 			c: () => {
 				part.style.display = "grid";
 				part.insertAdjacentHTML("beforeend", form("grid-area: 1/1; animation: appear 200ms linear"));
@@ -62,6 +69,9 @@ it.live("tells sudden and muddled changes from ones that play", () =>
 		]);
 		expect(yield* watch("h")).toEqual([
 			'problem: dialog "Settings" pops in: its first frame is already its final one, so no entrance played',
+		]);
+		expect((yield* watch("z")).map((text) => text.replace(/\d+/, "some"))).toEqual([
+			"check: movement freezes for some ms",
 		]);
 		expect(yield* watch("c")).toEqual([
 			'check: section "Buttons" is still fading out where form "Page number" fades in, so both show at once',

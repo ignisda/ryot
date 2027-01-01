@@ -424,16 +424,16 @@ export function installMotionProbe() {
 	measure(performance.now());
 
 	let previous = performance.now();
-	const tick = (time: number) => {
+	const tick = () => {
 		if (!running) {
 			return;
 		}
-		if (time - previous > 50) {
-			stalls.push({ time: at(previous), duration: Math.round(time - previous) });
-		}
-		previous = time;
-		// A frame can be stamped earlier than the input it already shows.
+		// Not the time a frame is given, which can be earlier than the input it already shows.
 		const now = performance.now();
+		if (now - previous > 50) {
+			stalls.push({ time: at(previous), duration: Math.round(now - previous) });
+		}
+		previous = now;
 		isLoading = false;
 		const fading = new Set<Element>();
 		for (const animation of document.getAnimations()) {
