@@ -161,8 +161,8 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 					cause: null,
 					stale: false,
 					operation: null,
-					appendQueued: false,
 					errorOperation: null,
+					appendQueued: queuedRefresh && appendQueued,
 				});
 			} else {
 				const error = Cause.squash(result.cause);
@@ -171,13 +171,10 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 					operation: null,
 					cause: result.cause,
 					errorOperation: operation,
+					appendQueued: queuedRefresh && (appendQueued || operation === "append"),
 					stale:
 						previous.stale || (error instanceof PaginationError && error.reason === "stale-page"),
 				});
-			}
-			if (appendQueued && Exit.isSuccess(result) && snapshot.nextPageParam !== null) {
-				yield* execute("append");
-				return;
 			}
 			if (queuedRefresh) {
 				queuedRefresh = false;
@@ -192,6 +189,8 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 						}),
 					),
 				);
+			} else if (appendQueued && Exit.isSuccess(result)) {
+				yield* execute("append");
 			}
 		},
 	);

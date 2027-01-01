@@ -199,6 +199,44 @@ it.effect("retries a failed append with its saved continuation and refresh flag"
 	}),
 );
 
+for (const pending of ["refresh", "failed refresh", "failed append"]) {
+	it.effect(`loads one more page after an update supersedes a ${pending}`, () =>
+		Effect.gen(function* () {
+			const { load, requests } = controlledLoad<string>();
+			const pagination = createPagination({ load, getNextPageParam, initialPageParam: "first" });
+			const starting = yield* Effect.forkChild(pagination.start(), { startImmediately: true });
+			resume(requests, 0, Effect.succeed(page([], "old")));
+			yield* Fiber.join(starting);
+
+			const appending = pending === "failed append";
+			const first = yield* Effect.forkChild(
+				appending ? pagination.fetchNextPage() : pagination.refresh(),
+				{ startImmediately: true },
+			);
+			if (!appending) {
+				yield* pagination.fetchNextPage();
+			}
+			const update = yield* Effect.forkChild(pagination.refresh(), { startImmediately: true });
+			const response =
+				pending === "refresh"
+					? Effect.succeed(page([], "superseded"))
+					: Effect.fail(new RyotClientError({ reason: "transport" }));
+			resume(requests, 1, response);
+			yield* Effect.yieldNow;
+			expect(requests[2]).toMatchObject({ refresh: true, param: "first" });
+			expect(pagination.snapshot().appendQueued).toBe(true);
+			resume(requests, 2, Effect.succeed(page([], "latest")));
+			yield* Effect.yieldNow;
+			expect(requests[3]).toMatchObject({ refresh: false, param: "latest" });
+			resume(requests, 3, Effect.succeed(page([{ id: "new", value: "new" }], null)));
+			yield* Fiber.join(first);
+			yield* Fiber.join(update);
+			expect(pagination.snapshot().pageParams).toEqual(["first", "latest"]);
+			expect(pagination.snapshot().appendQueued).toBe(false);
+		}),
+	);
+}
+
 it.effect("coalesces refresh hints during append and refreshes the updated depth", () =>
 	Effect.gen(function* () {
 		const { load, requests } = controlledLoad<string>();
