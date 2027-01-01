@@ -43,3 +43,15 @@ test("removing a fragment or editing the guide does not satisfy the check", () =
 	);
 	assert.notEqual(problem(["M\tkernel/client/src/main.tsx", "M\t.changes/README.md"]), undefined);
 });
+
+test("a change that no release ships adds no fragment", () => {
+	const note = "A\t.changes/checkout.md";
+	assert.match(
+		problem([note, "M\tapps/website/server.ts", "M\tapps/website/tests/e2e/run.ts"]) ?? "",
+		/\.changes\/checkout\.md.*changes nothing that a release ships/,
+	);
+	assert.equal(problem([note, "M\tapps/website/server.ts", "M\tDockerfile"]), undefined);
+	assert.equal(problem([note, "M\tbun.lock"]), undefined);
+	assert.equal(problem([note]), undefined);
+	assert.equal(problem(["D\t.changes/checkout.md", "M\tapps/website/server.ts"]), undefined);
+});

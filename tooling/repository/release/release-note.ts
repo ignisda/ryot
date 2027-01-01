@@ -3,7 +3,9 @@ export const releasePath = /^releases\/[^/]+\/_release\.md$/;
 const shippedPaths =
 	/^(kernel|plugins|packages)\/|^apps\/(server|browser-extension|kodi)\/|^infrastructure\/helm\/|^Dockerfile$/;
 const unshippedPaths =
-	/^plugins\/fixture\/|(^|\/)(fixtures|test-fixtures)\/|\.test(-support)?\.tsx?$|\.md$/;
+	/^(tooling|e2e|\.github|\.agents)\/|^apps\/(website|docs)\/|^packages\/product-facts\/|^plugins\/fixture\/|(^|\/)(fixtures|test-fixtures)\/|\.test(-support)?\.tsx?$|\.md$/;
+
+type Changes = ReturnType<typeof parseNameStatus>;
 
 export function parseNameStatus(output: string) {
 	return output
@@ -15,24 +17,40 @@ export function parseNameStatus(output: string) {
 		});
 }
 
-export function releaseNoteProblem(changes: ReturnType<typeof parseNameStatus>) {
+const list = (paths: ReadonlyArray<string>) =>
+	paths.slice(0, 5).join(", ") + (paths.length > 5 ? ", …" : "");
+
+function needlessNoteProblem(changes: Changes) {
+	const notes = changes
+		.filter(({ path, status }) => status === "A" && fragmentPath.test(path))
+		.map(({ path }) => path);
+	const others = changes.filter(({ path }) => !path.startsWith(".changes/"));
 	if (
-		changes.some(
-			({ path, status }) =>
-				(status !== "D" && fragmentPath.test(path)) || (status === "A" && releasePath.test(path)),
-		)
+		notes.length === 0 ||
+		others.length === 0 ||
+		!others.every(({ path }) => unshippedPaths.test(path))
 	) {
 		return undefined;
 	}
+	return `This pull request adds a release-note fragment (${list(notes)}) but changes nothing that a release ships. Remove it: .changes/README.md lists what release notes cover.`;
+}
+
+function missingNoteProblem(changes: Changes) {
+	const hasNote = changes.some(
+		({ path, status }) =>
+			(status !== "D" && fragmentPath.test(path)) || (status === "A" && releasePath.test(path)),
+	);
 	const shipped = changes
 		.map(({ path }) => path)
 		.filter((path) => shippedPaths.test(path) && !unshippedPaths.test(path));
-	if (shipped.length === 0) {
+	if (hasNote || shipped.length === 0) {
 		return undefined;
 	}
-	const listed = shipped.slice(0, 5).join(", ") + (shipped.length > 5 ? ", …" : "");
-	return `This pull request changes shipped code (${listed}) without a release-note fragment. Add one to .changes/ as described in .changes/README.md, or add the no-release-note label if users, administrators and developers would not notice the change.`;
+	return `This pull request changes shipped code (${list(shipped)}) without a release-note fragment. Add one to .changes/ as described in .changes/README.md, or add the no-release-note label if users, administrators and developers would not notice the change.`;
 }
+
+export const releaseNoteProblem = (changes: Changes) =>
+	missingNoteProblem(changes) ?? needlessNoteProblem(changes);
 
 export const git = (...args: string[]) => {
 	const result = Bun.spawnSync(["git", ...args]);
