@@ -295,9 +295,9 @@ it.live("requires confirmation, cancels, and deletes a slow import", () =>
 			expect(yield* action.isDisabled()).toBe(false);
 			yield* action.click();
 
-			yield* page.getByText("Cancelling").waitFor({ timeout: 30_000, state: "visible" });
+			yield* confirmation.waitFor({ state: "hidden" });
 			yield* page
-				.getByText("Cancelled", { exact: true })
+				.getByRole("heading", { exact: true, name: "Cancelled" })
 				.waitFor({ timeout: 60_000, state: "visible" });
 			yield* page.getByText("Nothing was added or updated.").waitFor();
 			yield* page.getByRole("progressbar").waitFor({ state: "hidden" });
