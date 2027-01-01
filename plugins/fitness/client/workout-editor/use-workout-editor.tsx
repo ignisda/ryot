@@ -49,9 +49,12 @@ const createEditorSession = (
 	let cancelLoad = noop;
 	let releaseAudio = noop;
 	let reconciling = false;
+	const isActive = () => [...screens.values()].some(Boolean);
+	const activeSounds = () => (isActive() ? players : undefined);
 	const feedback = (): Effect.Effect<void> =>
 		Effect.gen(function* () {
-			if (document.visibilityState !== "visible" || !players) {
+			const sounds = activeSounds();
+			if (document.visibilityState !== "visible" || !sounds) {
 				return;
 			}
 			const current = controller.getSnapshot();
@@ -60,7 +63,7 @@ const createEditorSession = (
 				(current.draft.localPreferences?.muteSounds ??
 					current.context?.settings.muteSounds ??
 					false);
-			schedule.run(Effect.asVoid(players.play("timer-completed", muted)), noop);
+			schedule.run(Effect.asVoid(sounds.play("timer-completed", muted)), noop);
 			yield* client.device({ kind: "impact", action: "haptic" }).pipe(Effect.ignore);
 		});
 	const controller = createWorkoutEditorController(formatters, {
@@ -99,17 +102,30 @@ const createEditorSession = (
 					Effect.catchIf(isChangesConflict, () => Effect.succeed({ kind: "conflict" } as const)),
 				),
 	});
-	const activeDraft = () => {
+	const editableDraft = () => {
 		const snapshot = controller.getSnapshot();
-		return snapshot.status === "ready" &&
-			snapshot.draft.submission === undefined &&
-			[...screens.values()].some(Boolean)
+		return snapshot.status === "ready" && snapshot.draft.submission === undefined
 			? snapshot.draft
 			: undefined;
 	};
+	const synchronizeAudio = () => {
+		const sounds = activeSounds();
+		if (!sounds) {
+			return;
+		}
+		if (document.visibilityState === "visible") {
+			schedule.run(sounds.resume, noop);
+		} else {
+			sounds.stop();
+		}
+	};
 	const synchronizeSession = () => {
-		if (activeDraft()) {
+		const loading = controller.getSnapshot().status === "loading";
+		if (screens.size > 0 && (loading || editableDraft())) {
 			players ??= createWorkoutEditorSounds();
+			if (!isActive()) {
+				players.stop();
+			}
 		} else if (players) {
 			schedule.run(players.dispose(), noop);
 			players = undefined;
@@ -118,8 +134,8 @@ const createEditorSession = (
 			awakeSemaphore
 				.withPermit(
 					Effect.gen(function* () {
-						const draft = activeDraft();
-						const awake = draft?.mode.kind === "live" && draft.endedAt === undefined;
+						const draft = editableDraft();
+						const awake = isActive() && draft?.mode.kind === "live" && draft.endedAt === undefined;
 						if (awake === awakeRequested) {
 							return;
 						}
@@ -133,13 +149,16 @@ const createEditorSession = (
 	};
 	return {
 		controller,
+		sounds: {
+			play: (...args: Parameters<ReturnType<typeof createWorkoutEditorSounds>["play"]>) =>
+				Effect.suspend(() => activeSounds()?.play(...args) ?? Effect.succeed(false)),
+		},
 		activate: (key: symbol, active: boolean) => {
 			screens.set(key, active);
 			synchronizeSession();
-		},
-		sounds: {
-			play: (...args: Parameters<ReturnType<typeof createWorkoutEditorSounds>["play"]>) =>
-				Effect.suspend(() => players?.play(...args) ?? Effect.succeed(false)),
+			if (active && "userActivation" in navigator && navigator.userActivation.isActive) {
+				synchronizeAudio();
+			}
 		},
 		reconcile: () =>
 			Effect.gen(function* () {
@@ -157,16 +176,6 @@ const createEditorSession = (
 			}),
 		acquire: (key: symbol) => {
 			if (screens.size === 0) {
-				const synchronizeAudio = () => {
-					if (!players) {
-						return;
-					}
-					if (document.visibilityState === "visible") {
-						schedule.run(players.resume, noop);
-					} else {
-						players.stop();
-					}
-				};
 				document.addEventListener("pointerup", synchronizeAudio, true);
 				document.addEventListener("visibilitychange", synchronizeAudio);
 				window.addEventListener("focus", synchronizeAudio);
