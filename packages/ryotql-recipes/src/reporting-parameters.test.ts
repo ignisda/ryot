@@ -1,6 +1,8 @@
 import { expect, it } from "bun:test";
 
-import { bindArguments } from "@ryot-io/contract/modules/ryotql/parameters";
+import { reportingExecution } from "@ryot-io/contract/modules/analytics/reporting";
+import { argumentEntitlements, bindArguments } from "@ryot-io/contract/modules/ryotql/parameters";
+import { TimeZone } from "@ryot-io/contract/schema/time-zone";
 import { Result } from "effect";
 
 import { reportingArguments, reportingParameters } from "./reporting-parameters";
@@ -33,5 +35,22 @@ it("binds each range preset to the offsets it implies, ignoring supplied offsets
 		previousCalendarEndOffset: -1,
 		previousCalendarStartOffset: -2,
 	});
+	expect(bind({ range: "recent", earliestOffsetDays: -400 })).toMatchObject({
+		rangeKind: "custom",
+		earliestOffsetDays: -30,
+	});
 	expect(bind({})).toMatchObject({ range: "rolling-30", startOffsetDays: -29 });
+});
+
+const neededForDetails = (days: 30 | 90) => {
+	const { selection } = reportingExecution(
+		{ grouping: "day", comparison: "none", range: { days, kind: "rolling" } },
+		{ weekStart: 1, timeZone: TimeZone.make("UTC"), now: Date.parse("2026-11-01T18:00:00Z") },
+	);
+	return argumentEntitlements(reportingParameters.schema, reportingArguments(selection));
+};
+
+it("needs no more for a report's details than for the report itself", () => {
+	expect(neededForDetails(30)).toEqual([]);
+	expect(neededForDetails(90)).toEqual(["pro"]);
 });

@@ -118,7 +118,7 @@ function ShownTracker(props: {
 		{
 			key: "pin",
 			icon: "house",
-			disabled: props.edits.disabled,
+			disabled: props.edits.disabled(key),
 			onSelect: () => props.edits.pin(key, !props.pinned),
 			label: t(kernelMessage(props.pinned ? "client.trackers.unpin" : "client.trackers.pin")),
 		},
@@ -139,7 +139,7 @@ function ShownTracker(props: {
 		{
 			key: "hide",
 			icon: "eye",
-			disabled: props.edits.disabled,
+			disabled: props.edits.disabled(key),
 			onSelect: () => props.edits.hide(key),
 			label: t(kernelMessage("client.trackers.hide")),
 		},
@@ -248,7 +248,7 @@ function TrackerDirectory(props: {
 							<Button
 								size="sm"
 								variant="secondary"
-								disabled={edits.disabled}
+								disabled={edits.disabled(destination.key)}
 								onClick={() => edits.show(destination.key)}
 								aria-label={t(kernelMessage("client.trackers.show.named", { name }))}
 							>

@@ -138,7 +138,7 @@ describe("reporting ranges", () => {
 		expect(first.selection).toEqual({
 			grouping: "day",
 			comparison: "none",
-			range: { kind: "custom", endDate: "2024-03-01", startDate: "2024-02-01" },
+			range: { kind: "recent", endDate: "2024-03-01", startDate: "2024-02-01" },
 		});
 	});
 	it("coarsens long ranges and does not invent an all-time comparison", () => {

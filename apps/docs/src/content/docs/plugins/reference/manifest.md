@@ -610,7 +610,8 @@ with the heading on Analytics and a `sortOrder` across all plugins' sections.
 
 The entry's default export accepts `HomeSectionProps` or `AnalyticsSectionProps` from
 `@ryot-io/plugin-client-sdk/plugin`, according to its kind. The host owns the heading and module
-loading and failure states. The section owns its data, its empty state and its retries. Home
+loading and failure states. The section owns its data, its empty state and its retries. On Analytics,
+show `AnalyticsSectionSkeleton` while the first data loads: the host shows the same one before it. Home
 shows the sections of visible, ready plugins in one column and sizes itself to their content.
 
 ## Shared pages

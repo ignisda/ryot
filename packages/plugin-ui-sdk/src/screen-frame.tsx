@@ -115,7 +115,7 @@ export function ScreenFrame({
 			{titleIcon === undefined ? null : (
 				<AppIcon size="lg" name={titleIcon} className="shrink-0 text-text-muted" />
 			)}
-			<h1 className="line-clamp-2 min-w-0 flex-1 break-words font-display text-title text-text">
+			<h1 className="line-clamp-2 min-h-lh min-w-0 flex-1 break-words font-display text-title text-text">
 				{title}
 			</h1>
 		</div>
@@ -166,7 +166,10 @@ export function ScreenFrame({
 								{leading}
 								<span
 									aria-hidden="true"
-									className="min-w-0 flex-1 translate-y-1.5 truncate font-ui text-heading font-semibold text-text opacity-0 transition-[opacity,transform] duration-150 ease-out group-data-[solid]:translate-y-0 group-data-[solid]:opacity-100 motion-reduce:transition-none"
+									className={clsx(
+										"min-w-0 flex-1 truncate font-ui text-heading font-semibold text-text transition-[opacity,translate] duration-150 ease-out motion-reduce:transition-none",
+										!isScrolled && "translate-y-1.5 opacity-0",
+									)}
 								>
 									{title}
 								</span>
@@ -184,9 +187,8 @@ export function ScreenFrame({
 					{compact && hero === undefined && collapsible && (
 						<div className="h-px" ref={setSentinel} aria-hidden="true" />
 					)}
-					<div className={compact ? clsx("px-4", !hasTitleBlock && "pt-4") : undefined}>
-						{children}
-					</div>
+					{compact && !hasTitleBlock && <div className="h-4" aria-hidden="true" />}
+					<div className={compact ? "px-4" : undefined}>{children}</div>
 				</div>
 			</div>
 		</>

@@ -178,12 +178,13 @@ export function PageAccess({
 	const t = useT();
 	const pro = useEntitlement("pro");
 	const audience = useRyotMutation(audienceMutation);
+	const makePrivate = useRyotMutation(audienceMutation);
 	const reset = useRyotMutation(resetLinkMutation);
 	const remove = useRyotMutation(removeLinkMutation);
 	const [adding, setAdding] = useState(false);
 	const [addressing, setAddressing] = useState(addressFirst === true);
 	const [change, setChange] = useState<null | Change>(null);
-	const shared = { reset, delete: remove, private: audience }[change?.kind ?? "private"];
+	const shared = { reset, delete: remove, private: makePrivate }[change?.kind ?? "private"];
 	const choose = (next: PageAudience) => {
 		if (next === page.audience) {
 			setAddressing(false);
@@ -195,13 +196,16 @@ export function PageAccess({
 			done(audience.mutateEffect({ page: page.page, audience: "link" }));
 		}
 	};
-	const closeChange = () => setChange(null);
+	const closeChange = () => {
+		shared.reset();
+		setChange(null);
+	};
 	const confirm = () => {
 		if (!change) {
 			return;
 		}
 		if (change.kind === "private") {
-			done(audience.mutateEffect({ page: page.page, audience: "private" }), () => {
+			done(makePrivate.mutateEffect({ page: page.page, audience: "private" }), () => {
 				closeChange();
 				onPrivate?.();
 			});
@@ -275,15 +279,15 @@ export function PageAccess({
 					onClose={() => setAddressing(false)}
 				/>
 			) : null}
-			{change === null ? <SharingFailure error={audience.error} /> : null}
+			<SharingFailure error={audience.error} />
 			{copy === null ? null : (
 				<DestructiveConfirmation
 					onConfirm={confirm}
 					title={t(copy.title)}
 					onClose={closeChange}
 					detail={t(copy.detail)}
-					pending={shared.isPending}
 					actionLabel={t(copy.action)}
+					pending={shared.status === "pending" || shared.status === "success"}
 					errorMessage={shared.error ? t(sharingMessage(shared.error)) : undefined}
 				/>
 			)}

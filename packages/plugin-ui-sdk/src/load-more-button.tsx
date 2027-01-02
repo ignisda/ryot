@@ -4,6 +4,7 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
 
 import { Button } from "./button";
+import { scrollParent } from "./scroll-parent";
 
 type LoadMoreButtonProps = Omit<ComponentProps<typeof Button>, "loading" | "children"> & {
 	readonly label?: Text;
@@ -14,16 +15,6 @@ type LoadMoreButtonProps = Omit<ComponentProps<typeof Button>, "loading" | "chil
 };
 
 const PREFETCH_MARGIN = "0px 0px 800px 0px";
-
-const scrollParent = (element: HTMLElement) => {
-	for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
-		const { overflowY } = getComputedStyle(parent);
-		if (overflowY === "auto" || overflowY === "scroll") {
-			return parent;
-		}
-	}
-	return null;
-};
 
 export function LoadMoreButton({
 	icon,

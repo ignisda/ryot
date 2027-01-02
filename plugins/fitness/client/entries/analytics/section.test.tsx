@@ -171,7 +171,7 @@ describe("fitness analytics section", () => {
 				try {
 					const settingsRequest = yield* Effect.promise(() => waitForSettingsRequest(page));
 					expect(settingsRequest.pluginId).toBe<unknown>("fitness-owner");
-					expect(screen.getByRole("status").textContent).toContain("Loading…");
+					expect(screen.getByRole("status", { name: "Fitness analytics summary" })).toBeDefined();
 					expect(analyticsQueries(page)).toHaveLength(0);
 
 					replySettings(page, settingsRequest.requestId, preferences);

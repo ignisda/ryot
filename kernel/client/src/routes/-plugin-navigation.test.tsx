@@ -1437,7 +1437,9 @@ describe("client page routes", () => {
 				Effect.promise(() => view.router.navigate({ href: "/settings/import-data/run-1" })),
 				{ startImmediately: true },
 			);
-			const pending = yield* Effect.promise(() => screen.findByText("Loading this import…"));
+			const pending = yield* Effect.promise(() =>
+				screen.findByRole("status", { name: "Loading this import…" }),
+			);
 			expect(pending.closest("main")).toBe(screen.getByRole("main"));
 			expect(frame.closest("main")?.getAttribute("aria-hidden")).toBe("true");
 

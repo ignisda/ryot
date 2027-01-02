@@ -42,6 +42,7 @@ const expectReportingSelection = Effect.fn(function* (
 		yield* pollUntil(
 			"contributor reporting selection",
 			frame
+				.getByRole("region")
 				.getByTestId("analytics-selection")
 				.textContent()
 				.pipe(
@@ -155,8 +156,13 @@ it.live(
 				entryPath: `/v/k/analytics?${search}`,
 			});
 			const frame = activePluginIframe(page).contentFrame();
+			const sectionFailure = frame
+				.getByRole("alert")
+				.filter({ hasText: "Couldn't load this section." });
 			yield* frame.getByRole("heading", { exact: true, name: "activity-initial" }).waitFor();
-			expect(yield* frame.getByTestId("analytics-owner").textContent()).toBe(installed.pluginId);
+			expect(yield* frame.getByRole("region").getByTestId("analytics-owner").textContent()).toBe(
+				installed.pluginId,
+			);
 			expect(yield* frame.locator("html").getAttribute("data-mounted-failure")).toBeNull();
 			yield* frame.getByRole("combobox", { exact: true, name: "Range: Last 30 days" }).click();
 			yield* frame.getByRole("option", { exact: true, name: "Last 7 days" }).click();
@@ -182,7 +188,7 @@ it.live(
 			yield* page.waitForURL((url) =>
 				hasAnalyticsLocation(url, unComparedSelection, { section: failureSection }),
 			);
-			yield* frame.getByText("Couldn't load this section.", { exact: true }).waitFor();
+			yield* sectionFailure.waitFor();
 			expect(yield* frame.locator("html").getAttribute("data-mounted-activity-initial")).toBeNull();
 			expect(
 				yield* frame.getByRole("heading", { exact: true, name: "activity-initial" }).count,
@@ -194,11 +200,13 @@ it.live(
 				hasAnalyticsLocation(url, yearSelection, { section: failureSection }),
 			);
 			yield* frame.getByRole("combobox", { exact: true, name: "Group by: Year" }).waitFor();
-			yield* frame.getByText("Couldn't load this section.", { exact: true }).waitFor();
+			yield* sectionFailure.waitFor();
 			yield* frame.getByRole("button", { exact: true, name: "Try again" }).click();
 			yield* frame.getByRole("heading", { exact: true, name: "failure" }).waitFor();
 			yield* expectReportingSelection(frame, yearSelection);
-			expect(yield* frame.getByTestId("analytics-owner").textContent()).toBe(installed.pluginId);
+			expect(yield* frame.getByRole("region").getByTestId("analytics-owner").textContent()).toBe(
+				installed.pluginId,
+			);
 			yield* frame.getByRole("radio", { exact: true, name: "Fixture activity" }).click();
 			yield* page.waitForURL((url) =>
 				hasAnalyticsLocation(url, yearSelection, { section: activitySection }),
@@ -217,7 +225,7 @@ it.live(
 				hasAnalyticsLocation(url, unComparedSelection, { section: failureSection }),
 			);
 			yield* frame.getByRole("combobox", { exact: true, name: "Group by: Auto" }).waitFor();
-			yield* frame.getByText("Couldn't load this section.", { exact: true }).waitFor();
+			yield* sectionFailure.waitFor();
 			yield* updatePluginState(client, installed.installationId, { isHidden: true });
 			const reload = page.getByRole("button", { exact: true, name: "Reload" });
 			yield* reload.waitFor();
@@ -289,6 +297,7 @@ it.live("opens Analytics by touch in the drawer and restores its reporting URL w
 		yield* page.waitForURL((url) => hasAnalyticsLocation(url, monthSelection, { keep: "1" }));
 		yield* expectEmptyAnalytics(page);
 		yield* controls.getByRole("combobox", { exact: true, name: "Group by: Month" }).waitFor();
+		expect(yield* page.getByTestId("phone-bar").isVisible()).toBe(true);
 
 		yield* page.goBack();
 		yield* page.waitForURL((url) => hasAnalyticsLocation(url, reportingSelection, { keep: "1" }));

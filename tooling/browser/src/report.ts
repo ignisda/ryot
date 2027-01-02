@@ -342,6 +342,33 @@ const findWait = (frames: ReadonlyArray<DrawnFrame>, start: number): ReadonlyArr
 		: [];
 };
 
+type Shift = MotionRecording["shifts"][number];
+
+const movement = (moved: string) => {
+	const at = moved.lastIndexOf(" by x ");
+	const [x = 0, y = 0] = (moved.slice(at).match(/-?\d+/g) ?? []).map(Number);
+	return { x, y, name: moved.slice(0, at) };
+};
+
+/**
+ * A resize that plays shifts the layout the same way in every frame. A shift that stands alone is a
+ * jump, and so is one that snaps back.
+ */
+const standsAlone = (shift: Shift, _index: number, shifts: ReadonlyArray<Shift>) => {
+	const own = shift.moved.map(movement);
+	return !shifts.some(
+		(other) =>
+			other !== shift &&
+			Math.abs(other.time - shift.time) <= 50 &&
+			other.score >= shift.score / 4 &&
+			other.moved
+				.map(movement)
+				.some(({ x, y, name }) =>
+					own.some((part) => part.name === name && part.x * x >= 0 && part.y * y >= 0),
+				),
+	);
+};
+
 const documentFindings = (
 	recordings: ReadonlyArray<MotionRecording>,
 	start: number,
@@ -354,7 +381,10 @@ const documentFindings = (
 			) ||
 			surfaces.some(({ samples }) => samples.some((sample) => Math.abs(sample.time - time) < 50));
 		const jumps = sortBy(
-			shifts.filter((shift) => isBetween(shift.time, start, end) && shift.score >= 0.02),
+			shifts
+				.filter((shift) => isBetween(shift.time, start, end))
+				.filter(standsAlone)
+				.filter(({ score }) => score >= 0.02),
 			({ score }) => -score,
 		);
 		const others = jumps.length - LISTED_JUMPS;

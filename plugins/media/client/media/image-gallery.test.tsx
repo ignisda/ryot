@@ -117,17 +117,17 @@ const mountOverview = (
 		/>,
 	);
 
+const gallery = (images: readonly MediaImage[]) => (
+	<MediaImageGallery
+		name="Dark"
+		images={images}
+		triggerRef={createRef()}
+		onClose={() => undefined}
+	/>
+);
+
 const mountGallery = (compact: boolean) =>
-	mountRyotClient(
-		noopAdapter,
-		<MediaImageGallery
-			name="Dark"
-			images={twelveImages}
-			triggerRef={createRef()}
-			onClose={() => undefined}
-		/>,
-		{ compact, safeAreaTop: 59 },
-	);
+	mountRyotClient(noopAdapter, gallery(twelveImages), { compact, safeAreaTop: 59 });
 
 afterEach(() => {
 	document.body.innerHTML = "";
@@ -255,6 +255,16 @@ describe("MediaImageGallery", () => {
 	it("offers no gallery when the cover is the only image there is", () => {
 		const { unmount, container } = mountOverview([remote(9, "cover")], {}, COMPLETE);
 		expect(queryByRole(container, "button", { name: "View all images" })).toBeNull();
+		unmount();
+	});
+
+	it("stays on the opened image when more arrive before it", () => {
+		const { unmount, rerender } = mountRyotClient(noopAdapter, gallery([remote(9, "cover")]), {
+			compact: false,
+		});
+		clickRyotElement(tile(0));
+		rerender(gallery(twelveImages));
+		expect(dialog("Image 10 of 12").innerHTML).toContain("images.test/9.jpg");
 		unmount();
 	});
 

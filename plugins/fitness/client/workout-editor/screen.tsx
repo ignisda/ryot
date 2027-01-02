@@ -1,10 +1,11 @@
 import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { PluginScreenFrame } from "@ryot-io/plugin-client-sdk/screen";
 
+import { useFitnessMessages } from "../messages";
 import { CompactBarActions, CompactDock, CompactEditor, WideEditor } from "./editor-layouts";
 import { EditorNotices } from "./editor-notices";
 import { EditorOverlays } from "./editor-overlays";
-import { EditorStates } from "./editor-states";
+import { editorLoadingLabel, EditorStates } from "./editor-states";
 import { hasDockTimers } from "./timers";
 import { UndoRemoval } from "./undo-removal";
 import { useEditorModel, type WorkoutEditorRequest } from "./use-editor-model";
@@ -14,10 +15,12 @@ export function WorkoutEditorScreen(props: WorkoutEditorRequest) {
 	const editor = useEditorModel(props);
 	const { clock, loaded, status, removal, editorRoot } = editor;
 	const Editor = compact ? CompactEditor : WideEditor;
+	const text = useFitnessMessages();
+	const loading = loaded === undefined && editorLoadingLabel(text, editor) !== undefined;
 	return (
 		<PluginScreenFrame
-			hideTitle={loaded !== undefined}
 			title={editor.heading.screenTitle}
+			hideTitle={loaded !== undefined || loading}
 			barActions={
 				loaded !== undefined && compact ? (
 					<CompactBarActions editor={editor} draft={loaded.draft} />

@@ -3,7 +3,6 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { useRyotMutation, useRyotQuery, useRyotSchedule } from "@ryot-io/plugin-client-sdk/react";
 import { Button, Card, StatusMessage, TextArea } from "@ryot-io/plugin-ui-sdk";
 import { createUuid } from "@ryot-io/ts-utils/uuid";
-import clsx from "clsx";
 import { Effect } from "effect";
 import { useState } from "react";
 
@@ -77,32 +76,32 @@ function NoteForm({ storageKey }: { readonly storageKey: string }) {
 			{retry ? (
 				<StatusMessage tone="error">{t(kernelMessage("client.home.journal.failed"))}</StatusMessage>
 			) : null}
-			<div
-				className={clsx("flex items-center justify-between gap-2", !writing && !saved && "sr-only")}
-			>
-				<span role="status" className="text-label">
-					{saved ? t(kernelMessage("client.home.journal.saved")) : null}
-				</span>
-				{retry ? (
-					<Button
-						size="sm"
-						variant="ghost"
-						disabled={mutation.isPending}
-						onClick={() => {
-							writeJournalDraft(storageKey, "");
-							setText("");
-							setRetry(undefined);
-						}}
-					>
-						{t(kernelMessage("client.personal.discard"))}
+			{writing || saved ? (
+				<div className="flex items-center justify-between gap-2">
+					<span role="status" className="text-label">
+						{saved ? t(kernelMessage("client.home.journal.saved")) : null}
+					</span>
+					{retry ? (
+						<Button
+							size="sm"
+							variant="ghost"
+							disabled={mutation.isPending}
+							onClick={() => {
+								writeJournalDraft(storageKey, "");
+								setText("");
+								setRetry(undefined);
+							}}
+						>
+							{t(kernelMessage("client.personal.discard"))}
+						</Button>
+					) : null}
+					<Button size="sm" onClick={save} disabled={!text.trim() || mutation.isPending}>
+						{retry
+							? t(kernelMessage("common.action.try-again"))
+							: t(kernelMessage("client.home.journal.save"))}
 					</Button>
-				) : null}
-				<Button size="sm" onClick={save} disabled={!text.trim() || mutation.isPending}>
-					{retry
-						? t(kernelMessage("common.action.try-again"))
-						: t(kernelMessage("client.home.journal.save"))}
-				</Button>
-			</div>
+				</div>
+			) : null}
 		</Card>
 	);
 }

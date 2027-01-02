@@ -18,6 +18,7 @@ export const pendingQueryResult = <Data>(): RyotQueryResult<Data> => ({
 	data: undefined,
 	isPending: true,
 	isSuccess: false,
+	isPrevious: false,
 	status: "pending",
 	isFetching: false,
 });
@@ -29,6 +30,7 @@ export const readyQueryResult = <Data>(data: Data): RyotQueryResult<Data> => ({
 	isError: false,
 	isSuccess: true,
 	isPending: false,
+	isPrevious: false,
 	status: "success",
 	isFetching: false,
 });
@@ -41,6 +43,7 @@ export const errorQueryResult = <Data>(error: Error, data?: Data): RyotQueryResu
 	status: "error",
 	isPending: false,
 	isSuccess: false,
+	isPrevious: false,
 	isFetching: false,
 });
 

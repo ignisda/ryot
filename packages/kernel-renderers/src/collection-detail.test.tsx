@@ -795,10 +795,8 @@ describe("collection detail", () => {
 					expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toContain(
 						"Score",
 					);
+					expect(page.container?.textContent).toContain("7");
 				}),
-			);
-			yield* Effect.promise(() =>
-				waitFor(() => expect(page.container?.textContent).toContain("7")),
 			);
 
 			fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));

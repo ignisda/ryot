@@ -7,6 +7,7 @@ import {
 	paginationItems,
 	useRyotInfiniteQuery,
 	useRyotMutation,
+	useRyotQuery,
 } from "@ryot-io/plugin-client-sdk/react";
 import {
 	Badge,
@@ -39,7 +40,12 @@ import { ReminderDeliveries } from "./deliveries";
 import { ReminderEditor } from "./editor";
 import { formatReminderTime, reminderReasonMessages } from "./presentation";
 import { ReminderReadiness } from "./readiness";
-import { type ReminderCommand, reminderCommandMutation, remindersQuery } from "./service";
+import {
+	type ReminderCommand,
+	reminderCommandMutation,
+	reminderReadinessQuery,
+	remindersQuery,
+} from "./service";
 
 type Reminder = RemindersResult["items"][number];
 const states: Readonly<Record<string, ReadonlyArray<ReminderState>>> = {
@@ -95,6 +101,7 @@ export function ReminderManager(props: {
 	const writesDisabled = props.disabled === true || stale;
 	const submissions = useRef(new Map<string, ReminderCommand>());
 	const mutation = useRyotMutation(reminderCommandMutation);
+	const readiness = useRyotQuery(reminderReadinessQuery, undefined);
 	const query = useRyotInfiniteQuery(
 		remindersQuery,
 		{ entityId: props.entityId, states: states[tab] ?? [] },
@@ -162,6 +169,10 @@ export function ReminderManager(props: {
 	const selected = typeof editor === "object" ? editor : undefined;
 	const editorEntityId = selected?.entityId ?? props.entityId;
 	const emptyState = emptyStates[tab];
+	// What readiness shows sits above the tabs, so nothing is drawn before it is known.
+	if (readiness.isPending) {
+		return <ReminderListSkeleton />;
+	}
 	return (
 		<div className="grid gap-5">
 			<ReminderReadiness />
@@ -217,16 +228,7 @@ export function ReminderManager(props: {
 					{t(kernelMessage("client.reminders.load-failed"))}
 				</StatusMessage>
 			) : null}
-			{query.isPending ? (
-				<div
-					role="status"
-					className="grid gap-3"
-					aria-label={t(kernelMessage("client.reminders.loading"))}
-				>
-					<Skeleton className="h-24 rounded-lg" />
-					<Skeleton className="h-24 rounded-lg" />
-				</div>
-			) : null}
+			{query.isPending ? <ReminderListSkeleton /> : null}
 			{!query.isPending && !query.isError && reminders.length === 0 ? (
 				<EmptyState
 					title={t(emptyState.title)}
@@ -388,6 +390,20 @@ export function ReminderManager(props: {
 					}}
 				/>
 			) : null}
+		</div>
+	);
+}
+
+function ReminderListSkeleton() {
+	const t = useT();
+	return (
+		<div
+			role="status"
+			className="grid gap-3"
+			aria-label={t(kernelMessage("client.reminders.loading"))}
+		>
+			<Skeleton className="h-24 rounded-lg" />
+			<Skeleton className="h-24 rounded-lg" />
 		</div>
 	);
 }

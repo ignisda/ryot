@@ -6,6 +6,19 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+import { THEME_PREFERENCE_KEY } from "./src/modules/theme/preference";
+
+const background = (theme: "dark" | "light") =>
+	`{color-scheme:${theme};background:${palette[theme].bg}}`;
+/** What shows until the app's styles and code have loaded. */
+const firstPaint = [
+	`:root${background("light")}`,
+	`@media (prefers-color-scheme:dark){:root${background("dark")}}`,
+	`:root[data-theme=light]${background("light")}`,
+	`:root[data-theme=dark]${background("dark")}`,
+].join("");
+const storedTheme = `try{const t=localStorage.getItem(${JSON.stringify(THEME_PREFERENCE_KEY)});if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}`;
+
 const config = defineConfig((_conf) => {
 	return {
 		tsconfig: "tsconfig.json",
@@ -42,16 +55,19 @@ const config = defineConfig((_conf) => {
 			viteReact(),
 			{
 				name: "ryot-theme-color",
-				transformIndexHtml: () =>
-					(["light", "dark"] as const).map((theme) => ({
+				transformIndexHtml: () => [
+					...(["light", "dark"] as const).map((theme) => ({
 						tag: "meta",
-						injectTo: "head",
+						injectTo: "head" as const,
 						attrs: {
 							name: "theme-color",
 							content: palette[theme].bg,
 							media: `(prefers-color-scheme: ${theme})`,
 						},
 					})),
+					{ tag: "script", children: storedTheme, injectTo: "head" as const },
+					{ tag: "style", children: firstPaint, injectTo: "head" as const },
+				],
 			},
 		],
 	};

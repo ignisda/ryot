@@ -1,7 +1,6 @@
 export { Tabs } from "./tabs";
 export { Badge } from "./badge";
 export { Shelf } from "./shelf";
-export { Dialog } from "./dialog";
 export { Spinner } from "./spinner";
 export type { MenuItem } from "./menu";
 export { TagInput } from "./tag-input";
@@ -19,6 +18,7 @@ export { ProgressBar } from "./progress-bar";
 export type { SelectChoice } from "./select";
 export { SearchField } from "./search-field";
 export { QueryStatus } from "./query-status";
+export { Dialog, DialogFlow } from "./dialog";
 export { ViewportProvider } from "./viewport";
 export { DetailHeader } from "./detail-header";
 export { ShortcutHint } from "./shortcut-hint";
@@ -31,6 +31,7 @@ export type { TimelineMarker } from "./timeline";
 export { Stepper, clockFormat } from "./stepper";
 export type { GroupColor } from "./group-colors";
 export { StatusMessage } from "./status-message";
+export { useLayoutMotion } from "./layout-motion";
 export { ReviewComposer } from "./review-composer";
 export { metricDeltaDisplay } from "./metric-tile";
 export { ChipRadioGroup } from "./chip-radio-group";
@@ -41,6 +42,7 @@ export type { MetricDeltaTone } from "./metric-tile";
 export { RadioList, RadioGroup } from "./radio-group";
 export { SegmentedControl } from "./segmented-control";
 export { JsonSchemaValues } from "./json-schema-values";
+export { prefersReducedMotion } from "./reduced-motion";
 export { Chip, ChipButton, RemovableChip } from "./chips";
 export { Notice, Skeleton, EmptyState } from "./feedback";
 export { CheckButton, SettleOnDone } from "./check-button";
@@ -70,13 +72,6 @@ export {
 	entitlementActionLabel,
 	entitlementRequiredMessage,
 } from "./entitlement";
-export {
-	Collapse,
-	MotionList,
-	MotionSwap,
-	MotionScrollRoot,
-	usePrefersReducedMotion,
-} from "./motion";
 export {
 	type ViewEntry,
 	type ViewChange,

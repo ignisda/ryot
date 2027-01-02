@@ -18,6 +18,7 @@ import {
 	Checkbox,
 	DestructiveConfirmation,
 	Dialog,
+	DialogFlow,
 	Field,
 	Notice,
 	Select,
@@ -32,7 +33,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AuthenticatedApiError } from "#/api/authenticated";
 import { defineKernelMutation, type KernelOperationContext, runHostGroup } from "#/host-services";
 import { collectionHeaderQuery } from "#/modules/collections/collection-header";
-import { CollectionLoadDialog } from "#/modules/collections/collection-load-dialog";
+import { CollectionLoadDialog, loadStatus } from "#/modules/collections/collection-load-dialog";
 import {
 	collectionFieldFrom,
 	type FieldDraft,
@@ -41,6 +42,7 @@ import {
 	hasDefaultValue,
 	newFieldDraft,
 } from "#/modules/collections/field-drafts";
+import { useSlowWait } from "#/modules/ui/use-slow-wait";
 
 type OnCollectionSaved = (collectionId: EntityId, saved: { readonly hasFields: boolean }) => void;
 
@@ -171,18 +173,24 @@ function ExistingCollectionEditor(props: {
 	const result = useRyotQuery(collectionHeaderQuery, props.collectionId, {
 		refreshOnMutation: false,
 	});
-	if (result.data) {
-		return <CollectionEditorForm {...props} initialName="" header={result.data} />;
+	const slow = useSlowWait(result.isPending);
+	if (result.isPending && !slow) {
+		return null;
 	}
 	return (
-		<CollectionLoadDialog
-			onClose={props.onClose}
-			failed={result.isError}
-			onRetry={result.refetch}
-			missing={result.data === null}
-			title={t(kernelMessage("client.collections.editor.load-title"))}
-			closeLabel={t(kernelMessage("client.collections.editor.close"))}
-		/>
+		<DialogFlow>
+			{result.data ? (
+				<CollectionEditorForm {...props} initialName="" header={result.data} />
+			) : (
+				<CollectionLoadDialog
+					onClose={props.onClose}
+					onRetry={result.refetch}
+					status={loadStatus(result)}
+					title={t(kernelMessage("client.collections.editor.load-title"))}
+					closeLabel={t(kernelMessage("client.collections.editor.close"))}
+				/>
+			)}
+		</DialogFlow>
 	);
 }
 

@@ -204,7 +204,7 @@ function ArtImage(
 	const [state, setState] = useState<"held" | "arrived" | "waiting">("waiting");
 	return (
 		<>
-			{state === "waiting" && <ArtPlaceholder {...props} />}
+			{state !== "held" && <ArtPlaceholder {...props} />}
 			<img
 				alt=""
 				src={props.url}
@@ -212,6 +212,7 @@ function ArtImage(
 				srcSet={props.srcSet}
 				loading={props.loading ?? "lazy"}
 				referrerPolicy={props.referrerPolicy}
+				onAnimationEnd={() => setState("held")}
 				onError={() => {
 					props.onError(props.url);
 					props.onImageError?.();

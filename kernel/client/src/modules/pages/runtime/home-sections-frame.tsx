@@ -3,12 +3,12 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
 import { StatusMessage } from "@ryot-io/plugin-ui-sdk";
 import { createUuid } from "@ryot-io/ts-utils/uuid";
-import { useRouteContext, useRouterState } from "@tanstack/react-router";
+import { useRouteContext } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 
 import { defineKernelQuery, runHostGroup } from "#/host-services";
 import { HomeSectionsSkeleton } from "#/modules/home/sections-skeleton";
-import { historyEntry } from "#/modules/navigation/history-entry";
+import type { historyEntry } from "#/modules/navigation/history-entry";
 import { PageDocumentHost } from "#/modules/pages/runtime/page-document-host";
 import { usePluginCatalog } from "#/modules/plugins/catalog/provider";
 import {
@@ -24,13 +24,16 @@ const homeSectionsQuery = defineKernelQuery(
 	{ cancelOnUnmount: true },
 );
 
-export function HomeSectionsFrame(props: { readonly compact: boolean }) {
+export function HomeSectionsFrame(props: {
+	readonly active: boolean;
+	readonly compact: boolean;
+	readonly entry: ReturnType<typeof historyEntry>;
+}) {
 	const t = useT();
 	const prepared = useRyotQuery(homeSectionsQuery, undefined, { refreshOnMutation: false });
 	const { scope, theme, runtime, backInterceptors } = useRouteContext({ from: "/_authenticated" });
 	const chrome = useShellChrome();
 	const { invalidationRevision } = usePluginCatalog();
-	const location = useRouterState({ select: (state) => state.location });
 	const triggerRef = useRef<null | HTMLElement>(null);
 	const presentation = useMemo(() => createClientPagePresentationController(() => undefined), []);
 	const [owner] = useState(createUuid);
@@ -55,13 +58,13 @@ export function HomeSectionsFrame(props: { readonly compact: boolean }) {
 	}
 	return (
 		<PageDocumentHost
-			active
 			scope={scope}
 			theme={theme}
 			owner={owner}
 			runtime={runtime}
 			embedded="inline"
 			edgeLeading={null}
+			active={props.active}
 			onReloadCurrent={reload}
 			prepared={prepared.data}
 			presentation={presentation}
@@ -71,7 +74,7 @@ export function HomeSectionsFrame(props: { readonly compact: boolean }) {
 			key={`${prepared.data.composition.hash}:${generation}`}
 			chrome={{ ...chrome, triggerRef, safeAreaTop: 0, safeAreaBottom: 0 }}
 			navigation={{
-				...historyEntry(location.state),
+				...props.entry,
 				leading: "none",
 				edgeBack: false,
 				compact: props.compact,

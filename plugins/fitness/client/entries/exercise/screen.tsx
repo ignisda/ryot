@@ -11,7 +11,7 @@ import {
 } from "@ryot-io/plugin-client-sdk/react";
 import { PluginScreenFrame } from "@ryot-io/plugin-client-sdk/screen";
 import type { RatingScale, TimeZone } from "@ryot-io/plugin-kit/schema";
-import { Button, StatusMessage } from "@ryot-io/plugin-ui-sdk";
+import { Button, Skeleton, StatusMessage } from "@ryot-io/plugin-ui-sdk";
 import clsx from "clsx";
 import { useMemo, useState } from "react";
 
@@ -43,7 +43,13 @@ const exerciseDetailsQuery = createRyotQuery<
 export default function ExerciseDetailsPage() {
 	const location = usePluginLocation();
 	return location.kind === "entity" ? (
-		<PreferencesGate>
+		<PreferencesGate
+			fallback={
+				<PluginScreenFrame hideTitle title={null}>
+					<ExerciseSkeleton />
+				</PluginScreenFrame>
+			}
+		>
 			{({ timeZone, ratingScale }) => (
 				<ExerciseDetailsScreen
 					timeZone={timeZone}
@@ -123,6 +129,34 @@ function ExerciseDetailsScreen(props: {
 	);
 }
 
+function ExerciseSkeleton() {
+	const { compact } = useRyotViewport();
+	const text = useFitnessMessages();
+	return (
+		<div
+			role="status"
+			aria-label={text("client.exercise.loading")}
+			className={clsx("mx-auto flex w-full max-w-6xl flex-col", compact ? "gap-5" : "gap-8")}
+		>
+			<div className="grid gap-3">
+				<Skeleton className="h-9 w-3/5 max-w-80" />
+				<Skeleton className="h-4 w-4/5 max-w-96" />
+				<Skeleton className="h-9 w-3/4 max-w-80 rounded-pill pointer-coarse:h-11" />
+			</div>
+			<div
+				className={clsx(
+					"grid gap-5",
+					!compact && "grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start",
+				)}
+			>
+				<Skeleton className="aspect-4/3 rounded-lg" />
+				<Skeleton className="h-46 rounded-lg" />
+			</div>
+			<Skeleton className="h-72 rounded-lg" />
+		</div>
+	);
+}
+
 function ExerciseDetailsBody(props: {
 	readonly timeZone: TimeZone;
 	readonly ratingScale: RatingScale;
@@ -153,9 +187,9 @@ function ExerciseDetailsBody(props: {
 			</div>
 		);
 	}
-	return (
-		<StatusMessage tone="pending">
-			{details === undefined ? text("client.exercise.loading") : text("client.exercise.missing")}
-		</StatusMessage>
+	return details === undefined ? (
+		<ExerciseSkeleton />
+	) : (
+		<StatusMessage tone="pending">{text("client.exercise.missing")}</StatusMessage>
 	);
 }

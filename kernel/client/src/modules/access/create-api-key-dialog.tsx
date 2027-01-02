@@ -10,6 +10,7 @@ import {
 	Button,
 	CopyField,
 	Dialog,
+	DialogFlow,
 	Field,
 	Notice,
 	Select,
@@ -98,97 +99,98 @@ export function CreateApiKeyDialog(props: {
 		kernelMessage("client.access.expiry.invalid", { maximum: API_KEY_MAX_EXPIRY_DAYS }),
 	);
 
-	if (created !== null) {
-		return (
-			<Dialog
-				onClose={props.onClose}
-				triggerRef={props.triggerRef}
-				closeLabel={t(kernelMessage("common.action.close"))}
-				title={t(kernelMessage("client.access.create.saved-title"))}
-				description={t(kernelMessage("client.access.create.saved-description"))}
-				footer={<Button onClick={props.onClose}>{t(kernelMessage("common.action.done"))}</Button>}
-			>
-				<RevealedKey created={created} />
-			</Dialog>
-		);
-	}
-
 	return (
-		<Dialog
-			onClose={props.onClose}
-			initialFocusRef={nameRef}
-			triggerRef={props.triggerRef}
-			dismissible={!create.isPending}
-			closeLabel={t(kernelMessage("common.action.close"))}
-			title={t(kernelMessage("client.access.create.title"))}
-			description={t(kernelMessage("client.access.create.description"))}
-			footer={
-				<>
-					<Button variant="ghost" onClick={props.onClose} disabled={create.isPending}>
-						{t(kernelMessage("common.action.cancel"))}
-					</Button>
-					<form.SubmitButton>{t(kernelMessage("client.access.create.submit"))}</form.SubmitButton>
-				</>
-			}
-		>
-			<Form
-				form={form}
-				className="grid gap-5"
-				label={t(kernelMessage("client.access.create.title"))}
-			>
-				<form.Field
-					name="name"
-					validators={[
-						{
-							triggers: ["change", "blur"],
-							run: ({ value }) =>
-								value.trim() === ""
-									? t(kernelMessage("client.access.create.name-required"))
-									: undefined,
-						},
-					]}
+		<DialogFlow initialFocusRef={nameRef} triggerRef={props.triggerRef}>
+			{created === null ? (
+				<Dialog
+					key="create"
+					onClose={props.onClose}
+					dismissible={!create.isPending}
+					closeLabel={t(kernelMessage("common.action.close"))}
+					title={t(kernelMessage("client.access.create.title"))}
+					description={t(kernelMessage("client.access.create.description"))}
+					footer={
+						<>
+							<Button variant="ghost" onClick={props.onClose} disabled={create.isPending}>
+								{t(kernelMessage("common.action.cancel"))}
+							</Button>
+							<form.SubmitButton>
+								{t(kernelMessage("client.access.create.submit"))}
+							</form.SubmitButton>
+						</>
+					}
 				>
-					{(field) => (
-						<field.TextField
-							ref={nameRef}
-							autoComplete="off"
-							label={t(kernelMessage("client.access.create.name-label"))}
-							placeholder={t(kernelMessage("client.access.create.name-placeholder"))}
-						/>
-					)}
-				</form.Field>
-				<form.Field name="writeAccess">
-					{(field) => (
-						<WriteAccessField
-							value={field.value}
-							disabled={create.isPending}
-							onChange={field.handleChange}
-						/>
-					)}
-				</form.Field>
-				<form.Field
-					name="expiry"
-					validators={[
-						{
-							triggers: ["change", "blur"],
-							run: ({ value }) => (expiryDays(value) === undefined ? invalidExpiry : undefined),
-						},
-					]}
+					<Form
+						form={form}
+						className="grid gap-5"
+						label={t(kernelMessage("client.access.create.title"))}
+					>
+						<form.Field
+							name="name"
+							validators={[
+								{
+									triggers: ["change", "blur"],
+									run: ({ value }) =>
+										value.trim() === ""
+											? t(kernelMessage("client.access.create.name-required"))
+											: undefined,
+								},
+							]}
+						>
+							{(field) => (
+								<field.TextField
+									ref={nameRef}
+									autoComplete="off"
+									label={t(kernelMessage("client.access.create.name-label"))}
+									placeholder={t(kernelMessage("client.access.create.name-placeholder"))}
+								/>
+							)}
+						</form.Field>
+						<form.Field name="writeAccess">
+							{(field) => (
+								<WriteAccessField
+									value={field.value}
+									disabled={create.isPending}
+									onChange={field.handleChange}
+								/>
+							)}
+						</form.Field>
+						<form.Field
+							name="expiry"
+							validators={[
+								{
+									triggers: ["change", "blur"],
+									run: ({ value }) => (expiryDays(value) === undefined ? invalidExpiry : undefined),
+								},
+							]}
+						>
+							{(field) => (
+								<ExpiryField
+									value={field.value}
+									onBlur={field.handleBlur}
+									onChange={field.handleChange}
+									error={field.errors[0]?.message}
+								/>
+							)}
+						</form.Field>
+						{create.error !== null ? (
+							<Notice tone="danger">{t(kernelMessage("client.access.create.failed"))}</Notice>
+						) : null}
+					</Form>
+				</Dialog>
+			) : (
+				<Dialog
+					key="saved"
+					onClose={props.onClose}
+					closeLabel={t(kernelMessage("common.action.close"))}
+					title={t(kernelMessage("client.access.create.saved-title"))}
+					description={t(kernelMessage("client.access.create.saved-description"))}
+					footer={<Button onClick={props.onClose}>{t(kernelMessage("common.action.done"))}</Button>}
 				>
-					{(field) => (
-						<ExpiryField
-							value={field.value}
-							onBlur={field.handleBlur}
-							onChange={field.handleChange}
-							error={field.errors[0]?.message}
-						/>
-					)}
-				</form.Field>
-				{create.error !== null ? (
-					<Notice tone="danger">{t(kernelMessage("client.access.create.failed"))}</Notice>
-				) : null}
-			</Form>
-		</Dialog>
+					<RevealedKey created={created} />
+				</Dialog>
+			)}
+		</DialogFlow>
 	);
 }
 

@@ -6,5 +6,5 @@
 - Keep providers hermetic except `providers-live-smoke.test.ts`. Seed through typed `testSupport` operations and production services, never raw row writes or public script-execution fixtures.
 - Give shared-server cases collision-free external IDs and fresh package identities. Resolve declarations by exact owner and local slug, never display names.
 - Use `assertCompleted` and `requireCompletedSandboxValue` for asynchronous job results.
-- In browser tests, wait for the final state rather than one that passes quickly, and match elements by role and exact name.
+- In browser tests, wait for the final state rather than one that passes quickly, and match elements by role and exact name. What leaves a page stays for a moment as an `inert` copy, which roles skip but CSS and text locators find.
 - Read `README.md` before changing the harness or capacity. Pool and worker changes require fresh load evidence.

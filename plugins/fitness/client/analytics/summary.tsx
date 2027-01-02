@@ -1,4 +1,4 @@
-import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
+import { AnalyticsSectionSkeleton, useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { type Compared, type Text, useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
 import { type Metric, metricDelta, MetricGrid, QueryStatus } from "@ryot-io/plugin-ui-sdk";
 
@@ -24,6 +24,14 @@ const processingHint = (text: FitnessText, processing: AnalyticsTotals["processi
 		: text("client.analytics.summary.processing-pending");
 };
 
+export function AnalyticsSummarySkeleton(props: { readonly label: Text }) {
+	return (
+		<div role="status" aria-label={props.label}>
+			<AnalyticsSectionSkeleton />
+		</div>
+	);
+}
+
 export function AnalyticsSummary({
 	scope,
 	preferences,
@@ -31,7 +39,11 @@ export function AnalyticsSummary({
 	readonly scope: AnalyticsScope;
 	readonly preferences: AnalyticsDisplayPreferences;
 }) {
-	const result = useRyotQuery(analyticsSummaryQuery, scope);
+	const text = useFitnessMessages();
+	const result = useRyotQuery(analyticsSummaryQuery, scope, { keepPrevious: true });
+	if (result.isPending) {
+		return <AnalyticsSummarySkeleton label={text("client.analytics.summary.label")} />;
+	}
 	return (
 		<QueryStatus query={result} onRetry={result.refetch}>
 			{(summary) => <SummaryContent summary={summary} preferences={preferences} />}

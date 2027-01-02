@@ -8,6 +8,7 @@ import {
 	reportingRangeValue,
 	type ReportingSelection,
 	resolveReportingSelection,
+	selectionForPeriod,
 } from "@ryot-io/contract/modules/analytics/reporting";
 import type { Entitlement } from "@ryot-io/contract/schema/entitlement";
 import type { Formatters } from "@ryot-io/i18n/formatters";
@@ -67,11 +68,7 @@ export const consistencySelection = (
 	const startDate = current === null || current.startDate < earliest ? earliest : current.startDate;
 	return {
 		clipped: current === null || current.startDate < startDate,
-		selection: {
-			grouping: "day",
-			comparison: "none",
-			range: { endDate, startDate, kind: "custom" },
-		} satisfies ReportingSelection,
+		selection: selectionForPeriod({ ...input.selection, grouping: "day" }, { endDate, startDate }),
 	};
 };
 

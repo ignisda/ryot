@@ -337,6 +337,9 @@ Overlay dismissal follows ownership:
   state unread, under the `ryotVisitStep` mark; the router sees neither the copy nor the mark, so
   `canGoBack`, entry keys, scroll and focus ignore it.
 - Closing a URL-state overlay from the browser's Back lets that same step through.
+- The navigation editor is the `/navigation` screen on compact layouts. On desktop it takes over the
+  sidebar, so `useOpenNavigationEditor` pushes a history step at the current address and entry key,
+  and the page behind stays mounted and inert until that step is popped.
 - The app's own steps back go through `useStepBack`, which closes nothing on the way.
 
 The UI SDK owns document-local focus, Escape, outside dismissal and shortcut scope. The kernel

@@ -45,11 +45,19 @@ export function useEditorModel(input: WorkoutEditorRequest) {
 	const { saving, snapshot, controller } = session;
 	const { context } = snapshot;
 	const draft = snapshot.status === "ready" ? snapshot.draft : undefined;
-	const loaded = draft === undefined || context === undefined ? undefined : { draft, context };
+	const [discarding, setDiscarding] = useState(false);
+	const [lastDraft, setLastDraft] = useState(draft);
+	if (draft !== undefined && draft !== lastDraft) {
+		setLastDraft(draft);
+	}
+	// A save or discard drops the draft before the screen is left, which keeps showing it until then.
+	const shown = draft ?? (session.saved !== undefined || discarding ? lastDraft : undefined);
+	const loaded =
+		shown === undefined || context === undefined ? undefined : { context, draft: shown };
 	const editorRoot = useRef<HTMLDivElement>(null);
 	const overlays = useEditorOverlays();
 	const measurement = useMeasurementLogger();
-	const exercises = useEditorExercises(draft, controller);
+	const exercises = useEditorExercises(shown, controller);
 	const scrollTo = useEditorScroll({
 		editorRoot,
 		floatingRoot,
@@ -82,8 +90,10 @@ export function useEditorModel(input: WorkoutEditorRequest) {
 		setMessage: actions.setMessage,
 		snapshotStatus: snapshot.status,
 		prepareDraft: input.prepareDraft,
-		onPrepared: (initial) =>
-			setPrepared({ draftId: initial.draftId, content: draftContent(initial) }),
+		onPrepared: (initial, loadedExercises) => {
+			exercises.seed(loadedExercises);
+			setPrepared({ draftId: initial.draftId, content: draftContent(initial) });
+		},
 	});
 	const progress =
 		draft === undefined || draft.activeOccurrenceId !== undefined
@@ -115,10 +125,10 @@ export function useEditorModel(input: WorkoutEditorRequest) {
 	}, [target, isActive, scrollTo]);
 
 	const clock = useSessionClock({ draft, active: isActive, change: actions.change });
-	const heading = useEditorHeading(draft, session.saved);
+	const heading = useEditorHeading(shown);
 	const removal = useExerciseRemoval({ draft, change: actions.change, names: exercises.names });
 
-	const live = draft?.mode.kind === "live";
+	const live = shown?.mode.kind === "live";
 	const disabled = snapshot.status !== "ready" || saving || draft?.submission !== undefined;
 	const uploading = snapshot.status === "ready" && snapshot.uploading;
 	const locked = disabled || request.existingGuard || request.starting;
@@ -126,6 +136,7 @@ export function useEditorModel(input: WorkoutEditorRequest) {
 		overlays,
 		controller,
 		run: actions.run,
+		onDiscarding: setDiscarding,
 		guarded:
 			isActive &&
 			loaded !== undefined &&
@@ -163,9 +174,9 @@ export function useEditorModel(input: WorkoutEditorRequest) {
 			disabled,
 			template: heading.template,
 			discardBlocked: disabled || uploading,
-			historical: draft?.mode.kind === "historical",
+			historical: shown?.mode.kind === "historical",
 			saveBlocked: locked || uploading || !exercises.complete,
-			paused: live && draft.activeDurationStartedAt === undefined && draft.endedAt === undefined,
+			paused: live && shown.activeDurationStartedAt === undefined && shown.endedAt === undefined,
 		},
 	};
 }

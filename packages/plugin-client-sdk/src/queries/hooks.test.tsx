@@ -472,6 +472,93 @@ describe("Effect-native React definitions", () => {
 			}),
 	);
 
+	it.live("keeps the last input's data, marked, until the next input answers", () =>
+		Effect.gen(function* () {
+			const requests = new Map<string, (answer: Effect.Effect<string, RyotClientError>) => void>();
+			const query = createRyotQuery<string, string>(({ input }) =>
+				Effect.callback<string, RyotClientError>((resume) => {
+					requests.set(input, resume);
+				}),
+			);
+			const View = ({ input }: { readonly input: string }) => {
+				const one = useRyotQuery(query, `one-${input}`, { keepPrevious: true });
+				const pages = useRyotInfiniteQuery(query, input, {
+					keepPrevious: true,
+					initialPageParam: 0,
+					getNextPageParam: () => null,
+					getPageInput: (value, page) => `${value}-${page}`,
+				});
+				return (
+					<p title={pages.shownInput}>
+						{[one, pages]
+							.map(({ data, isPending, isPrevious }) => `${data}:${isPending}:${isPrevious}`)
+							.join(" ")}
+					</p>
+				);
+			};
+			const answer = (input: string, result: Effect.Effect<string, RyotClientError>) => {
+				act(() => requests.get(`one-${input}`)?.(result));
+				act(() => requests.get(`${input}-0`)?.(result));
+			};
+			const { root, clock, container } = render(<View input="a" />);
+			const show = (input: string) =>
+				act(() =>
+					root.render(
+						<RyotProvider runtime={clock.runtime}>
+							<View input={input} />
+						</RyotProvider>,
+					),
+				);
+			const shows = (text: string) =>
+				Effect.promise(() => waitFor(() => expect(container.textContent).toBe(text)));
+			yield* shows("undefined:true:false undefined:true:false");
+			answer("a", Effect.succeed("A"));
+			yield* shows("A:false:false A:false:false");
+			show("b");
+			show("c");
+			yield* shows("A:false:true A:false:true");
+			expect(container.querySelector("p")?.title).toBe("a");
+			answer("c", Effect.succeed("C"));
+			yield* shows("C:false:false C:false:false");
+			expect(container.querySelector("p")?.title).toBe("c");
+			show("d");
+			answer("d", Effect.fail(new RyotClientError({ reason: "transport" })));
+			yield* shows("undefined:false:false undefined:false:false");
+		}),
+	);
+
+	it.live("opens a list again from its last first page and loads it anew", () =>
+		Effect.gen(function* () {
+			const requests: Array<(answer: string) => void> = [];
+			const query = createRyotQuery<number, string>(() =>
+				Effect.callback<string>((resume) => {
+					requests.push((answer) => resume(Effect.succeed(answer)));
+				}),
+			);
+			const View = () => {
+				const result = useRyotInfiniteQuery(query, undefined, {
+					initialPageParam: 0,
+					getNextPageParam: () => null,
+					getPageInput: (_input, page: number) => page,
+				});
+				return <p>{`${result.data}:${result.isPending}`}</p>;
+			};
+			const { root, clock, container } = render(<View />);
+			const show = (view: ReactNode) =>
+				act(() => root.render(<RyotProvider runtime={clock.runtime}>{view}</RyotProvider>));
+			const shows = (text: string) =>
+				Effect.promise(() => waitFor(() => expect(container.textContent).toBe(text)));
+			act(() => requests[0]?.("first"));
+			yield* shows("first:false");
+			show(null);
+			show(<View />);
+			expect(container.textContent).toBe("first:false");
+			yield* Effect.promise(() => waitFor(() => expect(requests).toHaveLength(2)));
+			act(() => requests[1]?.("second"));
+			yield* shows("second:false");
+		}),
+	);
+
 	it.live("reads the provider clock on each execution without changing query identity", () =>
 		Effect.gen(function* () {
 			const clock = makeClock();

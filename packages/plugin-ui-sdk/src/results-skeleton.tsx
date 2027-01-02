@@ -30,13 +30,19 @@ export function ResultSkeleton(props: { readonly layout: "grid" | "list" }) {
 }
 
 /** Holds the place of a list of results, in the layout they will have. */
-export function ResultsSkeleton(props: { readonly label: Text; readonly layout: SkeletonLayout }) {
+export function ResultsSkeleton(props: {
+	readonly label: Text;
+	readonly layout: SkeletonLayout;
+	/** How many results are coming, where that is known. */
+	readonly count?: number | undefined;
+}) {
 	const { label, layout } = props;
+	const length = Math.min(props.count ?? placeholders[layout], placeholders[layout]);
 	return (
 		<div role="status" className="@container">
 			<span className="sr-only">{label}</span>
 			<div className={layout === "table" ? "grid gap-2" : resultsLayoutClasses[layout]}>
-				{Array.from({ length: placeholders[layout] }, (_, index) =>
+				{Array.from({ length }, (_, index) =>
 					layout === "table" ? (
 						<Skeleton key={index} className="h-10" />
 					) : (

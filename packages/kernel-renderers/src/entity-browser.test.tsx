@@ -293,6 +293,25 @@ describe("entity browser", () => {
 		}),
 	);
 
+	it.live("drops a selection made from results a newer search replaces", () =>
+		Effect.gen(function* () {
+			const clock = testClock();
+			const answered = new Set<string>();
+			const page = openBrowser({ clock });
+			yield* Effect.promise(() => answerBrowser(page, answered, [browserRow("item-1", "Old")]));
+			fireEvent.change(screen.getByRole("searchbox", { name: "Search All Items" }), {
+				target: { value: "new" },
+			});
+			yield* Effect.promise(() => clock.advance(300));
+			const request = yield* browserRequest(page, 1);
+			yield* chooseMenuItem("More actions", "Select");
+			fireEvent.click(selectionButton("Select all 1"));
+			replyBrowser(page, request.requestId, [browserRow("item-2", "New")]);
+			yield* Effect.promise(() => screen.findByText("New"));
+			expect(screen.getByRole("region", { name: "Selection" }).textContent).toContain("0 selected");
+		}),
+	);
+
 	it.live("offers New collection instead of an online search from an empty collections list", () =>
 		Effect.gen(function* () {
 			const page = openCollectionBrowser();

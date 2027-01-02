@@ -237,10 +237,11 @@ export class BackgroundSubmissionService extends Context.Service<BackgroundSubmi
 						record.followUps === undefined || record.state.status === "failed"
 							? undefined
 							: {
-									rating: record.rating,
 									date: record.followUps.date,
 									rate: record.followUps.rate,
 									undo: record.followUps.undo,
+									rating:
+										record.followingUp?.kind === "rate" ? record.followingUp.rating : record.rating,
 									more:
 										record.followUps.more === undefined
 											? undefined
@@ -364,12 +365,19 @@ export class BackgroundSubmissionService extends Context.Service<BackgroundSubmi
 						}
 					}
 				};
+				const followUpLabel = (record: SubmissionRecord, { kind }: OperationFollowUpAction) =>
+					kind === "more"
+						? (toEntry(record).followUps?.more ?? record.label)
+						: followUpLabels[kind];
 				const settle = (record: SubmissionRecord, outcome: PluginOperationDispatchOutcome) => {
 					if (disposed) {
 						return;
 					}
 					const state = settledState(outcome);
 					const followingUp = record.followingUp !== undefined;
+					if (record.followingUp !== undefined && state.status === "failed") {
+						record.label = followUpLabel(record, record.followingUp);
+					}
 					record.fiber = undefined;
 					record.state = state;
 					if (outcome.outcome === "success") {
@@ -515,10 +523,6 @@ export class BackgroundSubmissionService extends Context.Service<BackgroundSubmi
 						record.followingUp = action;
 						closeOffers(record, true);
 						record.place = "follow-up";
-						record.label =
-							action.kind === "more"
-								? (toEntry(record).followUps?.more ?? record.label)
-								: followUpLabels[action.kind];
 						record.request = {
 							submittedAt,
 							idempotencyKey: submissionId,

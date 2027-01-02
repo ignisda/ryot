@@ -83,6 +83,7 @@ export function installMotionProbe() {
 	window.ryotMotion?.stop();
 	const overlays =
 		"[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[role=tooltip],[data-motion-surface]";
+	const inert = "[inert], [inert] *";
 	const epoch = Date.now() - performance.now();
 	const at = (time: number) => Math.round((time + epoch) * 10) / 10;
 	type Surface = {
@@ -138,7 +139,22 @@ export function installMotionProbe() {
 	};
 	const watch = (wasPresent: boolean) => {
 		for (const element of document.querySelectorAll(overlays)) {
-			if (!surfaces.has(element)) {
+			if (surfaces.has(element)) {
+				continue;
+			}
+			// A surface whose owner left can only fade as a copy of itself.
+			const [original, surface] =
+				[...surfaces].find(
+					([other, { removedAt }]) =>
+						element.matches(inert) &&
+						!other.isConnected &&
+						removedAt === null &&
+						other.textContent === element.textContent,
+				) ?? [];
+			if (original !== undefined && surface !== undefined) {
+				surfaces.delete(original);
+				surfaces.set(element, surface);
+			} else {
 				follow(element, wasPresent);
 			}
 		}
@@ -410,7 +426,9 @@ export function installMotionProbe() {
 				follow(element, false);
 				continue;
 			}
-			surface.name = nameOf(element);
+			if (surface.name === "" || !element.matches(inert)) {
+				surface.name = nameOf(element);
+			}
 			const last = surface.samples.at(-1);
 			const next = {
 				time: at(time),
@@ -493,7 +511,10 @@ export function installMotionProbe() {
 			if (isPaused) {
 				continue;
 			}
-			activeAt = at(now);
+			// An animation in a page that isn't drawn, such as one kept for going back, never starts.
+			if (animation.startTime !== null) {
+				activeAt = at(now);
+			}
 			faded.add(target);
 			if (!isOverlay(target) && !isEmpty(target) && properties.includes("opacity")) {
 				fading.add(target);

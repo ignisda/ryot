@@ -119,8 +119,8 @@ export const openPluginPreferences = Effect.fn(function* (
 	frontendUrl = getFrontendUrl(),
 ) {
 	yield* page.goto(`${frontendUrl}/settings/plugins`);
-	const plugin = page.locator(`details:has(summary :text-is("${name}"))`).first();
-	yield* plugin.locator("summary").first().click();
+	const plugin = page.locator(`div:has(> button[aria-expanded] :text-is("${name}"))`).first();
+	yield* plugin.getByRole("button").first().click();
 	yield* plugin.getByRole("link", { exact: true, name: "Preferences" }).click();
 	yield* page.waitForURL((url) => /^\/settings\/plugin-preferences\/[^/]+$/.test(url.pathname));
 });

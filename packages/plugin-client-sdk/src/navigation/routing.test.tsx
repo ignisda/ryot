@@ -982,7 +982,7 @@ describe("PluginRouter", () => {
 	);
 
 	it.live(
-		"keeps inline content where the page showed it once the frame has grown, and not before",
+		"keeps inline content where the page showed it from when the frame grows until it shrinks",
 		() =>
 			Effect.sync(() => {
 				const { store, container, sendLocation } = mount();
@@ -1008,6 +1008,11 @@ describe("PluginRouter", () => {
 				expect(scroller()).toMatchObject({ left: "30px", top: "-120px", position: "absolute" });
 
 				show();
+				expect(scroller()).toMatchObject({ top: "-120px", position: "absolute" });
+
+				window.innerHeight = innerHeight - 200;
+				act(() => void window.dispatchEvent(new Event("resize")));
+				window.innerHeight = innerHeight;
 				expect(scroller()?.position).toBe("");
 			}),
 	);

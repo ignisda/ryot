@@ -6,13 +6,19 @@ import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { useNavigate } from "@tanstack/react-router";
 
 import { activateLink } from "#/modules/navigation/link-activation";
+import {
+	NAVIGATION_EDITOR_HREF,
+	useOpenNavigationEditor,
+} from "#/modules/shell/navigation-editor/open";
 
 const CREATE_TRACKER_HREF = "/trackers/new";
 
-const CHOOSE_PAGES_HREF = "/navigation?section=add";
+const CHOOSE_PAGES_HREF = `${NAVIGATION_EDITOR_HREF}?section=add`;
 
 export function AddTrackerDialog(props: { readonly onClose: () => void }) {
 	const t = useT();
+	const navigate = useNavigate();
+	const openEditor = useOpenNavigationEditor();
 	return (
 		<Dialog
 			onClose={props.onClose}
@@ -25,6 +31,7 @@ export function AddTrackerDialog(props: { readonly onClose: () => void }) {
 						icon="plus"
 						href={CREATE_TRACKER_HREF}
 						title={kernelMessage("client.trackers.add.create")}
+						onOpen={() => void navigate({ href: CREATE_TRACKER_HREF })}
 						description={kernelMessage("client.trackers.add.create.description")}
 					/>
 					<Choice
@@ -32,6 +39,10 @@ export function AddTrackerDialog(props: { readonly onClose: () => void }) {
 						href={CHOOSE_PAGES_HREF}
 						title={kernelMessage("client.trackers.add.existing")}
 						description={kernelMessage("client.trackers.add.existing.description")}
+						onOpen={() => {
+							props.onClose();
+							openEditor("add");
+						}}
 					/>
 				</ul>
 			</RowGroup>
@@ -43,15 +54,15 @@ function Choice(props: {
 	readonly icon: string;
 	readonly href: string;
 	readonly title: Message;
+	readonly onOpen: () => void;
 	readonly description: Message;
 }) {
 	const t = useT();
-	const navigate = useNavigate();
 	return (
 		<li>
 			<a
 				href={props.href}
-				onClick={activateLink(() => navigate({ href: props.href }))}
+				onClick={activateLink(props.onOpen)}
 				className="flex min-h-14 items-center gap-4 px-4 py-3 transition-colors duration-100 hover:bg-hover motion-reduce:transition-none"
 			>
 				<AppIcon name={props.icon} className="shrink-0 text-text-muted" />

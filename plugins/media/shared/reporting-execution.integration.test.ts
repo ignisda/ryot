@@ -298,6 +298,23 @@ layer(Layer.effectContext(TestClock.withLive(Layer.build(database))))((test) => 
 				}
 			}),
 	);
+	test.effect("reads a recent period no further back than every plan includes", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(Date.parse("2026-11-30T18:00:00Z"));
+			const old = yield* read("dst", {
+				grouping: "day",
+				comparison: "none",
+				range: { kind: "recent", endDate: "2026-11-30", startDate: "2025-01-01" },
+			});
+			expect(total(old.current.items)).toBe(6);
+			const compared = yield* read("dst", {
+				grouping: "day",
+				comparison: "previous-period",
+				range: { kind: "recent", endDate: "2026-11-30", startDate: "2026-11-09" },
+			});
+			expect(total(compared.previous.items)).toBe(6);
+		}),
+	);
 	test.effect("coarsens bounded buckets using actual server-calendar alignment", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(Date.parse("2026-01-05T18:00:00Z"));

@@ -1,5 +1,5 @@
 import { useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
-import { SegmentedControl, Stepper } from "@ryot-io/plugin-ui-sdk";
+import { SegmentedControl, Skeleton, Stepper } from "@ryot-io/plugin-ui-sdk";
 
 import type { MediaActivityLogContext } from "../../shared/activity-log-recipes";
 import type { MediaActivityProfile } from "../../shared/media-activity-profiles";
@@ -7,7 +7,12 @@ import { useMediaMessages } from "../messages";
 import { latestPositionIn, parsePositionNumber, positionLogUnit } from "./activity-log/draft";
 import { defaultSeasonNumber } from "./activity-log/episodes";
 import { activityLogContextQuery } from "./activity-log/queries";
-import { ActivitySeasonSelector, EpisodeChoice } from "./episode-picker";
+import {
+	ActivitySeasonSelector,
+	EpisodeChoice,
+	useActivitySeasons,
+	useEpisodePager,
+} from "./episode-picker";
 import {
 	type ReviewSubjectDraft,
 	type ReviewSubjectMode,
@@ -48,8 +53,15 @@ export function ReviewSubjectPicker(props: {
 	const text = useMediaMessages();
 	const result = useRyotQuery(activityLogContextQuery, { entityId });
 	const context = result.data;
+	const seasons = useActivitySeasons(entityId, logger.family === "show");
+	const pager = useEpisodePager({
+		entityId,
+		family: logger.family,
+		enabled: draft.mode === "episode",
+		seasonNumber: draft.season?.seasonNumber,
+	});
 	if (context === undefined || context === null) {
-		return null;
+		return result.isPending ? <Skeleton className="h-11 rounded-md" /> : null;
 	}
 	return (
 		<div className="flex flex-col gap-3">
@@ -65,41 +77,24 @@ export function ReviewSubjectPicker(props: {
 			) : null}
 			{draft.mode === "season" ? (
 				<ActivitySeasonSelector
-					entityId={entityId}
+					seasons={seasons}
 					seasonNumber={draft.season?.seasonNumber}
 					onSeason={(season) => props.onChange({ ...draft, season })}
 				/>
 			) : null}
 			{draft.mode === "episode" ? (
-				<ReviewEpisodeChoice
-					draft={draft}
-					logger={logger}
-					entityId={entityId}
-					onChange={props.onChange}
+				<EpisodeChoice
+					pager={pager}
+					seasons={seasons}
+					selectedId={draft.episodeId}
+					seasonNumber={draft.season?.seasonNumber}
+					emptyMessage={text("review.episodes-none")}
+					family={logger.family === "podcast" ? "podcast" : "show"}
+					onSelect={(episodeId) => props.onChange({ ...draft, episodeId })}
+					onSeason={(season) => props.onChange({ ...draft, season, episodeId: undefined })}
 				/>
 			) : null}
 		</div>
-	);
-}
-
-function ReviewEpisodeChoice(props: {
-	readonly entityId: string;
-	readonly draft: ReviewSubjectDraft;
-	readonly logger: MediaActivityProfile;
-	readonly onChange: (draft: ReviewSubjectDraft) => void;
-}) {
-	const { draft, logger, entityId } = props;
-	const text = useMediaMessages();
-	return (
-		<EpisodeChoice
-			entityId={entityId}
-			selectedId={draft.episodeId}
-			seasonNumber={draft.season?.seasonNumber}
-			emptyMessage={text("review.episodes-none")}
-			family={logger.family === "podcast" ? "podcast" : "show"}
-			onSelect={(episodeId) => props.onChange({ ...draft, episodeId })}
-			onSeason={(season) => props.onChange({ ...draft, season, episodeId: undefined })}
-		/>
 	);
 }
 

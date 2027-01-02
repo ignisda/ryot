@@ -5,16 +5,15 @@ import { Dialog, StatusMessage } from "@ryot-io/plugin-ui-sdk";
 
 export function CollectionLoadDialog(props: {
 	readonly title: Text;
-	readonly failed: boolean;
-	readonly missing: boolean;
 	readonly closeLabel: Text;
 	readonly onClose: () => void;
 	readonly onRetry: () => void;
+	readonly status: "failed" | "loading" | "missing";
 }) {
 	const t = useT();
 	return (
 		<Dialog title={props.title} onClose={props.onClose} closeLabel={props.closeLabel}>
-			{props.failed ? (
+			{props.status === "failed" ? (
 				<StatusMessage
 					tone="error"
 					action={{ onClick: props.onRetry, label: t(kernelMessage("common.action.try-again")) }}
@@ -22,14 +21,21 @@ export function CollectionLoadDialog(props: {
 					{t(kernelMessage("renderer.collection-detail.load-failed"))}
 				</StatusMessage>
 			) : (
-				<StatusMessage tone="pending">
+				<p role="status" className="text-text-muted">
 					{t(
-						props.missing
+						props.status === "missing"
 							? kernelMessage("client.collections.load.missing")
 							: kernelMessage("client.collections.load.loading"),
 					)}
-				</StatusMessage>
+				</p>
 			)}
 		</Dialog>
 	);
 }
+
+export const loadStatus = (query: { readonly isError: boolean; readonly isPending: boolean }) => {
+	if (query.isError) {
+		return "failed";
+	}
+	return query.isPending ? "loading" : "missing";
+};

@@ -134,14 +134,17 @@ export const workoutWeeksQuery = createRyotQuery<
 
 export const workoutSummaryQuery = createRyotQuery<
 	{ readonly period: PeriodKey; readonly timeZone: TimeZone },
-	WorkoutSummary
+	WorkoutSummary & { readonly period: PeriodKey }
 >(({ input, client }) =>
-	client.data.query(
-		workoutSummaryRecipe({ reference: client.pluginIdentity(PLUGIN_PACKAGE_ID) }),
-		reportingArguments({
-			grouping: "day",
-			comparison: "previous-period",
-			range: periodRange(input.period),
-		}),
+	Effect.map(
+		client.data.query(
+			workoutSummaryRecipe({ reference: client.pluginIdentity(PLUGIN_PACKAGE_ID) }),
+			reportingArguments({
+				grouping: "day",
+				comparison: "previous-period",
+				range: periodRange(input.period),
+			}),
+		),
+		(summary) => ({ ...summary, period: input.period }),
 	),
 );

@@ -72,10 +72,14 @@ function RankingResults(props: {
 	const displayText = useDisplayText();
 	const units = useAnalyticsUnits();
 	const format = useMetricFormat();
-	const result = useReportedPages(mediaAnalyticsRankingQuery, {
-		...props.input,
-		...(props.mediaType === undefined ? {} : { mediaType: props.mediaType.slug }),
-	});
+	const result = useReportedPages(
+		mediaAnalyticsRankingQuery,
+		{
+			...props.input,
+			...(props.mediaType === undefined ? {} : { mediaType: props.mediaType.slug }),
+		},
+		{ keepPrevious: true },
+	);
 	const rows = useMemo(
 		() =>
 			paginationItems(

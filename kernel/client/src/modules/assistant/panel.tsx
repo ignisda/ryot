@@ -110,7 +110,8 @@ export function AssistantPanel(props: {
 	return (
 		<aside
 			aria-label={ASSISTANT_NAME}
-			className="flex w-100 shrink-0 flex-col border-l border-border bg-surface"
+			// Stays above the page that widens beneath it as it fades away.
+			className="z-1 flex w-100 shrink-0 flex-col border-l border-border bg-surface"
 		>
 			{content}
 		</aside>

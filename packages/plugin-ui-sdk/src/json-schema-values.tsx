@@ -6,7 +6,7 @@ import { stableStringify } from "@ryot-io/ts-utils/json";
 import clsx from "clsx";
 import type { ReactNode } from "react";
 
-import { Disclosure, disclosurePanelClassName, DisclosureTrigger } from "./disclosure";
+import { Disclosure, DisclosureTrigger } from "./disclosure";
 
 type JsonSchema = Readonly<Record<string, JsonValue>>;
 const isJsonArray = (value: JsonValue | undefined): value is readonly JsonValue[] =>
@@ -131,7 +131,7 @@ function Group(props: ValueProps & { readonly label: string; readonly term: bool
 				</DisclosureTrigger>
 			</Header>
 			<Collapsible.Panel
-				className={disclosurePanelClassName}
+				className="min-w-0"
 				render={<Body className="ml-1.5 border-l border-border pl-3" />}
 			>
 				<Value root={props.root} depth={props.depth} value={props.value} schema={props.schema} />

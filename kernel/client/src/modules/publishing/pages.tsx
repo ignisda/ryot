@@ -73,13 +73,29 @@ export function SharedPagesScreen() {
 	const [failure, setFailure] = useState<unknown>(null);
 	const [choosing, setChoosing] = useState<null | Choosing>(null);
 	const [deleting, setDeleting] = useState<null | SharedPageSummary>(null);
-	const busy = start.isPending || create.isPending;
-	const { data } = pages;
+	const creating = create.isPending || create.status === "success";
+	const busy = start.isPending || creating;
+	// The list stays as it was until the new page's editor takes its place.
+	const [data, setData] = useState(pages.data);
+	if (!creating && data !== pages.data) {
+		setData(pages.data);
+	}
+	const closeDeleting = () => {
+		remove.reset();
+		setDeleting(null);
+	};
 
 	const edit = (draft: PageDraft) =>
-		settle(create.mutateEffect({ draft }), ({ page: id }) => {
-			void navigate({ params: { id }, to: "/shared-pages/$id" });
-		});
+		void Effect.runPromise(
+			create
+				.mutateEffect({ draft })
+				.pipe(
+					Effect.match({
+						onFailure: () => setChoosing(null),
+						onSuccess: ({ page: id }) => void navigate({ params: { id }, to: "/shared-pages/$id" }),
+					}),
+				),
+		);
 	const begin = (from: typeof StartPage.Type) => settle(start.mutateEffect(from), edit);
 	const choose = (point: StartingPoint, entityId?: EntityId) =>
 		point.choose && entityId === undefined
@@ -180,11 +196,11 @@ export function SharedPagesScreen() {
 			</div>
 			{choosing?.kind === "list" ? (
 				<SectionPicker
+					busy={busy}
 					only="lists"
 					sections={[]}
 					onClose={() => setChoosing(null)}
 					onPick={({ name, section: { heading: _heading, ...section } }) => {
-						setChoosing(null);
 						edit({ ...blankPage, title: name, sections: [section] });
 					}}
 				/>
@@ -205,13 +221,11 @@ export function SharedPagesScreen() {
 			) : null}
 			{deleting === null ? null : (
 				<DestructiveConfirmation
-					pending={remove.isPending}
-					onClose={() => setDeleting(null)}
+					onClose={closeDeleting}
 					actionLabel={t(kernelMessage("common.action.delete"))}
+					pending={remove.status === "pending" || remove.status === "success"}
 					errorMessage={remove.error ? t(sharingMessage(remove.error)) : undefined}
-					onConfirm={() =>
-						settle(remove.mutateEffect({ page: deleting.page }), () => setDeleting(null))
-					}
+					onConfirm={() => settle(remove.mutateEffect({ page: deleting.page }), closeDeleting)}
 					title={t(
 						kernelMessage("client.shared-pages.delete-title", {
 							name: deleting.title || t(kernelMessage("client.shared-pages.untitled")),

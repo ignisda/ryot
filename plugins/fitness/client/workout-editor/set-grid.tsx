@@ -1,6 +1,6 @@
 import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { type Formatters, useFormatters, useT } from "@ryot-io/plugin-client-sdk/react";
-import { CellInput, Collapse, formatClock, MotionList } from "@ryot-io/plugin-ui-sdk";
+import { CellInput, formatClock } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import clsx from "clsx";
 
@@ -112,6 +112,7 @@ export function SetGrid(props: {
 	readonly disabled: boolean;
 	readonly draft: WorkoutEditorDraft;
 	readonly countdownEnabled: boolean;
+	readonly previousPending?: boolean;
 	readonly invalid: undefined | InvalidSet;
 	readonly currentSetId: string | undefined;
 	readonly occurrence: WorkoutEditorOccurrence;
@@ -173,7 +174,7 @@ export function SetGrid(props: {
 				) : null}
 				{historical ? <span className="text-center">{text("client.grid.included")}</span> : null}
 			</div>
-			<MotionList className="grid gap-0.5">
+			<div className="grid gap-0.5">
 				{occurrence.sets.map((set, index) => {
 					const number = index + 1;
 					const lot = setLots[set.setLot];
@@ -256,7 +257,7 @@ export function SetGrid(props: {
 														{value}
 													</span>
 												))
-											: (summary ?? "—")}
+											: (summary ?? (props.previousPending ? null : "—"))}
 										{!compact && previous?.rpe !== undefined ? (
 											<span className="ml-1.5 font-semibold text-text-muted">
 												{text("client.grid.rpe-value", { rpe: previous.rpe })}
@@ -344,44 +345,38 @@ export function SetGrid(props: {
 									/>
 								) : null}
 							</div>
-							<Collapse open={invalid !== undefined}>
-								{invalid === undefined ? null : (
-									<p
-										role="alert"
-										className="pt-0.5 pr-1.5 pb-1 pl-10 text-label font-medium text-danger"
-									>
-										{invalid.fields.length === 0
-											? text("client.grid.invalid-generic")
-											: text("client.grid.invalid", {
-													fields: formatters
-														.list({ style: "long", type: "conjunction" })
-														.format(
-															invalid.fields.map((field) => text("client.grid.field", { field })),
-														),
-												})}
-									</p>
-								)}
-							</Collapse>
-							<Collapse open={invalid === undefined && set.note !== undefined && set.note !== ""}>
-								{invalid === undefined && set.note !== undefined && set.note !== "" ? (
-									<p className="flex items-start gap-1.5 pt-0.5 pr-1.5 pb-1 pl-10 text-label text-text-muted">
-										<AppIcon size="xs" name="sticky-note" className="mt-0.5 shrink-0" />
-										<span className="min-w-0 [overflow-wrap:anywhere]">{set.note}</span>
-									</p>
-								) : null}
-							</Collapse>
-							<Collapse open={execution !== undefined}>
-								{execution === undefined ? null : (
-									<p className="flex items-center gap-1.5 pt-0.5 pb-1 pl-10 text-label font-semibold text-info">
-										<AppIcon size="xs" name="timer" />
-										{text("client.grid.execution", {
-											time: formatClock(remainingSeconds(execution, props.now)),
-											state: execution.pausedRemainingSeconds === undefined ? "running" : "paused",
-										})}
-									</p>
-								)}
-							</Collapse>
-							<Collapse open={index < occurrence.sets.length - 1 && !historical}>
+							{invalid === undefined ? null : (
+								<p
+									role="alert"
+									className="pt-0.5 pr-1.5 pb-1 pl-10 text-label font-medium text-danger"
+								>
+									{invalid.fields.length === 0
+										? text("client.grid.invalid-generic")
+										: text("client.grid.invalid", {
+												fields: formatters
+													.list({ style: "long", type: "conjunction" })
+													.format(
+														invalid.fields.map((field) => text("client.grid.field", { field })),
+													),
+											})}
+								</p>
+							)}
+							{invalid === undefined && set.note !== undefined && set.note !== "" ? (
+								<p className="flex items-start gap-1.5 pt-0.5 pr-1.5 pb-1 pl-10 text-label text-text-muted">
+									<AppIcon size="xs" name="sticky-note" className="mt-0.5 shrink-0" />
+									<span className="min-w-0 [overflow-wrap:anywhere]">{set.note}</span>
+								</p>
+							) : null}
+							{execution === undefined ? null : (
+								<p className="flex items-center gap-1.5 pt-0.5 pb-1 pl-10 text-label font-semibold text-info">
+									<AppIcon size="xs" name="timer" />
+									{text("client.grid.execution", {
+										time: formatClock(remainingSeconds(execution, props.now)),
+										state: execution.pausedRemainingSeconds === undefined ? "running" : "paused",
+									})}
+								</p>
+							)}
+							{index < occurrence.sets.length - 1 && !historical ? (
 								<button
 									type="button"
 									onClick={() => props.onOpenSet(set)}
@@ -396,11 +391,11 @@ export function SetGrid(props: {
 									<AppIcon size="xs" name="timer" />
 									{restText}
 								</button>
-							</Collapse>
+							) : null}
 						</div>
 					);
 				})}
-			</MotionList>
+			</div>
 		</div>
 	);
 }

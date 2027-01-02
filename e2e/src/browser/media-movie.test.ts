@@ -425,9 +425,9 @@ it.live("fits an untracked Movie detail and its Log activity sheet to a phone wi
 		yield* lightbox
 			.locator('img[src$="large-0.svg"]')
 			.waitForFunction((image) => image instanceof HTMLImageElement && image.naturalWidth > 0);
-		expect(imageRequests.filter((path) => path.includes("/large-"))).toEqual([
-			"/phone-art/large-0.svg",
-		]);
+		expect(new Set(imageRequests.filter((path) => path.includes("/large-")))).toEqual(
+			new Set(["/phone-art/large-0.svg", "/phone-art/large-1.svg"]),
+		);
 		yield* lightbox.getByRole("button", { name: "Close image" }).click();
 		yield* gallery.getByRole("button", { name: "Close images" }).click();
 

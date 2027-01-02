@@ -1,4 +1,4 @@
-import { editableSelector, revealOffset, usePrefersReducedMotion } from "@ryot-io/plugin-ui-sdk";
+import { editableSelector, prefersReducedMotion, revealOffset } from "@ryot-io/plugin-ui-sdk";
 import { type RefObject, useCallback, useEffect, useState } from "react";
 
 export function useEditorScroll(input: {
@@ -7,7 +7,6 @@ export function useEditorScroll(input: {
 	readonly editorRoot: RefObject<null | HTMLElement>;
 	readonly scrollRoot: RefObject<null | HTMLElement>;
 }) {
-	const reduced = usePrefersReducedMotion();
 	const [request, setRequest] = useState<{
 		readonly id: string;
 		readonly contextId: string | undefined;
@@ -19,6 +18,7 @@ export function useEditorScroll(input: {
 		if (!active || request === undefined || root === null) {
 			return undefined;
 		}
+		const reduced = prefersReducedMotion();
 		let frame = 0;
 		let previous: string | undefined;
 		let stable = 0;
@@ -83,7 +83,7 @@ export function useEditorScroll(input: {
 				.join(":");
 			stable = sample === previous ? stable + 1 : 0;
 			previous = sample;
-			// Layout projection can start after the first stable frames of a collapse.
+			// The editor can look still in the first frames of a slide.
 			if (reduced || (elapsed >= 250 && stable >= 3)) {
 				const offset = revealOffset(
 					{ top: top + 16, bottom: bottom - 16 },
@@ -124,6 +124,6 @@ export function useEditorScroll(input: {
 			root.removeEventListener("focusin", onFocus);
 			root.removeEventListener("keydown", onKeyDown);
 		};
-	}, [active, editorRoot, floatingRoot, reduced, request, scrollRoot]);
+	}, [active, editorRoot, floatingRoot, request, scrollRoot]);
 	return scroll;
 }

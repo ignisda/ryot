@@ -301,7 +301,7 @@ describe("Media analytics rankings", () => {
 					selection: {
 						grouping: "day",
 						comparison: "none",
-						range: { kind: "custom", endDate: "2026-11-01", startDate: "2026-10-26" },
+						range: { kind: "recent", endDate: "2026-11-01", startDate: "2026-10-26" },
 					},
 				});
 				act(() => {

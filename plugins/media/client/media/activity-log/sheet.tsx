@@ -1,7 +1,14 @@
 import { useFormatters, useRyotSchedule } from "@ryot-io/plugin-client-sdk/react";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import { localDateOf, type TimeZone } from "@ryot-io/plugin-kit/schema";
-import { Button, Dialog, RadioList, SegmentedControl, StatusMessage } from "@ryot-io/plugin-ui-sdk";
+import {
+	Button,
+	Dialog,
+	RadioList,
+	SegmentedControl,
+	Skeleton,
+	StatusMessage,
+} from "@ryot-io/plugin-ui-sdk";
 import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import { Form, useAppForm } from "@ryot-io/plugin-ui-sdk/form";
 import { type RefObject, useState } from "react";
@@ -10,7 +17,13 @@ import type { MediaActivityLogContext } from "../../../shared/activity-log-recip
 import { MAX_ACTIVITY_EPISODES } from "../../../shared/media-activity-operations";
 import type { MediaActivityProfile } from "../../../shared/media-activity-profiles";
 import { useMediaMessages } from "../../messages";
-import { type EpisodePager, PodcastEpisodes, ShowEpisodes } from "../episode-picker";
+import {
+	type ActivitySeasons,
+	EpisodeListPlaceholder,
+	type EpisodePager,
+	useActivitySeasons,
+	useEpisodePager,
+} from "../episode-picker";
 import { ActivityContextDialog } from "./context-dialog";
 import { ActivityDetailFields } from "./details";
 import {
@@ -79,9 +92,63 @@ export function MediaActivityLogSheet(props: {
 			triggerRef={props.triggerRef}
 			closeLabel={text("log.close")}
 			unavailable={text("log.load.not-loggable")}
+			placeholder={<ActivityLogPlaceholder logger={props.logger} />}
+			placeholderFooter={
+				<>
+					<Button variant="secondary" onClick={props.onClose}>
+						{text("common.action.cancel")}
+					</Button>
+					<Button disabled>{text("log.title")}</Button>
+				</>
+			}
 		>
 			{(loaded) => <ActivityLogDialog {...props} {...loaded} />}
 		</ActivityContextDialog>
+	);
+}
+
+/** The shape of the form: what to log, which episode or how far, when, and more details. */
+function ActivityLogPlaceholder(props: { readonly logger: MediaActivityProfile }) {
+	return (
+		<div className="flex flex-col gap-5">
+			<Skeleton className="h-9 rounded-md" />
+			{isEpisodic(props.logger) ? (
+				<div className="flex flex-col gap-3">
+					{props.logger.family === "show" ? <Skeleton className="h-15 rounded-md" /> : null}
+					<EpisodeListPlaceholder />
+				</div>
+			) : (
+				<Skeleton className="h-24 rounded-md" />
+			)}
+			<Skeleton className="h-22 rounded-md" />
+			<Skeleton className="h-32 rounded-md" />
+		</div>
+	);
+}
+
+function ActivityLogDialog(props: ActivityLogDialogProps) {
+	const { logger, context, entityId, initialEpisode } = props;
+	const [seasonNumber, setSeasonNumber] = useState(() =>
+		logger.family === "show"
+			? (initialEpisode?.seasonNumber ?? defaultSeasonNumber(context))
+			: undefined,
+	);
+	const [episodeId, setEpisodeId] = useState(initialEpisode?.id);
+	const seasons = useActivitySeasons(entityId, logger.family === "show");
+	const pager = useEpisodePager({ entityId, seasonNumber, family: logger.family });
+	return (
+		<ActivityLogForm
+			{...props}
+			pager={pager}
+			seasons={seasons}
+			episodeId={episodeId}
+			onSelect={setEpisodeId}
+			seasonNumber={seasonNumber}
+			onSeason={(next) => {
+				setSeasonNumber(next);
+				setEpisodeId(undefined);
+			}}
+		/>
 	);
 }
 
@@ -113,41 +180,6 @@ function StatusPicker(props: {
 			{note === undefined ? null : <p className="text-text-muted">{note}</p>}
 		</div>
 	);
-}
-
-function ActivityLogDialog(props: ActivityLogDialogProps) {
-	const { logger, context, entityId, initialEpisode } = props;
-	const [seasonNumber, setSeasonNumber] = useState(() =>
-		logger.family === "show"
-			? (initialEpisode?.seasonNumber ?? defaultSeasonNumber(context))
-			: undefined,
-	);
-	const [episodeId, setEpisodeId] = useState(initialEpisode?.id);
-	const render = (pager: undefined | EpisodePager) => (
-		<ActivityLogForm
-			{...props}
-			pager={pager}
-			episodeId={episodeId}
-			onSelect={setEpisodeId}
-			seasonNumber={seasonNumber}
-			onSeason={(next) => {
-				setSeasonNumber(next);
-				setEpisodeId(undefined);
-			}}
-		/>
-	);
-
-	if (logger.family === "show" && seasonNumber !== undefined) {
-		return (
-			<ShowEpisodes entityId={entityId} seasonNumber={seasonNumber}>
-				{render}
-			</ShowEpisodes>
-		);
-	}
-	if (logger.family === "podcast") {
-		return <PodcastEpisodes entityId={entityId}>{render}</PodcastEpisodes>;
-	}
-	return render(undefined);
 }
 
 function RunEndField(props: {
@@ -243,6 +275,7 @@ function ActivityLogFields(props: ActivityLogFieldsProps) {
 
 function ActivityLogForm(
 	props: ActivityLogDialogProps & {
+		readonly seasons: ActivitySeasons;
 		readonly episodeId: string | undefined;
 		readonly pager: undefined | EpisodePager;
 		readonly seasonNumber: number | undefined;
@@ -417,6 +450,7 @@ function ActivityLogForm(
 									onChange={patch}
 									timeZone={timeZone}
 									selected={selected}
+									seasons={props.seasons}
 									backfill={values.backfill}
 									context={contextOf(values)}
 									seasonNumber={seasonNumber}

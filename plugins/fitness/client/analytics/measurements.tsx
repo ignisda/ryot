@@ -72,7 +72,9 @@ export function AnalyticsMeasurements(props: { readonly scope: AnalyticsScope })
 						{metric?.name ?? text("client.analytics.measurements.choose-metric")}
 					</span>
 				</Button>
-				{metric === null ? null : <SelectedMeasurement scope={scope} metric={metric} />}
+				{metric === null ? null : (
+					<SelectedMeasurement scope={scope} key={metric.id} metric={metric} />
+				)}
 			</section>
 			{pickerOpen ? (
 				<MetricPicker
@@ -90,7 +92,7 @@ export function AnalyticsMeasurements(props: { readonly scope: AnalyticsScope })
 }
 
 function useSelectedReadings(scope: AnalyticsScope, metricId: string) {
-	return useReportedPages(measurementReadingsQuery, { ...scope, metricId });
+	return useReportedPages(measurementReadingsQuery, { ...scope, metricId }, { keepPrevious: true });
 }
 
 function SelectedMeasurement(props: {
@@ -128,7 +130,11 @@ function MeasurementTrendPanel(props: {
 	readonly onSmoothChange: (smooth: boolean) => void;
 }) {
 	const text = useFitnessMessages();
-	const trend = useRyotQuery(measurementTrendQuery, { ...props.scope, metricId: props.metric.id });
+	const trend = useRyotQuery(
+		measurementTrendQuery,
+		{ ...props.scope, metricId: props.metric.id },
+		{ keepPrevious: true },
+	);
 	return (
 		<section
 			className="flex min-w-0 flex-col gap-3"

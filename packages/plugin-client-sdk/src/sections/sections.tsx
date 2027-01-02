@@ -13,6 +13,7 @@ import {
 	type ReactNode,
 	useContext,
 	useEffect,
+	useEffectEvent,
 	useState,
 } from "react";
 
@@ -61,12 +62,22 @@ export const sectionReference = ({
 }): LocalPluginReference => ({ kind: "local", pluginId: ownerPluginId });
 
 class SectionBoundary extends Component<
-	{ readonly retry: () => void; readonly children: ReactNode },
-	{ readonly failed: boolean }
+	{
+		readonly retry: () => void;
+		readonly children: ReactNode;
+		readonly resetKey: string | undefined;
+	},
+	{ readonly failed: boolean; readonly resetKey: string | undefined }
 > {
-	override state = { failed: false };
+	override state = { failed: false, resetKey: this.props.resetKey };
 	static getDerivedStateFromError() {
 		return { failed: true };
+	}
+	static getDerivedStateFromProps(
+		{ resetKey }: { readonly resetKey: string | undefined },
+		state: { readonly resetKey: string | undefined },
+	) {
+		return resetKey === state.resetKey ? null : { resetKey, failed: false };
 	}
 	override render() {
 		return this.state.failed ? <SectionFailure retry={this.props.retry} /> : this.props.children;
@@ -86,25 +97,34 @@ const SectionFailure = ({ retry }: { readonly retry: () => void }) => {
 };
 
 type LoadedSection<Props> =
-	| { readonly state: "failed" }
 	| { readonly state: "loading" }
+	| { readonly state: "failed"; readonly resetKey: string | undefined }
 	| { readonly state: "ready"; readonly component: ComponentType<Props> };
 
 const SectionContent = <Props extends object>({
 	props,
 	retry,
+	resetKey,
+	placeholder,
 	registration,
 }: {
 	readonly props: Props;
 	readonly retry: () => void;
+	readonly placeholder: ReactNode;
+	readonly resetKey: string | undefined;
 	readonly registration: ClientSectionRegistration<Props>;
 }) => {
 	const t = useT();
 	const schedule = useRyotSchedule();
 	const [loaded, setLoaded] = useState<LoadedSection<Props>>({ state: "loading" });
+	const fail = useEffectEvent(() => setLoaded({ resetKey, state: "failed" }));
+	if (loaded.state === "failed" && loaded.resetKey !== resetKey) {
+		setLoaded({ state: "loading" });
+	}
+	const failed = loaded.state === "failed";
 	useEffect(() => {
 		const load = registration.load;
-		if (load === null) {
+		if (load === null || failed) {
 			return undefined;
 		}
 		return schedule.run(
@@ -113,13 +133,13 @@ const SectionContent = <Props extends object>({
 				catch: (cause) => new ClientSectionLoadError({ cause }),
 			}).pipe(
 				Effect.match({
-					onFailure: () => setLoaded({ state: "failed" }),
+					onFailure: () => fail(),
 					onSuccess: (component) => setLoaded({ component, state: "ready" }),
 				}),
 			),
 			() => undefined,
 		);
-	}, [registration, schedule]);
+	}, [failed, registration, schedule]);
 	if (registration.load === null) {
 		return (
 			<StatusMessage tone="pending">{t(kernelMessage("sdk.section.unavailable"))}</StatusMessage>
@@ -128,7 +148,7 @@ const SectionContent = <Props extends object>({
 	if (loaded.state === "loading") {
 		return (
 			<div role="status" aria-label={t(kernelMessage("sdk.section.loading"))}>
-				<Skeleton className="h-44 rounded-xl" />
+				{placeholder ?? <Skeleton className="h-44 rounded-xl" />}
 			</div>
 		);
 	}
@@ -141,16 +161,27 @@ const SectionContent = <Props extends object>({
 
 export const ClientSection = <Props extends object>({
 	props,
+	resetKey,
+	placeholder,
 	registration,
 }: {
 	readonly props: Props;
+	/** A change gives a failed section another go; a working one stays mounted. */
+	readonly resetKey?: string;
+	readonly placeholder?: ReactNode;
 	readonly registration: ClientSectionRegistration<Props>;
 }) => {
 	const [attempt, setAttempt] = useState(0);
 	const retry = () => setAttempt((value) => value + 1);
 	return (
-		<SectionBoundary key={attempt} retry={retry}>
-			<SectionContent props={props} retry={retry} registration={registration} />
+		<SectionBoundary key={attempt} retry={retry} resetKey={resetKey}>
+			<SectionContent
+				props={props}
+				retry={retry}
+				resetKey={resetKey}
+				placeholder={placeholder}
+				registration={registration}
+			/>
 		</SectionBoundary>
 	);
 };

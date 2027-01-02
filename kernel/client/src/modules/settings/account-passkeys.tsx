@@ -4,6 +4,7 @@ import { Button, buttonClassName, Row, RowGroup, StatusMessage } from "@ryot-io/
 import { Link } from "@tanstack/react-router";
 
 import { SettingsSection } from "#/modules/settings/settings-section";
+import { RowGroupSkeleton } from "#/modules/ui/row-group-skeleton";
 
 export function AccountPasskeys(props: {
 	readonly isDemo: boolean;
@@ -33,9 +34,7 @@ function AccountPasskeysContent(
 	const t = useT();
 	if (props.count === undefined) {
 		return props.isLoading ? (
-			<StatusMessage tone="pending">
-				{t(kernelMessage("client.settings.account.passkeys.loading"))}
-			</StatusMessage>
+			<RowGroupSkeleton label={t(kernelMessage("client.settings.account.passkeys.loading"))} />
 		) : (
 			<StatusMessage
 				tone="error"

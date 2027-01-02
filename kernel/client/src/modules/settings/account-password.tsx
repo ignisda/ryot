@@ -5,7 +5,7 @@ import type {
 import type { Message } from "@ryot-io/i18n/message";
 import { useT } from "@ryot-io/i18n/react";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { Button, Dialog, FieldMessage } from "@ryot-io/plugin-ui-sdk";
+import { Button, Dialog, FieldMessage, Skeleton } from "@ryot-io/plugin-ui-sdk";
 import { submitForm, useAppForm } from "@ryot-io/plugin-ui-sdk/form";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { Effect } from "effect";
@@ -15,6 +15,19 @@ import { passwordHint, validateNewPassword } from "#/modules/auth/form-values";
 import { SettingsSection } from "#/modules/settings/settings-section";
 
 type ChangePassword = (input: ChangePasswordBody) => Effect.Effect<ChangePasswordState, Error>;
+
+/** Holds the section's place until it is known whether this account has a password. */
+export function AccountPasswordSkeleton() {
+	const t = useT();
+	return (
+		<SettingsSection
+			title={t(kernelMessage("client.settings.account.password.title"))}
+			detail={t(kernelMessage("client.settings.account.password.detail"))}
+		>
+			<Skeleton className="h-9 w-40 rounded-pill" />
+		</SettingsSection>
+	);
+}
 
 export function AccountPassword(props: {
 	readonly email: string;

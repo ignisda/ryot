@@ -5,15 +5,25 @@ import type { ReactNode } from "react";
 
 import { AppIcon } from "./icon";
 
-export const disclosurePanelClassName =
-	"h-(--collapsible-panel-height) min-w-0 overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none [&[data-open]:not([data-starting-style],[data-ending-style])]:overflow-visible";
+/** Its content stays in the page, so `useLayoutMotion` has nothing to see coming and going. */
+const keptPanelClassName =
+	"h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0";
 
 export function DisclosurePanel(props: {
 	readonly className?: string;
 	readonly children: ReactNode;
+	/** Keeps the closed panel in the page, where the browser's page search can open it. */
+	readonly hiddenUntilFound?: boolean;
 }) {
 	return (
-		<Collapsible.Panel className={clsx(disclosurePanelClassName, props.className)}>
+		<Collapsible.Panel
+			hiddenUntilFound={props.hiddenUntilFound}
+			className={clsx(
+				"min-w-0",
+				props.hiddenUntilFound === true && keptPanelClassName,
+				props.className,
+			)}
+		>
 			{props.children}
 		</Collapsible.Panel>
 	);

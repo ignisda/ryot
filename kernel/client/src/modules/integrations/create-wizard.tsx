@@ -99,7 +99,6 @@ export function IntegrationCreateWizard(props: CreateWizardProps) {
 						Effect.sync(() => {
 							trackUsage({ action: "integration-create", service: provider.reference.slug });
 							props.onCreated(id);
-							props.onClose();
 						}),
 					),
 					Effect.catchCause((cause) =>
@@ -186,9 +185,9 @@ export function IntegrationCreateWizard(props: CreateWizardProps) {
 							values={values}
 							onBack={goBack}
 							provider={provider}
-							pending={create.isPending}
 							failureDetail={reviewFailure}
 							onConnect={() => void connect(values)}
+							pending={create.isPending || create.status === "success"}
 						/>
 					)}
 				</form.Subscribe>

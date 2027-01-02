@@ -133,7 +133,7 @@ it.live("renders a populated Book detail with a rail per series", () =>
 		yield* body.getByText("Show spoiler", { exact: true }).click();
 		yield* spoiler.waitFor({ state: "visible" });
 		yield* body.getByRole("button", { exact: true, name: "Less" }).click();
-		expect(yield* body.getByText("Hidden browser story detail.", { exact: true }).count).toBe(0);
+		yield* spoiler.waitFor({ state: "detached" });
 		const facts = media.locator("header");
 		yield* facts.getByText("1997", { exact: true }).waitFor({ state: "visible" });
 		yield* facts.getByText("320 pages", { exact: true }).waitFor({ state: "visible" });

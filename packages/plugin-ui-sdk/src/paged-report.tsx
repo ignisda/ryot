@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "./button";
 import { EmptyState } from "./feedback";
 import { LoadMoreButton } from "./load-more-button";
+import { ResultsSkeleton } from "./results-skeleton";
 import { StatusMessage } from "./status-message";
 
 export type PagedReportCopy = {
@@ -49,13 +50,9 @@ export function PagedReport(props: {
 	} else if (result.errorOperation === "refresh") {
 		failure = copy.refreshFailed;
 	}
-	const caption =
-		props.caption === null ? null : (
-			<span className="text-label text-text-muted tabular-nums">{props.caption}</span>
-		);
 	const toolbar = (
 		<>
-			{caption}
+			<span className="text-label text-text-muted tabular-nums">{props.caption}</span>
 			<Button size="sm" variant="secondary" onClick={result.refetch} disabled={result.isFetching}>
 				{copy.refresh}
 			</Button>
@@ -83,7 +80,7 @@ export function PagedReport(props: {
 			</div>
 			{result.pages.length === 0 && result.isError ? error : null}
 			{result.pages.length === 0 && !result.isError ? (
-				<StatusMessage tone="pending">{copy.loading}</StatusMessage>
+				<ResultsSkeleton layout="table" label={copy.loading} />
 			) : null}
 			{result.pages.length > 0 ? (
 				<>

@@ -81,10 +81,11 @@ import {
 } from "#/modules/shell/destinations";
 import { MobileDrawer } from "#/modules/shell/mobile-drawer";
 import { NavigationEditorSidebarPanel } from "#/modules/shell/navigation-editor/editor-frames";
+import { navigationEditorSection } from "#/modules/shell/navigation-editor/editor-panel";
 import {
-	type NavigationEditorSection,
-	navigationEditorSection,
-} from "#/modules/shell/navigation-editor/editor-panel";
+	NAVIGATION_EDITOR_HREF,
+	useOpenNavigationEditor,
+} from "#/modules/shell/navigation-editor/open";
 import { useNavigationEditor } from "#/modules/shell/navigation-editor/use-navigation-editor";
 import { PHONE_BAR_HEIGHT, PhoneBar } from "#/modules/shell/phone-bar";
 import { useSafeAreaInsets } from "#/modules/shell/safe-area";
@@ -132,8 +133,9 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 	const [presentationState, setPresentationState] = useState(emptyClientPagePresentation);
 	const [discarding, setDiscarding] = useState(false);
 	const settingsActive = isSettingsPath(pathname);
-	const editorActive = isNavigationEditorPath(pathname);
-	const editorSection = navigationEditorSection(search);
+	const editorOverPage = state.ryotNavigationEditor;
+	const editorActive = editorOverPage !== undefined || isNavigationEditorPath(pathname);
+	const editorSection = editorOverPage ?? navigationEditorSection(search);
 	const navigationChrome = hasNavigationChrome(pathname);
 	const destinations = useMemo(
 		() => (arrangement.data === undefined ? [] : navigationItems(arrangement.data)),
@@ -203,9 +205,12 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 		refetch: arrangement.refetch,
 		arrangement: arrangement.data,
 	});
-	const openEditor = (section: NavigationEditorSection) => {
-		void navigate({ to: "/navigation", search: { section } });
-	};
+	const openEditor = useOpenNavigationEditor();
+	useEffect(() => {
+		if (editorOverPage !== undefined && !isDesktop) {
+			void navigate({ replace: true, to: "/navigation", search: { section: editorOverPage } });
+		}
+	}, [editorOverPage, isDesktop, navigate]);
 	const leaveEditor = () => {
 		setDiscarding(false);
 		stepBack(() => void navigate({ replace: true, href: START_HREF }));
@@ -262,8 +267,7 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 		hasIframeOverlay: pluginOverlayCount > 0,
 		atRoot: isDestinationRoot(destinations, pathname),
 	});
-	const phoneBar =
-		!isDesktop && edge.intent === "drawer" && !hasPluginBackScreen && pluginOverlayCount === 0;
+	const phoneBar = !isDesktop && edge.intent === "drawer" && pluginOverlayCount === 0;
 	const safeAreaBottom = phoneBar ? 0 : safeAreaInsets.safeAreaBottom;
 	const shellChrome = useMemo<ShellChrome>(
 		() => ({
@@ -389,19 +393,27 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 										</div>
 									)}
 									{activeApp.status === "missing" && <MissingAppNotice />}
-									<div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+									<div
+										inert={editorOverPage !== undefined}
+										className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+									>
 										<AssistantPanelContext value={assistantPanel.show}>
 											{props.children}
 										</AssistantPanelContext>
+										{editorOverPage !== undefined && (
+											<div aria-hidden="true" className="absolute inset-0 z-10 bg-overlay" />
+										)}
 									</div>
-									<ReturnShortcutBar
-										scope={scope}
-										runtime={runtime}
-										safeAreaBottom={safeAreaBottom}
-										onNavigate={navigateDeviceTarget}
-										// A personal Home has its own sections for picking up where someone left off.
-										isCurrent={(target) => onPersonalHome || isCurrentDeviceTarget(target)}
-									/>
+									{pluginOverlayCount === 0 && (
+										<ReturnShortcutBar
+											scope={scope}
+											runtime={runtime}
+											safeAreaBottom={safeAreaBottom}
+											onNavigate={navigateDeviceTarget}
+											// A personal Home has its own sections for picking up where someone left off.
+											isCurrent={(target) => onPersonalHome || isCurrentDeviceTarget(target)}
+										/>
+									)}
 									{phoneBar && (
 										<PhoneBar
 											entries={entries}
@@ -465,11 +477,15 @@ export function AuthenticatedShell(props: { readonly children: ReactNode }) {
 					catalog={catalog}
 					onSignOut={signOut}
 					onClose={() => setSearchOpen(false)}
-					onNavigate={(href) => void navigate({ href, state: { ryotPlace: "search" } })}
 					onAsk={(text) => {
 						setSearchOpen(false);
 						assistantPanel.ask(text);
 					}}
+					onNavigate={(href) =>
+						href === NAVIGATION_EDITOR_HREF
+							? openEditor("shown")
+							: void navigate({ href, state: { ryotPlace: "search" } })
+					}
 				/>
 			</UsagePlaceContext>
 		</div>

@@ -64,7 +64,9 @@ it.live("shows exercise history and manages private notes", () =>
 		yield* visible(detail.getByRole("img", { name: "4.0 out of 5 stars" }));
 
 		yield* detail.getByRole("button", { exact: true, name: "Edit note" }).click();
-		yield* detail.getByLabel("Edit note", { exact: true }).fill(`Wrist neutral ${id}`);
+		yield* detail
+			.getByRole("textbox", { exact: true, name: "Edit note" })
+			.fill(`Wrist neutral ${id}`);
 		yield* detail.getByRole("button", { exact: true, name: "Save" }).click();
 		yield* detail
 			.getByRole("textbox", { exact: true, name: "Edit note" })

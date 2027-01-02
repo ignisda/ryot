@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
 import { AppIcon } from "./icon";
-import { popupFadeClass } from "./popup-motion";
+import { popupFadeClass, useLastOpen } from "./popup-motion";
 import { focusLeft, returnFocusTo } from "./return-focus";
 import { ShortcutScopeContext, useOverlayScope } from "./shortcut";
 
@@ -34,8 +34,10 @@ export function Menu(props: {
 	const trigger = useRef<HTMLButtonElement>(null);
 	const actions = useRef<BaseMenu.Root.Actions>(null);
 	const overlay = useOverlayScope(open, () => actions.current?.close());
-	const checkedKey = props.items.find((item) => item.checked === true)?.key;
-	const items = props.items.map((item) => {
+	const note = useLastOpen(open, props.note);
+	const shownItems = useLastOpen(open, props.items);
+	const checkedKey = shownItems.find((item) => item.checked === true)?.key;
+	const items = shownItems.map((item) => {
 		const itemProps = {
 			label: item.label,
 			title: item.title,
@@ -93,14 +95,14 @@ export function Menu(props: {
 								props.matchTriggerWidth === true ? "w-(--anchor-width)" : "w-56",
 							)}
 						>
-							{props.items.some((item) => item.checked !== undefined) ? (
+							{shownItems.some((item) => item.checked !== undefined) ? (
 								<BaseMenu.RadioGroup value={checkedKey ?? null}>{items}</BaseMenu.RadioGroup>
 							) : (
 								items
 							)}
-							{props.note !== undefined && (
+							{note !== undefined && (
 								<p className="mt-1 border-t border-border px-2.5 pt-2 pb-1 text-label text-text-muted">
-									{props.note}
+									{note}
 								</p>
 							)}
 						</BaseMenu.Popup>

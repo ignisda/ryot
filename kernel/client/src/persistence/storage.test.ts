@@ -6,6 +6,7 @@ import { Cause, Duration, Effect, Exit } from "effect";
 import { TestClock } from "effect/testing";
 
 import { ServerOrigin } from "#/api/origin";
+import { THEME_PREFERENCE_KEY } from "#/modules/theme/preference";
 import {
 	actionDraftsKey,
 	ClientStorage,
@@ -17,7 +18,6 @@ import {
 	recentDestinationsKey,
 	rememberedProviderKey,
 	SERVER_SELECTION_KEY,
-	THEME_PREFERENCE_KEY,
 } from "#/persistence/storage";
 import { FakeBrowserStorage, fakeClientStorageLayer } from "#/persistence/storage.test-layer";
 

@@ -224,7 +224,7 @@ it.live("reviews an ordered navigation change in Ryo before committing it", () =
 		yield* report.getByRole("textbox", { name: /Excerpt/ }).fill("edited");
 		yield* report.getByRole("button", { name: "Preview report" }).click();
 		const preview = page.getByRole("dialog", { name: "Preview report" });
-		yield* preview.getByText("edited", { exact: true }).waitFor();
+		yield* preview.locator("span").getByText("edited", { exact: true }).waitFor();
 		expect(yield* preview.getByText("Explanation", { exact: true }).count).toBe(0);
 		yield* preview.getByText("Excerpt", { exact: true }).waitFor();
 		expect(reports).toEqual([]);

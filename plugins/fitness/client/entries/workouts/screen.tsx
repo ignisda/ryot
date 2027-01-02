@@ -46,8 +46,8 @@ import {
 	workoutSummaryQuery,
 	workoutWeeksQuery,
 } from "../../workouts/queries";
-import { WorkoutTable, WorkoutWeeks } from "../../workouts/results";
-import { WorkoutSummarySection } from "../../workouts/summary";
+import { WorkoutTable, WorkoutWeeks, WorkoutWeeksSkeleton } from "../../workouts/results";
+import { WorkoutSummarySection, WorkoutSummarySkeleton } from "../../workouts/summary";
 
 export default function WorkoutsPage() {
 	return (
@@ -85,10 +85,14 @@ function SummaryLoader(props: ReportingCalendar & { readonly now: number }) {
 		keys: periodOptions.map(({ key }) => key),
 		label: (key) => text("client.workouts.period-short", { period: key }),
 	});
-	const summary = useRyotQuery(workoutSummaryQuery, { period, timeZone: props.timeZone });
+	const summary = useRyotQuery(
+		workoutSummaryQuery,
+		{ period, timeZone: props.timeZone },
+		{ keepPrevious: true },
+	);
 	useEntitlementRecheck(summary.error);
 	return (
-		<DisplayPreferences>
+		<DisplayPreferences fallback={<WorkoutSummarySkeleton heading />}>
 			{({ settings }) => (
 				<WorkoutSummarySection
 					{...props}
@@ -98,6 +102,7 @@ function SummaryLoader(props: ReportingCalendar & { readonly now: number }) {
 					onPeriodChange={select}
 					isError={summary.isError}
 					onRetry={summary.refetch}
+					refreshing={summary.isPrevious}
 					imperial={settings.unitSystem === "imperial"}
 				/>
 			)}
@@ -207,9 +212,17 @@ function WorkoutsBody({ timeZone, weekStart }: ReportingCalendar) {
 			name={view ? displayText(view.name) : text("client.workouts.title")}
 			noun={(count) => text("common.unit.count", { count, noun: "workout" })}
 			selection={{ readIds: readWorkoutIds, actions: [addToCollectionAction(ryot)] }}
+			renderPlaceholder={({ label, layout }) =>
+				layout === "grid" ? <WorkoutWeeksSkeleton label={label} /> : undefined
+			}
 			renderResults={(results) => (
 				<WorkoutResults now={now} results={results} timeZone={timeZone} weekStart={weekStart} />
 			)}
+			renderSummary={(state) =>
+				state === "empty" ? null : (
+					<SummaryLoader now={now} timeZone={timeZone} weekStart={weekStart} />
+				)
+			}
 			add={{
 				searchesOnline: false,
 				label: text("client.workouts.start"),
@@ -219,13 +232,6 @@ function WorkoutsBody({ timeZone, weekStart }: ReportingCalendar) {
 				<PluginLink to={importPage} className={buttonClassName("secondary")}>
 					{text("client.home.import-history")}
 				</PluginLink>
-			}
-			renderSummary={(state) =>
-				state === "empty" ? null : (
-					<div hidden={state === "loading"}>
-						<SummaryLoader now={now} timeZone={timeZone} weekStart={weekStart} />
-					</div>
-				)
 			}
 		/>
 	);

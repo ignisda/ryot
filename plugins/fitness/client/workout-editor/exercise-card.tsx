@@ -3,7 +3,6 @@ import { AssetArtWell, useFormatters, useT } from "@ryot-io/plugin-client-sdk/re
 import {
 	Button,
 	Card,
-	Collapse,
 	formatClock,
 	IconButton,
 	MenuButton,
@@ -165,9 +164,9 @@ export function ExerciseCard(
 							type="button"
 							onClick={toggleCollapsed}
 							aria-expanded={!occurrence.isCollapsed}
-							className="text-left [overflow-wrap:anywhere]"
+							className="block text-left [overflow-wrap:anywhere]"
 						>
-							{loading ? <Skeleton className="h-5 w-36 rounded-sm" /> : name}
+							{loading ? <Skeleton className="h-[1lh] w-36 rounded-sm" /> : name}
 						</button>
 					</h2>
 					{meta.length === 0 ? null : (
@@ -246,27 +245,26 @@ export function ExerciseCard(
 					]}
 				/>
 			</div>
-			<Collapse open={!occurrence.isCollapsed}>
+			{occurrence.isCollapsed ? null : (
 				<div className="grid gap-2">
-					<Collapse open={note !== ""}>
-						{note === "" ? null : (
-							<button
-								type="button"
-								onClick={() => openSheet("notes")}
-								className="mx-1 flex items-start gap-2 rounded-md bg-surface-2 px-2.5 py-2 text-left text-label text-text-muted"
-							>
-								<AppIcon size="sm" name="sticky-note" className="mt-0.5 shrink-0" />
-								<span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{note}</span>
-							</button>
-						)}
-					</Collapse>
+					{note === "" ? null : (
+						<button
+							type="button"
+							onClick={() => openSheet("notes")}
+							className="mx-1 flex items-start gap-2 rounded-md bg-surface-2 px-2.5 py-2 text-left text-label text-text-muted"
+						>
+							<AppIcon size="sm" name="sticky-note" className="mt-0.5 shrink-0" />
+							<span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">{note}</span>
+						</button>
+					)}
 					<SetGrid
 						draft={editorDraft}
-						previous={previous}
 						disabled={disabled}
 						now={editor.clock.now}
 						occurrence={occurrence}
+						previous={previous.sets}
 						invalid={actions.invalid}
+						previousPending={previous.pending}
 						onStart={(set) => confirm(set, false)}
 						onComplete={(set) => confirm(set, true)}
 						onOpenSet={(set) => setOpenSetId(set.clientId)}
@@ -313,12 +311,12 @@ export function ExerciseCard(
 							<AppIcon name="plus" />
 							{text("client.card.add-set")}
 						</Button>
-						<Collapse open={note === ""}>
+						{note === "" ? (
 							<Button size="sm" variant="ghost" onClick={() => openSheet("notes")}>
 								<AppIcon name="pencil" />
 								{text("property.note")}
 							</Button>
-						</Collapse>
+						) : null}
 						{compact && !template ? (
 							<IconButton
 								size="sm"
@@ -341,7 +339,7 @@ export function ExerciseCard(
 						) : null}
 					</div>
 				</div>
-			</Collapse>
+			)}
 			{openSet === undefined ? null : (
 				<SetSheet
 					set={openSet}
@@ -352,7 +350,7 @@ export function ExerciseCard(
 					disabled={disabled}
 					occurrence={occurrence}
 					onClose={() => setOpenSetId(undefined)}
-					previous={previous.get(openSet.clientId)}
+					previous={previous.sets.get(openSet.clientId)}
 					onCopyPrevious={() => {
 						actions.copyPrevious(occurrence, openSet);
 						setOpenSetId(undefined);

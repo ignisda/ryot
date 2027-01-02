@@ -1,5 +1,6 @@
 import {
 	type AnalyticsSectionProps,
+	AnalyticsSectionSkeleton,
 	PluginLink,
 	useDrillRequest,
 	usePeriodCaption,
@@ -36,16 +37,23 @@ type AnalyticsTab = "charts" | "rankings";
 
 export default function MediaAnalyticsSection(props: AnalyticsSectionProps) {
 	const { compact } = useRyotViewport();
-	const summary = useRyotQuery(mediaAnalyticsSummaryQuery, props);
+	const summary = useRyotQuery(mediaAnalyticsSummaryQuery, props, { keepPrevious: true });
 	const [tab, setTab] = useState<AnalyticsTab>("charts");
 	const recorded = useRyotQuery(mediaRecordedQuery);
 	if (recorded.data === false) {
 		return <NothingRecorded />;
 	}
 	return (
-		<QueryStatus query={summary} onRetry={summary.refetch}>
+		<QueryStatus
+			query={summary}
+			onRetry={summary.refetch}
+			placeholder={<AnalyticsSectionSkeleton />}
+		>
 			{(data) => (
-				<div className={compact ? "grid min-w-0 gap-4" : "grid min-w-0 gap-6"}>
+				<div
+					aria-busy={summary.isFetching}
+					className={compact ? "grid min-w-0 gap-4" : "grid min-w-0 gap-6"}
+				>
 					<ProcessingNotice processing={data.processing} />
 					<MediaAnalyticsContent tab={tab} input={props} summary={data} onTabChange={setTab} />
 				</div>

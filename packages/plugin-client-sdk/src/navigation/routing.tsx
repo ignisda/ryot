@@ -15,7 +15,6 @@ import {
 } from "@ryot-io/plugin-client-contract";
 import {
 	type HotkeyChord,
-	MotionScrollRoot,
 	restoreScrollTop,
 	useShortcut,
 	ViewportProvider,
@@ -458,17 +457,31 @@ const sizeChanged = (reported: number, given: number) =>
 	Math.abs(reported - given) >= FRAME_SIZE_ROUNDING;
 
 /**
- * The box the host reports, once this frame has grown past it. The report and the resize arrive
- * separately, and applying the box before the frame grows would move the content.
+ * The box the host reports, from when this frame has grown past it until the frame shrinks again.
+ * The report and the resize arrive separately, and following the report alone would move the content.
  */
 const useExpandedBox = (box: undefined | PluginBridgeInlineBox) => {
-	const expanded = useSyncExternalStore(
+	const size = useSyncExternalStore(
 		subscribeWindowSize,
-		() =>
-			box !== undefined &&
-			(sizeChanged(window.innerWidth, box.width) || sizeChanged(window.innerHeight, box.height)),
+		() => `${window.innerWidth}x${window.innerHeight}`,
 	);
-	return expanded ? box : undefined;
+	const [held, setHeld] = useState<{
+		readonly size: string;
+		readonly box: PluginBridgeInlineBox;
+	}>();
+	let shown: undefined | PluginBridgeInlineBox;
+	if (box === undefined) {
+		shown = held?.size === size ? held.box : undefined;
+	} else if (
+		sizeChanged(window.innerWidth, box.width) ||
+		sizeChanged(window.innerHeight, box.height)
+	) {
+		shown = box;
+	}
+	if (shown !== held?.box || (shown !== undefined && held?.size !== size)) {
+		setHeld(shown && { size, box: shown });
+	}
+	return shown;
 };
 
 const frameFor = (
@@ -811,7 +824,8 @@ function Screen(props: {
 			<PluginScreenContext.Provider value={surface}>
 				<ActiveScreenContext.Provider value={active}>
 					<RouterContext.Provider value={value}>
-						<MotionScrollRoot
+						<div
+							data-scroll-root
 							ref={scrollRoot}
 							style={
 								box === undefined
@@ -830,7 +844,7 @@ function Screen(props: {
 							}
 						>
 							{props.screen.element}
-						</MotionScrollRoot>
+						</div>
 						<div ref={setFloatingRoot} />
 					</RouterContext.Provider>
 				</ActiveScreenContext.Provider>

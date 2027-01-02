@@ -43,7 +43,6 @@ export default function AnalyticsPage() {
 		parseReportingSearch(location.search),
 		pro.data ?? [],
 	);
-	const selectionParams = reportingSearchParams(selection);
 	const requested = new URLSearchParams(location.search).get("section");
 	const active =
 		sections.find((section) => analyticsSectionKey(section) === requested) ?? sections[0];
@@ -102,7 +101,6 @@ export default function AnalyticsPage() {
 							weekStart={weekStart}
 							selection={selection}
 							onSelectionChange={updateSelection}
-							key={Object.values(selectionParams).join("|")}
 							action={active === undefined ? null : <SaveScreenImage title={t(active.name)} />}
 						/>
 					)}

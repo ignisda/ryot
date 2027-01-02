@@ -173,7 +173,7 @@ export function useEditorActions(input: {
 								restSettings: latest.context.settings,
 								unitSystem: latest.context.settings.unitSystem,
 								exerciseOverridesById: Object.fromEntries(
-									(exercises.data ?? []).map((exercise) => [exercise.id, exercise.overrides]),
+									exercises.data.map((exercise) => [exercise.id, exercise.overrides]),
 								),
 							},
 						);

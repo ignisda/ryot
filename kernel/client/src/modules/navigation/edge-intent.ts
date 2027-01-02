@@ -5,8 +5,10 @@ export type EdgeResolution = {
 	readonly compact: boolean;
 	readonly intent: EdgeIntent;
 };
+/** What the screen itself offers, whatever is open over it. */
 type EdgeIntent = PluginLeadingIntent;
 
+/** Who answers the Back gesture. */
 type EdgeOwner = "kernel" | "plugin" | "iframe-overlay";
 
 export const isSettingsPath = (pathname: string) => /^\/settings(?:\/|$)/.test(pathname);
@@ -30,9 +32,9 @@ export function resolveEdge(input: {
 }): EdgeResolution {
 	const compact = !input.isDesktop;
 	const hasDrawer = hasNavigationChrome(input.pathname);
-	const intent = input.hasIframeOverlay ? "back" : resolveIntent(input, hasDrawer);
+	const intent = resolveIntent(input, hasDrawer);
 	let owner: EdgeOwner = "kernel";
-	if (intent === "back" && input.hasIframeOverlay) {
+	if (input.hasIframeOverlay) {
 		owner = "iframe-overlay";
 	} else if (intent === "back" && input.hasPluginBackScreen && compact) {
 		owner = "plugin";

@@ -41,11 +41,11 @@ export function ShortVideoTrend(props: {
 	const [chosenApp, setChosenApp] = useState(ALL_APPS);
 	const app = props.apps.includes(chosenApp) ? chosenApp : ALL_APPS;
 	const [view, setView] = useState<ChartView>("chart");
-	const trend = useRyotQuery(shortVideoTrendQuery, {
-		...props.period,
-		reference,
-		app: app === ALL_APPS ? undefined : app,
-	});
+	const trend = useRyotQuery(
+		shortVideoTrendQuery,
+		{ ...props.period, reference, app: app === ALL_APPS ? undefined : app },
+		{ keepPrevious: true },
+	);
 	return (
 		<ChartCard
 			title={

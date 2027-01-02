@@ -507,15 +507,47 @@ describe("calendar renderer", () => {
 			yield* waitForMessagePortMacrotask;
 			yield* Effect.promise(() =>
 				waitFor(() =>
-					expect(sourceChips()).toEqual(["reminders sourceWorkspace", "tasks sourceWorkspace1"]),
+					expect(sourceChips()).toEqual(["reminders sourceWorkspace–", "tasks sourceWorkspace1"]),
 				),
 			);
-			expect(screen.getByText("Loading calendar…")).toBeTruthy();
+			expect(screen.getByRole("status", { name: "Loading calendar…" })).toBeTruthy();
 			expect(document.querySelector("section[data-day]")).toBeNull();
 
 			yield* answerOccurrences(page, "reminders", []);
 			yield* daySection("2026-03-20");
 			expect(sourceChips()).toEqual(["reminders sourceWorkspace0", "tasks sourceWorkspace1"]);
+		}),
+	);
+
+	it.live("keeps the last month on show until the chosen one has loaded", () =>
+		Effect.gen(function* () {
+			const page = yield* open({ now: march14, compact: false });
+			yield* answerSources(page, [source("tasks")]);
+			yield* answerOccurrences(page, "tasks", [
+				occurrence("Alpha", "2026-03-20T00:00:00.000Z", "Step 3"),
+			]);
+			const march = yield* daySection("2026-03-20");
+			const click = (name: string) =>
+				fireEvent.click(screen.getAllByRole("button", { name })[0] ?? march);
+			click("Next month");
+			const april = yield* nextOccurrenceRequest(page, "tasks");
+			expect(march.isConnected).toBe(true);
+			expect(march.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe("true");
+			expect(sourceChips()).toEqual(["tasks sourceWorkspace1"]);
+
+			page.replyQuery(april.requestId, {
+				outcome: "success",
+				value: {
+					data: {
+						calendarOccurrences: rows([occurrence("Beta", "2026-04-02T00:00:00.000Z", "Step 4")]),
+					},
+				},
+			});
+			yield* daySection("2026-04-02");
+			expect(march.isConnected).toBe(false);
+
+			click("Previous month");
+			yield* daySection("2026-03-20");
 		}),
 	);
 

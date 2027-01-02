@@ -120,7 +120,7 @@ describe("Fitness analytics summary UI", () => {
 			const page = mountSummary(clock, selection);
 			try {
 				yield* Effect.promise(() => waitFor(() => expect(page.queryRequests()).toHaveLength(1)));
-				expect(screen.getByText("Loading…")).toBeDefined();
+				expect(screen.getByRole("status", { name: "Fitness analytics summary" })).toBeDefined();
 				page.replyQuery(page.queryRequests()[0]?.requestId ?? "", {
 					outcome: "failure",
 					reason: "query-failed",

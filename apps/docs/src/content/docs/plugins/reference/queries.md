@@ -91,7 +91,12 @@ from its `map`.
   Never treat a short page as the last one: follow `pageInfo.hasMore` and pass `pageInfo.nextCursor`
   as the next `after`.
 - `readAllPages` from `@ryot-io/plugin-kit/ryotql` reads every page. Screens that show a long list
-  read one page at a time with `useRyotInfiniteQuery` and `nextPageCursor`.
+  read one page at a time with `useRyotInfiniteQuery` and `nextPageCursor`. A list opened again
+  shows its last first page while it loads anew.
+- Pass `keepPrevious: true` to `useRyotQuery` or `useRyotInfiniteQuery` when a search, filter, sort
+  or range changes what a screen already shows. The last answer stays, with `isPrevious` set, until
+  the next one arrives. A paged query's `shownInput` is the input its pages answer, such as the
+  search to name in "No matches".
 - A row that does not fit the budget on its own, its includes counted, fails with `row-too-large`.
   So does a query that can't page and does not fit.
 - A computed query pages its script's rows the same way. Each page runs the script again at the

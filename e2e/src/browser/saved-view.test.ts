@@ -286,7 +286,7 @@ const checkSavedViewTranslation = (translated: boolean) =>
 			.waitFor({ state: "visible", timeout: IMPORT_TIMEOUT });
 		yield* runtime.getByRole("radio", { name: "Table view" }).click();
 		yield* runtime
-			.getByText(expectedName, { exact: true })
+			.getByRole("link", { exact: true, name: expectedName })
 			.waitFor({ state: "visible", timeout: IMPORT_TIMEOUT });
 		yield* runtime.getByText("2,042", { exact: true }).waitFor({ state: "visible" });
 		expect((yield* getEntity(client, entity.id)).name).toBe(expectedName);

@@ -7,7 +7,8 @@ import { Button } from "./button";
 const toneClasses = {
 	error: "text-danger",
 	success: "text-success",
-	pending: "text-text-muted",
+	/** Most waits are over before there is time to read about them. */
+	pending: "animate-appear-late text-text-muted",
 } as const;
 
 type StatusMessageProps = ComponentProps<"p"> & {

@@ -9,7 +9,7 @@ import {
 } from "@ryot-io/ryotql-recipes/saved-view-records";
 import { jsonValueEquals } from "@ryot-io/ts-utils/json";
 import { Effect, Result } from "effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { AuthenticatedApi, bindAuthenticatedGroup } from "#/api/authenticated";
 import type { ApiScope } from "#/api/scope";
@@ -70,7 +70,7 @@ export function CommandCenter(props: CommandCenterProps) {
 	const schedule = useRyotSchedule();
 	const arrangement = useRyotQuery(arrangementQuery);
 	const addTypes = useLibraryDestinations(open);
-	const journal = useRyotQuery(recentMomentsQuery, open);
+	const journal = useRyotQuery(recentMomentsQuery);
 	const [adding, setAdding] = useState(false);
 	const [query, setQuery] = useState("");
 	const [attempt, setAttempt] = useState(0);
@@ -146,10 +146,7 @@ export function CommandCenter(props: CommandCenterProps) {
 			() => undefined,
 		);
 	}, [open, ryot, schedule, recordsState.status]);
-	useEffect(() => {
-		if (!open) {
-			return undefined;
-		}
+	const readRecents = useCallback(() => {
 		const fiber = runtime.runFork(
 			Effect.flatMap(ClientStorage, (storage) => storage.getRecentDestinations(scope)).pipe(
 				Effect.tap((stored) => Effect.sync(() => setRecents(stored))),
@@ -158,7 +155,21 @@ export function CommandCenter(props: CommandCenterProps) {
 		return () => {
 			fiber.interruptUnsafe();
 		};
-	}, [open, runtime, scope]);
+	}, [runtime, scope]);
+	useEffect(readRecents, [readRecents]);
+	const retryJournal = useEffectEvent(() => {
+		if (journal.isError) {
+			journal.refetch();
+		}
+	});
+	useEffect(() => {
+		if (!open) {
+			return undefined;
+		}
+		retryJournal();
+		// Another tab may have added to them.
+		return readRecents();
+	}, [open, readRecents]);
 	useEffect(() => {
 		if (!open || request.query === "" || searchViews === undefined) {
 			return undefined;
@@ -227,6 +238,7 @@ export function CommandCenter(props: CommandCenterProps) {
 
 	const pending = searching && (!fresh || !shown.complete);
 	const nothingFound = useRef(false);
+	const recorded = useRef<readonly RecentDestination[]>(undefined);
 	const trackUsage = useTrackUsage();
 	useEffect(() => {
 		nothingFound.current = !pending && results.empty && results.failed.length === 0;
@@ -256,6 +268,7 @@ export function CommandCenter(props: CommandCenterProps) {
 			group: option.group,
 			scope: option.scope,
 		});
+		recorded.current = next;
 		void runtime.runPromise(
 			Effect.flatMap(ClientStorage, (storage) => storage.setRecentDestinations(scope, next)),
 		);
@@ -264,6 +277,9 @@ export function CommandCenter(props: CommandCenterProps) {
 	};
 
 	const reset = () => {
+		if (recorded.current !== undefined) {
+			setRecents(recorded.current);
+		}
 		setAdding(false);
 		setQuery("");
 		setEverywhere(false);
@@ -272,23 +288,19 @@ export function CommandCenter(props: CommandCenterProps) {
 	};
 	const scoped = searchViews?.find((view) => view.id === results.filter)?.settings.subject.schemas;
 	const subject = scoped?.length === 1 ? scoped[0] : undefined;
-	if (adding && open && addTypes.data?.length) {
-		const close = () => {
-			reset();
-			props.onClose();
-		};
-		return (
+	const takeover =
+		adding && addTypes.data?.length ? (
 			<LibraryAdd
-				onClose={close}
 				initialQuery={trimmed}
+				onClose={props.onClose}
 				destinations={addTypes.data}
-				onOpen={(href) => {
-					close();
-					props.onNavigate(href);
-				}}
 				onBack={(value) => {
 					setQuery(value);
 					setAdding(false);
+				}}
+				onOpen={(href) => {
+					props.onClose();
+					props.onNavigate(href);
 				}}
 				initialSchema={
 					subject?.owner.kind === "plugin"
@@ -296,8 +308,7 @@ export function CommandCenter(props: CommandCenterProps) {
 						: undefined
 				}
 			/>
-		);
-	}
+		) : undefined;
 	return (
 		<CommandCenterDialog
 			open={open}
@@ -306,6 +317,7 @@ export function CommandCenter(props: CommandCenterProps) {
 			onSelect={select}
 			results={results}
 			pending={pending}
+			takeover={takeover}
 			onClose={props.onClose}
 			onFilterChange={setFilter}
 			stale={searching && !fresh}

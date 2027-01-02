@@ -13,6 +13,9 @@ export function ActivityContextDialog(props: {
 	readonly closeLabel: Text;
 	readonly unavailable: Text;
 	readonly onClose: () => void;
+	/** What holds the place of the loaded dialog, at about its size. */
+	readonly placeholder?: ReactNode;
+	readonly placeholderFooter?: ReactNode;
 	readonly triggerRef: RefObject<null | HTMLButtonElement>;
 	readonly children: (loaded: {
 		readonly timeZone: TimeZone;
@@ -30,15 +33,19 @@ export function ActivityContextDialog(props: {
 	if (context.data === null) {
 		message = props.unavailable;
 	}
+	const loading = !failed && context.data !== null;
+	const shaped = loading && props.placeholder !== undefined;
 	return (
 		<Dialog
 			title={props.title}
 			onClose={props.onClose}
 			closeLabel={props.closeLabel}
 			triggerRef={props.triggerRef}
+			footer={shaped ? props.placeholderFooter : undefined}
 		>
 			<StatusMessage
 				tone={failed ? "error" : "pending"}
+				className={shaped ? "sr-only" : undefined}
 				action={
 					failed
 						? {
@@ -53,6 +60,7 @@ export function ActivityContextDialog(props: {
 			>
 				{message}
 			</StatusMessage>
+			{shaped ? props.placeholder : null}
 		</Dialog>
 	);
 }

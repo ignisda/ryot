@@ -165,11 +165,11 @@ function ConnectedAppsList() {
 			revoke={{
 				reset: revoke.reset,
 				run: revoke.mutateEffect,
-				pending: revoke.isPending,
 				failed: revoke.error !== null,
 				detail: t(kernelMessage("client.access.apps.revoke-detail")),
 				actionLabel: t(kernelMessage("client.access.apps.revoke-action")),
 				errorMessage: t(kernelMessage("client.access.apps.revoke-failed")),
+				pending: revoke.status === "pending" || revoke.status === "success",
 			}}
 			rows={apps.map((app) => ({
 				id: app.id,
@@ -226,15 +226,6 @@ function ApiKeysList(props: { readonly onCreate: (trigger: HTMLButtonElement) =>
 						}
 					: null
 			}
-			revoke={{
-				reset: revoke.reset,
-				run: revoke.mutateEffect,
-				pending: revoke.isPending,
-				failed: revoke.error !== null,
-				detail: t(kernelMessage("client.access.keys.revoke-detail")),
-				actionLabel: t(kernelMessage("client.access.keys.revoke-action")),
-				errorMessage: t(kernelMessage("client.access.keys.revoke-failed")),
-			}}
 			empty={
 				<EmptyState
 					icon={<AppIcon size="lg" name="key-round" />}
@@ -247,6 +238,15 @@ function ApiKeysList(props: { readonly onCreate: (trigger: HTMLButtonElement) =>
 					}
 				/>
 			}
+			revoke={{
+				reset: revoke.reset,
+				run: revoke.mutateEffect,
+				failed: revoke.error !== null,
+				detail: t(kernelMessage("client.access.keys.revoke-detail")),
+				actionLabel: t(kernelMessage("client.access.keys.revoke-action")),
+				errorMessage: t(kernelMessage("client.access.keys.revoke-failed")),
+				pending: revoke.status === "pending" || revoke.status === "success",
+			}}
 			rows={keys.map((key) => {
 				const remainingMs = key.expiresAt === null ? null : Date.parse(key.expiresAt) - now;
 				const expired = remainingMs !== null && remainingMs <= 0;

@@ -140,6 +140,18 @@ const metricDetail = (
 	return estimated ?? missing;
 };
 
+/** The type the shown results are of, which stay while those of another type load. */
+const useShownType = (
+	result: { readonly isPrevious: boolean },
+	mediaType: undefined | AnalyticsDrillMediaType,
+) => {
+	const [shown, setShown] = useState(mediaType);
+	if (!result.isPrevious && shown !== mediaType) {
+		setShown(mediaType);
+	}
+	return result.isPrevious ? shown : mediaType;
+};
+
 export function MediaAnalyticsCharts(props: SummaryChartsProps) {
 	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
@@ -161,14 +173,16 @@ export function MediaAnalyticsCharts(props: SummaryChartsProps) {
 		(): ChartInput => ({ ...props.input, ...(mediaType === undefined ? {} : { mediaType }) }),
 		[mediaType, props.input],
 	);
-	const trendResult = useRyotQuery(mediaAnalyticsTrendQuery, input);
-	const hoursResult = useRyotQuery(mediaAnalyticsHoursQuery, input);
-	const consistencyResult = useRyotQuery(mediaAnalyticsConsistencyQuery, props.input);
+	const keep = { keepPrevious: true };
+	const trendResult = useRyotQuery(mediaAnalyticsTrendQuery, input, keep);
+	const hoursResult = useRyotQuery(mediaAnalyticsHoursQuery, input, keep);
+	const consistencyResult = useRyotQuery(mediaAnalyticsConsistencyQuery, props.input, keep);
 
 	return (
 		<section
 			className="flex min-w-0 flex-col gap-4"
 			aria-label={text("analytics.charts.aria-label")}
+			aria-busy={trendResult.isFetching || hoursResult.isFetching || consistencyResult.isFetching}
 		>
 			<TrendRegion
 				types={types}
@@ -286,7 +300,8 @@ function HourlyRegion(props: {
 	const format = useMetricFormat();
 	const formatters = useFormatters();
 	const data = props.result.data;
-	const { metric, onDrill, mediaType } = props;
+	const { metric, onDrill } = props;
+	const mediaType = useShownType(props.result, props.mediaType);
 	const [view, setView] = useState<ChartView>("chart");
 	const openHour = useCallback(
 		(bucket: { readonly hour: number }) => {
@@ -354,7 +369,8 @@ function TrendRegion(props: {
 	const format = useMetricFormat();
 	const data = props.result.data;
 	const t = useT();
-	const { metric, onDrill, mediaType } = props;
+	const { metric, onDrill } = props;
+	const mediaType = useShownType(props.result, props.mediaType);
 	const [view, setView] = useState<ChartView>("chart");
 	const openPeriod = useCallback(
 		(bucket: { readonly period: ReportingPeriod }) => {

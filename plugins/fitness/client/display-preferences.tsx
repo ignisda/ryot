@@ -7,6 +7,8 @@ import { workoutEditorContextQuery } from "./workout-editor/context-query";
 import type { WorkoutEditorContext } from "./workout-editor/controller-types";
 
 export function DisplayPreferences(props: {
+	/** Stands for what is being read while the preferences first load. */
+	readonly fallback?: ReactNode;
 	readonly children: (context: WorkoutEditorContext) => ReactNode;
 }) {
 	const text = useFitnessMessages();
@@ -22,5 +24,9 @@ export function DisplayPreferences(props: {
 			</>
 		);
 	}
-	return <StatusMessage tone="pending">{text("client.preferences.loading")}</StatusMessage>;
+	return (
+		props.fallback ?? (
+			<StatusMessage tone="pending">{text("client.preferences.loading")}</StatusMessage>
+		)
+	);
 }

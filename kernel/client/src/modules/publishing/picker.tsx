@@ -114,7 +114,10 @@ export function SectionPicker({
 	onPick,
 	onClose,
 	sections,
+	busy: saving = false,
 }: {
+	/** True while the caller acts on a pick. */
+	readonly busy?: boolean;
 	/** Offers lists alone, for a page that starts from one. */
 	readonly only?: "lists";
 	readonly onClose: () => void;
@@ -134,7 +137,7 @@ export function SectionPicker({
 			? kernelMessage("client.shared-pages.pick-list")
 			: kernelMessage("client.shared-pages.add-section"),
 	);
-	const busy = start.isPending || photo.uploading;
+	const busy = saving || start.isPending || photo.uploading;
 
 	const add = (target: ShareTarget) => {
 		void Effect.runPromise(

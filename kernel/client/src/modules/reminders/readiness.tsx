@@ -1,7 +1,7 @@
 import { useT } from "@ryot-io/i18n/react";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
-import { Button, Notice, Row, RowGroup, Skeleton } from "@ryot-io/plugin-ui-sdk";
+import { Button, Notice, Row, RowGroup } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { Link } from "@tanstack/react-router";
 
@@ -29,7 +29,6 @@ export function ReminderReadiness() {
 			className="grid gap-2"
 			aria-label={t(kernelMessage("client.reminders.readiness.delivery"))}
 		>
-			{query.isPending ? <Skeleton className="h-5" /> : null}
 			{query.isError ? (
 				<Notice
 					tone="warning"

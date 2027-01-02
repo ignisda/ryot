@@ -1,7 +1,7 @@
 import { useT } from "@ryot-io/i18n/react";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { formatError } from "@ryot-io/plugin-client-sdk/react";
-import { Button, Card, StatusMessage } from "@ryot-io/plugin-ui-sdk";
+import { Button, Card, Skeleton, StatusMessage } from "@ryot-io/plugin-ui-sdk";
 import { Form, useAppForm } from "@ryot-io/plugin-ui-sdk/form";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { Cause, Effect } from "effect";
@@ -33,9 +33,30 @@ export function AccountProfile(props: AccountProfileProps) {
 		return (
 			<SettingsSection title={t(kernelMessage("client.settings.account.profile.title"))}>
 				{props.isLoading ? (
-					<StatusMessage tone="pending">
-						{t(kernelMessage("client.settings.account.profile.loading"))}
-					</StatusMessage>
+					<Card
+						role="status"
+						aria-busy="true"
+						className="flex flex-col gap-3"
+						aria-label={t(kernelMessage("client.settings.account.profile.loading"))}
+					>
+						<div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+							<div className="flex items-center gap-3 sm:flex-1">
+								<Skeleton className="size-16 rounded-pill" />
+								<div className="grid flex-1 gap-2">
+									<Skeleton className="h-4 w-32" />
+									<Skeleton className="h-4 w-48 max-w-full" />
+								</div>
+							</div>
+							<Skeleton className="h-9 w-36 rounded-pill" />
+						</div>
+						{!props.isDemo && (
+							<div className="mt-2 grid gap-2 border-t border-border pt-5">
+								<Skeleton className="h-4 w-20" />
+								<Skeleton className="h-9 max-w-lg rounded-md" />
+								<div className="h-5" />
+							</div>
+						)}
+					</Card>
 				) : (
 					<StatusMessage
 						tone="error"

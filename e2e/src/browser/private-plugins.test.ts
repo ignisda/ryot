@@ -26,7 +26,7 @@ import { getFrontendUrl } from "~/support/harness-target";
 const wizard = (page: Playwright.Page) => page.getByRole("dialog");
 
 const pluginCard = (page: Playwright.Page, packageId: string) =>
-	page.locator("details").filter({ hasText: packageId }).first();
+	page.locator("div:has(> button[aria-expanded])").filter({ hasText: packageId }).first();
 
 const chooseArchive = (
 	page: Playwright.Page,
@@ -105,7 +105,7 @@ it.live(
 			});
 
 			yield* page.getByRole("button", { name: "Refresh" }).click();
-			yield* pluginCard(page, packageId).locator("summary").first().click();
+			yield* pluginCard(page, packageId).getByRole("button").first().click();
 			yield* page.getByText("Leave blank to keep the current value.").waitFor();
 			yield* page.getByLabel("Greeting").fill("bonjour");
 			yield* page.getByRole("button", { name: "Save configuration" }).click();
@@ -204,7 +204,7 @@ it.live("exports a private plugin's source archive and shows its source from its
 		const page = yield* browser.newPage({ viewport: { width: 1280, height: 800 } });
 		yield* signInThroughHostedOAuth(page, owner.email, owner.password);
 		yield* page.goto(`${getFrontendUrl()}/settings/plugins`);
-		yield* pluginCard(page, packageId).locator("summary").first().click();
+		yield* pluginCard(page, packageId).getByRole("button").first().click();
 		const download = yield* page
 			.eventStream("download")
 			.pipe(Stream.runHead, Effect.forkChild({ startImmediately: true }));

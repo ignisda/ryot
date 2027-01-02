@@ -12,6 +12,7 @@ const noticeTones = {
 export function Skeleton({ className, ...props }: ComponentProps<"div">) {
 	return (
 		<div
+			data-skeleton
 			aria-hidden="true"
 			className={clsx(
 				"animate-pulse rounded-sm bg-surface-2 motion-reduce:animate-none",

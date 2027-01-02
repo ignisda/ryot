@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { useContext, useMemo } from "react";
+import { useContext, useMemo, useState } from "react";
 
 import { useQueryRefresh } from "../refresh/query-refresh";
 import {
@@ -15,7 +15,11 @@ import {
 } from "./definitions";
 import { RyotContext } from "./provider";
 
-export type RyotQueryHookOptions = { readonly refreshOnMutation?: boolean };
+export type RyotQueryHookOptions = {
+	/** Answers with the last input's data, marked `isPrevious`, until this input's arrives. */
+	readonly keepPrevious?: boolean;
+	readonly refreshOnMutation?: boolean;
+};
 
 export type RyotQueryResult<Data> = {
 	readonly isError: boolean;
@@ -23,6 +27,7 @@ export type RyotQueryResult<Data> = {
 	readonly isPending: boolean;
 	readonly error: null | Error;
 	readonly isFetching: boolean;
+	readonly isPrevious: boolean;
 	readonly refetch: () => void;
 	readonly data: Data | undefined;
 	readonly status: "error" | "pending" | "success";
@@ -80,6 +85,25 @@ export function useRyotQuery<Data, Failure extends Error>(
 	const refetch = useAtomRefresh(atom);
 	const isError = AsyncResult.isFailure(result);
 	const isSuccess = AsyncResult.isSuccess(result);
+	const [kept, setKept] = useState<{ readonly data: Data }>();
+	if (options?.keepPrevious === true && isSuccess && kept?.data !== result.value) {
+		setKept({ data: result.value });
+	}
+	const isPrevious =
+		options?.keepPrevious === true && kept !== undefined && AsyncResult.isInitial(result);
+	if (isPrevious) {
+		return {
+			refetch,
+			isPrevious,
+			error: null,
+			isError: false,
+			data: kept.data,
+			isSuccess: true,
+			isPending: false,
+			isFetching: true,
+			status: "success",
+		};
+	}
 	let data: Data | undefined;
 	if (isSuccess) {
 		data = result.value;
@@ -98,6 +122,7 @@ export function useRyotQuery<Data, Failure extends Error>(
 		refetch,
 		isError,
 		isSuccess,
+		isPrevious,
 		isFetching: result.waiting,
 		isPending: AsyncResult.isInitial(result),
 		error: isError ? asError(result.cause) : null,

@@ -48,7 +48,6 @@ import {
 export function NotificationChannelCreateWizard(props: {
 	readonly onClose: () => void;
 	readonly smtpEnabled: boolean;
-	readonly onCreated: () => void;
 }) {
 	const t = useT();
 	const stepHeadings = {
@@ -91,7 +90,6 @@ export function NotificationChannelCreateWizard(props: {
 				yield* create.mutateEffect(body.success).pipe(
 					Effect.tap(() =>
 						Effect.sync(() => {
-							props.onCreated();
 							props.onClose();
 						}),
 					),
@@ -162,9 +160,9 @@ export function NotificationChannelCreateWizard(props: {
 							values={values}
 							onBack={goBack}
 							definition={definition}
-							pending={create.isPending}
 							failureDetail={reviewFailure}
 							onAdd={() => void add(values)}
+							pending={create.isPending || create.status === "success"}
 						/>
 					)}
 				</form.Subscribe>

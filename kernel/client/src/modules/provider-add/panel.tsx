@@ -134,8 +134,8 @@ type ImportProviderEntity = (input: {
 type ProviderSearchSessionProps = ProviderSearchPanelProps &
 	ReturnType<typeof useProviderEntityImports> & {
 		readonly query: string;
-		readonly provider: ProviderSearchSummary;
 		readonly onQueryChange: (query: string) => void;
+		readonly provider: undefined | ProviderSearchSummary;
 		readonly savedOptions: Map<SandboxProviderId, SchemaFormValues>;
 	};
 
@@ -150,7 +150,11 @@ type ProviderSearchPanelProps = ProviderPickerProps &
 		readonly onQuery: (query: string) => void;
 		readonly onImported: (entityId: EntityId) => void;
 		readonly onCreateCustom?: undefined | ((query: string) => void);
-		readonly searchOptionsQuery: RyotQuery<SandboxProviderId, SearchProviderOptionsResponse, Error>;
+		readonly searchOptionsQuery: RyotQuery<
+			undefined | SandboxProviderId,
+			SearchProviderOptionsResponse,
+			Error
+		>;
 		readonly destination?:
 			| undefined
 			| {
@@ -173,20 +177,6 @@ export function LoadingStatus(props: { readonly label: string; readonly classNam
 	);
 }
 
-export function useProviderSearch(
-	search: ProviderPickerProps["search"],
-	input: undefined | ProviderSearchInput,
-) {
-	return usePagination<SearchProviderEntitiesResponse, number>({
-		initialPageParam: 1,
-		enabled: input !== undefined,
-		identity: JSON.stringify(input),
-		getNextPageParam: (page) => page.details?.nextPage ?? null,
-		load: (page) =>
-			input === undefined ? Effect.interrupt : search(buildSearchPayload({ ...input, page })),
-	});
-}
-
 export function useSearchDebounce(query: string | undefined, onDebounced: () => void) {
 	const timer = useRef<undefined | ReturnType<typeof setTimeout>>(undefined);
 	const submit = useEffectEvent(onDebounced);
@@ -199,6 +189,22 @@ export function useSearchDebounce(query: string | undefined, onDebounced: () => 
 		return () => clearTimeout(scheduled);
 	}, [query]);
 	return () => clearTimeout(timer.current);
+}
+
+export function useProviderSearch(
+	search: ProviderPickerProps["search"],
+	input: undefined | ProviderSearchInput,
+) {
+	return usePagination<SearchProviderEntitiesResponse, number, ProviderSearchInput>({
+		input,
+		keepPrevious: true,
+		initialPageParam: 1,
+		enabled: input !== undefined,
+		identity: JSON.stringify(input),
+		getNextPageParam: (page) => page.details?.nextPage ?? null,
+		load: (page) =>
+			input === undefined ? Effect.interrupt : search(buildSearchPayload({ ...input, page })),
+	});
 }
 
 export function ProviderChips(props: {
@@ -240,21 +246,20 @@ export function ProviderSearchPanel(props: ProviderSearchPanelProps) {
 		onImported: props.onImported,
 		importEntity: props.importEntity,
 	});
-	const session = {
-		...props,
-		query,
-		importItem,
-		importState,
-		savedOptions,
-		onQueryChange: (next: string) => {
-			setQuery(next);
-			props.onQuery(next);
-		},
-	};
-	if (selected === undefined) {
-		return <ProviderSearchLayout {...session} />;
-	}
-	return <ProviderSearchSession key={selected.providerId} {...session} provider={selected} />;
+	return (
+		<ProviderSearchSession
+			{...props}
+			query={query}
+			provider={selected}
+			importItem={importItem}
+			importState={importState}
+			savedOptions={savedOptions}
+			onQueryChange={(next) => {
+				setQuery(next);
+				props.onQuery(next);
+			}}
+		/>
+	);
 }
 
 export function useProviderEntityImports(input: {
@@ -495,14 +500,6 @@ function StatusLine(props: { readonly text: string }) {
 	return <p className="text-body text-text-muted">{props.text}</p>;
 }
 
-function ProviderSearchSession(props: ProviderSearchSessionProps) {
-	return props.provider.searchOptionsSchema === null ? (
-		<ProviderSearchForm {...props} />
-	) : (
-		<ProviderSearchOptions {...props} />
-	);
-}
-
 function PanelFailure(props: {
 	readonly error?: unknown;
 	readonly onRetry?: () => void;
@@ -586,47 +583,15 @@ function useExternalIdLookup<A>(input: {
 	return loaded?.key === input.key ? loaded.value : undefined;
 }
 
-function ProviderSearchOptions(props: ProviderSearchSessionProps) {
-	const t = useT();
-	const options = useRyotQuery(props.searchOptionsQuery, props.provider.providerId, {
-		refreshOnMutation: false,
-	});
-	if (!options.isSuccess || options.isFetching || options.data === undefined) {
-		return (
-			<ProviderSearchLayout {...props}>
-				{options.isError && !options.isFetching ? (
-					<div className="grid gap-2 rounded-lg bg-surface-2 p-3">
-						<p className="text-body text-text-muted">
-							{t(kernelMessage("client.provider-add.filters.load-failed"))}
-						</p>
-						<Button
-							onClick={options.refetch}
-							aria-label={t(kernelMessage("client.provider-add.filters.retry"))}
-						>
-							{t(kernelMessage("common.action.try-again"))}
-						</Button>
-					</div>
-				) : (
-					<LoadingStatus
-						className="items-center py-2"
-						label={t(kernelMessage("client.provider-add.filters.loading"))}
-					/>
-				)}
-			</ProviderSearchLayout>
-		);
-	}
-	return <ProviderSearchForm {...props} optionsSchema={options.data.schema ?? undefined} />;
-}
-
 function ProviderSearchLayout(
 	props: ProviderSearchPanelProps & {
 		readonly query: string;
 		readonly options?: ReactNode;
 		readonly onEnter?: () => void;
 		readonly children?: ReactNode;
-		readonly provider?: ProviderSearchSummary;
 		readonly submittedQuery?: string | undefined;
 		readonly onQueryChange: (query: string) => void;
+		readonly provider: undefined | ProviderSearchSummary;
 	},
 ) {
 	const t = useT();
@@ -679,7 +644,7 @@ function ProviderSearchLayout(
 					{Match.value(props.providers).pipe(
 						Match.when({ status: "loading" }, () => (
 							<LoadingStatus
-								className="min-h-32 items-center"
+								className="min-h-8 items-center"
 								label={t(kernelMessage("client.provider-add.providers.loading"))}
 							/>
 						)),
@@ -752,27 +717,32 @@ function ownMatches(
 	};
 }
 
-function ProviderSearchForm(
-	props: ProviderSearchSessionProps & {
-		readonly optionsSchema?: undefined | SearchProviderOptionsResponse["schema"];
-	},
-) {
+/** Keeps one frame around every stage of finding a source, its filters and its results. */
+function ProviderSearchSession(props: ProviderSearchSessionProps) {
 	const t = useT();
-	const providerName = t(props.provider.providerName);
+	const { provider } = props;
+	const providerId = provider?.providerId;
+	const providerName = provider && t(provider.providerName);
+	const options = useRyotQuery(
+		props.searchOptionsQuery,
+		provider?.searchOptionsSchema ? providerId : undefined,
+		{ refreshOnMutation: false },
+	);
+	const ready = providerId !== undefined && options.isSuccess && !options.isFetching;
 	const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(false);
 	const [submitted, setSubmitted] = useState<ProviderSearchInput>();
-	const optionsSchema = props.optionsSchema ?? undefined;
+	const optionsSchema = (ready ? options.data?.schema : undefined) ?? undefined;
 	const optionsForm = useSchemaForm({
 		schemas: [optionsSchema],
 		onSubmit: (values) => {
-			if (props.query.trim() === "") {
+			if (providerId === undefined || props.query.trim() === "") {
 				return;
 			}
 			setAdvancedOptionsOpen(false);
-			props.savedOptions.set(props.provider.providerId, values);
+			props.savedOptions.set(providerId, values);
 			const next = {
+				providerId,
 				query: props.query.trim(),
-				providerId: props.provider.providerId,
 				options:
 					optionsSchema === undefined
 						? undefined
@@ -785,14 +755,19 @@ function ProviderSearchForm(
 			}
 		},
 	});
+	const savedOptions = providerId && props.savedOptions.get(providerId);
 	useFormSeed(
 		optionsForm,
-		JSON.stringify(optionsSchema),
+		JSON.stringify([providerId, optionsSchema]),
 		() =>
-			props.savedOptions.get(props.provider.providerId) ??
-			(optionsSchema === undefined ? {} : initialSchemaFormValues(optionsSchema)),
+			savedOptions ?? (optionsSchema === undefined ? {} : initialSchemaFormValues(optionsSchema)),
 	);
-	useValueChange(props.query, () => setSubmitted(undefined));
+	useValueChange(providerId, () => setSubmitted(undefined));
+	useValueChange(props.query, () => {
+		if (props.query.trim() === "") {
+			setSubmitted(undefined);
+		}
+	});
 	const requestSearch = () => {
 		if (props.query.trim() === "") {
 			return;
@@ -810,18 +785,87 @@ function ProviderSearchForm(
 		);
 	};
 	const pagination = useProviderSearch(props.search, submitted);
+	const answered = pagination.shownInput?.query;
+	const behind = pagination.isPrevious || answered !== props.query.trim();
 	const own = ownMatches(t, props);
+
+	const searchBody = () => {
+		if (provider === undefined) {
+			return null;
+		}
+		if (!ready) {
+			return options.isError && !options.isFetching ? (
+				<div className="grid gap-2 rounded-lg bg-surface-2 p-3">
+					<p className="text-body text-text-muted">
+						{t(kernelMessage("client.provider-add.filters.load-failed"))}
+					</p>
+					<Button
+						onClick={options.refetch}
+						aria-label={t(kernelMessage("client.provider-add.filters.retry"))}
+					>
+						{t(kernelMessage("common.action.try-again"))}
+					</Button>
+				</div>
+			) : (
+				<LoadingStatus
+					className="items-center py-2"
+					label={t(kernelMessage("client.provider-add.filters.loading"))}
+				/>
+			);
+		}
+		return (
+			<>
+				{own.section}
+				{props.query.trim() === "" ? (
+					<EmptyState
+						className="py-16"
+						icon={<AppIcon size="lg" name="search" />}
+						title={t(
+							kernelMessage("client.provider-add.search.title", {
+								provider: t(provider.providerName),
+							}),
+						)}
+					/>
+				) : null}
+				{props.query.trim() !== "" && answered === undefined ? (
+					<LoadingStatus
+						className="min-h-32 items-center"
+						label={t(kernelMessage("client.provider-add.search.searching"))}
+					/>
+				) : null}
+				{answered === undefined ? null : (
+					<div
+						aria-busy={behind}
+						className={clsx(
+							"transition-opacity motion-reduce:transition-none",
+							behind && "opacity-50 delay-150",
+						)}
+					>
+						<ProviderSearchResults
+							{...props}
+							ownIds={own.ids}
+							query={answered}
+							provider={provider}
+							pagination={pagination}
+							key={provider.providerId}
+							library={{
+								entitySchemaSlug: props.entitySchemaSlug,
+								relationshipSlug: props.relationshipSlug,
+								librarySchemaSlug: props.librarySchemaSlug,
+							}}
+						/>
+					</div>
+				)}
+			</>
+		);
+	};
 
 	return (
 		<optionsForm.Subscribe selector={(state) => state.values.fields}>
 			{(fields) => {
 				if (advancedOptionsOpen && optionsSchema) {
 					const cancel = () => {
-						optionsForm.reset({
-							fields:
-								props.savedOptions.get(props.provider.providerId) ??
-								initialSchemaFormValues(optionsSchema),
-						});
+						optionsForm.reset({ fields: savedOptions ?? initialSchemaFormValues(optionsSchema) });
 						setAdvancedOptionsOpen(false);
 					};
 					return (
@@ -860,7 +904,9 @@ function ProviderSearchForm(
 										if (props.query.trim()) {
 											requestSearch();
 										} else {
-											props.savedOptions.set(props.provider.providerId, fields);
+											if (providerId !== undefined) {
+												props.savedOptions.set(providerId, fields);
+											}
 											setAdvancedOptionsOpen(false);
 										}
 									}}
@@ -878,8 +924,8 @@ function ProviderSearchForm(
 				return (
 					<ProviderSearchLayout
 						{...props}
-						onEnter={requestSearch}
 						submittedQuery={submitted?.query}
+						onEnter={ready ? requestSearch : undefined}
 						options={
 							optionsSchema && (
 								<Button size="sm" variant="secondary" onClick={() => setAdvancedOptionsOpen(true)}>
@@ -895,28 +941,7 @@ function ProviderSearchForm(
 							)
 						}
 					>
-						{own.section}
-						{submitted === undefined ? (
-							<EmptyState
-								className="py-16"
-								icon={<AppIcon size="lg" name="search" />}
-								title={t(
-									kernelMessage("client.provider-add.search.title", { provider: providerName }),
-								)}
-							/>
-						) : (
-							<ProviderSearchResults
-								{...props}
-								ownIds={own.ids}
-								pagination={pagination}
-								query={submitted.query}
-								library={{
-									entitySchemaSlug: props.entitySchemaSlug,
-									relationshipSlug: props.relationshipSlug,
-									librarySchemaSlug: props.librarySchemaSlug,
-								}}
-							/>
-						)}
+						{searchBody()}
 					</ProviderSearchLayout>
 				);
 			}}

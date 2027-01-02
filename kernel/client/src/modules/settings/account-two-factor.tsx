@@ -5,6 +5,7 @@ import { Button, buttonClassName, Row, RowGroup, StatusMessage } from "@ryot-io/
 import { Link } from "@tanstack/react-router";
 
 import { SettingsSection } from "#/modules/settings/settings-section";
+import { RowGroupSkeleton } from "#/modules/ui/row-group-skeleton";
 
 export function AccountTwoFactor(props: {
 	readonly isDemo: boolean;
@@ -32,9 +33,7 @@ function AccountTwoFactorContent(props: Parameters<typeof AccountTwoFactor>[0]) 
 	const t = useT();
 	if (props.status === undefined) {
 		return props.isLoading ? (
-			<StatusMessage tone="pending">
-				{t(kernelMessage("client.settings.account.two-factor.loading"))}
-			</StatusMessage>
+			<RowGroupSkeleton label={t(kernelMessage("client.settings.account.two-factor.loading"))} />
 		) : (
 			<StatusMessage
 				tone="error"

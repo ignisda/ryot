@@ -74,8 +74,8 @@ export function DeleteFitnessEntity(
 		<DestructiveConfirmation
 			onClose={props.onClose}
 			errorMessage={errorMessage}
-			pending={deletion.isPending}
 			title={text("client.delete.title", { kind: props.kind })}
+			pending={deletion.isPending || deletion.data !== undefined}
 			detail={text("client.delete.description", { kind: props.kind, name: props.name })}
 			actionLabel={
 				deletion.status === "retained"

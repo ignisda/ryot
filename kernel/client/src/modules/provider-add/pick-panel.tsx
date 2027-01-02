@@ -6,6 +6,7 @@ import { Button, LoadMoreButton, StatusMessage } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import type { EntityPickerEntitiesPage } from "@ryot-io/ryotql-recipes/entity-picker";
 import { nextPageCursor } from "@ryot-io/ryotql/paging";
+import clsx from "clsx";
 import type { Effect } from "effect";
 import { useState } from "react";
 
@@ -42,6 +43,11 @@ export function EntityPickPanel(props: EntityPickPanelProps) {
 	const [debouncedQuery, setDebouncedQuery] = useState(query);
 	useSearchDebounce(query === debouncedQuery ? undefined : query, () => setDebouncedQuery(query));
 	const trimmed = query.trim();
+	const imports = useProviderEntityImports({
+		showImported: false,
+		onImported: props.onSelect,
+		importEntity: props.importEntity,
+	});
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -69,9 +75,11 @@ export function EntityPickPanel(props: EntityPickPanelProps) {
 				/>
 				{selected === undefined || debouncedQuery.trim() === "" ? null : (
 					<PickerProviderResults
+						imports={imports}
 						provider={selected}
 						search={props.search}
 						query={debouncedQuery}
+						key={selected.providerId}
 						onSelect={props.onSelect}
 						importEntity={props.importEntity}
 						loadMaterialized={props.loadMaterialized}
@@ -96,10 +104,11 @@ export function EntityPickPanel(props: EntityPickPanelProps) {
 }
 
 function PickerProviderResults(
-	props: { readonly query: string; readonly provider: ProviderSearchSummary } & Pick<
-		EntityPickPanelProps,
-		"search" | "onSelect" | "importEntity" | "loadMaterialized"
-	>,
+	props: Pick<EntityPickPanelProps, "search" | "onSelect" | "importEntity" | "loadMaterialized"> & {
+		readonly query: string;
+		readonly provider: ProviderSearchSummary;
+		readonly imports: ReturnType<typeof useProviderEntityImports>;
+	},
 ) {
 	const t = useT();
 	const providerName = t(props.provider.providerName);
@@ -107,15 +116,22 @@ function PickerProviderResults(
 		query: props.query,
 		providerId: props.provider.providerId,
 	});
-	const imports = useProviderEntityImports({
-		showImported: false,
-		onImported: props.onSelect,
-		importEntity: props.importEntity,
-	});
 	return (
-		<section className="grid gap-2" aria-label={providerName}>
+		<section
+			aria-label={providerName}
+			aria-busy={pagination.isPrevious}
+			className={clsx(
+				"grid gap-2 transition-opacity motion-reduce:transition-none",
+				pagination.isPrevious && "opacity-50 delay-150",
+			)}
+		>
 			<h3 className="text-body font-semibold text-text">{providerName}</h3>
-			<ProviderSearchResults {...props} {...imports} pagination={pagination} />
+			<ProviderSearchResults
+				{...props}
+				{...props.imports}
+				pagination={pagination}
+				query={pagination.shownInput?.query ?? props.query}
+			/>
 		</section>
 	);
 }
@@ -126,12 +142,15 @@ function ExistingEntities(props: {
 	readonly loadEntities: EntityPickPanelProps["loadEntities"];
 }) {
 	const t = useT();
-	const pagination = usePagination<EntityPickerEntitiesPage, string | undefined>({
+	const pagination = usePagination<EntityPickerEntitiesPage, string | undefined, string>({
+		keepPrevious: true,
+		input: props.query,
 		identity: props.query,
 		initialPageParam: undefined,
 		getNextPageParam: nextPageCursor,
 		load: (after) => props.loadEntities({ after, query: props.query }),
 	});
+	const query = pagination.shownInput ?? props.query;
 	const entities = paginationItems(
 		pagination.pages,
 		(page) => page.items,
@@ -154,15 +173,19 @@ function ExistingEntities(props: {
 	}
 	return (
 		<section
-			className="grid gap-1"
+			aria-busy={pagination.isPrevious}
 			aria-label={t(kernelMessage("client.provider-add.existing.label"))}
+			className={clsx(
+				"grid gap-1 transition-opacity motion-reduce:transition-none",
+				pagination.isPrevious && "opacity-50 delay-150",
+			)}
 		>
 			{entities.length === 0 ? (
 				<p className="text-body text-text-muted">
 					{t(
-						props.query.trim() === ""
+						query.trim() === ""
 							? kernelMessage("client.provider-add.existing.empty")
-							: kernelMessage("client.provider-add.existing.no-matches", { query: props.query }),
+							: kernelMessage("client.provider-add.existing.no-matches", { query }),
 					)}
 				</p>
 			) : (

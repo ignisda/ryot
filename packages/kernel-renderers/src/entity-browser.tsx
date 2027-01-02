@@ -243,6 +243,7 @@ const BrowseDefinitions = ({
 		return (
 			<PluginScreenFrame
 				meta={<div className="h-10" />}
+				titleIcon={input.view?.icon ?? "library"}
 				title={input.view ? input.view.name : kernelMessage("renderer.entity-browser.title")}
 			>
 				{controls.isError ? (

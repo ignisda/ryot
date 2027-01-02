@@ -1,12 +1,25 @@
 import { createUuid } from "@ryot-io/plugin-client-sdk/plugin";
 import { useRyotSchedule } from "@ryot-io/plugin-client-sdk/react";
-import { Button, Card, EmptyState, Skeleton } from "@ryot-io/plugin-ui-sdk";
+import { Button, EmptyState, Skeleton } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 
-import { useFitnessMessages } from "../messages";
+import { type FitnessText, useFitnessMessages } from "../messages";
 import { defaultWorkoutName, emptyWorkoutDraft } from "./actions";
 import { toIso } from "./clock";
 import type { EditorModel } from "./use-editor-model";
+
+export const editorLoadingLabel = (text: FitnessText, editor: EditorModel) => {
+	const { context, request, session } = editor;
+	if (session.snapshot.status === "loading") {
+		return text("client.editor.recovering");
+	}
+	if (request.preparing) {
+		return text("client.editor.preparing");
+	}
+	return context === undefined && session.snapshot.contextError === undefined
+		? text("client.editor.loading-settings")
+		: undefined;
+};
 
 export function EditorStates(props: { readonly editor: EditorModel }) {
 	const text = useFitnessMessages();
@@ -29,17 +42,10 @@ export function EditorStates(props: { readonly editor: EditorModel }) {
 			);
 		}
 	};
+	const loadingLabel = editorLoadingLabel(text, props.editor);
 	return (
 		<>
-			{snapshot.status === "loading" ? (
-				<EditorSkeleton label={text("client.editor.recovering")} />
-			) : null}
-			{request.preparing ? <EditorSkeleton label={text("client.editor.preparing")} /> : null}
-			{context === undefined &&
-			snapshot.contextError === undefined &&
-			snapshot.status !== "loading" ? (
-				<EditorSkeleton label={text("client.editor.loading-settings")} />
-			) : null}
+			{loadingLabel === undefined ? null : <EditorSkeleton label={loadingLabel} />}
 			{snapshot.status === "empty" && saved === undefined && !request.requested ? (
 				<EmptyState
 					title={text("client.editor.empty-title")}
@@ -64,23 +70,15 @@ export function EditorStates(props: { readonly editor: EditorModel }) {
 	);
 }
 
+/** The head of a workout, which every draft has however many exercises it holds. */
 function EditorSkeleton(props: { readonly label: string }) {
 	return (
-		<div role="status" className="grid gap-3" aria-label={props.label}>
-			<Skeleton className="h-6 w-3/5" />
-			{[0, 1].map((index) => (
-				<Card key={index} className="grid gap-2.5">
-					<div className="flex items-center gap-2.5">
-						<Skeleton className="size-10 rounded-md" />
-						<div className="grid flex-1 gap-1.5">
-							<Skeleton className="h-3.5 w-2/3" />
-							<Skeleton className="h-2.5 w-2/5" />
-						</div>
-					</div>
-					<Skeleton className="h-9 pointer-coarse:h-11" />
-					<Skeleton className="h-9 pointer-coarse:h-11" />
-				</Card>
-			))}
+		<div role="status" className="grid gap-4" aria-label={props.label}>
+			<div className="grid gap-3">
+				<Skeleton className="h-7 w-3/5" />
+				<Skeleton className="h-28" />
+			</div>
+			<Skeleton className="h-9 pointer-coarse:h-11" />
 		</div>
 	);
 }

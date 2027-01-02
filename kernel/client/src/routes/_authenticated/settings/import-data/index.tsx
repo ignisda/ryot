@@ -72,8 +72,6 @@ function ImportDataRoute() {
 	const sources = sourcePickerState(sourceResult);
 
 	const wizard = useSearchParamModal({
-		isOpen: start === true,
-		onCompleted: () => undefined,
 		open: () => void navigate({ search: { start: true } }),
 		close: () => void navigate({ replace: true, search: { start: undefined } }),
 	});
@@ -102,7 +100,6 @@ function ImportDataRoute() {
 				<ImportStartWizard
 					sources={sources}
 					onClose={wizard.close}
-					onStarted={wizard.markCompleted}
 					onRetrySources={sourceResult.refetch}
 				/>
 			)}

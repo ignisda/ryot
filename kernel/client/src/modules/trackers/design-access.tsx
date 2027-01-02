@@ -29,7 +29,7 @@ import {
 
 import { recordFailureMessage } from "./records-write";
 import { type TrackerEditFailure, trackerEditFailure } from "./service";
-import { type Recipient, RecipientPicker } from "./sharing";
+import { type Recipient, RecipientPicker, useAccessUntilSaved } from "./sharing";
 
 type AccessData = typeof DesignAccess.Type;
 
@@ -176,7 +176,7 @@ function DesignAccessDialog(props: {
 				),
 		);
 	};
-	const data = access.data;
+	const data = useAccessUntilSaved(access.data, mutation);
 	const pending = mutation.isPending;
 	let body = (
 		<div

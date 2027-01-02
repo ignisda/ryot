@@ -4,7 +4,11 @@ import {
 	collectionHeaderRecipe,
 	type CollectionHeaderResult,
 } from "@ryot-io/ryotql-recipes/collections";
+import { Effect } from "effect";
 
-export const collectionHeaderQuery = createRyotQuery<EntityId, CollectionHeaderResult>(
-	({ input, client }) => client.data.query(collectionHeaderRecipe, { collectionId: input }),
+export const collectionHeaderQuery = createRyotQuery<EntityId | undefined, CollectionHeaderResult>(
+	({ input, client }) =>
+		input === undefined
+			? Effect.succeed(null)
+			: client.data.query(collectionHeaderRecipe, { collectionId: input }),
 );
