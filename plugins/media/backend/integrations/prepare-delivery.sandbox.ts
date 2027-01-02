@@ -113,8 +113,9 @@ export default defineOperation({
 						findEpisodes(wanted, host).pipe(Effect.map((found) => ({ episodes: found }))),
 					populate: (shows) =>
 						storedTitles(shows, host).pipe(
-							Effect.flatMap((stored) =>
-								stored === null ? Effect.fail("unstored" as const) : Effect.succeed(stored),
+							Effect.filterOrFail(
+								(stored) => stored !== null,
+								() => "unstored" as const,
 							),
 						),
 				}),

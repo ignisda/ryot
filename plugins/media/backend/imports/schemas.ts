@@ -35,7 +35,7 @@ const ImportShowEpisodeRef = Schema.Struct({
 
 export type ImportShowEpisodeRef = typeof ImportShowEpisodeRef.Type;
 
-export const ImportEpisodeRef = Schema.Union([ImportShowEpisodeRef, UnresolvedEpisodeRef]);
+const ImportEpisodeRef = Schema.Union([ImportShowEpisodeRef, UnresolvedEpisodeRef]);
 
 export type ImportEpisodeRef = typeof ImportEpisodeRef.Type;
 

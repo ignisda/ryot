@@ -11,7 +11,7 @@ import { findTvdbSeriesId, type TvdbHost } from "./vendors/tvdb";
 /** The TMDB show an episode belongs to, with the episode when the lookup also named it. */
 export type FoundEpisode = { readonly showId: string; readonly episodeId?: string | undefined };
 
-export type EpisodeExternalIds = {
+type EpisodeExternalIds = {
 	readonly imdb?: string | undefined;
 	readonly tvdb?: string | undefined;
 };
@@ -62,7 +62,7 @@ const findByExternalId = (host: TmdbHost, access: TmdbAccess, id: string, source
 	tmdbGet(host, `/find/${encodeURIComponent(id)}`, { external_source: source }, access);
 
 /** The TMDB episode that carries one of these IDs, in whatever show TMDB files it. */
-export const findTmdbEpisode = Effect.fnUntraced(function* (
+const findTmdbEpisode = Effect.fnUntraced(function* (
 	host: TmdbHost,
 	access: TmdbAccess,
 	{ imdb, tvdb }: EpisodeExternalIds,
