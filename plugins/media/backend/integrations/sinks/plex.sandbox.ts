@@ -2,13 +2,13 @@ import { defineOperation } from "@ryot-io/plugin-backend-sdk/operation";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 
 import { catalogMessage } from "../../../shared/messages.generated";
+import { cachedEpisode, searchTmdbShow } from "../../lib/tmdb-episode";
 import { getTmdbAccess } from "../../lib/vendors/tmdb";
 import { captureSinkRecords } from "../artifacts";
 import { IntegrationArtifactOutput } from "../schemas";
 import { failureResult, progressResult, SinkInput, type WebhookDelivery } from "../shared";
 import { readPlexPayload, readPlexPlayback } from "./plex-playback";
-import { cachedShow, type ShowLookupHost } from "./shared";
-import { searchTmdbShow } from "./tmdb-episode";
+import { foundEpisode, type ShowLookupHost } from "./shared";
 
 const definitionSlug = "integration.plex-sink";
 
@@ -36,19 +36,19 @@ export const collectPlex = Effect.fnUntraced(function* (
 		});
 	}
 	const { label, episode, locator, percent } = parsed;
-	return yield* cachedShow(host, `tmdb-episode-show:${episode.episodeId}`, true, () =>
+	return yield* cachedEpisode(host, `tmdb-episode-show:${episode.tmdbId}`, true, () =>
 		getTmdbAccess(host).pipe(Effect.flatMap((access) => searchTmdbShow(host, access, episode))),
 	).pipe(
-		Effect.map((showId) =>
-			showId
+		Effect.map((found) =>
+			found
 				? progressResult({
 						label,
 						occurredAt,
 						lot: "show",
-						episode: locator,
-						externalId: showId,
 						consumedOn: "Plex",
+						externalId: found.showId,
 						progressPercent: percent,
+						episode: foundEpisode(locator, found),
 					})
 				: failureResult(
 						catalogMessage("integration.webhook.lookup-failed", {

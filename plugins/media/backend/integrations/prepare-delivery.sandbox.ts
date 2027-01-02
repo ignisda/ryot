@@ -8,14 +8,20 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 
 import { createMediaImportChunk } from "../imports/chunks";
 import { normalizeMediaRecords } from "../imports/collection";
-import { episodeLookups, finalizeMediaGroups } from "../imports/finalize";
+import { resolveGroupEpisodes } from "../imports/episodes";
+import { finalizeMediaGroups } from "../imports/finalize";
 import { addRecordGroup } from "../imports/groups";
 import { admitIntegrationProgress } from "../imports/integration-progress";
-import type { MediaImportBatchEntityGroup, MediaImportFailure } from "../imports/schemas";
+import type {
+	ImportEntityRef,
+	MediaImportBatchEntityGroup,
+	MediaImportFailure,
+} from "../imports/schemas";
 import { sourceFailureIssue } from "../imports/source-failure";
 import { storedTitle } from "../imports/stored-title";
 import { resolveEpisodes } from "../lib/episode-resolution";
 import { MediaSandboxError } from "../lib/failures";
+import { findEpisodes } from "../lib/tmdb-episode";
 import type { WebhookDelivery } from "./shared";
 import { collectEmby } from "./sinks/emby.sandbox";
 import { collectJellyfinTmdb } from "./sinks/jellyfin-tmdb.sandbox";
@@ -46,14 +52,14 @@ const collect = (
 	}
 };
 
-/** The entity of each group's title, or null when Ryot is still missing one. */
+/** The entity of each title, or null when Ryot is still missing one. */
 const storedTitles = Effect.fnUntraced(function* (
-	groups: readonly MediaImportBatchEntityGroup[],
+	titles: readonly ImportEntityRef[],
 	host: Pick<ScriptHost, "executeRyotql">,
 ) {
 	const entityIds: string[] = [];
-	for (const { entityRef } of groups) {
-		const entityId = yield* storedTitle(entityRef, host);
+	for (const title of titles) {
+		const entityId = yield* storedTitle(title, host);
 		if (entityId === null) {
 			return null;
 		}
@@ -91,19 +97,38 @@ export default defineOperation({
 					}
 				}
 			}
-			const entityIds = yield* storedTitles(groups, host);
+			const entityIds = yield* storedTitles(
+				groups.map(({ entityRef }) => entityRef),
+				host,
+			);
 			if (entityIds === null) {
 				return null;
 			}
 			const { id: integrationId } = yield* host.getCurrentIntegration();
-			const populatedEntityId = (index: number) => entityIds[index];
-			const lookups = episodeLookups(groups, populatedEntityId);
-			const results = yield* resolveEpisodes(
-				lookups.map(({ ref }) => ref),
-				host.executeRyotql,
+			const episodes = yield* Effect.gen(() =>
+				resolveGroupEpisodes(groups, new Map(entityIds.entries()), {
+					resolve: ({ refs }) =>
+						resolveEpisodes(refs, host.executeRyotql).pipe(Effect.map((results) => ({ results }))),
+					find: ({ episodes: wanted }) =>
+						findEpisodes(wanted, host).pipe(Effect.map((found) => ({ episodes: found }))),
+					populate: (shows) =>
+						storedTitles(shows, host).pipe(
+							Effect.flatMap((stored) =>
+								stored === null ? Effect.fail("unstored" as const) : Effect.succeed(stored),
+							),
+						),
+				}),
+			).pipe(
+				Effect.catchIf(
+					(error) => error === "unstored",
+					() => Effect.succeed(null),
+				),
 			);
+			if (episodes === null) {
+				return null;
+			}
 			const finalized = yield* Effect.fromResult(
-				finalizeMediaGroups({ runId, groups, lookups, results, integrationId, populatedEntityId }),
+				finalizeMediaGroups({ runId, episodes, integrationId }),
 			).pipe(Effect.mapError((message) => new MediaSandboxError({ message })));
 			const admitted = yield* admitIntegrationProgress(
 				{
@@ -112,7 +137,7 @@ export default defineOperation({
 					entityGroups: finalized.groups,
 					failures: [...read, ...finalized.failures],
 					integration: { integrationId, importRunId: runId },
-					populationResults: entityIds.map((entityId, index) => ({
+					populationResults: Array.from(episodes.entityIds, ([index, entityId]) => ({
 						index,
 						entityId,
 						status: "completed" as const,

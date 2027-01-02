@@ -12,11 +12,11 @@ describe("resolve imported episodes step", () => {
 	it.live("resolves each reference on its own and echoes each caller index with its result", () =>
 		Effect.gen(function* () {
 			const { documents, executeRyotql } = recordingEpisodeQueries([
-				["episode-1"],
+				[{ seasonNumber: 2, episodeNumber: 3, entityId: "episode-1" }],
 				[],
-				["episode-2", "episode-3"],
-				["episode-4"],
-				["episode-5"],
+				[{ entityId: "episode-2" }, { entityId: "episode-3" }],
+				[{ entityId: "episode-4" }],
+				[{ entityId: "episode-5" }],
 			]);
 			const host = defineSandboxTestHost(importStep.manifest, { executeRyotql });
 
@@ -49,11 +49,11 @@ describe("resolve imported episodes step", () => {
 			).toEqual({
 				output: {
 					results: [
-						{ index: 7, entityId: "episode-1" },
-						{ index: 4, entityId: null },
-						{ index: 2, entityId: null },
-						{ index: 9, entityId: "episode-4" },
-						{ index: 11, entityId: "episode-5" },
+						{ index: 7, confirmed: false, entityId: "episode-1" },
+						{ index: 4, entityId: null, confirmed: false },
+						{ index: 2, entityId: null, confirmed: false },
+						{ index: 9, confirmed: true, entityId: "episode-4" },
+						{ index: 11, confirmed: true, entityId: "episode-5" },
 					],
 				},
 			});

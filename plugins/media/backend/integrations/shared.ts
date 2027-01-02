@@ -2,9 +2,8 @@ import { asArray, asRecord, textValue } from "@ryot-io/plugin-backend-sdk/wire";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 import type { LocalMessage } from "@ryot-io/plugin-kit/messages";
 
-import type { UnresolvedEpisodeRef } from "../../shared/media-history";
-import type { MediaIntegrationAdapterResult } from "../imports/schemas";
-import { resolvedMediaRef } from "../imports/source-helpers";
+import type { ImportShowEpisodeRef, MediaIntegrationAdapterResult } from "../imports/schemas";
+import { type EpisodeDetails, resolvedMediaRef, showEpisode } from "../imports/source-helpers";
 
 export const SinkInput = Schema.Struct({
 	receivedAt: Schema.String,
@@ -35,7 +34,7 @@ export const progressResult = (input: {
 	progressPercent: number;
 	label?: string | undefined;
 	database?: "tmdb" | "tvdb";
-	episode?: undefined | UnresolvedEpisodeRef;
+	episode?: undefined | ImportShowEpisodeRef;
 }): MediaIntegrationAdapterResult => ({
 	failures: [],
 	entityGroups: [
@@ -61,12 +60,12 @@ export const progressResult = (input: {
 	],
 });
 
-export const showEpisodeRef = (season?: number, episode?: number) => {
+export const showEpisodeRef = (season?: number, episode?: number, source: EpisodeDetails = {}) => {
 	if (season === undefined || episode === undefined) {
 		return undefined;
 	}
 	return Number.isInteger(season) && Number.isInteger(episode) && season >= 0 && episode >= 0
-		? ({ type: "show", seasonNumber: season, episodeNumber: episode } as const)
+		? showEpisode(season, episode, source)
 		: undefined;
 };
 

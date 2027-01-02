@@ -3,9 +3,9 @@ import { Schema } from "@ryot-io/plugin-kit/effect";
 const AUTH = 'MediaBrowser Client="ryot", Device="ryot", DeviceId="ryot-import", Version="1.0.0"';
 const ProviderIds = Schema.optional(
 	Schema.Struct({
-		Imdb: Schema.optional(Schema.String),
-		Tmdb: Schema.optional(Schema.String),
-		Tvdb: Schema.optional(Schema.String),
+		Imdb: Schema.optional(Schema.NullOr(Schema.String)),
+		Tmdb: Schema.optional(Schema.NullOr(Schema.String)),
+		Tvdb: Schema.optional(Schema.NullOr(Schema.String)),
 	}),
 );
 const Item = Schema.Struct({
@@ -17,6 +17,7 @@ const Item = Schema.Struct({
 	IndexNumber: Schema.optional(Schema.Int),
 	SeriesName: Schema.optional(Schema.String),
 	ParentIndexNumber: Schema.optional(Schema.Int),
+	PremiereDate: Schema.optional(Schema.NullOr(Schema.String)),
 	UserData: Schema.optional(
 		Schema.Struct({
 			IsFavorite: Schema.optional(Schema.Boolean),

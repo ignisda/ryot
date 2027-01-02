@@ -52,6 +52,8 @@ describe("media server copy inventories", () => {
 										Name: "Pilot",
 										IndexNumber: 1,
 										ParentIndexNumber: 1,
+										ProviderIds: { Tvdb: "700" },
+										PremiereDate: "2020-02-03T00:00:00.0000000Z",
 										MediaSources: [
 											{
 												Id: "4k",
@@ -90,7 +92,12 @@ describe("media server copy inventories", () => {
 					expect(result.entityGroups[0]?.copies).toMatchObject([
 						{
 							sourceId: '["episode","4k"]',
-							unresolvedEpisode: { type: "show", seasonNumber: 1, episodeNumber: 1 },
+							unresolvedEpisode: {
+								type: "show",
+								seasonNumber: 1,
+								episodeNumber: 1,
+								identity: { title: "Pilot", ids: { tvdb: "700" }, airDate: "2020-02-03" },
+							},
 							details: {
 								format: "digital",
 								resolution: "2160",

@@ -9,7 +9,7 @@ import { createCompleteEvent } from "./helpers";
 import { AuthResponse, headers, ItemsResponse } from "./jellyfin";
 import { ImportEntityRef } from "./schemas";
 import { type HttpHost, requestSourceJson, withSourceRequestOptions } from "./source-api";
-import { movieOrShowImportRef } from "./source-helpers";
+import { movieOrShowImportRef, showEpisode } from "./source-helpers";
 
 export const collectJellyfin = Effect.fn(function* (input: MediaSourceInput, host: HttpHost) {
 	const state = yield* loadMediaApiState(input, [
@@ -71,17 +71,18 @@ export const collectJellyfin = Effect.fn(function* (input: MediaSourceInput, hos
 		}
 		for (const item of response.Items) {
 			const index = itemIndex++;
+			const providerIds = {
+				imdb: item.ProviderIds?.Imdb,
+				tmdb: item.ProviderIds?.Tmdb,
+				tvdb: item.ProviderIds?.Tvdb,
+			};
 			const ref =
 				task.kind === "episodes"
 					? yield* Schema.decodeUnknownEffect(ImportEntityRef)(task.context["ref"])
 					: movieOrShowImportRef({
+							providerIds,
 							sourceLabel: item.Name,
 							entitySchemaSlug: task.kind === "Movie" ? "movie" : "show",
-							providerIds: {
-								imdb: item.ProviderIds?.Imdb,
-								tmdb: item.ProviderIds?.Tmdb,
-								tvdb: item.ProviderIds?.Tvdb,
-							},
 						});
 			if (!ref) {
 				records.push(
@@ -142,11 +143,11 @@ export const collectJellyfin = Effect.fn(function* (input: MediaSourceInput, hos
 										properties: { progressPercent: 100, ...consumptionDatePrecision(playedDate) },
 									}
 								: createCompleteEvent({ occurredAt, ...consumptionDatePrecision(playedDate) })),
-							unresolvedEpisode: {
-								type: "show" as const,
-								episodeNumber: item.IndexNumber ?? 0,
-								seasonNumber: item.ParentIndexNumber ?? 0,
-							},
+							unresolvedEpisode: showEpisode(item.ParentIndexNumber ?? 0, item.IndexNumber ?? 0, {
+								title: item.Name,
+								ids: providerIds,
+								aired: item.PremiereDate,
+							}),
 						}
 					: createCompleteEvent({ occurredAt, ...consumptionDatePrecision(playedDate) });
 			records.push(

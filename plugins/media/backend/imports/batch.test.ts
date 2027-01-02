@@ -8,9 +8,12 @@ import { Schema } from "@ryot-io/plugin-kit/effect";
 import { assert } from "@ryot-io/testing/assert";
 import { it } from "@ryot-io/testing/effect-test";
 
+import { FindEpisodesInput, ResolveEpisodesInput } from "../../shared/integration-operations";
 import { catalogMessage } from "../../shared/messages.generated";
+import { MediaImportPopulationWorkflowInput } from "../contracts/workflows";
 import { runMediaImportBatch } from "./batch";
 import { createMediaImportChunk } from "./chunks";
+import { importEntityRefIdentifier } from "./groups";
 import { mediaCopyOperationId } from "./identity";
 import { mediaImportTestCommand } from "./ingestion.test-support";
 import { MediaImportAdapterBatch, MediaImportWriteChunkActivityInput } from "./schemas";
@@ -113,7 +116,10 @@ it.live.each([
 						],
 					});
 					resolved = true;
-					journal.push({ request, value: { results: [{ index: 0, entityId }] } });
+					journal.push({
+						request,
+						value: { results: [{ index: 0, entityId, confirmed: entityId !== null }] },
+					});
 				} else {
 					expect(request.args.scriptSlug).toBe("import.write-chunks");
 					expect(request.args.input).toMatchObject(
@@ -219,8 +225,8 @@ it.live(
 						request,
 						value: {
 							results: [
-								{ index: 0, entityId: null },
-								{ index: 1, entityId: "episode-1-1" },
+								{ index: 0, entityId: null, confirmed: false },
+								{ index: 1, confirmed: false, entityId: "episode-1-1" },
 							],
 						},
 					});
@@ -244,6 +250,159 @@ it.live(
 				journal.push({ request, value: { chunkHandles: ["chunk"] } });
 			}
 		}),
+);
+
+const watchedEpisode = (operationId: string, tvdb: string, episodeNumber: number) => ({
+	operationId,
+	properties: {},
+	sourceItemIndex: 0,
+	eventSchemaSlug: "progress",
+	occurredAt: "2026-01-01T00:00:00.000Z",
+	attribution: { sourceLabel: "Show", recordId: operationId, sourceIdentifier: "show" },
+	unresolvedEpisode: {
+		episodeNumber,
+		seasonNumber: 1,
+		type: "show" as const,
+		identity: { ids: { tvdb } },
+	},
+});
+const watchedShow = (
+	itemIndex: number,
+	externalId: string,
+	events: ReturnType<typeof watchedEpisode>[],
+	providerSlug = "show.tmdb",
+) => ({
+	events,
+	itemIndex,
+	collectionMemberships: [],
+	entityRef: {
+		externalId,
+		providerSlug,
+		sourceLabel: "Show",
+		entitySchemaSlug: "show",
+		kind: "resolved" as const,
+	},
+});
+
+it.live("files plays under the show their episode IDs belong to, and keeps the rest", () =>
+	Effect.gen(function* () {
+		const workflow = makeWorkflow("integration");
+		const journal: WorkflowReplayJournalEntry[] = [];
+		const many = Array.from({ length: 21 }, (_, index) =>
+			watchedEpisode(`many-${index}`, `unlinked-${index}`, index + 1),
+		);
+		const input: typeof MediaImportAdapterBatch.Type = {
+			failures: [],
+			totalItems: 3,
+			shortVideos: [],
+			recordedCopies: [],
+			entityGroups: [
+				watchedShow(0, "1", [watchedEpisode("moved", "700", 1)]),
+				watchedShow(1, "1", [
+					watchedEpisode("moved-too", "700", 1),
+					watchedEpisode("stays", "unlinked", 2),
+					watchedEpisode("missing", "800", 3),
+				]),
+				watchedShow(2, "3", many),
+				watchedShow(3, "4", [watchedEpisode("on-tvdb", "700", 5)], "show.tvdb"),
+			],
+		};
+		const lookups: number[] = [];
+		const populated: unknown[] = [];
+		let written: null | typeof MediaImportWriteChunkActivityInput.Type = null;
+		for (;;) {
+			const envelope = yield* workflow.run(input, makeWorkflowReplayHost(journal), {
+				metadata: {},
+				sandboxScriptId: "batch-test",
+			});
+			if (envelope.state !== "pending") {
+				expect(envelope.state).toBe("completed");
+				break;
+			}
+			const request = envelope.requests[journal.length];
+			assert(request);
+			if (request.kind === "child") {
+				const { items } = yield* Schema.decodeUnknownEffect(MediaImportPopulationWorkflowInput)(
+					request.args.input,
+				);
+				populated.push(items.map(({ externalId }) => externalId));
+				journal.push({
+					request,
+					value: {
+						results: items.map(({ index, externalId }) => ({
+							index,
+							status: "completed",
+							entityId: `show-${externalId}`,
+						})),
+					},
+				});
+				continue;
+			}
+			assert(request.kind === "activity");
+			if (request.args.scriptSlug === "import.resolve-episodes") {
+				const { refs } = yield* Schema.decodeUnknownEffect(ResolveEpisodesInput)(
+					request.args.input,
+				);
+				journal.push({
+					request,
+					value: {
+						results: refs.map((ref) => {
+							assert(ref.kind === "show");
+							if (ref.externalId === "700") {
+								return { index: ref.index, confirmed: false, entityId: "tvdb-episode" };
+							}
+							const known = ref.externalId === "7000";
+							return {
+								index: ref.index,
+								confirmed: known,
+								entityId: known ? "found" : `${ref.showEntityId}-${ref.episodeNumber}`,
+							};
+						}),
+					},
+				});
+			} else if (request.args.scriptSlug === "import.find-episodes") {
+				const { episodes } = yield* Schema.decodeUnknownEffect(FindEpisodesInput)(
+					request.args.input,
+				);
+				lookups.push(episodes.length);
+				journal.push({
+					request,
+					value: {
+						episodes: episodes.flatMap(({ tvdb, index }) =>
+							tvdb === "700" || tvdb === "800"
+								? [{ index, showId: "2", episodeId: `${tvdb}0` }]
+								: [],
+						),
+					},
+				});
+			} else {
+				written = yield* Schema.decodeUnknownEffect(MediaImportWriteChunkActivityInput)(
+					request.args.input,
+				);
+				journal.push({ request, value: { chunkHandles: ["chunk"] } });
+			}
+		}
+		expect(lookups).toEqual([20, 5]);
+		expect(populated).toEqual([["1", "1", "3", "4"], ["2"]]);
+		assert(written);
+		expect(written.failures.map(({ operationId }) => operationId)).toEqual(["missing"]);
+		expect(written.populationResults).toMatchObject([
+			{ entityId: "show-2" },
+			{ entityId: "show-1" },
+			{ entityId: "show-3" },
+			{ entityId: "show-4" },
+		]);
+		expect(
+			written.entityGroups.map(({ entityRef }) => importEntityRefIdentifier(entityRef)),
+		).toEqual(["2", "1", "3", "4"]);
+		expect(
+			written.entityGroups
+				.slice(0, 2)
+				.flatMap(({ events }) => events.map((event) => event.subjectEntityId)),
+		).toEqual(["found", "found", "show-1-2"]);
+		expect(written.entityGroups[2]?.events).toHaveLength(21);
+		expect(written.entityGroups[3]?.events[0]?.subjectEntityId).toBe("tvdb-episode");
+	}),
 );
 
 const play = (operationId: string, openFor: null | number) => ({

@@ -56,7 +56,9 @@ const getTvdbApiKey = (host: TvdbHost) =>
 		}),
 	);
 
-const getTvdbAccessToken = (host: TvdbHost) =>
+type TvdbApiKey = ReturnType<typeof getTvdbApiKey>;
+
+const getTvdbAccessToken = (host: TvdbHost, apiKey: TvdbApiKey) =>
 	host.getCachedValue(TOKEN_CACHE_KEY).pipe(
 		Effect.orElseSucceed(() => null),
 		Effect.flatMap((cached) => {
@@ -64,8 +66,8 @@ const getTvdbAccessToken = (host: TvdbHost) =>
 			if (cachedToken) {
 				return Effect.succeed(cachedToken);
 			}
-			return getTvdbApiKey(host).pipe(
-				Effect.flatMap((apiKey) =>
+			return apiKey.pipe(
+				Effect.flatMap((apikey) =>
 					fetchVendorJson(
 						host,
 						"TVDB",
@@ -74,7 +76,7 @@ const getTvdbAccessToken = (host: TvdbHost) =>
 						`${TVDB_BASE_URL}/login`,
 						{
 							idempotent: true,
-							body: JSON.stringify({ apikey: apiKey }),
+							body: JSON.stringify({ apikey }),
 							headers: { "Content-Type": "application/json" },
 						},
 					),
@@ -96,9 +98,9 @@ const tvdbRequest = (
 	host: TvdbHost,
 	path: string,
 	params: undefined | Readonly<Record<string, string>>,
-	options: { readonly allowMissing: boolean },
+	options: { readonly apiKey: TvdbApiKey; readonly allowMissing: boolean },
 ) =>
-	getTvdbAccessToken(host).pipe(
+	getTvdbAccessToken(host, options.apiKey).pipe(
 		Effect.flatMap((token) => {
 			const query =
 				params && Object.keys(params).length > 0
@@ -151,7 +153,7 @@ const tvdbRequest = (
 	);
 
 export const tvdbGet = (host: TvdbHost, path: string, params?: Readonly<Record<string, string>>) =>
-	tvdbRequest(host, path, params, { allowMissing: false }).pipe(
+	tvdbRequest(host, path, params, { allowMissing: false, apiKey: getTvdbApiKey(host) }).pipe(
 		Effect.filterOrFail(
 			(payload) => payload !== null,
 			() => new MediaSandboxError({ message: `TVDB request failed: ${path}` }),
@@ -162,7 +164,24 @@ export const tvdbGetOptional = (
 	host: TvdbHost,
 	path: string,
 	params?: Readonly<Record<string, string>>,
-) => tvdbRequest(host, path, params, { allowMissing: true });
+) => tvdbRequest(host, path, params, { allowMissing: true, apiKey: getTvdbApiKey(host) });
+
+/** The series an episode belongs to, or null when TVDB doesn't have it or has no key set up. */
+export const findTvdbSeriesId = Effect.fnUntraced(function* (host: TvdbHost, episodeId: string) {
+	const { tvdbApiKey } = yield* host.getPluginConfig({ optional: ["tvdbApiKey"] });
+	const apiKey = stringValue(tvdbApiKey);
+	if (apiKey === null) {
+		return null;
+	}
+	const response = yield* tvdbRequest(
+		host,
+		`/episodes/${encodeURIComponent(episodeId)}`,
+		undefined,
+		{ allowMissing: true, apiKey: Effect.succeed(apiKey) },
+	);
+	const seriesId = numberValue(asRecord(response?.["data"])?.["seriesId"]);
+	return seriesId === null ? null : String(seriesId);
+});
 
 export const bcp47ToTvdb = (language: string) => {
 	const [base = ""] = language.trim().toLowerCase().split("-");

@@ -75,26 +75,22 @@ export const readPlexPlayback = (payload: PlexPayload) => {
 	if (lot === "movie") {
 		return { id, lot, label, percent };
 	}
-	const locator = showEpisodeRef(Number(metadata["parentIndex"]), Number(metadata["index"]));
+	const ids = { imdb: guidId("imdb"), tvdb: guidId("tvdb") };
+	const locator = showEpisodeRef(Number(metadata["parentIndex"]), Number(metadata["index"]), {
+		ids: { ...ids, tmdb: id },
+		title: textValue(metadata["title"]),
+		aired: textValue(metadata["originallyAvailableAt"]),
+	});
 	if (!locator) {
 		return failureResult(catalogMessage("integration.webhook.missing-episode", { provider }));
 	}
 	const seriesName = textValue(metadata["grandparentTitle"]);
-	const externalIds = (
-		[
-			["imdb", "imdb_id"],
-			["tvdb", "tvdb_id"],
-		] as const
-	).flatMap(([prefix, source]) => {
-		const externalId = guidId(prefix);
-		return externalId ? [[externalId, source] as const] : [];
-	});
 	return {
 		lot,
 		percent,
 		locator,
 		label: seriesName ?? label,
-		episode: { seriesName, externalIds, episodeId: id, seasonNumber: locator.seasonNumber },
+		episode: { ids, seriesName, tmdbId: id, seasonNumber: locator.seasonNumber },
 	};
 };
 

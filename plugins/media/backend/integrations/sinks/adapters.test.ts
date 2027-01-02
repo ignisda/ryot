@@ -106,8 +106,15 @@ const runJellyfin = (
 				definition,
 				delivered(body),
 				defineSandboxTestHost(definition.manifest, {
-					getPluginConfig: ({ required: keys = [] }) =>
-						hostSuccess(Object.fromEntries(keys.map((key) => [key, "token"]))),
+					getPluginConfig: ({ required = [], optional = [] }) =>
+						hostSuccess(
+							Object.fromEntries(
+								[...required, ...optional.filter((key) => key === "tvdbApiKey")].map((key) => [
+									key,
+									"token",
+								]),
+							),
+						),
 					...lookupHost,
 					getCurrentIntegration: () =>
 						hostSuccess(integrationRecord({ provider: "jellyfin_sink" })),
@@ -370,7 +377,7 @@ describe("Jellyfin episode show resolution", () => {
 					? { "/v4/episodes/19541": { data: { seriesId: 70726 } } }
 					: {
 							"/3/find/tt0517686?external_source=imdb_id": {
-								tv_episode_results: [{ show_id: 2426 }],
+								tv_episode_results: [{ id: 68999, show_id: 2426 }],
 							},
 						};
 			const result = yield* runJellyfin(
@@ -393,11 +400,48 @@ describe("Jellyfin episode show resolution", () => {
 					events: [
 						{
 							properties: { progressPercent: 25 },
-							unresolvedEpisode: { seasonNumber: 3, episodeNumber: 11 },
+							unresolvedEpisode: {
+								seasonNumber: 3,
+								episodeNumber: 11,
+								identity: {
+									ids: { tvdb: "19541", tmdb: metadataProvider === "tvdb" ? "68923" : "68999" },
+								},
+							},
 						},
 					],
 				});
 			}
+		}),
+	);
+
+	it.live("finds the show through TVDB when TMDB doesn't know the episode", () =>
+		Effect.gen(function* () {
+			const routes: Record<string, Route> = {
+				"/3/search/tv?query=Babylon+5": { results: [] },
+				"/v4/episodes/19541": { data: { seriesId: 70726 } },
+				"/3/find/19541?external_source=tvdb_id": { tv_episode_results: [] },
+				"/3/find/tt0517686?external_source=imdb_id": { tv_episode_results: [] },
+			};
+			const found = yield* runJellyfin(
+				officialEpisode,
+				{},
+				jellyfinLookupHost({
+					...routes,
+					"/3/find/70726?external_source=tvdb_id": { tv_results: [{ id: 2426 }] },
+				}),
+			);
+			expect(found.failures).toEqual([]);
+			expect(found.entityGroups[0]?.entityRef).toMatchObject({ externalId: "2426" });
+			const unknown = yield* runJellyfin(
+				officialEpisode,
+				{},
+				jellyfinLookupHost({
+					...routes,
+					"/3/find/70726?external_source=tvdb_id": { tv_results: [] },
+				}),
+			);
+			expect(unknown.entityGroups).toEqual([]);
+			expect(unknown.failures[0]?.stage).toBe("provider_resolution");
 		}),
 	);
 
@@ -655,7 +699,12 @@ describe("Plex sink", () => {
 				events: [
 					{
 						properties: { progressPercent: 80, consumedOn: ["Plex"] },
-						unresolvedEpisode: { type: "show", seasonNumber: 3, episodeNumber: 5 },
+						unresolvedEpisode: {
+							type: "show",
+							seasonNumber: 3,
+							episodeNumber: 5,
+							identity: { ids: { imdb: "tt1234", tmdb: "5221957" } },
+						},
 					},
 				],
 			});

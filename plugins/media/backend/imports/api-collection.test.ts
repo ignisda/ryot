@@ -134,7 +134,11 @@ it.live(
 				if (path.endsWith("/history")) {
 					return {
 						body: [
-							{ show, watched_at: date, episode: { ids: {}, season: 1, number: 2 } },
+							{
+								show,
+								watched_at: date,
+								episode: { season: 1, number: 2, ids: { tvdb: 700, tmdb: null, imdb: "tt700" } },
+							},
 							{ watched_at: date, movie: { title: "Missing", ids: { trakt: 99 } } },
 						],
 					};
@@ -213,6 +217,7 @@ it.live(
 				type: "show",
 				seasonNumber: 1,
 				episodeNumber: 2,
+				identity: { ids: { tvdb: "700", imdb: "tt700" } },
 			});
 			expect(records.slice(2, 4).map((record) => record.group?.events[0]?.properties)).toEqual([
 				{ rating: 80 },

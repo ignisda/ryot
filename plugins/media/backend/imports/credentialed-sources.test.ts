@@ -185,7 +185,9 @@ it.live("collects Plex movies and bounded show leaves without refetching a secti
 							type: "episode",
 							title: "Episode",
 							key: `episode-${index}`,
+							Guid: [{ id: "tvdb://700" }],
 							lastViewedAt: 1700000000 + index,
+							originallyAvailableAt: "2020-02-03",
 						})),
 					},
 				},
@@ -205,6 +207,7 @@ it.live("collects Plex movies and bounded show leaves without refetching a secti
 			type: "show",
 			seasonNumber: 1,
 			episodeNumber: 2,
+			identity: { title: "Episode", ids: { tvdb: "700" }, airDate: "2020-02-03" },
 		});
 	}),
 );
@@ -242,6 +245,8 @@ it.live("collects Jellyfin movies and series episodes using the admitted connect
 							IndexNumber: 3,
 							Name: "Episode",
 							ParentIndexNumber: 2,
+							PremiereDate: "2020-02-03T00:00:00.0000000Z",
+							ProviderIds: { Tvdb: "700", Imdb: "tt0000700" },
 							UserData: { IsFavorite: true, LastPlayedDate: "2026-01-02T00:00:00Z" },
 						},
 					],
@@ -262,7 +267,16 @@ it.live("collects Jellyfin movies and series episodes using the admitted connect
 		expect(
 			records.find((record) => record.group?.events[0]?.eventSchemaSlug === "progress")?.group
 				?.events[0]?.unresolvedEpisode,
-		).toEqual({ type: "show", seasonNumber: 2, episodeNumber: 3 });
+		).toEqual({
+			type: "show",
+			seasonNumber: 2,
+			episodeNumber: 3,
+			identity: {
+				title: "Episode",
+				airDate: "2020-02-03",
+				ids: { tvdb: "700", imdb: "tt0000700" },
+			},
+		});
 		expect(
 			records.some(
 				(record) => record.group?.collectionMemberships[0]?.collectionName === "Favorites",

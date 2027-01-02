@@ -1,8 +1,10 @@
 import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
-import { asRecord, firstPathText, pathValue, textValue } from "@ryot-io/plugin-backend-sdk/wire";
+import { asRecord, firstPathText, pathValue } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { catalogMessage } from "../../../shared/messages.generated";
+import type { ImportShowEpisodeRef } from "../../imports/schemas";
+import type { FoundEpisode } from "../../lib/tmdb-episode";
 import {
 	failureResult,
 	nestedNumber,
@@ -17,29 +19,6 @@ export type ShowLookupHost = Pick<
 	ScriptHost,
 	"log" | "httpCall" | "getCachedValue" | "setCachedValue" | "getPluginConfig"
 >;
-
-/** Looks a show up once a day, remembering that there is none only when `rememberMiss` is set. */
-export const cachedShow = Effect.fnUntraced(function* <Failure>(
-	host: Pick<ScriptHost, "getCachedValue" | "setCachedValue">,
-	cacheKey: string,
-	rememberMiss: boolean,
-	lookup: () => Effect.Effect<null | string | undefined, Failure>,
-) {
-	const cached = asRecord(
-		yield* host.getCachedValue(cacheKey).pipe(Effect.orElseSucceed(() => null)),
-	);
-	const cachedId = textValue(cached?.["showId"]);
-	if (cachedId || (cached && rememberMiss)) {
-		return cachedId;
-	}
-	const showId = yield* lookup();
-	if (rememberMiss || showId) {
-		yield* host
-			.setCachedValue(cacheKey, { showId: showId ?? null }, 24 * 60 * 60)
-			.pipe(Effect.ignore);
-	}
-	return showId ?? undefined;
-});
 
 const jellyfinCompletion = (payload: unknown) => {
 	const event = (
@@ -62,8 +41,26 @@ type MediaServer = {
 	readonly provider: MediaServerProvider;
 	readonly findShow: (
 		payload: unknown,
-	) => Effect.Effect<string | undefined, { readonly message: string }>;
+	) => Effect.Effect<null | FoundEpisode, { readonly message: string }>;
 };
+
+/** The ID a payload gives its episode, never the one of the show. */
+export const episodeProviderId = (payload: unknown, database: "imdb" | "tmdb" | "tvdb") =>
+	firstPathText(payload, [
+		["Item", "ProviderIds", database],
+		["ProviderIds", database],
+		[`Provider_${database}`],
+		[database],
+	]);
+
+export const episodeTitle = (payload: unknown) =>
+	firstPathText(payload, [
+		["Item", "EpisodeTitle"],
+		["Item", "Name"],
+		["EpisodeTitle"],
+		["Name"],
+		["Title"],
+	]);
 
 const mediaServerUser = (payload: unknown) =>
 	firstPathText(payload, [["NotificationUsername"], ["Username"], ["User", "Name"]]);
@@ -107,11 +104,32 @@ const readPlayback = (provider: MediaServerProvider, payload: unknown) => {
 			"SeasonNumber000",
 		]),
 		nestedNumber(payload, ["IndexNumber", "EpisodeNumber", "EpisodeNumber00", "EpisodeNumber000"]),
+		{
+			title: episodeTitle(payload),
+			aired: firstPathText(payload, [["Item", "PremiereDate"], ["PremiereDate"]]),
+			ids: {
+				imdb: episodeProviderId(payload, "imdb"),
+				tmdb: episodeProviderId(payload, "tmdb"),
+				tvdb: episodeProviderId(payload, "tvdb"),
+			},
+		},
 	);
 	return episode
 		? { percent, episode, lot: "show" as const }
 		: failureResult(catalogMessage("integration.webhook.missing-episode", { provider }));
 };
+
+/** The episode, with its TMDB ID when finding the show also named it. */
+export const foundEpisode = (
+	episode: undefined | ImportShowEpisodeRef,
+	{ episodeId }: FoundEpisode,
+): undefined | ImportShowEpisodeRef =>
+	episode && episodeId !== undefined
+		? {
+				...episode,
+				identity: { ...episode.identity, ids: { ...episode.identity?.ids, tmdb: episodeId } },
+			}
+		: episode;
 
 const decodePayload = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -168,7 +186,7 @@ export const parseMediaServer = (
 					return playback;
 				}
 				const { lot, percent, episode } = playback;
-				const id =
+				const found =
 					lot === "show"
 						? yield* findShow(payload).pipe(
 								Effect.orElseSucceed(() =>
@@ -182,10 +200,10 @@ export const parseMediaServer = (
 								),
 							)
 						: movieId(payload, database);
-				if (typeof id === "object") {
-					return id;
+				if (found && typeof found === "object" && "failures" in found) {
+					return found;
 				}
-				if (!id) {
+				if (!found) {
 					return failureResult(
 						provider === "Emby" && lot === "show"
 							? catalogMessage("integration.webhook.lookup-failed", { provider, database: "TMDB" })
@@ -196,15 +214,16 @@ export const parseMediaServer = (
 						lot === "show" ? "provider_resolution" : "input_transformation",
 					);
 				}
+				const id = typeof found === "string" ? found : found.showId;
 				return progressResult({
 					lot,
-					episode,
 					database,
 					occurredAt,
 					externalId: id,
 					consumedOn: provider,
 					progressPercent: percent,
 					label: mediaServerLabel(payload, lot) ?? id,
+					episode: typeof found === "string" ? episode : foundEpisode(episode, found),
 				});
 			}),
 		),

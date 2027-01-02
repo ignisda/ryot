@@ -3,17 +3,31 @@ import { Effect } from "@ryot-io/plugin-kit/effect";
 import type { PluginExecutionRequest } from "@ryot-io/plugin-kit/ryotql";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 
-const rowsResponse = (entityIds: string[]) => ({
+type EpisodeRow = {
+	readonly name?: string;
+	readonly entityId: string;
+	readonly seasonNumber?: number;
+	readonly episodeNumber?: number;
+};
+
+const rowsResponse = (episodes: readonly EpisodeRow[]) => ({
 	data: {
 		episodes: {
 			type: "rows" as const,
-			items: entityIds.map((entityId) => ({ entityId })),
 			pageInfo: { limit: 2, hasMore: false, nextCursor: null },
+			items: episodes.map((episode) => ({
+				name: "",
+				airDate: null,
+				externalId: null,
+				seasonNumber: null,
+				episodeNumber: null,
+				...episode,
+			})),
 		},
 	},
 });
 
-export const recordingEpisodeQueries = (responses: string[][]) => {
+export const recordingEpisodeQueries = (responses: readonly (readonly EpisodeRow[])[]) => {
 	const documents: RyotQLDocument[] = [];
 	return {
 		documents,

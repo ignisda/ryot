@@ -10,6 +10,7 @@ const Metadata = Schema.Struct({
 	parentIndex: Schema.optional(Schema.Int),
 	ratingKey: Schema.optional(Schema.String),
 	Guid: Schema.optional(Schema.Array(Guid)),
+	originallyAvailableAt: Schema.optional(Schema.String),
 	lastViewedAt: Schema.optional(Schema.Union([Schema.Int, Schema.String])),
 });
 export const DirectoriesResponse = Schema.Struct({

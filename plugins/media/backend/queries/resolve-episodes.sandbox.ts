@@ -2,7 +2,7 @@ import { defineQuery } from "@ryot-io/plugin-backend-sdk/query";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 
 import { resolveEpisodeQuery } from "../../shared/integration-operations";
-import { resolveEpisode } from "../lib/episode-resolution";
+import { resolveMember, resolveShowEpisode } from "../lib/episode-resolution";
 import { MediaSandboxError } from "../lib/failures";
 
 const requiredFields = {
@@ -27,7 +27,18 @@ export default defineQuery({
 					message: `A ${input.kind} reference requires ${missing}`,
 				});
 			}
-			const entityId = yield* resolveEpisode(input, host.executeRyotql);
+			const { kind, parentEntityId } = input;
+			const entityId =
+				kind === "show"
+					? (yield* resolveShowEpisode(
+							{
+								showEntityId: parentEntityId,
+								seasonNumber: input.seasonNumber ?? 0,
+								episodeNumber: input.episodeNumber ?? 0,
+							},
+							host.executeRyotql,
+						)).entityId
+					: yield* resolveMember({ ...input, kind }, host.executeRyotql);
 			return { items: [{ entityId }] };
 		}),
 });

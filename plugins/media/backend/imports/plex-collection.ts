@@ -9,7 +9,7 @@ import { createCompleteEvent } from "./helpers";
 import { DirectoriesResponse, MetadataResponse, providerIds } from "./plex";
 import { ImportEntityRef } from "./schemas";
 import { type HttpHost, requestSourceJson, withSourceRequestOptions } from "./source-api";
-import { movieOrShowImportRef } from "./source-helpers";
+import { movieOrShowImportRef, showEpisode } from "./source-helpers";
 
 export const collectPlex = Effect.fn(function* (input: MediaSourceInput, host: HttpHost) {
 	const state = yield* loadMediaApiState(input, [
@@ -118,11 +118,11 @@ export const collectPlex = Effect.fn(function* (input: MediaSourceInput, host: H
 							occurredAt,
 							eventSchemaSlug: "progress",
 							properties: { progressPercent: 100 },
-							unresolvedEpisode: {
-								type: "show" as const,
-								episodeNumber: item.index ?? 0,
-								seasonNumber: item.parentIndex ?? 0,
-							},
+							unresolvedEpisode: showEpisode(item.parentIndex ?? 0, item.index ?? 0, {
+								title: item.title,
+								ids: providerIds(item.Guid),
+								aired: item.originallyAvailableAt,
+							}),
 						}
 					: createCompleteEvent({ occurredAt });
 			records.push(

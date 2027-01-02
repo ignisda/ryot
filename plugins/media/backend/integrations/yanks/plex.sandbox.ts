@@ -5,8 +5,17 @@ import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
 import { DateTime, Effect, Option, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { catalogMessage } from "../../../shared/messages.generated";
-import { ImportEntityRef, type MediaIntegrationAdapterResult } from "../../imports/schemas";
-import { movieOrShowImportRef, sourceFetchFailure } from "../../imports/source-helpers";
+import { providerIds } from "../../imports/plex";
+import {
+	ImportEntityRef,
+	type ImportShowEpisodeRef,
+	type MediaIntegrationAdapterResult,
+} from "../../imports/schemas";
+import {
+	movieOrShowImportRef,
+	showEpisode,
+	sourceFetchFailure,
+} from "../../imports/source-helpers";
 import { ownServiceFailure } from "../../lib/service-failure";
 import { captureIntegrationWindow } from "../artifacts";
 import { integrationRecordId } from "../identity";
@@ -51,6 +60,7 @@ const Item = Schema.Struct({
 	ratingKey: Schema.optional(StringOrNumber),
 	parentIndex: Schema.optional(Schema.Finite),
 	lastViewedAt: Schema.optional(StringOrNumber),
+	originallyAvailableAt: Schema.optional(Schema.String),
 	Guid: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.String }))),
 	Media: Schema.optional(
 		Schema.Array(
@@ -113,22 +123,22 @@ type OwnedItem = {
 	readonly itemIndex: number;
 	readonly item: typeof Item.Type;
 	readonly entityRef: ImportEntityRef;
-	readonly unresolvedEpisode?: { type: "show"; seasonNumber: number; episodeNumber: number };
+	readonly unresolvedEpisode?: ImportShowEpisodeRef;
 };
 
-const refFor = (item: typeof Item.Type, lot: "show" | "movie"): null | ImportEntityRef => {
-	const ids = Object.fromEntries(
-		(item.Guid ?? []).map(({ id }): readonly [string, string | undefined] => {
-			const [provider = "", value] = id.split("://");
-			return [provider, value];
-		}),
-	);
-	return movieOrShowImportRef({
+const refFor = (item: typeof Item.Type, lot: "show" | "movie"): null | ImportEntityRef =>
+	movieOrShowImportRef({
 		entitySchemaSlug: lot,
 		sourceLabel: item.title,
-		providerIds: { imdb: ids["imdb"], tmdb: ids["tmdb"], tvdb: ids["tvdb"] },
+		providerIds: providerIds(item.Guid),
 	});
-};
+
+const leafEpisode = (leaf: typeof Item.Type, seasonNumber: number, episodeNumber: number) =>
+	showEpisode(seasonNumber, episodeNumber, {
+		title: leaf.title,
+		ids: providerIds(leaf.Guid),
+		aired: leaf.originallyAvailableAt,
+	});
 
 export default defineOperation({
 	input: YankInput,
@@ -344,7 +354,9 @@ export default defineOperation({
 								(item.lastViewedAt || syncCopies) &&
 								item.ratingKey
 							) {
-								const leavesResult = yield* fetchItems(`metadata/${item.ratingKey}/allLeaves`);
+								const leavesResult = yield* fetchItems(
+									`metadata/${item.ratingKey}/allLeaves?includeGuids=1`,
+								);
 								if (Option.isNone(leavesResult)) {
 									failures.push(
 										sourceFetchFailure({
@@ -393,11 +405,7 @@ export default defineOperation({
 								item: leaf,
 								entityRef: active.entityRef,
 								itemIndex: active.itemIndex,
-								unresolvedEpisode: {
-									type: "show",
-									episodeNumber: leaf.index,
-									seasonNumber: leaf.parentIndex,
-								},
+								unresolvedEpisode: leafEpisode(leaf, leaf.parentIndex, leaf.index),
 							});
 						} else if (syncCopies) {
 							failures.push(
@@ -417,12 +425,8 @@ export default defineOperation({
 							events.push({
 								eventSchemaSlug: "progress",
 								properties: { progressPercent: 100, consumedOn: ["Plex"] },
+								unresolvedEpisode: leafEpisode(leaf, leaf.parentIndex, leaf.index),
 								occurredAt: DateTime.formatIso(DateTime.makeUnsafe(timestamp * 1_000)),
-								unresolvedEpisode: {
-									type: "show",
-									episodeNumber: leaf.index,
-									seasonNumber: leaf.parentIndex,
-								},
 								operationId: yield* integrationRecordId([
 									"integration-plex-event",
 									active.itemIndex,

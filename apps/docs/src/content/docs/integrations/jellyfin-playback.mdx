@@ -81,3 +81,9 @@ This covers what you watch from now on. To bring over what you watched before, u
 **Runs fail with "Jellyfin didn't send a TMDB ID." or "Couldn't find the Jellyfin episode on TMDB."**
 Jellyfin hasn't identified that item, or only knows its IMDb ID. Use **Identify** in Jellyfin to
 fix it.
+
+**Runs fail with "Couldn't find S2 · E5 of the show."**
+TMDB and TVDB often number the same episode differently. Ryot matches it by its IDs, title and air
+date instead, so check that Jellyfin has the right episode: use **Identify**, then
+**Refresh metadata**. Some specials are only on TVDB. Ryot can't record those on a TMDB show, so log
+them yourself or switch to **Metadata provider** `tvdb`.

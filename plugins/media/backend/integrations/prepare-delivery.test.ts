@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 
+import type { JsonValue } from "@ryot-io/contract/schema/json";
 import { defineSandboxTestHost, runSandboxTestScript } from "@ryot-io/plugin-backend-sdk/testing";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 import { inMemoryRyotql } from "@ryot-io/ryotql-recipes/test-utils";
@@ -9,6 +10,7 @@ import { catalogMessage } from "../../shared/messages.generated";
 import {
 	execution,
 	hostSuccess,
+	httpSuccess,
 	integrationRecord,
 } from "../../tests/backend/automations/automation-test-utils";
 import definition from "./prepare-delivery.sandbox";
@@ -28,6 +30,7 @@ const title = (
 	}: { database?: string; populatedAt?: null | string } = {},
 ) => ({
 	id,
+	name: id,
 	externalId,
 	populatedAt,
 	properties: {},
@@ -57,6 +60,8 @@ const executeRyotql = inMemoryRyotql({
 		relationship: [
 			link("show", "season", "show-to-show-season"),
 			link("season", "episode", "show-season-to-show-episode"),
+			link("revival", "revival-season", "show-to-show-season"),
+			link("revival-season", "revival-episode", "show-season-to-show-episode"),
 		],
 		entity: [
 			title("movie", "movie", "7"),
@@ -65,9 +70,17 @@ const executeRyotql = inMemoryRyotql({
 			title("show", "show", "9"),
 			numbered("season", "show-season", { seasonNumber: 1 }),
 			numbered("episode", "show-episode", { episodeNumber: 2 }),
+			title("revival", "show", "10"),
+			numbered("revival-season", "show-season", { seasonNumber: 1 }),
+			{ ...numbered("revival-episode", "show-episode", { episodeNumber: 1 }), externalId: "1001" },
 		],
 	},
 });
+
+const tmdbEpisodes: Record<string, JsonValue> = {
+	"700": { id: 1001, show_id: 10 },
+	"701": { id: 1101, show_id: 11 },
+};
 
 const prepare = (adapter: string, payload: unknown) =>
 	Effect.gen(function* () {
@@ -83,8 +96,14 @@ const prepare = (adapter: string, payload: unknown) =>
 			defineSandboxTestHost(definition.manifest, {
 				executeRyotql,
 				log: () => hostSuccess(null),
-				getPluginConfig: () => hostSuccess({}),
+				getCachedValue: () => hostSuccess(null),
+				setCachedValue: () => hostSuccess(null),
+				getPluginConfig: () => hostSuccess({ tmdbAccessToken: "token" }),
 				getCurrentIntegration: () => hostSuccess(integrationRecord({ lot: "sink" })),
+				httpCall: (_method, url) => {
+					const episode = tmdbEpisodes[new URL(url).pathname.split("/").at(-1) ?? ""];
+					return httpSuccess({ tv_episode_results: episode === undefined ? [] : [episode] });
+				},
 			}),
 			execution,
 		);
@@ -184,6 +203,33 @@ it.effect("saves a play on its episode, and reports an episode the title lacks",
 				detail: catalogMessage("import-failure.unresolved-episode", { season: 1, episode: 3 }),
 			},
 		]);
+	}),
+);
+
+const jellyfinEpisode = (tvdb: string) =>
+	prepare(
+		"integration.jellyfin-sink-tmdb",
+		jellyfin({
+			SeasonNumber: 1,
+			EpisodeNumber: 2,
+			ItemType: "Episode",
+			Provider_tvdb: tvdb,
+			Provider_tmdb: undefined,
+			SeriesProvider_tmdb: "9",
+		}),
+	);
+
+it.effect("saves a play on the episode its ID names, in whatever show TMDB files it", () =>
+	Effect.gen(function* () {
+		const moved = yield* jellyfinEpisode("700");
+		expect(moved?.chunk).toMatchObject({
+			failures: [],
+			items: [{ events: [{}], entities: [{ entityId: "revival" }, {}] }],
+		});
+		expect(moved?.chunk.items[0]?.events[0]?.subjectEntityId).toBe("revival-episode");
+		expect(yield* jellyfinEpisode("701")).toBeNull();
+		const unlinked = yield* jellyfinEpisode("702");
+		expect(unlinked?.chunk.items[0]?.events[0]?.subjectEntityId).toBe("episode");
 	}),
 );
 

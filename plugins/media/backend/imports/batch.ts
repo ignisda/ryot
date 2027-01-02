@@ -10,14 +10,20 @@ import {
 } from "@ryot-io/plugin-backend-sdk/workflow";
 import { Result, Schema } from "@ryot-io/plugin-kit/effect";
 
-import { ResolveEpisodesInput, ResolveEpisodesOutput } from "../../shared/integration-operations";
+import {
+	FindEpisodesInput,
+	FindEpisodesOutput,
+	ResolveEpisodesInput,
+	ResolveEpisodesOutput,
+} from "../../shared/integration-operations";
 import {
 	MediaImportPopulationWorkflowInput,
 	MediaImportPopulationWorkflowOutput,
 	MediaImportResolutionWorkflowInput,
 	MediaImportResolutionWorkflowOutput,
 } from "../contracts/workflows";
-import { episodeLookups, finalizeMediaGroups } from "./finalize";
+import { resolveGroupEpisodes } from "./episodes";
+import { finalizeMediaGroups } from "./finalize";
 import { onePlayPerSpan } from "./groups";
 import type { MediaImportAdapterBatch } from "./schemas";
 import { MediaImportWriteChunkActivityInput } from "./schemas";
@@ -57,6 +63,12 @@ const episodes = defineOperationReference({
 	input: ResolveEpisodesInput,
 	output: ResolveEpisodesOutput,
 	operationSlug: "import.resolve-episodes",
+});
+
+const episodeFinder = defineOperationReference({
+	input: FindEpisodesInput,
+	output: FindEpisodesOutput,
+	operationSlug: "import.find-episodes",
 });
 
 const chunkWriter = defineOperationReference({
@@ -125,6 +137,10 @@ export function* runMediaImportBatch(
 				}
 			: group;
 	});
+	const itemCommand = (purpose: string, item: string | number) => ({
+		...input.command,
+		itemIdentity: JSON.stringify([input.command.itemIdentity, purpose, item]),
+	});
 	const populationItems = resolvedGroups.flatMap((group, index) =>
 		group.entityRef.kind === "resolved"
 			? [
@@ -133,14 +149,7 @@ export function* runMediaImportBatch(
 						externalId: group.entityRef.externalId,
 						providerSlug: group.entityRef.providerSlug,
 						entitySchemaSlug: group.entityRef.entitySchemaSlug,
-						command: {
-							...input.command,
-							itemIdentity: JSON.stringify([
-								input.command.itemIdentity,
-								"population",
-								group.itemIndex,
-							]),
-						},
+						command: itemCommand("population", group.itemIndex),
 					},
 				]
 			: [],
@@ -149,27 +158,40 @@ export function* runMediaImportBatch(
 		populationItems.length > 0
 			? yield* step.child(`populate-${batchIndex}`, population, { items: populationItems })
 			: { results: [] };
-	const populationByIndex = new Map(
-		populationOutput.results.map((result) => [result.index, result]),
+	const resolvedEpisodes = yield* resolveGroupEpisodes(
+		resolvedGroups,
+		new Map(
+			populationOutput.results.flatMap((result) =>
+				result.status === "completed" ? [[result.index, result.entityId] as const] : [],
+			),
+		),
+		{
+			find: (episodeInput, part) =>
+				step.activity(`find-episodes-${batchIndex}-${part}`, episodeFinder, episodeInput),
+			resolve: (episodeInput, round) =>
+				step.activity(
+					round === "named" ? `episodes-${batchIndex}` : `found-episodes-${batchIndex}`,
+					episodes,
+					episodeInput,
+				),
+			*populate(shows) {
+				const { results } = yield* step.child(`populate-found-${batchIndex}`, population, {
+					items: shows.map((show, index) => ({
+						index,
+						externalId: show.externalId,
+						providerSlug: show.providerSlug,
+						entitySchemaSlug: show.entitySchemaSlug,
+						command: itemCommand("found-population", show.externalId),
+					})),
+				});
+				return results.map((result) => (result.status === "completed" ? result.entityId : null));
+			},
+		},
 	);
-	const populatedEntityId = (index: number) => {
-		const populated = populationByIndex.get(index);
-		return populated?.status === "completed" ? populated.entityId : undefined;
-	};
-	const lookups = episodeLookups(resolvedGroups, populatedEntityId);
-	const episodeOutput =
-		lookups.length > 0
-			? yield* step.activity(`episodes-${batchIndex}`, episodes, {
-					refs: lookups.map(({ ref }) => ref),
-				})
-			: { results: [] };
 	const finalized = finalizeMediaGroups({
-		lookups,
 		integrationId,
-		populatedEntityId,
 		runId: input.runId,
-		groups: resolvedGroups,
-		results: episodeOutput.results,
+		episodes: resolvedEpisodes,
 	});
 	if (Result.isFailure(finalized)) {
 		return yield* Effect.fail(new MediaWorkflowError({ message: finalized.failure }));
@@ -183,13 +205,21 @@ export function* runMediaImportBatch(
 		shortVideos,
 		recordedCopies: batch.recordedCopies,
 		entityGroups: finalized.success.groups,
-		populationResults: populationOutput.results,
 		failures: [
 			...batch.failures,
 			...plays.failures,
 			...titles.failures,
 			...finalized.success.failures,
 		],
+		populationResults: populationOutput.results.map((result) =>
+			result.status === "completed"
+				? {
+						index: result.index,
+						status: result.status,
+						entityId: resolvedEpisodes.entityIds.get(result.index) ?? result.entityId,
+					}
+				: result,
+		),
 	});
 	return chunk;
 }

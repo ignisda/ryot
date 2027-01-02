@@ -1,18 +1,10 @@
 import { Result } from "@ryot-io/plugin-kit/effect";
 
 import { consumptionEventSlugs } from "../../shared/consumption-projection";
-import type {
-	ResolveEpisodesOutput,
-	ResolveEpisodesRef,
-} from "../../shared/integration-operations";
-import type { UnresolvedEpisodeRef } from "../../shared/media-history";
 import { catalogMessage } from "../../shared/messages.generated";
+import type { ResolvedEpisodes } from "./episodes";
 import { importEntityRefIdentifier } from "./groups";
-import type {
-	MediaImportBatchEntityGroup,
-	MediaImportFailure,
-	MediaImportWriteChunkInput,
-} from "./schemas";
+import type { ImportEpisodeRef, MediaImportFailure, MediaImportWriteChunkInput } from "./schemas";
 import { mediaEventUnit } from "./units";
 
 type FinalizedEvent = FinalizedEntityGroup["events"][number];
@@ -23,9 +15,9 @@ const episodeSchemaSlug = {
 	podcast: "podcast-episode",
 	"show-season": "show-season",
 	"podcast-title": "podcast-episode",
-} satisfies Record<UnresolvedEpisodeRef["type"], string>;
+} satisfies Record<ImportEpisodeRef["type"], string>;
 
-const unresolvedEpisodeDetail = (episode: UnresolvedEpisodeRef) => {
+const unresolvedEpisodeDetail = (episode: ImportEpisodeRef) => {
 	if (episode.type === "show-season") {
 		return catalogMessage("import-failure.unresolved-season", { season: episode.seasonNumber });
 	}
@@ -41,59 +33,19 @@ const unresolvedEpisodeDetail = (episode: UnresolvedEpisodeRef) => {
 	});
 };
 
-type Groups = readonly MediaImportBatchEntityGroup[];
-type PopulatedEntityId = (groupIndex: number) => string | undefined;
-
-const episodeRef = (
-	index: number,
-	parentEntityId: string,
-	episode: UnresolvedEpisodeRef,
-): ResolveEpisodesRef => {
-	if (episode.type === "show" || episode.type === "show-season") {
-		const season = { index, showEntityId: parentEntityId, seasonNumber: episode.seasonNumber };
-		return episode.type === "show"
-			? { ...season, kind: "show", episodeNumber: episode.episodeNumber }
-			: { ...season, kind: "show-season" };
-	}
-	const podcast = { index, podcastEntityId: parentEntityId };
-	return episode.type === "podcast-title"
-		? { ...podcast, kind: "podcast-title", episodeTitle: episode.episodeTitle }
-		: { ...podcast, kind: "podcast", episodeNumber: episode.episodeNumber };
-};
-
-/** The episodes to find for the events and copies of titles Ryot has. */
-export const episodeLookups = (groups: Groups, populatedEntityId: PopulatedEntityId) =>
-	groups
-		.flatMap((group, groupIndex) => {
-			const parentEntityId = populatedEntityId(groupIndex);
-			return parentEntityId === undefined
-				? []
-				: [...group.events, ...(group.copies ?? [])].flatMap(
-						({ operationId, unresolvedEpisode }) =>
-							unresolvedEpisode ? [{ operationId, parentEntityId, unresolvedEpisode }] : [],
-					);
-		})
-		.map(({ operationId, parentEntityId, unresolvedEpisode }, index) => ({
-			operationId,
-			ref: episodeRef(index, parentEntityId, unresolvedEpisode),
-		}));
-
 /** Points events and copies at the episodes found for them, and reports the ones not found. Fails when the answers don't match the lookups. */
 export const finalizeMediaGroups = (input: {
 	readonly runId: string;
-	readonly groups: Groups;
+	readonly episodes: ResolvedEpisodes;
 	readonly integrationId: string | undefined;
-	readonly populatedEntityId: PopulatedEntityId;
-	readonly lookups: ReturnType<typeof episodeLookups>;
-	readonly results: (typeof ResolveEpisodesOutput.Type)["results"];
 }): Result.Result<
 	{ readonly groups: FinalizedEntityGroup[]; readonly failures: MediaImportFailure[] },
 	string
 > => {
-	const { lookups } = input;
+	const { lookups, results, entityIds } = input.episodes;
 	const answeredRequests = new Set<number>();
 	const episodeEntityIdByOperation = new Map<string, null | string>();
-	for (const result of input.results) {
+	for (const result of results) {
 		const request = lookups[result.index];
 		if (!request) {
 			return Result.fail(`Episode resolution returned an unexpected index ${result.index}`);
@@ -112,7 +64,7 @@ export const finalizeMediaGroups = (input: {
 	}
 	const failures: MediaImportFailure[] = [];
 	const groups: FinalizedEntityGroup[] = [];
-	for (const [groupIndex, group] of input.groups.entries()) {
+	for (const [groupIndex, group] of input.episodes.groups.entries()) {
 		const events: FinalizedEvent[] = [];
 		for (const event of group.events) {
 			const importedSourceRun = event.properties["sourceRun"];
@@ -188,7 +140,7 @@ export const finalizeMediaGroups = (input: {
 					},
 				];
 			}
-			if (input.populatedEntityId(groupIndex) !== undefined) {
+			if (entityIds.has(groupIndex)) {
 				failures.push({
 					recordKind: "media-copy",
 					itemIndex: group.itemIndex,

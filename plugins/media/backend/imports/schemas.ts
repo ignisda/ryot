@@ -10,6 +10,35 @@ import { MediaCopyDetails } from "../../shared/media-copy";
 import { UnresolvedEpisodeRef } from "../../shared/media-history";
 import { MediaImportPopulationWorkflowOutput } from "../contracts/workflows";
 
+const EpisodeIdentity = Schema.Struct({
+	title: Schema.optional(Schema.String),
+	airDate: Schema.optional(CalendarDate),
+	ids: Schema.Struct({
+		imdb: Schema.optional(Schema.String),
+		tmdb: Schema.optional(Schema.String),
+		tvdb: Schema.optional(Schema.String),
+	}),
+});
+
+export type EpisodeIdentity = typeof EpisodeIdentity.Type;
+
+/**
+ * An episode as its source names it. Providers number the same episode differently, so a source that
+ * knows more than the numbers adds an `identity`, which decides over them.
+ */
+const ImportShowEpisodeRef = Schema.Struct({
+	seasonNumber: Schema.Int,
+	episodeNumber: Schema.Int,
+	type: Schema.Literal("show"),
+	identity: Schema.optional(EpisodeIdentity),
+});
+
+export type ImportShowEpisodeRef = typeof ImportShowEpisodeRef.Type;
+
+export const ImportEpisodeRef = Schema.Union([ImportShowEpisodeRef, UnresolvedEpisodeRef]);
+
+export type ImportEpisodeRef = typeof ImportEpisodeRef.Type;
+
 const ResolvedEntityRef = Schema.Struct({
 	externalId: Schema.String,
 	sourceLabel: Schema.String,
@@ -64,12 +93,12 @@ const mediaEventFields = {
 
 const ImportMediaEvent = Schema.Struct({
 	...mediaEventFields,
+	unresolvedEpisode: Schema.optional(ImportEpisodeRef),
 	/**
 	 * The seconds until the next title was opened, for a source that lists only openings; null when
 	 * nothing followed. The play is left out when the title is longer.
 	 */
 	openFor: Schema.optional(Schema.NullOr(Schema.Finite)),
-	unresolvedEpisode: Schema.optional(UnresolvedEpisodeRef),
 	/** Leaves the play out when the title was already played in this span, such as that day. */
 	unlessPlayedIn: Schema.optional(
 		Schema.Struct({ endsAt: Schema.Finite, startsAt: Schema.Finite }),
@@ -81,7 +110,7 @@ export type ImportMediaEvent = typeof ImportMediaEvent.Type;
 export const ImportedMediaCopy = Schema.Struct({
 	details: MediaCopyDetails,
 	source: Schema.NonEmptyString,
-	unresolvedEpisode: Schema.optional(UnresolvedEpisodeRef),
+	unresolvedEpisode: Schema.optional(ImportEpisodeRef),
 	sourceId: Schema.NonEmptyString.check(Schema.isMaxLength(200)),
 });
 

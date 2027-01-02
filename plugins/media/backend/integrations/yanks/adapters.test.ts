@@ -99,9 +99,6 @@ describe("Plex yank", () => {
 					{ key: "1", type: "movie", title: "Movies" },
 					{ key: "2", type: "show", title: "Shows" },
 				]),
-				"/library/metadata/555/allLeaves": metadata([
-					{ index: 3, key: "/e/1", title: "Ep1", parentIndex: 1, lastViewedAt: 1700000100 },
-				]),
 				"/library/sections/1/all?includeGuids=1": metadata([
 					{
 						key: "/m/1",
@@ -121,6 +118,17 @@ describe("Plex yank", () => {
 						Guid: [{ id: "tmdb://95396" }],
 					},
 				]),
+				"/library/metadata/555/allLeaves?includeGuids=1": metadata([
+					{
+						index: 3,
+						key: "/e/1",
+						title: "Ep1",
+						parentIndex: 1,
+						lastViewedAt: 1700000100,
+						Guid: [{ id: "tvdb://700" }],
+						originallyAvailableAt: "2020-02-03",
+					},
+				]),
 			});
 			expect(result.failures).toEqual([]);
 			expect(result.entityGroups).toHaveLength(2);
@@ -134,7 +142,12 @@ describe("Plex yank", () => {
 					{
 						eventSchemaSlug: "progress",
 						properties: { progressPercent: 100 },
-						unresolvedEpisode: { type: "show", seasonNumber: 1, episodeNumber: 3 },
+						unresolvedEpisode: {
+							type: "show",
+							seasonNumber: 1,
+							episodeNumber: 3,
+							identity: { title: "Ep1", ids: { tvdb: "700" }, airDate: "2020-02-03" },
+						},
 					},
 				],
 			});
@@ -164,7 +177,7 @@ describe("Plex yank", () => {
 		Effect.gen(function* () {
 			const result = yield* runPlex(
 				{
-					"/library/metadata/s1/allLeaves": metadata([
+					"/library/metadata/s1/allLeaves?includeGuids=1": metadata([
 						{ index: 1, title: "Pilot", parentIndex: 1, ratingKey: "e1" },
 					]),
 					"/library/sections": libraries([

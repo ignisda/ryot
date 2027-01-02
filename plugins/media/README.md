@@ -497,6 +497,20 @@ and resolves only an unambiguous visible candidate. Podcast references can match
 or an exact title within the resolved podcast; local source episode indexes are not provider episode
 numbers.
 
+TMDB and TVDB number, and sometimes split, the same show differently, so the numbers a source sends
+are only a hint. Jellyfin, Emby, Plex and Trakt also say which episode they mean: `showEpisode` in
+`backend/imports/source-helpers.ts` keeps its IDs, title and air date as the reference's `identity`.
+`matchShowEpisode` in `backend/lib/episode-match.ts` confirms an episode by its ID, or by its title
+and air date together. Anything else is an unconfirmed guess: the numbers unless the air date
+contradicts them, then the only regular episode that aired within a day. Specials also need their
+title when the source dates them.
+
+`resolveGroupEpisodes` in `backend/imports/episodes.ts` runs this for the import workflow and for
+webhook deliveries. An unconfirmed episode of a TMDB show is looked up by its IMDb or TVDB ID
+(`import.find-episodes`, 20 per activity because a script may make 50 requests). TMDB's answer also
+decides the show, which is populated when Ryot lacks it, and a group whose episodes all moved follows
+them. An episode TMDB names but Ryot lacks stays unmatched; one TMDB doesn't know keeps the guess.
+
 Every editable media/group/creator/child schema declares `/<schema>/new`, `/<schema>/$entityId/edit`,
 and a manifest `editor` generated from `shared/media-entity-editors.ts`. Media and group editors own
 their outgoing genre, related-game, and member links; media and credit-bearing group editors also own
@@ -816,7 +830,8 @@ rejected at ingress, not retained as recoverable source work.
   failures expose status only.
 - **Jellyfin:** both official and nested episode webhooks use series-level provider IDs only. Missing show IDs are
   resolved through TVDB's episode endpoint, or TMDB's IMDb/TVDB episode lookup followed by a
-  series-name search verified against the season's episode IDs. Lookups are cached for one day;
+  series-name search verified against the season's episode IDs and, when a TVDB key is configured,
+  the TVDB episode's series. Lookups are cached for one day;
   external-ID-only misses are retried on the next event. Completion uses `MarkPlayed` or
   `PlayedToCompletion`; historical `Played` flags do not complete a current rewatch.
 - **Plex:** accepts JSON or the multipart `payload` field, ignoring thumbnail parts. Scrobble always
@@ -829,7 +844,8 @@ rejected at ingress, not retained as recoverable source work.
   receive a chapter's own percent; other books keep whole-book percent. Metadata links can identify manga through AniList, MyAnimeList, and MangaUpdates, or books through
   Hardcover, Open Library, and Google Books. Ownership uses the same provider mapping.
 - **Emby:** episode IDs are never treated as show IDs. Explicit series IDs avoid lookups; otherwise
-  episode external IDs or verified series/episode names and coordinates resolve the TMDB show.
+  episode external IDs, verified series/episode names and coordinates, or the TVDB episode's series
+  resolve the TMDB show.
   Only successful full-identity lookups are cached. Ambiguous or unresolved episodes fail per record.
 - **Audiobookshelf:** yank reads the account's in-progress items and takes their progress from
   one `/api/me` snapshot. The account's progress count supplies an explicit snapshot limit, avoiding

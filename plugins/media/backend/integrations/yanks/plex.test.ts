@@ -89,9 +89,9 @@ for (const count of [128, 129, 300]) {
 	it.live(`retains exact ${count}-leaf checkpoints, replay, and following show/movie indexes`, () =>
 		Effect.gen(function* () {
 			const { run, requests } = setup({
-				"/library/metadata/43/allLeaves": metadata([episode(0)]),
+				"/library/metadata/43/allLeaves?includeGuids=1": metadata([episode(0)]),
 				"/library/sections/shows/all?includeGuids=1": metadata([show("42"), show("43")]),
-				"/library/metadata/42/allLeaves": metadata(
+				"/library/metadata/42/allLeaves?includeGuids=1": metadata(
 					Array.from({ length: count }, (_, index) => episode(index)),
 				),
 				"/library/sections/movies/all?includeGuids=1": metadata([
@@ -176,8 +176,8 @@ for (const count of [128, 129, 300]) {
 			expect(requests).toEqual([
 				"/library/sections",
 				"/library/sections/shows/all?includeGuids=1",
-				"/library/metadata/42/allLeaves",
-				"/library/metadata/43/allLeaves",
+				"/library/metadata/42/allLeaves?includeGuids=1",
+				"/library/metadata/43/allLeaves?includeGuids=1",
 				"/library/sections/movies/all?includeGuids=1",
 			]);
 		}),
@@ -194,7 +194,7 @@ it.live("skips invalid and unwatched boundary leaves without shifting source IDs
 		leaves[255] = { ...episode(255), lastViewedAt: "invalid" };
 		leaves[256] = { index: 257, parentIndex: 1, title: "Unwatched" };
 		const { run, requests } = setup({
-			"/library/metadata/42/allLeaves": metadata(leaves),
+			"/library/metadata/42/allLeaves?includeGuids=1": metadata(leaves),
 			"/library/sections/shows/all?includeGuids=1": metadata([show("42")]),
 			"/library/sections": { MediaContainer: { Directory: [{ key: "shows", type: "show" }] } },
 		});
@@ -247,10 +247,10 @@ it.live("skips invalid and unwatched boundary leaves without shifting source IDs
 it.live("finishes an all-skipped episode window once before the next listing item", () =>
 	Effect.gen(function* () {
 		const { run, requests } = setup({
-			"/library/metadata/43/allLeaves": metadata([]),
+			"/library/metadata/43/allLeaves?includeGuids=1": metadata([]),
 			"/library/sections/shows/all?includeGuids=1": metadata([show("42"), show("43")]),
 			"/library/sections": { MediaContainer: { Directory: [{ key: "shows", type: "show" }] } },
-			"/library/metadata/42/allLeaves": metadata([
+			"/library/metadata/42/allLeaves?includeGuids=1": metadata([
 				...Array.from({ length: 128 }, (_, index) => episode(index)),
 				{ index: 129, parentIndex: 1, title: "Unwatched" },
 			]),
@@ -267,8 +267,8 @@ it.live("finishes an all-skipped episode window once before the next listing ite
 		expect(requests).toEqual([
 			"/library/sections",
 			"/library/sections/shows/all?includeGuids=1",
-			"/library/metadata/42/allLeaves",
-			"/library/metadata/43/allLeaves",
+			"/library/metadata/42/allLeaves?includeGuids=1",
+			"/library/metadata/43/allLeaves?includeGuids=1",
 		]);
 	}),
 );
@@ -279,7 +279,7 @@ it.live(
 		Effect.gen(function* () {
 			const { run, requests } = setup({
 				"/library/sections/empty/all?includeGuids=1": {},
-				"/library/metadata/45/allLeaves": metadata([episode(0)]),
+				"/library/metadata/45/allLeaves?includeGuids=1": metadata([episode(0)]),
 				"/library/sections": {
 					MediaContainer: {
 						Directory: [
@@ -328,8 +328,8 @@ it.live(
 				"/library/sections/empty/all?includeGuids=1",
 				"/library/sections/failed/all?includeGuids=1",
 				"/library/sections/shows/all?includeGuids=1",
-				"/library/metadata/42/allLeaves",
-				"/library/metadata/45/allLeaves",
+				"/library/metadata/42/allLeaves?includeGuids=1",
+				"/library/metadata/45/allLeaves?includeGuids=1",
 			]);
 		}),
 );

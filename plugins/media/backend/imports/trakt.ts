@@ -11,11 +11,13 @@ import {
 	createReviewEvent,
 } from "./helpers";
 import type { ImportEntityRef, ImportMediaEvent, MediaIntegrationAdapterResult } from "./schemas";
+import { showEpisode } from "./source-helpers";
 
 const Ids = Schema.Struct({
 	slug: Schema.optional(Schema.String),
 	imdb: Schema.optional(Schema.NullOr(Schema.String)),
 	tmdb: Schema.optional(Schema.NullOr(Schema.Finite)),
+	tvdb: Schema.optional(Schema.NullOr(Schema.Finite)),
 	trakt: Schema.optional(Schema.NullOr(Schema.Finite)),
 });
 const Item = Schema.Struct({
@@ -51,11 +53,13 @@ type ExportItem = typeof ExportItem.Type;
 
 const exportCoordinates = (item: ExportItem) =>
 	item.episode?.season !== undefined && item.episode.number !== undefined
-		? {
-				type: "show" as const,
-				seasonNumber: item.episode.season,
-				episodeNumber: item.episode.number,
-			}
+		? showEpisode(item.episode.season, item.episode.number, {
+				ids: {
+					imdb: item.episode.ids.imdb,
+					tmdb: item.episode.ids.tmdb?.toString(),
+					tvdb: item.episode.ids.tvdb?.toString(),
+				},
+			})
 		: undefined;
 
 const exportReviewTarget = (item: ExportItem) =>

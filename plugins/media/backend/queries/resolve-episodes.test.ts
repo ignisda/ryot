@@ -10,7 +10,7 @@ import { recordingEpisodeQueries } from "../../tests/backend/episode-queries";
 import { ryotqlDocumentNodes } from "../../tests/ryotql-test-utils";
 import definition from "./resolve-episodes.sandbox";
 
-const createHost = (responses: string[][]) => {
+const createHost = (responses: Parameters<typeof recordingEpisodeQueries>[0]) => {
 	const { documents, executeRyotql } = recordingEpisodeQueries(responses);
 	return { documents, host: defineSandboxTestHost(definition.manifest, { executeRyotql }) };
 };
@@ -25,7 +25,7 @@ const podcastTitleRef = {
 describe("resolve episodes query", () => {
 	it.live("resolves a podcast episode by exact title within its podcast", () =>
 		Effect.gen(function* () {
-			const { host, documents } = createHost([["episode-1"]]);
+			const { host, documents } = createHost([[{ entityId: "episode-1" }]]);
 
 			expect(yield* runSandboxTestScript(definition, podcastTitleRef, host, execution)).toEqual({
 				items: [{ entityId: "episode-1" }],
@@ -51,7 +51,7 @@ describe("resolve episodes query", () => {
 
 	it.live("builds a relational show season query", () =>
 		Effect.gen(function* () {
-			const { host, documents } = createHost([["season-2"]]);
+			const { host, documents } = createHost([[{ entityId: "season-2" }]]);
 
 			expect(yield* runSandboxTestScript(definition, seasonRef, host, execution)).toEqual({
 				items: [{ entityId: "season-2" }],

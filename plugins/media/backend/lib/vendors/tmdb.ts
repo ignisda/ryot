@@ -52,6 +52,12 @@ export const getTmdbAccess = (host: TmdbHost) =>
 		.getPluginConfig({ optional: ["tmdbUrl"], required: ["tmdbAccessToken"] })
 		.pipe(Effect.flatMap(tmdbAccess));
 
+/** For a script that every import runs: asking for the key would block the ones without TMDB titles. */
+export const getOptionalTmdbAccess = (host: TmdbHost) =>
+	host
+		.getPluginConfig({ optional: ["tmdbUrl", "tmdbAccessToken"] })
+		.pipe(Effect.flatMap(tmdbAccess));
+
 export const tmdbGet = (
 	host: TmdbHost,
 	path: string,

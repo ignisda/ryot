@@ -3,10 +3,17 @@ import { httpCallJson } from "@ryot-io/plugin-backend-sdk/http";
 import { readImportCapture } from "@ryot-io/plugin-backend-sdk/imports";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
-import type { UnresolvedEpisodeRef } from "../../../shared/media-history";
 import { catalogMessage } from "../../../shared/messages.generated";
-import { ImportEntityRef, type MediaIntegrationAdapterResult } from "../../imports/schemas";
-import { movieOrShowImportRef, sourceFetchFailure } from "../../imports/source-helpers";
+import {
+	ImportEntityRef,
+	type ImportShowEpisodeRef,
+	type MediaIntegrationAdapterResult,
+} from "../../imports/schemas";
+import {
+	movieOrShowImportRef,
+	showEpisode,
+	sourceFetchFailure,
+} from "../../imports/source-helpers";
 import { captureIntegrationWindow } from "../artifacts";
 import type { YankInput } from "../schemas";
 import { baseUrl } from "../shared";
@@ -36,7 +43,13 @@ const MediaVersion = Schema.Struct({
 	Video3DFormat: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-const providerIds = Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.String)));
+const ProviderIds = Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.String)));
+
+const providerIds = (ids: typeof ProviderIds.Type) => ({
+	imdb: ids?.["Imdb"],
+	tmdb: ids?.["Tmdb"],
+	tvdb: ids?.["Tvdb"],
+});
 
 const Versioned = Schema.Struct({
 	Name: Schema.String,
@@ -46,23 +59,21 @@ const Versioned = Schema.Struct({
 	Video3DFormat: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-const Movie = Schema.Struct({
-	...Versioned.fields,
-	ProviderIds: providerIds,
-	Type: Schema.Literal("Movie"),
-});
+const Movie = Schema.Struct({ ...Versioned.fields, ProviderIds, Type: Schema.Literal("Movie") });
 
 const Series = Schema.Struct({
+	ProviderIds,
 	Name: Schema.String,
-	ProviderIds: providerIds,
 	Id: Schema.NonEmptyString,
 	Type: Schema.Literal("Series"),
 });
 
 const Episode = Schema.Struct({
 	...Versioned.fields,
+	ProviderIds,
 	IndexNumber: Schema.optional(Schema.Int),
 	ParentIndexNumber: Schema.optional(Schema.Int),
+	PremiereDate: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const listing = <Item extends Schema.Top>(item: Item) =>
@@ -96,7 +107,7 @@ const versionCopies = (
 	source: "emby" | "jellyfin",
 	item: typeof Versioned.Type,
 	versions: ReadonlyArray<typeof MediaVersion.Type>,
-	unresolvedEpisode?: UnresolvedEpisodeRef,
+	unresolvedEpisode?: ImportShowEpisodeRef,
 ) =>
 	versions.map((version) => {
 		const streams = version.MediaStreams ?? [];
@@ -167,7 +178,7 @@ export const scanMediaServer = Effect.fn(function* (
 				SortBy: "SortName",
 				StartIndex: String(offset),
 				EnableTotalRecordCount: "true",
-				Fields: "ProviderIds,MediaSources,MediaStreams,DateCreated",
+				Fields: `ProviderIds,MediaSources,MediaStreams,DateCreated${source === "emby" ? ",PremiereDate" : ""}`,
 			})}`,
 			{ headers },
 		).pipe(Effect.flatMap(Schema.decodeUnknownEffect(listing(item))));
@@ -205,11 +216,16 @@ export const scanMediaServer = Effect.fn(function* (
 				malformed(show.itemIndex, episode);
 				return [];
 			}
-			return versionCopies(source, episode, episode.MediaSources, {
-				type: "show",
-				episodeNumber: episode.IndexNumber,
-				seasonNumber: episode.ParentIndexNumber,
-			});
+			return versionCopies(
+				source,
+				episode,
+				episode.MediaSources,
+				showEpisode(episode.ParentIndexNumber, episode.IndexNumber, {
+					title: episode.Name,
+					aired: episode.PremiereDate,
+					ids: providerIds(episode.ProviderIds),
+				}),
+			);
 		});
 		if (copies.length) {
 			groups.push({
@@ -249,12 +265,8 @@ export const scanMediaServer = Effect.fn(function* (
 				const itemIndex = offset + index;
 				const ref = movieOrShowImportRef({
 					sourceLabel: item.Name,
+					providerIds: providerIds(item.ProviderIds),
 					entitySchemaSlug: item.Type === "Series" ? "show" : "movie",
-					providerIds: {
-						imdb: item.ProviderIds?.["Imdb"] ?? undefined,
-						tmdb: item.ProviderIds?.["Tmdb"] ?? undefined,
-						tvdb: item.ProviderIds?.["Tvdb"] ?? undefined,
-					},
 				});
 				if (!ref || (item.Type === "Movie" && !item.MediaSources?.length)) {
 					malformed(itemIndex, item);
