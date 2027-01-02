@@ -193,6 +193,12 @@ describe("Media analytics charts UI", () => {
 				yield* Effect.promise(() => waitFor(() => expect(tableToggles()).toHaveLength(3)));
 				yield* choose("Show", "Pages", "Times completed");
 				yield* openExactValues(0);
+				yield* choose("Type", "Book", "All");
+				fireEvent.click(
+					screen.getByRole("button", { name: "View records: Mar 2, 2026 · 1 time completed" }),
+				);
+				expect(requests.at(-1)?.mediaType?.slug).toBe("book");
+				yield* choose("Type", "All", "Book");
 				fireEvent.click(
 					screen.getByRole("button", { name: "View records: Mar 2, 2026 · 1 time completed" }),
 				);

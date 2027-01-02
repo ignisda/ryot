@@ -9,7 +9,7 @@ import {
 } from "@ryot-io/ryotql-recipes/saved-view-records";
 import { jsonValueEquals } from "@ryot-io/ts-utils/json";
 import { Effect, Result } from "effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { AuthenticatedApi, bindAuthenticatedGroup } from "#/api/authenticated";
 import type { ApiScope } from "#/api/scope";
@@ -146,7 +146,7 @@ export function CommandCenter(props: CommandCenterProps) {
 			() => undefined,
 		);
 	}, [open, ryot, schedule, recordsState.status]);
-	useEffect(() => {
+	const readRecents = useCallback(() => {
 		const fiber = runtime.runFork(
 			Effect.flatMap(ClientStorage, (storage) => storage.getRecentDestinations(scope)).pipe(
 				Effect.tap((stored) => Effect.sync(() => setRecents(stored))),
@@ -156,6 +156,20 @@ export function CommandCenter(props: CommandCenterProps) {
 			fiber.interruptUnsafe();
 		};
 	}, [runtime, scope]);
+	useEffect(readRecents, [readRecents]);
+	const retryJournal = useEffectEvent(() => {
+		if (journal.isError) {
+			journal.refetch();
+		}
+	});
+	useEffect(() => {
+		if (!open) {
+			return undefined;
+		}
+		retryJournal();
+		// Another tab may have added to them.
+		return readRecents();
+	}, [open, readRecents]);
 	useEffect(() => {
 		if (!open || request.query === "" || searchViews === undefined) {
 			return undefined;

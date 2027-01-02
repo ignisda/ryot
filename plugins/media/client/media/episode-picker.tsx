@@ -224,7 +224,7 @@ export function ActivitySeasonSelector(props: {
 				)}
 			</Field>
 			{query.isPending ? (
-				<StatusMessage tone="pending" className="sr-only">
+				<StatusMessage tone="pending" className={choices.length === 0 ? undefined : "sr-only"}>
 					{text("episodes.seasons-loading")}
 				</StatusMessage>
 			) : null}

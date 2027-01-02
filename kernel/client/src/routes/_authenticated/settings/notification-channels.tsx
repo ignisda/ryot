@@ -167,8 +167,8 @@ function NotificationChannelsRoute() {
 					Effect.as(true),
 					Effect.catchCause(() => Effect.succeed(false)),
 				);
+				setPendingChannelId(undefined);
 				if (!removed) {
-					setPendingChannelId(undefined);
 					setDeleteFailedId(id);
 					return;
 				}

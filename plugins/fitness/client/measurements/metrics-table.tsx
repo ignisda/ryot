@@ -4,8 +4,10 @@ import {
 	formatError,
 	useFormatters,
 	useRyotMutation,
+	useRyotSchedule,
 	useT,
 } from "@ryot-io/plugin-client-sdk/react";
+import { Effect } from "@ryot-io/plugin-kit/effect";
 import type { TimeZone } from "@ryot-io/plugin-kit/schema";
 import {
 	DestructiveConfirmation,
@@ -62,6 +64,7 @@ export function MetricMenu(props: {
 	const { id, name, readingCount } = metric;
 	const trigger = useRef<HTMLButtonElement>(null);
 	const [dialog, setDialog] = useState<"edit" | "delete">();
+	const schedule = useRyotSchedule();
 	const remove = useRyotMutation(deleteMetricMutation);
 	const close = () => setDialog(undefined);
 	return (
@@ -80,8 +83,11 @@ export function MetricMenu(props: {
 						key: "delete",
 						icon: "trash-2",
 						destructive: true,
-						onSelect: () => setDialog("delete"),
 						label: text("common.action.delete"),
+						onSelect: () => {
+							remove.reset();
+							setDialog("delete");
+						},
 					},
 				]}
 			/>
@@ -94,7 +100,6 @@ export function MetricMenu(props: {
 					triggerRef={trigger}
 					actionLabel={text("common.action.delete")}
 					pendingLabel={text("common.status.deleting")}
-					onConfirm={() => remove.mutate({ metricId: id })}
 					title={text("client.measurements.delete-metric-title", { name })}
 					pending={remove.status === "pending" || remove.status === "success"}
 					detail={text("client.measurements.delete-metric-detail", { count: readingCount })}
@@ -102,6 +107,14 @@ export function MetricMenu(props: {
 						remove.error === null
 							? undefined
 							: formatError(t, remove.error, text("client.measurements.delete-metric-failed"))
+					}
+					onConfirm={() =>
+						schedule.run(
+							remove
+								.mutateEffect({ metricId: id })
+								.pipe(Effect.andThen(Effect.sync(close)), Effect.ignore),
+							() => undefined,
+						)
 					}
 				/>
 			) : null}

@@ -27,7 +27,7 @@ const slide = (from: number, positions: ReadonlyArray<number>): ReadonlyArray<Su
 
 const shift = (time: number, y: number) => ({
 	time,
-	score: y / 1000,
+	score: Math.abs(y) / 1000,
 	moved: [`section "Notes" by x 0, y ${y} px`],
 });
 
@@ -110,6 +110,7 @@ describe("dialogs", () => {
 		expect(judge([], false, null, [...played, shift(1400, 60)])).toEqual([
 			'check: content jumps (layout shift 0.06): section "Notes" by x 0, y 60 px',
 		]);
+		expect(judge([], false, null, [shift(1020, 60), shift(1037, -60)])).toHaveLength(2);
 	});
 
 	it("doesn't take the menu that opened a dialog for one it replaces", () => {

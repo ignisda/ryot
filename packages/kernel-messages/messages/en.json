@@ -856,6 +856,7 @@
 		"description": "Button that adds the chosen items to a collection. {count} is how many are chosen."
 	},
 	"client.collections.fill.title": "Add items from your library",
+	"client.collections.load.loading": "Loading collection…",
 	"client.collections.load.missing": "This collection no longer exists.",
 	"client.collections.load.title": "Collection",
 	"client.collections.membership.add-failed": "The item couldn't be added. Try again.",

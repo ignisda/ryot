@@ -161,6 +161,9 @@ const useSettledEdge = (edge: Edge, tray: RefObject<null | HTMLElement>): Edge =
 	const { side, inset } = edge;
 	const [settled, setSettled] = useState(edge);
 	const moves = settled.side !== side;
+	if (!moves && settled.inset !== inset) {
+		setSettled({ side, inset });
+	}
 	useLayoutEffect(() => {
 		const element = tray.current;
 		// jsdom has no animations.

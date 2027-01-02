@@ -7,7 +7,7 @@ import { createTestRyotClock } from "@ryot-io/plugin-client-sdk/testing";
 import { bindTestRequest } from "@ryot-io/ryotql-recipes/test-utils";
 import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 
 import { testI18nWrapper } from "#/modules/i18n/provider.test-support";
 
@@ -25,6 +25,7 @@ const mountManager = (
 	options: {
 		readonly failFirstSave?: boolean;
 		readonly collectionId?: EntityId;
+		readonly loaded?: Effect.Effect<void>;
 		readonly membershipFields?: typeof noteFields;
 	} = {},
 ) => {
@@ -54,7 +55,8 @@ const mountManager = (
 				});
 			}),
 		query: (document) =>
-			Effect.sync(() => {
+			Effect.gen(function* () {
+				yield* options.loaded ?? Effect.void;
 				const { queries } = bindTestRequest(document);
 				if ("target" in queries) {
 					return { data: { target: rows([{ restriction: null, name: "Example item" }]) } };
@@ -101,12 +103,31 @@ const mountManager = (
 	return {
 		requests,
 		outcomes,
+		advance: ryot.advance,
 		disposeView: () => {
 			view.unmount();
 			return ryot.dispose();
 		},
 	};
 };
+
+it.live("opens with a loading message only when collections take a while", () =>
+	Effect.gen(function* () {
+		const loaded = yield* Deferred.make<void>();
+		const view = mountManager({ loaded: Deferred.await(loaded) });
+		try {
+			yield* Effect.promise(() => view.advance(399));
+			expect(screen.queryByRole("dialog")).toBeNull();
+			yield* Effect.promise(() => view.advance(1));
+			const dialog = yield* Effect.promise(() => screen.findByRole("dialog"));
+			expect(dialog.textContent).toContain("Loading");
+			yield* Deferred.succeed(loaded, undefined);
+			yield* Effect.promise(() => screen.findByRole("button", { name: "Favourites" }));
+		} finally {
+			yield* Effect.promise(view.disposeView);
+		}
+	}),
+);
 
 it.live("adds membership details without closing the manager", () =>
 	Effect.gen(function* () {

@@ -9,7 +9,7 @@ import type { TrackerDefinition } from "@ryot-io/contract/modules/applications/t
 import { PluginPackageId } from "@ryot-io/contract/schema/brands";
 import { it } from "@ryot-io/testing/effect-test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 
 import type { AuthenticatedApiError } from "#/api/authenticated";
 import { makeAuthenticatedApiStub } from "#/api/ports.test-layer";
@@ -94,7 +94,11 @@ const routes = Object.fromEntries(
 );
 
 const mountList = (
-	options: { readonly readOnly?: boolean; readonly pinFailure?: AuthenticatedApiError } = {},
+	options: {
+		readonly readOnly?: boolean;
+		readonly saved?: Effect.Effect<void>;
+		readonly pinFailure?: AuthenticatedApiError;
+	} = {},
 ) => {
 	let arrangement = initial;
 	const selected: ContractRequest<"applications", "replaceSelection">[] = [];
@@ -113,8 +117,9 @@ const mountList = (
 				trackers: () => Effect.succeed([archivedTracker]),
 				arrangement: () => Effect.sync(() => arrangement),
 				replaceSelection: (_, request) =>
-					Effect.sync(() => {
+					Effect.gen(function* () {
 						selected.push(request);
+						yield* options.saved ?? Effect.void;
 						arrangement = {
 							...arrangement,
 							revision: arrangement.revision + 1,
@@ -204,6 +209,28 @@ it.live("hides and shows trackers without touching other pages", () =>
 		const hidden = yield* Effect.promise(() => screen.findByRole("region", { name: "Hidden" }));
 		yield* Effect.promise(() => waitFor(() => within(hidden).getByText("Dining diary")));
 		fireEvent.click(within(hidden).getByRole("button", { name: "Show Beds" }));
+		yield* Effect.promise(() =>
+			waitFor(() => expect(within(hidden).queryByText("Beds")).toBeNull()),
+		);
+		expect(
+			list.selected.map(({ payload }) => [payload.expectedRevision, payload.selection]),
+		).toEqual([
+			[4, ["c:notes", "plants"]],
+			[5, ["c:notes", "plants", "beds"]],
+		]);
+	}),
+);
+
+it.live("keeps a change made while another is still being saved", () =>
+	Effect.gen(function* () {
+		const saved = yield* Deferred.make<void>();
+		const list = mountList({ saved: Deferred.await(saved) });
+		yield* Effect.addFinalizer(() => Effect.promise(list.view.dispose));
+		yield* openMenu("Dining diary");
+		yield* chooseMenuItem("Hide");
+		const hidden = screen.getByRole("region", { name: "Hidden" });
+		fireEvent.click(within(hidden).getByRole("button", { name: "Show Beds" }));
+		yield* Deferred.succeed(saved, undefined);
 		yield* Effect.promise(() =>
 			waitFor(() => expect(within(hidden).queryByText("Beds")).toBeNull()),
 		);

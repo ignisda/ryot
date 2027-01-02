@@ -198,6 +198,13 @@ function InstanceAdminTokenGate(props: {
 	const sessionService = props.runtime.runSync(InstanceAdminSessionService);
 	const [error, setError] = useState(props.initialError);
 	const service = props.runtime.runSync(InstanceAdminService);
+	const left = useRef(false);
+	useEffect(() => {
+		left.current = false;
+		return () => {
+			left.current = true;
+		};
+	}, []);
 	const form = useAppForm({
 		defaultValues: { token: "" },
 		onSubmit: ({ value }) => {
@@ -210,6 +217,10 @@ function InstanceAdminTokenGate(props: {
 					if (Exit.isFailure(check) && isUnauthorizedCause(check.cause)) {
 						yield* sessionService.clear(sessionId);
 						setError(kernelMessage("client.instance-admin.shell.invalid-token"));
+						return;
+					}
+					if (left.current) {
+						yield* sessionService.clear(sessionId);
 						return;
 					}
 					props.onUnlock(sessionId);

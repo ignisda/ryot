@@ -531,7 +531,6 @@ const createLayoutMotion = () => {
 			if (
 				isStill ||
 				!nodes.some(isStyled) ||
-				!nodes.every(isCopyable) ||
 				nodes.some(holdsPage) ||
 				!canMove(parent) ||
 				isArriving(parent, now)
@@ -544,6 +543,11 @@ const createLayoutMotion = () => {
 		}
 		if (byParent.size > 0) {
 			const empty = refill(records);
+			for (const [parent, own] of byParent) {
+				if (!own.flatMap(nodesOf).every(isCopyable)) {
+					byParent.delete(parent);
+				}
+			}
 			move(byParent);
 			empty();
 			// Only this observer's own work can have been recorded since it was called.

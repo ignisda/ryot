@@ -471,10 +471,11 @@ function GalleryView(
 ) {
 	const { compact } = useRyotViewport();
 	const text = useMediaMessages();
-	const [lightbox, setLightbox] = useState<number>();
+	const [opened, setOpened] = useState<string>();
 	const tileRef = useRef<null | HTMLElement>(null);
 	const gridRef = useRef<HTMLDivElement>(null);
 	const { tiles, filter, images } = props;
+	const lightbox = images.findIndex((image) => assetKey(image) === opened);
 
 	const selectFilter = (next: GalleryFilter) => {
 		props.onFilter(next);
@@ -503,10 +504,10 @@ function GalleryView(
 					)
 				}
 				overlay={
-					lightbox === undefined ? null : (
+					lightbox === -1 ? null : (
 						<Modal
 							triggerRef={tileRef}
-							onClose={() => setLightbox(undefined)}
+							onClose={() => setOpened(undefined)}
 							className="flex h-full w-full flex-col bg-bg"
 							label={text("gallery.position", { total: props.total, index: lightbox + 1 })}
 						>
@@ -515,8 +516,11 @@ function GalleryView(
 								index={lightbox}
 								name={props.name}
 								total={props.total}
-								onSelect={setLightbox}
 								loadNext={props.onLoadMore}
+								onSelect={(index) => {
+									const image = images[index];
+									setOpened(image && assetKey(image));
+								}}
 							/>
 						</Modal>
 					)
@@ -540,7 +544,7 @@ function GalleryView(
 							className="rounded-lg focus-visible:outline-2 focus-visible:outline-accent"
 							onClick={(event) => {
 								tileRef.current = event.currentTarget;
-								setLightbox(index);
+								setOpened(assetKey(image));
 							}}
 						>
 							<AssetArtWell

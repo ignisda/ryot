@@ -344,17 +344,28 @@ const findWait = (frames: ReadonlyArray<DrawnFrame>, start: number): ReadonlyArr
 
 type Shift = MotionRecording["shifts"][number];
 
-const movedName = (moved: string) => moved.slice(0, moved.lastIndexOf(" by x "));
+const movement = (moved: string) => {
+	const at = moved.lastIndexOf(" by x ");
+	const [x = 0, y = 0] = (moved.slice(at).match(/-?\d+/g) ?? []).map(Number);
+	return { x, y, name: moved.slice(0, at) };
+};
 
-/** A resize that plays shifts the layout in every frame. Only a shift that stands alone is a jump. */
+/**
+ * A resize that plays shifts the layout the same way in every frame. A shift that stands alone is a
+ * jump, and so is one that snaps back.
+ */
 const standsAlone = (shift: Shift, _index: number, shifts: ReadonlyArray<Shift>) => {
-	const names = new Set(shift.moved.map(movedName));
+	const own = shift.moved.map(movement);
 	return !shifts.some(
 		(other) =>
 			other !== shift &&
 			Math.abs(other.time - shift.time) <= 50 &&
 			other.score >= shift.score / 4 &&
-			other.moved.some((moved) => names.has(movedName(moved))),
+			other.moved
+				.map(movement)
+				.some(({ x, y, name }) =>
+					own.some((part) => part.name === name && part.x * x >= 0 && part.y * y >= 0),
+				),
 	);
 };
 

@@ -375,7 +375,7 @@ export function PageDocumentHost(props: {
 				}}
 				onNavigate={(request) => {
 					const navigation = toNavigationRequest(request, catalog, draft);
-					if (props.embedded !== "preview" && navigation !== undefined) {
+					if (props.active && props.embedded !== "preview" && navigation !== undefined) {
 						void navigate({
 							href: navigation.href,
 							replace: navigation.replace,

@@ -14,7 +14,12 @@ import {
 	useRyotQuery,
 	useT,
 } from "@ryot-io/plugin-client-sdk/react";
-import { type ItemSelection, resultsLayoutClasses, SelectableItem } from "@ryot-io/plugin-ui-sdk";
+import {
+	type ItemSelection,
+	resultFrameClass,
+	resultsLayoutClasses,
+	SelectableItem,
+} from "@ryot-io/plugin-ui-sdk";
 import { entityArtworkClassName } from "@ryot-io/plugin-ui-sdk/sync";
 import {
 	COLLECTION_COVER_IMAGES,
@@ -130,6 +135,7 @@ const CollectionCards = ({
 					id={reference.entityId}
 					key={reference.entityId}
 					label={displayText(reference.name)}
+					className={layout === "grid" ? resultFrameClass : undefined}
 				>
 					<CollectionCard
 						layout={layout}

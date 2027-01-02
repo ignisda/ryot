@@ -13,6 +13,7 @@ import {
 	type ReactNode,
 	useContext,
 	useEffect,
+	useEffectEvent,
 	useState,
 } from "react";
 
@@ -96,27 +97,34 @@ const SectionFailure = ({ retry }: { readonly retry: () => void }) => {
 };
 
 type LoadedSection<Props> =
-	| { readonly state: "failed" }
 	| { readonly state: "loading" }
+	| { readonly state: "failed"; readonly resetKey: string | undefined }
 	| { readonly state: "ready"; readonly component: ComponentType<Props> };
 
 const SectionContent = <Props extends object>({
 	props,
 	retry,
+	resetKey,
 	placeholder,
 	registration,
 }: {
 	readonly props: Props;
 	readonly retry: () => void;
 	readonly placeholder: ReactNode;
+	readonly resetKey: string | undefined;
 	readonly registration: ClientSectionRegistration<Props>;
 }) => {
 	const t = useT();
 	const schedule = useRyotSchedule();
 	const [loaded, setLoaded] = useState<LoadedSection<Props>>({ state: "loading" });
+	const fail = useEffectEvent(() => setLoaded({ resetKey, state: "failed" }));
+	if (loaded.state === "failed" && loaded.resetKey !== resetKey) {
+		setLoaded({ state: "loading" });
+	}
+	const failed = loaded.state === "failed";
 	useEffect(() => {
 		const load = registration.load;
-		if (load === null) {
+		if (load === null || failed) {
 			return undefined;
 		}
 		return schedule.run(
@@ -125,13 +133,13 @@ const SectionContent = <Props extends object>({
 				catch: (cause) => new ClientSectionLoadError({ cause }),
 			}).pipe(
 				Effect.match({
-					onFailure: () => setLoaded({ state: "failed" }),
+					onFailure: () => fail(),
 					onSuccess: (component) => setLoaded({ component, state: "ready" }),
 				}),
 			),
 			() => undefined,
 		);
-	}, [registration, schedule]);
+	}, [failed, registration, schedule]);
 	if (registration.load === null) {
 		return (
 			<StatusMessage tone="pending">{t(kernelMessage("sdk.section.unavailable"))}</StatusMessage>
@@ -170,6 +178,7 @@ export const ClientSection = <Props extends object>({
 			<SectionContent
 				props={props}
 				retry={retry}
+				resetKey={resetKey}
 				placeholder={placeholder}
 				registration={registration}
 			/>

@@ -89,8 +89,13 @@ function ChartBody(props: {
 	readonly children: ReactNode;
 	readonly query: { readonly isPending: boolean; readonly isPrevious?: boolean };
 }) {
+	const text = useFitnessMessages();
 	if (props.query.isPending) {
-		return <Skeleton className="h-48" />;
+		return (
+			<div role="status" aria-label={text("client.analytics.drill.loading")}>
+				<Skeleton className="h-48" />
+			</div>
+		);
 	}
 	return (
 		<div className="min-w-0" aria-busy={props.query.isPrevious}>

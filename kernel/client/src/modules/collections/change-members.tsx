@@ -20,8 +20,8 @@ import type { CollectionHeaderResult } from "@ryot-io/ryotql-recipes/collections
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { collectionHeaderQuery } from "#/modules/collections/collection-header";
+import { CollectionLoadDialog, loadStatus } from "#/modules/collections/collection-load-dialog";
 import { CollectionPicker } from "#/modules/collections/collection-picker";
-import { CollectionUnavailableDialog } from "#/modules/collections/collection-unavailable-dialog";
 import {
 	hasMembershipFields,
 	MembershipFields,
@@ -34,6 +34,7 @@ import {
 	useMembershipRun,
 } from "#/modules/collections/membership-run";
 import { LibraryPicker } from "#/modules/library-search/library-picker";
+import { useSlowWait } from "#/modules/ui/use-slow-wait";
 
 type Complete = (outcome: ChangeCollectionMembersOutcome) => void;
 
@@ -52,6 +53,7 @@ export function ChangeCollectionMembers(props: {
 	const cancel = () => props.complete({ kind: "cancelled" });
 	const header = useRyotQuery(collectionHeaderQuery, collectionId, { refreshOnMutation: false });
 	const unavailable = collectionId !== undefined && (header.isError || header.data === null);
+	const slow = useSlowWait(header.isPending && entityIds !== undefined);
 	if (entityIds === undefined) {
 		return (
 			<LibraryPicker
@@ -118,11 +120,11 @@ export function ChangeCollectionMembers(props: {
 		);
 	}
 	if (next === undefined) {
-		return unavailable ? (
-			<CollectionUnavailableDialog
+		return unavailable || slow ? (
+			<CollectionLoadDialog
 				onClose={cancel}
-				failed={header.isError}
 				onRetry={header.refetch}
+				status={loadStatus(header)}
 				title={t(kernelMessage("client.collections.load.title"))}
 				closeLabel={t(kernelMessage("client.collections.close"))}
 			/>

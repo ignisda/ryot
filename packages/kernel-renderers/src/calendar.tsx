@@ -940,8 +940,9 @@ function Calendar({
 		});
 	};
 	const showDay = (day: string) => {
+		// The month still on show while another loads can be the one the day is in.
+		navigate({ layout: "agenda", month: day.slice(0, 7) });
 		setArrival({ day, focus: true });
-		navigate({ layout: "agenda" });
 	};
 	const toggle = (source: Source) => {
 		setToggleFailure(undefined);
@@ -1175,7 +1176,15 @@ function Calendar({
 							))}
 						</Notices>
 					)}
-					<div aria-busy={loading}>{content}</div>
+					<div
+						aria-busy={loading}
+						className={clsx(
+							"transition-opacity motion-reduce:transition-none",
+							month !== view.month && "opacity-50 delay-150",
+						)}
+					>
+						{content}
+					</div>
 				</div>
 			</PluginScreenFrame>
 			{compact && sheetOpen && (

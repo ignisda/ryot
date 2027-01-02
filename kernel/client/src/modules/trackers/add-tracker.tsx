@@ -37,9 +37,12 @@ export function AddTrackerDialog(props: { readonly onClose: () => void }) {
 					<Choice
 						icon="layers-3"
 						href={CHOOSE_PAGES_HREF}
-						onOpen={() => openEditor("add")}
 						title={kernelMessage("client.trackers.add.existing")}
 						description={kernelMessage("client.trackers.add.existing.description")}
+						onOpen={() => {
+							props.onClose();
+							openEditor("add");
+						}}
 					/>
 				</ul>
 			</RowGroup>

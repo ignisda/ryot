@@ -15,6 +15,7 @@ import {
 	Button,
 	Card,
 	Dialog,
+	DialogFlow,
 	LoadMoreButton,
 	RatingValue,
 	StatusMessage,
@@ -24,9 +25,10 @@ import { nextPageCursor } from "@ryot-io/ryotql/paging";
 import { useRef, useState } from "react";
 
 import { collectionHeaderQuery } from "#/modules/collections/collection-header";
-import { CollectionUnavailableDialog } from "#/modules/collections/collection-unavailable-dialog";
+import { CollectionLoadDialog, loadStatus } from "#/modules/collections/collection-load-dialog";
 import { preferencesQuery } from "#/modules/settings/preferences-service";
 import { useHostScreenSession } from "#/modules/ui/host-screen-session";
+import { useSlowWait } from "#/modules/ui/use-slow-wait";
 
 import { CollectionReviewEditor } from "./review-editor";
 import { type CollectionReview, collectionReviewsQuery } from "./review-service";
@@ -57,18 +59,11 @@ export function CollectionReviewScreen(props: {
 	const header = useRyotQuery(collectionHeaderQuery, props.collectionId);
 	const changed = useRef(false);
 	const close = () => props.complete({ kind: changed.current ? "changed" : "cancelled" });
-	if (!header.data) {
-		return header.isError || header.data === null ? (
-			<CollectionUnavailableDialog
-				onClose={close}
-				failed={header.isError}
-				onRetry={header.refetch}
-				title={t(kernelMessage("client.collections.reviews.title"))}
-				closeLabel={t(kernelMessage("client.collections.reviews.close"))}
-			/>
-		) : null;
+	const slow = useSlowWait(header.isPending);
+	if (header.isPending && !slow) {
+		return null;
 	}
-	return (
+	const step = header.data ? (
 		<Dialog
 			size="lg"
 			onClose={close}
@@ -84,7 +79,16 @@ export function CollectionReviewScreen(props: {
 				}}
 			/>
 		</Dialog>
+	) : (
+		<CollectionLoadDialog
+			onClose={close}
+			onRetry={header.refetch}
+			status={loadStatus(header)}
+			title={t(kernelMessage("client.collections.reviews.title"))}
+			closeLabel={t(kernelMessage("client.collections.reviews.close"))}
+		/>
 	);
+	return <DialogFlow>{step}</DialogFlow>;
 }
 
 const initialCursor: string | undefined = undefined;

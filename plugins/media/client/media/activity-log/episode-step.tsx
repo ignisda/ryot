@@ -101,7 +101,7 @@ export function EpisodeStep(props: EpisodeStepProps) {
 				</StatusMessage>
 			) : null}
 			{earlier.status === "loading" ? (
-				<StatusMessage tone="pending" className="sr-only">
+				<StatusMessage tone="pending" className={props.backfill ? undefined : "sr-only"}>
 					{text("log.episodes.earlier-loading")}
 				</StatusMessage>
 			) : null}

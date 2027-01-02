@@ -43,6 +43,11 @@ export function EntityPickPanel(props: EntityPickPanelProps) {
 	const [debouncedQuery, setDebouncedQuery] = useState(query);
 	useSearchDebounce(query === debouncedQuery ? undefined : query, () => setDebouncedQuery(query));
 	const trimmed = query.trim();
+	const imports = useProviderEntityImports({
+		showImported: false,
+		onImported: props.onSelect,
+		importEntity: props.importEntity,
+	});
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -70,6 +75,7 @@ export function EntityPickPanel(props: EntityPickPanelProps) {
 				/>
 				{selected === undefined || debouncedQuery.trim() === "" ? null : (
 					<PickerProviderResults
+						imports={imports}
 						provider={selected}
 						search={props.search}
 						query={debouncedQuery}
@@ -98,21 +104,17 @@ export function EntityPickPanel(props: EntityPickPanelProps) {
 }
 
 function PickerProviderResults(
-	props: { readonly query: string; readonly provider: ProviderSearchSummary } & Pick<
-		EntityPickPanelProps,
-		"search" | "onSelect" | "importEntity" | "loadMaterialized"
-	>,
+	props: Pick<EntityPickPanelProps, "search" | "onSelect" | "importEntity" | "loadMaterialized"> & {
+		readonly query: string;
+		readonly provider: ProviderSearchSummary;
+		readonly imports: ReturnType<typeof useProviderEntityImports>;
+	},
 ) {
 	const t = useT();
 	const providerName = t(props.provider.providerName);
 	const pagination = useProviderSearch(props.search, {
 		query: props.query,
 		providerId: props.provider.providerId,
-	});
-	const imports = useProviderEntityImports({
-		showImported: false,
-		onImported: props.onSelect,
-		importEntity: props.importEntity,
 	});
 	return (
 		<section
@@ -126,7 +128,7 @@ function PickerProviderResults(
 			<h3 className="text-body font-semibold text-text">{providerName}</h3>
 			<ProviderSearchResults
 				{...props}
-				{...imports}
+				{...props.imports}
 				pagination={pagination}
 				query={pagination.shownInput?.query ?? props.query}
 			/>

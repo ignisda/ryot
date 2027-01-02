@@ -30,14 +30,15 @@ import {
 import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
 
+import { CollectionLoadDialog, loadStatus } from "#/modules/collections/collection-load-dialog";
 import { type ChosenCollection, CollectionPicker } from "#/modules/collections/collection-picker";
-import { CollectionUnavailableDialog } from "#/modules/collections/collection-unavailable-dialog";
 import {
 	hasMembershipFields,
 	MembershipFields,
 	membershipSchema,
 	useMembershipForm,
 } from "#/modules/collections/membership-fields";
+import { useSlowWait } from "#/modules/ui/use-slow-wait";
 
 type MembershipTarget = { readonly entityId: EntityId; readonly collectionId: EntityId };
 
@@ -120,6 +121,7 @@ export function AddToCollection(props: {
 	);
 	const header = details.data?.header;
 	const missing = details.data !== undefined && !header;
+	const slow = useSlowWait(picking ? target.isPending : details.isPending);
 	const returnToCollections = () => {
 		setPicking(true);
 		setCollectionId(undefined);
@@ -174,10 +176,10 @@ export function AddToCollection(props: {
 			if (form !== undefined) {
 				return form;
 			}
-			return details.isError || missing ? (
-				<CollectionUnavailableDialog
-					failed={details.isError}
+			return details.isError || missing || slow ? (
+				<CollectionLoadDialog
 					onRetry={details.refetch}
+					status={loadStatus(details)}
 					onClose={returnToCollections}
 					closeLabel={t(kernelMessage("common.action.close"))}
 					title={t(kernelMessage("client.collections.load.title"))}
@@ -185,7 +187,15 @@ export function AddToCollection(props: {
 			) : null;
 		}
 		if (target.isPending) {
-			return null;
+			return slow ? (
+				<CollectionLoadDialog
+					onClose={close}
+					status="loading"
+					onRetry={target.refetch}
+					title={t(kernelMessage("client.collections.picker.title"))}
+					closeLabel={t(kernelMessage("client.collections.picker.close"))}
+				/>
+			) : null;
 		}
 		let failure;
 		if (add.error) {

@@ -85,7 +85,11 @@ type RunFrameProps = {
 
 /** The screen holds its own place: with the run as the history listed it, or else in its shape. */
 function ImportRunPending() {
-	return <ImportRunRoute />;
+	return <ImportRunScreen loading />;
+}
+
+function ImportRunRoute() {
+	return <ImportRunScreen loading={false} />;
 }
 
 function ImportRunLoaderError() {
@@ -187,7 +191,7 @@ function IntegrationRunFrame(props: RunFrameProps & { readonly integrationId: st
 	);
 }
 
-function ImportRunRoute() {
+function ImportRunScreen({ loading }: { readonly loading: boolean }) {
 	const formatters = useFormatters();
 	const stepBack = useStepBack();
 	const navigate = Route.useNavigate();
@@ -318,15 +322,17 @@ function ImportRunRoute() {
 	let body: ReactNode;
 	if (state !== undefined) {
 		body = (
-			<ImportRunView
-				state={state}
-				onRetry={detail.refetch}
-				onDownloadIssues={handleDownloadIssues}
-				downloadIssuesFailed={issueDownload?.runId === runId && issueDownload.status === "failed"}
-				isDownloadingIssues={
-					issueDownload?.runId === runId && issueDownload.status === "downloading"
-				}
-			/>
+			<div inert={loading} className="contents">
+				<ImportRunView
+					state={state}
+					onRetry={detail.refetch}
+					onDownloadIssues={handleDownloadIssues}
+					downloadIssuesFailed={issueDownload?.runId === runId && issueDownload.status === "failed"}
+					isDownloadingIssues={
+						issueDownload?.runId === runId && issueDownload.status === "downloading"
+					}
+				/>
+			</div>
 		);
 	} else if (detail.isPending) {
 		body = <ImportRunSkeleton />;
@@ -343,6 +349,7 @@ function ImportRunRoute() {
 					<MenuButton
 						trigger="bar"
 						items={menuItems}
+						disabled={loading}
 						triggerRef={menuTrigger}
 						label={t(kernelMessage("client.route.settings.import-run.actions"))}
 					/>

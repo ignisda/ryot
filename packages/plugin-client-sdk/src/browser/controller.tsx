@@ -210,7 +210,7 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 	const shownFilter = shown.filter ?? undefined;
 	const shownSort = selectedSorting(sortChoices, shown.sortChoice);
 	const selecting = useEntitySelection(
-		JSON.stringify([identity, result.pages[0]?.pageInfo.sourceRevisions]),
+		JSON.stringify([shown.identity, result.pages[0]?.pageInfo.sourceRevisions]),
 	);
 	const bulkRun = useBulkRun(selecting);
 	const staleCollection = result.stale;
@@ -385,16 +385,16 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 	if (selection !== undefined && (selectionActive || bulkRun.status !== undefined)) {
 		floatingAction = (
 			<BrowserSelectionBar
-				key={identity}
 				hasMore={hasMore}
 				bulkRun={bulkRun}
 				source={selection}
+				key={shown.identity}
 				selecting={selecting}
 				knownMatching={knownMatching}
 				safeAreaBottom={safeAreaBottom}
 				selection={selecting.selection ?? emptySelection}
-				controls={{ searchText, filter: filter ?? null }}
 				loadedIds={current.items.map(({ entityId }) => entityId)}
+				controls={{ filter: shown.filter, searchText: shown.searchText }}
 			/>
 		);
 	} else if (compact && add && !empty) {

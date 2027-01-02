@@ -157,10 +157,11 @@ export function MediaSummaryHeader(props: MediaSummaryHeaderProps) {
 		/>
 	);
 	const inlineFacts = detail.facts.filter((fact) => fact.inline === true);
-	const scale = useUserPreferences().data?.ratingScale;
+	const preferences = useUserPreferences();
+	const scale = preferences.data?.ratingScale;
 	const rating = detail.userRating ?? null;
 	const labelledFacts: readonly MediaLabelledFact[] = [
-		...(rating === null
+		...(rating === null || (scale === undefined && preferences.isError)
 			? []
 			: [
 					{

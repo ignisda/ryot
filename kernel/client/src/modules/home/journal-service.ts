@@ -1,5 +1,4 @@
 import type { ContractRequest } from "@ryot-io/contract/client";
-import type { JournalMoment } from "@ryot-io/contract/modules/applications/history";
 import { Effect } from "effect";
 
 import {
@@ -21,7 +20,6 @@ export const recentMomentsQuery = defineKernelQuery(
 	({ hostServices }) =>
 		runHostGroup(hostServices, "applications", (group) => group.journal()).pipe(
 			Effect.map(({ recent }) => recent),
-			Effect.orElseSucceed((): readonly JournalMoment[] => []),
 		),
 	{ cancelOnUnmount: true },
 );

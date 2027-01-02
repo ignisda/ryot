@@ -11,15 +11,22 @@ export const revealOffset = (
 		? target.top - band.top
 		: Math.max(0, target.bottom - band.bottom);
 
+const held = new WeakSet<HTMLElement>();
+
 /**
  * Safari on a phone pans the whole page to a field its keyboard will cover. The shell makes room for
  * the keyboard instead, so the page would slide up and back down. Safari looks at where the field is
  * right after focus, so for that moment, before anything is drawn, the field is out of its way.
  */
 const holdPage = (field: HTMLElement) => {
+	if (held.has(field)) {
+		return;
+	}
 	const { transform } = field.style;
+	held.add(field);
 	field.style.transform = "translateY(-200vh)";
 	requestAnimationFrame(() => {
+		held.delete(field);
 		field.style.transform = transform;
 	});
 };

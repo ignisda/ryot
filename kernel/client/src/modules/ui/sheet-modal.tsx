@@ -132,6 +132,7 @@ function useResizeMotion(id: string, size: keyof typeof sizes) {
 	const from = useRef<{ readonly classes: string; readonly box: ReturnType<typeof boxOf> }>(
 		undefined,
 	);
+	const playing = useRef<Animation>(undefined);
 	useLayoutEffect(() => {
 		shown.current = size;
 		const element = document.getElementById(id);
@@ -148,7 +149,12 @@ function useResizeMotion(id: string, size: keyof typeof sizes) {
 		// Both boxes are measured on screen, and an animation can't take an element out of the flow.
 		element.style.position = "fixed";
 		const motion = element.animate([start.box, end], { duration: 180, easing: "ease-out" });
-		const release = () => element.style.removeProperty("position");
+		playing.current = motion;
+		const release = () => {
+			if (playing.current === motion) {
+				element.style.removeProperty("position");
+			}
+		};
 		motion.addEventListener("finish", release, { once: true });
 		motion.addEventListener("cancel", release, { once: true });
 	});
