@@ -14,6 +14,7 @@ import { useEdge, useShellChrome } from "#/modules/shell/authenticated-shell-con
 
 type AppScreenProps = {
 	readonly title: Text;
+	readonly active?: boolean;
 	readonly meta?: ReactNode;
 	readonly dock?: ReactNode;
 	readonly followEnd?: string;
@@ -75,13 +76,12 @@ export function AppScreen(props: AppScreenProps) {
 	const contentRef = useRef<HTMLDivElement>(null);
 	useFollowEnd(scrollRootRef, contentRef, props.followEnd);
 	const leading = useScreenLeadingControl(props.backFallbackHref);
-	usePageTitle(props.title);
+	const active = props.active ?? true;
 
 	const screen = (
 		<ScreenFrame
 			meta={props.meta}
 			hero={props.hero}
-			leading={leading}
 			width={props.width}
 			title={props.title}
 			compact={edge.compact}
@@ -90,6 +90,7 @@ export function AppScreen(props: AppScreenProps) {
 			scrollRootRef={scrollRootRef}
 			barActions={props.barActions}
 			safeAreaTop={chrome.safeAreaTop}
+			leading={active ? leading : undefined}
 		>
 			{props.children}
 		</ScreenFrame>
@@ -97,10 +98,11 @@ export function AppScreen(props: AppScreenProps) {
 	const frame = props.followEnd === undefined ? screen : <div ref={contentRef}>{screen}</div>;
 
 	return (
-		<ActiveScreenContext.Provider value={true}>
+		<ActiveScreenContext.Provider value={active}>
+			{active && <ScreenTitle title={props.title} />}
 			{props.dock === undefined ? (
 				<main
-					{...mainContentProps}
+					{...(active ? mainContentProps : {})}
 					ref={scrollRootRef}
 					className="ui-scroll-end h-full overflow-y-auto bg-bg"
 				>
@@ -109,7 +111,7 @@ export function AppScreen(props: AppScreenProps) {
 			) : (
 				<div className="flex h-full min-h-0 flex-col bg-bg">
 					<main
-						{...mainContentProps}
+						{...(active ? mainContentProps : {})}
 						ref={scrollRootRef}
 						className="min-h-0 flex-1 overflow-y-auto pb-4"
 					>
@@ -128,4 +130,9 @@ export function AppScreen(props: AppScreenProps) {
 			)}
 		</ActiveScreenContext.Provider>
 	);
+}
+
+function ScreenTitle({ title }: { readonly title: Text }) {
+	usePageTitle(title);
+	return null;
 }

@@ -186,6 +186,7 @@ it.live("continues a title from Home and remembers it without a tracker in the n
 		yield* page.getByRole("list", { name: "Recently" }).getByText("Watched 40%").waitFor();
 		const sections = page.locator('iframe[title="Home plugin"]').contentFrame();
 		yield* sections.locator('[role="progressbar"][aria-valuenow="40"]').waitFor();
+		const loaded = yield* sections.locator("body").evaluate(() => performance.timeOrigin);
 		const home = page.locator("main");
 		yield* home.evaluate((main) => main.scrollTo(0, 0));
 		yield* sections.getByRole("link", { name: `Open ${name}` }).hover();
@@ -196,6 +197,10 @@ it.live("continues a title from Home and remembers it without a tracker in the n
 		);
 		yield* sections.getByRole("link", { name: `Open ${name}` }).click();
 		yield* page.waitForURL((url) => url.pathname === "/e/" + movie.entityId);
+		yield* page.goBack();
+		yield* page.waitForURL((url) => url.pathname === "/home");
+		yield* sections.locator('[role="progressbar"][aria-valuenow="40"]').waitFor();
+		expect(yield* sections.locator("body").evaluate(() => performance.timeOrigin)).toBe(loaded);
 		const current = yield* apps.arrangement();
 		yield* apps.replaceSelection({
 			payload: {

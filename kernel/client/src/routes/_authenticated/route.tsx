@@ -13,6 +13,7 @@ import { protectedRouteGuard } from "#/modules/auth/route-gates";
 import { AuthService } from "#/modules/auth/service";
 import { EntitlementsProvider } from "#/modules/entitlements/context";
 import { loadEntitlements } from "#/modules/entitlements/service";
+import { HomeHost } from "#/modules/home/home-host";
 import { AuthenticatedMessages } from "#/modules/i18n/authenticated-messages";
 import { usePageTitle } from "#/modules/navigation/page-title";
 import { mainContentProps } from "#/modules/navigation/skip-link";
@@ -137,6 +138,7 @@ function AuthenticatedLayout() {
 						<AuthenticatedShell>
 							<ClientPageDocumentHost>
 								<Outlet />
+								<HomeHost />
 							</ClientPageDocumentHost>
 							{ownSession && <WhatsNew />}
 							{ownSession && <UsageScreens />}
