@@ -84,11 +84,14 @@ const findTmdbEpisode = Effect.fnUntraced(function* (
 	return null;
 });
 
-const findTmdbShowByTvdbEpisode = Effect.fnUntraced(function* (
+export const findTmdbShowByTvdbEpisode = Effect.fnUntraced(function* (
 	host: TvdbHost,
 	access: TmdbAccess,
-	tvdbId: string,
+	tvdbId: string | undefined,
 ) {
+	if (!tvdbId) {
+		return null;
+	}
 	const seriesId = yield* findTvdbSeriesId(host, tvdbId);
 	if (seriesId === null) {
 		return null;
@@ -98,8 +101,9 @@ const findTmdbShowByTvdbEpisode = Effect.fnUntraced(function* (
 	return showId ? { showId } : null;
 });
 
-export const searchTmdbShow = Effect.fnUntraced(function* (
-	host: TvdbHost,
+/** Finds an episode using TMDB alone: by its other IDs, or by its TMDB ID in the series' seasons. */
+export const searchTmdbEpisode = Effect.fnUntraced(function* (
+	host: TmdbHost,
 	access: TmdbAccess,
 	episode: WantedEpisode,
 ) {
@@ -128,7 +132,16 @@ export const searchTmdbShow = Effect.fnUntraced(function* (
 			}
 		}
 	}
-	return episode.ids.tvdb ? yield* findTmdbShowByTvdbEpisode(host, access, episode.ids.tvdb) : null;
+	return null;
+});
+
+export const searchTmdbShow = Effect.fnUntraced(function* (
+	host: TvdbHost,
+	access: TmdbAccess,
+	episode: WantedEpisode,
+) {
+	const found: null | FoundEpisode = yield* searchTmdbEpisode(host, access, episode);
+	return found ?? (yield* findTmdbShowByTvdbEpisode(host, access, episode.ids.tvdb));
 });
 
 const encodeKey = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)));

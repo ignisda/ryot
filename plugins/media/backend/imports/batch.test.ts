@@ -252,7 +252,12 @@ it.live(
 		}),
 );
 
-const watchedEpisode = (operationId: string, tvdb: string, episodeNumber: number) => ({
+const watchedEpisode = (
+	operationId: string,
+	tvdb: string,
+	episodeNumber: number,
+	ids: { tmdb?: string } = {},
+) => ({
 	operationId,
 	properties: {},
 	sourceItemIndex: 0,
@@ -263,7 +268,7 @@ const watchedEpisode = (operationId: string, tvdb: string, episodeNumber: number
 		episodeNumber,
 		seasonNumber: 1,
 		type: "show" as const,
-		identity: { ids: { tvdb } },
+		identity: { ids: { ...ids, tvdb } },
 	},
 });
 const watchedShow = (
@@ -271,10 +276,11 @@ const watchedShow = (
 	externalId: string,
 	events: ReturnType<typeof watchedEpisode>[],
 	providerSlug = "show.tmdb",
+	collectionMemberships: { collectionName: string }[] = [],
 ) => ({
 	events,
 	itemIndex,
-	collectionMemberships: [],
+	collectionMemberships,
 	entityRef: {
 		externalId,
 		providerSlug,
@@ -293,11 +299,11 @@ it.live("files plays under the show their episode IDs belong to, and keeps the r
 		);
 		const input: typeof MediaImportAdapterBatch.Type = {
 			failures: [],
-			totalItems: 3,
+			totalItems: 5,
 			shortVideos: [],
 			recordedCopies: [],
 			entityGroups: [
-				watchedShow(0, "1", [watchedEpisode("moved", "700", 1)]),
+				watchedShow(0, "1", [watchedEpisode("moved", "700", 1, { tmdb: "stale" })]),
 				watchedShow(1, "1", [
 					watchedEpisode("moved-too", "700", 1),
 					watchedEpisode("stays", "unlinked", 2),
@@ -305,6 +311,9 @@ it.live("files plays under the show their episode IDs belong to, and keeps the r
 				]),
 				watchedShow(2, "3", many),
 				watchedShow(3, "4", [watchedEpisode("on-tvdb", "700", 5)], "show.tvdb"),
+				watchedShow(4, "1", [watchedEpisode("collected", "700", 1)], "show.tmdb", [
+					{ collectionName: "Favorites" },
+				]),
 			],
 		};
 		const lookups: number[] = [];
@@ -382,8 +391,8 @@ it.live("files plays under the show their episode IDs belong to, and keeps the r
 				journal.push({ request, value: { chunkHandles: ["chunk"] } });
 			}
 		}
-		expect(lookups).toEqual([20, 5]);
-		expect(populated).toEqual([["1", "1", "3", "4"], ["2"]]);
+		expect(lookups).toEqual([20, 6]);
+		expect(populated).toEqual([["1", "1", "3", "4", "1"], ["2"]]);
 		assert(written);
 		expect(written.failures.map(({ operationId }) => operationId)).toEqual(["missing"]);
 		expect(written.populationResults).toMatchObject([
@@ -391,10 +400,11 @@ it.live("files plays under the show their episode IDs belong to, and keeps the r
 			{ entityId: "show-1" },
 			{ entityId: "show-3" },
 			{ entityId: "show-4" },
+			{ entityId: "show-1" },
 		]);
 		expect(
 			written.entityGroups.map(({ entityRef }) => importEntityRefIdentifier(entityRef)),
-		).toEqual(["2", "1", "3", "4"]);
+		).toEqual(["2", "1", "3", "4", "1"]);
 		expect(
 			written.entityGroups
 				.slice(0, 2)
@@ -402,6 +412,7 @@ it.live("files plays under the show their episode IDs belong to, and keeps the r
 		).toEqual(["found", "found", "show-1-2"]);
 		expect(written.entityGroups[2]?.events).toHaveLength(21);
 		expect(written.entityGroups[3]?.events[0]?.subjectEntityId).toBe("tvdb-episode");
+		expect(written.entityGroups[4]?.events[0]?.subjectEntityId).toBe("found");
 	}),
 );
 

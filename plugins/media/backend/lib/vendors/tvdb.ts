@@ -8,7 +8,7 @@ import { languageCodeForIso6393 } from "@ryot-io/plugin-kit/languages";
 import type { CreditRoleCode } from "../../../shared/credit-roles";
 import { isCreditInventoryArray } from "../credit-inventory";
 import { MediaSandboxError } from "../failures";
-import { cacheBestEffort } from "../host";
+import { cacheBestEffort, isNotFound } from "../host";
 import { normalizePlainDescription } from "../plain-description";
 import { recordsValue, type UnknownRecord } from "../records";
 import { remoteImages } from "../remote-images";
@@ -177,8 +177,8 @@ export const findTvdbSeriesId = Effect.fnUntraced(function* (host: TvdbHost, epi
 		host,
 		`/episodes/${encodeURIComponent(episodeId)}`,
 		undefined,
-		{ allowMissing: true, apiKey: Effect.succeed(apiKey) },
-	);
+		{ allowMissing: false, apiKey: Effect.succeed(apiKey) },
+	).pipe(Effect.catchIf(isNotFound, () => Effect.succeed(null)));
 	const seriesId = numberValue(asRecord(response?.["data"])?.["seriesId"]);
 	return seriesId === null ? null : String(seriesId);
 });

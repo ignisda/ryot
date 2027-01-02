@@ -445,6 +445,29 @@ describe("Jellyfin episode show resolution", () => {
 		}),
 	);
 
+	it.live("asks TVDB again after it was unavailable", () =>
+		Effect.gen(function* () {
+			const cache = new Map<string, JsonValue>();
+			const routes: Record<string, Route> = {
+				"/3/search/tv?query=Babylon+5": { results: [] },
+				"/3/find/19541?external_source=tvdb_id": { tv_episode_results: [] },
+				"/3/find/70726?external_source=tvdb_id": { tv_results: [{ id: 2426 }] },
+				"/3/find/tt0517686?external_source=imdb_id": { tv_episode_results: [] },
+			};
+			const failed = yield* runJellyfin(officialEpisode, {}, jellyfinLookupHost(routes, cache));
+			expect(failed.failures[0]?.stage).toBe("provider_resolution");
+			const found = yield* runJellyfin(
+				officialEpisode,
+				{},
+				jellyfinLookupHost(
+					{ ...routes, "/v4/episodes/19541": { data: { seriesId: 70726 } } },
+					cache,
+				),
+			);
+			expect(found.entityGroups[0]?.entityRef).toMatchObject({ externalId: "2426" });
+		}),
+	);
+
 	it.live("verifies title search results against the TMDB episode ID", () =>
 		Effect.gen(function* () {
 			const result = yield* runJellyfin(
@@ -471,7 +494,10 @@ describe("Jellyfin episode show resolution", () => {
 				payload,
 				{},
 				jellyfinLookupHost(
-					{ "/3/find/19541?external_source=tvdb_id": { tv_episode_results: [] } },
+					{
+						"/v4/episodes/19541": notFound,
+						"/3/find/19541?external_source=tvdb_id": { tv_episode_results: [] },
+					},
 					cache,
 				),
 			);

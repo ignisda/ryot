@@ -13,6 +13,7 @@ import {
 	inArray,
 	join,
 	jsonPath,
+	MAX_PAGE_ROWS,
 	or,
 	parameters,
 	type PluginExecutionRequest,
@@ -73,7 +74,7 @@ const showEpisodeCandidatesRecipe = (() => {
 		map: ({ episodes }) => Result.succeed(episodes.items),
 		queries: {
 			episodes: selectedRows(episode, {
-				limit: 100,
+				limit: MAX_PAGE_ROWS,
 				orderBy: [ascending(column(episode, "id"))],
 				joins: [
 					join(

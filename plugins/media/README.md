@@ -509,7 +509,8 @@ title when the source dates them.
 webhook deliveries. An unconfirmed episode of a TMDB show is looked up by its IMDb or TVDB ID
 (`import.find-episodes`, 20 per activity because a script may make 50 requests). TMDB's answer also
 decides the show, which is populated when Ryot lacks it, and a group whose episodes all moved follows
-them. An episode TMDB names but Ryot lacks stays unmatched; one TMDB doesn't know keeps the guess.
+them unless it also monitors its own show or puts it in a collection. An episode TMDB names but Ryot
+lacks stays unmatched; one TMDB doesn't know keeps the guess.
 
 Every editable media/group/creator/child schema declares `/<schema>/new`, `/<schema>/$entityId/edit`,
 and a manifest `editor` generated from `shared/media-entity-editors.ts`. Media and group editors own

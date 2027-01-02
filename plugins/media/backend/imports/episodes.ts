@@ -46,13 +46,13 @@ const episodeRef = (
 	return { ...title, index, kind: type, podcastEntityId: parentEntityId };
 };
 
-/** The other providers' IDs to find an episode by, when TMDB files its show and its own ID is unknown. */
+/** The other providers' IDs to find an episode of a TMDB show by. */
 const episodeToFind = (index: number, parent: ResolvedRef, episode: ImportEpisodeRef): ToFind[] => {
 	if (parent.providerSlug !== TMDB_SHOW || !("identity" in episode) || !episode.identity) {
 		return [];
 	}
-	const { tmdb, ...ids } = episode.identity.ids;
-	return tmdb === undefined && (ids.imdb ?? ids.tvdb) !== undefined ? [{ ...ids, index }] : [];
+	const { tmdb: _tmdb, ...ids } = episode.identity.ids;
+	return (ids.imdb ?? ids.tvdb) === undefined ? [] : [{ ...ids, index }];
 };
 
 /** The episodes to find for the events and copies of titles Ryot has. */
@@ -101,11 +101,13 @@ type EpisodeSteps<Resolving, Finding, Populating> = {
 	) => Step<Resolving, typeof ResolveEpisodesOutput.Type>;
 };
 
-/** The one show all of a group's episodes were found in. */
+/** The one show all of a group's episodes were found in, unless the group also files its own show. */
 const foundShow = (
 	group: MediaImportBatchEntityGroup,
 	foundIn: readonly (string | undefined)[],
 ): string | undefined =>
+	!group.monitored &&
+	group.collectionMemberships.length === 0 &&
 	foundIn.length === group.events.length + (group.copies?.length ?? 0) &&
 	foundIn.every((showId) => showId === foundIn[0])
 		? foundIn[0]

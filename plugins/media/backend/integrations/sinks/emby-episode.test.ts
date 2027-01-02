@@ -39,11 +39,12 @@ const lookupHost = (
 	routes: Record<string, JsonValue> = {},
 	cache = new Map<string, JsonValue>(),
 	requests: string[] = [],
+	config: Record<string, string> = {},
 ): LookupHost =>
 	defineSandboxTestHost(manifest, {
 		log: () => hostSuccess(null),
 		getCachedValue: (key) => hostSuccess(cache.get(key) ?? null),
-		getPluginConfig: () => hostSuccess({ tmdbAccessToken: "test-token" }),
+		getPluginConfig: () => hostSuccess({ ...config, tmdbAccessToken: "test-token" }),
 		setCachedValue: (key, value) => {
 			cache.set(key, value);
 			return hostSuccess(null);
@@ -258,6 +259,26 @@ describe("Emby episode show resolution", () => {
 					expect(result.failures[0]?.stage).toBe("provider_resolution");
 				}
 			}),
+	);
+
+	it.effect("finds an episode by name without asking TVDB", () =>
+		Effect.gen(function* () {
+			const result = yield* parseEmby(
+				{ ...episode, Item: { ...episode.Item, ProviderIds: { Tvdb: "888" } } },
+				lookupHost(
+					{
+						"/3/find/888?external_source=tvdb_id": { tv_episode_results: [] },
+						"/3/search/tv?query=Show": { results: [{ id: 101, name: "Show" }] },
+						"/3/tv/101/season/1": { episodes: [{ name: "Episode", episode_number: 2 }] },
+					},
+					new Map(),
+					[],
+					{ tvdbApiKey: "refused" },
+				),
+			);
+			expect(result.failures).toEqual([]);
+			expect(result.entityGroups[0]?.entityRef).toMatchObject({ externalId: "101" });
+		}),
 	);
 
 	it.effect("scopes name-only cache entries by episode identity", () =>
