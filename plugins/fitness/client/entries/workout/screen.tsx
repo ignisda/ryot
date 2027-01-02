@@ -8,7 +8,7 @@ import {
 	useRyotQuery,
 } from "@ryot-io/plugin-client-sdk/react";
 import { PluginScreenFrame } from "@ryot-io/plugin-client-sdk/screen";
-import { Button, StatusMessage } from "@ryot-io/plugin-ui-sdk";
+import { Button, Skeleton, StatusMessage } from "@ryot-io/plugin-ui-sdk";
 import clsx from "clsx";
 import { useMemo } from "react";
 
@@ -108,19 +108,41 @@ export function WorkoutDetailsView(props: {
 	);
 }
 
+function WorkoutSkeleton() {
+	const { compact } = useRyotViewport();
+	const text = useFitnessMessages();
+	return (
+		<div
+			role="status"
+			aria-label={text("client.workout.loading")}
+			className={clsx("mx-auto flex w-full max-w-6xl flex-col", compact ? "gap-5" : "gap-7")}
+		>
+			<div className="grid gap-3">
+				<Skeleton className="h-9 w-3/5 max-w-80" />
+				<Skeleton className="h-4 w-4/5 max-w-96" />
+				<Skeleton className="h-9 rounded-pill pointer-coarse:h-11" />
+			</div>
+			<Skeleton className={clsx("rounded-lg", compact ? "h-56" : "h-32")} />
+			<Skeleton className="h-34 rounded-lg" />
+			<Skeleton className="h-64 rounded-lg" />
+		</div>
+	);
+}
+
 function WorkoutDetailsScreen(props: { readonly entityId: string }) {
 	const result = useRyotQuery(workoutDetailsQuery, props);
 	const comparisons = useRyotQuery(workoutDetailsComparisonsQuery, props);
 	return (
 		<WorkoutProcessing workoutId={props.entityId}>
 			<PluginScreenFrame hideTitle title={result.data?.name ?? null}>
-				<DisplayPreferences>
+				<DisplayPreferences fallback={<WorkoutSkeleton />}>
 					{(context) => (
 						<WorkoutDetailsBody
 							result={result}
 							proAvailable={context.pro}
 							settings={context.settings}
 							comparisons={comparisons.data}
+							comparing={comparisons.isPending}
 						/>
 					)}
 				</DisplayPreferences>
@@ -130,6 +152,7 @@ function WorkoutDetailsScreen(props: { readonly entityId: string }) {
 }
 
 function WorkoutDetailsBody(props: {
+	readonly comparing: boolean;
 	readonly proAvailable: boolean;
 	readonly result: RyotQueryResult<null | WorkoutDetails>;
 	readonly comparisons: undefined | readonly WorkoutDetailComparison[];
@@ -138,7 +161,7 @@ function WorkoutDetailsBody(props: {
 	const text = useFitnessMessages();
 	const { result } = props;
 	const workout = result.data;
-	if (workout !== undefined && workout !== null) {
+	if (workout !== undefined && workout !== null && !props.comparing) {
 		return (
 			<WorkoutDetailsView
 				workout={workout}
@@ -158,9 +181,9 @@ function WorkoutDetailsBody(props: {
 			</div>
 		);
 	}
-	return (
-		<StatusMessage tone="pending">
-			{workout === null ? text("client.workout.missing") : text("client.workout.loading")}
-		</StatusMessage>
+	return workout === null ? (
+		<StatusMessage tone="pending">{text("client.workout.missing")}</StatusMessage>
+	) : (
+		<WorkoutSkeleton />
 	);
 }

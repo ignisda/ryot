@@ -264,11 +264,11 @@ export function AssistantConversation(props: {
 				{deleting ? (
 					<DestructiveConfirmation
 						triggerRef={menuTrigger}
-						pending={remove.isPending}
 						onClose={() => setDeleting(false)}
 						pendingLabel={t(kernelMessage("common.status.deleting"))}
 						title={t(kernelMessage("client.assistant.thread.delete-title"))}
 						detail={t(kernelMessage("client.assistant.thread.delete-detail"))}
+						pending={remove.status === "pending" || remove.status === "success"}
 						actionLabel={t(kernelMessage("client.assistant.thread.delete-action"))}
 						errorMessage={
 							remove.error === null ? undefined : t(assistantFailureMessage(remove.error))

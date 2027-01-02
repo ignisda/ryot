@@ -1,3 +1,5 @@
+export const THEME_PREFERENCE_KEY = "ryot:theme";
+
 const THEME_PREFERENCES = ["light", "dark", "system"] as const;
 
 export type ThemePreference = (typeof THEME_PREFERENCES)[number];

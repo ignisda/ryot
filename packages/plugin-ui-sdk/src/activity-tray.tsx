@@ -4,11 +4,12 @@ import { useT } from "@ryot-io/i18n/react";
 import type { Text } from "@ryot-io/i18n/text";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import clsx from "clsx";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { Button, IconButton } from "./button";
 import { AppIcon } from "./icon";
 import { QuickRating } from "./rating";
+import { prefersReducedMotion } from "./reduced-motion";
 import { TextField } from "./text-field";
 
 export type ActivityTrayEntry = {
@@ -73,6 +74,8 @@ export type ActivityTrayProps = {
 	/** The screen edge a compact tray keeps to, and how far it stays from it. */
 	readonly edge: { readonly inset: number; readonly side: "top" | "bottom" };
 };
+
+type Edge = ActivityTrayProps["edge"];
 
 /** What keeps an entry waiting: it goes on until none of these is left. */
 type Hold = "focus" | "picking" | "pointer";
@@ -153,8 +156,31 @@ function FollowUps(props: {
 	);
 }
 
+/** Entries change edges out of sight: there is no way across that doesn't pass over the screen. */
+const useSettledEdge = (edge: Edge, tray: RefObject<null | HTMLElement>): Edge => {
+	const { side, inset } = edge;
+	const [settled, setSettled] = useState(edge);
+	const moves = settled.side !== side;
+	useLayoutEffect(() => {
+		const element = tray.current;
+		// jsdom has no animations.
+		if (!moves || element === null || !("animate" in element)) {
+			return undefined;
+		}
+		const isSeen = element.querySelector("article") !== null && !prefersReducedMotion();
+		const fade = element.animate({ opacity: 0 }, { fill: "forwards", duration: isSeen ? 100 : 0 });
+		fade.addEventListener("finish", () => {
+			setSettled({ side, inset });
+			element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: isSeen ? 150 : 0 });
+		});
+		return () => fade.cancel();
+	}, [side, inset, moves, tray]);
+	return moves ? settled : edge;
+};
+
 function ActivityToasts(props: ActivityTrayProps) {
-	const { side, inset } = props.edge;
+	const tray = useRef<HTMLDivElement>(null);
+	const { side, inset } = useSettledEdge(props.edge, tray);
 	const { add, close, update, toasts } = BaseToast.useToastManager<ActivityTrayEntry>();
 	const entries = useRef(props.entries);
 	const shown = useRef(new Map<string, number | undefined>());
@@ -188,6 +214,7 @@ function ActivityToasts(props: ActivityTrayProps) {
 	}, [add, close, update, props.entries]);
 	return (
 		<BaseToast.Viewport
+			ref={tray}
 			aria-live="off"
 			render={<section />}
 			aria-label={props.label}

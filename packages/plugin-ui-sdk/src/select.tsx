@@ -348,7 +348,14 @@ function ChoiceCombobox<Value extends string, Multiple extends boolean>(
 			{props.clear}
 			<Combobox.Portal>
 				<ShortcutScopeContext value={overlay.scope}>
-					<Combobox.Positioner align="start" sideOffset={4} className="z-50" collisionPadding={8}>
+					<Combobox.Positioner
+						align="start"
+						sideOffset={4}
+						className="z-50"
+						collisionPadding={8}
+						// A choice can widen the trigger, which would flip an open list to its other edge.
+						collisionAvoidance={{ side: "flip", align: "shift" }}
+					>
 						<Combobox.Popup
 							initialFocus={input}
 							aria-label={props.label}

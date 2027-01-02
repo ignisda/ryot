@@ -2,17 +2,23 @@ import { formatDisplayText } from "@ryot-io/i18n/format";
 import { useFormatters, useT } from "@ryot-io/i18n/react";
 import type { Text } from "@ryot-io/i18n/text";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import { useNow, useRyotMutation, useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
+import {
+	useNow,
+	useRyotInfiniteQuery,
+	useRyotMutation,
+	useRyotQuery,
+} from "@ryot-io/plugin-client-sdk/react";
 import {
 	DestructiveConfirmation,
 	EmptyState,
 	MenuButton,
 	type MenuItem,
-	StatusMessage,
+	Skeleton,
 } from "@ryot-io/plugin-ui-sdk";
 import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import type { ImportRunDetail } from "@ryot-io/ryotql-recipes/import-runs";
+import { nextPageCursor } from "@ryot-io/ryotql/paging";
 import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -30,6 +36,7 @@ import {
 	cancelImportRunMutation,
 	deleteImportRunMutation,
 	importRunQuery,
+	importRunsQuery,
 	importSourcesQuery,
 	loadImportRun,
 } from "#/modules/imports/service";
@@ -76,6 +83,11 @@ type RunFrameProps = {
 	readonly integrationId?: string;
 };
 
+/** The screen holds its own place: with the run as the history listed it, or else in its shape. */
+function ImportRunPending() {
+	return <ImportRunRoute />;
+}
+
 function ImportRunLoaderError() {
 	const t = useT();
 	const router = useRouter();
@@ -97,14 +109,18 @@ function ImportRunLoadErrorBody(props: { readonly onRetry: () => void }) {
 	);
 }
 
-function ImportRunPending() {
+function ImportRunSkeleton() {
 	const t = useT();
 	return (
-		<ImportRunFrame title={t(kernelMessage("client.route.settings.import-run.title"))}>
-			<StatusMessage tone="pending" className="py-16 text-center text-body">
-				{t(kernelMessage("client.route.settings.import-run.loading"))}
-			</StatusMessage>
-		</ImportRunFrame>
+		<div
+			role="status"
+			aria-busy="true"
+			className="flex flex-col gap-6 pb-4"
+			aria-label={t(kernelMessage("client.route.settings.import-run.loading"))}
+		>
+			<Skeleton className="h-5 w-2/3" />
+			<Skeleton className="h-48 rounded-lg" />
+		</div>
 	);
 }
 
@@ -122,6 +138,18 @@ function ImportRunFrame(props: RunFrameProps) {
 			{props.children}
 		</SettingsFrame>
 	);
+}
+
+/** The run as the history last listed it, which only lists imports that no integration made. */
+function useListedRun(runId: string): undefined | ImportRunDetail {
+	const listed = useRyotInfiniteQuery(importRunsQuery, undefined, {
+		enabled: false,
+		initialPageParam: undefined,
+		getNextPageParam: nextPageCursor,
+		getPageInput: (_input, after: string | undefined) => after,
+	});
+	const run = listed.data?.items.find((item) => item.id === runId);
+	return run === undefined ? undefined : { run: { ...run, integrationId: null } };
 }
 
 function ImportRunNotFound() {
@@ -163,7 +191,7 @@ function ImportRunRoute() {
 	const formatters = useFormatters();
 	const stepBack = useStepBack();
 	const navigate = Route.useNavigate();
-	const { runId } = Route.useLoaderData();
+	const runId = Route.useParams().runId.trim();
 	const { scope, runtime } = Route.useRouteContext();
 	const menuTrigger = useRef<HTMLButtonElement>(null);
 	const [confirmation, setConfirmation] = useState<null | "cancel" | "delete">(null);
@@ -174,6 +202,7 @@ function ImportRunRoute() {
 	const issueDownloadController = useRef<undefined | AbortController>(undefined);
 	const t = useT();
 	const detail = useRyotQuery(importRunQuery, { runId });
+	const listedRun = useListedRun(runId);
 	const sources = useRyotQuery(importSourcesQuery);
 	const deletion = useRyotMutation(deleteImportRunMutation);
 	const cancellation = useRyotMutation(cancelImportRunMutation);
@@ -189,8 +218,9 @@ function ImportRunRoute() {
 	}
 	const displayedDetail =
 		detail.data ?? (retainedDetail?.runId === runId ? retainedDetail.detail : undefined);
-	const state = displayedDetail === undefined ? undefined : detailState(displayedDetail);
-	const integrationId = displayedDetail?.run?.integrationId ?? undefined;
+	const shownDetail = displayedDetail ?? (detail.isPending ? listedRun : undefined);
+	const state = shownDetail === undefined ? undefined : detailState(shownDetail);
+	const integrationId = shownDetail?.run?.integrationId ?? undefined;
 	const nowMs = useNow(RUN_POLL_MS);
 	const cancelPhrase = t(kernelMessage("client.route.settings.import-run.cancel-phrase"));
 	const sourceNames = importSourceNames(sources.data ?? [], t);
@@ -299,11 +329,7 @@ function ImportRunRoute() {
 			/>
 		);
 	} else if (detail.isPending) {
-		body = (
-			<StatusMessage tone="pending" className="py-16 text-center text-body">
-				{t(kernelMessage("client.route.settings.import-run.loading"))}
-			</StatusMessage>
-		);
+		body = <ImportRunSkeleton />;
 	} else {
 		body = <ImportRunLoadErrorBody onRetry={detail.refetch} />;
 	}
@@ -346,11 +372,11 @@ function ImportRunRoute() {
 			{confirmation === "delete" && run !== undefined && (
 				<DestructiveConfirmation
 					triggerRef={menuTrigger}
-					pending={deletion.isPending}
 					onConfirm={() => void confirmDelete()}
 					detail={t(importRunDeleteConfirmation())}
 					pendingLabel={t(kernelMessage("common.status.deleting"))}
 					actionLabel={t(kernelMessage("client.route.settings.delete-record"))}
+					pending={deletion.status === "pending" || deletion.status === "success"}
 					title={t(kernelMessage("client.route.settings.import-run.delete-title"))}
 					onClose={() => {
 						deletion.reset();
@@ -366,12 +392,12 @@ function ImportRunRoute() {
 			{confirmation === "cancel" && run !== undefined && (
 				<DestructiveConfirmation
 					triggerRef={menuTrigger}
-					pending={cancellation.isPending}
 					confirmationPhrase={cancelPhrase}
 					onConfirm={() => void confirmCancellation()}
 					detail={t(importRunCancelConfirmation(cancelPhrase))}
 					title={t(kernelMessage("client.route.settings.import-run.cancel-title"))}
 					pendingLabel={t(kernelMessage("client.route.settings.import-run.cancelling"))}
+					pending={cancellation.status === "pending" || cancellation.status === "success"}
 					actionLabel={t(kernelMessage("client.route.settings.import-run.cancel-action"))}
 					onClose={() => {
 						cancellation.reset();

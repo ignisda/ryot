@@ -336,6 +336,9 @@ it.live(
 						: Effect.succeed([installation]),
 				),
 			);
+			fireEvent.click(
+				yield* Effect.promise(() => screen.findByRole("button", { name: /v\d/, expanded: false })),
+			);
 			fireEvent.change(yield* Effect.promise(() => screen.findByLabelText("Region")), {
 				target: { value: "us" },
 			});

@@ -1,18 +1,13 @@
 import { useT } from "@ryot-io/i18n/react";
 import type { Text } from "@ryot-io/i18n/text";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
-import {
-	Button,
-	DestructiveConfirmation,
-	LoadMoreButton,
-	RowGroup,
-	Skeleton,
-} from "@ryot-io/plugin-ui-sdk";
+import { Button, DestructiveConfirmation, LoadMoreButton, RowGroup } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { Effect } from "effect";
 import { type ReactNode, useRef, useState } from "react";
 
 import { LoadErrorState } from "#/modules/ui/load-error-state";
+import { RowGroupSkeleton } from "#/modules/ui/row-group-skeleton";
 
 type CredentialRow<Id extends string> = {
 	readonly id: Id;
@@ -51,21 +46,13 @@ export function CredentialList<Id extends string>(props: {
 	const t = useT();
 	const revokeTrigger = useRef<null | HTMLButtonElement>(null);
 	const [revoking, setRevoking] = useState<null | CredentialRow<Id>>(null);
+	const closeRevoking = () => {
+		props.revoke.reset();
+		setRevoking(null);
+	};
 
 	if (props.isPending) {
-		return (
-			<RowGroup aria-busy="true" aria-label={props.loadingLabel}>
-				{[0, 1].map((index) => (
-					<div key={index} className="flex items-center gap-3 px-4 py-3.5">
-						<Skeleton className="size-10 shrink-0 rounded-lg" />
-						<div className="grid flex-1 gap-2">
-							<Skeleton className="h-4 w-32" />
-							<Skeleton className="h-3 w-56" />
-						</div>
-					</div>
-				))}
-			</RowGroup>
-		);
+		return <RowGroupSkeleton leading rows={2} label={props.loadingLabel} />;
 	}
 
 	if (props.isError && props.rows.length === 0) {
@@ -123,16 +110,13 @@ export function CredentialList<Id extends string>(props: {
 			)}
 			{revoking === null ? null : (
 				<DestructiveConfirmation
+					onClose={closeRevoking}
 					triggerRef={revokeTrigger}
 					detail={props.revoke.detail}
 					pending={props.revoke.pending}
 					actionLabel={props.revoke.actionLabel}
 					pendingLabel={t(kernelMessage("client.access.credentials.revoking"))}
 					errorMessage={props.revoke.failed ? props.revoke.errorMessage : undefined}
-					onClose={() => {
-						props.revoke.reset();
-						setRevoking(null);
-					}}
 					title={t(
 						kernelMessage("client.access.credentials.revoke-title", { name: revoking.name }),
 					)}
@@ -140,9 +124,7 @@ export function CredentialList<Id extends string>(props: {
 						void Effect.runPromise(
 							props.revoke
 								.run(revoking.id)
-								.pipe(
-									Effect.match({ onFailure: () => undefined, onSuccess: () => setRevoking(null) }),
-								),
+								.pipe(Effect.match({ onSuccess: closeRevoking, onFailure: () => undefined })),
 						)
 					}
 				/>

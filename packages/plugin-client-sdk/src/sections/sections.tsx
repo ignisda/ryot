@@ -61,12 +61,22 @@ export const sectionReference = ({
 }): LocalPluginReference => ({ kind: "local", pluginId: ownerPluginId });
 
 class SectionBoundary extends Component<
-	{ readonly retry: () => void; readonly children: ReactNode },
-	{ readonly failed: boolean }
+	{
+		readonly retry: () => void;
+		readonly children: ReactNode;
+		readonly resetKey: string | undefined;
+	},
+	{ readonly failed: boolean; readonly resetKey: string | undefined }
 > {
-	override state = { failed: false };
+	override state = { failed: false, resetKey: this.props.resetKey };
 	static getDerivedStateFromError() {
 		return { failed: true };
+	}
+	static getDerivedStateFromProps(
+		{ resetKey }: { readonly resetKey: string | undefined },
+		state: { readonly resetKey: string | undefined },
+	) {
+		return resetKey === state.resetKey ? null : { resetKey, failed: false };
 	}
 	override render() {
 		return this.state.failed ? <SectionFailure retry={this.props.retry} /> : this.props.children;
@@ -93,10 +103,12 @@ type LoadedSection<Props> =
 const SectionContent = <Props extends object>({
 	props,
 	retry,
+	placeholder,
 	registration,
 }: {
 	readonly props: Props;
 	readonly retry: () => void;
+	readonly placeholder: ReactNode;
 	readonly registration: ClientSectionRegistration<Props>;
 }) => {
 	const t = useT();
@@ -128,7 +140,7 @@ const SectionContent = <Props extends object>({
 	if (loaded.state === "loading") {
 		return (
 			<div role="status" aria-label={t(kernelMessage("sdk.section.loading"))}>
-				<Skeleton className="h-44 rounded-xl" />
+				{placeholder ?? <Skeleton className="h-44 rounded-xl" />}
 			</div>
 		);
 	}
@@ -141,16 +153,26 @@ const SectionContent = <Props extends object>({
 
 export const ClientSection = <Props extends object>({
 	props,
+	resetKey,
+	placeholder,
 	registration,
 }: {
 	readonly props: Props;
+	/** A change gives a failed section another go; a working one stays mounted. */
+	readonly resetKey?: string;
+	readonly placeholder?: ReactNode;
 	readonly registration: ClientSectionRegistration<Props>;
 }) => {
 	const [attempt, setAttempt] = useState(0);
 	const retry = () => setAttempt((value) => value + 1);
 	return (
-		<SectionBoundary key={attempt} retry={retry}>
-			<SectionContent props={props} retry={retry} registration={registration} />
+		<SectionBoundary key={attempt} retry={retry} resetKey={resetKey}>
+			<SectionContent
+				props={props}
+				retry={retry}
+				placeholder={placeholder}
+				registration={registration}
+			/>
 		</SectionBoundary>
 	);
 };

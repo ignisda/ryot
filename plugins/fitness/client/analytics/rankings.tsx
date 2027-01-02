@@ -75,7 +75,11 @@ function RankingKindResults(props: {
 	const periodCaption = usePeriodCaption();
 	const format = useMetricFormat();
 	const { kind, scope } = props;
-	const result = useReportedPages(analyticsRankingQuery, { ...scope, kind });
+	const result = useReportedPages(
+		analyticsRankingQuery,
+		{ ...scope, kind },
+		{ keepPrevious: true },
+	);
 	const items = useMemo(
 		() =>
 			paginationItems(

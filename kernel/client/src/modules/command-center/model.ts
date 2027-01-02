@@ -28,6 +28,7 @@ import {
 } from "#/modules/library-search/views";
 import { settingsGroups } from "#/modules/settings/sections";
 import { HOME_HREF } from "#/modules/shell/destinations";
+import { NAVIGATION_EDITOR_HREF } from "#/modules/shell/navigation-editor/open";
 
 const TOP_RESULT_LIMIT = 5;
 const PAGE_PREVIEW_LIMIT = 3;
@@ -161,9 +162,9 @@ export const destinationOptions = (input: {
 		{
 			group,
 			scope: null,
-			href: "/navigation",
 			id: "kernel:navigation",
 			icon: "sliders-horizontal",
+			href: NAVIGATION_EDITOR_HREF,
 			label: t(kernelMessage("client.shell.customize.title")),
 		},
 		{

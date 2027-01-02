@@ -17,7 +17,8 @@ export function EdgeGesture(props: {
 	readonly onBack: () => void;
 	readonly edge: EdgeResolution;
 }) {
-	if (props.isOpen || props.edge.owner === "plugin" || props.edge.intent !== "back") {
+	const { owner, intent } = props.edge;
+	if (props.isOpen || owner === "plugin" || (owner === "kernel" && intent !== "back")) {
 		return null;
 	}
 

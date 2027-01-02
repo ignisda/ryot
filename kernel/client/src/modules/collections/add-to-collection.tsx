@@ -11,7 +11,13 @@ import {
 	useRyotMutation,
 	useRyotQuery,
 } from "@ryot-io/plugin-client-sdk/react";
-import { Button, DestructiveConfirmation, Dialog, Notice } from "@ryot-io/plugin-ui-sdk";
+import {
+	Button,
+	DestructiveConfirmation,
+	Dialog,
+	DialogFlow,
+	Notice,
+} from "@ryot-io/plugin-ui-sdk";
 import { submitForm } from "@ryot-io/plugin-ui-sdk/form";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import {
@@ -24,8 +30,8 @@ import {
 import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
 
-import { CollectionLoadDialog } from "#/modules/collections/collection-load-dialog";
 import { type ChosenCollection, CollectionPicker } from "#/modules/collections/collection-picker";
+import { CollectionUnavailableDialog } from "#/modules/collections/collection-unavailable-dialog";
 import {
 	hasMembershipFields,
 	MembershipFields,
@@ -47,17 +53,27 @@ const membershipTarget = createRyotQuery(
 
 const createMembershipDetailsQuery = () =>
 	createRyotQuery(
-		({ input, client }: { readonly client: RyotClient; readonly input: MembershipTarget }) =>
-			Effect.all(
-				{
-					header: client.data.query(collectionHeaderRecipe, { collectionId: input.collectionId }),
-					membership: client.data.query(collectionMembershipRecipe, {
-						entityId: input.entityId,
-						collectionId: input.collectionId,
-					}),
-				},
-				{ concurrency: "unbounded" },
-			),
+		({
+			input,
+			client,
+		}: {
+			readonly client: RyotClient;
+			readonly input: undefined | MembershipTarget;
+		}) =>
+			input === undefined
+				? Effect.undefined
+				: Effect.all(
+						{
+							header: client.data.query(collectionHeaderRecipe, {
+								collectionId: input.collectionId,
+							}),
+							membership: client.data.query(collectionMembershipRecipe, {
+								entityId: input.entityId,
+								collectionId: input.collectionId,
+							}),
+						},
+						{ concurrency: "unbounded" },
+					),
 		{ cancelOnUnmount: true },
 	);
 
@@ -95,12 +111,26 @@ export function AddToCollection(props: {
 			outcome.current = "saved";
 		}
 	}, [added]);
-	const returnToCollections = () => setCollectionId(undefined);
+	const [picking, setPicking] = useState(props.collectionId === undefined);
+	const [membershipDetails, setMembershipDetails] = useState(createMembershipDetailsQuery);
+	const details = useRyotQuery(
+		membershipDetails,
+		collectionId === undefined ? undefined : { collectionId, entityId: props.entityId },
+		{ refreshOnMutation: false },
+	);
+	const header = details.data?.header;
+	const missing = details.data !== undefined && !header;
+	const returnToCollections = () => {
+		setPicking(true);
+		setCollectionId(undefined);
+	};
 	const choose = (collection: ChosenCollection) => {
 		if (collection.added || collection.hasFields) {
+			setMembershipDetails(createMembershipDetailsQuery);
 			setCollectionId(collection.id);
 			return;
 		}
+		setCollectionId(undefined);
 		setAddingTo(collection.id);
 		add.mutate({
 			properties: {},
@@ -118,73 +148,80 @@ export function AddToCollection(props: {
 			props.onClose();
 		}
 	};
-	if (collectionId !== undefined) {
+	const step = () => {
+		const form =
+			collectionId !== undefined && details.data && header ? (
+				<MembershipForm
+					header={header}
+					onClose={returnToCollections}
+					membership={details.data.membership}
+					target={{ collectionId, entityId: props.entityId }}
+					onSaved={() => {
+						outcome.current = "saved";
+						returnToCollections();
+					}}
+					onRemoved={() => {
+						if (collectionId === props.collectionId) {
+							props.onRemoved();
+							return;
+						}
+						outcome.current = "removed";
+						returnToCollections();
+					}}
+				/>
+			) : undefined;
+		if (!picking) {
+			if (form !== undefined) {
+				return form;
+			}
+			return details.isError || missing ? (
+				<CollectionUnavailableDialog
+					failed={details.isError}
+					onRetry={details.refetch}
+					onClose={returnToCollections}
+					closeLabel={t(kernelMessage("common.action.close"))}
+					title={t(kernelMessage("client.collections.load.title"))}
+				/>
+			) : null;
+		}
+		if (target.isPending) {
+			return null;
+		}
+		let failure;
+		if (add.error) {
+			failure = t(kernelMessage("client.collections.membership.add-failed"));
+		} else if (details.isError) {
+			failure = t(kernelMessage("renderer.collection-detail.load-failed"));
+		} else if (missing) {
+			failure = t(kernelMessage("client.collections.load.missing"));
+		}
 		return (
-			<SelectedCollection
-				onClose={returnToCollections}
-				target={{ collectionId, entityId: props.entityId }}
-				onSaved={() => {
-					outcome.current = "saved";
-					returnToCollections();
-				}}
-				onRemoved={() => {
-					if (collectionId === props.collectionId) {
-						props.onRemoved();
-						return;
-					}
-					outcome.current = "removed";
-					returnToCollections();
-				}}
+			<CollectionPicker
+				takeover={form}
+				onClose={close}
+				error={failure}
+				onChosen={choose}
+				entityId={props.entityId}
+				pendingId={add.isPending ? addingTo : undefined}
+				closeLabel={t(kernelMessage("client.collections.picker.close"))}
+				openingId={details.isError || missing ? undefined : collectionId}
+				footer={
+					<Button onClick={close} disabled={add.isPending}>
+						{t(kernelMessage("common.action.done"))}
+					</Button>
+				}
+				title={t(
+					target.data
+						? kernelMessage("client.collections.picker.title-for", {
+								name: target.data.restriction ?? target.data.name,
+							})
+						: kernelMessage("client.collections.picker.title"),
+				)}
 			/>
 		);
-	}
-	return (
-		<CollectionPicker
-			onClose={close}
-			onChosen={choose}
-			entityId={props.entityId}
-			pendingId={add.isPending ? addingTo : undefined}
-			closeLabel={t(kernelMessage("client.collections.picker.close"))}
-			error={add.error ? t(kernelMessage("client.collections.membership.add-failed")) : undefined}
-			footer={
-				<Button onClick={close} disabled={add.isPending}>
-					{t(kernelMessage("common.action.done"))}
-				</Button>
-			}
-			title={t(
-				target.data
-					? kernelMessage("client.collections.picker.title-for", {
-							name: target.data.restriction ?? target.data.name,
-						})
-					: kernelMessage("client.collections.picker.title"),
-			)}
-		/>
-	);
-}
-
-function SelectedCollection(props: {
-	readonly onClose: () => void;
-	readonly onSaved: () => void;
-	readonly onRemoved: () => void;
-	readonly target: MembershipTarget;
-}) {
-	const t = useT();
-	const [membershipDetails] = useState(createMembershipDetailsQuery);
-	const result = useRyotQuery(membershipDetails, props.target, { refreshOnMutation: false });
-	const header = result.data?.header;
-	if (result.data && header) {
-		return <MembershipForm {...props} header={header} membership={result.data.membership} />;
-	}
-	return (
-		<CollectionLoadDialog
-			onClose={props.onClose}
-			failed={result.isError}
-			onRetry={result.refetch}
-			missing={result.data !== undefined}
-			closeLabel={t(kernelMessage("common.action.close"))}
-			title={t(kernelMessage("client.collections.load.title"))}
-		/>
-	);
+	};
+	const content = step();
+	return content === null ? null : <DialogFlow>{content}</DialogFlow>;
 }
 
 function MembershipForm(props: {
@@ -242,9 +279,9 @@ function MembershipForm(props: {
 			{confirmingRemove ? (
 				<DestructiveConfirmation
 					triggerRef={removeTrigger}
-					pending={remove.isPending}
 					onClose={() => setConfirmingRemove(false)}
 					onConfirm={() => remove.mutate(props.target)}
+					pending={remove.isPending || remove.data !== undefined}
 					pendingLabel={t(kernelMessage("client.collections.removing"))}
 					detail={t(kernelMessage("client.collections.membership.remove-detail"))}
 					actionLabel={t(kernelMessage("client.collections.remove-from-collection"))}

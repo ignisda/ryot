@@ -1,6 +1,10 @@
 import { RegistryProvider } from "@effect/atom-react";
 import type { PluginPackageId } from "@ryot-io/contract/schema/brands";
-import { OverlayBackProvider, useFocusedFieldVisibility } from "@ryot-io/plugin-ui-sdk";
+import {
+	OverlayBackProvider,
+	useFocusedFieldVisibility,
+	useLayoutMotion,
+} from "@ryot-io/plugin-ui-sdk";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -48,6 +52,7 @@ export const RyotProvider = ({
 	runtime: RyotRuntime;
 	readonly hostServices?: undefined | RyotHostServices;
 }) => {
+	useLayoutMotion();
 	useFocusedFieldVisibility();
 	const runtimeValue = useMemo(
 		() =>

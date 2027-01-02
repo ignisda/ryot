@@ -7,6 +7,7 @@ import {
 	metricDeltaDisplay,
 	MetricGrid,
 	SegmentedControl,
+	Skeleton,
 	StatusMessage,
 	useMetricFormat,
 } from "@ryot-io/plugin-ui-sdk";
@@ -28,6 +29,24 @@ const levelClasses = [
 
 const headingClass = "text-label font-semibold text-text-muted";
 
+export function WorkoutSummarySkeleton(props: { readonly heading?: boolean }) {
+	const { compact } = useRyotViewport();
+	const text = useFitnessMessages();
+	return (
+		<div role="status" className="grid gap-3" aria-label={text("client.workouts.summary.loading")}>
+			{props.heading === true ? (
+				<div className="flex h-10 items-center">
+					<Skeleton className="h-4 w-24" />
+				</div>
+			) : null}
+			<div className="flex flex-wrap gap-4">
+				<Skeleton className={clsx("flex-[999_1_560px] rounded-lg", compact ? "h-61" : "h-30")} />
+				<Skeleton className="h-50 flex-[1_1_400px] rounded-lg" />
+			</div>
+		</div>
+	);
+}
+
 export function WorkoutSummarySection(props: {
 	readonly now: number;
 	readonly isError: boolean;
@@ -35,9 +54,11 @@ export function WorkoutSummarySection(props: {
 	readonly period: PeriodKey;
 	readonly timeZone: TimeZone;
 	readonly onRetry: () => void;
-	readonly summary: undefined | WorkoutSummary;
+	/** Whether `summary` is still that of the period chosen before. */
+	readonly refreshing?: boolean;
 	readonly weekStart: ReportingCalendar["weekStart"];
 	readonly onPeriodChange: (period: PeriodKey) => void;
+	readonly summary: undefined | (WorkoutSummary & { readonly period: PeriodKey });
 	readonly periods: ComponentProps<typeof SegmentedControl<PeriodKey>>["options"];
 }) {
 	const text = useFitnessMessages();
@@ -46,9 +67,7 @@ export function WorkoutSummarySection(props: {
 	const format = useMetricFormat();
 	const { compact } = useRyotViewport();
 	const { period, summary } = props;
-	let content = (
-		<StatusMessage tone="pending">{text("client.workouts.summary.loading")}</StatusMessage>
-	);
+	let content = <WorkoutSummarySkeleton />;
 	if (summary === undefined && props.isError) {
 		content = (
 			<div className="flex flex-col items-start gap-3">
@@ -61,7 +80,7 @@ export function WorkoutSummarySection(props: {
 	}
 	if (summary !== undefined) {
 		content = (
-			<div className="flex flex-wrap gap-4">
+			<div className="flex flex-wrap gap-4" aria-busy={props.refreshing === true}>
 				<div className="min-w-0 flex-[999_1_560px]">
 					<MetricGrid
 						variant="tiles"
@@ -71,7 +90,7 @@ export function WorkoutSummarySection(props: {
 							formatters,
 							text,
 							summary,
-							period,
+							summary.period,
 							props.imperial,
 							(delta) => metricDeltaDisplay(t, format, delta).text,
 						)}

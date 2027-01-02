@@ -101,7 +101,8 @@ const plants = useRyotQuery(plantsQuery);
 
 `client.pluginIdentity(PLUGIN_PACKAGE_ID)` tells the query which installation's entity types to
 read. `QueryStatus` from the UI SDK shows loading and error states and calls its children with the
-data once it has loaded.
+data once it has loaded. Give it a `placeholder` the size of the content to show that during the
+first load instead of the loading line.
 
 Queries refresh automatically after your plugin's actions change data. A page can hold fewer rows
 than its limit, so follow `hasMore` rather than counting rows; see

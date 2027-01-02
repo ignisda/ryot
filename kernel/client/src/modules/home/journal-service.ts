@@ -16,15 +16,13 @@ export const journalQuery = defineKernelQuery(
 	{ cancelOnUnmount: true },
 );
 
-/** What Search lists while it is open; an app of the person's own keeps no journal. */
+/** What Search lists, read before it opens; an app of the person's own keeps no journal. */
 export const recentMomentsQuery = defineKernelQuery(
-	({ input, hostServices }: KernelOperationContext<boolean>) =>
-		input
-			? runHostGroup(hostServices, "applications", (group) => group.journal()).pipe(
-					Effect.map(({ recent }) => recent),
-					Effect.orElseSucceed((): readonly JournalMoment[] => []),
-				)
-			: Effect.succeed<readonly JournalMoment[]>([]),
+	({ hostServices }) =>
+		runHostGroup(hostServices, "applications", (group) => group.journal()).pipe(
+			Effect.map(({ recent }) => recent),
+			Effect.orElseSucceed((): readonly JournalMoment[] => []),
+		),
 	{ cancelOnUnmount: true },
 );
 

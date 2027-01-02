@@ -3,7 +3,7 @@ import { useFormatters, useT } from "@ryot-io/i18n/react";
 import type { Text } from "@ryot-io/i18n/text";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { paginationItems, usePagination } from "@ryot-io/plugin-client-sdk/react";
-import { Button, LoadMoreButton, StatusMessage } from "@ryot-io/plugin-ui-sdk";
+import { Button, LoadMoreButton } from "@ryot-io/plugin-ui-sdk";
 import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import { formatFileSize } from "@ryot-io/plugin-ui-sdk/schema-form";
 import { DataTable, type DataTableColumn } from "@ryot-io/plugin-ui-sdk/table";
@@ -18,6 +18,7 @@ import {
 	runAdminAction,
 	withAdminAuthorization,
 } from "#/modules/instance-admin/errors";
+import { loadingRows } from "#/modules/instance-admin/loading-rows";
 import type { InstanceAdminLogs } from "#/modules/instance-admin/service";
 import { useUnmountSignal } from "#/modules/ui/use-unmount-signal";
 
@@ -130,11 +131,6 @@ export function ServerLogsView(props: {
 					)}
 				</Button>
 			</div>
-			{!unauthorized && pagination.isPending && (
-				<StatusMessage tone="pending">
-					{t(kernelMessage("client.instance-admin.logs.loading"))}
-				</StatusMessage>
-			)}
 			{!unauthorized &&
 				pagination.errorOperation !== null &&
 				pagination.errorOperation !== "append" && (
@@ -152,12 +148,17 @@ export function ServerLogsView(props: {
 					{t(kernelMessage("client.instance-admin.logs.empty"))}
 				</p>
 			)}
-			{files.length > 0 && (
+			{(files.length > 0 || (!unauthorized && pagination.isPending)) && (
 				<div className="mt-5">
 					<DataTable
 						data={files}
 						columns={logColumns(t)}
 						getRowId={(file) => file.id}
+						bodyEndRows={
+							pagination.isPending
+								? loadingRows(t(kernelMessage("client.instance-admin.logs.loading")))
+								: []
+						}
 						renderRow={(file) => (
 							<LogTableRow
 								file={file}

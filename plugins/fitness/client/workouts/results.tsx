@@ -17,6 +17,7 @@ import {
 	metricDeltaDisplay,
 	MetricGrid,
 	SelectableItem,
+	Skeleton,
 	useMetricFormat,
 } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
@@ -37,6 +38,23 @@ import {
 	workoutMetrics,
 } from "./model";
 import { toneClasses } from "./styles";
+
+const weekGridClass = "grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3.5";
+
+export function WorkoutWeeksSkeleton(props: { readonly label: Text }) {
+	return (
+		<div role="status" aria-label={props.label} className="flex min-w-0 flex-col gap-3.5">
+			<div className="border-b border-border pb-2.5">
+				<Skeleton className="h-6 w-2/3 max-w-72" />
+			</div>
+			<div className={weekGridClass}>
+				{[0, 1, 2, 3].map((index) => (
+					<Skeleton key={index} className="h-104 rounded-lg" />
+				))}
+			</div>
+		</div>
+	);
+}
 
 export function WorkoutWeeks(props: {
 	readonly layout: "grid" | "list";
@@ -60,7 +78,7 @@ export function WorkoutWeeks(props: {
 						)}
 					</div>
 					{props.layout === "grid" ? (
-						<div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3.5">
+						<div className={weekGridClass}>
 							{section.cards.map((card) => (
 								<SelectableItem
 									id={card.id}

@@ -5,6 +5,7 @@ import { clientLoginFor } from "#/api/login";
 import { mainViewRouterOptions } from "#/modules/navigation/main-view";
 import { PageNotFound } from "#/modules/navigation/not-found";
 import { createVisitHistory } from "#/modules/navigation/visit-history";
+import type { NavigationEditorSection } from "#/modules/shell/navigation-editor/editor-panel";
 import type { RouterContext } from "#/routes/__root";
 import { routeTree } from "#/routeTree.gen";
 
@@ -42,5 +43,6 @@ declare module "@tanstack/react-router" {
 	interface HistoryState {
 		ryotEntryKey?: string;
 		ryotPlace?: undefined | UsagePlace;
+		ryotNavigationEditor?: undefined | NavigationEditorSection;
 	}
 }

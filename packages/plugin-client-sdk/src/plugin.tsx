@@ -28,6 +28,7 @@ export {
 	useDrillRequest,
 	AnalyticsSection,
 	useAnalyticsSections,
+	AnalyticsSectionSkeleton,
 	type AnalyticsSectionProps,
 } from "./analytics/sections";
 export type {

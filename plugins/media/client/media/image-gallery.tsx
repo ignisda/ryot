@@ -276,6 +276,7 @@ function ActiveMediaEntityGallery(props: GalleryProps & { readonly entityId: str
 		galleryQuery,
 		{ filter, entityId: props.entityId },
 		{
+			keepPrevious: true,
 			initialPageParam: FIRST_PAGE,
 			getNextPageParam: nextPageCursor,
 			getPageInput: (input, after) => ({ ...input, after }),
@@ -286,18 +287,19 @@ function ActiveMediaEntityGallery(props: GalleryProps & { readonly entityId: str
 		first?.counts.find((entry) => entry.purpose === purpose)?.count ?? 0;
 	const authored = first?.authored ?? [];
 	const local = galleryFilterImages(authored, filter);
-	const remote = paginationItems(
+	const loaded = paginationItems(
 		query.pages,
 		(page) => page.items,
 		({ image }) => assetKey(image),
 	).map(({ image }) => image);
+	const remote = query.isPrevious ? galleryFilterImages(loaded, filter) : loaded;
 	const images = [...local, ...remote];
 	const total =
 		local.length +
 		(filter === "all"
 			? mediaImagePurposes.reduce((sum, purpose) => sum + count(purpose), 0)
 			: count(filter));
-	const loadProviderPage = query.hasNextPage ? query.fetchNextPage : undefined;
+	const loadProviderPage = query.hasNextPage && !query.isPrevious ? query.fetchNextPage : undefined;
 	const assetStatus = first?.assetStatus ?? null;
 	let status: ReactNode;
 	if (query.isError) {
@@ -325,9 +327,13 @@ function ActiveMediaEntityGallery(props: GalleryProps & { readonly entityId: str
 				setFilter(next);
 				setLimit(GALLERY_PAGE_SIZE);
 			}}
-			isLoading={query.isPending || (assetStatus !== null && isEnrichmentActive(assetStatus))}
 			onLoadMore={
 				local.length > limit ? () => setLimit(limit + GALLERY_PAGE_SIZE) : loadProviderPage
+			}
+			isLoading={
+				query.isPending ||
+				query.isPrevious ||
+				(assetStatus !== null && isEnrichmentActive(assetStatus))
 			}
 		/>
 	);
@@ -345,6 +351,7 @@ function GalleryLightboxBody(props: {
 	const { index, images } = props;
 	const text = useMediaMessages();
 	const image = images[index];
+	const nearby = images.slice(Math.max(0, index - 1), index + 2);
 	const pointerStart = useRef<number>(undefined);
 
 	const step = (direction: 1 | -1) => {
@@ -405,14 +412,27 @@ function GalleryLightboxBody(props: {
 						<AppIcon size="lg" name="chevron-left" />
 					</IconButton>
 				)}
-				<ManagedAssetProvider assets={collectManagedAssetLocators([image])}>
+				<ManagedAssetProvider assets={collectManagedAssetLocators(nearby)}>
 					<AssetArtWell
 						fit="contain"
 						loading="eager"
 						monogram={props.name}
 						asset={imageRendition(image, "large")}
-						className="max-h-full min-h-0 w-full flex-1"
+						className="h-full min-h-0 w-full flex-1"
 					/>
+					{nearby.map(
+						(near) =>
+							near !== image && (
+								<div hidden key={assetKey(near)}>
+									<AssetArtWell
+										loading="eager"
+										className="size-0"
+										monogram={props.name}
+										asset={imageRendition(near, "large")}
+									/>
+								</div>
+							),
+					)}
 				</ManagedAssetProvider>
 				{compact ? null : (
 					<IconButton

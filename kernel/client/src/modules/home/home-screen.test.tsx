@@ -340,9 +340,9 @@ it.live("puts sections above shortcuts and the note on a phone", () =>
 	Effect.gen(function* () {
 		const home = mountHome({ personal: true, sections: <p>Loading sections</p> });
 		yield* Effect.addFinalizer(() => Effect.promise(home.view.dispose));
-		const save = yield* Effect.promise(() => screen.findByRole("button", { name: "Save note" }));
+		const note = yield* Effect.promise(() => screen.findByRole("textbox"));
 		expect(
-			save.compareDocumentPosition(screen.getByText("Loading sections")) &
+			note.compareDocumentPosition(screen.getByText("Loading sections")) &
 				Node.DOCUMENT_POSITION_PRECEDING,
 		).toBeTruthy();
 	}),

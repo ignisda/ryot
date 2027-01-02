@@ -373,6 +373,28 @@ describe("application navigation", () => {
 		),
 	);
 
+	it.live("opens over the page on desktop, which stays as it was", () =>
+		desktop(() =>
+			Effect.gen(function* () {
+				const view = mountView(["/home"], makeApplication(arrangement));
+				const panel = yield* sidebar();
+				const home = yield* Effect.promise(() => screen.findByRole("heading", { name: "Home" }));
+
+				fireEvent.click(panel.getByRole("button", { name: "Edit navigation" }));
+				yield* Effect.promise(() => panel.findByRole("list", { name: "In navigation" }));
+				expect(view.router.state.location.pathname).toBe("/home");
+				expect(home.closest("[inert]")).not.toBeNull();
+
+				fireEvent.click(panel.getByRole("button", { name: "Close navigation editor" }));
+				yield* Effect.promise(() =>
+					waitFor(() => expect(panel.queryByRole("list", { name: "In navigation" })).toBeNull()),
+				);
+				expect(home.isConnected).toBe(true);
+				expect(home.closest("[inert]")).toBeNull();
+			}),
+		),
+	);
+
 	it.live("opens read-only for demo sessions", () =>
 		desktop(() =>
 			Effect.gen(function* () {

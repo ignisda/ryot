@@ -11,6 +11,9 @@ import {
 	Button,
 	buttonClassName,
 	DestructiveConfirmation,
+	Disclosure,
+	DisclosurePanel,
+	DisclosureTrigger,
 	entitlementActionLabel,
 	Field,
 	Notice,
@@ -28,6 +31,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { ReportContentDialog } from "#/modules/content-reports/report-dialog";
 import { useEntitlement } from "#/modules/entitlements/context";
 import { useI18nSnapshot } from "#/modules/i18n/provider";
+import { InAppLink } from "#/modules/navigation/in-app-link";
 import { pluginDraftPreviewHref } from "#/modules/plugins/catalog/location";
 import {
 	ActivationReview,
@@ -417,8 +421,8 @@ function InstallationCard(props: InstallationProps) {
 		installation.health === "ready" ? undefined : healthPresentation[installation.health];
 	const draft = draftState(props.workspace, props.pendingActivations);
 	return (
-		<details className="group">
-			<summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+		<Disclosure>
+			<DisclosureTrigger variant="row" className="gap-3 px-4 py-3">
 				<AppIcon
 					size="lg"
 					name={installation.icon}
@@ -456,13 +460,11 @@ function InstallationCard(props: InstallationProps) {
 						{t(draft.label)}
 					</Badge>
 				)}
-				<AppIcon
-					name="chevron-down"
-					className="shrink-0 text-text-muted transition-transform group-open:rotate-180"
-				/>
-			</summary>
-			<InstallationDetails {...props} />
-		</details>
+			</DisclosureTrigger>
+			<DisclosurePanel hiddenUntilFound>
+				<InstallationDetails {...props} />
+			</DisclosurePanel>
+		</Disclosure>
 	);
 }
 
@@ -548,7 +550,7 @@ function DraftActions(props: {
 			) : null}
 			<div className="flex flex-wrap gap-2">
 				{preview === undefined ? null : (
-					<a
+					<InAppLink
 						href={preview}
 						className={buttonClassName("secondary")}
 						aria-label={t(
@@ -556,7 +558,7 @@ function DraftActions(props: {
 						)}
 					>
 						{t(kernelMessage("client.plugins.draft.preview"))}
-					</a>
+					</InAppLink>
 				)}
 				{build.status === "built" && !build.isActive ? (
 					<Button
@@ -685,20 +687,20 @@ function InstallationDetails(props: InstallationProps) {
 						{t(kernelMessage("client.plugins.panel.pause"))}
 					</Button>
 				)}
-				<a
+				<InAppLink
 					className="flex items-center gap-1 px-2 py-1.5 text-body font-medium text-accent-text"
 					href={`/settings/plugin-preferences/${encodeURIComponent(installation.installationId)}`}
 				>
 					{t(kernelMessage("client.plugins.panel.preferences"))}
 					<AppIcon size="sm" name="arrow-right" />
-				</a>
-				<a
+				</InAppLink>
+				<InAppLink
 					href="/settings/backups"
 					className="flex items-center gap-1 px-2 py-1.5 text-body font-medium text-accent-text"
 				>
 					{t(kernelMessage("client.plugins.panel.backup"))}
 					<AppIcon size="sm" name="arrow-right" />
-				</a>
+				</InAppLink>
 			</div>
 			{installation.scope === "user" ? (
 				<>

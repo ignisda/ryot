@@ -10,6 +10,20 @@ export const revealOffset = (
 	target.top < band.top || target.bottom - target.top > band.bottom - band.top
 		? target.top - band.top
 		: Math.max(0, target.bottom - band.bottom);
+
+/**
+ * Safari on a phone pans the whole page to a field its keyboard will cover. The shell makes room for
+ * the keyboard instead, so the page would slide up and back down. Safari looks at where the field is
+ * right after focus, so for that moment, before anything is drawn, the field is out of its way.
+ */
+const holdPage = (field: HTMLElement) => {
+	const { transform } = field.style;
+	field.style.transform = "translateY(-200vh)";
+	requestAnimationFrame(() => {
+		field.style.transform = transform;
+	});
+};
+
 let users = 0;
 let dispose: undefined | (() => void);
 
@@ -21,13 +35,23 @@ export function useFocusedFieldVisibility() {
 				cancelAnimationFrame(frame);
 				frame = requestAnimationFrame(revealFocusedField);
 			};
-			document.addEventListener("focusin", reveal);
+			const onFocus = ({ target }: FocusEvent) => {
+				if (
+					target instanceof HTMLElement &&
+					target.matches(editableSelector) &&
+					CSS.supports("-webkit-touch-callout", "none")
+				) {
+					holdPage(target);
+				}
+				reveal();
+			};
+			document.addEventListener("focusin", onFocus);
 			window.addEventListener("resize", reveal);
 			window.visualViewport?.addEventListener("resize", reveal);
 			window.visualViewport?.addEventListener("scroll", reveal);
 			dispose = () => {
 				cancelAnimationFrame(frame);
-				document.removeEventListener("focusin", reveal);
+				document.removeEventListener("focusin", onFocus);
 				window.removeEventListener("resize", reveal);
 				window.visualViewport?.removeEventListener("resize", reveal);
 				window.visualViewport?.removeEventListener("scroll", reveal);

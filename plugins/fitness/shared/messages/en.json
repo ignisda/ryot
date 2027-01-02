@@ -921,7 +921,6 @@
 	},
 	"client.measurements.load-failed": "Couldn't load your measurements.",
 	"client.measurements.loading": "Loading measurements…",
-	"client.measurements.loading-trends": "Loading trends…",
 	"client.measurements.log": "Log measurement",
 	"client.measurements.log-close": "Close log measurement",
 	"client.measurements.log-count": {
@@ -934,7 +933,6 @@
 	},
 	"client.measurements.log-failed": "Couldn't load readings.",
 	"client.measurements.log-heading": "Readings",
-	"client.measurements.log-loading": "Loading readings…",
 	"client.measurements.log-more-failed": "Couldn't load more readings.",
 	"client.measurements.log-show-more": "Show more readings",
 	"client.measurements.logged": {

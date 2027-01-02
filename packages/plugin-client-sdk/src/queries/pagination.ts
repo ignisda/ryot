@@ -5,16 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 
-export type PaginationOptions<Page, Param> = {
-	readonly initialPageParam: Param;
-	readonly mode?: "append" | "replace" | undefined;
-	readonly load: (param: Param, refresh: boolean) => Effect.Effect<Page, unknown>;
-	readonly getNextPageParam: (page: Page, param: Param, pages: readonly Page[]) => null | Param;
-};
-
-type PaginationOperation = "append" | "initial" | "refresh";
-
-type PaginationSnapshot<Page, Param> = {
+export type PaginationSnapshot<Page, Param> = {
 	readonly stale: boolean;
 	readonly appendQueued: boolean;
 	readonly pages: readonly Page[];
@@ -25,6 +16,17 @@ type PaginationSnapshot<Page, Param> = {
 	readonly errorOperation: null | PaginationOperation;
 };
 
+export type PaginationOptions<Page, Param> = {
+	readonly initialPageParam: Param;
+	readonly mode?: "append" | "replace" | undefined;
+	/** An earlier load of the first page, shown until `start` has loaded it again. */
+	readonly initialPage?: undefined | { readonly page: Page };
+	readonly load: (param: Param, refresh: boolean) => Effect.Effect<Page, unknown>;
+	readonly getNextPageParam: (page: Page, param: Param, pages: readonly Page[]) => null | Param;
+};
+
+type PaginationOperation = "append" | "initial" | "refresh";
+
 export const paginationItems = <Page, Item>(
 	pages: readonly Page[],
 	select: (page: Page) => readonly Item[],
@@ -33,16 +35,21 @@ export const paginationItems = <Page, Item>(
 
 export const createPagination = <Page, Param>(initialOptions: PaginationOptions<Page, Param>) => {
 	let options = initialOptions;
+	const { initialPage, initialPageParam, getNextPageParam } = initialOptions;
 	let snapshot: PaginationSnapshot<Page, Param> = {
-		pages: [],
 		cause: null,
 		stale: false,
-		pageParams: [],
 		operation: null,
 		appendQueued: false,
-		nextPageParam: null,
 		errorOperation: null,
+		pages: initialPage === undefined ? [] : [initialPage.page],
+		pageParams: initialPage === undefined ? [] : [initialPageParam],
+		nextPageParam:
+			initialPage === undefined
+				? null
+				: getNextPageParam(initialPage.page, initialPageParam, [initialPage.page]),
 	};
+	let outdated = initialPage !== undefined;
 	const listeners = createListeners();
 	const waiters = new Set<() => void>();
 	let generation = 0;
@@ -156,6 +163,7 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 			running = false;
 			const appendQueued = snapshot.appendQueued;
 			if (Exit.isSuccess(result)) {
+				outdated = false;
 				publish({
 					...result.value,
 					cause: null,
@@ -215,8 +223,16 @@ export const createPagination = <Page, Param>(initialOptions: PaginationOptions<
 		configure: (next: PaginationOptions<Page, Param>) => {
 			options = next;
 		},
-		start: () => (snapshot.pages.length === 0 && !running ? execute("initial") : Effect.void),
 		retry: () =>
 			snapshot.errorOperation === "append" && !snapshot.stale ? execute("append") : refresh(),
+		start: () => {
+			if (running) {
+				return Effect.void;
+			}
+			if (outdated) {
+				return execute("refresh");
+			}
+			return snapshot.pages.length === 0 ? execute("initial") : Effect.void;
+		},
 	};
 };

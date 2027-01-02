@@ -2,7 +2,17 @@ import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { Drawer } from "@base-ui/react/drawer";
 import type { Text } from "@ryot-io/i18n/text";
 import clsx from "clsx";
-import type { ReactNode, RefObject } from "react";
+import {
+	type ComponentProps,
+	createContext,
+	type ReactNode,
+	type RefObject,
+	use,
+	useCallback,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 
 import { Modal, ModalClose } from "./modal";
 import { useViewport } from "./viewport";
@@ -21,6 +31,51 @@ const panelClasses = {
 	sheet: "max-h-[calc(100%-4rem)] rounded-t-xl",
 } as const;
 
+const fullHeightClasses = {
+	side: "",
+	center: "h-[min(90%,48rem)]",
+	sheet: "h-[calc(100%-4rem)]",
+} as const;
+
+type Step = {
+	readonly onClose: () => void;
+	readonly fullHeight: boolean;
+	readonly dismissible: boolean;
+	readonly size: keyof typeof sizeClasses;
+};
+
+const DialogFlowContext = createContext<null | ((step: Step) => void)>(null);
+
+type FrameProps = Step &
+	Pick<ComponentProps<typeof Modal>, "open" | "onClosed" | "triggerRef" | "initialFocusRef"> & {
+		readonly children: ReactNode;
+		readonly kind: "alert" | "dialog";
+		readonly placement: keyof typeof containerClasses;
+	};
+
+/**
+ * Keeps one dialog open while the steps of a flow replace each other: each `Dialog` rendered
+ * directly inside shows its content there. Render it only while a step has a `Dialog` to show.
+ * Alerts and dialogs nested in a step still open on top.
+ */
+export function DialogFlow({
+	children,
+	...focus
+}: Pick<FrameProps, "children" | "triggerRef" | "initialFocusRef">) {
+	const { compact } = useViewport();
+	const [step, setStep] = useState<Step>({
+		size: "md",
+		fullHeight: false,
+		dismissible: true,
+		onClose: () => {},
+	});
+	return (
+		<DialogFrame {...step} {...focus} open kind="dialog" placement={compact ? "sheet" : "center"}>
+			<DialogFlowContext value={setStep}>{children}</DialogFlowContext>
+		</DialogFrame>
+	);
+}
+
 /** On a compact screen every dialog but an alert opens as a bottom sheet. */
 export function Dialog(props: {
 	readonly title: Text;
@@ -29,6 +84,8 @@ export function Dialog(props: {
 	readonly footer?: ReactNode;
 	readonly onClose: () => void;
 	readonly children?: ReactNode;
+	/** Holds its tallest size, for a long list whose length changes while it is searched. */
+	readonly fullHeight?: boolean;
 	readonly closeButton?: boolean;
 	readonly dismissible?: boolean;
 	readonly description?: ReactNode;
@@ -40,28 +97,24 @@ export function Dialog(props: {
 	readonly triggerRef?: undefined | RefObject<null | HTMLElement>;
 }) {
 	const { compact, safeAreaBottom } = useViewport();
+	const flow = use(DialogFlowContext);
+	const join = props.kind === "alert" ? null : flow;
+	const size = props.size ?? "md";
+	const fullHeight = props.fullHeight === true;
+	const dismissible = props.dismissible ?? true;
+	const latestClose = useRef(props.onClose);
+	const close = useCallback(() => latestClose.current(), []);
+	useLayoutEffect(() => {
+		latestClose.current = props.onClose;
+	});
+	useLayoutEffect(() => {
+		join?.({ size, fullHeight, dismissible, onClose: close });
+	}, [join, size, fullHeight, dismissible, close]);
 	const placement = compact && props.kind !== "alert" ? "sheet" : (props.placement ?? "center");
 	const footed = props.footer !== undefined;
 	const Content = placement === "sheet" ? Drawer.Content : "div";
-	return (
-		<Modal
-			{...(placement === "sheet"
-				? { placement, kind: "drawer" }
-				: { placement, kind: props.kind ?? "dialog" })}
-			onClose={props.onClose}
-			onClosed={props.onClosed}
-			open={props.open ?? true}
-			triggerRef={props.triggerRef}
-			dismissible={props.dismissible ?? true}
-			initialFocusRef={props.initialFocusRef}
-			containerClassName={containerClasses[placement]}
-			className={clsx(
-				"flex w-full flex-col bg-raised text-text shadow-overlay outline-none",
-				placement === "center"
-					? clsx(panelClasses.center, sizeClasses[props.size ?? "md"])
-					: panelClasses[placement],
-			)}
-		>
+	const step = (
+		<DialogFlowContext value={null}>
 			{placement === "sheet" && (
 				<div
 					aria-hidden="true"
@@ -125,6 +178,44 @@ export function Dialog(props: {
 					{props.footer}
 				</footer>
 			)}
+		</DialogFlowContext>
+	);
+	if (join !== null) {
+		return step;
+	}
+	return (
+		<DialogFrame
+			size={size}
+			placement={placement}
+			fullHeight={fullHeight}
+			onClose={props.onClose}
+			onClosed={props.onClosed}
+			open={props.open ?? true}
+			dismissible={dismissible}
+			kind={props.kind ?? "dialog"}
+			triggerRef={props.triggerRef}
+			initialFocusRef={props.initialFocusRef}
+		>
+			{step}
+		</DialogFrame>
+	);
+}
+
+function DialogFrame({ size, kind, children, placement, fullHeight, ...props }: FrameProps) {
+	return (
+		<Modal
+			{...props}
+			{...(placement === "sheet" ? { placement, kind: "drawer" } : { kind, placement })}
+			containerClassName={containerClasses[placement]}
+			className={clsx(
+				"flex w-full flex-col bg-raised text-text shadow-overlay outline-none",
+				placement === "center"
+					? clsx(panelClasses.center, sizeClasses[size])
+					: panelClasses[placement],
+				fullHeight && fullHeightClasses[placement],
+			)}
+		>
+			{children}
 		</Modal>
 	);
 }

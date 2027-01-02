@@ -42,7 +42,7 @@ describe("resolveEdge", () => {
 		},
 		{
 			name: "iframe overlay at the root on desktop",
-			expected: { compact: false, intent: "back", owner: "iframe-overlay" },
+			expected: { compact: false, intent: "drawer", owner: "iframe-overlay" },
 			input: {
 				atRoot: true,
 				isDesktop: true,

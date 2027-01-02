@@ -31,7 +31,7 @@ import { useSignOut } from "#/modules/auth/sign-out";
 import { useIsDemoSession } from "#/modules/demo-protection";
 import { ExternalLinks } from "#/modules/external-links/service";
 import { AccountPasskeys } from "#/modules/settings/account-passkeys";
-import { AccountPassword } from "#/modules/settings/account-password";
+import { AccountPassword, AccountPasswordSkeleton } from "#/modules/settings/account-password";
 import { AccountProfile } from "#/modules/settings/account-profile";
 import { AccountSession } from "#/modules/settings/account-session";
 import { AccountTwoFactor } from "#/modules/settings/account-two-factor";
@@ -160,6 +160,9 @@ function AccountRoute() {
 					onRename={(name) => rename.mutateEffect(name)}
 					onGenerateAvatar={() => refreshAvatar.mutate()}
 				/>
+				{!isDemo && (canChangePassword.isPending || identity.isPending) && (
+					<AccountPasswordSkeleton />
+				)}
 				{!isDemo &&
 					canChangePassword.data === true &&
 					identity.data?.status === "authenticated" && (

@@ -18,10 +18,15 @@ import {
 	useRyotQuery,
 	useT,
 } from "@ryot-io/plugin-client-sdk/react";
-import { PluginScreenFrame } from "@ryot-io/plugin-client-sdk/screen";
+import { chosenViewLayout, PluginScreenFrame } from "@ryot-io/plugin-client-sdk/screen";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 import type { PaginationError } from "@ryot-io/plugin-kit/ryotql";
-import { entitlementActionLabel, IconButton, StatusMessage } from "@ryot-io/plugin-ui-sdk";
+import {
+	entitlementActionLabel,
+	IconButton,
+	ResultsSkeleton,
+	StatusMessage,
+} from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { type BrowseSchema, loadEntitySchemaBrowse } from "@ryot-io/ryotql-recipes/browse";
 import {
@@ -44,6 +49,8 @@ import { queryFilterFields } from "@ryot-io/ryotql-recipes/filters";
 import { useState } from "react";
 
 import { CollectionOrder } from "./collection-order";
+
+const collectionLayouts = ["grid", "list", "table"] as const;
 
 const headerQuery = createRyotQuery<string, CollectionHeaderResult>(({ input, client }) =>
 	client.data.query(collectionHeaderRecipe, { collectionId: input }),
@@ -73,10 +80,10 @@ const pluginPagesQuery = createRyotQuery<readonly string[], CollectionPluginPage
 );
 
 /** Renders each member type's served name, adding the defining plugin where two names collide. */
-const useMemberTypeLabels = (groups: CollectionMembersAggregateResult) => {
+const useMemberTypeLabels = (groups: undefined | CollectionMembersAggregateResult) => {
 	const t = useT();
 	const displayText = useDisplayText();
-	const rendered = groups.items.map((group) => ({
+	const rendered = (groups?.items ?? []).map((group) => ({
 		group,
 		text: displayText(group.typeLabel),
 		value: collectionMemberTypeValue(group),
@@ -100,6 +107,78 @@ const useMemberTypeLabels = (groups: CollectionMembersAggregateResult) => {
 	);
 };
 
+const CollectionSummary = (props: {
+	readonly header: undefined | CollectionHeaderResult;
+	readonly groups: undefined | CollectionMembersAggregateResult;
+}) => {
+	const t = useT();
+	const typeLabels = useMemberTypeLabels(props.groups);
+	const description = props.header?.description;
+	const items = props.groups?.items ?? [];
+	const hasMore = props.groups?.pageInfo.hasMore === true;
+	return (
+		<>
+			{description ? <p className="text-body text-text-muted">{description}</p> : null}
+			{(items.length > 1 || hasMore) && (
+				<section
+					aria-label={t(kernelMessage("renderer.collection-detail.summary"))}
+					className="flex flex-wrap items-center gap-x-3 gap-y-1 text-label text-text-muted"
+				>
+					{items.map((group) => (
+						<span key={JSON.stringify([group.ownerPluginId, group.entitySchemaSlug])}>
+							{t(
+								kernelMessage("renderer.collection-detail.type-count", {
+									count: group.count,
+									type: typeLabels.get(collectionMemberTypeValue(group)) ?? group.typeLabel,
+								}),
+							)}
+						</span>
+					))}
+					{hasMore && <span>{t(kernelMessage("renderer.collection-detail.more-types"))}</span>}
+				</section>
+			)}
+		</>
+	);
+};
+
+/** The page before its collection is known, or after it couldn't be loaded. */
+const UnreadCollection = (props: {
+	readonly total: number | undefined;
+	readonly onRetry: undefined | (() => void);
+	readonly header: undefined | CollectionHeaderResult;
+	readonly groups: undefined | CollectionMembersAggregateResult;
+}) => {
+	const t = useT();
+	const { search } = usePluginLocation();
+	const unnamed =
+		props.header === undefined && props.onRetry === undefined
+			? null
+			: kernelMessage("definition.entity-schema.collection");
+	return (
+		<PluginScreenFrame
+			titleIcon="library"
+			meta={<div className="h-10" />}
+			title={props.header?.name ?? unnamed}
+		>
+			{props.onRetry === undefined ? (
+				<div className="grid grid-cols-1 gap-5">
+					<CollectionSummary header={props.header} groups={props.groups} />
+					<ResultsSkeleton
+						count={props.total}
+						label={t(kernelMessage("common.status.loading"))}
+						layout={chosenViewLayout(search, collectionLayouts, "grid")}
+					/>
+				</div>
+			) : (
+				<BrowserInlineError
+					onRetry={props.onRetry}
+					title={t(kernelMessage("renderer.collection-detail.load-failed"))}
+				/>
+			)}
+		</PluginScreenFrame>
+	);
+};
+
 const CollectionBrowser = ({
 	total,
 	groups,
@@ -108,11 +187,13 @@ const CollectionBrowser = ({
 	onReorder,
 	identityKey,
 	collectionId,
+	schemasLoading,
 }: {
 	readonly total: number;
 	readonly identityKey: string;
 	readonly collectionId: string;
 	readonly onReorder: () => void;
+	readonly schemasLoading: boolean;
 	readonly header: CollectionHeaderResult;
 	readonly schemas: readonly BrowseSchema[];
 	readonly groups: CollectionMembersAggregateResult;
@@ -151,16 +232,37 @@ const CollectionBrowser = ({
 		openScreen(ryot.screens.addToCollection({ entityId, collectionId }));
 	const membershipPropertiesSchema = header?.membershipPropertiesSchema ?? null;
 	const fields = { groups, schemas, membershipPropertiesSchema };
-	const [memberRecipe] = useState(() => collectionMembersRecipe({ fields }));
-	const [controlQuery] = useState(() =>
-		createRyotQuery(({ client }) =>
-			client.data.describe(
-				{ kind: "inline", query: "members", document: memberRecipe.document },
-				collectionArguments(collectionId),
+	const buildMembers = () => {
+		const recipe = collectionMembersRecipe({ fields });
+		return {
+			recipe,
+			key: identityKey,
+			controlQuery: createRyotQuery(({ client }) =>
+				client.data.describe(
+					{ kind: "inline", query: "members", document: recipe.document },
+					collectionArguments(collectionId),
+				),
 			),
-		),
-	);
-	const controls = useRyotQuery(controlQuery);
+			query: createRyotQuery<BrowserQueryInput, CollectionMembersResult>(
+				({ client, input: { filter, cursor, searchText, sortChoice } }) =>
+					client.data.query(
+						recipe,
+						{ ...collectionArguments(collectionId), searchText },
+						{
+							...(filter === null ? {} : { filter }),
+							...(sortChoice === "" ? {} : { sort: sortChoice }),
+							pages: { members: cursor === null ? {} : { after: cursor } },
+						},
+					),
+				{ cancelOnUnmount: true },
+			),
+		};
+	};
+	const [members, setMembers] = useState(buildMembers);
+	if (!schemasLoading && members.key !== identityKey) {
+		setMembers(buildMembers());
+	}
+	const controls = useRyotQuery(members.controlQuery, undefined, { keepPrevious: true });
 	const sortChoices = controls.data?.sort ?? [];
 	const typeLabels = useMemberTypeLabels(groups);
 	const filterFields = queryFilterFields(controls.data?.filter ?? []).map((control) => {
@@ -178,48 +280,30 @@ const CollectionBrowser = ({
 			: control;
 	});
 	const typeColumn = collectionMemberTableColumns(membershipPropertiesSchema)[1]?.field;
-	const [query] = useState(() =>
-		createRyotQuery<BrowserQueryInput, CollectionMembersResult>(
-			({ client, input: { filter, cursor, searchText, sortChoice } }) =>
-				client.data.query(
-					memberRecipe,
-					{ ...collectionArguments(collectionId), searchText },
-					{
-						...(filter === null ? {} : { filter }),
-						...(sortChoice === "" ? {} : { sort: sortChoice }),
-						pages: { members: cursor === null ? {} : { after: cursor } },
-					},
-				),
-			{ cancelOnUnmount: true },
-		),
-	);
 	if (controls.data === undefined) {
 		return (
-			<PluginScreenFrame
-				title={header?.name ?? kernelMessage("definition.entity-schema.collection")}
-			>
-				{controls.error ? (
-					<BrowserInlineError
-						onRetry={controls.refetch}
-						title={t(kernelMessage("renderer.collection-detail.load-failed"))}
-					/>
-				) : null}
-			</PluginScreenFrame>
+			<UnreadCollection
+				total={total}
+				header={header}
+				groups={groups}
+				onRetry={controls.error ? controls.refetch : undefined}
+			/>
 		);
 	}
 	return (
 		<EntityBrowserController
-			query={query}
 			icon="library"
 			knownTotal={total}
 			defaultLayout="grid"
-			identityKey={identityKey}
+			query={members.query}
+			identityKey={members.key}
 			sortChoices={sortChoices}
 			filterFields={filterFields}
-			layouts={["grid", "list", "table"]}
+			layouts={collectionLayouts}
 			share={{ id: collectionId, kind: "collection" }}
 			defaultSortLabel={t(kernelMessage("renderer.collection-order.label"))}
 			errorTitle={t(kernelMessage("renderer.collection-detail.load-failed"))}
+			renderSummary={() => <CollectionSummary header={header} groups={groups} />}
 			name={header?.name ?? t(kernelMessage("definition.entity-schema.collection"))}
 			add={{
 				searchesOnline: false,
@@ -273,33 +357,6 @@ const CollectionBrowser = ({
 					label: t(kernelMessage("renderer.collection-detail.edit")),
 				},
 			]}
-			renderSummary={() => (
-				<>
-					{header?.description ? (
-						<p className="text-body text-text-muted">{header.description}</p>
-					) : null}
-					{(groups.items.length > 1 || groups.pageInfo.hasMore) && (
-						<section
-							aria-label={t(kernelMessage("renderer.collection-detail.summary"))}
-							className="flex flex-wrap items-center gap-x-3 gap-y-1 text-label text-text-muted"
-						>
-							{groups.items.map((group) => (
-								<span key={JSON.stringify([group.ownerPluginId, group.entitySchemaSlug])}>
-									{t(
-										kernelMessage("renderer.collection-detail.type-count", {
-											count: group.count,
-											type: typeLabels.get(collectionMemberTypeValue(group)) ?? group.typeLabel,
-										}),
-									)}
-								</span>
-							))}
-							{groups.pageInfo.hasMore && (
-								<span>{t(kernelMessage("renderer.collection-detail.more-types"))}</span>
-							)}
-						</section>
-					)}
-				</>
-			)}
 			renderResults={(results) => (
 				<EntityBrowserResults
 					layout={results.layout}
@@ -354,6 +411,7 @@ const CollectionDetail = ({ collectionId }: { readonly collectionId: string }) =
 			slug: entitySchemaSlug,
 			pluginId: ownerPluginId,
 		})),
+		{ keepPrevious: true },
 	);
 	if (
 		header.data === undefined ||
@@ -363,14 +421,12 @@ const CollectionDetail = ({ collectionId }: { readonly collectionId: string }) =
 	) {
 		const failed = [header, groups, total, schemas].filter(({ isError }) => isError);
 		return (
-			<PluginScreenFrame title={kernelMessage("definition.entity-schema.collection")}>
-				{failed.length === 0 ? null : (
-					<BrowserInlineError
-						onRetry={() => failed.forEach(({ refetch }) => refetch())}
-						title={t(kernelMessage("renderer.collection-detail.load-failed"))}
-					/>
-				)}
-			</PluginScreenFrame>
+			<UnreadCollection
+				total={total.data}
+				header={header.data}
+				groups={groups.data}
+				onRetry={failed.length === 0 ? undefined : () => failed.forEach(({ refetch }) => refetch())}
+			/>
 		);
 	}
 	const schemaKey = JSON.stringify([
@@ -390,13 +446,14 @@ const CollectionDetail = ({ collectionId }: { readonly collectionId: string }) =
 	}
 	return (
 		<CollectionBrowser
-			key={identityKey}
+			key={collectionId}
 			total={total.data}
 			header={header.data}
 			groups={groups.data}
 			schemas={schemas.data}
 			identityKey={identityKey}
 			collectionId={collectionId}
+			schemasLoading={schemas.isPrevious}
 			onReorder={() => setReordering(true)}
 		/>
 	);

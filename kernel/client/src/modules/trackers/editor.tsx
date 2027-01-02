@@ -82,7 +82,8 @@ export function TrackerEditor(props: {
 	const ownItemTypeId = blank.itemTypeId;
 	const [step, setStep] = useState<Step>({ kind: "edit" });
 	const [failure, setFailure] = useState<null | Failure>(null);
-	const [showIssues, setShowIssues] = useState(false);
+	// The fields and choices a failed review checked; ones added since have nothing to report yet.
+	const [checked, setChecked] = useState<null | ReadonlySet<string>>(null);
 	const [focusFieldId, setFocusFieldId] = useState<null | string>(null);
 	const reviewHeading = useRef<HTMLHeadingElement>(null);
 	const reviewButton = useRef<HTMLButtonElement>(null);
@@ -98,10 +99,18 @@ export function TrackerEditor(props: {
 	}, [step]);
 
 	const creating = base === null;
-	const pending = preview.isPending || applying.isPending;
+	// Stays set after success, while the page is being left.
+	const saving = applying.isPending || applying.status === "success";
+	const pending = preview.isPending || saving;
 	const disabled = props.readOnly || pending;
 	const issues = draftIssues(draft);
-	const visibleIssue = (key: string) => (showIssues ? issues.get(key) : undefined);
+	const shownIssues = new Map(
+		[...issues].filter(
+			([key]) =>
+				checked !== null && (!key.includes(":") || checked.has(key.slice(key.indexOf(":") + 1))),
+		),
+	);
+	const visibleIssue = (key: string) => shownIssues.get(key);
 	const itemTypes = creating ? itemTypesOf(props.catalog, draft.id) : [];
 	const sharedType = itemTypes.find(({ id }) => id === draft.itemTypeId);
 	const otherTrackers = creating
@@ -112,7 +121,7 @@ export function TrackerEditor(props: {
 	const savedFields = new Map((base?.fields ?? []).map((field) => [field.id, field]));
 	const dirty = base === null || !sameDesign(draft, draftOf(base));
 	const edited = !sameDesign(draft, base === null ? blank : draftOf(base));
-	const guard = <UnsavedChanges dirty={edited && !applying.isPending} />;
+	const guard = <UnsavedChanges dirty={edited && !saving} />;
 	const activeFields = draft.fields.filter((field) => !field.retired);
 	const archivedFields = draft.fields.filter((field) => field.retired);
 	const filterChoices = filterFields(draft.fields);
@@ -127,7 +136,11 @@ export function TrackerEditor(props: {
 		against: null | TrackerDefinition,
 	) => {
 		if (draftIssues(from).size > 0) {
-			setShowIssues(true);
+			setChecked(
+				new Set(
+					from.fields.flatMap((field) => [field.id, ...field.options.map((option) => option.id)]),
+				),
+			);
 			setFailure(null);
 			return;
 		}
@@ -183,7 +196,7 @@ export function TrackerEditor(props: {
 		}
 		setBase(props.latest);
 		setDraft(draftOf(props.latest));
-		setShowIssues(false);
+		setChecked(null);
 		setFailure(null);
 		setStep({ kind: "edit" });
 	};
@@ -232,16 +245,12 @@ export function TrackerEditor(props: {
 				{edit.retired ? null : <TrackerFormPreview design={edit.design} />}
 				{failureNotice}
 				<div className="flex flex-wrap gap-2">
-					<Button
-						disabled={disabled}
-						loading={applying.isPending}
-						onClick={() => apply(step.proposal)}
-					>
+					<Button loading={saving} disabled={disabled} onClick={() => apply(step.proposal)}>
 						{t(applyLabel)}
 					</Button>
 					<Button
+						disabled={saving}
 						variant="secondary"
-						disabled={applying.isPending}
 						onClick={() => {
 							returnFocus.current = true;
 							setFailure(null);
@@ -565,7 +574,7 @@ export function TrackerEditor(props: {
 					) : null}
 				</section>
 			)}
-			{showIssues && issues.size > 0 ? (
+			{shownIssues.size > 0 ? (
 				<Notice tone="danger" icon={<AppIcon name="circle-alert" />}>
 					{t(kernelMessage("client.trackers.issue.summary"))}
 				</Notice>

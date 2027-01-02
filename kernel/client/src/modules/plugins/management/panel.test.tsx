@@ -17,10 +17,19 @@ import {
 	pluginWorkspace,
 } from "#/modules/plugins/management/service.test-fixtures";
 
-const installationCards = (container: HTMLElement) =>
-	[...container.querySelectorAll("details")].filter(
-		(details) => details.parentElement?.closest("details") === null,
+/** The toggles of the installed plugins, each followed by the panel it opens. */
+const cardToggles = (container: HTMLElement) =>
+	[...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].filter(
+		(toggle) => toggle.textContent !== "Technical details",
 	);
+
+const openCards = (container: HTMLElement) =>
+	cardToggles(container).map((toggle) => {
+		fireEvent.click(toggle);
+		const card = toggle.parentElement;
+		assert(card);
+		return card;
+	});
 
 const wrapper = testI18nWrapper([testCatalog("private-owner", { "plugin.name": "Whiskey" })]);
 
@@ -48,12 +57,10 @@ it("shows a retained private identity separately from the system copy without lo
 		/>,
 		{ wrapper: wrapper },
 	);
-	const [systemDetails, details] = installationCards(view.container);
+	const [systemDetails, details] = openCards(view.container);
 	assert(details);
 	assert(systemDetails);
-	for (const summary of view.container.querySelectorAll("summary")) {
-		fireEvent.click(summary);
-	}
+	fireEvent.click(within(details).getByRole("button", { name: "Technical details" }));
 	const row = within(details);
 	expect(row.queryByText("Built-in")).toBeNull();
 	expect(row.getByText("Incompatible")).toBeDefined();
@@ -95,12 +102,9 @@ it("explains a plugin's problem in the notice and keeps the recorded reason in t
 	expect(
 		view.getByText("This plugin didn't finish setting up. Turn it on to try again."),
 	).toBeDefined();
-	expect(
-		view
-			.getByText("Plugin installation bootstrap failed: first")
-			.closest("details")
-			?.querySelector("summary")?.textContent,
-	).toBe("Technical details");
+	openCards(view.container);
+	fireEvent.click(view.getByRole("button", { name: "Technical details" }));
+	expect(view.getByText("Plugin installation bootstrap failed: first")).toBeDefined();
 });
 
 it("requires confirmation for exact private removal and offers no system package removal", () => {
@@ -119,9 +123,7 @@ it("requires confirmation for exact private removal and offers no system package
 		/>,
 		{ wrapper: wrapper },
 	);
-	const summary = view.container.querySelector("summary");
-	assert(summary);
-	fireEvent.click(summary);
+	openCards(view.container);
 	fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
 	expect(actions).toEqual([]);
 	fireEvent.click(screen.getByRole("button", { name: "Uninstall plugin" }));
@@ -188,10 +190,7 @@ it("previews the inactive draft revision and withholds preview after a failed bu
 		/>,
 		{ wrapper },
 	);
-	for (const summary of view.container.querySelectorAll("summary")) {
-		fireEvent.click(summary);
-	}
-	const [failed, inactive] = installationCards(view.container);
+	const [failed, inactive] = openCards(view.container);
 	assert(failed);
 	assert(inactive);
 	expect(within(failed).queryByRole("link", { name: /^Preview/ })).toBeNull();
@@ -228,10 +227,7 @@ it("downloads only a private draft revision that differs from the active revisio
 		/>,
 		{ wrapper },
 	);
-	for (const summary of view.container.querySelectorAll("summary")) {
-		fireEvent.click(summary);
-	}
-	const [exportedRow, currentRow] = installationCards(view.container);
+	const [exportedRow, currentRow] = openCards(view.container);
 	assert(exportedRow);
 	assert(currentRow);
 	fireEvent.click(within(exportedRow).getByRole("button", { name: "Download draft of Whiskey" }));

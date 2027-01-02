@@ -8,12 +8,11 @@ import {
 	Button,
 	ChipButton,
 	ChipRadioGroup,
-	Modal,
 	ModalClose,
 } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import clsx from "clsx";
-import { useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { ASSISTANT_NAME } from "#/modules/assistant/presentation";
 import { AssistantSprite } from "#/modules/assistant/sprite";
@@ -23,6 +22,7 @@ import {
 	selectableOptions,
 } from "#/modules/command-center/model";
 import { LibraryArt, managedImages } from "#/modules/library-search/library-art";
+import { SheetModal } from "#/modules/ui/sheet-modal";
 
 type CommandCenterDialogProps = {
 	readonly query: string;
@@ -31,6 +31,8 @@ type CommandCenterDialogProps = {
 	readonly pending: boolean;
 	readonly onClose: () => void;
 	readonly onRetry: () => void;
+	/** A step that takes over this dialog, shown in place of the search. */
+	readonly takeover?: ReactNode;
 	readonly onClosed?: () => void;
 	readonly results: CommandResults;
 	readonly failed: readonly string[];
@@ -55,6 +57,18 @@ export function CommandCenterDialog(props: CommandCenterDialogProps) {
 	const options = selectableOptions(groups);
 	const assets = useMemo(() => managedImages(options.map(({ art }) => art?.image)), [options]);
 	const trimmed = props.query.trim();
+	const [emptyFor, setEmptyFor] = useState<string>();
+	const answeredEmpty = props.pending ? emptyFor : trimmed;
+	const noMatches = empty ? answeredEmpty : undefined;
+	if (noMatches !== emptyFor) {
+		setEmptyFor(noMatches);
+	}
+	const searching = props.takeover === undefined;
+	useEffect(() => {
+		if (searching) {
+			inputRef.current?.focus();
+		}
+	}, [searching]);
 	const actionGroups = groups.map((group) => ({
 		key: group.key,
 		label: group.heading,
@@ -149,102 +163,103 @@ export function CommandCenterDialog(props: CommandCenterDialogProps) {
 	}
 
 	return (
-		<Modal
+		<SheetModal
+			size="palette"
 			onClose={props.onClose}
 			onClosed={props.onClosed}
 			open={props.open ?? true}
 			initialFocusRef={inputRef}
 			label={t(kernelMessage("client.command-center.label"))}
-			containerClassName="items-start justify-center p-4 pt-[12vh]"
-			className="flex h-[min(30rem,76vh)] max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-raised"
 		>
-			<ActionSearch
-				query={props.query}
-				groups={actionGroups}
-				onQueryChange={props.onQueryChange}
-				autoHighlight={options.length > 0 || props.onAdd !== undefined}
-			>
-				<div className="relative flex items-center gap-2.5 border-b border-border px-4">
-					<AppIcon name="search" className="text-text-muted" />
-					<ActionSearchInput
-						ref={inputRef}
-						busy={props.pending}
-						label={t(kernelMessage("client.command-center.search-label"))}
-						placeholder={t(kernelMessage("client.command-center.search-placeholder"))}
-					/>
-					{everywhere !== undefined && (
-						<ChipButton
-							pressed={everywhere.active}
-							icon={<AppIcon name="globe" />}
-							onClick={() => {
-								everywhere.onChange(!everywhere.active);
+			{props.takeover ?? (
+				<ActionSearch
+					query={props.query}
+					groups={actionGroups}
+					onQueryChange={props.onQueryChange}
+					autoHighlight={options.length > 0 || props.onAdd !== undefined}
+				>
+					<div className="relative flex items-center gap-2.5 border-b border-border px-4">
+						<AppIcon name="search" className="text-text-muted" />
+						<ActionSearchInput
+							ref={inputRef}
+							busy={props.pending}
+							label={t(kernelMessage("client.command-center.search-label"))}
+							placeholder={t(kernelMessage("client.command-center.search-placeholder"))}
+						/>
+						{everywhere !== undefined && (
+							<ChipButton
+								pressed={everywhere.active}
+								icon={<AppIcon name="globe" />}
+								onClick={() => {
+									everywhere.onChange(!everywhere.active);
+									inputRef.current?.focus();
+								}}
+							>
+								{t(kernelMessage("client.command-center.everywhere"))}
+							</ChipButton>
+						)}
+						<ModalClose label={t(kernelMessage("client.command-center.close"))} />
+						<div
+							aria-hidden="true"
+							className={clsx(
+								"pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden transition-opacity motion-reduce:transition-none",
+								props.pending ? "opacity-100 delay-150" : "opacity-0",
+							)}
+						>
+							<div className="h-full w-full animate-sync-sweep bg-linear-to-r from-transparent via-accent to-transparent motion-reduce:animate-none" />
+						</div>
+					</div>
+					{filters.length > 1 && (
+						<ChipRadioGroup
+							value={filter}
+							overflow="scroll"
+							className="shrink-0 px-3 pt-2.5 pb-0.5"
+							label={t(kernelMessage("client.command-center.filter-label"))}
+							onChange={(key) => {
+								props.onFilterChange(key);
 								inputRef.current?.focus();
 							}}
-						>
-							{t(kernelMessage("client.command-center.everywhere"))}
-						</ChipButton>
+							options={filters.map(({ key, label, count }) => ({
+								value: key,
+								label:
+									count === undefined
+										? label
+										: t(kernelMessage("ui.multi-select.chip-count", { label, count })),
+							}))}
+						/>
 					)}
-					<ModalClose label={t(kernelMessage("client.command-center.close"))} />
-					<div
-						aria-hidden="true"
-						className={clsx(
-							"pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden transition-opacity motion-reduce:transition-none",
-							props.pending ? "opacity-100 delay-150" : "opacity-0",
-						)}
-					>
-						<div className="h-full w-full animate-sync-sweep bg-linear-to-r from-transparent via-accent to-transparent motion-reduce:animate-none" />
-					</div>
-				</div>
-				{filters.length > 1 && (
-					<ChipRadioGroup
-						value={filter}
-						overflow="scroll"
-						className="shrink-0 px-3 pt-2.5 pb-0.5"
-						label={t(kernelMessage("client.command-center.filter-label"))}
-						onChange={(key) => {
-							props.onFilterChange(key);
-							inputRef.current?.focus();
-						}}
-						options={filters.map(({ key, label, count }) => ({
-							value: key,
-							label:
-								count === undefined
-									? label
-									: t(kernelMessage("ui.multi-select.chip-count", { label, count })),
-						}))}
-					/>
-				)}
-				<ManagedAssetProvider assets={assets}>
-					<div
-						className={clsx(
-							"min-h-0 flex-1 overflow-y-auto p-2 transition-opacity motion-reduce:transition-none",
-							props.stale && "opacity-50 delay-150",
-						)}
-					>
-						{empty && !props.pending && (
-							<p role="status" className="px-2.5 py-6 text-center text-body text-text-muted">
-								{t(kernelMessage("client.command-center.no-matches", { query: trimmed }))}
-							</p>
-						)}
-						{props.failed.length > 0 && !props.pending && (
-							<div className="flex items-center gap-2 px-2.5 py-1.5">
-								<span className="min-w-0 flex-1 text-label text-text-muted">
-									{t(
-										kernelMessage("client.command-center.search-failed", {
-											sources: formatters.list().format(props.failed),
-										}),
-									)}
-								</span>
-								<Button variant="linkPlain" className="underline" onClick={props.onRetry}>
-									{t(kernelMessage("common.action.try-again"))}
-								</Button>
-							</div>
-						)}
-						<ActionSearchResults label={t(kernelMessage("client.command-center.results"))} />
-					</div>
-				</ManagedAssetProvider>
-			</ActionSearch>
-		</Modal>
+					<ManagedAssetProvider assets={assets}>
+						<div
+							className={clsx(
+								"min-h-0 flex-1 overflow-y-auto p-2 transition-opacity motion-reduce:transition-none",
+								props.stale && "opacity-50 delay-150",
+							)}
+						>
+							{noMatches !== undefined && (
+								<p role="status" className="px-2.5 py-6 text-center text-body text-text-muted">
+									{t(kernelMessage("client.command-center.no-matches", { query: noMatches }))}
+								</p>
+							)}
+							{props.failed.length > 0 && !props.pending && (
+								<div className="flex items-center gap-2 px-2.5 py-1.5">
+									<span className="min-w-0 flex-1 text-label text-text-muted">
+										{t(
+											kernelMessage("client.command-center.search-failed", {
+												sources: formatters.list().format(props.failed),
+											}),
+										)}
+									</span>
+									<Button variant="linkPlain" className="underline" onClick={props.onRetry}>
+										{t(kernelMessage("common.action.try-again"))}
+									</Button>
+								</div>
+							)}
+							<ActionSearchResults label={t(kernelMessage("client.command-center.results"))} />
+						</div>
+					</ManagedAssetProvider>
+				</ActionSearch>
+			)}
+		</SheetModal>
 	);
 }
 

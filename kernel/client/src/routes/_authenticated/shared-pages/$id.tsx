@@ -27,12 +27,8 @@ export const Route = createFileRoute("/_authenticated/shared-pages/$id")({
 const usePanels = (search: EditorSearch) => {
 	const navigate = Route.useNavigate();
 	const panel = useSearchParamModal<[EditorSearch]>({
-		onCompleted: () => undefined,
 		open: (next) => void navigate({ search: next }),
 		close: () => void navigate({ search: {}, replace: true }),
-		isOpen: [search.add, search.view, search.section, search.replace].some(
-			(value) => value !== undefined,
-		),
 	});
 	return {
 		...search,

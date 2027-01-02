@@ -21,6 +21,7 @@ import {
 	buttonClassName,
 	EmptyState,
 	SegmentedControl,
+	Skeleton,
 	StatusMessage,
 } from "@ryot-io/plugin-ui-sdk";
 import clsx from "clsx";
@@ -50,18 +51,42 @@ import {
 import { pinMetricMutation } from "../../measurements/mutations";
 import { MeasurementChart, MetricTiles } from "../../measurements/overview";
 import { seriesQuery, summaryQuery } from "../../measurements/queries";
-import { ReadingLog } from "../../measurements/reading-log";
+import { ReadingLog, useReadings } from "../../measurements/reading-log";
 import { useFitnessMessageBuilder, useFitnessMessages } from "../../messages";
 
 export default function MeasurementsPage() {
 	const location = usePluginLocation();
 	const metricId = location.kind === "entity" ? location.entityId : null;
 	return (
-		<PreferencesGate>
+		<PreferencesGate
+			fallback={
+				<PluginScreenFrame title={null}>
+					<MeasurementsSkeleton />
+				</PluginScreenFrame>
+			}
+		>
 			{({ timeZone }) => (
 				<MeasurementsPageBody timeZone={timeZone} metricId={metricId} key={metricId ?? ""} />
 			)}
 		</PreferencesGate>
+	);
+}
+
+function MeasurementsSkeleton() {
+	const text = useFitnessMessages();
+	return (
+		<div
+			role="status"
+			className="flex min-w-0 flex-col gap-6"
+			aria-label={text("client.measurements.loading")}
+		>
+			<div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
+				<Skeleton className="h-27 rounded-lg" />
+				<Skeleton className="h-27 rounded-lg" />
+			</div>
+			<Skeleton className="h-80 rounded-lg" />
+			<Skeleton className="h-64 rounded-lg" />
+		</div>
 	);
 }
 
@@ -83,11 +108,8 @@ function MeasurementsBody(props: {
 				</Button>
 			</div>
 		) : (
-			<StatusMessage tone="pending">{text("client.measurements.loading")}</StatusMessage>
+			<MeasurementsSkeleton />
 		);
-	}
-	if (result.data.every(({ readingCount }) => readingCount === 0)) {
-		return <NothingLogged metrics={result.data} />;
 	}
 	return <MeasurementsContent {...props} summaries={result.data} />;
 }
@@ -140,42 +162,53 @@ function MeasurementsContent(props: {
 	const text = useFitnessMessages();
 	const { now, range, timeZone, metricId, summaries } = props;
 	const metricIds = useMemo(() => summaries.map(({ id }) => id), [summaries]);
-	const result = useRyotQuery(seriesQuery, {
-		range,
-		timeZone,
-		metricIds,
-		firstReadings: summaries.map(({ firstAt }) => ({ firstAt })),
-	});
-	useEntitlementRecheck(result.error);
-	let trends = (
-		<StatusMessage tone="pending">{text("client.measurements.loading-trends")}</StatusMessage>
+	// Read before anything is logged too, so the first reading changes the page in place.
+	const result = useRyotQuery(
+		seriesQuery,
+		{ range, timeZone, metricIds, firstReadings: summaries.map(({ firstAt }) => ({ firstAt })) },
+		{ keepPrevious: true },
 	);
-	if (result.data !== undefined) {
-		trends = (
-			<MeasurementsView
-				now={now}
-				range={range}
-				timeZone={timeZone}
-				metricId={metricId}
-				summaries={summaries}
-				series={result.data.series}
-				window={result.data.window}
-			/>
-		);
-	} else if (result.isError) {
-		trends = (
-			<div className="flex flex-col items-start gap-3">
-				<StatusMessage tone="error">{text("client.measurements.trends-failed")}</StatusMessage>
-				<Button variant="secondary" onClick={result.refetch}>
-					{text("common.action.try-again")}
-				</Button>
-			</div>
-		);
+	const readings = useReadings();
+	useEntitlementRecheck(result.error);
+	// After the first reading the empty page stays until there is something to draw in its place.
+	const catchingUp =
+		(result.isPrevious && result.data?.unlogged === true) ||
+		(readings.isFetching &&
+			readings.pages.length > 0 &&
+			readings.pages.every(({ items }) => items.length === 0));
+	if (catchingUp || summaries.every(({ readingCount }) => readingCount === 0)) {
+		return <NothingLogged metrics={summaries} />;
+	}
+	if (
+		(result.data === undefined && !result.isError) ||
+		(readings.pages.length === 0 && !readings.isError)
+	) {
+		return <MeasurementsSkeleton />;
 	}
 	return (
 		<div className="flex min-w-0 flex-col gap-6">
-			{trends}
+			{result.data === undefined ? (
+				<div className="flex flex-col items-start gap-3">
+					<StatusMessage tone="error">{text("client.measurements.trends-failed")}</StatusMessage>
+					<Button variant="secondary" onClick={result.refetch}>
+						{text("common.action.try-again")}
+					</Button>
+				</div>
+			) : (
+				<div aria-busy={result.isPrevious} className="flex min-w-0 flex-col gap-6">
+					<MeasurementsView
+						now={now}
+						metricId={metricId}
+						timeZone={timeZone}
+						summaries={summaries}
+						range={result.data.range}
+						series={result.data.series}
+						window={result.data.window}
+					/>
+				</div>
+			)}
 			<ReadingLog
+				result={readings}
 				metrics={summaries}
 				timeZone={timeZone}
 				columns={selectPinnedMetrics(summaries)}

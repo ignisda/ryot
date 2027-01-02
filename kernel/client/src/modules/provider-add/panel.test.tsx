@@ -61,8 +61,15 @@ const renderPanel = (
 ) => {
 	const clock = createTestRyotClock();
 	clocks.push(clock);
-	const query = createRyotQuery<SandboxProviderId, SearchProviderOptionsResponse, Error>(
-		({ input }) => options.loadSearchOptions?.(input) ?? Effect.die(new Error("not used")),
+	const query = createRyotQuery<
+		undefined | SandboxProviderId,
+		SearchProviderOptionsResponse,
+		Error
+	>(
+		({ input }) =>
+			input === undefined
+				? Effect.succeed({ schema: null })
+				: (options.loadSearchOptions?.(input) ?? Effect.die(new Error("not used"))),
 		{ cancelOnUnmount: true },
 	);
 	function Panel() {

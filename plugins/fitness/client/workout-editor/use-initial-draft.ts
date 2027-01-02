@@ -16,7 +16,7 @@ import { type FitnessText, useFitnessMessages } from "../messages";
 import { changeOccurrenceDisplay, changeWorkoutEnergyUnit } from "./actions";
 import type { WorkoutEditorContext } from "./controller-types";
 import { WorkoutEditorPrepareError } from "./prepare-error";
-import { readEditorExercises } from "./queries";
+import { type EditorExercise, readEditorExercises } from "./queries";
 import type { useWorkoutEditor } from "./use-workout-editor";
 
 export type PrepareDraft = (
@@ -35,8 +35,8 @@ const startInitialDraft = (input: {
 	readonly starting: { current: boolean };
 	readonly setMessage: (message: Text) => void;
 	readonly local: (message: LocalMessage) => Text;
-	readonly onPrepared: (draft: WorkoutEditorDraft) => void;
 	readonly controller: ReturnType<typeof useWorkoutEditor>["controller"];
+	readonly onPrepared: (draft: WorkoutEditorDraft, exercises: readonly EditorExercise[]) => void;
 }) => {
 	input.starting.current = true;
 	input.schedule.run(
@@ -64,7 +64,7 @@ const startInitialDraft = (input: {
 			if (!input.isActive()) {
 				return;
 			}
-			input.onPrepared(initial);
+			input.onPrepared(initial, loaded);
 			yield* Effect.gen(function* () {
 				if ((yield* input.controller.start(initial)) && input.isActive()) {
 					input.onStarted();
@@ -99,9 +99,9 @@ export function useInitialDraft(input: {
 	readonly draft: undefined | WorkoutEditorDraft;
 	readonly prepareDraft: undefined | PrepareDraft;
 	readonly context: undefined | WorkoutEditorContext;
-	readonly onPrepared: (draft: WorkoutEditorDraft) => void;
 	readonly controller: ReturnType<typeof useWorkoutEditor>["controller"];
 	readonly snapshotStatus: ReturnType<typeof useWorkoutEditor>["snapshot"]["status"];
+	readonly onPrepared: (draft: WorkoutEditorDraft, exercises: readonly EditorExercise[]) => void;
 }) {
 	const { saving, context, message, isActive, onStarted, controller, setMessage, prepareDraft } =
 		input;
@@ -156,8 +156,8 @@ export function useInitialDraft(input: {
 			onStarted: finishRequest,
 			isActive: () => active.current,
 			onSettled: () => setStartingDraft(false),
-			onPrepared: (initial) => {
-				onPrepared(initial);
+			onPrepared: (initial, loaded) => {
+				onPrepared(initial, loaded);
 				setUseExisting(true);
 				setStartingDraft(true);
 			},

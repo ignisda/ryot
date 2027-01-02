@@ -167,8 +167,6 @@ function BackupsStandard() {
 	useEffect(() => () => controller.current.abort(), []);
 
 	const wizard = useSearchParamModal({
-		isOpen: restore === true,
-		onCompleted: () => undefined,
 		open: () => void navigate({ search: { restore: true } }),
 		close: () => void navigate({ replace: true, search: { restore: undefined } }),
 	});
@@ -289,13 +287,13 @@ function BackupsStandard() {
 			{pendingDelete === undefined ? null : (
 				<DestructiveConfirmation
 					triggerRef={deleteTrigger}
-					pending={deleteMutation.isPending}
 					onConfirm={() => void confirmDelete(pendingDelete)}
 					detail={t(backupRunDeleteConfirmation(pendingDelete))}
 					pendingLabel={t(kernelMessage("common.status.deleting"))}
 					actionLabel={t(kernelMessage("client.route.settings.delete-record"))}
 					title={t(kernelMessage("client.route.settings.backups.delete-title"))}
 					errorMessage={deleteMutation.error === null ? undefined : t(DELETE_FAILURE_DETAIL)}
+					pending={deleteMutation.status === "pending" || deleteMutation.status === "success"}
 					onClose={() => {
 						deleteMutation.reset();
 						setPendingDelete(undefined);

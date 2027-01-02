@@ -5,7 +5,7 @@ import { AuthUnauthorized } from "@ryot-io/instance-contract/admin-auth";
 import { it } from "@ryot-io/testing/effect-test";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Effect, Layer } from "effect";
+import { Deferred, Effect, Layer } from "effect";
 
 import { AdminApi, AdminApiError, type AdminApiService } from "#/api/admin";
 import { InstanceAdminService } from "#/modules/instance-admin/service";
@@ -113,22 +113,30 @@ describe("Server administration route", () => {
 	);
 
 	it.live(
-		"relocks on an unauthorized request with an invalid-token message that editing clears",
+		"keeps a refused token at the gate, with an invalid-token message that editing clears",
 		() =>
 			Effect.gen(function* () {
 				const user = userEvent.setup();
+				const checked = yield* Deferred.make<void>();
 				const view = makeView("/instance-admin/users", server, {
 					download: () => Effect.die("not used"),
 					run: () =>
-						Effect.fail(
-							new AdminApiError({
-								cause: new AuthUnauthorized({ reason: { code: "admin-access-required" } }),
-							}),
+						Deferred.await(checked).pipe(
+							Effect.andThen(
+								Effect.fail(
+									new AdminApiError({
+										cause: new AuthUnauthorized({ reason: { code: "admin-access-required" } }),
+									}),
+								),
+							),
 						),
 				});
 
 				const token = yield* Effect.promise(() => screen.findByLabelText("Admin access token"));
 				yield* Effect.promise(() => user.type(token, "token{Enter}"));
+				yield* Effect.promise(() => screen.findByRole("button", { name: "Unlocking…" }));
+				expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
+				yield* Deferred.succeed(checked, undefined);
 				const alert = yield* Effect.promise(() => screen.findByRole("alert"));
 				expect(alert.textContent).toBe("The admin access token is invalid or expired.");
 				yield* Effect.promise(() =>

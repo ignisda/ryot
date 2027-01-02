@@ -6,7 +6,6 @@ import {
 	ChipButton,
 	formatClock,
 	IconButton,
-	MotionSwap,
 	ProgressBar,
 } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
@@ -326,7 +325,10 @@ const timerStateKey = (draft: WorkoutEditorDraft) => {
 	if (draft.pendingRest !== undefined) {
 		return `prompt:${draft.pendingRest.setId}`;
 	}
-	return draft.restCountdown === undefined ? "idle" : `rest:${draft.restCountdown.clientId}`;
+	if (draft.restCountdown !== undefined) {
+		return `rest:${draft.restCountdown.clientId}`;
+	}
+	return allSetsDone(draft) ? "done" : "idle";
 };
 
 export function RailTimers(props: TimerProps & { readonly startedAt: string | undefined }) {
@@ -360,9 +362,9 @@ export function RailTimers(props: TimerProps & { readonly startedAt: string | un
 				</Button>
 			</Card>
 			<Card className="p-3.5">
-				<MotionSwap stateKey={timerStateKey(draft)}>
+				<div className="min-w-0" key={timerStateKey(draft)}>
 					{active ?? <StopwatchControls draft={draft} editor={editor} />}
-				</MotionSwap>
+				</div>
 			</Card>
 			{active === undefined ? null : (
 				<Card className="p-3.5">
@@ -380,13 +382,17 @@ export function DockTimers(props: TimerProps) {
 	const { clock, status } = editor;
 	const active = activeTimer(text, props, true);
 	if (active !== undefined) {
-		return <MotionSwap stateKey={timerStateKey(draft)}>{active}</MotionSwap>;
+		return (
+			<div className="min-w-0" key={timerStateKey(draft)}>
+				{active}
+			</div>
+		);
 	}
 	const running = draft.stopwatchStartedAt !== undefined;
 	const stopwatch = stopwatchSeconds(draft, clock.now);
 	const next = upNext(text, props);
 	return (
-		<MotionSwap stateKey="idle">
+		<div className="min-w-0" key={timerStateKey(draft)}>
 			<div className="flex items-center gap-2">
 				{running || stopwatch > 0 ? (
 					<ChipButton
@@ -423,7 +429,7 @@ export function DockTimers(props: TimerProps) {
 					{text("client.editor.exercise")}
 				</Button>
 			</div>
-		</MotionSwap>
+		</div>
 	);
 }
 

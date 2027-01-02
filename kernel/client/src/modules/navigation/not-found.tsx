@@ -3,6 +3,7 @@ import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { buttonClassName, EmptyState } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 
+import { InAppLink } from "./in-app-link";
 import { usePageTitle } from "./page-title";
 import { mainContentProps } from "./skip-link";
 
@@ -17,9 +18,9 @@ export function PageNotFound() {
 				icon={<AppIcon size="xl" name="search-x" />}
 				description={t(kernelMessage("client.route.page-not-found.help"))}
 				action={
-					<a href="/home" className={buttonClassName("primary", "md")}>
+					<InAppLink href="/home" className={buttonClassName("primary", "md")}>
 						{t(kernelMessage("client.route.page-not-found.home"))}
-					</a>
+					</InAppLink>
 				}
 			/>
 		</main>

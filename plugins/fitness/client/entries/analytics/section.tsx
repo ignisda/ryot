@@ -26,7 +26,7 @@ import type {
 	AnalyticsScope,
 	WorkoutDrillRequest,
 } from "../../analytics/reporting-model";
-import { AnalyticsSummary } from "../../analytics/summary";
+import { AnalyticsSummary, AnalyticsSummarySkeleton } from "../../analytics/summary";
 import { AnalyticsWorkoutDrill } from "../../analytics/workout-drill";
 import { AnalyticsWorkouts } from "../../analytics/workouts";
 import { importPage } from "../../home/first-run";
@@ -40,6 +40,9 @@ export default function FitnessAnalyticsSection(props: AnalyticsSectionProps) {
 	const recorded = useRyotQuery(fitnessRecordedQuery);
 	if (recorded.data === false) {
 		return <NothingRecorded />;
+	}
+	if (settings.data === undefined && !settings.isError) {
+		return <AnalyticsSummarySkeleton label={text("client.analytics.summary.label")} />;
 	}
 	return (
 		<QueryStatus query={settings} onRetry={settings.refetch}>

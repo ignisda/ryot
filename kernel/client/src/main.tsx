@@ -1,6 +1,6 @@
 import { loadKernelCatalog } from "@ryot-io/kernel-messages/catalog";
 import { catalog as sourceCatalog } from "@ryot-io/kernel-messages/locales/en";
-import { useFocusedFieldVisibility } from "@ryot-io/plugin-ui-sdk";
+import { useFocusedFieldVisibility, useLayoutMotion } from "@ryot-io/plugin-ui-sdk";
 import { RouterProvider } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useEffect } from "react";
@@ -52,6 +52,7 @@ function ClientApplication(props: {
 		[runtime],
 	);
 	useKeyboardInset();
+	useLayoutMotion();
 	useFocusedFieldVisibility();
 	useEffect(
 		() => () => {

@@ -34,6 +34,7 @@ import {
 
 import { ASSISTANT_NAME } from "#/modules/assistant/presentation";
 import { impactHaptic, selectionHaptic } from "#/modules/device/haptics";
+import { InAppLink } from "#/modules/navigation/in-app-link";
 import { type ArrangedDestination, TRACKERS_HREF } from "#/modules/shell/destinations";
 import { groupByTracker } from "#/modules/shell/navigation-editor/draft";
 import type { NavigationEditorState } from "#/modules/shell/navigation-editor/use-navigation-editor";
@@ -192,10 +193,10 @@ export function NavigationEditorPanel(props: {
 						{t(kernelMessage("client.shell.customize.new-tracker"))}
 					</Button>
 					{editor.isDirty ? null : (
-						<a href={TRACKERS_HREF} className={buttonClassName("ghost", "sm")}>
+						<InAppLink href={TRACKERS_HREF} className={buttonClassName("ghost", "sm")}>
 							<AppIcon name="list" />
 							{t(kernelMessage("client.shell.customize.manage-trackers"))}
-						</a>
+						</InAppLink>
 					)}
 				</section>
 				{editor.canReset && (

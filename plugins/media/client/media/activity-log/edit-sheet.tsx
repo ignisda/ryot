@@ -23,7 +23,7 @@ import type { MediaActivityProfile } from "../../../shared/media-activity-profil
 import { catalogMessage } from "../../../shared/messages.generated";
 import { useMediaMessages } from "../../messages";
 import type { MediaActivityEventRef } from "../activity-timeline";
-import { EpisodeChoice } from "../episode-picker";
+import { EpisodeChoice, useActivitySeasons, useEpisodePager } from "../episode-picker";
 import { useTitleArguments } from "../title-name";
 import { ActivityContextDialog } from "./context-dialog";
 import { ActivityDetailFields } from "./details";
@@ -100,10 +100,13 @@ function EpisodePicker(props: {
 }) {
 	const text = useMediaMessages();
 	const [seasonNumber, setSeasonNumber] = useState(props.initialSeason);
+	const seasons = useActivitySeasons(props.entityId, props.family === "show");
+	const pager = useEpisodePager({ seasonNumber, family: props.family, entityId: props.entityId });
 	return (
 		<EpisodeChoice
+			pager={pager}
+			seasons={seasons}
 			family={props.family}
-			entityId={props.entityId}
 			onSelect={props.onChange}
 			seasonNumber={seasonNumber}
 			selectedId={props.episodeId}

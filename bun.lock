@@ -737,7 +737,6 @@
         "mdast-util-directive": "catalog:",
         "mdast-util-from-markdown": "catalog:",
         "micromark-extension-directive": "catalog:",
-        "motion": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",
         "react-markdown": "10.1.0",

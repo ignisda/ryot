@@ -1,3 +1,10 @@
+/* A registered length can transition, so everything that makes room for the keyboard glides with it. */
+@property --keyboard-inset {
+	syntax: "<length>";
+	inherits: true;
+	initial-value: 0px;
+}
+
 @layer base {
 	html,
 	body,
@@ -8,6 +15,7 @@
 	/* Vertical only: suppressing the x axis would disable the browser's own back-swipe. */
 	html {
 		overscroll-behavior-y: none;
+		transition: --keyboard-inset 250ms cubic-bezier(0.32, 0.72, 0, 1);
 		-webkit-tap-highlight-color: transparent;
 	}
 

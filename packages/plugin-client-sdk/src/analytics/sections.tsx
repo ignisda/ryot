@@ -1,8 +1,9 @@
 import type { ReportingSelection } from "@ryot-io/contract/modules/analytics/reporting";
 import type { TimeZone } from "@ryot-io/contract/schema/time-zone";
-import { useValueChange } from "@ryot-io/plugin-ui-sdk";
+import { Skeleton, useValueChange } from "@ryot-io/plugin-ui-sdk";
 import { useState } from "react";
 
+import { useRyotViewport } from "../navigation/routing";
 import {
 	ClientSection,
 	type ClientSectionRegistration,
@@ -27,6 +28,17 @@ export const useDrillRequest = <Request,>(scope: AnalyticsSectionProps) => {
 
 export const useAnalyticsSections = () => useClientSections("analytics");
 
+/** The usual shape of a section: its totals, then the first of its details. */
+export const AnalyticsSectionSkeleton = () => {
+	const { compact } = useRyotViewport();
+	return (
+		<div className={compact ? "grid gap-4" : "grid gap-6"}>
+			<Skeleton className={compact ? "h-80 rounded-xl" : "h-36 rounded-xl"} />
+			<Skeleton className={compact ? "h-128 rounded-xl" : "h-80 rounded-xl"} />
+		</div>
+	);
+};
+
 export const AnalyticsSection = ({
 	timeZone,
 	selection,
@@ -38,6 +50,8 @@ export const AnalyticsSection = ({
 }) => (
 	<ClientSection
 		registration={registration}
+		placeholder={<AnalyticsSectionSkeleton />}
+		resetKey={JSON.stringify([timeZone, selection])}
 		props={{ timeZone, selection, reference: sectionReference(registration) }}
 	/>
 );

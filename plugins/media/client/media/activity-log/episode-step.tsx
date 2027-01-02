@@ -7,7 +7,12 @@ import type {
 } from "../../../shared/activity-log-recipes";
 import type { MediaActivityProfile } from "../../../shared/media-activity-profiles";
 import { useMediaCopy } from "../../messages";
-import { ActivitySeasonSelector, EpisodeList, type EpisodePager } from "../episode-picker";
+import {
+	type ActivitySeasons,
+	ActivitySeasonSelector,
+	EpisodeList,
+	type EpisodePager,
+} from "../episode-picker";
 import type { ActivityDraft } from "./draft";
 import { type ActivityEpisode, backfillSummary, episodeStateLabel } from "./episodes";
 import { earlierEpisodesQuery } from "./queries";
@@ -24,6 +29,7 @@ export type EpisodeStepProps = {
 	readonly earlier: Earlier;
 	readonly backfill: boolean;
 	readonly draft: ActivityDraft;
+	readonly seasons: ActivitySeasons;
 	readonly logger: MediaActivityProfile;
 	readonly onSelect: (id: string) => void;
 	readonly pager: undefined | EpisodePager;
@@ -64,7 +70,7 @@ export function EpisodeStep(props: EpisodeStepProps) {
 		<div className="flex flex-col gap-3">
 			{logger.family === "show" ? (
 				<ActivitySeasonSelector
-					entityId={context.id}
+					seasons={props.seasons}
 					seasonNumber={props.seasonNumber}
 					onSeason={(season) => props.onSeason(season.seasonNumber)}
 				/>
@@ -95,7 +101,9 @@ export function EpisodeStep(props: EpisodeStepProps) {
 				</StatusMessage>
 			) : null}
 			{earlier.status === "loading" ? (
-				<StatusMessage tone="pending">{text("log.episodes.earlier-loading")}</StatusMessage>
+				<StatusMessage tone="pending" className="sr-only">
+					{text("log.episodes.earlier-loading")}
+				</StatusMessage>
 			) : null}
 			{summary === undefined || earlier.status !== "ready" ? null : (
 				<RowGroup>

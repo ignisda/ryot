@@ -149,6 +149,7 @@ export function ExercisePicker(props: ExercisePickerProps) {
 		pickerExercisesQuery,
 		{ sort, search: deferredSearch, filters: effectiveFilters, ownOnly: replacement?.ownOnly },
 		{
+			keepPrevious: true,
 			initialPageParam: undefined,
 			getNextPageParam: nextPageCursor,
 			getPageInput: (input, after: string | undefined) => ({ ...input, after }),
@@ -236,11 +237,14 @@ export function ExercisePicker(props: ExercisePickerProps) {
 
 	const visibleExercises = exerciseItems.filter(({ id }) => !replacement?.excludeIds?.includes(id));
 	const query = search.trim();
-	const filtering = Object.values(filters).some((values) => values.length > 0);
+	const answered = exercises.shownInput;
+	const filtering = Object.entries(answered.filters).some(
+		([field, values]) => values.length > 0 && (field !== "kinds" || replacement === undefined),
+	);
 	let emptyTitle = text("client.picker.empty");
 	let emptyHint: Text | undefined = text("client.picker.empty-hint");
-	if (query !== "") {
-		emptyTitle = text("client.picker.no-match-search", { search: query });
+	if (answered.search !== "") {
+		emptyTitle = text("client.picker.no-match-search", { search: answered.search });
 		emptyHint = filtering ? text("client.picker.no-match-hint") : undefined;
 	} else if (filtering) {
 		emptyTitle = text("client.picker.no-match-filters");
@@ -258,6 +262,7 @@ export function ExercisePicker(props: ExercisePickerProps) {
 	return (
 		<Dialog
 			size="lg"
+			fullHeight
 			onClose={props.onClose}
 			initialFocusRef={searchRef}
 			dismissible={!providerSearch.pending}
@@ -388,11 +393,16 @@ export function ExercisePicker(props: ExercisePickerProps) {
 				<ManagedAssetProvider
 					assets={collectManagedAssetLocators(visibleExercises.map(({ images }) => images?.[0]))}
 				>
-					<div role="region" className="grid" aria-label={text("client.picker.library")}>
+					<div
+						role="region"
+						className="grid content-start"
+						aria-busy={exercises.isPrevious}
+						aria-label={text("client.picker.library")}
+					>
 						{exercises.isPending && exerciseItems.length === 0 ? (
 							<div role="status" className="grid gap-2" aria-label={text("client.picker.loading")}>
 								{[0, 1, 2].map((index) => (
-									<Skeleton key={index} className="h-14" />
+									<Skeleton key={index} className="h-16" />
 								))}
 							</div>
 						) : null}

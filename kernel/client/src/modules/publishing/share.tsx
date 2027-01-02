@@ -558,9 +558,13 @@ function NewShare({
 							<KeepUpdated section={section} onChange={(keepUpdated) => change({ keepUpdated })} />
 						</div>
 					) : null}
-					<p className="text-label text-text-muted">
-						{t(kernelMessage("client.shared-pages.who-link"))}
-					</p>
+					{shown === undefined && error === null ? (
+						<Skeleton className="h-64 rounded-lg" />
+					) : (
+						<p className="text-label text-text-muted">
+							{t(kernelMessage("client.shared-pages.who-link"))}
+						</p>
+					)}
 					{progress ? (
 						<p role="status" className="text-label text-text-muted">
 							{t(kernelMessage("client.shared-pages.preparing", progress))}

@@ -8,7 +8,6 @@ import {
 	useRyotMutation,
 	useRyotQuery,
 } from "@ryot-io/plugin-client-sdk/react";
-import { StatusMessage } from "@ryot-io/plugin-ui-sdk";
 import type { NotificationChannelsResult } from "@ryot-io/ryotql-recipes/notification-channels";
 import { nextPageCursor } from "@ryot-io/ryotql/paging";
 import { createFileRoute } from "@tanstack/react-router";
@@ -35,6 +34,7 @@ import { DeliveryOffNotice } from "#/modules/reminders/readiness";
 import { SettingsFrame } from "#/modules/settings/settings-frame";
 import { RELATIVE_TIME_REFRESH_MS } from "#/modules/ui/date-time";
 import { LoadErrorState } from "#/modules/ui/load-error-state";
+import { RowGroupSkeleton } from "#/modules/ui/row-group-skeleton";
 import { useSearchParamModal } from "#/modules/ui/search-param-modal";
 
 const queryListState = (result: {
@@ -62,6 +62,19 @@ export const Route = createFileRoute("/_authenticated/settings/notification-chan
 	}),
 });
 
+function NotificationChannelsPending() {
+	const t = useT();
+	return (
+		<NotificationChannelsFrame>
+			<RowGroupSkeleton
+				leading
+				rows={2}
+				label={t(kernelMessage("client.route.settings.notification-channels.loading"))}
+			/>
+		</NotificationChannelsFrame>
+	);
+}
+
 function NotificationChannelsFrame(props: { readonly children: ReactNode }) {
 	const t = useT();
 	return (
@@ -71,17 +84,6 @@ function NotificationChannelsFrame(props: { readonly children: ReactNode }) {
 		>
 			{props.children}
 		</SettingsFrame>
-	);
-}
-
-function NotificationChannelsPending() {
-	const t = useT();
-	return (
-		<NotificationChannelsFrame>
-			<StatusMessage tone="pending" className="py-16 text-center text-body">
-				{t(kernelMessage("client.route.settings.notification-channels.loading"))}
-			</StatusMessage>
-		</NotificationChannelsFrame>
 	);
 }
 
@@ -165,8 +167,8 @@ function NotificationChannelsRoute() {
 					Effect.as(true),
 					Effect.catchCause(() => Effect.succeed(false)),
 				);
-				setPendingChannelId(undefined);
 				if (!removed) {
+					setPendingChannelId(undefined);
 					setDeleteFailedId(id);
 					return;
 				}
@@ -176,8 +178,6 @@ function NotificationChannelsRoute() {
 	};
 
 	const wizard = useSearchParamModal({
-		isOpen: create === true,
-		onCompleted: () => undefined,
 		open: () => void navigate({ search: { create: true } }),
 		close: () => void navigate({ replace: true, search: { create: undefined } }),
 	});
@@ -212,11 +212,7 @@ function NotificationChannelsRoute() {
 				onToggle={(id, isDisabled) => void toggleChannel(id, isDisabled)}
 			/>
 			{create === true && !isDemoProtected && (
-				<NotificationChannelCreateWizard
-					onClose={wizard.close}
-					smtpEnabled={smtpEnabled.data}
-					onCreated={wizard.markCompleted}
-				/>
+				<NotificationChannelCreateWizard onClose={wizard.close} smtpEnabled={smtpEnabled.data} />
 			)}
 		</NotificationChannelsFrame>
 	);

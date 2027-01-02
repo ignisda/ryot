@@ -31,6 +31,9 @@ type MeasurementLogPage = Omit<MeasurementEntryListResult, "items"> & {
 };
 
 type MeasurementSeriesResult = {
+	readonly range: RangeKey;
+	/** Whether it was read before any metric had a reading. */
+	readonly unlogged: boolean;
 	readonly series: readonly MeasurementSeries[];
 	readonly window: ReturnType<typeof seriesWindow>;
 };
@@ -74,7 +77,12 @@ export const seriesQuery = createRyotQuery<
 					),
 				{ concurrency: 4 },
 			),
-			(batches) => ({ window, series: batches.flat() }),
+			(batches) => ({
+				window,
+				range: input.range,
+				series: batches.flat(),
+				unlogged: input.firstReadings.every(({ firstAt }) => firstAt === null),
+			}),
 		);
 	}),
 );

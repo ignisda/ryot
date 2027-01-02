@@ -204,3 +204,41 @@ it.live("moves dialogs in and out of the app and its plugins", () =>
 		yield* bar.waitFor();
 	}).pipe(PlaywrightSpawner.withBrowser),
 );
+
+it.live("moves what is below a part that comes or goes", () =>
+	Effect.gen(function* () {
+		const { email, password } = yield* createAuthenticatedClient();
+		const browser = yield* Playwright.Browser;
+		const page = yield* browser.newPage({ viewport: { width: 390, height: 844 } });
+		yield* signInThroughHostedOAuth(page, email, password, { entryPath: "/trackers/new" });
+		const add = page.getByRole("button", { exact: true, name: "Add field" });
+		/** How many frames show the button somewhere between where it was and where it ends up. */
+		const framesBetween = <E, R>(action: Effect.Effect<unknown, E, R>) =>
+			Effect.gen(function* () {
+				const watching = yield* add.evaluateHandle((button) => {
+					const tops: number[] = [];
+					const watch = () => {
+						tops.push(button.getBoundingClientRect().top);
+						requestAnimationFrame(watch);
+					};
+					watch();
+					return tops;
+				});
+				yield* action;
+				yield* Effect.sleep("1 second");
+				const tops = yield* page.use(() => watching.jsonValue());
+				const ends = [tops.at(0) ?? 0, tops.at(-1) ?? 0];
+				expect(Math.abs(Math.max(...ends) - Math.min(...ends))).toBeGreaterThan(50);
+				return tops.filter((top) => top > Math.min(...ends) + 2 && top < Math.max(...ends) - 2)
+					.length;
+			});
+		yield* add.waitFor();
+		// What changes right as a page arrives is part of its arrival, and doesn't move.
+		yield* Effect.sleep("500 millis");
+		yield* add.click();
+		const text = page.getByRole("menuitem", { exact: true, name: "Text" });
+		expect(yield* framesBetween(text.click())).toBeGreaterThan(1);
+		const remove = page.getByRole("button", { exact: true, name: "Remove field" });
+		expect(yield* framesBetween(remove.click())).toBeGreaterThan(1);
+	}).pipe(PlaywrightSpawner.withBrowser),
+);

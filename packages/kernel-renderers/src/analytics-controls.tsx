@@ -9,7 +9,13 @@ import {
 	ReportingSelection,
 	type TimeZone,
 } from "@ryot-io/plugin-kit/schema";
-import { Button, entitlementActionLabel, Select, TextField } from "@ryot-io/plugin-ui-sdk";
+import {
+	Button,
+	entitlementActionLabel,
+	Select,
+	TextField,
+	useValueChange,
+} from "@ryot-io/plugin-ui-sdk";
 import { type ReactNode, useId, useState } from "react";
 
 import { useReportedPeriod } from "./analytics-period";
@@ -27,7 +33,6 @@ type CustomDateDraft = {
 	readonly dateError: boolean;
 };
 
-/** Remount with a key derived from `selection` so an unapplied custom-date draft resets on navigation. */
 export function AnalyticsControls({
 	action,
 	leading,
@@ -50,6 +55,7 @@ export function AnalyticsControls({
 	const pro = useEntitlement("pro");
 	const id = useId();
 	const [customDraft, setCustomDraft] = useState<null | CustomDateDraft>(null);
+	useValueChange(JSON.stringify(selection), () => setCustomDraft(null));
 	const { zone, period, resolved, comparison } = useReportedPeriod(selection, {
 		timeZone,
 		weekStart,

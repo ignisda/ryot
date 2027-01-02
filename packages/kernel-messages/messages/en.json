@@ -3,7 +3,6 @@
 		"message": "Connected {date, date, medium}",
 		"description": "{date} is the day an app was connected."
 	},
-	"recipe.parameter.earliest-day-offset": "Earliest day (days from today)",
 	"client.access.apps.description": "Apps you approved on Ryot's sign-in page, such as AI assistants connected over MCP.",
 	"client.access.apps.detail": {
 		"message": "{connected} · {lastUsed}",
@@ -857,7 +856,6 @@
 		"description": "Button that adds the chosen items to a collection. {count} is how many are chosen."
 	},
 	"client.collections.fill.title": "Add items from your library",
-	"client.collections.load.loading": "Loading collection…",
 	"client.collections.load.missing": "This collection no longer exists.",
 	"client.collections.load.title": "Collection",
 	"client.collections.membership.add-failed": "The item couldn't be added. Try again.",
@@ -1449,7 +1447,6 @@
 	"client.instance-admin.shell.invalid-token": "The admin access token is invalid or expired.",
 	"client.instance-admin.shell.lock": "Lock",
 	"client.instance-admin.shell.sections": "Server administration sections",
-	"client.instance-admin.shell.start-failed": "Couldn't open server administration. Try again.",
 	"client.instance-admin.shell.title": "Server administration",
 	"client.instance-admin.shell.token-help": {
 		"message": "Use an admin access token for {host}. You'll need it again after you leave or reload.",
@@ -4000,6 +3997,7 @@
 		"message": "Paused",
 		"description": "Query parameter label. Whether an integration is paused."
 	},
+	"recipe.parameter.earliest-day-offset": "Earliest day (days from today)",
 	"recipe.parameter.end": {
 		"message": "End",
 		"description": "Query parameter label. End of a time range."

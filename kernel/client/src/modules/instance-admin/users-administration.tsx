@@ -30,6 +30,7 @@ import {
 	runAdminAction,
 	withAdminAuthorization,
 } from "#/modules/instance-admin/errors";
+import { loadingRows } from "#/modules/instance-admin/loading-rows";
 import type {
 	InstanceAdminInvitation,
 	InstanceAdminPasswordResetResult,
@@ -74,18 +75,8 @@ type UsersAdministrationProps = {
 	readonly operations: InstanceAdminUserOperations;
 };
 
-function UserPageStatus(props: {
-	readonly onRetry: () => void;
-	readonly state: "error" | "loading";
-}) {
+function UserPageError(props: { readonly onRetry: () => void }) {
 	const t = useT();
-	if (props.state === "loading") {
-		return (
-			<StatusMessage tone="pending">
-				{t(kernelMessage("client.instance-admin.users.loading"))}
-			</StatusMessage>
-		);
-	}
 	return (
 		<StatusMessage
 			tone="error"
@@ -128,6 +119,7 @@ export function UsersAdministration(props: UsersAdministrationProps) {
 	const [query, setQuery] = useState("");
 	const pagination = usePagination<InstanceAdminUsers, string | undefined>({
 		identity: query,
+		keepPrevious: true,
 		initialPageParam: undefined,
 		getNextPageParam: nextPageCursor,
 		load: (after) =>
@@ -148,6 +140,11 @@ export function UsersAdministration(props: UsersAdministrationProps) {
 		return () => clearTimeout(timer);
 	}, [search]);
 
+	// The rows of the last search stay while the next loads, and so does what was said about them.
+	const [answered, setAnswered] = useState(query);
+	if (!pagination.isPrevious && !pagination.isPending && answered !== query) {
+		setAnswered(query);
+	}
 	const users = paginationItems(
 		pagination.pages,
 		(page) => page.items,
@@ -160,22 +157,18 @@ export function UsersAdministration(props: UsersAdministrationProps) {
 	if (unauthorized) {
 		return null;
 	}
-	let pageState: "error" | "loading" | undefined;
+	let bodyEndRows: React.ComponentProps<typeof DataTable<InstanceAdminUser>>["bodyEndRows"] = [];
 	if (pagination.errorOperation !== null) {
-		pageState = "error";
-	} else if ((pagination.isFetching && !pagination.isFetchingNextPage) || pagination.isPending) {
-		pageState = "loading";
+		bodyEndRows = [
+			{
+				id: "pagination-status",
+				content: <UserPageError onRetry={pagination.retry} />,
+				cellClassName: "px-3 py-10 text-center text-text-muted",
+			},
+		];
+	} else if (pagination.isPending) {
+		bodyEndRows = loadingRows(t(kernelMessage("client.instance-admin.users.loading")));
 	}
-	const bodyEndRows =
-		pageState === undefined
-			? []
-			: [
-					{
-						id: "pagination-status",
-						cellClassName: "px-3 py-10 text-center text-text-muted",
-						content: <UserPageStatus state={pageState} onRetry={pagination.retry} />,
-					},
-				];
 
 	return (
 		<section className="max-w-6xl" aria-labelledby="instance-admin-users-title">
@@ -193,7 +186,7 @@ export function UsersAdministration(props: UsersAdministrationProps) {
 				label={t(kernelMessage("client.instance-admin.users.search-label"))}
 				placeholder={t(kernelMessage("client.instance-admin.users.search-placeholder"))}
 			/>
-			<div className="mt-5">
+			<div className="mt-5" aria-busy={pagination.isPrevious || undefined}>
 				<DataTable
 					data={users}
 					columns={userColumns(t)}
@@ -210,16 +203,18 @@ export function UsersAdministration(props: UsersAdministrationProps) {
 					)}
 				/>
 			</div>
-			{pagination.pages.length > 0 && loaded === 0 && !pagination.isFetching && (
-				<EmptyState
-					title={t(kernelMessage("client.instance-admin.users.empty-title"))}
-					description={
-						query === ""
-							? t(kernelMessage("client.instance-admin.users.empty-all"))
-							: t(kernelMessage("client.instance-admin.users.empty-search", { query }))
-					}
-				/>
-			)}
+			{pagination.pages.length > 0 &&
+				loaded === 0 &&
+				(pagination.isPrevious || !pagination.isFetching) && (
+					<EmptyState
+						title={t(kernelMessage("client.instance-admin.users.empty-title"))}
+						description={
+							answered === ""
+								? t(kernelMessage("client.instance-admin.users.empty-all"))
+								: t(kernelMessage("client.instance-admin.users.empty-search", { query: answered }))
+						}
+					/>
+				)}
 			{pagination.pages.length > 0 && loaded > 0 && (
 				<p className="mt-4 text-center text-body text-text-muted">
 					{t(kernelMessage("client.instance-admin.users.showing", { total, loaded }))}

@@ -323,9 +323,9 @@ function StandardIntegrationDetail(props: { readonly integration: IntegrationCli
 			{isConfirming && (
 				<DestructiveConfirmation
 					triggerRef={menuTrigger}
-					pending={remove.isPending}
 					onConfirm={() => void confirmDelete()}
 					pendingLabel={t(kernelMessage("common.status.deleting"))}
+					pending={remove.status === "pending" || remove.status === "success"}
 					detail={t(integrationDeleteConfirmation(integration, providerNames))}
 					title={t(kernelMessage("client.route.settings.integration.delete-title"))}
 					actionLabel={t(kernelMessage("client.route.settings.integration.delete-action"))}

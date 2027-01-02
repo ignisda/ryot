@@ -41,16 +41,8 @@ import { MeasurementDialog } from "./reading-composer";
 
 type LogMetric = { readonly id: string; readonly name: string; readonly unit: null | string };
 
-export function ReadingLog(props: {
-	readonly timeZone: TimeZone;
-	readonly columns: readonly LogMetric[];
-	readonly metrics: readonly LogMetric[];
-}) {
-	const { compact } = useRyotViewport();
-	const text = useFitnessMessages();
-	const formatters = useFormatters();
-	const { columns, metrics, timeZone } = props;
-	const result = useRyotInfiniteQuery(
+export const useReadings = () =>
+	useRyotInfiniteQuery(
 		readingsQuery,
 		{},
 		{
@@ -59,6 +51,17 @@ export function ReadingLog(props: {
 			getPageInput: (input, after: string | undefined) => ({ ...input, after }),
 		},
 	);
+
+export function ReadingLog(props: {
+	readonly timeZone: TimeZone;
+	readonly columns: readonly LogMetric[];
+	readonly metrics: readonly LogMetric[];
+	readonly result: ReturnType<typeof useReadings>;
+}) {
+	const { compact } = useRyotViewport();
+	const text = useFitnessMessages();
+	const formatters = useFormatters();
+	const { result, columns, metrics, timeZone } = props;
 	const readings = useMemo(
 		() =>
 			paginationItems(
@@ -91,9 +94,8 @@ export function ReadingLog(props: {
 					</span>
 				)}
 			</div>
-			{result.pages.length === 0 ? (
-				<LogPlaceholder onRetry={result.retry} failed={result.isError} />
-			) : (
+			{result.pages.length === 0 && result.isError ? <LogFailure onRetry={result.retry} /> : null}
+			{result.pages.length === 0 ? null : (
 				<>
 					{compact ? (
 						<ReadingLogList metrics={metrics} sections={sections} timeZone={timeZone} />
@@ -135,11 +137,8 @@ const sectionCount = (text: FitnessText, section: MonthSection) =>
 		count: section.groups.length,
 	});
 
-function LogPlaceholder(props: { readonly failed: boolean; readonly onRetry: () => void }) {
+function LogFailure(props: { readonly onRetry: () => void }) {
 	const text = useFitnessMessages();
-	if (!props.failed) {
-		return <StatusMessage tone="pending">{text("client.measurements.log-loading")}</StatusMessage>;
-	}
 	return (
 		<div className="flex flex-col items-start gap-3">
 			<StatusMessage tone="error">{text("client.measurements.log-failed")}</StatusMessage>

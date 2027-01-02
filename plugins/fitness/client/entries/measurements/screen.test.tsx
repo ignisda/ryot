@@ -29,7 +29,7 @@ import { PLUGIN_PACKAGE_ID } from "../../../shared/plugin-identity";
 import { requiresMissingEntitlement } from "../../../tests/client/entitlement-gate";
 import { fitnessCatalogs } from "../../../tests/client/test-text";
 import { MeasurementDialogs, useMeasurementLogger } from "../../measurements/measurement-logger";
-import { ReadingLog } from "../../measurements/reading-log";
+import { ReadingLog, useReadings } from "../../measurements/reading-log";
 import MeasurementsPage from "./screen";
 
 afterEach(disposePluginBridges);
@@ -141,7 +141,15 @@ const queryData = (queries: Record<string, unknown>, metricRows: typeof metrics)
 const logMetrics = [{ unit: "kg", id: "weight", name: "Weight" }];
 
 function ReadingLogPage() {
-	return <ReadingLog metrics={logMetrics} columns={logMetrics} timeZone={TimeZone.make("UTC")} />;
+	const result = useReadings();
+	return (
+		<ReadingLog
+			result={result}
+			metrics={logMetrics}
+			columns={logMetrics}
+			timeZone={TimeZone.make("UTC")}
+		/>
+	);
 }
 
 function MeasurementLoggerPage() {
@@ -612,8 +620,14 @@ describe("measurements page", () => {
 				}),
 			);
 			expect(text(pinned())).not.toContain("Star");
+			// The charts stay while the pin is still being read back.
+			yield* Effect.promise(() =>
+				waitFor(() => {
+					answerPending();
+					expect(pinButton("Weight").getAttribute("disabled")).toBeNull();
+				}),
+			);
 			expect(pinButton("Hip").getAttribute("disabled")).not.toBeNull();
-			expect(pinButton("Weight").getAttribute("disabled")).toBeNull();
 			fireEvent.click(pinButton("Weight"));
 			yield* Effect.promise(() => waitFor(() => expect(requests()).toHaveLength(2)));
 			expect(requests()[1]).toMatchObject({

@@ -33,28 +33,28 @@ export function SelectableItem({
 	readonly selection: undefined | ItemSelection;
 }) {
 	const t = useT();
-	if (selection === undefined) {
-		return children;
-	}
-	const selected = selection.isSelected(id);
+	const frameClass = clsx("grid min-w-0 grid-cols-[minmax(0,1fr)]", className);
+	const selected = selection?.isSelected(id) === true;
 	return (
-		<div className={clsx("relative min-w-0", className)}>
-			<div inert className={className}>
+		<div className={clsx("relative", frameClass)}>
+			<div className={frameClass} inert={selection !== undefined}>
 				{children}
 			</div>
-			<button
-				type="button"
-				role="checkbox"
-				aria-checked={selected}
-				onClick={() => selection.toggle(id)}
-				aria-label={t(kernelMessage("ui.selection.select-item", { name: label }))}
-				className={clsx(
-					"absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-focus",
-					selected && "bg-brand-soft/40 ring-2 ring-brand",
-				)}
-			>
-				<SelectionMark selected={selected} className="absolute top-2 left-2" />
-			</button>
+			{selection !== undefined && (
+				<button
+					type="button"
+					role="checkbox"
+					aria-checked={selected}
+					onClick={() => selection.toggle(id)}
+					aria-label={t(kernelMessage("ui.selection.select-item", { name: label }))}
+					className={clsx(
+						"absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-focus",
+						selected && "bg-brand-soft/40 ring-2 ring-brand",
+					)}
+				>
+					<SelectionMark selected={selected} className="absolute top-2 left-2" />
+				</button>
+			)}
 		</div>
 	);
 }

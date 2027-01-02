@@ -6,12 +6,15 @@ import { Form, useAppForm } from "@ryot-io/plugin-ui-sdk/form";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { useEffect, useRef, useState } from "react";
 
 import type { ServerOrigin } from "#/api/origin";
 import { InstanceAdminContext } from "#/modules/instance-admin/context";
+import { isUnauthorizedCause } from "#/modules/instance-admin/errors";
+import { InstanceAdminService } from "#/modules/instance-admin/service";
 import { InstanceAdminSessionService } from "#/modules/instance-admin/session";
+import { InAppLink } from "#/modules/navigation/in-app-link";
 import { usePageTitle } from "#/modules/navigation/page-title";
 import { mainContentProps } from "#/modules/navigation/skip-link";
 import { SplitPage } from "#/modules/ui/standalone-page";
@@ -98,99 +101,6 @@ export function InstanceAdminShell({ server, runtime }: InstanceAdminShellProps)
 	);
 }
 
-function InstanceAdminTokenGate(props: {
-	readonly server: ServerOrigin;
-	readonly initialError?: Message;
-	readonly runtime: ClientRuntime;
-	readonly onUnlock: (sessionId: string) => void;
-}) {
-	const t = useT();
-	usePageTitle(t(kernelMessage("client.instance-admin.shell.title")));
-	const sessionService = props.runtime.runSync(InstanceAdminSessionService);
-	const [error, setError] = useState(props.initialError);
-	const form = useAppForm({
-		defaultValues: { token: "" },
-		onSubmit: ({ value }) => {
-			setError(undefined);
-			return props.runtime.runPromise(
-				sessionService
-					.create(props.server, value.token.trim())
-					.pipe(
-						Effect.matchCause({
-							onSuccess: (sessionId) => props.onUnlock(sessionId),
-							onFailure: () => setError(kernelMessage("client.instance-admin.shell.start-failed")),
-						}),
-					),
-			);
-		},
-	});
-
-	return (
-		<SplitPage
-			titleId="instance-admin-title"
-			title={t(kernelMessage("client.instance-admin.shell.title"))}
-			intro={t(
-				kernelMessage("client.instance-admin.shell.token-help", {
-					host: new URL(props.server).host,
-				}),
-			)}
-		>
-			<Card padding="lg">
-				<a
-					href="/settings/administration"
-					className="mb-4 inline-flex items-center gap-1.5 text-body font-medium text-accent-text hover:underline"
-				>
-					<AppIcon size="sm" name="chevron-left" />
-					{t(kernelMessage("client.instance-admin.shell.back"))}
-				</a>
-				<Form
-					form={form}
-					className="grid gap-4"
-					label={t(kernelMessage("client.instance-admin.shell.title"))}
-				>
-					<form.Field
-						name="token"
-						validators={[
-							{
-								triggers: ["change", "blur"],
-								run: ({ value }) =>
-									value.trim() === ""
-										? t(kernelMessage("client.instance-admin.shell.token-required"))
-										: undefined,
-							},
-						]}
-					>
-						{(field) => (
-							<field.TextField
-								autoFocus
-								type="password"
-								autoComplete="off"
-								className="w-full"
-								onInput={() => setError(undefined)}
-								error={error === undefined ? undefined : t(error)}
-								label={t(kernelMessage("client.instance-admin.shell.token-label"))}
-							/>
-						)}
-					</form.Field>
-					<form.Subscribe selector={(state) => state.isSubmitting}>
-						{(submitting) => (
-							<form.SubmitButton className="w-full">
-								{t(
-									kernelMessage(
-										submitting
-											? "client.instance-admin.shell.unlocking"
-											: "client.instance-admin.shell.unlock",
-									),
-								)}
-							</form.SubmitButton>
-						)}
-					</form.Subscribe>
-				</Form>
-			</Card>
-		</SplitPage>
-	);
-}
-
 function InstanceAdminWorkspace({ onLock }: { readonly onLock: () => void }) {
 	const t = useT();
 	const navigate = useNavigate();
@@ -274,5 +184,102 @@ function InstanceAdminWorkspace({ onLock }: { readonly onLock: () => void }) {
 				</main>
 			</div>
 		</div>
+	);
+}
+
+function InstanceAdminTokenGate(props: {
+	readonly server: ServerOrigin;
+	readonly initialError?: Message;
+	readonly runtime: ClientRuntime;
+	readonly onUnlock: (sessionId: string) => void;
+}) {
+	const t = useT();
+	usePageTitle(t(kernelMessage("client.instance-admin.shell.title")));
+	const sessionService = props.runtime.runSync(InstanceAdminSessionService);
+	const [error, setError] = useState(props.initialError);
+	const service = props.runtime.runSync(InstanceAdminService);
+	const form = useAppForm({
+		defaultValues: { token: "" },
+		onSubmit: ({ value }) => {
+			setError(undefined);
+			return props.runtime.runPromise(
+				Effect.gen(function* () {
+					const sessionId = yield* sessionService.create(props.server, value.token.trim());
+					const check = yield* Effect.exit(service.listUsers(sessionId, "", undefined, 1));
+					// Only a refused token stays here: with anything else broken, the logs must stay reachable.
+					if (Exit.isFailure(check) && isUnauthorizedCause(check.cause)) {
+						yield* sessionService.clear(sessionId);
+						setError(kernelMessage("client.instance-admin.shell.invalid-token"));
+						return;
+					}
+					props.onUnlock(sessionId);
+				}),
+			);
+		},
+	});
+
+	return (
+		<SplitPage
+			titleId="instance-admin-title"
+			title={t(kernelMessage("client.instance-admin.shell.title"))}
+			intro={t(
+				kernelMessage("client.instance-admin.shell.token-help", {
+					host: new URL(props.server).host,
+				}),
+			)}
+		>
+			<Card padding="lg">
+				<InAppLink
+					href="/settings/administration"
+					className="mb-4 inline-flex items-center gap-1.5 text-body font-medium text-accent-text hover:underline"
+				>
+					<AppIcon size="sm" name="chevron-left" />
+					{t(kernelMessage("client.instance-admin.shell.back"))}
+				</InAppLink>
+				<Form
+					form={form}
+					className="grid gap-4"
+					label={t(kernelMessage("client.instance-admin.shell.title"))}
+				>
+					<form.Field
+						name="token"
+						validators={[
+							{
+								triggers: ["change", "blur"],
+								run: ({ value }) =>
+									value.trim() === ""
+										? t(kernelMessage("client.instance-admin.shell.token-required"))
+										: undefined,
+							},
+						]}
+					>
+						{(field) => (
+							<field.TextField
+								autoFocus
+								type="password"
+								autoComplete="off"
+								className="w-full"
+								onInput={() => setError(undefined)}
+								error={error === undefined ? undefined : t(error)}
+								label={t(kernelMessage("client.instance-admin.shell.token-label"))}
+							/>
+						)}
+					</form.Field>
+					<form.Subscribe selector={(state) => state.isSubmitting}>
+						{(submitting) => (
+							<form.SubmitButton className="w-full">
+								{t(
+									kernelMessage(
+										submitting
+											? "client.instance-admin.shell.unlocking"
+											: "client.instance-admin.shell.unlock",
+									),
+								)}
+							</form.SubmitButton>
+						)}
+					</form.Subscribe>
+				</Form>
+			</Card>
+		</SplitPage>
 	);
 }

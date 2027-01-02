@@ -16,24 +16,38 @@ import {
 import { useEntityRefresh } from "../refresh/entity-hooks";
 import { usePageRefresh } from "../refresh/page-registry";
 import { isQueryDefinition, type RyotQuery } from "./definitions";
-import { createPagination, type PaginationOptions } from "./pagination";
+import { createPagination, type PaginationOptions, type PaginationSnapshot } from "./pagination";
 import { RyotContext } from "./provider";
 import { type ReportedPageInput, type ReportingPageParam, reportingPageParam } from "./reported";
 
-export const usePagination = <Page, Param>(
+const createResource = <Page, Param, Input>(
 	options: PaginationOptions<Page, Param> & {
 		readonly identity: unknown;
+		readonly input?: Input | undefined;
+	},
+	previous?: PaginationSnapshot<Page, Param> & { readonly input: Input | undefined },
+) => ({
+	previous,
+	input: options.input,
+	identity: options.identity,
+	pagination: createPagination(options),
+});
 
+export const usePagination = <Page, Param, Input = undefined>(
+	options: PaginationOptions<Page, Param> & {
+		readonly identity: unknown;
+		/** What the pages answer, returned as `shownInput` for the pages on show. */
+		readonly input?: Input | undefined;
 		readonly enabled?: boolean | undefined;
+		readonly keepPrevious?: boolean | undefined;
 	},
 ) => {
-	const [stored, setStored] = useState(() => ({
-		identity: options.identity,
-		pagination: createPagination(options),
-	}));
+	const [stored, setStored] = useState(() => createResource(options));
 	let resource = stored;
 	if (stored.identity !== options.identity) {
-		resource = { identity: options.identity, pagination: createPagination(options) };
+		const last = stored.pagination.snapshot();
+		const shown = last.pages.length > 0 ? { ...last, input: stored.input } : stored.previous;
+		resource = createResource(options, options.enabled === false ? undefined : shown);
 		setStored(resource);
 	}
 	const { pagination } = resource;
@@ -65,11 +79,19 @@ export const usePagination = <Page, Param>(
 			lifetime.abort();
 		};
 	}, [pagination, run]);
-	const snapshot = useSyncExternalStore(
+	const current = useSyncExternalStore(
 		pagination.subscribe,
 		pagination.snapshot,
 		pagination.snapshot,
 	);
+	const previous =
+		options.keepPrevious === true && current.pages.length === 0 && current.cause === null
+			? resource.previous
+			: undefined;
+	const snapshot =
+		previous === undefined
+			? current
+			: { ...current, pages: previous.pages, pageParams: previous.pageParams };
 	const retry = useCallback(() => run(pagination.retry()), [pagination, run]);
 	const refetch = useCallback(() => run(pagination.refresh()), [pagination, run]);
 	const fetchNextPage = useCallback(() => run(pagination.fetchNextPage()), [pagination, run]);
@@ -97,10 +119,12 @@ export const usePagination = <Page, Param>(
 		fetchNextPage,
 		refresh: pagination.refresh,
 		data: snapshot.pages.at(-1),
+		isPrevious: previous !== undefined,
 		hasNextPage: pagination.hasNextPage(),
 		isFetching: snapshot.operation !== null,
 		isRefreshing: snapshot.operation === "refresh",
 		isSuccess: snapshot.pages.length > 0 && !isError,
+		shownInput: previous === undefined ? options.input : previous.input,
 		isFetchingNextPage: snapshot.operation === "append" || snapshot.appendQueued,
 		error:
 			error === null || error instanceof Error ? error : new Error("Pagination request failed"),
@@ -114,6 +138,8 @@ export const useRyotInfiniteQuery = <QueryInput, Input, Page, Param, Failure ext
 		readonly initialPageParam: Param;
 		readonly skipPageRefresh?: boolean;
 		readonly enabled?: boolean | undefined;
+		/** Answers with the last input's pages, marked `isPrevious`, until this input's arrive. */
+		readonly keepPrevious?: boolean | undefined;
 		readonly mode?: "append" | "replace" | undefined;
 		readonly getPageInput: (input: Input, param: Param) => QueryInput;
 		readonly getNextPageParam: PaginationOptions<Page, Param>["getNextPageParam"];
@@ -141,12 +167,21 @@ export const useRyotInfiniteQuery = <QueryInput, Input, Page, Param, Failure ext
 		}),
 		[query, registry, client, inputKey, options.mode, options.initialPageParam],
 	);
-	const result = usePagination<Page, Param>({
+	const lastFirstPage = query.lastData(
+		client,
+		options.getPageInput(input, options.initialPageParam),
+	);
+	useEffect(() => registry.mount(lastFirstPage), [registry, lastFirstPage]);
+	const kept = registry.get(lastFirstPage);
+	const result = usePagination<Page, Param, Input>({
+		input,
 		enabled,
 		identity,
 		mode: options.mode,
+		keepPrevious: options.keepPrevious,
 		initialPageParam: options.initialPageParam,
 		getNextPageParam: options.getNextPageParam,
+		initialPage: kept === undefined ? undefined : { page: kept.data },
 		load: (param, refresh) =>
 			Effect.suspend(() => {
 				const atom = query.atom(
@@ -166,6 +201,14 @@ export const useRyotInfiniteQuery = <QueryInput, Input, Page, Param, Failure ext
 					}),
 					() => AtomRegistry.getResult(registry, atom, { suspendOnWaiting: true }),
 					(release) => Effect.sync(release),
+				).pipe(
+					Effect.tap((data) =>
+						Effect.sync(() => {
+							if (param === options.initialPageParam) {
+								registry.set(lastFirstPage, { data });
+							}
+						}),
+					),
 				);
 			}),
 	});
@@ -198,7 +241,7 @@ export const useRyotInfiniteQuery = <QueryInput, Input, Page, Param, Failure ext
 			foreground: [...new Set(interests.flatMap((interest) => interest?.foreground ?? []))],
 		},
 	});
-	return result;
+	return { ...result, shownInput: result.shownInput ?? input };
 };
 
 const reportedPageInput = <Input>(input: Input, page: ReportingPageParam) => ({ ...input, page });
@@ -210,9 +253,11 @@ export const useReportedPages = <
 >(
 	query: RyotQuery<ReportedPageInput<Input>, Page, Failure>,
 	input: Input,
+	options?: { readonly keepPrevious?: boolean | undefined },
 ) =>
 	useRyotInfiniteQuery(query, input, {
 		initialPageParam: null,
 		getPageInput: reportedPageInput,
+		keepPrevious: options?.keepPrevious,
 		getNextPageParam: reportingPageParam,
 	});

@@ -53,19 +53,41 @@ const collectionOptions = createRyotQuery(
 		),
 );
 
+const useCollectionOptions = (search: string, entityId: EntityId | undefined) =>
+	useRyotInfiniteQuery(
+		collectionOptions,
+		{ search, ...(entityId === undefined ? {} : { entityId }) },
+		{
+			initialPageParam: undefined,
+			getNextPageParam: nextPageCursor,
+			getPageInput: (input, after: string | undefined) => ({
+				...input,
+				...(after === undefined ? {} : { after }),
+			}),
+		},
+	);
+
 export function CollectionPicker(props: {
 	readonly title: Text;
 	readonly closeLabel: Text;
 	readonly footer: ReactNode;
 	readonly onClose: () => void;
+	/** The step after choosing. It shows in the picker's place while the picker keeps its list. */
+	readonly takeover?: ReactNode;
 	readonly error?: Text | undefined;
 	readonly entityId?: EntityId | undefined;
 	readonly pendingId?: EntityId | undefined;
+	/** The chosen collection while what comes next loads. */
+	readonly openingId?: EntityId | undefined;
 	readonly onChosen: (collection: ChosenCollection) => void;
 }) {
 	const t = useT();
 	const [search, setSearch] = useState("");
 	const [creating, setCreating] = useState<null | string>(null);
+	const result = useCollectionOptions(search, props.entityId);
+	if (props.takeover !== undefined) {
+		return props.takeover;
+	}
 	if (creating !== null) {
 		return (
 			<CollectionEditor
@@ -107,11 +129,11 @@ export function CollectionPicker(props: {
 				</Button>
 				{props.error === undefined ? null : <Notice tone="danger">{props.error}</Notice>}
 				<CollectionOptions
-					key={search}
+					result={result}
 					search={search}
-					entityId={props.entityId}
 					onSelect={props.onChosen}
 					pendingId={props.pendingId}
+					openingId={props.openingId}
 				/>
 			</div>
 		</Dialog>
@@ -120,23 +142,13 @@ export function CollectionPicker(props: {
 
 function CollectionOptions(props: {
 	readonly search: string;
-	readonly entityId: EntityId | undefined;
 	readonly pendingId: EntityId | undefined;
+	readonly openingId: EntityId | undefined;
 	readonly onSelect: (option: CollectionOption) => void;
+	readonly result: ReturnType<typeof useCollectionOptions>;
 }) {
 	const t = useT();
-	const result = useRyotInfiniteQuery(
-		collectionOptions,
-		{ search: props.search, ...(props.entityId === undefined ? {} : { entityId: props.entityId }) },
-		{
-			initialPageParam: undefined,
-			getNextPageParam: nextPageCursor,
-			getPageInput: (input, after: string | undefined) => ({
-				...input,
-				...(after === undefined ? {} : { after }),
-			}),
-		},
-	);
+	const { result } = props;
 	const items = paginationItems(
 		result.pages,
 		({ items: pageItems }) => pageItems,
@@ -182,8 +194,8 @@ function CollectionOptions(props: {
 							width="full"
 							variant="secondary"
 							onClick={() => props.onSelect(option)}
-							loading={props.pendingId === option.id}
 							disabled={props.pendingId !== undefined}
+							loading={props.pendingId === option.id || props.openingId === option.id}
 						>
 							<span className="min-w-0 flex-1 text-left wrap-break-word">{option.name}</span>
 							{option.added ? (

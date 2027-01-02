@@ -43,7 +43,6 @@ export type ImportSourcePickerState = CatalogPickerState<ImportSourceItem>;
 
 export function ImportStartWizard(props: {
 	readonly onClose: () => void;
-	readonly onStarted: () => void;
 	readonly onRetrySources: () => void;
 	readonly sources: ImportSourcePickerState;
 }) {
@@ -89,7 +88,6 @@ export function ImportStartWizard(props: {
 						Effect.tap(() =>
 							Effect.sync(() => {
 								trackUsage({ action: "import", service: source.reference.slug });
-								props.onStarted();
 								props.onClose();
 							}),
 						),
@@ -183,8 +181,8 @@ export function ImportStartWizard(props: {
 							values={values}
 							onBack={goBack}
 							failureDetail={reviewFailure}
-							pending={startMutation.isPending}
 							onStart={() => void startRun(values)}
+							pending={startMutation.isPending || startMutation.status === "success"}
 						/>
 					)}
 				</form.Subscribe>

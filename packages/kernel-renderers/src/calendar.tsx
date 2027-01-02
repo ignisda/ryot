@@ -39,6 +39,7 @@ import {
 	RowGroup,
 	ScreenBarButton,
 	SegmentedControl,
+	Skeleton,
 	StatusMessage,
 	SwitchRow,
 	useValueChange,
@@ -71,7 +72,6 @@ type SourceFeedData = {
 type FeedState = {
 	readonly failed: boolean;
 	readonly pending: boolean;
-	readonly windowKey: string;
 	readonly retry: () => void;
 	readonly truncated: boolean;
 	readonly items: readonly CalendarOccurrence[];
@@ -231,6 +231,21 @@ function SourceDot({
 			className={clsx(size, "shrink-0 rounded-pill")}
 			style={{ background: groupColorVariable(color) }}
 		/>
+	);
+}
+
+function CalendarPlaceholder() {
+	const t = useT();
+	return (
+		<div
+			role="status"
+			className="grid gap-3"
+			aria-label={t(kernelMessage("renderer.calendar.loading"))}
+		>
+			<Skeleton className="h-32 rounded-lg" />
+			<Skeleton className="h-32 rounded-lg" />
+			<Skeleton className="h-32 rounded-lg" />
+		</div>
 	);
 }
 
@@ -403,7 +418,7 @@ function SourceChips({
 								<span className="text-text-muted">{source.pluginLabel}</span>
 							)}
 							<span className="tabular-nums">
-								{source.isHidden ? "–" : counts.get(source.sourceKey)}
+								{(source.isHidden ? undefined : counts.get(source.sourceKey)) ?? "–"}
 							</span>
 						</ChipButton>
 					);
@@ -425,7 +440,7 @@ function SourceFeed({
 }: {
 	readonly source: Source;
 	readonly window: CalendarWindow;
-	readonly onState: (sourceKey: string, state: FeedState | undefined) => void;
+	readonly onState: (sourceKey: string, windowKey: string, state?: FeedState) => void;
 }) {
 	const [query] = useState(() =>
 		createRyotQuery<CalendarWindow, SourceFeedData, Error>(
@@ -461,8 +476,7 @@ function SourceFeed({
 	const result = useRyotQuery(query, window);
 	const { data, refetch, isError, isPending } = result;
 	useEffect(() => {
-		onState(source.sourceKey, {
-			windowKey,
+		onState(source.sourceKey, windowKey, {
 			retry: refetch,
 			failed: isError,
 			pending: isPending,
@@ -470,7 +484,7 @@ function SourceFeed({
 			truncated: data?.truncated ?? false,
 		});
 	}, [data, isError, isPending, onState, refetch, source.sourceKey, windowKey]);
-	useEffect(() => () => onState(source.sourceKey, undefined), [onState, source.sourceKey]);
+	useEffect(() => () => onState(source.sourceKey, ""), [onState, source.sourceKey]);
 	return null;
 }
 
@@ -480,6 +494,7 @@ function Agenda({
 	labels,
 	compact,
 	settled,
+	initial,
 	arrival,
 	onArrived,
 	emptyLabel,
@@ -488,6 +503,8 @@ function Agenda({
 	readonly compact: boolean;
 	readonly emptyLabel: Text;
 	readonly settled: boolean;
+	/** Nothing has been shown yet. */
+	readonly initial: boolean;
 	readonly onArrived: () => void;
 	readonly labels: CalendarLabels;
 	readonly arrival: Arrival | undefined;
@@ -513,10 +530,8 @@ function Agenda({
 		onArrived();
 	}, [arrival, leads, onArrived, settled, targetDay]);
 	// An early partial list would move under the reader once the rest arrived.
-	if (!settled && (days.length === 0 || arrival !== undefined)) {
-		return (
-			<StatusMessage tone="pending">{t(kernelMessage("renderer.calendar.loading"))}</StatusMessage>
-		);
+	if (initial && !settled && (days.length === 0 || arrival !== undefined)) {
+		return <CalendarPlaceholder />;
 	}
 	if (days.length === 0) {
 		return <EmptyState title={emptyLabel} />;
@@ -808,16 +823,23 @@ function Calendar({
 	const sheetTrigger = useRef<HTMLButtonElement>(null);
 	const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
 	const [toggleFailure, setToggleFailure] = useState<string>();
-	const [feeds, setFeeds] = useState<ReadonlyMap<string, FeedState>>(new Map());
-	const reportFeed = useCallback((sourceKey: string, state: FeedState | undefined) => {
+	const [feeds, setFeeds] = useState<ReadonlyMap<string, ReadonlyMap<string, FeedState>>>(
+		new Map(),
+	);
+	const reportFeed = useCallback((sourceKey: string, windowKey: string, state?: FeedState) => {
 		setFeeds((current) => {
 			const next = new Map(current);
 			if (state === undefined) {
 				next.delete(sourceKey);
-			} else {
-				next.set(sourceKey, state);
+				return next;
 			}
-			return next;
+			const windows = current.get(sourceKey);
+			const loaded = windows?.get(windowKey);
+			// A month seen before stays on show while it is read again.
+			if (state.pending && loaded !== undefined && !loaded.pending && !loaded.failed) {
+				return current;
+			}
+			return next.set(sourceKey, new Map(windows).set(windowKey, state));
 		});
 	}, []);
 	const sourcesResult = useRyotQuery(sourcesQuery);
@@ -843,15 +865,26 @@ function Calendar({
 	const visible = sources.filter(({ isHidden }) => !isHidden);
 	const window = calendarWindow(view.month, timeZone);
 	const windowKey = JSON.stringify(window);
+	const feedFor = (source: Source, key: string) => feeds.get(source.sourceKey)?.get(key);
+	const loading =
+		sourcesResult.isPending ||
+		visible.some((source) => feedFor(source, windowKey)?.pending !== false);
+	// The last month that loaded stays on show until the chosen one has.
+	const [loadedMonth, setLoadedMonth] = useState<string>();
+	if (!loading && loadedMonth !== view.month) {
+		setLoadedMonth(view.month);
+	}
+	const month = loading ? (loadedMonth ?? view.month) : view.month;
+	const monthKey = JSON.stringify(calendarWindow(month, timeZone));
 	const entries: Entry[] = visible.flatMap((source) => {
-		const feed = feeds.get(source.sourceKey);
-		if (feed?.windowKey !== windowKey) {
+		const feed = feedFor(source, monthKey);
+		if (feed === undefined) {
 			return [];
 		}
 		const seen = new Map<string, number>();
 		return feed.items.flatMap((occurrence) => {
 			const day = occurrenceDay(occurrence, timeZone);
-			if (!day.startsWith(`${view.month}-`)) {
+			if (!day.startsWith(`${month}-`)) {
 				return [];
 			}
 			const repeat = seen.get(occurrence.key) ?? 0;
@@ -878,25 +911,18 @@ function Calendar({
 	for (const entry of joinSubjects(entries, t)) {
 		byDay.set(entry.day, [...(byDay.get(entry.day) ?? []), entry]);
 	}
-	const visibleFeeds = visible.map((source) => ({ source, feed: feeds.get(source.sourceKey) }));
+	const visibleFeeds = visible.map((source) => ({ source, feed: feedFor(source, monthKey) }));
 	/** A source gets a count only once its month has loaded. */
 	const counts = new Map(
 		visibleFeeds.flatMap(({ feed, source }): [string, number][] =>
-			feed?.windowKey === windowKey && !feed.pending && !feed.failed ? [[source.sourceKey, 0]] : [],
+			feed !== undefined && !feed.pending && !feed.failed ? [[source.sourceKey, 0]] : [],
 		),
 	);
 	for (const entry of entries) {
 		counts.set(entry.source.sourceKey, (counts.get(entry.source.sourceKey) ?? 0) + 1);
 	}
-	const loading =
-		sourcesResult.isPending ||
-		visibleFeeds.some(
-			({ feed }) => feed === undefined || feed.windowKey !== windowKey || feed.pending,
-		);
-	const failed = visibleFeeds.filter(({ feed }) => feed?.windowKey === windowKey && feed.failed);
-	const truncated = visibleFeeds.filter(
-		({ feed }) => feed?.windowKey === windowKey && feed.truncated,
-	);
+	const failed = visibleFeeds.filter(({ feed }) => feed?.failed === true);
+	const truncated = visibleFeeds.filter(({ feed }) => feed?.truncated === true);
 	const hiddenCount = sources.length - visible.length;
 	const assets = entries.flatMap(({ occurrence }) =>
 		occurrence.art !== null && occurrence.art.type !== "remote" ? [occurrence.art] : [],
@@ -994,9 +1020,7 @@ function Calendar({
 
 	let content: ReactNode;
 	if (sourcesResult.isPending) {
-		content = (
-			<StatusMessage tone="pending">{t(kernelMessage("renderer.calendar.loading"))}</StatusMessage>
-		);
+		content = <CalendarPlaceholder />;
 	} else if (sourcesResult.isError && sourcesResult.data === undefined) {
 		content = (
 			<StatusMessage
@@ -1019,11 +1043,12 @@ function Calendar({
 	} else if (view.layout === "month") {
 		content = (
 			<MonthGrid
+				key={month}
 				today={today}
 				byDay={byDay}
+				month={month}
 				labels={labels}
 				compact={compact}
-				month={view.month}
 				onShowDay={showDay}
 				weekStart={weekStart}
 			/>
@@ -1038,8 +1063,9 @@ function Calendar({
 				arrival={arrival}
 				settled={!loading}
 				onArrived={clearArrival}
+				initial={loadedMonth === undefined}
 				emptyLabel={t(
-					kernelMessage("renderer.calendar.empty-month", { month: labels.month(view.month) }),
+					kernelMessage("renderer.calendar.empty-month", { month: labels.month(month) }),
 				)}
 			/>
 		);
@@ -1149,7 +1175,7 @@ function Calendar({
 							))}
 						</Notices>
 					)}
-					{content}
+					<div aria-busy={loading}>{content}</div>
 				</div>
 			</PluginScreenFrame>
 			{compact && sheetOpen && (

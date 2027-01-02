@@ -6,6 +6,7 @@ import { Button, LoadMoreButton, StatusMessage } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import type { EntityPickerEntitiesPage } from "@ryot-io/ryotql-recipes/entity-picker";
 import { nextPageCursor } from "@ryot-io/ryotql/paging";
+import clsx from "clsx";
 import type { Effect } from "effect";
 import { useState } from "react";
 
@@ -72,6 +73,7 @@ export function EntityPickPanel(props: EntityPickPanelProps) {
 						provider={selected}
 						search={props.search}
 						query={debouncedQuery}
+						key={selected.providerId}
 						onSelect={props.onSelect}
 						importEntity={props.importEntity}
 						loadMaterialized={props.loadMaterialized}
@@ -113,9 +115,21 @@ function PickerProviderResults(
 		importEntity: props.importEntity,
 	});
 	return (
-		<section className="grid gap-2" aria-label={providerName}>
+		<section
+			aria-label={providerName}
+			aria-busy={pagination.isPrevious}
+			className={clsx(
+				"grid gap-2 transition-opacity motion-reduce:transition-none",
+				pagination.isPrevious && "opacity-50 delay-150",
+			)}
+		>
 			<h3 className="text-body font-semibold text-text">{providerName}</h3>
-			<ProviderSearchResults {...props} {...imports} pagination={pagination} />
+			<ProviderSearchResults
+				{...props}
+				{...imports}
+				pagination={pagination}
+				query={pagination.shownInput?.query ?? props.query}
+			/>
 		</section>
 	);
 }
@@ -126,12 +140,15 @@ function ExistingEntities(props: {
 	readonly loadEntities: EntityPickPanelProps["loadEntities"];
 }) {
 	const t = useT();
-	const pagination = usePagination<EntityPickerEntitiesPage, string | undefined>({
+	const pagination = usePagination<EntityPickerEntitiesPage, string | undefined, string>({
+		keepPrevious: true,
+		input: props.query,
 		identity: props.query,
 		initialPageParam: undefined,
 		getNextPageParam: nextPageCursor,
 		load: (after) => props.loadEntities({ after, query: props.query }),
 	});
+	const query = pagination.shownInput ?? props.query;
 	const entities = paginationItems(
 		pagination.pages,
 		(page) => page.items,
@@ -154,15 +171,19 @@ function ExistingEntities(props: {
 	}
 	return (
 		<section
-			className="grid gap-1"
+			aria-busy={pagination.isPrevious}
 			aria-label={t(kernelMessage("client.provider-add.existing.label"))}
+			className={clsx(
+				"grid gap-1 transition-opacity motion-reduce:transition-none",
+				pagination.isPrevious && "opacity-50 delay-150",
+			)}
 		>
 			{entities.length === 0 ? (
 				<p className="text-body text-text-muted">
 					{t(
-						props.query.trim() === ""
+						query.trim() === ""
 							? kernelMessage("client.provider-add.existing.empty")
-							: kernelMessage("client.provider-add.existing.no-matches", { query: props.query }),
+							: kernelMessage("client.provider-add.existing.no-matches", { query }),
 					)}
 				</p>
 			) : (

@@ -161,14 +161,16 @@ export function MediaAnalyticsCharts(props: SummaryChartsProps) {
 		(): ChartInput => ({ ...props.input, ...(mediaType === undefined ? {} : { mediaType }) }),
 		[mediaType, props.input],
 	);
-	const trendResult = useRyotQuery(mediaAnalyticsTrendQuery, input);
-	const hoursResult = useRyotQuery(mediaAnalyticsHoursQuery, input);
-	const consistencyResult = useRyotQuery(mediaAnalyticsConsistencyQuery, props.input);
+	const keep = { keepPrevious: true };
+	const trendResult = useRyotQuery(mediaAnalyticsTrendQuery, input, keep);
+	const hoursResult = useRyotQuery(mediaAnalyticsHoursQuery, input, keep);
+	const consistencyResult = useRyotQuery(mediaAnalyticsConsistencyQuery, props.input, keep);
 
 	return (
 		<section
 			className="flex min-w-0 flex-col gap-4"
 			aria-label={text("analytics.charts.aria-label")}
+			aria-busy={trendResult.isFetching || hoursResult.isFetching || consistencyResult.isFetching}
 		>
 			<TrendRegion
 				types={types}

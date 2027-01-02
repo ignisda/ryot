@@ -32,7 +32,7 @@ export const previousSetsInput = (
 export const usePreviousSets = (
 	draft: WorkoutEditorDraft,
 	occurrence: WorkoutEditorOccurrence,
-): ReadonlyMap<string, WorkoutEditorSet> => {
+): { readonly pending: boolean; readonly sets: ReadonlyMap<string, WorkoutEditorSet> } => {
 	const schedule = useRyotSchedule();
 	const [fallbackStartedAt] = useState(() => toIso(schedule.now()));
 	const last = occurrence.sets.at(-1);
@@ -52,7 +52,7 @@ export const usePreviousSets = (
 		setLastRows(result.data);
 	}
 	const rows = result.data ?? lastRows ?? [];
-	return new Map(
+	const sets = new Map(
 		occurrence.sets.flatMap((set) => {
 			const row = rows[previousSetIndex(draft.occurrences, occurrence.clientId, set.clientId)];
 			const previous =
@@ -60,4 +60,5 @@ export const usePreviousSets = (
 			return previous === undefined ? [] : [[set.clientId, previous] as const];
 		}),
 	);
+	return { sets, pending: result.isPending && lastRows === undefined };
 };

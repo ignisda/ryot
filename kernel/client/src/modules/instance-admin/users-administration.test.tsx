@@ -318,8 +318,10 @@ describe("Server administration users administration", () => {
 					{ timeout: 700 },
 				),
 			);
-			expect(yield* Effect.promise(() => screen.findByText("reader-50@example.com"))).toBeTruthy();
-			expect(screen.queryByText("reader-0@example.com")).toBeNull();
+			yield* Effect.promise(() =>
+				waitFor(() => expect(screen.queryByText("reader-0@example.com")).toBeNull()),
+			);
+			expect(screen.getByText("reader-50@example.com")).toBeTruthy();
 		}),
 	);
 

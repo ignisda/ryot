@@ -102,6 +102,10 @@ class QueryDefinition<Input, Data, Failure extends Error> implements RyotQuery<
 	Failure
 > {
 	readonly [queryTypeId] = {};
+	private readonly keptByClient = new WeakMap<
+		RyotClient,
+		(input: string) => Atom.Writable<undefined | { readonly data: Data }>
+	>();
 
 	constructor(
 		readonly atom: (
@@ -114,6 +118,18 @@ class QueryDefinition<Input, Data, Failure extends Error> implements RyotQuery<
 		) => ReturnType<typeof makeQueryAtom<Data, Failure>>,
 		readonly entityWatch?: RyotQueryOptions<Input, Data>["entityWatch"],
 	) {}
+
+	/** What a caller last loaded for an input, kept while idle for as long as a query's answer is. */
+	lastData(client: RyotClient, input: Input) {
+		let inputs = this.keptByClient.get(client);
+		if (!inputs) {
+			inputs = Atom.family((_key: string) =>
+				Atom.make<undefined | { readonly data: Data }>(undefined).pipe(Atom.setIdleTTL(idleTTL)),
+			);
+			this.keptByClient.set(client, inputs);
+		}
+		return inputs(JSON.stringify(input));
+	}
 }
 
 export class MutationDefinition<Input, Data, Failure extends Error> implements RyotMutation<

@@ -175,8 +175,8 @@ is reflected on the next page refresh. Writes go through backend operations; the
 `timeZone`, resolved `weekStart` (0 is Sunday), and `ratingScale`. This narrow authenticated
 capability is available to renderers and plugins without a plugin ID and refreshes after preference
 mutations. It exposes no user profile data. Pass `ratingScale` to the UI SDK's `RatingInput`, `RatingValue`, and `ReviewComposer`;
-ratings are always stored 0–100. `PreferencesGate` wraps `useUserPreferences()` in `QueryStatus`
-with retry and renders its children with the loaded preferences. Use it for any UI that needs the
+ratings are always stored 0–100. `PreferencesGate` wraps `useUserPreferences()` in `QueryStatus` with
+retry and renders its children with the loaded preferences, or its `fallback` while they first load. Use it for any UI that needs the
 rating scale, time zone, or week start instead of reading `data?.…` with a fallback, so a load
 failure shows a retry state rather than a blank or defaulted screen.
 Compiled client sources import the canonical reporting definitions from
@@ -315,7 +315,10 @@ Query inputs identify cache entries. Rolling queries use stable selections such 
 zone, then compute request timestamps from the query context's `schedule.now()` during execution.
 Refreshing an existing query retains loaded data with `isFetching: true` and `isPending: false`;
 failed refreshes also retain the last successful data. A different input selects a different cache
-entry and does not inherit unrelated data. Presentation clocks must not change rolling query keys.
+entry and does not inherit unrelated data, unless the caller passes `keepPrevious`: then the last
+input's data stays, marked `isPrevious` and fetching, until the new input answers or fails. Use it
+when the inputs are views of the same thing, such as a search, filter, sort or range, and never when
+they name different things, such as two entities. Presentation clocks must not change rolling query keys.
 
 ## Pagination
 
@@ -325,7 +328,9 @@ The hook owns page accumulation and registers one refresh handler; callers do no
 query refresh for the same collection. Query-declared entity interests cover all loaded pages.
 
 `useRyotInfiniteQuery` also accepts `enabled`; while it is false nothing loads and page refreshes
-are no-ops. Disabling preserves loaded pages; changing the selection resets pagination.
+are no-ops. Disabling preserves loaded pages; changing the selection resets pagination. The hook keeps
+each selection's last first page as long as an idle query's answer: a list opened again starts from
+that page, marked fetching, and loads it anew. A disabled query shows it without loading.
 
 `usePagination` provides the same state machine for Effect-returning loaders outside `RyotProvider`,
 including token-scoped administration and numbered provider searches. Its optional `enabled` flag
@@ -499,7 +504,8 @@ The entry default-exports a React component accepting `AnalyticsSectionProps`, i
 is the authenticated account reporting timezone; `reference` is the exact local plugin identity. Use
 that reference in recipes rather than inferring ownership from display metadata or the selected
 workspace. `useDrillRequest(props)` holds a section's open drill-down request and clears it when the
-reference, time zone or selection changes.
+reference, time zone or selection changes. `AnalyticsSectionSkeleton` holds a section's place while
+its module loads; show it until the section's own first data arrives, so nothing jumps in between.
 
 The global renderer owns the page title and section navigation. Only the selected section mounts;
 inactive sections do not start queries. Section queries should use `cancelOnUnmount: true`, stable

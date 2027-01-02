@@ -10,17 +10,18 @@ import {
 	Button,
 	DestructiveConfirmation,
 	Dialog,
+	DialogFlow,
 	Notice,
 	ProgressBar,
 } from "@ryot-io/plugin-ui-sdk";
 import { submitForm } from "@ryot-io/plugin-ui-sdk/form";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import type { CollectionHeaderResult } from "@ryot-io/ryotql-recipes/collections";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { collectionHeaderQuery } from "#/modules/collections/collection-header";
-import { CollectionLoadDialog } from "#/modules/collections/collection-load-dialog";
 import { CollectionPicker } from "#/modules/collections/collection-picker";
+import { CollectionUnavailableDialog } from "#/modules/collections/collection-unavailable-dialog";
 import {
 	hasMembershipFields,
 	MembershipFields,
@@ -49,6 +50,8 @@ export function ChangeCollectionMembers(props: {
 		request.kind === "fill" ? undefined : request.entityIds,
 	);
 	const cancel = () => props.complete({ kind: "cancelled" });
+	const header = useRyotQuery(collectionHeaderQuery, collectionId, { refreshOnMutation: false });
+	const unavailable = collectionId !== undefined && (header.isError || header.data === null);
 	if (entityIds === undefined) {
 		return (
 			<LibraryPicker
@@ -61,35 +64,71 @@ export function ChangeCollectionMembers(props: {
 			/>
 		);
 	}
-	if (collectionId === undefined) {
-		return (
-			<CollectionPicker
-				onClose={cancel}
-				onChosen={({ id }) => setCollectionId(id)}
-				closeLabel={t(kernelMessage("client.collections.picker.close"))}
-				title={t(kernelMessage("client.collections.change.add-title", { count: entityIds.length }))}
-				footer={
-					<Button variant="ghost" onClick={cancel}>
-						{t(kernelMessage("common.action.cancel"))}
-					</Button>
-				}
-			/>
-		);
-	}
+	const chosen = collectionId !== undefined && header.data ? header.data : undefined;
 	const backFrom = {
 		remove: undefined,
 		fill: () => setEntityIds(undefined),
 		add: () => setCollectionId(undefined),
 	};
-	return (
-		<ChosenCollection
-			entityIds={entityIds}
-			complete={props.complete}
-			collectionId={collectionId}
-			onBack={backFrom[request.kind]}
-			kind={request.kind === "remove" ? "remove" : "add"}
-		/>
-	);
+	const next =
+		chosen === undefined || collectionId === undefined ? undefined : (
+			<ChosenCollection
+				header={chosen}
+				entityIds={entityIds}
+				complete={props.complete}
+				collectionId={collectionId}
+				onBack={backFrom[request.kind]}
+				kind={request.kind === "remove" ? "remove" : "add"}
+			/>
+		);
+	// Only adding moves between dialogs; removing asks in an alert, which stands on its own.
+	if (request.kind === "add") {
+		let failure;
+		if (unavailable) {
+			failure = t(
+				header.isError
+					? kernelMessage("renderer.collection-detail.load-failed")
+					: kernelMessage("client.collections.load.missing"),
+			);
+		}
+		return (
+			<DialogFlow>
+				<CollectionPicker
+					takeover={next}
+					error={failure}
+					onClose={cancel}
+					openingId={unavailable ? undefined : collectionId}
+					closeLabel={t(kernelMessage("client.collections.picker.close"))}
+					title={t(
+						kernelMessage("client.collections.change.add-title", { count: entityIds.length }),
+					)}
+					onChosen={({ id }) => {
+						if (id === collectionId) {
+							header.refetch();
+						}
+						setCollectionId(id);
+					}}
+					footer={
+						<Button variant="ghost" onClick={cancel}>
+							{t(kernelMessage("common.action.cancel"))}
+						</Button>
+					}
+				/>
+			</DialogFlow>
+		);
+	}
+	if (next === undefined) {
+		return unavailable ? (
+			<CollectionUnavailableDialog
+				onClose={cancel}
+				failed={header.isError}
+				onRetry={header.refetch}
+				title={t(kernelMessage("client.collections.load.title"))}
+				closeLabel={t(kernelMessage("client.collections.close"))}
+			/>
+		) : null;
+	}
+	return next;
 }
 
 function RemoveConfirmation(props: {
@@ -178,11 +217,9 @@ function ChosenCollection(props: {
 	readonly kind: MembershipChange["kind"];
 	readonly entityIds: readonly EntityId[];
 	readonly onBack: undefined | (() => void);
+	readonly header: NonNullable<CollectionHeaderResult>;
 }) {
-	const t = useT();
-	const header = useRyotQuery(collectionHeaderQuery, props.collectionId, {
-		refreshOnMutation: false,
-	});
+	const { header } = props;
 	const membership = useMembershipRun();
 	const close = () => {
 		membership.stop();
@@ -194,35 +231,19 @@ function ChosenCollection(props: {
 			props.entityIds,
 		);
 	const addNow = useEffectEvent(() => add({}));
-	const nothingToAsk =
-		props.kind === "add" &&
-		header.data !== undefined &&
-		header.data !== null &&
-		!hasMembershipFields(membershipSchema(header.data));
-	useEffect(() => {
+	const nothingToAsk = props.kind === "add" && !hasMembershipFields(membershipSchema(header));
+	useLayoutEffect(() => {
 		if (nothingToAsk) {
 			addNow();
 		}
 	}, [nothingToAsk]);
-	if (!header.data) {
-		return (
-			<CollectionLoadDialog
-				onClose={close}
-				failed={header.isError}
-				onRetry={header.refetch}
-				missing={header.data === null}
-				title={t(kernelMessage("client.collections.load.title"))}
-				closeLabel={t(kernelMessage("client.collections.close"))}
-			/>
-		);
-	}
 	if (membership.run !== null) {
 		return (
 			<MembershipProgress
 				onClose={close}
 				kind={props.kind}
+				name={header.name}
 				run={membership.run}
-				name={header.data.name}
 				onRetry={membership.retryFailed}
 			/>
 		);
@@ -234,14 +255,14 @@ function ChosenCollection(props: {
 		<AddConfirmation
 			onClose={close}
 			onConfirm={add}
-			header={header.data}
+			header={header}
 			onBack={props.onBack}
 			count={props.entityIds.length}
 		/>
 	) : (
 		<RemoveConfirmation
 			onClose={close}
-			name={header.data.name}
+			name={header.name}
 			count={props.entityIds.length}
 			onConfirm={() =>
 				membership.start({ kind: "remove", collectionId: props.collectionId }, props.entityIds)

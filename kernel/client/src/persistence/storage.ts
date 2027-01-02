@@ -17,14 +17,17 @@ import { type ApiScope, apiScopeKey } from "#/api/scope";
 import { type RecentDestination, RecentDestinations } from "#/modules/command-center/recents";
 import { DeviceState, emptyDeviceState } from "#/modules/device/state";
 import { journalDraftKey, writeJournalDraft } from "#/modules/home/journal-draft";
-import { isThemePreference, type ThemePreference } from "#/modules/theme/preference";
+import {
+	isThemePreference,
+	THEME_PREFERENCE_KEY,
+	type ThemePreference,
+} from "#/modules/theme/preference";
 import { clearQueuedPhotos } from "#/modules/trackers/photo-storage";
 import { clearTrackerDrafts } from "#/modules/trackers/records-storage";
 
 import { createPluginPermissions } from "./plugin-permissions";
 
 const RYOT_STORAGE_PREFIX = "ryot:";
-export const THEME_PREFERENCE_KEY = `${RYOT_STORAGE_PREFIX}theme`;
 const INTERFACE_LOCALE_KEY = `${RYOT_STORAGE_PREFIX}interface-locale`;
 const DEVICE_STATE_KEY = `${RYOT_STORAGE_PREFIX}device-alerts`;
 export const SERVER_SELECTION_KEY = `${RYOT_STORAGE_PREFIX}server-url`;

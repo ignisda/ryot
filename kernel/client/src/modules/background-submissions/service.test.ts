@@ -536,6 +536,8 @@ describe("background submission tray", () => {
 				expect<string>(present(tray, only()).title).toBe("2 earlier logged");
 				present(tray, only()).rating?.onChange(80);
 				yield* drain;
+				expect(only().followUps?.rating).toBe(80);
+				expect<string>(present(tray, only()).title).toBe("2 earlier logged");
 				yield* reply(
 					test,
 					2,

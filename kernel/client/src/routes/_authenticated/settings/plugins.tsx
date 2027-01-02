@@ -2,7 +2,7 @@ import type { Message } from "@ryot-io/i18n/message";
 import { useT } from "@ryot-io/i18n/react";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { useRyotMutation, useRyotQuery } from "@ryot-io/plugin-client-sdk/react";
-import { Button, StatusMessage } from "@ryot-io/plugin-ui-sdk";
+import { Button } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 import { createFileRoute } from "@tanstack/react-router";
 import { Effect } from "effect";
@@ -21,6 +21,7 @@ import {
 	pluginManagementQuery,
 } from "#/modules/plugins/management/service";
 import { SettingsFrame } from "#/modules/settings/settings-frame";
+import { RowGroupSkeleton } from "#/modules/ui/row-group-skeleton";
 
 export const Route = createFileRoute("/_authenticated/settings/plugins")({
 	component: PluginManagement,
@@ -62,8 +63,13 @@ function PluginManagement() {
 	useIngestionCatalogRefresh(query.refetch);
 
 	const perform = (action: PluginManagementAction) => {
-		setFeedback(undefined);
 		const installationId = feedbackTarget(action);
+		// A success line stays until this one replaces it, so the page doesn't jump out and back.
+		setFeedback((previous) =>
+			previous?.tone === "success" && previous.installationId === installationId
+				? previous
+				: undefined,
+		);
 		return mutation.mutateEffect(action).pipe(
 			Effect.tap(() =>
 				Effect.sync(() => {
@@ -114,9 +120,11 @@ function PluginManagement() {
 		}
 		if (query.data === undefined) {
 			return (
-				<StatusMessage tone="pending" className="text-body">
-					{t(kernelMessage("client.route.settings.plugins.loading"))}
-				</StatusMessage>
+				<RowGroupSkeleton
+					leading
+					rows={3}
+					label={t(kernelMessage("client.route.settings.plugins.loading"))}
+				/>
 			);
 		}
 		return (

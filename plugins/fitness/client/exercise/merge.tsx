@@ -104,10 +104,10 @@ export function ExerciseMergeFlow(props: {
 		<DestructiveConfirmation
 			onClose={onClose}
 			triggerRef={trigger}
-			pending={merge.isPending}
 			actionLabel={text("client.exercise.merge.action")}
 			title={text("client.exercise.merge.confirm-title")}
 			pendingLabel={text("client.exercise.merge.pending")}
+			pending={merge.status === "pending" || merge.status === "success"}
 			onConfirm={() => merge.mutate({ mergeInto: target.id, mergeFrom: exerciseId })}
 			detail={text("client.exercise.merge.confirm-detail", { name, target: target.name })}
 			errorMessage={

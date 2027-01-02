@@ -3,10 +3,10 @@ import type { Text } from "@ryot-io/i18n/text";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import { Dialog, StatusMessage } from "@ryot-io/plugin-ui-sdk";
 
-export function CollectionLoadDialog(props: {
+/** Says why a collection can't be opened. Nothing shows while one loads. */
+export function CollectionUnavailableDialog(props: {
 	readonly title: Text;
 	readonly failed: boolean;
-	readonly missing: boolean;
 	readonly closeLabel: Text;
 	readonly onClose: () => void;
 	readonly onRetry: () => void;
@@ -23,11 +23,7 @@ export function CollectionLoadDialog(props: {
 				</StatusMessage>
 			) : (
 				<StatusMessage tone="pending">
-					{t(
-						props.missing
-							? kernelMessage("client.collections.load.missing")
-							: kernelMessage("client.collections.load.loading"),
-					)}
+					{t(kernelMessage("client.collections.load.missing"))}
 				</StatusMessage>
 			)}
 		</Dialog>

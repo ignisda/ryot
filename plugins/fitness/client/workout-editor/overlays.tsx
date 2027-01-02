@@ -14,19 +14,17 @@ import {
 	Button,
 	Card,
 	Checkbox,
-	Collapse,
 	DestructiveConfirmation,
 	Dialog,
 	EmptyState,
 	IconButton,
 	LoadMoreButton,
-	MotionList,
 	Notice,
+	prefersReducedMotion,
 	RadioGroup,
 	ReorderableList,
 	RowGroup,
 	Skeleton,
-	usePrefersReducedMotion,
 } from "@ryot-io/plugin-ui-sdk";
 import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
@@ -77,7 +75,6 @@ const useRevealInitial = (
 	ref: RefObject<null | HTMLElement>,
 	initialOccurrenceId: string | undefined,
 ) => {
-	const reduced = usePrefersReducedMotion();
 	useLayoutEffect(() => {
 		const element = ref.current;
 		if (
@@ -85,9 +82,12 @@ const useRevealInitial = (
 			element !== null &&
 			element.getBoundingClientRect().height > 0
 		) {
-			element.scrollIntoView({ block: "nearest", behavior: reduced ? "instant" : "smooth" });
+			element.scrollIntoView({
+				block: "nearest",
+				behavior: prefersReducedMotion() ? "instant" : "smooth",
+			});
 		}
-	}, [initialOccurrenceId, reduced, ref]);
+	}, [initialOccurrenceId, ref]);
 };
 
 type DraftOverlayProps = {
@@ -170,7 +170,7 @@ export function HistoryOverlay(props: {
 			}
 		>
 			<div className="grid gap-3">
-				<MotionList className="grid gap-3 empty:hidden">
+				<div className="grid gap-3 empty:hidden">
 					{items.map((session) => (
 						<HistorySession
 							key={session.id}
@@ -180,7 +180,7 @@ export function HistoryOverlay(props: {
 							exerciseId={props.exerciseId}
 						/>
 					))}
-				</MotionList>
+				</div>
 				{items.length === 0 && history.isSuccess ? (
 					<EmptyState
 						title={text("client.history.empty-title")}
@@ -551,10 +551,10 @@ export function SupersetOverlay(props: DraftOverlayProps) {
 			}
 		>
 			<div className="grid gap-5">
-				<Collapse open={props.draft.supersets.length > 0}>
+				{props.draft.supersets.length === 0 ? null : (
 					<section className="grid gap-2">
 						<h3 className={sectionHeading}>{text("client.supersets.current")}</h3>
-						<MotionList className="grid divide-y divide-border overflow-hidden rounded-lg border border-border-card bg-surface">
+						<div className="grid divide-y divide-border overflow-hidden rounded-lg border border-border-card bg-surface">
 							{props.draft.supersets.map((group) => {
 								const name = groups.get(group.clientId) ?? text("client.superset.fallback");
 								return (
@@ -593,9 +593,9 @@ export function SupersetOverlay(props: DraftOverlayProps) {
 									</div>
 								);
 							})}
-						</MotionList>
+						</div>
 					</section>
-				</Collapse>
+				)}
 				<section className="grid gap-2">
 					<h3 className={sectionHeading}>
 						{editing === undefined

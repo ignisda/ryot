@@ -24,7 +24,7 @@ import { nextPageCursor } from "@ryot-io/ryotql/paging";
 import { useRef, useState } from "react";
 
 import { collectionHeaderQuery } from "#/modules/collections/collection-header";
-import { CollectionLoadDialog } from "#/modules/collections/collection-load-dialog";
+import { CollectionUnavailableDialog } from "#/modules/collections/collection-unavailable-dialog";
 import { preferencesQuery } from "#/modules/settings/preferences-service";
 import { useHostScreenSession } from "#/modules/ui/host-screen-session";
 
@@ -58,16 +58,15 @@ export function CollectionReviewScreen(props: {
 	const changed = useRef(false);
 	const close = () => props.complete({ kind: changed.current ? "changed" : "cancelled" });
 	if (!header.data) {
-		return (
-			<CollectionLoadDialog
+		return header.isError || header.data === null ? (
+			<CollectionUnavailableDialog
 				onClose={close}
 				failed={header.isError}
 				onRetry={header.refetch}
-				missing={header.data === null}
 				title={t(kernelMessage("client.collections.reviews.title"))}
 				closeLabel={t(kernelMessage("client.collections.reviews.close"))}
 			/>
-		);
+		) : null;
 	}
 	return (
 		<Dialog

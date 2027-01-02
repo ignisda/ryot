@@ -13,14 +13,17 @@ export function useDiscardAndLeave(input: {
 	readonly guarded: boolean;
 	/** Whether the draft is as it was opened, so Back may discard it without asking. */
 	readonly untouched: boolean;
+	/** Told before the draft is dropped, and again if it turns out it wasn't. */
+	readonly onDiscarding: (discarding: boolean) => void;
 	readonly overlays: ReturnType<typeof useEditorOverlays>;
 	readonly run: ReturnType<typeof useEditorActions>["run"];
 	readonly controller: ReturnType<typeof useWorkoutEditor>["controller"];
 }) {
-	const { run, overlays, controller } = input;
+	const { run, overlays, controller, onDiscarding } = input;
 	const navigation = usePluginNavigation();
 	const [leaving, setLeaving] = useState(false);
-	const discardAndLeave = () =>
+	const discardAndLeave = () => {
+		onDiscarding(true);
 		run(
 			controller.discard().pipe(
 				Effect.tap((discarded) =>
@@ -29,11 +32,15 @@ export function useDiscardAndLeave(input: {
 							overlays.closeMedia();
 							overlays.close();
 							setLeaving(true);
+						} else {
+							onDiscarding(false);
 						}
 					}),
 				),
+				Effect.tapError(() => Effect.sync(() => onDiscarding(false))),
 			),
 		);
+	};
 	// An open sheet or the guard would take this Back for itself, so it waits until both are gone.
 	useEffect(() => {
 		if (leaving) {

@@ -45,7 +45,10 @@ export function PickOptionDialog(props: {
 			onClose={props.onClose}
 			closeLabel={t(kernelMessage("common.action.close"))}
 		>
-			<ActionOptions action={props.action.action}>
+			<ActionOptions
+				action={props.action.action}
+				placeholder={<Skeleton className="h-12 w-full rounded-lg" />}
+			>
 				{(options) => (
 					<RowGroup>
 						<ul aria-label={title} className="divide-y divide-border">
@@ -170,6 +173,41 @@ function ChoiceList(props: { readonly label: Text; readonly children: ReactNode 
 	);
 }
 
+function ActionOptions(props: {
+	readonly placeholder: ReactNode;
+	readonly action: ApplicationActionReference;
+	readonly children: (options: readonly NumericActionOption[]) => ReactNode;
+}) {
+	const t = useT();
+	const query = useRyotQuery(actionOptionsQuery, props.action);
+	if (query.isPending) {
+		return (
+			<div role="status" aria-label={t(kernelMessage("client.home.add.choices-loading"))}>
+				{props.placeholder}
+			</div>
+		);
+	}
+	if (query.data === undefined) {
+		return (
+			<StatusMessage
+				tone="error"
+				action={{ onClick: query.refetch, label: t(kernelMessage("common.action.try-again")) }}
+			>
+				{t(kernelMessage("client.home.add.choices-failed"))}
+			</StatusMessage>
+		);
+	}
+	if (query.data === null) {
+		return <Notice tone="warning">{t(kernelMessage("client.home.add.action-unavailable"))}</Notice>;
+	}
+	if (query.data.options.length === 0) {
+		return (
+			<p className="text-body text-text-muted">{t(kernelMessage("client.home.add.no-choices"))}</p>
+		);
+	}
+	return props.children(query.data.options);
+}
+
 function ActionChoices(props: {
 	readonly value: string | undefined;
 	readonly action: ApplicationActionReference;
@@ -177,7 +215,15 @@ function ActionChoices(props: {
 }) {
 	const label = useT()(kernelMessage("client.home.add.choice"));
 	return (
-		<ActionOptions action={props.action}>
+		<ActionOptions
+			action={props.action}
+			placeholder={
+				<div className="grid gap-2">
+					<Skeleton className="h-4 w-28" />
+					<Skeleton className="h-18.5 w-full rounded-lg" />
+				</div>
+			}
+		>
 			{(options) => (
 				<ChoiceList label={label}>
 					<RadioList
@@ -201,43 +247,4 @@ function ActionChoices(props: {
 			)}
 		</ActionOptions>
 	);
-}
-
-function ActionOptions(props: {
-	readonly action: ApplicationActionReference;
-	readonly children: (options: readonly NumericActionOption[]) => ReactNode;
-}) {
-	const t = useT();
-	const query = useRyotQuery(actionOptionsQuery, props.action);
-	if (query.isPending) {
-		return (
-			<div
-				role="status"
-				className="grid gap-2"
-				aria-label={t(kernelMessage("client.home.add.choices-loading"))}
-			>
-				<Skeleton className="h-4 w-28" />
-				<Skeleton className="h-36 w-full rounded-lg" />
-			</div>
-		);
-	}
-	if (query.data === undefined) {
-		return (
-			<StatusMessage
-				tone="error"
-				action={{ onClick: query.refetch, label: t(kernelMessage("common.action.try-again")) }}
-			>
-				{t(kernelMessage("client.home.add.choices-failed"))}
-			</StatusMessage>
-		);
-	}
-	if (query.data === null) {
-		return <Notice tone="warning">{t(kernelMessage("client.home.add.action-unavailable"))}</Notice>;
-	}
-	if (query.data.options.length === 0) {
-		return (
-			<p className="text-body text-text-muted">{t(kernelMessage("client.home.add.no-choices"))}</p>
-		);
-	}
-	return props.children(query.data.options);
 }

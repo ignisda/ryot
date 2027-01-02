@@ -11,7 +11,6 @@ import {
 	CheckButton,
 	formatDuration,
 	MenuButton,
-	MotionSwap,
 	SettleOnDone,
 	StatusMessage,
 	TextField,
@@ -223,33 +222,29 @@ export function TitleLeadActions(
 			{props.children}
 		</>
 	);
+	let actions = buttons;
+	if (lead.kind === "update") {
+		actions = updating ? (
+			<UpdateForm
+				onSave={save}
+				title={title}
+				finish={lead.finish}
+				amount={lead.amount}
+				onClose={() => setUpdating(false)}
+			/>
+		) : (
+			<div
+				className={
+					props.stretch ? "flex flex-wrap gap-2 *:flex-auto" : "flex flex-wrap items-center gap-2"
+				}
+			>
+				{buttons}
+			</div>
+		);
+	}
 	return (
 		<>
-			{lead.kind === "update" ? (
-				<MotionSwap stateKey={updating ? "form" : "buttons"}>
-					{updating ? (
-						<UpdateForm
-							onSave={save}
-							title={title}
-							finish={lead.finish}
-							amount={lead.amount}
-							onClose={() => setUpdating(false)}
-						/>
-					) : (
-						<div
-							className={
-								props.stretch
-									? "flex flex-wrap gap-2 *:flex-auto"
-									: "flex flex-wrap items-center gap-2"
-							}
-						>
-							{buttons}
-						</div>
-					)}
-				</MotionSwap>
-			) : (
-				buttons
-			)}
+			{actions}
 			{failed ? <SaveFailed /> : null}
 		</>
 	);

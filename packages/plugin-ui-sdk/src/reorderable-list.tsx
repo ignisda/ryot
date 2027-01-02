@@ -238,8 +238,8 @@ export function ReorderableList<T>(props: ReorderableListProps<T>) {
 		<div className={props.className}>
 			<ul
 				aria-label={props.label}
-				className="relative m-0 list-none p-0"
 				style={{ height: count * props.itemHeight }}
+				className="relative m-0 list-none p-0 motion-safe:transition-[height] motion-safe:duration-150"
 			>
 				{props.items.map((item, index) => {
 					const key = props.itemKey(item);

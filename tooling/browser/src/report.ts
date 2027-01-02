@@ -342,6 +342,22 @@ const findWait = (frames: ReadonlyArray<DrawnFrame>, start: number): ReadonlyArr
 		: [];
 };
 
+type Shift = MotionRecording["shifts"][number];
+
+const movedName = (moved: string) => moved.slice(0, moved.lastIndexOf(" by x "));
+
+/** A resize that plays shifts the layout in every frame. Only a shift that stands alone is a jump. */
+const standsAlone = (shift: Shift, _index: number, shifts: ReadonlyArray<Shift>) => {
+	const names = new Set(shift.moved.map(movedName));
+	return !shifts.some(
+		(other) =>
+			other !== shift &&
+			Math.abs(other.time - shift.time) <= 50 &&
+			other.score >= shift.score / 4 &&
+			other.moved.some((moved) => names.has(movedName(moved))),
+	);
+};
+
 const documentFindings = (
 	recordings: ReadonlyArray<MotionRecording>,
 	start: number,
@@ -354,7 +370,10 @@ const documentFindings = (
 			) ||
 			surfaces.some(({ samples }) => samples.some((sample) => Math.abs(sample.time - time) < 50));
 		const jumps = sortBy(
-			shifts.filter((shift) => isBetween(shift.time, start, end) && shift.score >= 0.02),
+			shifts
+				.filter((shift) => isBetween(shift.time, start, end))
+				.filter(standsAlone)
+				.filter(({ score }) => score >= 0.02),
 			({ score }) => -score,
 		);
 		const others = jumps.length - LISTED_JUMPS;

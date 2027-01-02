@@ -443,11 +443,7 @@ const EntityResultItem = ({
 			/>
 		);
 	}
-	return (
-		<div className={`animate-appear ${layout === "grid" ? resultFrameClass : "min-w-0"}`}>
-			{content}
-		</div>
-	);
+	return <div className={layout === "grid" ? resultFrameClass : "min-w-0"}>{content}</div>;
 };
 
 const ObservedEntity = ({
@@ -527,14 +523,45 @@ const CaptionedItem = (props: {
 	);
 };
 
+/** The layout to draw: the one before, until the asked one has loaded what it draws these with. */
+const useLoadedLayout = (
+	layout: EntityResultsLayout,
+	references: readonly EntityReference[],
+	registry: PresentationRegistry,
+	slots: ReadonlyMap<string, PresentationSlot>,
+) => {
+	const [shown, setShown] = useState(layout);
+	const awaited =
+		shown === layout
+			? []
+			: references
+					.flatMap(({ ownerPluginId, entitySchemaSlug }) =>
+						ownerPluginId === null ? [] : [registryKey(ownerPluginId, entitySchemaSlug, layout)],
+					)
+					.filter((key) => {
+						const status = slots.get(key)?.status;
+						return status === "idle" || status === "loading";
+					});
+	useEffect(() => {
+		for (const key of awaited) {
+			registry.load(key);
+		}
+	});
+	if (shown !== layout && awaited.length === 0) {
+		setShown(layout);
+		return layout;
+	}
+	return shown;
+};
+
 export const EntityResults = ({
-	layout,
 	captions,
 	selection,
 	references,
 	viewContext,
 	presentations,
 	renderItemActions,
+	layout: askedLayout,
 	navigationEnabled = true,
 }: {
 	readonly viewContext: JsonValue;
@@ -554,6 +581,7 @@ export const EntityResults = ({
 		registry.getSnapshot,
 		registry.getSnapshot,
 	);
+	const layout = useLoadedLayout(askedLayout, references, registry, slots);
 	const { isActive, scrollRootRef } = usePluginScreenSurface();
 	const requestPageRefresh = usePageRefreshRequest();
 	const [visibleEntityIds, setVisibleEntityIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -777,7 +805,7 @@ export const EntityResults = ({
 												: formatDisplayText(t, item.reference.name)
 										}
 									>
-										{renderItemActions === undefined || selection !== undefined ? (
+										{renderItemActions === undefined ? (
 											<EntityResultItem item={item} layout={layout} viewContext={viewContext} />
 										) : (
 											<div
@@ -792,11 +820,13 @@ export const EntityResults = ({
 												>
 													<EntityResultItem item={item} layout={layout} viewContext={viewContext} />
 												</div>
-												<div
-													className={layout === "grid" ? "absolute top-1.5 left-1.5" : undefined}
-												>
-													{renderItemActions(item.reference)}
-												</div>
+												{selection === undefined && (
+													<div
+														className={layout === "grid" ? "absolute top-1.5 left-1.5" : undefined}
+													>
+														{renderItemActions(item.reference)}
+													</div>
+												)}
 											</div>
 										)}
 									</SelectableItem>

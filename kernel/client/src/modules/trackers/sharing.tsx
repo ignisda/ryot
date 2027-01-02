@@ -14,6 +14,7 @@ import type { Text } from "@ryot-io/i18n/text";
 import { kernelMessage } from "@ryot-io/kernel-messages/message";
 import {
 	paginationItems,
+	type RyotMutationResult,
 	useRyotInfiniteQuery,
 	useRyotMutation,
 	useRyotQuery,
@@ -86,6 +87,18 @@ const setTrackerAccessMutation = defineKernelMutation(
 		).pipe(Effect.tap(() => client.mutationCompleted.refresh)),
 );
 
+/** What was read, held from the moment a save starts so a closing sheet keeps showing it. */
+export function useAccessUntilSaved<Data>(
+	latest: Data | undefined,
+	save: Pick<RyotMutationResult<never, unknown>, "status">,
+) {
+	const [shown, setShown] = useState(latest);
+	if (latest !== shown && (save.status === "idle" || save.status === "error")) {
+		setShown(latest);
+	}
+	return shown;
+}
+
 export function RecipientPicker(props: {
 	readonly label: Text;
 	readonly value: null | Recipient;
@@ -156,7 +169,8 @@ export function EntrySharing(props: {
 	const access = useRyotQuery(trackerAccessQuery, props.entry.id);
 	const navigate = useNavigate();
 	const pro = useEntitlement("pro");
-	const [publishing, setPublishing] = useState(false);
+	// The sheet is gone before the sharing window opens, so the two never show on top of each other.
+	const [publishing, setPublishing] = useState<null | "open" | "closing">(null);
 	const mutation = useRyotMutation(setTrackerAccessMutation);
 	const formId = useId();
 	const [failure, setFailure] = useState<null | TrackerEditFailure>(null);
@@ -187,7 +201,8 @@ export function EntrySharing(props: {
 				),
 		);
 	};
-	if (publishing) {
+	const data = useAccessUntilSaved(access.data, mutation);
+	if (publishing === "open") {
 		return (
 			<ShareWindow
 				onClose={props.onClose}
@@ -196,7 +211,6 @@ export function EntrySharing(props: {
 			/>
 		);
 	}
-	const data = access.data;
 	const pending = mutation.isPending;
 	const loadFailed = access.isError && data === undefined;
 	let body = (
@@ -237,8 +251,10 @@ export function EntrySharing(props: {
 		<Dialog
 			dismissible={!pending}
 			onClose={props.onClose}
+			open={publishing === null}
 			title={t(kernelMessage("client.sharing.title"))}
 			closeLabel={t(kernelMessage("common.action.close"))}
+			onClosed={() => setPublishing((current) => current && "open")}
 			description={t(kernelMessage("client.sharing.entry", { when, item: props.entry.itemName }))}
 			footer={
 				data === undefined ? undefined : (
@@ -256,7 +272,7 @@ export function EntrySharing(props: {
 		>
 			<div className="grid gap-5">
 				{body}
-				<Button disabled={pending} variant="secondary" onClick={() => setPublishing(true)}>
+				<Button disabled={pending} variant="secondary" onClick={() => setPublishing("closing")}>
 					{entitlementActionLabel(
 						t,
 						t(kernelMessage("client.shared-pages.share-entry")),

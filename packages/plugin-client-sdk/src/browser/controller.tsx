@@ -12,6 +12,7 @@ import {
 	ScreenBarButton,
 	SearchField,
 	SegmentedControl,
+	Spinner,
 	useValueChange,
 } from "@ryot-io/plugin-ui-sdk";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
@@ -114,6 +115,10 @@ type EntityBrowserControllerProps<Page extends BrowserPage, Failure extends Erro
 	readonly renderResults: (input: BrowserResultsInput<Page>) => ReactNode;
 	/** Shown above the results; `state` tells an empty list from one that is still loading. */
 	readonly renderSummary?: undefined | ((state: "empty" | "filled" | "loading") => ReactNode);
+	/** Holds the place of results that don't look like artwork cards; `label` names it for screen readers. */
+	readonly renderPlaceholder?:
+		| undefined
+		| ((input: { readonly label: Text; readonly layout: EntityBrowserLayout }) => ReactNode);
 };
 
 const MAX_TABLE_INTEREST = 500;
@@ -147,6 +152,7 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 	defaultLayout,
 	canSearch = true,
 	defaultSortLabel,
+	renderPlaceholder,
 	layouts: availableLayouts,
 }: EntityBrowserControllerProps<Page, Failure>) {
 	const t = useT();
@@ -183,6 +189,7 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 		query,
 		{ searchText, sortChoice, identityKey, filter: filter ?? null },
 		{
+			keepPrevious: true,
 			initialPageParam: null,
 			getNextPageParam: nextPageCursor,
 			getPageInput: (input, cursor: null | string) => ({
@@ -193,6 +200,15 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 			}),
 		},
 	);
+	const refreshing = result.isPrevious;
+	const asked = { identity, searchText, sortChoice, filter: filter ?? null };
+	const [loaded, setLoaded] = useState(asked);
+	if (!refreshing && result.data !== undefined && loaded.identity !== identity) {
+		setLoaded(asked);
+	}
+	const shown = refreshing ? loaded : asked;
+	const shownFilter = shown.filter ?? undefined;
+	const shownSort = selectedSorting(sortChoices, shown.sortChoice);
 	const selecting = useEntitySelection(
 		JSON.stringify([identity, result.pages[0]?.pageInfo.sourceRevisions]),
 	);
@@ -218,17 +234,17 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 					},
 		[result.pages, result.data],
 	);
-	useValueChange(identity, () => {
+	useValueChange(shown.identity, () => {
 		setTotal(undefined);
 	});
 	const publishLoaded = useEffectEvent(publishPending);
 	useEffect(() => {
-		if (state !== undefined) {
+		if (state !== undefined && !refreshing) {
 			publishLoaded(identity);
 		}
-	}, [identity, state]);
+	}, [identity, state, refreshing]);
 
-	const narrowed = searchText !== "" || filter !== undefined;
+	const narrowed = shown.searchText !== "" || shownFilter !== undefined;
 	const unfiltered = !narrowed && knownTotal !== undefined;
 	const current = state ?? { items: [], pages: [], pageInfo: null };
 	const initial = current.pageInfo === null;
@@ -274,8 +290,7 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 			}
 		: undefined;
 	const openShare = useShare();
-	const empty =
-		!initial && !hasItems && searchText === "" && draftSearch === "" && filter === undefined;
+	const empty = !initial && !hasItems && !narrowed && draftSearch === "";
 	let listState: "empty" | "filled" | "loading" = empty ? "empty" : "filled";
 	if (initial) {
 		listState = "loading";
@@ -326,29 +341,27 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 	);
 	const sorting = useBrowserSorting({
 		onSort: setSort,
-		sort: sortChoice,
-		current: currentSort,
+		current: shownSort,
 		choices: sortChoices,
+		sort: shown.sortChoice,
 	});
 	let content: ReactNode;
 	if (initial && result.isError) {
 		content = <BrowserInlineError title={errorTitle} onRetry={result.refetch} />;
 	} else if (initial && result.isPending) {
-		content = (
-			<ResultsSkeleton
-				layout={layout}
-				label={t(
-					kernelMessage(searchText === "" ? "common.status.loading" : "sdk.browser.searching"),
-				)}
-			/>
+		const label = t(
+			kernelMessage(searchText === "" ? "common.status.loading" : "sdk.browser.searching"),
+		);
+		content = renderPlaceholder?.({ label, layout }) ?? (
+			<ResultsSkeleton label={label} layout={layout} count={unfiltered ? knownTotal : undefined} />
 		);
 	} else if (!hasItems && narrowed) {
 		content = (
 			<BrowserNoMatches
 				add={add}
 				name={name}
-				query={searchText}
-				filtered={filter !== undefined}
+				query={shown.searchText}
+				filtered={shownFilter !== undefined}
 				onClearFilters={() => setFilter(undefined)}
 			/>
 		);
@@ -364,7 +377,7 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 			items: current.items,
 			pages: current.pages,
 			selection: itemSelection,
-			controls: { searchText, filter: filter ?? null },
+			controls: { filter: shown.filter, searchText: shown.searchText },
 		});
 	}
 
@@ -497,11 +510,11 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 							})}
 						</span>
 					)}
-					{currentSort && !empty && (
+					{shownSort && !empty && (
 						<span>
 							{t(
 								kernelMessage("sdk.browser.sorted-by", {
-									sort: displayText(currentSort.choice.label),
+									sort: displayText(shownSort.choice.label),
 								}),
 							)}
 						</span>
@@ -509,12 +522,18 @@ export function EntityBrowserController<Page extends BrowserPage, Failure extend
 					{hasMore && !unfiltered && count && (
 						<BrowserCount
 							count={count}
-							key={identity}
 							onTotal={setTotal}
-							input={{ searchText, filter: filter ?? null }}
+							key={shown.identity}
+							input={{ filter: shown.filter, searchText: shown.searchText }}
 						/>
 					)}
 					<SyncCountLine populating={summary.populating} translating={summary.translating} />
+					{refreshing && (
+						<span className="flex animate-appear-late">
+							<Spinner />
+							<span className="sr-only">{t(kernelMessage("common.status.loading"))}</span>
+						</span>
+					)}
 				</div>
 			}
 		>

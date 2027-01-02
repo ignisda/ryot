@@ -28,6 +28,7 @@ export function useDirectoryEdits(props: {
 		null,
 	);
 	const [failure, setFailure] = useState<null | Message>(null);
+	const [editing, setEditing] = useState<null | string>(null);
 	const { arrangement } = props;
 	const expectedRevision = arrangement.revision;
 
@@ -78,15 +79,31 @@ export function useDirectoryEdits(props: {
 			}),
 		);
 
+	const saving = navigation.isPending || pin.isPending;
+	// One edit at a time, without dimming the controls of every other row meanwhile.
+	const edit = (key: string, save: () => void) => {
+		if (!saving) {
+			setEditing(key);
+			save();
+		}
+	};
+
 	return {
 		failure,
-		disabled: props.readOnly || navigation.isPending || pin.isPending,
-		hide: (key: string) => select(arrangement.active.filter((candidate) => candidate !== key)),
+		disabled: (key: string) => props.readOnly || (saving && editing === key),
+		hide: (key: string) =>
+			edit(key, () => select(arrangement.active.filter((candidate) => candidate !== key))),
 		show: (key: string) =>
-			select(arrangement.active.includes(key) ? arrangement.active : [...arrangement.active, key]),
+			edit(key, () =>
+				select(
+					arrangement.active.includes(key) ? arrangement.active : [...arrangement.active, key],
+				),
+			),
 		pin: (key: string, pinned: boolean) =>
-			settle(
-				pin.mutateEffect({ key, pinned, expectedRevision, ...submission(["pin", key, pinned]) }),
+			edit(key, () =>
+				settle(
+					pin.mutateEffect({ key, pinned, expectedRevision, ...submission(["pin", key, pinned]) }),
+				),
 			),
 	};
 }

@@ -25,10 +25,17 @@ const slide = (from: number, positions: ReadonlyArray<number>): ReadonlyArray<Su
 		time: from + index * 17,
 	}));
 
+const shift = (time: number, y: number) => ({
+	time,
+	score: y / 1000,
+	moved: [`section "Notes" by x 0, y ${y} px`],
+});
+
 const judge = (
 	surfaces: ReadonlyArray<Surface>,
 	reducesMotion = false,
 	hiddenAt: null | number = null,
+	shifts: MotionRecording["shifts"] = [],
 ) =>
 	describeMotion({
 		end: 2000,
@@ -37,9 +44,9 @@ const judge = (
 		places: new Map([[0, { hiddenAt, corner: null }]]),
 		recordings: [
 			{
+				shifts,
 				surfaces,
 				swaps: [],
-				shifts: [],
 				stalls: [],
 				inputs: [],
 				openedAt: 0,
@@ -94,6 +101,14 @@ describe("dialogs", () => {
 		const samples = [...slide(990, [100]), ...slide(1010, [200])];
 		expect(judge([surface(samples, { wasPresent: true })])).toEqual([
 			'check: dialog "Log" jumps in one frame while open (y 100→200)',
+		]);
+	});
+
+	it("tells content that jumps from content that moves over several frames", () => {
+		const played = [shift(1020, 60), shift(1037, 45), shift(1053, 20), shift(1070, 5)];
+		expect(judge([], false, null, played)).toEqual([]);
+		expect(judge([], false, null, [...played, shift(1400, 60)])).toEqual([
+			'check: content jumps (layout shift 0.06): section "Notes" by x 0, y 60 px',
 		]);
 	});
 

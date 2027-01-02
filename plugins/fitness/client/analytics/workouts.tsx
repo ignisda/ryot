@@ -14,14 +14,14 @@ import {
 	reportingRangeValue,
 	selectionForPeriod,
 } from "@ryot-io/plugin-kit/schema";
-import { ChartCard, QueryStatus, Select } from "@ryot-io/plugin-ui-sdk";
+import { ChartCard, QueryStatus, Select, Skeleton } from "@ryot-io/plugin-ui-sdk";
 import {
 	CalendarHeatmap,
 	type ChartView,
 	HourlyHistogram,
 	PeriodTrendChart,
 } from "@ryot-io/plugin-ui-sdk/charts";
-import { useCallback, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 
 import { sharedTrend } from "../../shared/shared-trend";
 import { useCountUnits, useFitnessMessages } from "../messages";
@@ -85,27 +85,43 @@ export function AnalyticsWorkouts({
 	);
 }
 
+function ChartBody(props: {
+	readonly children: ReactNode;
+	readonly query: { readonly isPending: boolean; readonly isPrevious?: boolean };
+}) {
+	if (props.query.isPending) {
+		return <Skeleton className="h-48" />;
+	}
+	return (
+		<div className="min-w-0" aria-busy={props.query.isPrevious}>
+			{props.children}
+		</div>
+	);
+}
+
 function HourlyRegion(props: { readonly input: AnalyticsScope }) {
 	const { compact } = useRyotViewport();
 	const text = useFitnessMessages();
 	const workoutUnit = useCountUnits()("workout");
-	const result = useRyotQuery(workoutStartsByHourQuery, props.input);
+	const result = useRyotQuery(workoutStartsByHourQuery, props.input, { keepPrevious: true });
 	return (
 		<ChartCard
 			title={text("client.analytics.workouts.start-times")}
 			description={text("client.analytics.workouts.start-times-description")}
 		>
-			<QueryStatus query={result} onRetry={result.refetch}>
-				{(data) => (
-					<HourlyHistogram
-						compact={compact}
-						unit={workoutUnit}
-						timeZone={data.reporting.resolved.timeZone}
-						ariaLabel={text("client.analytics.workouts.start-times-label")}
-						buckets={data.hours.map(({ hour, starts }) => ({ hour, value: starts }))}
-					/>
-				)}
-			</QueryStatus>
+			<ChartBody query={result}>
+				<QueryStatus query={result} onRetry={result.refetch}>
+					{(data) => (
+						<HourlyHistogram
+							compact={compact}
+							unit={workoutUnit}
+							timeZone={data.reporting.resolved.timeZone}
+							ariaLabel={text("client.analytics.workouts.start-times-label")}
+							buckets={data.hours.map(({ hour, starts }) => ({ hour, value: starts }))}
+						/>
+					)}
+				</QueryStatus>
+			</ChartBody>
 		</ChartCard>
 	);
 }
@@ -118,7 +134,11 @@ function TrendRegion(props: {
 	readonly onOpenWorkouts: (request: WorkoutDrillRequest) => void;
 }) {
 	const text = useFitnessMessages();
-	const trend = useRyotQuery(analyticsTrendQuery, { ...props.input, metric: props.metric });
+	const trend = useRyotQuery(
+		analyticsTrendQuery,
+		{ ...props.input, metric: props.metric },
+		{ keepPrevious: true },
+	);
 	const [view, setView] = useState<ChartView>("chart");
 	return (
 		<ChartCard
@@ -162,7 +182,7 @@ function ConsistencyRegion(props: { readonly input: AnalyticsScope }) {
 	const text = useFitnessMessages();
 	const workoutUnit = useCountUnits()("workout");
 	const periodCaption = usePeriodCaption();
-	const result = useRyotQuery(analyticsConsistencyQuery, props.input);
+	const result = useRyotQuery(analyticsConsistencyQuery, props.input, { keepPrevious: true });
 	const model =
 		result.data === undefined
 			? null
@@ -180,21 +200,23 @@ function ConsistencyRegion(props: { readonly input: AnalyticsScope }) {
 	}
 	return (
 		<ChartCard description={description} title={text("client.analytics.workouts.consistency")}>
-			<QueryStatus query={result} onRetry={result.refetch}>
-				{(data) =>
-					model === null ? null : (
-						<CalendarHeatmap
-							days={model.days}
-							compact={compact}
-							unit={workoutUnit}
-							weekStart={data.reporting.resolved.weekStart}
-							ariaLabel={text("client.analytics.workouts.consistency-label", {
-								period: periodCaption(model.period),
-							})}
-						/>
-					)
-				}
-			</QueryStatus>
+			<ChartBody query={result}>
+				<QueryStatus query={result} onRetry={result.refetch}>
+					{(data) =>
+						model === null ? null : (
+							<CalendarHeatmap
+								days={model.days}
+								compact={compact}
+								unit={workoutUnit}
+								weekStart={data.reporting.resolved.weekStart}
+								ariaLabel={text("client.analytics.workouts.consistency-label", {
+									period: periodCaption(model.period),
+								})}
+							/>
+						)
+					}
+				</QueryStatus>
+			</ChartBody>
 		</ChartCard>
 	);
 }
@@ -235,29 +257,31 @@ function TrendChart(props: {
 		[data, onOpenWorkouts, periodCaption, text],
 	);
 	return (
-		<QueryStatus query={props.trend} onRetry={props.trend.refetch}>
-			{({ current, previous, reporting }) =>
-				model === null ? null : (
-					<PeriodTrendChart
-						unit={model.unit}
-						view={props.view}
-						compact={compact}
-						onSelect={openBucket}
-						current={model.current}
-						grouping={current.grouping}
-						label={periodCaption(current.period)}
-						timeZone={reporting.resolved.timeZone}
-						ariaLabel={text("client.analytics.workouts.trend-label", {
-							metric: text("client.analytics.metric.label", { metric: props.metric }),
-						})}
-						previous={
-							previous === null || model.previous === null
-								? undefined
-								: { points: model.previous, label: periodCaption(previous.period) }
-						}
-					/>
-				)
-			}
-		</QueryStatus>
+		<ChartBody query={props.trend}>
+			<QueryStatus query={props.trend} onRetry={props.trend.refetch}>
+				{({ current, previous, reporting }) =>
+					model === null ? null : (
+						<PeriodTrendChart
+							unit={model.unit}
+							view={props.view}
+							compact={compact}
+							onSelect={openBucket}
+							current={model.current}
+							grouping={current.grouping}
+							label={periodCaption(current.period)}
+							timeZone={reporting.resolved.timeZone}
+							ariaLabel={text("client.analytics.workouts.trend-label", {
+								metric: text("client.analytics.metric.label", { metric: current.metric }),
+							})}
+							previous={
+								previous === null || model.previous === null
+									? undefined
+									: { points: model.previous, label: periodCaption(previous.period) }
+							}
+						/>
+					)
+				}
+			</QueryStatus>
+		</ChartBody>
 	);
 }

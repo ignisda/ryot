@@ -1,10 +1,18 @@
 import type { Text } from "@ryot-io/plugin-client-sdk/react";
 import { paginationItems, useRyotInfiniteQuery } from "@ryot-io/plugin-client-sdk/react";
 import { nextPageCursor } from "@ryot-io/plugin-kit/ryotql";
-import { Field, LoadMoreButton, RadioGroup, Select, StatusMessage } from "@ryot-io/plugin-ui-sdk";
+import {
+	Field,
+	LoadMoreButton,
+	RadioGroup,
+	Select,
+	Skeleton,
+	StatusMessage,
+} from "@ryot-io/plugin-ui-sdk";
 import clsx from "clsx";
-import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
+import type { MediaActivityProfile } from "../../shared/media-activity-profiles";
 import { useMediaCopy } from "../messages";
 import { podcastEpisodesQuery } from "../podcast/episodes-query";
 import { type ActivityEpisode, episodeCodeMessage, seasonMessage } from "./activity-log/episodes";
@@ -22,14 +30,12 @@ export type EpisodePager = {
 
 const FIRST_PAGE: null | string = null;
 
-export function PodcastEpisodes(props: {
-	readonly entityId: string;
-	readonly children: (pager: EpisodePager) => ReactNode;
-}) {
+const usePodcastEpisodes = (entityId: string, enabled: boolean): EpisodePager => {
 	const query = useRyotInfiniteQuery(
 		podcastEpisodesQuery,
-		{ entityId: props.entityId, containerId: props.entityId },
+		{ entityId, containerId: entityId },
 		{
+			enabled,
 			initialPageParam: FIRST_PAGE,
 			getNextPageParam: nextPageCursor,
 			getPageInput: (input, after) => ({ ...input, after }),
@@ -49,7 +55,7 @@ export function PodcastEpisodes(props: {
 		episodeNumber: item.episodeNumber,
 		progressPercent: item.progressPercent,
 	}));
-	return props.children({
+	return {
 		choices,
 		retry: query.retry,
 		isError: query.isError,
@@ -57,20 +63,17 @@ export function PodcastEpisodes(props: {
 		hasNextPage: query.hasNextPage,
 		fetchNextPage: query.fetchNextPage,
 		isFetchingNextPage: query.isFetchingNextPage,
-	});
-}
+	};
+};
 
-export function ShowEpisodes(props: {
-	readonly entityId: string;
-	readonly seasonNumber: number;
-	readonly children: (pager: EpisodePager) => ReactNode;
-}) {
+const useSeasonEpisodes = (entityId: string, seasonNumber: number | undefined): EpisodePager => {
 	const query = useRyotInfiniteQuery(
 		showSeasonChoicesQuery,
-		{ showEntityId: props.entityId, seasonNumber: props.seasonNumber },
+		{ showEntityId: entityId, seasonNumber: seasonNumber ?? 0 },
 		{
 			initialPageParam: FIRST_PAGE,
 			getNextPageParam: nextPageCursor,
+			enabled: seasonNumber !== undefined,
 			getPageInput: (input, after) => ({ ...input, after }),
 		},
 	);
@@ -84,11 +87,11 @@ export function ShowEpisodes(props: {
 		state: item.state,
 		runtime: item.runtime,
 		position: item.position,
-		seasonNumber: props.seasonNumber,
+		seasonNumber: seasonNumber ?? 0,
 		episodeNumber: item.episodeNumber,
 		progressPercent: item.progressPercent,
 	}));
-	return props.children({
+	return {
 		choices,
 		retry: query.retry,
 		isError: query.isError,
@@ -96,56 +99,18 @@ export function ShowEpisodes(props: {
 		hasNextPage: query.hasNextPage,
 		fetchNextPage: query.fetchNextPage,
 		isFetchingNextPage: query.isFetchingNextPage,
-	});
-}
+	};
+};
 
-export function EpisodeChoice(props: {
-	readonly entityId: string;
-	readonly emptyMessage: Text;
-	readonly family: "show" | "podcast";
-	readonly selectedId: string | undefined;
-	readonly seasonNumber: number | undefined;
-	readonly onSelect: (episodeId: string) => void;
-	readonly onSeason: (season: { readonly id: string; readonly seasonNumber: number }) => void;
-}) {
-	const list = (pager: EpisodePager) => (
-		<EpisodeList
-			pager={pager}
-			family={props.family}
-			onSelect={props.onSelect}
-			selectedId={props.selectedId}
-			emptyMessage={props.emptyMessage}
-		/>
-	);
-	if (props.family === "podcast") {
-		return <PodcastEpisodes entityId={props.entityId}>{list}</PodcastEpisodes>;
-	}
-	return (
-		<div className="flex flex-col gap-3">
-			<ActivitySeasonSelector
-				entityId={props.entityId}
-				onSeason={props.onSeason}
-				seasonNumber={props.seasonNumber}
-			/>
-			{props.seasonNumber === undefined ? null : (
-				<ShowEpisodes entityId={props.entityId} seasonNumber={props.seasonNumber}>
-					{list}
-				</ShowEpisodes>
-			)}
-		</div>
-	);
-}
+export type ActivitySeasons = ReturnType<typeof useActivitySeasons>;
 
-export function ActivitySeasonSelector(props: {
-	readonly entityId: string;
-	readonly seasonNumber: number | undefined;
-	readonly onSeason: (season: { readonly id: string; readonly seasonNumber: number }) => void;
-}) {
-	const { text, local } = useMediaCopy();
+/** A show's seasons, read by whatever stays mounted so returning to the picker doesn't reload them. */
+export function useActivitySeasons(entityId: string, enabled: boolean) {
 	const query = useRyotInfiniteQuery(
 		activityLogSeasonsQuery,
-		{ entityId: props.entityId },
+		{ entityId },
 		{
+			enabled,
 			initialPageParam: FIRST_PAGE,
 			getNextPageParam: nextPageCursor,
 			getPageInput: (input, after) => ({ ...input, after }),
@@ -156,6 +121,77 @@ export function ActivitySeasonSelector(props: {
 		(page) => page.items,
 		(season) => season.id,
 	);
+	return {
+		seasons,
+		retry: query.retry,
+		isError: query.isError,
+		isPending: query.isPending,
+		hasNextPage: query.hasNextPage,
+		fetchNextPage: query.fetchNextPage,
+		isFetchingNextPage: query.isFetchingNextPage,
+	};
+}
+
+/** The episodes to choose among, none for a show before a season is picked. */
+export function useEpisodePager(input: {
+	readonly entityId: string;
+	readonly enabled?: boolean;
+	readonly seasonNumber: number | undefined;
+	readonly family: MediaActivityProfile["family"];
+}): undefined | EpisodePager {
+	const enabled = input.enabled !== false;
+	const show = input.family === "show";
+	const podcast = usePodcastEpisodes(input.entityId, enabled && input.family === "podcast");
+	const season = useSeasonEpisodes(
+		input.entityId,
+		enabled && show ? input.seasonNumber : undefined,
+	);
+	if (input.family === "podcast") {
+		return podcast;
+	}
+	return show && input.seasonNumber !== undefined ? season : undefined;
+}
+
+export function EpisodeChoice(props: {
+	readonly emptyMessage: Text;
+	readonly seasons: ActivitySeasons;
+	readonly family: "show" | "podcast";
+	readonly selectedId: string | undefined;
+	readonly pager: undefined | EpisodePager;
+	readonly seasonNumber: number | undefined;
+	readonly onSelect: (episodeId: string) => void;
+	readonly onSeason: (season: { readonly id: string; readonly seasonNumber: number }) => void;
+}) {
+	return (
+		<div className="flex flex-col gap-3">
+			{props.family === "show" ? (
+				<ActivitySeasonSelector
+					seasons={props.seasons}
+					onSeason={props.onSeason}
+					seasonNumber={props.seasonNumber}
+				/>
+			) : null}
+			{props.pager === undefined ? null : (
+				<EpisodeList
+					pager={props.pager}
+					family={props.family}
+					onSelect={props.onSelect}
+					selectedId={props.selectedId}
+					emptyMessage={props.emptyMessage}
+				/>
+			)}
+		</div>
+	);
+}
+
+export function ActivitySeasonSelector(props: {
+	readonly seasons: ActivitySeasons;
+	readonly seasonNumber: number | undefined;
+	readonly onSeason: (season: { readonly id: string; readonly seasonNumber: number }) => void;
+}) {
+	const { text, local } = useMediaCopy();
+	const query = props.seasons;
+	const { seasons } = query;
 	const choices = seasons.map((season) => ({
 		value: String(season.seasonNumber),
 		label: local(seasonMessage(season.seasonNumber)),
@@ -188,7 +224,9 @@ export function ActivitySeasonSelector(props: {
 				)}
 			</Field>
 			{query.isPending ? (
-				<StatusMessage tone="pending">{text("episodes.seasons-loading")}</StatusMessage>
+				<StatusMessage tone="pending" className="sr-only">
+					{text("episodes.seasons-loading")}
+				</StatusMessage>
 			) : null}
 			{query.isError ? (
 				<StatusMessage
@@ -221,6 +259,17 @@ const useSelectedInView = (list: RefObject<null | HTMLElement>, firstId: string 
 	}, [list, firstId]);
 };
 
+/** Holds the place of the episode list, at the height of one long enough to scroll. */
+export function EpisodeListPlaceholder() {
+	const { text } = useMediaCopy();
+	return (
+		<div role="status">
+			<span className="sr-only">{text("episodes.loading")}</span>
+			<Skeleton className="h-56 rounded-md" />
+		</div>
+	);
+}
+
 export function EpisodeList(props: {
 	readonly emptyMessage: Text;
 	readonly pager: EpisodePager;
@@ -244,7 +293,7 @@ export function EpisodeList(props: {
 		);
 	}
 	if (pager.isPending) {
-		return <StatusMessage tone="pending">{text("episodes.loading")}</StatusMessage>;
+		return <EpisodeListPlaceholder />;
 	}
 	if (pager.choices.length === 0) {
 		return <p className="text-text-muted">{props.emptyMessage}</p>;

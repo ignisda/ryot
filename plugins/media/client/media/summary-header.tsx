@@ -84,14 +84,23 @@ export function MediaSummarySkeleton(props: {
 	readonly artwork: MediaSummaryArtwork;
 }) {
 	const { compact } = useRyotViewport();
-	const artworkClass =
-		SKELETON_ARTWORK_CLASS[props.artwork.aspect === "wide" ? "wide" : "other"][
-			compact ? "compact" : "regular"
-		];
-	const lines = (
-		<div className="grid min-w-0 flex-1 content-start gap-3">
+	const wide = props.artwork.aspect === "wide";
+	const artwork = (
+		<Skeleton
+			className={clsx(
+				"shrink-0 rounded-sm",
+				SKELETON_ARTWORK_CLASS[wide ? "wide" : "other"][compact ? "compact" : "regular"],
+			)}
+		/>
+	);
+	const identity = (
+		<div className="grid min-w-0 flex-1 content-start gap-2">
 			<Skeleton className={clsx("h-9", compact ? "w-4/5" : "w-2/3")} />
 			<Skeleton className="h-4 w-1/2" />
+		</div>
+	);
+	const body = (
+		<div className="grid content-start gap-3">
 			<Skeleton className="h-4 w-full max-w-xl" />
 			<Skeleton className="h-4 w-5/6 max-w-lg" />
 			<div className="flex gap-2 pt-1">
@@ -101,10 +110,25 @@ export function MediaSummarySkeleton(props: {
 		</div>
 	);
 	return (
-		<div role="status" className={clsx("flex gap-8", compact && "flex-col gap-5")}>
+		<div role="status" className={compact ? "grid gap-4" : "flex gap-8"}>
 			<span className="sr-only">{props.title}</span>
-			<Skeleton className={clsx("shrink-0 rounded-sm", artworkClass)} />
-			{lines}
+			{compact ? (
+				<>
+					<div className={clsx("flex gap-4", wide ? "flex-col" : "items-end")}>
+						{artwork}
+						{identity}
+					</div>
+					{body}
+				</>
+			) : (
+				<>
+					{artwork}
+					<div className="grid min-w-0 flex-1 content-start gap-4">
+						{identity}
+						{body}
+					</div>
+				</>
+			)}
 		</div>
 	);
 }
@@ -136,12 +160,17 @@ export function MediaSummaryHeader(props: MediaSummaryHeaderProps) {
 	const scale = useUserPreferences().data?.ratingScale;
 	const rating = detail.userRating ?? null;
 	const labelledFacts: readonly MediaLabelledFact[] = [
-		...(rating === null || scale === undefined
+		...(rating === null
 			? []
 			: [
 					{
 						label: text("browse.field.user-rating"),
-						value: <RatingValue scale={scale} rating={rating} />,
+						value:
+							scale === undefined ? (
+								<Skeleton className="h-6 w-16" />
+							) : (
+								<RatingValue scale={scale} rating={rating} />
+							),
 					},
 				]),
 		...detail.facts.filter((fact) => fact.inline !== true),

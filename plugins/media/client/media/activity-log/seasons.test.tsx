@@ -14,11 +14,22 @@ import {
 	mountRyotClient,
 } from "../../../tests/client/test-support";
 import { rowsPagination } from "../../../tests/ryotql-test-utils";
-import { ActivitySeasonSelector } from "../episode-picker";
+import { ActivitySeasonSelector, useActivitySeasons } from "../episode-picker";
 
 afterEach(() => {
 	document.body.innerHTML = "";
 });
+
+function SeasonChoices(props: { readonly onSeason: (seasonNumber: number) => void }) {
+	const seasons = useActivitySeasons("show-1", true);
+	return (
+		<ActivitySeasonSelector
+			seasonNumber={1}
+			seasons={seasons}
+			onSeason={(season) => props.onSeason(season.seasonNumber)}
+		/>
+	);
+}
 
 describe("activity season choices", () => {
 	it.live("pages beyond one hundred seasons and makes the final season selectable", () =>
@@ -49,11 +60,7 @@ describe("activity season choices", () => {
 						});
 					},
 				},
-				<ActivitySeasonSelector
-					seasonNumber={1}
-					entityId="show-1"
-					onSeason={(season) => selected.push(season.seasonNumber)}
-				/>,
+				<SeasonChoices onSeason={(seasonNumber) => selected.push(seasonNumber)} />,
 			);
 			yield* Effect.promise(() => flushRyotClient());
 			for (const count of [2, 3, 4]) {

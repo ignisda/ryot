@@ -99,27 +99,6 @@ export function LibraryAdd(props: LibraryAddProps) {
 		(selected && props.initialSchema && sameDeclaration(selected, props.initialSchema)
 			? props.initialLibrary
 			: undefined);
-	if (selected && library && !choosing) {
-		return (
-			<EntityPickerModal
-				schema={selected}
-				library={library}
-				initialQuery={query}
-				onOpen={props.onOpen}
-				onClose={props.onClose}
-				destination={
-					current
-						? {
-								icon: current.icon,
-								name: t(current.name),
-								onChange: props.destinations.length > 1 ? choose : undefined,
-								onBack: props.destinations.length > 1 ? choose : props.onBack,
-							}
-						: undefined
-				}
-			/>
-		);
-	}
 	const title = t(kernelMessage("client.provider-add.type-title"));
 	const rank = destinationRank(arrangement.data);
 	const byWorkspace = new Map<string, LibraryDestination[]>();
@@ -172,7 +151,7 @@ export function LibraryAdd(props: LibraryAddProps) {
 			props.onBack(query);
 		}
 	};
-	return (
+	const chooser = (
 		<SheetModal label={title} onClose={back} initialFocusRef={input}>
 			<div className="flex items-center gap-2 px-4 pt-4">
 				<IconButton onClick={back} label={t(kernelMessage("common.action.back"))}>
@@ -214,6 +193,31 @@ export function LibraryAdd(props: LibraryAddProps) {
 					<ActionSearchResults label={title} />
 				</div>
 			</ActionSearch>
+		</SheetModal>
+	);
+	return (
+		<SheetModal label={title} onClose={back} initialFocusRef={input}>
+			{selected && library && !choosing ? (
+				<EntityPickerModal
+					schema={selected}
+					library={library}
+					initialQuery={query}
+					onOpen={props.onOpen}
+					onClose={props.onClose}
+					destination={
+						current
+							? {
+									icon: current.icon,
+									name: t(current.name),
+									onChange: props.destinations.length > 1 ? choose : undefined,
+									onBack: props.destinations.length > 1 ? choose : props.onBack,
+								}
+							: undefined
+					}
+				/>
+			) : (
+				chooser
+			)}
 		</SheetModal>
 	);
 }

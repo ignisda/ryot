@@ -201,7 +201,7 @@ export function TrackerRecords(props: {
 	const writable = !definition.retired;
 	const rows = view === "items" ? items.length : entries.length;
 	return (
-		<div className="grid gap-4">
+		<div className="grid gap-4" aria-busy={query.isPrevious}>
 			{focus === undefined || focus.kind === "log" || handled === focusKey ? null : (
 				<FocusRecord
 					onPage={focusPage}
@@ -293,7 +293,7 @@ export function TrackerRecords(props: {
 					{t(kernelMessage("client.records.load-failed"))}
 				</StatusMessage>
 			) : null}
-			{rows === 0 && !query.isPending && !query.isError ? (
+			{rows === 0 && !query.isPending && !query.isPrevious && !query.isError ? (
 				<EmptyState
 					icon={<AppIcon size="lg" name={settled === "" ? "clipboard-list" : "search-x"} />}
 					title={t(
@@ -303,7 +303,7 @@ export function TrackerRecords(props: {
 					)}
 				/>
 			) : null}
-			{query.isPending ? <RecordsSkeleton rows /> : null}
+			{query.isPending || (query.isPrevious && rows === 0) ? <RecordsSkeleton rows /> : null}
 			{view === "items" && items.length > 0 ? (
 				<RowGroup>
 					<ul className="divide-y divide-border">
@@ -396,6 +396,7 @@ function useRecordPages(input: TrackerPageInput, view: View) {
 		trackerPageQuery,
 		{ view, input },
 		{
+			keepPrevious: true,
 			initialPageParam: trackerPageParam,
 			getNextPageParam: nextOffset(view),
 			getPageInput: (key, offset: number | undefined) => pageInput(key.input, offset),
@@ -408,7 +409,7 @@ function RecordsSkeleton(props: { readonly rows?: boolean }) {
 	return (
 		<div
 			role="status"
-			className="grid gap-3"
+			className="grid animate-appear-late gap-3"
 			aria-label={t(kernelMessage("common.status.loading"))}
 		>
 			{props.rows ? null : <Skeleton className="h-11 rounded-md" />}

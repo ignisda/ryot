@@ -1,6 +1,6 @@
 import { useRyotViewport } from "@ryot-io/plugin-client-sdk/plugin";
 import { useFormatters } from "@ryot-io/plugin-client-sdk/react";
-import { Button, MotionList, Notice } from "@ryot-io/plugin-ui-sdk";
+import { Button, Notice } from "@ryot-io/plugin-ui-sdk";
 import { formatDate } from "@ryot-io/plugin-ui-sdk/datetime";
 import { AppIcon } from "@ryot-io/plugin-ui-sdk/icon";
 
@@ -25,7 +25,7 @@ export function EditorNotices(props: { readonly editor: EditorModel }) {
 	const { saved, snapshot, controller } = session;
 	const ready = loaded === undefined || snapshot.status !== "ready" ? undefined : snapshot;
 	return (
-		<MotionList className="grid gap-3 empty:hidden">
+		<div className="grid gap-3 empty:hidden">
 			{actions.conflict && draft !== undefined ? (
 				<Notice
 					icon={alert}
@@ -231,7 +231,7 @@ export function EditorNotices(props: { readonly editor: EditorModel }) {
 					{text("client.measurements.load-failed")}
 				</Notice>
 			) : null}
-		</MotionList>
+		</div>
 	);
 }
 
@@ -252,12 +252,14 @@ function SubmissionNotice(props: {
 				icon={<AppIcon name="circle-check" />}
 				title={text("client.notices.saved", { target: props.template ? "template" : "workout" })}
 				action={
-					<Button size="sm" onClick={props.onSave} disabled={props.saving}>
-						{text("common.action.try-again")}
-					</Button>
+					props.saving ? undefined : (
+						<Button size="sm" onClick={props.onSave}>
+							{text("common.action.try-again")}
+						</Button>
+					)
 				}
 			>
-				{text("client.notices.cleanup-unfinished")}
+				{props.saving ? null : text("client.notices.cleanup-unfinished")}
 			</Notice>
 		);
 	}

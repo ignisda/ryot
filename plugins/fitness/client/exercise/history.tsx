@@ -100,9 +100,14 @@ function MonthChart(props: { readonly metric: Metric; readonly points: readonly 
 	const last = points.at(-1);
 	if (peak === null || first === undefined || last === undefined) {
 		return (
-			<p className="py-10 text-center text-body text-text-muted">
-				{text("client.exercise.history.no-results")}
-			</p>
+			<div className="flex flex-col gap-1">
+				<p className="flex h-40 items-center justify-center border-b border-border text-center text-body text-text-muted">
+					{text("client.exercise.history.no-results")}
+				</p>
+				<div aria-hidden="true" className="text-label">
+					{"\u00A0"}
+				</div>
+			</div>
 		);
 	}
 	const top = peak.value ?? 1;

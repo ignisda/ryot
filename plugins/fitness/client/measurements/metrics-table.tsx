@@ -92,11 +92,11 @@ export function MetricMenu(props: {
 				<DestructiveConfirmation
 					onClose={close}
 					triggerRef={trigger}
-					pending={remove.isPending}
 					actionLabel={text("common.action.delete")}
 					pendingLabel={text("common.status.deleting")}
 					onConfirm={() => remove.mutate({ metricId: id })}
 					title={text("client.measurements.delete-metric-title", { name })}
+					pending={remove.status === "pending" || remove.status === "success"}
 					detail={text("client.measurements.delete-metric-detail", { count: readingCount })}
 					errorMessage={
 						remove.error === null

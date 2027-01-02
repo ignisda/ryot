@@ -32,7 +32,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AuthenticatedApiError } from "#/api/authenticated";
 import { defineKernelMutation, type KernelOperationContext, runHostGroup } from "#/host-services";
 import { collectionHeaderQuery } from "#/modules/collections/collection-header";
-import { CollectionLoadDialog } from "#/modules/collections/collection-load-dialog";
+import { CollectionUnavailableDialog } from "#/modules/collections/collection-unavailable-dialog";
 import {
 	collectionFieldFrom,
 	type FieldDraft,
@@ -174,16 +174,15 @@ function ExistingCollectionEditor(props: {
 	if (result.data) {
 		return <CollectionEditorForm {...props} initialName="" header={result.data} />;
 	}
-	return (
-		<CollectionLoadDialog
+	return result.isError || result.data === null ? (
+		<CollectionUnavailableDialog
 			onClose={props.onClose}
 			failed={result.isError}
 			onRetry={result.refetch}
-			missing={result.data === null}
 			title={t(kernelMessage("client.collections.editor.load-title"))}
 			closeLabel={t(kernelMessage("client.collections.editor.close"))}
 		/>
-	);
+	) : null;
 }
 
 function FieldDraftEditor(props: {

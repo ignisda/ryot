@@ -328,9 +328,12 @@ function TotpCodeForm(props: {
 				)}
 			</form.Field>
 			{serverError && <FieldMessage>{t(serverError)}</FieldMessage>}
-			<form.Subscribe selector={(state) => state.isSubmitting}>
-				{(isSubmitting) => (
-					<form.SubmitButton className="w-full">
+			<form.Subscribe
+				selector={(state) => [state.values.value.trim() === "", state.isSubmitting] as const}
+			>
+				{([empty, isSubmitting]) => (
+					// The mount validator only runs after the first paint, which would show this enabled.
+					<form.SubmitButton disabled={empty} className="w-full">
 						{t(
 							isSubmitting
 								? kernelMessage("client.auth.two-factor.verifying")
