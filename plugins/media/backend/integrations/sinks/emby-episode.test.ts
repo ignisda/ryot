@@ -263,6 +263,7 @@ describe("Emby episode show resolution", () => {
 
 	it.effect("finds an episode by name without asking TVDB", () =>
 		Effect.gen(function* () {
+			const requests: string[] = [];
 			const result = yield* parseEmby(
 				{ ...episode, Item: { ...episode.Item, ProviderIds: { Tvdb: "888" } } },
 				lookupHost(
@@ -272,12 +273,13 @@ describe("Emby episode show resolution", () => {
 						"/3/tv/101/season/1": { episodes: [{ name: "Episode", episode_number: 2 }] },
 					},
 					new Map(),
-					[],
+					requests,
 					{ tvdbApiKey: "refused" },
 				),
 			);
 			expect(result.failures).toEqual([]);
 			expect(result.entityGroups[0]?.entityRef).toMatchObject({ externalId: "101" });
+			expect(requests.filter((path) => path.startsWith("/v4/"))).toEqual([]);
 		}),
 	);
 
