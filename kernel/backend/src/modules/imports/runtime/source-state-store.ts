@@ -47,15 +47,19 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 			const repository = yield* ImportsRepository;
 			const keys = yield* PluginConfigEncryptionKey;
 			const fs = yield* FileSystem.FileSystem;
-			const decrypt = Effect.fnUntraced(function* (scope: IngestionScope, bytes: Uint8Array) {
+			const decrypt = Effect.fnUntraced(function* (
+				key: Effect.Success<typeof keys.load>,
+				scope: IngestionScope,
+				bytes: Uint8Array,
+			) {
 				const envelope = yield* Schema.decodeEffect(Schema.fromJsonString(Ciphertext))(
 					new TextDecoder().decode(bytes),
 				);
-				return yield* (yield* keys.load).decryptWithSubkey(encryptionPurpose, envelope, scope);
+				return yield* key.decryptWithSubkey(encryptionPurpose, envelope, scope);
 			});
 			const load = Effect.fn("ImportSourceStateStore.load")(function* (scope: IngestionScope) {
 				const bytes = yield* captures.read(scope, SOURCE_CAPTURE, maximumStateBytes);
-				return yield* decodeState(yield* decrypt(scope, bytes));
+				return yield* decodeState(yield* decrypt(yield* keys.load, scope, bytes));
 			});
 			/** Stores the state with its input files: those at local paths, and those already captured as `files`. */
 			const store = Effect.fn("ImportSourceStateStore.store")(function* (input: {
@@ -152,7 +156,7 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 				scope: IngestionScope,
 			) {
 				const bytes = yield* captures.read(scope, ENVELOPE_CAPTURE, maximumEnvelopeBytes);
-				return yield* decodeEnvelope(yield* decrypt(scope, bytes));
+				return yield* decodeEnvelope(yield* decrypt(yield* keys.load, scope, bytes));
 			});
 			/** Loads what waiting deliveries were admitted with in one read, leaving out any that can't be opened. */
 			const loadWaiting = Effect.fn("ImportSourceStateStore.loadWaiting")(function* (input: {
@@ -163,6 +167,7 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 					...input,
 					ids: [SOURCE_CAPTURE, ENVELOPE_CAPTURE],
 				});
+				const key = yield* keys.load;
 				const copyOf = (runId: IngestionScope["runId"], id: string) =>
 					copies.find((copy) => copy.runId === runId && copy.id === id)?.bytes;
 				const loaded = yield* Effect.forEach(
@@ -175,8 +180,8 @@ export class ImportSourceStateStore extends Context.Service<ImportSourceStateSto
 							return source && envelope
 								? {
 										runId,
-										state: yield* decodeState(yield* decrypt(scope, source)),
-										envelope: yield* decodeEnvelope(yield* decrypt(scope, envelope)),
+										state: yield* decodeState(yield* decrypt(key, scope, source)),
+										envelope: yield* decodeEnvelope(yield* decrypt(key, scope, envelope)),
 									}
 								: null;
 						},

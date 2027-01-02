@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 
 import { SandboxRunError } from "@ryot-io/contract/errors";
 import type { LifecycleCommand } from "@ryot-io/contract/modules/automations/lifecycle";
+import type { PluginIgnoredDeliveries } from "@ryot-io/contract/modules/plugins/manifest/integrations";
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
 import { manifestCatalogs, testPluginPackageId } from "@ryot-io/contract/testing";
 import {
@@ -60,7 +61,7 @@ const chunk: GenericImportChunk = {
 	],
 };
 
-const install = (version: string, prepare?: string) => {
+const install = (version: string, prepare?: string, ignore?: PluginIgnoredDeliveries) => {
 	const plugin = revisionPackage("fixture", version, "fixture-entity", packageId);
 	const manifest = {
 		...plugin.manifest,
@@ -69,9 +70,18 @@ const install = (version: string, prepare?: string) => {
 				slug: "fixture",
 				lot: "sink" as const,
 				name: { key: "test.sink" },
-				settingsSchema: { fields: {} },
 				scriptSlug: "fixture.workflow",
 				description: { key: "test.sink" },
+				settingsSchema: {
+					fields: {
+						username: {
+							type: "string" as const,
+							description: "Username",
+							label: { key: "test.sink" },
+						},
+					},
+				},
+				...(ignore === undefined ? {} : { ignore }),
 				...(prepare === undefined ? {} : { prepare }),
 			},
 		],
@@ -99,7 +109,7 @@ const install = (version: string, prepare?: string) => {
 
 const deliveryCase = (
 	pluginRevision: Effect.Success<ReturnType<typeof install>>,
-	options: { byteSize?: number; result?: SandboxExecutionResult } = {},
+	options: { rawBody?: string; byteSize?: number; result?: SandboxExecutionResult } = {},
 ) =>
 	Effect.gen(function* () {
 		const calls: ScriptCall[] = [];
@@ -132,7 +142,8 @@ const deliveryCase = (
 					),
 			}),
 			Layer.mock(ImportSourceStateStore)({
-				loadEnvelope: () => Effect.succeed({ rawBody: "body", contentType: "text/plain" }),
+				loadEnvelope: () =>
+					Effect.succeed({ contentType: "text/plain", rawBody: options.rawBody ?? "body" }),
 			}),
 			makeImportsRepositoryTestLayer({
 				sealCollection: () => Effect.sync(() => void steps.push("sealed")),
@@ -160,7 +171,20 @@ const deliveryCase = (
 				integrationId,
 				scope: { runId, userId },
 				artifactOwnerExecutionId: `${runId}-import`,
-				state: { ...ingestionTestState, pluginRevision, source: "fixture" },
+				state: {
+					...ingestionTestState,
+					pluginRevision,
+					source: "fixture",
+					executionSettings: {
+						...ingestionTestState.executionSettings,
+						integration: {
+							name: null,
+							minimumProgress: 2,
+							maximumProgress: 95,
+							providerSpecifics: { username: "me" },
+						},
+					},
+				},
 			})
 			.pipe(
 				Effect.provideService(
@@ -235,6 +259,25 @@ layer(revisionDatabaseLayer)((test) => {
 				const left = yield* deliveryCase(installed, { result });
 				expect(left.calls).toHaveLength(1);
 				expect({ steps: left.steps, issues: left.issues }).toEqual({ steps: [], issues: null });
+			}
+		}),
+	);
+
+	test.effect("imports nothing from a delivery the pinned plugin ignores, whatever its size", () =>
+		Effect.gen(function* () {
+			const ignore: PluginIgnoredDeliveries = {
+				rules: [
+					{ is: ["song"], paths: [["type"]] },
+					{ paths: [["user"]], isNotSetting: "username" },
+				],
+			};
+			for (const [version, prepare, rawBody] of [
+				["v3", "fixture.task", '{"type":"song","user":"me"}'],
+				["v4", undefined, '{"type":"film","user":"another"}'],
+			] as const) {
+				const installed = yield* install(version, prepare, ignore);
+				const ignored = yield* deliveryCase(installed, { rawBody, byteSize: 1024 * 1024 + 1 });
+				expect(ignored).toEqual({ calls: [], issues: [], steps: ["sealed"] });
 			}
 		}),
 	);

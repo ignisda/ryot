@@ -1,9 +1,9 @@
 # Integrations
 
 This module owns integration CRUD, webhook and browser delivery ingress, yank admission, and
-integration run orchestration. Every delivery creates one run, and a delivery's `Idempotency-Key` is
-that run's submission key for every source: a repeat with the same key and body answers the first run.
-Only yank admission is idle-gated.
+integration run orchestration. Every delivery its provider doesn't ignore creates one run, and its
+`Idempotency-Key` is that run's submission key for every source: a repeat with the same key and body
+answers the first run. Only yank admission is idle-gated.
 
 ## Sync Worklist
 
@@ -53,6 +53,9 @@ integration script.
 the module. A plugin delivery's key is claimed in the transaction that creates its run, with
 a digest of its content type and body; a delivery without one is admitted as before. A repeat while
 the first run is unreleased releases it as the first delivery would have.
+
+A delivery that matches its provider's `ignore` rules gets `runId: null` and leaves no record, even while
+the integration is off (see [imports](../imports/README.md)).
 
 Plugin admission failures log the integration ID and, for database failures, SQLSTATE and constraint
 name. Request bodies, webhook tokens, and database error messages are not logged.

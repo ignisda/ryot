@@ -185,9 +185,6 @@ it.effect("keeps every delivery it cannot read a title and position from", () =>
 				["film-1", jellyfin(10, unidentified)],
 				["film-2", jellyfin(11, unidentified)],
 				["film-3", jellyfin(12, unidentified)],
-				["song-1", jellyfin(10, { ItemType: "Audio" })],
-				["song-2", jellyfin(11, { ItemType: "Audio" })],
-				["song-3", jellyfin(12, { ItemType: "Audio" })],
 			]),
 		).toEqual([]);
 		const kodiShow = { lot: "show", progress: 50, identifier: "7" };
@@ -232,7 +229,6 @@ it.effect("reads the positions Plex sends beside a thumbnail, and never skips a 
 					["next-20", plex(20, { index: 2, Guid: [{ id: "tmdb://9" }] })],
 					["episode-30", plex(30)],
 					["film-20", plex(20, film)],
-					["rated", plex(30, { event: "media.rate" })],
 					["episode-40", plex(40, { event: "media.stop" })],
 					["film-30", plex(30, film)],
 					["scrobbled", plex(41, { event: "media.scrobble" })],

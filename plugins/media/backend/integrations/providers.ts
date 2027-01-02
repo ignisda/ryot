@@ -16,6 +16,13 @@ const mediaServerInventoryFields = {
 
 const tmdb = ["movie.tmdb", "show.tmdb"];
 
+const notMovieOrEpisode = {
+	isNot: ["movie", "episode"],
+	paths: [["ItemType"], ["Item", "Type"]],
+} as const;
+
+const plexPlaybackEvents = ["play", "stop", "pause", "resume", "scrobble"] as const;
+
 /**
  * Yank, sink and browser integration providers, each run by the media integration workflow with its
  * adapter. One names the providers that every title it reads comes from, unless its adapter or its
@@ -60,6 +67,17 @@ export const mediaSourceIntegrationProviders = (
 					hint: catalogMessage("property.plex-username-hint"),
 				},
 			}),
+			ignore: {
+				formField: "payload",
+				rules: [
+					{ is: ["track", "photo"], paths: [["Metadata", "type"]] },
+					{ isNotSetting: "username", paths: [["Account", "title"]] },
+					{
+						paths: [["event"]],
+						isNot: [...plexPlaybackEvents, ...plexPlaybackEvents.map((event) => `media.${event}`)],
+					},
+				],
+			},
 		},
 		{
 			lot: "sink",
@@ -72,6 +90,20 @@ export const mediaSourceIntegrationProviders = (
 			adapter: {
 				field: "metadataProvider",
 				cases: { tmdb: "integration.jellyfin-sink-tmdb", tvdb: "integration.jellyfin-sink-tvdb" },
+			},
+			ignore: {
+				rules: [
+					notMovieOrEpisode,
+					{ paths: [["Event"]], is: ["MarkUnplayed"] },
+					{
+						paths: [["NotificationType"]],
+						isNot: ["MarkPlayed", "PlaybackStop", "PlaybackStart", "PlaybackProgress"],
+					},
+					{
+						isNotSetting: "username",
+						paths: [["NotificationUsername"], ["Username"], ["User", "Name"]],
+					},
+				],
 			},
 			settingsSchema: providerSettings("jellyfin_sink", {
 				username: {
@@ -98,6 +130,7 @@ export const mediaSourceIntegrationProviders = (
 			slug: "emby",
 			providers: tmdb,
 			adapter: "integration.emby",
+			ignore: { rules: [notMovieOrEpisode] },
 			prepare: "integration.prepare-delivery",
 			settingsSchema: providerSettings("emby"),
 			supersede: "supersede-playback-positions",

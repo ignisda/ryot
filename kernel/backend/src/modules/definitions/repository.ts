@@ -526,6 +526,7 @@ export class DefinitionRepository extends Context.Service<DefinitionRepository>(
 										entitlement: integrationProviderEntitlement(definition) ?? null,
 										plan: definition.lot === "push" ? null : (definition.plan ?? null),
 										scriptSlug: definition.lot === "push" ? null : definition.scriptSlug,
+										ignore: definition.lot === "sink" ? (definition.ignore ?? null) : null,
 										browser: definition.lot === "browser" ? browserSource(definition) : null,
 									})),
 								),

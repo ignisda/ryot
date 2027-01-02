@@ -365,6 +365,24 @@ export const declaresDeliveryOperations = Schema.makeFilter(
 	},
 );
 
+export const declaresIgnoredSettings = Schema.makeFilter(
+	(manifest: typeof PluginManifestFields.Type) => {
+		const invalid = manifest.integrationProviders.find(
+			(provider) =>
+				provider.lot === "sink" &&
+				provider.ignore?.rules.some(
+					(rule) =>
+						"isNotSetting" in rule &&
+						!Object.hasOwn(provider.settingsSchema.fields, rule.isNotSetting),
+				),
+		);
+		return (
+			invalid === undefined ||
+			`Integration provider ${invalid.slug} must ignore deliveries by settings it declares`
+		);
+	},
+);
+
 export const declaresPageRecognition = Schema.makeFilter(
 	(manifest: typeof PluginManifestFields.Type) => {
 		const invalid = manifest.integrationProviders.find(

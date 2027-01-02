@@ -20,6 +20,7 @@ import {
 
 import type { SubkeyCiphertext } from "../../platform/config/plugin-config-encryption";
 import { user } from "./auth";
+import { ciphertextKeyId } from "./core";
 import { relationship } from "./entities";
 import { timestamptz, updatedAtColumn } from "./timestamps";
 import { personalEntry } from "./trackers";
@@ -54,6 +55,7 @@ export const sharedLink = snakeCase.table(
 		openedAt: timestamptz(),
 		expiresAt: timestamptz(),
 		linkHash: text().notNull().unique(),
+		secretKeyId: ciphertextKeyId("secret"),
 		secret: jsonb().$type<SubkeyCiphertext>().notNull(),
 		pageId: text()
 			.notNull()

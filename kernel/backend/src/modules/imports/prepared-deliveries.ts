@@ -5,6 +5,7 @@ import {
 	type IngestionScope,
 } from "@ryot-io/contract/modules/imports/ingestion";
 import { KERNEL_PROCESS_IMPORT_CHUNKS_WORKFLOW } from "@ryot-io/contract/modules/plugins/execution";
+import { ignoresDelivery } from "@ryot-io/contract/modules/plugins/ignored-deliveries";
 import { AutomationExecutionId, type IntegrationId } from "@ryot-io/contract/schema/brands";
 import {
 	genericImportChunkSchema,
@@ -16,7 +17,10 @@ import { Context, Effect, Layer, Schema } from "effect";
 
 import { principalLifecycleCommand } from "#modules/automations/lifecycle/command";
 import { findRevisionScriptForSession } from "#modules/plugins/catalog/runtime-resolver";
-import { ScriptExecutionPrincipal } from "#modules/scripts/authorization/principal";
+import {
+	ScriptExecutionPrincipal,
+	type ScriptPluginRevision,
+} from "#modules/scripts/authorization/principal";
 import { ScriptCalls } from "#modules/scripts/executions/calls";
 import { SandboxRepository } from "#modules/scripts/registry/repository";
 import { DatabaseSession } from "#platform/db/session";
@@ -41,12 +45,21 @@ const PreparedDelivery = Schema.Struct({
 	...preparedDeliverySchema.fields.prepared.members[0].fields,
 });
 
+const IgnoredDelivery = Schema.Struct({ ignored: Schema.Literal(true) });
+
 const encodeChunk = Schema.encodeEffect(Schema.fromJsonString(genericImportChunkSchema));
+
+type Delivery = Effect.Success<ReturnType<ImportSourceStateStore["Service"]["loadEnvelope"]>>;
 
 type DeliveryRun = {
 	readonly scope: IngestionScope;
 	readonly integrationId: IntegrationId;
 	readonly receivedAt: LifecycleCommand["occurredAt"];
+};
+
+type DeliveryInput = DeliveryRun & {
+	readonly plan: IngestionPlan;
+	readonly state: Pick<ImportSourceState, "source" | "pluginRevision" | "executionSettings">;
 };
 
 /**
@@ -65,7 +78,7 @@ export class PreparedDeliveries extends Context.Service<PreparedDeliveries>()(
 			const states = yield* ImportSourceStateStore;
 			const repository = yield* ImportsRepository;
 			const findRevisionScript = findRevisionScriptForSession(database);
-			const findOperation = Effect.fnUntraced(function* (revisionId: string, provider: string) {
+			const findProvider = Effect.fnUntraced(function* (revisionId: string, provider: string) {
 				const [revision] = yield* database.run((db) =>
 					db
 						.select({ providers: schema.pluginRevision.integrationProviders })
@@ -73,21 +86,16 @@ export class PreparedDeliveries extends Context.Service<PreparedDeliveries>()(
 						.where(eq(schema.pluginRevision.id, revisionId)),
 				);
 				const declared = revision?.providers.find(({ slug }) => slug === provider);
-				return declared?.lot === "sink" && declared.prepare !== undefined
-					? yield* findRevisionScript(revisionId, declared.prepare)
-					: null;
+				return declared?.lot === "sink" ? declared : null;
 			});
-			const prepare = Effect.fn("PreparedDeliveries.prepare")(function* (
-				input: DeliveryRun & {
-					readonly plan: IngestionPlan;
-					readonly state: Pick<ImportSourceState, "source" | "pluginRevision">;
-				},
+			const callOperation = Effect.fnUntraced(function* (
+				{ plan, scope, receivedAt, integrationId }: DeliveryInput,
+				pluginRevision: ScriptPluginRevision,
+				slug: string,
+				{ rawBody, contentType }: Delivery,
 			) {
-				const { plan, scope, state } = input;
-				const operation = state.pluginRevision
-					? yield* findOperation(state.pluginRevision.revisionId, state.source)
-					: null;
-				if (!operation || !state.pluginRevision) {
+				const operation = yield* findRevisionScript(pluginRevision.revisionId, slug);
+				if (!operation) {
 					return null;
 				}
 				const stored = yield* repository.getIntegrationInput(scope);
@@ -96,18 +104,12 @@ export class PreparedDeliveries extends Context.Service<PreparedDeliveries>()(
 				}
 				const principal = yield* scripts.pinnedPrincipal(
 					operation.id,
-					{
-						type: "user",
-						userId: scope.userId,
-						integrationRunId: scope.runId,
-						integrationId: input.integrationId,
-					},
-					{ expectedRevision: state.pluginRevision },
+					{ type: "user", integrationId, userId: scope.userId, integrationRunId: scope.runId },
+					{ expectedRevision: pluginRevision },
 				);
 				if (!principal) {
 					return null;
 				}
-				const { rawBody, contentType } = yield* states.loadEnvelope(scope);
 				const result = yield* calls.run(
 					{
 						principal,
@@ -117,9 +119,9 @@ export class PreparedDeliveries extends Context.Service<PreparedDeliveries>()(
 						input: {
 							plan,
 							rawBody,
+							receivedAt,
 							contentType,
 							runId: scope.runId,
-							receivedAt: input.receivedAt,
 						} satisfies typeof receivedDeliverySchema.Type,
 					},
 					operationResultSchema,
@@ -130,6 +132,32 @@ export class PreparedDeliveries extends Context.Service<PreparedDeliveries>()(
 				}
 				const { prepared } = result.output.output;
 				return prepared && { principal, ...prepared };
+			});
+			/**
+			 * Checks the provider's `ignore` rules again, because a delivery may have been accepted before the
+			 * plugin declared them. A failure to check fails the run: its workflow expects only what they let through.
+			 */
+			const prepare = Effect.fn("PreparedDeliveries.prepare")(function* (input: DeliveryInput) {
+				const { scope, state } = input;
+				const { pluginRevision } = state;
+				const provider = pluginRevision
+					? yield* findProvider(pluginRevision.revisionId, state.source)
+					: null;
+				if (!pluginRevision || (!provider?.ignore && provider?.prepare === undefined)) {
+					return null;
+				}
+				const delivery = yield* states.loadEnvelope(scope);
+				const settings = state.executionSettings.integration?.providerSpecifics ?? {};
+				if (provider.ignore && ignoresDelivery(provider.ignore, delivery, settings)) {
+					return { ignored: true as const };
+				}
+				return provider.prepare === undefined
+					? null
+					: yield* callOperation(input, pluginRevision, provider.prepare, delivery).pipe(
+							Effect.catchCause((cause) =>
+								Effect.logWarning("Delivery was left to its workflow", cause).pipe(Effect.as(null)),
+							),
+						);
 			});
 			const save = Effect.fnUntraced(function* (
 				{ scope, receivedAt, integrationId }: DeliveryRun,
@@ -178,23 +206,21 @@ export class PreparedDeliveries extends Context.Service<PreparedDeliveries>()(
 			});
 			/** Imports the delivery in its run's workflow, and answers its issues, or null when the workflow has to. */
 			const run = Effect.fn("PreparedDeliveries.run")(function* (
-				input: Parameters<typeof prepare>[0] & { readonly artifactOwnerExecutionId: string },
+				input: DeliveryInput & { readonly artifactOwnerExecutionId: string },
 			) {
 				const prepared = yield* makeActivity({
 					error: ImportRunError,
 					name: "prepare-delivery",
-					success: Schema.NullOr(PreparedDelivery),
-					execute: prepare(input).pipe(
-						Effect.catchCause((cause) =>
-							Effect.logWarning("Delivery was left to its workflow", cause).pipe(Effect.as(null)),
-						),
-					),
+					execute: prepare(input).pipe(Effect.mapError(toWorkflowError)),
+					success: Schema.NullOr(Schema.Union([PreparedDelivery, IgnoredDelivery])),
 				});
 				if (prepared === null) {
 					return null;
 				}
-				const { items, failures } = prepared.chunk;
-				if (items.length > 0 || failures.length > 0) {
+				if (
+					"chunk" in prepared &&
+					(prepared.chunk.items.length > 0 || prepared.chunk.failures.length > 0)
+				) {
 					yield* save(input, input.artifactOwnerExecutionId, prepared);
 				}
 				yield* makeActivity({
@@ -204,7 +230,7 @@ export class PreparedDeliveries extends Context.Service<PreparedDeliveries>()(
 						.transaction(repository.sealCollection(input.scope))
 						.pipe(Effect.mapError(toWorkflowError)),
 				});
-				return prepared.issues;
+				return "issues" in prepared ? prepared.issues : [];
 			});
 			return { run };
 		}),

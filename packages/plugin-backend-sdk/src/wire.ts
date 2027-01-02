@@ -3,6 +3,8 @@ import { strictStruct } from "@ryot-io/contract/schema/utils";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 import { isObjectRecord, isUnknownArray } from "@ryot-io/ts-utils/predicates";
 
+export { textValue, pathValue, firstPathText, formFieldText } from "@ryot-io/ts-utils/payload";
+
 export const asRecord = (value: unknown) => (isObjectRecord(value) ? value : null);
 
 export const asArray = (value: unknown) => (isUnknownArray(value) ? value : []);

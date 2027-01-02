@@ -352,9 +352,11 @@ export default defineProvider({
 								PlayedToCompletion: true,
 								Provider_tmdb: externalId,
 								NotificationType: "PlaybackStop",
-							}),
+							}).pipe(
+								Effect.map(({ runId }) => requirePresent(runId, "Expected runId from webhook")),
+							),
 						);
-						yield* Effect.forEach(runs, ({ runId }) =>
+						yield* Effect.forEach(runs, (runId) =>
 							pollImportRunUntilTerminal(client, runId, { timeoutMs: BUDGET_MS }).pipe(
 								Effect.tap((run) =>
 									Effect.sync(() => assertCompleted(run, "Media server delivery")),

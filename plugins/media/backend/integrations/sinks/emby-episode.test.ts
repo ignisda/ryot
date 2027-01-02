@@ -68,7 +68,6 @@ const parseEmby = (payload: unknown, host: LookupHost = lookupHost()) =>
 			parseMediaServer(
 				{ provider: "Emby", database: "tmdb", findShow: (value) => findEmbyShow(value, host) },
 				body,
-				{},
 				occurredAt,
 			),
 		),
@@ -300,7 +299,6 @@ describe("Emby episode show resolution", () => {
 					findShow: (value) => findJellyfinTmdbShow(value, host),
 				},
 				yield* encodeJson(episode),
-				{},
 				occurredAt,
 			);
 			expect(movie.failures).toEqual([]);

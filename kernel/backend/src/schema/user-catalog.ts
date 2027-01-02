@@ -3,6 +3,7 @@ import type { SourcePlan } from "@ryot-io/contract/modules/plugins/execution";
 import type { PluginImportSource } from "@ryot-io/contract/modules/plugins/manifest/import-sources";
 import type {
 	PluginBrowserSource,
+	PluginIgnoredDeliveries,
 	PluginIntegrationProvider,
 } from "@ryot-io/contract/modules/plugins/manifest/integrations";
 import type { RyotQLDocument } from "@ryot-io/contract/modules/ryotql/authored";
@@ -56,6 +57,7 @@ export const userIntegrationProvider = snakeCase
 		plan: jsonb().$type<SourcePlan>(),
 		entitlement: text().$type<Entitlement>(),
 		browser: jsonb().$type<PluginBrowserSource>(),
+		ignore: jsonb().$type<PluginIgnoredDeliveries>(),
 		settingsSchema: jsonb().$type<PropertySchema>().notNull(),
 		lot: text().$type<PluginIntegrationProvider["lot"]>().notNull(),
 	})

@@ -15,6 +15,7 @@ import type { EventHistory } from "@ryot-io/contract/modules/plugins/manifest/ev
 import type { PluginImportSource } from "@ryot-io/contract/modules/plugins/manifest/import-sources";
 import type {
 	PluginBrowserSource,
+	PluginIgnoredDeliveries,
 	PluginIntegrationProvider,
 } from "@ryot-io/contract/modules/plugins/manifest/integrations";
 import type {
@@ -270,6 +271,7 @@ export const definitionIntegrationProvider = snakeCase.table(
 		entitlement: text().$type<Entitlement>(),
 		browser: jsonb().$type<PluginBrowserSource>(),
 		description: jsonb().$type<Message>().notNull(),
+		ignore: jsonb().$type<PluginIgnoredDeliveries>(),
 		settingsSchema: jsonb().$type<PropertySchema>().notNull(),
 		lot: text().$type<PluginIntegrationProvider["lot"]>().notNull(),
 		pluginRevisionId: text()

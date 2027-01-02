@@ -14,6 +14,7 @@ import { insertPluginRevision } from "#modules/plugins/test-support";
 import { postMigrationStatements, preMigrationStatements } from "#platform/db/post-migration";
 import { DatabaseSession } from "#platform/db/session";
 import * as tables from "#schema/tables/combined";
+import { seedEncryptionKey } from "#testing/encryption-key";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 type Scope = "user" | "system";
@@ -299,7 +300,7 @@ const viewRows = Effect.fn(function* (
 });
 
 layer(
-	DefinitionCatalog.layer.pipe(
+	Layer.merge(DefinitionCatalog.layer, Layer.effectDiscard(seedEncryptionKey("key"))).pipe(
 		Layer.provideMerge(isolatedDatabaseLayer("definition_catalog_test")),
 	),
 )((test) => {

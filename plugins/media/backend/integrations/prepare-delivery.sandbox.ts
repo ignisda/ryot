@@ -28,7 +28,7 @@ const collect = (
 	adapter: unknown,
 	delivery: WebhookDelivery,
 	receivedAt: string,
-	host: ShowLookupHost & Pick<ScriptHost, "getCurrentIntegration">,
+	host: ShowLookupHost,
 ) => {
 	switch (adapter) {
 		case "integration.kodi":

@@ -3,6 +3,7 @@ import type { IngestionReadinessMetadata } from "@ryot-io/contract/modules/plugi
 import type { PluginConfigSchema } from "@ryot-io/contract/modules/plugins/manifest/config-schema";
 import type {
 	PluginBrowserSource,
+	PluginIgnoredDeliveries,
 	PluginIntegrationProvider,
 } from "@ryot-io/contract/modules/plugins/manifest/integrations";
 import {
@@ -46,6 +47,7 @@ export type IntegrationSource = SourceFields & {
 	readonly browser?: PluginBrowserSource;
 	readonly settingsSchema: PropertySchema;
 	readonly entitlement: null | Entitlement;
+	readonly ignore?: PluginIgnoredDeliveries;
 	readonly capability: "push" | "sync" | "browser" | "webhook";
 };
 
@@ -252,6 +254,7 @@ export class SourceCatalog extends Context.Service<SourceCatalog>()(
 							plan: view.plan,
 							slug: view.slug,
 							name: view.name,
+							ignore: view.ignore,
 							browser: view.browser,
 							pluginId: view.pluginId,
 							packageId: view.packageId,
@@ -282,6 +285,7 @@ export class SourceCatalog extends Context.Service<SourceCatalog>()(
 					entitlement: row.entitlement,
 					settingsSchema: row.settingsSchema,
 					capability: capabilityByLot[row.lot],
+					...(row.ignore ? { ignore: row.ignore } : {}),
 					...(row.browser ? { browser: row.browser } : {}),
 				}));
 			});

@@ -39,7 +39,7 @@ import type { PreparedIngestionReleaseCiphertext } from "#modules/imports/runtim
 import type { DeferredCompletion } from "#platform/jobs/completion";
 
 import { user } from "./auth";
-import { pluginInstallation } from "./core";
+import { ciphertextKeyId, pluginInstallation } from "./core";
 import { entity } from "./entities";
 import { timestamptz, updatedAtColumn } from "./timestamps";
 
@@ -148,6 +148,7 @@ export const importRun = snakeCase.table(
 		collectionSealed: boolean().notNull().default(false),
 		expiryReason: text().$type<"setup-deadline-expired">(),
 		failureReason: jsonb().$type<ImportRunFailureReason>(),
+		preparedReleaseKeyId: ciphertextKeyId("prepared_release->'state'"),
 		preparedRelease: jsonb().$type<PreparedIngestionReleaseCiphertext>(),
 		status: text().notNull().$type<ImportRunStatus>().default("pending"),
 		inputSummary: jsonb().$type<Record<string, unknown>>().notNull().default({}),

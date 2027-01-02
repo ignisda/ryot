@@ -1,15 +1,8 @@
-import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
+import { asRecord, formFieldText, textValue } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect } from "@ryot-io/plugin-kit/effect";
 
 import { catalogMessage } from "../../../shared/messages.generated";
-import {
-	emptyResult,
-	failureResult,
-	jsonRecord,
-	progressPercent,
-	showEpisodeRef,
-	textValue,
-} from "../shared";
+import { emptyResult, failureResult, jsonRecord, progressPercent, showEpisodeRef } from "../shared";
 import type { PlaybackPosition } from "./shared";
 
 const provider = "Plex";
@@ -19,33 +12,9 @@ type PlexDelivery = { readonly rawBody: string; readonly contentType: string };
 const invalidPayload = () =>
 	failureResult(catalogMessage("integration.webhook.invalid-payload", { provider }));
 
-const multipartPayload = ({ rawBody, contentType }: PlexDelivery) => {
-	if (contentType.split(";")[0]?.trim().toLowerCase() !== "multipart/form-data") {
-		return rawBody;
-	}
-	const boundary = contentType
-		.match(/boundary=(?:"([^"]+)"|([^;]+))/i)
-		?.slice(1)
-		.find(Boolean)
-		?.trim();
-	if (!boundary) {
-		return null;
-	}
-	for (const section of rawBody.split(`--${boundary}`)) {
-		const [headers, ...parts] = section.split(/\r?\n\r?\n/);
-		if (headers?.includes('name="payload"')) {
-			return parts
-				.join("\n\n")
-				.replace(/\r?\n--$/, "")
-				.trim();
-		}
-	}
-	return null;
-};
-
 /** The payload of a delivery, or the failure of one that carries none. */
 export const readPlexPayload = (delivery: PlexDelivery) => {
-	const body = multipartPayload(delivery);
+	const body = formFieldText(delivery, "payload");
 	return body === null
 		? Effect.fail(invalidPayload())
 		: Effect.try({ catch: invalidPayload, try: () => jsonRecord(body) });
@@ -53,7 +22,7 @@ export const readPlexPayload = (delivery: PlexDelivery) => {
 
 type PlexPayload = ReturnType<typeof jsonRecord>;
 
-export const plexUser = (payload: PlexPayload) => asRecord(payload["Account"])?.["title"];
+const plexUser = (payload: PlexPayload) => asRecord(payload["Account"])?.["title"];
 
 /** The play a payload reports, or the result of a payload that reports none. */
 export const readPlexPlayback = (payload: PlexPayload) => {
@@ -62,9 +31,6 @@ export const readPlexPlayback = (payload: PlexPayload) => {
 		return invalidPayload();
 	}
 	const event = eventName.toLowerCase().replace(/^media\./, "");
-	if (!["play", "stop", "pause", "resume", "scrobble"].includes(event)) {
-		return emptyResult();
-	}
 	const metadata = asRecord(payload["Metadata"]);
 	if (!metadata) {
 		return invalidPayload();

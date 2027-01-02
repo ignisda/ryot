@@ -257,7 +257,7 @@ sink, yank and [browser](#browser-integrations) providers it runs in its definit
 A provider's `settingsSchema` can't declare a field the kernel adds itself: `name`, `isDisabled`,
 `disableOnContinuousErrors`, `minimumProgress`, `maximumProgress` or `excludedSites`.
 
-Each webhook delivery to a sink creates one run. A delivery may send an `Idempotency-Key` header: a
+Each webhook delivery to a sink creates one run, unless the provider [ignores it](#ignored-deliveries). A delivery may send an `Idempotency-Key` header: a
 repeat with the same key and body answers the first delivery's run without importing again, and a
 different body under the same key is refused with `submission-key-conflict`. A delivery without the
 header always creates a run.
@@ -270,6 +270,34 @@ A sink's deliveries import one at a time and may wait long after they arrive. Th
 Ryot accepted them, except that one which first needs setting up, or its file storage back, lets later
 ones go ahead. Date what a delivery reports by the workflow command's `occurredAt`, which is when Ryot
 accepted it, and never by the time the script runs.
+
+### Ignored deliveries
+
+A service may also send updates your plugin never imports, such as music to a plugin for movies. Declare
+them in the sink provider's `ignore`, and Ryot drops each as it arrives, without running plugin code:
+
+```ts title="A provider that only imports one person's movies"
+ignore: {
+  rules: [
+    { paths: [["ItemType"], ["Item", "Type"]], isNot: ["Movie"] },
+    { paths: [["User", "Name"]], isNotSetting: "username" },
+  ],
+},
+```
+
+- A delivery is ignored when any rule matches. A rule reads the first of its `paths` in the delivery's
+  JSON that holds text or a number, in any letter case.
+- `is` matches one of the listed values and `isNot` any other, in any letter case. Neither matches when
+  the delivery has no such value.
+- `isNotSetting` matches when the value is missing or isn't exactly what the person entered in that
+  string setting. It matches nothing while the setting is empty.
+- `formField` names the form field that holds the JSON, for a service that sends
+  `multipart/form-data`.
+- An ignored delivery creates no run and no entry in the import history. The webhook answers `202` with
+  a `runId` of `null`.
+- Ignore only what a person never expects to see imported. A delivery whose JSON can't be read matches
+  no rule, so your plugin can report it.
+- Your scripts never receive an ignored delivery, so they needn't check for it again.
 
 ### Prepared deliveries
 
@@ -333,8 +361,8 @@ export default defineOperation({
 ```
 
 - Ryot calls it each time a delivery's turn comes and at least two others are waiting. `deliveries`
-  holds up to 100 of those, oldest first and with none left out in between. It ends before a delivery over
-  64 KB, and before 1 MB in all.
+  holds up to 100 of those, oldest first and with only [ignored ones](#ignored-deliveries) left out in
+  between. It ends before a delivery over 64 KB, and before 1 MB in all.
 - Each has its `id`, `rawBody` and `contentType`, and the `minimumProgress` and `maximumProgress` it will
   import with. `host.getCurrentIntegration()` returns the integration they were sent to, whose limits may
   have changed since.

@@ -720,8 +720,11 @@ activation uses the same ingestion lock. Automation hooks use stable plugin ID a
 scripts resolve by immutable revision ID, script slug, and content hash.
 
 Ingestion readiness uses configured-key metadata from the exact revision and configuration owner,
-without decrypting values. It checks availability, not ciphertext authentication. Startup validates
-retained encryption-key references; execution configuration reads still authenticate ciphertext.
+without decrypting values. It checks availability, not ciphertext authentication. Foreign keys tie
+every ciphertext stored in a table to the encryption key it names, so loading the key reads only its
+row; ingestion payloads name their key inside the payload instead. Startup also checks every stored
+reference, because a restore can skip foreign keys. Execution configuration reads still authenticate
+ciphertext.
 Configuration is capped at `PLUGIN_CONFIG_MAX_BYTES` (64 KiB of JSON) when saved or resolved for an
 installation, and sandbox reads fail when the resolved configuration exceeds it.
 Dry runs use `draft` configuration revisions (see [Dry runs](#dry-runs)).

@@ -47,8 +47,8 @@ import { timestamptz, updatedAtColumn } from "./timestamps";
 export const pluginConfigEncryptionKey = snakeCase.table(
 	"plugin_config_encryption_key",
 	{
-		id: text().notNull(),
 		key: bytea().notNull(),
+		id: text().notNull().unique(),
 		singleton: boolean().primaryKey().default(true),
 		createdAt: timestamptz().defaultNow().notNull(),
 	},
@@ -57,6 +57,12 @@ export const pluginConfigEncryptionKey = snakeCase.table(
 		check("plugin_config_encryption_key_length_check", sql`octet_length(${table.key}) = 32`),
 	],
 );
+
+/** The key a stored ciphertext needs, so the key cannot be removed while that secret remains. */
+export const ciphertextKeyId = (ciphertextColumn: string) =>
+	text()
+		.generatedAlwaysAs(sql.raw(`${ciphertextColumn}->>'keyId'`))
+		.references(() => pluginConfigEncryptionKey.id);
 
 export const systemDefinitionValidation = snakeCase.table(
 	"system_definition_validation",
@@ -401,7 +407,6 @@ export const pluginConfigRevision = snakeCase.table(
 		nonce: bytea().notNull(),
 		encryptedPayload: bytea(),
 		payloadPrunedAt: timestamptz(),
-		encryptionKeyId: text().notNull(),
 		payloadFingerprint: text().notNull(),
 		configuredKeys: text().array().notNull(),
 		createdAt: timestamptz().defaultNow().notNull(),
@@ -409,6 +414,9 @@ export const pluginConfigRevision = snakeCase.table(
 			.primaryKey()
 			.$defaultFn(() => generateId()),
 		ownerUserId: text().references(() => user.id, { onDelete: "cascade" }),
+		encryptionKeyId: text()
+			.notNull()
+			.references(() => pluginConfigEncryptionKey.id),
 		pluginRevisionId: text()
 			.notNull()
 			.references(() => pluginRevision.id, { onDelete: "cascade" }),

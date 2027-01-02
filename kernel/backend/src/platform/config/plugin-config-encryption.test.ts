@@ -118,9 +118,12 @@ it.effect("binds subkey ciphertext to its derivation context and attribution", (
 		for (const attempt of [
 			keys.decryptWithSubkey("ryot/other", encrypted, attribution),
 			keys.decryptWithSubkey("ryot/test", encrypted, { ...attribution, column: "accessToken" }),
-			createPluginConfigEncryption(newKey).decryptWithSubkey("ryot/test", encrypted, attribution),
 		]) {
 			expect(Result.isFailure(yield* Effect.result(attempt))).toBe(true);
 		}
+		const otherKey = createPluginConfigEncryption(newKey);
+		expect(
+			(yield* Effect.flip(otherKey.decryptWithSubkey("ryot/test", encrypted, attribution))).message,
+		).toContain("unavailable encryption key");
 	}),
 );

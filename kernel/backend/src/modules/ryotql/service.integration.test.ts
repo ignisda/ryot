@@ -103,6 +103,7 @@ import { migrationReport } from "#schema/tables/migration-reports";
 import { oauthConnection } from "#schema/tables/oauth-connections";
 import { entityTranslation } from "#schema/tables/translations";
 import { makeAppConfigLayer, makeConfigProviderLayer } from "#testing/effect";
+import { seedEncryptionKey } from "#testing/encryption-key";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 import { unavailableComputedQueriesLayer } from "./computed.test-support";
@@ -281,6 +282,7 @@ const importSourceDefinition = (
 });
 
 const seedCatalog = Effect.gen(function* () {
+	yield* seedEncryptionKey("key");
 	const session = yield* DatabaseSession;
 	yield* session.run((db) =>
 		Effect.gen(function* () {

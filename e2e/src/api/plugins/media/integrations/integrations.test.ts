@@ -253,10 +253,16 @@ describe("Progress normalization", () => {
 					PlayedToCompletion: percent === 100,
 					NotificationType: percent === 100 ? "PlaybackStop" : "PlaybackProgress",
 				}).pipe(Effect.map(({ runId }) => requirePresent(runId, "Expected runId from webhook")));
+			const song = postIntegrationWebhook(client, integration, {
+				Event: "Progress",
+				PlaybackInfo: { PositionTicks: 10 },
+				Item: { Name: "Song", Type: "Audio", ProviderIds: {}, RunTimeTicks: 100 },
+			});
 			const positions = yield* Effect.forEach(
 				Array.from({ length: 20 }, (_, index) => 10 + index * 3),
-				deliver,
+				(percent) => Effect.andThen(song, deliver(percent)),
 			);
+			expect(yield* song).toEqual({ runId: null });
 			const sentAt = yield* Clock.currentTimeMillis;
 			const finished = yield* deliver(100);
 			const receivedBy = yield* Clock.currentTimeMillis;

@@ -1,10 +1,10 @@
-import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
+import { asRecord, pathValue, textValue } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { isNotFound } from "../../lib/host";
 import { getTmdbAccess } from "../../lib/vendors/tmdb";
 import { tvdbGet } from "../../lib/vendors/tvdb";
-import { nestedNumber, pathValue, textValue } from "../shared";
+import { nestedNumber } from "../shared";
 import { cachedShow, type ShowLookupHost } from "./shared";
 import { searchTmdbShow, tmdbEpisodeExternalIds } from "./tmdb-episode";
 

@@ -27,6 +27,7 @@ import {
 import type { SubkeyCiphertext } from "#platform/config/plugin-config-encryption";
 
 import { user } from "./auth";
+import { ciphertextKeyId } from "./core";
 import { timestamptz, updatedAtColumn } from "./timestamps";
 
 export const assistantConsent = snakeCase.table("assistant_consent", {
@@ -210,6 +211,7 @@ export const assistantProvider = snakeCase.table(
 		updatedAt: updatedAtColumn(),
 		imageInput: boolean().notNull().default(false),
 		createdAt: timestamptz().notNull().defaultNow(),
+		apiKeyKeyId: ciphertextKeyId("encrypted_api_key"),
 		encryptedApiKey: jsonb().$type<SubkeyCiphertext>(),
 		api: text().$type<AssistantProviderApi>().notNull(),
 		userId: text()

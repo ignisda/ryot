@@ -200,7 +200,7 @@ const catalogViews = new Map([
 	],
 	[
 		"user_integration_provider",
-		`select ${executableColumns}, script.id as script_id, d.script_slug, d.lot, d.plan, d.browser, d.entitlement, d.settings_schema
+		`select ${executableColumns}, script.id as script_id, d.script_slug, d.lot, d.plan, d.browser, d.ignore, d.entitlement, d.settings_schema
 	from user_plugin p join definition_integration_provider d on d.plugin_revision_id = p.active_revision_id
 	left join sandbox_script script on script.plugin_revision_id = d.plugin_revision_id and script.slug = d.script_slug
 	where p.is_executable
@@ -208,7 +208,7 @@ const catalogViews = new Map([
 	select ${dataJsonColumns(
 		kernelMessage("definition.integration-provider.data-json.name"),
 		kernelMessage("definition.integration-provider.data-json.description"),
-	)}, null, null, 'sink', null, null, null, ${jsonb(dataJsonIntegrationSettingsSchema)}
+	)}, null, null, 'sink', null, null, null, null, ${jsonb(dataJsonIntegrationSettingsSchema)}
 	from "user" u`,
 	],
 ]);

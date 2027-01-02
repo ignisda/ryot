@@ -1,10 +1,11 @@
 import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
+import { firstPathText, textValue } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { isNotFound } from "../../lib/host";
 import { recordsValue } from "../../lib/records";
 import { getTmdbAccess, tmdbGet } from "../../lib/vendors/tmdb";
-import { firstPathText, nestedNumber, textValue } from "../shared";
+import { nestedNumber } from "../shared";
 import { cachedShow } from "./shared";
 import { searchTmdbShow, tmdbEpisodeExternalIds } from "./tmdb-episode";
 

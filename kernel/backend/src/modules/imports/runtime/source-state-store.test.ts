@@ -34,6 +34,7 @@ const runStateCase = (changeInput: boolean) =>
 		const captures = new Map<string, IngestionCapture>();
 		const bytes = new Map<string, Uint8Array>();
 		let lot: null | "sink" | "yank" = null;
+		let keyLoads = 0;
 		type Capture = Parameters<IngestionCaptures["Service"]["publish"]>[0];
 		const describe = (input: Capture) => ({
 			locator: input.id,
@@ -92,9 +93,10 @@ const runStateCase = (changeInput: boolean) =>
 					}).pipe(Effect.orDie),
 			}),
 			Layer.mock(PluginConfigEncryptionKey)({
-				load: Effect.succeed(
-					createPluginConfigEncryption({ id: "test-key", key: new Uint8Array(32).fill(7) }),
-				),
+				load: Effect.sync(() => {
+					keyLoads += 1;
+					return createPluginConfigEncryption({ id: "test-key", key: new Uint8Array(32).fill(7) });
+				}),
 			}),
 		);
 		yield* Effect.gen(function* () {
@@ -150,10 +152,12 @@ const runStateCase = (changeInput: boolean) =>
 				apiKey: "private-credential",
 				integrationContext: delivery,
 			});
+			keyLoads = 0;
 			const waiting = yield* store.loadWaiting({
 				userId: ingestionTestScope.userId,
 				runIds: [ImportRunId.make("another-run"), ingestionTestScope.runId],
 			});
+			expect(keyLoads).toBe(1);
 			expect([...waiting.keys()]).toEqual([ingestionTestScope.runId]);
 			expect(waiting.get(ingestionTestScope.runId)).toMatchObject({
 				envelope: delivery,

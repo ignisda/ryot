@@ -1,4 +1,4 @@
-import { asArray, asRecord } from "@ryot-io/plugin-backend-sdk/wire";
+import { asArray, asRecord, textValue } from "@ryot-io/plugin-backend-sdk/wire";
 import { Schema } from "@ryot-io/plugin-kit/effect";
 import type { LocalMessage } from "@ryot-io/plugin-kit/messages";
 
@@ -113,16 +113,6 @@ const nested = (input: unknown, keys: string[]) => {
 	return undefined;
 };
 
-export const textValue = (value: unknown) => {
-	if (typeof value === "string") {
-		return value.trim() || undefined;
-	}
-	if (typeof value === "number") {
-		return String(value);
-	}
-	return undefined;
-};
-
 export const nestedString = (input: unknown, keys: string[]) => textValue(nested(input, keys));
 
 export const nestedNumber = (input: unknown, keys: string[]) => {
@@ -136,17 +126,6 @@ export const nestedNumber = (input: unknown, keys: string[]) => {
 	}
 	return Number.isFinite(number) ? number : undefined;
 };
-
-export const pathValue = (input: unknown, path: string[]) =>
-	path.reduce<unknown>((current, key) => {
-		const record = asRecord(current);
-		return record === null
-			? undefined
-			: Object.entries(record).find(([name]) => name.toLowerCase() === key.toLowerCase())?.[1];
-	}, input);
-
-export const firstPathText = (payload: unknown, paths: string[][]) =>
-	paths.map((path) => textValue(pathValue(payload, path))).find(Boolean);
 
 export const truthy = (value: unknown) =>
 	value === true ||

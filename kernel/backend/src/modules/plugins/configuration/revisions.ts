@@ -528,10 +528,6 @@ export class PluginConfigRevisions extends Context.Service<PluginConfigRevisions
 				const { configuredSecretPaths, allowMissingRequiredSecrets, ...revisionInput } = input;
 				return createRevision(revisionInput, configuredSecretPaths, allowMissingRequiredSecrets);
 			});
-			const validateKeys = Effect.fn("PluginConfigRevisions.validateKeys")(function* () {
-				yield* encryptionKey.load;
-				return undefined;
-			});
 			const resolveEnvironment = Effect.fn("PluginConfigRevisions.resolveEnvironment")(
 				function* (input: {
 					pluginId: string;
@@ -564,7 +560,6 @@ export class PluginConfigRevisions extends Context.Service<PluginConfigRevisions
 							message: "Environment configuration package ownership is invalid",
 						});
 					}
-					yield* validateKeys();
 					const loaded = yield* configFromPropertySchema(owner.configSchema, ([key]) =>
 						pluginConfigEnvironmentKey(input.packageId, key ?? ""),
 					).pipe(
@@ -592,7 +587,15 @@ export class PluginConfigRevisions extends Context.Service<PluginConfigRevisions
 					});
 				},
 			);
-			return { lock, read, create, decrypt, validateKeys, createForRestore, resolveEnvironment };
+			return {
+				lock,
+				read,
+				create,
+				decrypt,
+				createForRestore,
+				resolveEnvironment,
+				validateKeys: encryptionKey.verify,
+			};
 		}),
 	},
 ) {

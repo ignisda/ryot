@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 
 import { SandboxRunError } from "@ryot-io/contract/errors";
+import type { PluginIgnoredDeliveries } from "@ryot-io/contract/modules/plugins/manifest/integrations";
 import { ImportRunId, IntegrationId, UserId } from "@ryot-io/contract/schema/brands";
 import { manifestCatalogs, testPluginPackageId } from "@ryot-io/contract/testing";
 import { layer } from "@ryot-io/testing/effect-test";
@@ -34,7 +35,10 @@ const limits = { minimumProgress: 2, maximumProgress: 80 };
 
 const shown = (id: string) => ({ id, rawBody: id, contentType: "text/plain", ...limits });
 
-const install = (version: string, supersede?: string) => {
+const install = (
+	version: string,
+	{ ignore, supersede }: { supersede?: string; ignore?: PluginIgnoredDeliveries } = {},
+) => {
 	const plugin = revisionPackage("fixture", version, "fixture-entity", packageId);
 	const manifest = {
 		...plugin.manifest,
@@ -46,6 +50,7 @@ const install = (version: string, supersede?: string) => {
 				settingsSchema: { fields: {} },
 				scriptSlug: "fixture.workflow",
 				description: { key: "test.sink" },
+				...(ignore === undefined ? {} : { ignore }),
 				...(supersede === undefined ? {} : { supersede }),
 			},
 		],
@@ -60,7 +65,7 @@ const install = (version: string, supersede?: string) => {
 
 const dropCase = (options: {
 	result?: SandboxExecutionResult;
-	waiting: ReadonlyArray<readonly [runId: string, byteSize: number]>;
+	waiting: ReadonlyArray<readonly [runId: string, byteSize: number, rawBody?: string]>;
 }) =>
 	Effect.gen(function* () {
 		const calls: ScriptCall[] = [];
@@ -91,7 +96,10 @@ const dropCase = (options: {
 									runId,
 									{
 										runId,
-										envelope: { rawBody: runId, contentType: "text/plain" },
+										envelope: {
+											contentType: "text/plain",
+											rawBody: options.waiting.find(([id]) => id === runId)?.[2] ?? runId,
+										},
 										state: {
 											...ingestionTestState,
 											executionSettings: {
@@ -158,7 +166,7 @@ layer(seed.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
 						],
 					}),
 				).toEqual({ calls: [], dropped: 0, discarded: [] });
-				const updated = yield* install("v2", "fixture.task");
+				const updated = yield* install("v2", { supersede: "fixture.task" });
 				const { calls, dropped, discarded } = yield* dropCase({
 					waiting: [
 						["first", 10],
@@ -184,7 +192,7 @@ layer(seed.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
 		"shows the operation no more than fits one call, and nothing past a large delivery",
 		() =>
 			Effect.gen(function* () {
-				yield* install("v2", "fixture.task");
+				yield* install("v2", { supersede: "fixture.task" });
 				const { calls } = yield* dropCase({
 					waiting: Array.from({ length: 20 }, (_, index) => [`run-${index}`, 64 * KIB] as const),
 				});
@@ -205,7 +213,7 @@ layer(seed.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
 
 	test.effect("keeps every delivery when there is nothing to ask or no answer", () =>
 		Effect.gen(function* () {
-			yield* install("v2", "fixture.task");
+			yield* install("v2", { supersede: "fixture.task" });
 			const waiting = [
 				["first", 10],
 				["second", 10],
@@ -220,6 +228,36 @@ layer(seed.pipe(Layer.provideMerge(revisionDatabaseLayer)))((test) => {
 			});
 			expect(failed.calls).toHaveLength(1);
 			expect(failed.discarded).toEqual([]);
+		}),
+	);
+
+	test.effect("drops what the active plugin ignores, and asks only about the rest", () =>
+		Effect.gen(function* () {
+			const ignore: PluginIgnoredDeliveries = { rules: [{ is: ["song"], paths: [["type"]] }] };
+			const song = '{"type":"song"}';
+			const waiting = [
+				["first", 10],
+				["song-1", 10, song],
+				["second", 10],
+				["song-2", 10, song],
+			] as const;
+			yield* install("v3", { ignore });
+			expect(yield* dropCase({ waiting: [["song-1", 10, song]] })).toEqual({
+				calls: [],
+				dropped: 1,
+				discarded: ["song-1"],
+			});
+			yield* install("v4", { ignore, supersede: "fixture.task" });
+			const both = yield* dropCase({ waiting });
+			expect(both.calls[0]?.input).toEqual({ deliveries: ["first", "second"].map(shown) });
+			expect(both.discarded).toEqual(["song-1", "second", "song-2"]);
+			const failed = yield* dropCase({
+				waiting,
+				result: sandboxExecutionFailure(
+					new SandboxRunError({ kind: "script-failure", message: "unavailable" }),
+				),
+			});
+			expect(failed.discarded).toEqual(["song-1", "song-2"]);
 		}),
 	);
 });

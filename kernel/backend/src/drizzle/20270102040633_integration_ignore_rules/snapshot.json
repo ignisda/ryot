@@ -1,0 +1,37 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "d753b9f2-fefe-48d4-8b5a-161017f0c2c2",
+	"prevIds": ["3d7801f6-6bc9-415f-b225-0da42df59b48"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "definition_integration_provider", "ignore"],
+			"writes": [
+				"s|col|public.definition_integration_provider.ignore",
+				"n|col|public.definition_integration_provider.ignore",
+				"e|col|public.definition_integration_provider.ignore"
+			],
+			"reads": ["n|tbl|public.definition_integration_provider", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "definition_integration_provider",
+				"name": "ignore",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

@@ -328,14 +328,20 @@ the run's only batch, through the same capture and writer a workflow's chunks us
 answer is recorded with the activity, so a restart applies the same chunk. The workflow runs instead
 when the operation answers `null`, fails, or the delivery is over 1 MiB.
 
+A provider's `ignore` rules name deliveries it never imports. `ignoresDelivery` applies them in the
+kernel, with no script: the webhook answers such a delivery without creating a run. Deliveries accepted
+before the plugin declared a rule are checked while they wait, as below, and `PreparedDeliveries` checks
+each once more at its pinned revision, because the provider's scripts rely on never seeing one.
+
 A source can send faster than its deliveries import. When a delivery's turn starts,
-`SupersededDeliveries` therefore shows the provider's `supersede` operation, at the plugin's active
-revision rather than the one the deliveries are pinned to, up to 100 waiting deliveries in
-acceptance order, at most 64 KiB each and 1 MiB together. It stops at the first it cannot show or
-that is yet to be released, because the rule compares neighbours, and drops nothing when the queue
-no longer starts with the deliveries it showed. Each comes with the progress limits saved for its own
-run. The runs of those it names end and are deleted in the way a person deletes them, without
-counting as usage. A failed operation drops nothing and never fails the delivery whose turn it is.
+`SupersededDeliveries` therefore reads up to 100 waiting deliveries in acceptance order, at most 64 KiB
+each and 1 MiB together. It applies the `ignore` rules to them and shows the rest to the provider's
+`supersede` operation, both at the plugin's active revision rather than the one the deliveries are
+pinned to. It stops at the first it cannot show or that is yet to be released, because the operation
+compares neighbours, and drops nothing when the queue no longer starts with the deliveries it read. Each
+comes with the settings and progress limits saved for its own run. The runs of those it drops end and are
+deleted in the way a person deletes them, without counting as usage. A failed operation drops only what
+is ignored, and never fails the delivery whose turn it is.
 
 ## Why status transitions, not flags or a registry
 

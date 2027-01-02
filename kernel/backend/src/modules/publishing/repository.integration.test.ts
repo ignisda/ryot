@@ -4,7 +4,7 @@ import type { PageDraft, PageSection } from "@ryot-io/contract/modules/publishin
 import { EntityId, UserId } from "@ryot-io/contract/schema/brands";
 import { layer } from "@ryot-io/testing/effect-test";
 import { eq, sql } from "drizzle-orm";
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Layer } from "effect";
 
 import { revisionDatabaseLayer } from "#modules/plugins/packages/revision.test-support";
 import { DatabaseSession } from "#platform/db/session";
@@ -15,6 +15,7 @@ import {
 	sharedLink,
 	sharedSection,
 } from "#schema/tables/combined";
+import { seedEncryptionKey } from "#testing/encryption-key";
 
 import { makePublishingRepository } from "./repository";
 
@@ -101,7 +102,7 @@ const publish = Effect.fnUntraced(function* (
 				pageId: id,
 				id: `${id}-own`,
 				linkHash: `${id}-link`,
-				secret: { keyId: "", nonce: "", ciphertext: "" },
+				secret: { nonce: "", keyId: "key", ciphertext: "" },
 			}),
 	);
 });
@@ -112,7 +113,9 @@ const namesOn = Effect.fnUntraced(function* (id: string) {
 	return rows.map(({ key }) => key);
 });
 
-layer(revisionDatabaseLayer)((test) => {
+layer(
+	Layer.effectDiscard(seedEncryptionKey("key")).pipe(Layer.provideMerge(revisionDatabaseLayer)),
+)((test) => {
 	test.effect("stops showing items that were hidden or taken out of their collection", () =>
 		Effect.gen(function* () {
 			const db = yield* DatabaseSession;

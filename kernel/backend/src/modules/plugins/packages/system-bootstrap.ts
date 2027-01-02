@@ -74,7 +74,7 @@ export class SystemPluginBootstrap extends Context.Service<SystemPluginBootstrap
 			});
 
 			const ingest = Effect.fn("SystemPluginBootstrap.ingest")(function* () {
-				yield* repository.validateConfigurationKeys();
+				yield* repository.validateConfigurationKeys;
 				const compiledScripts = yield* loadKernelScripts();
 				yield* ingestion.synchronizeSystemPlugins(
 					systemPlugins.sources.map((source) =>

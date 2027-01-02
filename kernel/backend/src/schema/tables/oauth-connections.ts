@@ -17,7 +17,7 @@ import {
 import type { SubkeyCiphertext } from "#platform/config/plugin-config-encryption";
 
 import { user } from "./auth";
-import { pluginInstallation } from "./core";
+import { ciphertextKeyId, pluginInstallation } from "./core";
 import { integration } from "./imports";
 import { timestamptz, updatedAtColumn } from "./timestamps";
 
@@ -33,6 +33,7 @@ export const oauthConnection = snakeCase.table(
 		updatedAt: updatedAtColumn(),
 		tokenUrlOrigin: text().notNull(),
 		refreshLeaseUntil: timestamptz(),
+		codeKeyId: ciphertextKeyId("code"),
 		oauthProviderSlug: text().notNull(),
 		accessTokenExpiresAt: timestamptz(),
 		pluginInstallationId: text().notNull(),
@@ -43,6 +44,9 @@ export const oauthConnection = snakeCase.table(
 		codeVerifier: jsonb().$type<SubkeyCiphertext>(),
 		refreshToken: jsonb().$type<SubkeyCiphertext>(),
 		createdAt: timestamptz().defaultNow().notNull(),
+		accessTokenKeyId: ciphertextKeyId("access_token"),
+		codeVerifierKeyId: ciphertextKeyId("code_verifier"),
+		refreshTokenKeyId: ciphertextKeyId("refresh_token"),
 		status: text().$type<OAuthConnectionStatus>().notNull(),
 		client: jsonb().$type<OAuthConnectionClient>().notNull(),
 		userId: text()

@@ -291,66 +291,68 @@ layer(services)((test) => {
 				expect((yield* service.evaluateIntegration(input)).readiness).toEqual(integrated.readiness);
 			}),
 	);
-	test.effect("readiness does not load keys while execution rejects an unavailable key", () =>
-		Effect.gen(function* () {
-			const slug = "unavailable-config-key";
-			const installed = yield* installRevisionPackage(configReadinessPackage(slug), owner);
-			const configured = yield* (yield* PluginInstallationRepository).updateState({
-				sortOrder: 0,
-				isHidden: false,
-				id: installed.installation.id,
-				config: { token: "configured-token" },
-			});
-			assert(configured?.activeConfigRevisionId);
-			const configId = configured.activeConfigRevisionId;
-			const database = yield* DatabaseSession;
-			const [stored] = yield* database.run((db) =>
-				db
-					.select()
-					.from(tables.pluginConfigRevision)
-					.where(eq(tables.pluginConfigRevision.id, configId)),
-			);
-			assert(stored);
-			yield* database.run((db) =>
-				db
-					.update(tables.pluginConfigRevision)
-					.set({ encryptionKeyId: "unavailable-key" })
-					.where(eq(tables.pluginConfigRevision.id, configId)),
-			);
-			yield* Effect.gen(function* () {
-				const service = yield* IngestionReadinessService;
-				const input = { settings: {}, userId: owner, installationId: installed.installation.id };
-				expect(
-					(yield* service.evaluateImport({ ...input, sourceSlug: slug })).readiness.ready,
-				).toBe(true);
-				expect(
-					(yield* service.evaluateIntegration({ ...input, providerSlug: slug })).readiness.ready,
-				).toBe(true);
-				assertExitFails(
-					yield* Effect.exit(
-						(yield* PluginRuntimeResolver).resolvePluginConfigContext({
-							id: configId,
-							ownerUserId: owner,
-							pluginRevisionId: installed.revisionId,
-						}),
-					),
-					new DbError({
-						message: `Plugin configuration ${configId} is unavailable or failed authentication`,
-					}),
+	test.effect(
+		"readiness does not decrypt configuration while execution rejects a tampered one",
+		() =>
+			Effect.gen(function* () {
+				const slug = "tampered-config";
+				const installed = yield* installRevisionPackage(configReadinessPackage(slug), owner);
+				const configured = yield* (yield* PluginInstallationRepository).updateState({
+					sortOrder: 0,
+					isHidden: false,
+					id: installed.installation.id,
+					config: { token: "configured-token" },
+				});
+				assert(configured?.activeConfigRevisionId);
+				const configId = configured.activeConfigRevisionId;
+				const database = yield* DatabaseSession;
+				const [stored] = yield* database.run((db) =>
+					db
+						.select()
+						.from(tables.pluginConfigRevision)
+						.where(eq(tables.pluginConfigRevision.id, configId)),
 				);
-			}).pipe(
-				Effect.ensuring(
-					database
-						.run((db) =>
-							db
-								.update(tables.pluginConfigRevision)
-								.set({ encryptionKeyId: stored.encryptionKeyId })
-								.where(eq(tables.pluginConfigRevision.id, configId)),
-						)
-						.pipe(Effect.orDie),
-				),
-			);
-		}),
+				assert(stored);
+				yield* database.run((db) =>
+					db
+						.update(tables.pluginConfigRevision)
+						.set({ payloadFingerprint: "tampered" })
+						.where(eq(tables.pluginConfigRevision.id, configId)),
+				);
+				yield* Effect.gen(function* () {
+					const service = yield* IngestionReadinessService;
+					const input = { settings: {}, userId: owner, installationId: installed.installation.id };
+					expect(
+						(yield* service.evaluateImport({ ...input, sourceSlug: slug })).readiness.ready,
+					).toBe(true);
+					expect(
+						(yield* service.evaluateIntegration({ ...input, providerSlug: slug })).readiness.ready,
+					).toBe(true);
+					assertExitFails(
+						yield* Effect.exit(
+							(yield* PluginRuntimeResolver).resolvePluginConfigContext({
+								id: configId,
+								ownerUserId: owner,
+								pluginRevisionId: installed.revisionId,
+							}),
+						),
+						new DbError({
+							message: `Plugin configuration ${configId} is unavailable or failed authentication`,
+						}),
+					);
+				}).pipe(
+					Effect.ensuring(
+						database
+							.run((db) =>
+								db
+									.update(tables.pluginConfigRevision)
+									.set({ payloadFingerprint: stored.payloadFingerprint })
+									.where(eq(tables.pluginConfigRevision.id, configId)),
+							)
+							.pipe(Effect.orDie),
+					),
+				);
+			}),
 	);
 	test.effect("evaluates integration settings branches from the exact installed declaration", () =>
 		Effect.gen(function* () {

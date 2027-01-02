@@ -48,10 +48,7 @@ const ALL_USERS_CHANNEL = "all";
 const mockRepository = Layer.mock(PluginRepository);
 
 const makeRepository = (overrides: MockOverrides<typeof mockRepository>) =>
-	mockRepository({
-		validateConfigurationKeys: () => Effect.void.pipe(Effect.as(undefined)),
-		...overrides,
-	});
+	mockRepository({ validateConfigurationKeys: Effect.void, ...overrides });
 
 const makeStoredPlugin = (manifest: PluginManifest, contentHash: string): StoredPlugin => {
 	return {

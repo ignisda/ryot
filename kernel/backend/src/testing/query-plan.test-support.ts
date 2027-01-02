@@ -25,6 +25,7 @@ const scannedRows = (node: unknown, relation: string): number => {
 export class ExecutedStatements extends Context.Service<
 	ExecutedStatements,
 	{
+		readonly count: (matching: Matches) => Effect.Effect<number>;
 		readonly plan: (matching: Matches) => Effect.Effect<string, unknown>;
 		readonly scannedRows: (matching: Matches, relation: string) => Effect.Effect<number, unknown>;
 	}
@@ -52,6 +53,8 @@ export const explainingDatabaseLayer = Layer.unwrap(
 		return Layer.merge(
 			Layer.succeed(DatabaseSession, session),
 			Layer.succeed(ExecutedStatements, {
+				count: (matching) =>
+					Effect.sync(() => statements.filter(({ statement }) => matching(statement)).length),
 				plan: (matching) =>
 					Effect.map(explain(matching, "(format text)"), (rows) =>
 						rows.map((row) => row["QUERY PLAN"]).join("\n"),

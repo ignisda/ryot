@@ -138,5 +138,5 @@ export const sendDataWebhook = (
 				headers: { "idempotency-key": submissionKey },
 			}),
 		);
-		return response.runId;
+		return requirePresent(response.runId, "Expected data JSON webhook run");
 	});

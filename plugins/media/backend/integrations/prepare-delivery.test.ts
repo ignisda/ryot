@@ -69,7 +69,7 @@ const executeRyotql = inMemoryRyotql({
 	},
 });
 
-const prepare = (adapter: string, payload: unknown, providerSpecifics = {}) =>
+const prepare = (adapter: string, payload: unknown) =>
 	Effect.gen(function* () {
 		const { output } = yield* runSandboxTestScript(
 			definition,
@@ -84,8 +84,7 @@ const prepare = (adapter: string, payload: unknown, providerSpecifics = {}) =>
 				executeRyotql,
 				log: () => hostSuccess(null),
 				getPluginConfig: () => hostSuccess({}),
-				getCurrentIntegration: () =>
-					hostSuccess(integrationRecord({ lot: "sink", providerSpecifics })),
+				getCurrentIntegration: () => hostSuccess(integrationRecord({ lot: "sink" })),
 			}),
 			execution,
 		);
@@ -196,25 +195,26 @@ it.effect("leaves titles without details, and other sources, to the workflow", (
 	}),
 );
 
-it.effect("saves nothing from an ignored event, and fails a delivery it can't read or save", () =>
-	Effect.gen(function* () {
-		const ignored = yield* prepare(
-			"integration.jellyfin-sink-tmdb",
-			jellyfin({ NotificationUsername: "ben" }),
-			{ username: "ana" },
-		);
-		expect(ignored).toEqual({ issues: [], chunk: { items: [], failures: [] } });
-		const unreadable = yield* prepare("integration.plex-sink", "not json");
-		expect(unreadable).toMatchObject({
-			chunk: { items: [], failures: [{ stage: "input_transformation" }] },
-			issues: [
-				{ severity: "error", attribution: null, reason: { code: "input-transformation-failed" } },
-			],
-		});
-		const unsaveable = yield* prepare("integration.kodi", kodi({ identifier: "7".repeat(1025) }));
-		expect(unsaveable?.chunk).toMatchObject({
-			items: [],
-			failures: [{ detail: catalogMessage("import-failure.too-large") }],
-		});
-	}),
+it.effect(
+	"saves nothing from a stop without a position, and fails a delivery it can't read or save",
+	() =>
+		Effect.gen(function* () {
+			const stopped = yield* prepare("integration.plex-sink", {
+				event: "media.stop",
+				Metadata: { type: "movie", Guid: [{ id: "tmdb://7" }] },
+			});
+			expect(stopped).toEqual({ issues: [], chunk: { items: [], failures: [] } });
+			const unreadable = yield* prepare("integration.plex-sink", "not json");
+			expect(unreadable).toMatchObject({
+				chunk: { items: [], failures: [{ stage: "input_transformation" }] },
+				issues: [
+					{ severity: "error", attribution: null, reason: { code: "input-transformation-failed" } },
+				],
+			});
+			const unsaveable = yield* prepare("integration.kodi", kodi({ identifier: "7".repeat(1025) }));
+			expect(unsaveable?.chunk).toMatchObject({
+				items: [],
+				failures: [{ detail: catalogMessage("import-failure.too-large") }],
+			});
+		}),
 );

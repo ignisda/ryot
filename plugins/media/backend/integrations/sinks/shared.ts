@@ -1,21 +1,16 @@
 import type { ScriptHost } from "@ryot-io/plugin-backend-sdk/core";
-import { asRecord } from "@ryot-io/plugin-backend-sdk/wire";
+import { asRecord, firstPathText, pathValue, textValue } from "@ryot-io/plugin-backend-sdk/wire";
 import { Effect, Schema } from "@ryot-io/plugin-kit/effect";
 
 import { catalogMessage } from "../../../shared/messages.generated";
 import {
-	emptyResult,
 	failureResult,
-	firstPathText,
 	nestedNumber,
 	nestedString,
-	pathValue,
 	progressPercent,
 	progressResult,
 	showEpisodeRef,
-	textValue,
 	truthy,
-	type WebhookDelivery,
 } from "../shared";
 
 export type ShowLookupHost = Pick<
@@ -46,23 +41,10 @@ export const cachedShow = Effect.fnUntraced(function* <Failure>(
 	return showId ?? undefined;
 });
 
-const officialJellyfinEvents = new Set([
-	"markplayed",
-	"playbackstop",
-	"playbackstart",
-	"playbackprogress",
-]);
-
 const jellyfinCompletion = (payload: unknown) => {
-	const notificationType = nestedString(payload, ["NotificationType"])?.toLowerCase();
-	const event = notificationType ?? nestedString(payload, ["Event"])?.toLowerCase();
-	const ignored =
-		notificationType === undefined
-			? event === "markunplayed"
-			: !officialJellyfinEvents.has(notificationType);
-	if (ignored) {
-		return null;
-	}
+	const event = (
+		nestedString(payload, ["NotificationType"]) ?? nestedString(payload, ["Event"])
+	)?.toLowerCase();
 	return (
 		event === "markplayed" ||
 		truthy(pathValue(payload, ["PlayedToCompletion"])) ||
@@ -92,20 +74,15 @@ const movieId = (payload: unknown, database: MediaServer["database"]) =>
 const mediaServerLabel = (payload: unknown, lot: "show" | "movie") =>
 	nestedString(payload, lot === "show" ? ["SeriesName", "Name", "Title"] : ["Name", "Title"]);
 
-/** The play a payload reports, or the result of a payload that reports none. */
+/** The play a payload reports, or the failure of a payload that reports none. */
 const readPlayback = (provider: MediaServerProvider, payload: unknown) => {
-	const completed = provider === "Jellyfin" ? jellyfinCompletion(payload) : false;
-	if (completed === null) {
-		return emptyResult();
-	}
+	const completed = provider === "Jellyfin" && jellyfinCompletion(payload);
 	const itemType = (
 		firstPathText(payload, [["ItemType"], ["Item", "Type"]]) ??
 		(provider === "Emby" ? nestedString(payload, ["ItemType", "Type", "MediaType"]) : undefined)
 	)?.toLowerCase();
 	if (itemType !== "movie" && itemType !== "episode") {
-		return provider === "Jellyfin"
-			? emptyResult()
-			: failureResult(catalogMessage("integration.webhook.unsupported-media", { provider }));
+		return failureResult(catalogMessage("integration.webhook.unsupported-media", { provider }));
 	}
 	const percent = completed
 		? 100
@@ -181,22 +158,11 @@ export const mediaServerPosition = (
 export const parseMediaServer = (
 	{ database, findShow, provider }: MediaServer,
 	rawBody: string,
-	integrationSpecifics: unknown,
 	occurredAt: string,
 ) =>
 	decodePayload(rawBody).pipe(
 		Effect.flatMap((payload) =>
 			Effect.gen(function* () {
-				const settings = asRecord(integrationSpecifics);
-				const configuredUsername =
-					typeof settings?.["username"] === "string" ? settings["username"].trim() : "";
-				if (
-					provider === "Jellyfin" &&
-					configuredUsername &&
-					mediaServerUser(payload) !== configuredUsername
-				) {
-					return emptyResult();
-				}
 				const playback = readPlayback(provider, payload);
 				if (!("lot" in playback)) {
 					return playback;
@@ -246,13 +212,3 @@ export const parseMediaServer = (
 			failureResult(catalogMessage("integration.webhook.invalid-payload", { provider })),
 		),
 	);
-
-export const collectMediaServer = Effect.fnUntraced(function* (
-	server: MediaServer,
-	{ rawBody }: WebhookDelivery,
-	receivedAt: string,
-	host: Pick<ScriptHost, "getCurrentIntegration">,
-) {
-	const { providerSpecifics } = yield* host.getCurrentIntegration();
-	return yield* parseMediaServer(server, rawBody, providerSpecifics, receivedAt);
-});

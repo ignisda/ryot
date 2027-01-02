@@ -1070,6 +1070,11 @@ population/write identities preserve attribution when admission filters records.
 Ryot already has the details of its title. Any other delivery goes through the `integration` workflow,
 which fetches them. Both use the same collectors, episode resolution and progress admission.
 
+`providers.ts` declares in `ignore` what media servers send that Media never records: Plex music and
+photos, anything but movies and episodes from Jellyfin and Emby, Jellyfin and Plex events besides
+playback, and plays of anyone but the person `username` names. Ryot drops those before any script runs, so the collectors don't check for them. A
+payload that doesn't say what it is about reaches its collector, which reports it.
+
 Jellyfin, Emby and Kodi report a position every few seconds, faster than a delivery imports, and Plex
 reports one each time someone plays, pauses, resumes or stops. While deliveries wait,
 `supersede-playback-positions` drops the positions between where a person started and where they are

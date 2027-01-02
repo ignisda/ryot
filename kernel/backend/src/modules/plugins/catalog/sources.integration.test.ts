@@ -187,6 +187,7 @@ const packageWithProviders = (slug: string, version = "v1", packageId = testPlug
 			scriptSlug: `${slug}.task`,
 			settingsSchema: { fields: {} },
 			description: { key: "test.sink" },
+			ignore: { rules: [{ is: ["song"] as const, paths: [["type"]] as const }] as const },
 		},
 		{
 			lot: "yank",
@@ -238,7 +239,7 @@ describe("revision-backed integration providers", () => {
 				).toBe(installed.revisionId);
 			}),
 	);
-	harness.effect("returns what only a browser provider observes", () =>
+	harness.effect("returns what only a browser provider observes and what a sink ignores", () =>
 		Effect.gen(function* () {
 			yield* installRevisionPackage(packageWithProviders("example"));
 			const catalog = yield* SourceCatalog.make;
@@ -257,6 +258,11 @@ describe("revision-backed integration providers", () => {
 					},
 				},
 			]);
+			expect(
+				rows.flatMap(({ source }) =>
+					source.ignore ? [{ slug: source.slug, ...source.ignore }] : [],
+				),
+			).toEqual([{ slug: "example-sink", rules: [{ is: ["song"], paths: [["type"]] }] }]);
 		}),
 	);
 	harness.effect(

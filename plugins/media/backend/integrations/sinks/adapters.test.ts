@@ -94,7 +94,7 @@ describe("Kodi sink", () => {
 
 const runJellyfin = (
 	payload: unknown,
-	{ metadataProvider, ...providerSpecifics }: Record<string, string> = {},
+	{ metadataProvider }: { metadataProvider?: string } = {},
 	lookupHost: Partial<
 		Pick<ScriptHost, "httpCall" | "getCachedValue" | "setCachedValue" | "getPluginConfig">
 	> = {},
@@ -110,7 +110,7 @@ const runJellyfin = (
 						hostSuccess(Object.fromEntries(keys.map((key) => [key, "token"]))),
 					...lookupHost,
 					getCurrentIntegration: () =>
-						hostSuccess(integrationRecord({ providerSpecifics, provider: "jellyfin_sink" })),
+						hostSuccess(integrationRecord({ provider: "jellyfin_sink" })),
 				}),
 			),
 		),
@@ -170,19 +170,18 @@ describe("Jellyfin official webhook plugin", () => {
 		}),
 	);
 
-	it.live.each(["ItemAdded", "SessionStart", "MarkUnplayed"])(
-		"ignores the %s notification type",
-		(notificationType) =>
-			Effect.gen(function* () {
-				const result = yield* runJellyfin({
-					ItemType: "Movie",
-					RunTimeTicks: 100,
-					Provider_tmdb: "404",
-					PlaybackPositionTicks: 10,
-					NotificationType: notificationType,
-				});
-				expect(result).toEqual({ failures: [], entityGroups: [] });
-			}),
+	it.live("reports a delivery that doesn't name what was played", () =>
+		Effect.gen(function* () {
+			const result = yield* runJellyfin({
+				RunTimeTicks: 100,
+				PlaybackPositionTicks: 10,
+				NotificationType: "PlaybackStart",
+			});
+			expect(result.entityGroups).toEqual([]);
+			expect(result.failures[0]?.detail).toEqual(
+				catalogMessage("integration.webhook.unsupported-media", { provider: "Jellyfin" }),
+			);
+		}),
 	);
 
 	it.live("treats numeric and yes completion flags as played", () =>
@@ -203,19 +202,6 @@ describe("Jellyfin official webhook plugin", () => {
 				progressPercent: 100,
 			});
 			expect(yes.entityGroups[0]?.events[0]?.properties).toMatchObject({ progressPercent: 100 });
-		}),
-	);
-
-	it.live("ignores unsupported item types", () =>
-		Effect.gen(function* () {
-			const result = yield* runJellyfin({
-				ItemType: "Audio",
-				RunTimeTicks: 100,
-				Provider_tmdb: "808",
-				PlaybackPositionTicks: 10,
-				NotificationType: "PlaybackStart",
-			});
-			expect(result).toEqual({ failures: [], entityGroups: [] });
 		}),
 	);
 
@@ -264,31 +250,14 @@ describe("Jellyfin official webhook plugin", () => {
 		}),
 	);
 
-	it.live("filters by the user name rather than the session user name", () =>
-		Effect.gen(function* () {
-			const result = yield* runJellyfin(
-				{
-					Event: "Play",
-					User: { Name: "bob" },
-					Session: { UserName: "alice", PlayState: { PositionTicks: 50 } },
-					Item: { Type: "Movie", RunTimeTicks: 100, ProviderIds: { Tmdb: "303" } },
-				},
-				{ username: "alice" },
-			);
-			expect(result).toEqual({ failures: [], entityGroups: [] });
-		}),
-	);
-
-	it.live("completes an unofficial MarkPlayed event and ignores MarkUnplayed", () =>
+	it.live("completes an unofficial MarkPlayed event", () =>
 		Effect.gen(function* () {
 			const item = { Type: "Movie", ProviderIds: { Tmdb: "606" } };
 			const played = yield* runJellyfin({ Item: item, Event: "MarkPlayed" });
-			const unplayed = yield* runJellyfin({ Item: item, Event: "MarkUnplayed" });
 			expect(played.entityGroups[0]).toMatchObject({
 				entityRef: { externalId: "606" },
 				events: [{ properties: { progressPercent: 100 } }],
 			});
-			expect(unplayed).toEqual({ failures: [], entityGroups: [] });
 		}),
 	);
 });
@@ -488,18 +457,6 @@ describe("Jellyfin episode show resolution", () => {
 		}),
 	);
 
-	it.live.each(["ItemAdded", "MarkUnplayed", "PlaybackProgress"])(
-		"does not look up ignored %s events or users",
-		(NotificationType) =>
-			Effect.gen(function* () {
-				const result = yield* runJellyfin(
-					{ ...officialEpisode, NotificationType, NotificationUsername: "bob" },
-					{ username: "alice" },
-				);
-				expect(result).toEqual({ failures: [], entityGroups: [] });
-			}),
-	);
-
 	it.live.each(["missing", "no-series"])(
 		"never imports a TVDB episode ID as a show ID (%s)",
 		(scenario) =>
@@ -519,7 +476,6 @@ describe("Jellyfin episode show resolution", () => {
 const runPlex = (
 	payload: unknown,
 	options: {
-		username?: string;
 		contentType?: string;
 		routes?: Record<string, Route>;
 		cache?: Map<string, JsonValue>;
@@ -542,14 +498,7 @@ const runPlex = (
 					getPluginConfig: ({ required: keys = [] }) =>
 						hostSuccess(Object.fromEntries(keys.map((key) => [key, "token"]))),
 					...options.lookupHost,
-					getCurrentIntegration: () =>
-						hostSuccess(
-							integrationRecord({
-								provider: "plex_sink",
-								providerSpecifics:
-									options.username === undefined ? {} : { username: options.username },
-							}),
-						),
+					getCurrentIntegration: () => hostSuccess(integrationRecord({ provider: "plex_sink" })),
 				}),
 			),
 		),
@@ -614,13 +563,6 @@ describe("Plex sink", () => {
 				consumedOn: ["Plex"],
 				progressPercent: 100,
 			});
-		}),
-	);
-
-	it.live("ignores server events, which name no media", () =>
-		Effect.gen(function* () {
-			const result = yield* runPlex({ Server: { title: "Home" }, event: "admin.database.backup" });
-			expect(result).toEqual({ failures: [], entityGroups: [] });
 		}),
 	);
 
@@ -778,41 +720,6 @@ describe("Plex sink", () => {
 					database: "TMDB",
 				}),
 			});
-		}),
-	);
-
-	it.live.each([
-		{
-			skipped: false,
-			username: "   ",
-			name: "accepts a Plex webhook from any user when the configured username is blank",
-		},
-		{
-			skipped: true,
-			username: "alice",
-			name: "skips a Plex webhook when the configured username does not match",
-		},
-		{
-			skipped: false,
-			username: "  bob  ",
-			name: "trims a whitespace-padded Plex username before matching",
-		},
-	])("$name", ({ skipped, username }) =>
-		Effect.gen(function* () {
-			const result = yield* runPlex(
-				{
-					event: "media.scrobble",
-					Account: { title: "bob" },
-					Metadata: { type: "movie", title: "Inception", Guid: [{ id: "tmdb://27205" }] },
-				},
-				{ username },
-			);
-			expect(result.failures).toEqual([]);
-			if (skipped) {
-				expect(result.entityGroups).toEqual([]);
-			} else {
-				expect(result.entityGroups[0]?.entityRef).toMatchObject({ externalId: "27205" });
-			}
 		}),
 	);
 });

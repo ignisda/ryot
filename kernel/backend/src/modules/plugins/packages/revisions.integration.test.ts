@@ -29,6 +29,7 @@ import * as tables from "#schema/tables/combined";
 import { applyBaselineMigration, baselineMigrationStatements } from "#testing/baseline-migration";
 import { testDatabaseUrl } from "#testing/database";
 import { makeAppConfigLayer } from "#testing/effect";
+import { dropEncryptionKeyReferences } from "#testing/encryption-key";
 
 import { PluginConfigRevisions } from "../configuration/revisions";
 import { PluginInstallationRepository } from "../installations/repository";
@@ -309,8 +310,9 @@ describe("immutable revisions in PostgreSQL (isolated schema)", () => {
 								.select()
 								.from(tables.pluginConfigEncryptionKey);
 							assert(persistedKey);
+							yield* dropEncryptionKeyReferences;
 							yield* transaction.delete(tables.pluginConfigEncryptionKey);
-							expect(Result.isFailure(yield* Effect.result(configs.validateKeys()))).toBe(true);
+							expect(Result.isFailure(yield* Effect.result(configs.validateKeys))).toBe(true);
 							expect(yield* transaction.select().from(tables.pluginConfigEncryptionKey)).toEqual(
 								[],
 							);

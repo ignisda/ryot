@@ -19,6 +19,7 @@ import { DatabaseSession } from "#platform/db/session";
 import { user } from "#schema/tables/auth";
 import { pluginConfigEncryptionKey } from "#schema/tables/core";
 import { makeAppConfigLayer } from "#testing/effect";
+import { dropEncryptionKeyReferences } from "#testing/encryption-key";
 import { isolatedDatabaseLayer } from "#testing/isolated-database";
 
 import { AssistantProviderConfiguration } from "./provider-configuration";
@@ -313,7 +314,10 @@ layer(services)((test) => {
 					yield* Effect.exit(providers.metadata(other)),
 					new AssistantError({ reason: { code: "provider-unavailable" } }),
 				);
-				yield* session.run((db) => db.delete(pluginConfigEncryptionKey));
+				const removeKey = session.run((db) => db.delete(pluginConfigEncryptionKey));
+				expect((yield* Effect.flip(removeKey)).message).toContain("foreign key");
+				yield* dropEncryptionKeyReferences;
+				yield* removeKey;
 				expect((yield* Effect.flip(keys.load)).message).toContain("encryption key is missing");
 				expect(yield* session.run((db) => db.select().from(pluginConfigEncryptionKey))).toEqual([]);
 				yield* providers.remove(owner, "standard");

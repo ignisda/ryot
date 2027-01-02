@@ -971,6 +971,42 @@ describe("handleWebhook", () => {
 			expect(calls.at(-1)?.input).not.toHaveProperty("payload.webhook");
 		}),
 	);
+
+	withLayer(() =>
+		makeServiceLayer({
+			dependencies: () => ({
+				engine: { execute: (_workflow, options) => Effect.succeed(options.executionId) },
+				repository: {
+					getUserDisableIntegrations: () => Effect.succeed(false),
+					getByWebhookToken: () => Effect.succeed(lambdaIntegration),
+				},
+				catalog: {
+					resolveOwnedIntegration: () =>
+						Effect.succeed({
+							script: null,
+							source: {
+								...lambdaSink,
+								ignore: {
+									formField: "payload",
+									rules: [{ paths: [["event"]], is: ["example.logged"] }],
+								},
+							},
+						}),
+				},
+			}),
+		}),
+	).effect("keeps no record of a delivery its provider ignores", () =>
+		Effect.gen(function* () {
+			const service = yield* IntegrationsService;
+			const deliver = (body: string) =>
+				service.handleWebhook({ contentType, rawBody: body, webhookToken: testWebhookToken });
+			expect(yield* deliver(rawBody)).toEqual({ runId: null });
+			const { calls } = yield* FakeIntegrationDependencies;
+			expect((yield* calls).some(({ method }) => method === "admitDelivery")).toBe(false);
+			yield* deliver(rawBody.replace("example.logged", "example.saved"));
+			expect((yield* calls).some(({ method }) => method === "admitDelivery")).toBe(true);
+		}),
+	);
 });
 
 describe("syncAll", () => {

@@ -14,6 +14,9 @@ import * as tables from "#schema/tables/core";
 import { applyBaselineMigration, baselineMigrationStatements } from "#testing/baseline-migration";
 import { testDatabaseUrl } from "#testing/database";
 import { makeAppConfigLayer } from "#testing/effect";
+import { dropEncryptionKeyReferences, seedEncryptionKey } from "#testing/encryption-key";
+import { isolatedDatabaseLayer } from "#testing/isolated-database";
+import { ExecutedStatements, explainingDatabaseLayer } from "#testing/query-plan.test-support";
 
 import { PluginInstallationRepository } from "../installations/repository";
 import { PluginRepository } from "../packages/repository";
@@ -64,6 +67,22 @@ const sharedDatabaseEncryptionKeyLayer = Layer.provideMerge(
 
 const harness = withLayer(revisionDatabaseLayer);
 
+const secretWrites = (keyId: string) => {
+	const secret = JSON.stringify({ keyId, nonce: "", ciphertext: "" });
+	const release = JSON.stringify({ plan: null, state: { keyId, nonce: "", ciphertext: "" } });
+	return [
+		sql`update oauth_connection set code = ${secret}::jsonb`,
+		sql`update oauth_connection set access_token = ${secret}::jsonb`,
+		sql`update oauth_connection set code_verifier = ${secret}::jsonb`,
+		sql`update oauth_connection set refresh_token = ${secret}::jsonb`,
+		sql`update assistant_provider set encrypted_api_key = ${secret}::jsonb`,
+		sql`update import_run set pins = '{}', prepared_release = ${release}::jsonb`,
+		sql`insert into shared_link (id, page_id, link_hash, secret) values ('link', 'page', 'hash', ${secret}::jsonb)`,
+		sql`insert into plugin_config_revision (id, nonce, encrypted_payload, encryption_key_id, payload_fingerprint, configured_keys, plugin_revision_id)
+			select 'config', ${Buffer.alloc(12)}, ${Buffer.alloc(16)}, ${keyId}, 'config', '{}', id from plugin_revision limit 1`,
+	];
+};
+
 describe("persisted plugin configuration encryption key", () => {
 	harness.effect("retries after missing schema and never caches a rolled-back key", () =>
 		Effect.gen(function* () {
@@ -100,6 +119,73 @@ describe("persisted plugin configuration encryption key", () => {
 			).toHaveLength(1);
 		}),
 	);
+	withLayer(() =>
+		PluginConfigEncryptionKey.layer.pipe(
+			Layer.provideMerge(explainingDatabaseLayer),
+			Layer.provideMerge(isolatedDatabaseLayer("encryption_key_loads")),
+		),
+	).effect("reads stored secrets to generate or verify the key but not to load it", () =>
+		Effect.gen(function* () {
+			const keys = yield* PluginConfigEncryptionKey;
+			const session = yield* DatabaseSession;
+			const importRunReads = (yield* ExecutedStatements).count((statement) =>
+				statement.includes('"import_run"'),
+			);
+			const { activeKeyId } = yield* keys.load;
+			expect(yield* importRunReads).toBe(1);
+			expect((yield* keys.load).activeKeyId).toBe(activeKeyId);
+			expect((yield* session.transaction(keys.load)).activeKeyId).toBe(activeKeyId);
+			expect(yield* importRunReads).toBe(1);
+			yield* keys.verify;
+			expect(yield* importRunReads).toBe(2);
+		}),
+	);
+	harness.effect("keeps every stored secret tied to a stored key", () =>
+		Effect.gen(function* () {
+			const session = yield* DatabaseSession;
+			const keys = yield* PluginConfigEncryptionKey;
+			const { installation } = yield* installRevisionPackage(
+				revisionPackage("private"),
+				UserId.make("owner"),
+			);
+			yield* session.run((db) =>
+				db.update(tables.pluginInstallation).set({ activeConfigRevisionId: null }),
+			);
+			yield* session.run((db) => db.delete(tables.pluginConfigRevision));
+			yield* session.run((db) => db.delete(tables.pluginConfigEncryptionKey));
+			yield* seedEncryptionKey("stored");
+			for (const parent of [
+				sql`insert into import_run (id, user_id, source) values ('run', 'owner', 'fixture')`,
+				sql`insert into shared_page (id, user_id, draft) values ('page', 'owner', '{}')`,
+				sql`insert into assistant_provider (user_id, api, model, base_url) values ('owner', 'openai', 'model', 'https://model.example.test')`,
+				sql`insert into oauth_connection (id, user_id, field, status, client, state_hash, token_url_origin, oauth_provider_slug, integration_provider_slug, plugin_installation_id)
+					values ('connection', 'owner', 'account', 'pending', '{}', 'state', 'https://oauth.example.test', 'oauth', 'integration', ${installation.id})`,
+			]) {
+				yield* session.run((db) => db.execute(parent));
+			}
+			for (const write of secretWrites("missing")) {
+				expect((yield* Effect.flip(session.run((db) => db.execute(write)))).message).toContain(
+					"foreign key",
+				);
+			}
+			yield* dropEncryptionKeyReferences;
+			const verifyFailure = Effect.flip(keys.verify).pipe(Effect.orDie);
+			for (const write of secretWrites("missing")) {
+				yield* session
+					.transaction(
+						Effect.gen(function* () {
+							yield* session.run((db) => db.execute(write));
+							expect((yield* verifyFailure).message).toContain(
+								"references an unavailable encryption key",
+							);
+							return yield* new RollbackKeyTest();
+						}),
+					)
+					.pipe(Effect.catchTag("RollbackKeyTest", () => Effect.void));
+			}
+			yield* keys.verify;
+		}),
+	);
 	harness.effect(
 		"excludes the shared key from account backup plugin inputs and archive sections",
 		() =>
@@ -108,7 +194,7 @@ describe("persisted plugin configuration encryption key", () => {
 				const configs = yield* PluginConfigRevisions;
 				const plugins = yield* PluginRepository;
 				const installations = yield* PluginInstallationRepository;
-				yield* configs.validateKeys();
+				yield* configs.validateKeys;
 				yield* installRevisionPackage(revisionPackage("system"));
 				yield* installRevisionPackage(revisionPackage("private"), UserId.make("owner"));
 				const [key] = yield* session.run((db) =>
@@ -146,7 +232,7 @@ describe("persisted plugin configuration encryption key", () => {
 				expect(
 					yield* session.run((db) => db.select().from(tables.pluginConfigEncryptionKey)),
 				).toEqual([]);
-				yield* configs.validateKeys();
+				yield* configs.validateKeys;
 				const [key] = yield* session.run((db) =>
 					db.select().from(tables.pluginConfigEncryptionKey),
 				);
@@ -169,7 +255,7 @@ describe("persisted plugin configuration encryption key", () => {
 						pluginRevisionId: installed.revisionId,
 					}),
 				).toEqual({ token: "retained-private-token" });
-				yield* restarted.validateKeys();
+				yield* restarted.validateKeys;
 				expect(
 					yield* session.run((db) => db.select().from(tables.pluginConfigEncryptionKey)),
 				).toEqual([key]);
@@ -194,8 +280,9 @@ describe("persisted plugin configuration encryption key", () => {
 					db.select().from(tables.pluginConfigEncryptionKey),
 				);
 				assert(key);
+				yield* dropEncryptionKeyReferences;
 				yield* session.run((db) => db.delete(tables.pluginConfigEncryptionKey));
-				const missing = yield* Effect.flip(configs.validateKeys());
+				const missing = yield* Effect.flip(configs.validateKeys);
 				expect(missing.message).toContain("key is missing");
 				expect(
 					yield* session.run((db) => db.select().from(tables.pluginConfigEncryptionKey)),
@@ -205,13 +292,13 @@ describe("persisted plugin configuration encryption key", () => {
 						.insert(tables.pluginConfigEncryptionKey)
 						.values({ ...key, id: "private-mismatched-id" }),
 				);
-				expect((yield* Effect.flip(configs.validateKeys())).message).toBe(
+				expect((yield* Effect.flip(configs.validateKeys)).message).toBe(
 					"Retained plugin configuration references an unavailable encryption key",
 				);
 				yield* session.run((db) =>
 					db.update(tables.pluginConfigEncryptionKey).set({ id: "private-malformed-id!" }),
 				);
-				expect((yield* Effect.flip(configs.validateKeys())).message).toBe(
+				expect((yield* Effect.flip(configs.validateKeys)).message).toBe(
 					"Invalid persisted plugin configuration encryption key",
 				);
 				yield* session.run((db) =>
@@ -224,7 +311,7 @@ describe("persisted plugin configuration encryption key", () => {
 						.update(tables.pluginConfigEncryptionKey)
 						.set({ id: key.id, key: Buffer.from("private-short-key") }),
 				);
-				expect((yield* Effect.flip(configs.validateKeys())).message).toBe(
+				expect((yield* Effect.flip(configs.validateKeys)).message).toBe(
 					"Invalid persisted plugin configuration encryption key",
 				);
 			}),

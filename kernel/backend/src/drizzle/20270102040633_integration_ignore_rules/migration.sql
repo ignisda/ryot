@@ -1,0 +1,1 @@
+ALTER TABLE "definition_integration_provider" ADD COLUMN "ignore" jsonb;

@@ -20,6 +20,26 @@ const PluginBrowserSourceFields = {
 	recognize: Schema.optional(pluginManifestSlug),
 };
 
+const ignoreRuleFields = {
+	paths: Schema.NonEmptyArray(Schema.NonEmptyArray(Schema.NonEmptyString)),
+};
+
+const ignoreRuleValues = Schema.NonEmptyArray(Schema.NonEmptyString);
+
+/** Which deliveries of a sink a provider never imports. `formField` names the form field that holds their JSON. */
+export const PluginIgnoredDeliveries = strictStruct({
+	formField: Schema.optional(Schema.NonEmptyString),
+	rules: Schema.NonEmptyArray(
+		Schema.Union([
+			strictStruct({ ...ignoreRuleFields, is: ignoreRuleValues }),
+			strictStruct({ ...ignoreRuleFields, isNot: ignoreRuleValues }),
+			strictStruct({ ...ignoreRuleFields, isNotSetting: Schema.NonEmptyString }),
+		]),
+	),
+});
+
+export type PluginIgnoredDeliveries = Schema.Schema.Type<typeof PluginIgnoredDeliveries>;
+
 export const PluginBrowserSource = strictStruct(PluginBrowserSourceFields);
 
 export type PluginBrowserSource = Schema.Schema.Type<typeof PluginBrowserSource>;
@@ -40,6 +60,7 @@ export const PluginIntegrationProvider = Schema.Union([
 		entitlement: Schema.optional(Entitlement),
 		prepare: Schema.optional(pluginManifestSlug),
 		supersede: Schema.optional(pluginManifestSlug),
+		ignore: Schema.optional(PluginIgnoredDeliveries),
 	}),
 	strictStruct({
 		...PluginIntegrationProviderFields,

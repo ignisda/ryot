@@ -51,7 +51,7 @@ export const IntegrationsGroup = HttpApiGroup.make("integrations")
 		HttpApiEndpoint.post("webhook", "/webhooks/integrations/:webhookToken", {
 			params: { webhookToken: IntegrationWebhookToken },
 			headers: { "idempotency-key": Schema.optional(Schema.NonEmptyString) },
-			success: Schema.Struct({ runId: ImportRunId }).pipe(HttpApiSchema.status(202)),
+			success: Schema.Struct({ runId: Schema.NullOr(ImportRunId) }).pipe(HttpApiSchema.status(202)),
 			payload: integrationWebhookContentTypes.map((contentType) =>
 				IntegrationWebhookBody.pipe(HttpApiSchema.asText({ contentType })),
 			),
@@ -63,6 +63,6 @@ export const IntegrationsGroup = HttpApiGroup.make("integrations")
 			],
 		}).annotate(
 			OpenApi.Description,
-			"Receive an integration webhook payload using its secret capability token. Data webhooks require an Idempotency-Key header.",
+			"Receive an integration webhook payload using its secret capability token. Data webhooks require an Idempotency-Key header. The run is null when the integration ignores the payload, such as an update about something it doesn't track.",
 		),
 	);

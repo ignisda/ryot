@@ -25,6 +25,7 @@ import {
 	type IntegrationRequestFailureReason,
 	type UpdateIntegrationBody,
 } from "@ryot-io/contract/modules/integrations/schemas";
+import { ignoresDelivery } from "@ryot-io/contract/modules/plugins/ignored-deliveries";
 import type {
 	ImportRunId,
 	IntegrationId,
@@ -497,18 +498,13 @@ export class IntegrationsService extends Context.Service<IntegrationsService>()(
 			/** Creates a delivery's run and starts it; a disabled integration's run is recorded as failed. */
 			const deliver = Effect.fn("IntegrationsService.deliver")(function* (
 				integration: IntegrationRecord & { readonly pluginInstallationId: string },
+				registered: null | IntegrationSource,
 				delivery: {
 					readonly rawBody: string;
 					readonly contentType: string;
 					readonly submissionKey?: string | undefined;
 				},
 			) {
-				const registered =
-					(yield* sources.resolveOwnedIntegration(
-						integration.userId,
-						integration.provider,
-						integration.pluginInstallationId,
-					))?.source ?? null;
 				const failureReason = yield* blockedReason(integration, registered);
 				const admitted = yield* ingestion
 					.admitDelivery(
@@ -665,7 +661,19 @@ export class IntegrationsService extends Context.Service<IntegrationsService>()(
 					});
 				}
 
-				return yield* deliver({ ...integration, pluginInstallationId }, input);
+				const registered =
+					(yield* sources.resolveOwnedIntegration(
+						integration.userId,
+						integration.provider,
+						pluginInstallationId,
+					))?.source ?? null;
+				if (
+					registered?.ignore &&
+					ignoresDelivery(registered.ignore, input, integration.providerSpecifics)
+				) {
+					return { runId: null };
+				}
+				return yield* deliver({ ...integration, pluginInstallationId }, registered, input);
 			});
 
 			/** The integrations browsers observe for, leaving out those whose provider is unavailable. */
@@ -722,13 +730,16 @@ export class IntegrationsService extends Context.Service<IntegrationsService>()(
 				integrationId: IntegrationId,
 				delivery: { readonly body: BrowserDelivery; readonly submissionKey: string },
 			) {
-				const { browser, integration } = yield* requireBrowserIntegration(userId, integrationId);
+				const { source, browser, integration } = yield* requireBrowserIntegration(
+					userId,
+					integrationId,
+				);
 				const declared = { ...browser, recognizes: browser.recognize !== undefined };
 				const observations = delivery.body.observations.map((observation) => ({
 					...observation,
 					page: observedBrowserPage(observation.page, declared),
 				}));
-				return yield* deliver(integration, {
+				return yield* deliver(integration, source, {
 					contentType: "application/json",
 					submissionKey: delivery.submissionKey,
 					rawBody: yield* encodeBrowserDelivery({ observations }).pipe(Effect.orDie),
