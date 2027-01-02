@@ -110,18 +110,18 @@ for (const signal of ["focus", "frame activation"]) {
 	);
 }
 
-it.effect("stops pending retries in the background and starts fresh on return", () =>
+it.effect("resumes a hidden retry even when the device service never toggles demand", () =>
 	Effect.gen(function* () {
-		const { awake, state, locks } = yield* harness();
+		const { awake, state, locks, events } = yield* harness();
 		state.denied = 1;
 		yield* awake(true);
 		yield* TestClock.adjust("500 millis");
 		state.visible = false;
+		events.dispatchEvent(new Event("visibilitychange"));
 		yield* TestClock.adjust("10 seconds");
 		expect(state.attempts).toBe(1);
-		yield* awake(false);
 		state.visible = true;
-		yield* awake(true);
+		events.dispatchEvent(new Event("visibilitychange"));
 		yield* TestClock.adjust("1 second");
 		expect(locks).toHaveLength(1);
 	}),

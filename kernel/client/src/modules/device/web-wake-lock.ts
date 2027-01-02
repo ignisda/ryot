@@ -23,19 +23,22 @@ const waitForRelease = (lock: ScreenLock) =>
 		return Effect.sync(() => lock.removeEventListener("release", released));
 	});
 
+const waitForWakeEvent = (browser: Browser) =>
+	Effect.callback<void>((resume) => {
+		const controller = new AbortController();
+		const wake = () => {
+			controller.abort();
+			resume(Effect.void);
+		};
+		for (const type of ["visibilitychange", "focus", "pageshow", "pointerup", "keydown"]) {
+			browser.events.addEventListener(type, wake, { capture: true, signal: controller.signal });
+		}
+		return Effect.sync(() => controller.abort());
+	});
+
 const waitForInteraction = (browser: Browser) =>
 	Effect.raceFirst(
-		Effect.callback<void>((resume) => {
-			const controller = new AbortController();
-			const wake = () => {
-				controller.abort();
-				resume(Effect.void);
-			};
-			for (const type of ["focus", "pageshow", "pointerup", "keydown"]) {
-				browser.events.addEventListener(type, wake, { capture: true, signal: controller.signal });
-			}
-			return Effect.sync(() => controller.abort());
-		}),
+		waitForWakeEvent(browser),
 		// Gestures inside sandboxed frames activate the parent but do not bubble to it.
 		Effect.gen(function* () {
 			while (!browser.activated()) {
@@ -58,7 +61,12 @@ export const createWebWakeLock = Effect.fnUntraced(function* (browser: Browser) 
 	).pipe(Effect.match({ onFailure: () => Duration.zero, onSuccess: ([duration]) => duration }));
 	const maintain = Effect.gen(function* () {
 		let attempt = 0;
-		while (browser.visible()) {
+		for (;;) {
+			if (!browser.visible()) {
+				yield* waitForWakeEvent(browser);
+				attempt = 0;
+				continue;
+			}
 			const held = yield* hold;
 			if (Duration.isGreaterThanOrEqualTo(held, stableLock)) {
 				attempt = 0;
