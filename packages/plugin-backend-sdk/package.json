@@ -169,7 +169,7 @@
 		"effect": "catalog:",
 		"fast-xml-parser": "5.12.2",
 		"fflate": "catalog:",
-		"graphql": "17.1.0",
+		"graphql": "17.2.0",
 		"hast-util-raw": "9.2.2",
 		"hast-util-to-mdast": "10.1.4",
 		"mdast-util-directive": "catalog:",

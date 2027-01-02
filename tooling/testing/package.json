@@ -106,7 +106,7 @@
 		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
-		"@aws-sdk/client-s3": "3.1197.0",
+		"@aws-sdk/client-s3": "3.1200.0",
 		"@effect/platform-bun": "catalog:",
 		"@testing-library/react": "catalog:",
 		"@types/jsdom": "30.0.0",
@@ -121,8 +121,8 @@
 		"testcontainers": "catalog:"
 	},
 	"peerDependencies": {
-		"@testcontainers/postgresql": "12.2.3",
-		"testcontainers": "12.2.3"
+		"@testcontainers/postgresql": "12.2.4",
+		"testcontainers": "12.2.4"
 	},
 	"peerDependenciesMeta": {
 		"@testcontainers/postgresql": {

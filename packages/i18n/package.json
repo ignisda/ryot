@@ -30,11 +30,11 @@
 		"fix": "bun ../../tooling/workspace/fix.ts"
 	},
 	"dependencies": {
-		"@formatjs/icu-messageformat-parser": "3.5.23",
+		"@formatjs/icu-messageformat-parser": "3.5.24",
 		"@ryot-io/ts-utils": "workspace:*",
 		"@types/react": "catalog:",
 		"effect": "catalog:",
-		"intl-messageformat": "13.0.0",
+		"intl-messageformat": "13.1.0",
 		"react": "catalog:"
 	},
 	"devDependencies": {
