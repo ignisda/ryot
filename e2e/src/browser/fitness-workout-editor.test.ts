@@ -29,7 +29,9 @@ import { getFrontendUrl } from "~/support/harness-target";
 const WORKOUT_DETAILS = "Workout details";
 
 const startWorkoutFromList = (frame: Playwright.FrameLocator) =>
-	frame.locator('button[aria-keyshortcuts="A"]').filter({ hasText: "Start workout" });
+	frame
+		.locator('button[aria-keyshortcuts="A"]:not([inert], [inert] *)')
+		.filter({ hasText: "Start workout" });
 
 const storedDraft = (page: Playwright.Page) =>
 	page.evaluate(() =>
