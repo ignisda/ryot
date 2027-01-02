@@ -1071,9 +1071,11 @@ Ryot already has the details of its title. Any other delivery goes through the `
 which fetches them. Both use the same collectors, episode resolution and progress admission.
 
 `providers.ts` declares in `ignore` what media servers send that Media never records: Plex music and
-photos, anything but movies and episodes from Jellyfin and Emby, Jellyfin and Plex events besides
-playback, and plays of anyone but the person `username` names. Ryot drops those before any script runs, so the collectors don't check for them. A
-payload that doesn't say what it is about reaches its collector, which reports it.
+photos, anything but movies and episodes from Jellyfin and Emby, and events besides playback. Plex names
+those in `event` and Jellyfin in `NotificationType`; a Jellyfin payload with `Event` instead is ignored
+only for `MarkUnplayed`. When `username` is set, Plex and Jellyfin payloads that don't name that person
+are ignored too. Ryot applies these rules before any script runs, so the collectors don't. A payload no
+rule matches reaches its collector, which reports it if it doesn't say what was played.
 
 Jellyfin, Emby and Kodi report a position every few seconds, faster than a delivery imports, and Plex
 reports one each time someone plays, pauses, resumes or stops. While deliveries wait,

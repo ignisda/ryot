@@ -7,7 +7,7 @@ export type SubkeyCiphertext = {
 	readonly ciphertext: string;
 };
 
-class PluginConfigCryptoError extends Schema.TaggedError<
+export class PluginConfigCryptoError extends Schema.TaggedError<
 	PluginConfigCryptoError,
 	{ readonly brand: unique symbol }
 >()("PluginConfigCryptoError", { message: Schema.String }) {}

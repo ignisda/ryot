@@ -1,9 +1,10 @@
 import { expect } from "bun:test";
 
+import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { it } from "@ryot-io/testing/effect-test";
 import { Effect, Result } from "effect";
 
-import { createPluginConfigEncryption } from "./plugin-config-encryption";
+import { createPluginConfigEncryption, PluginConfigCryptoError } from "./plugin-config-encryption";
 
 const oldKey = { id: "old", key: Buffer.alloc(32, 17) };
 const newKey = { id: "new", key: Buffer.alloc(32, 29) };
@@ -122,8 +123,11 @@ it.effect("binds subkey ciphertext to its derivation context and attribution", (
 			expect(Result.isFailure(yield* Effect.result(attempt))).toBe(true);
 		}
 		const otherKey = createPluginConfigEncryption(newKey);
-		expect(
-			(yield* Effect.flip(otherKey.decryptWithSubkey("ryot/test", encrypted, attribution))).message,
-		).toContain("unavailable encryption key");
+		assertExitFails(
+			yield* Effect.exit(otherKey.decryptWithSubkey("ryot/test", encrypted, attribution)),
+			new PluginConfigCryptoError({
+				message: "A retained secret requires an unavailable encryption key",
+			}),
+		);
 	}),
 );

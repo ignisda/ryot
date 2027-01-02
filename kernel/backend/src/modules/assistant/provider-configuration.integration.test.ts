@@ -315,7 +315,7 @@ layer(services)((test) => {
 					new AssistantError({ reason: { code: "provider-unavailable" } }),
 				);
 				const removeKey = session.run((db) => db.delete(pluginConfigEncryptionKey));
-				expect((yield* Effect.flip(removeKey)).message).toContain("foreign key");
+				expect(yield* Effect.flip(removeKey)).toMatchObject({ code: "23503", _tag: "DbError" });
 				yield* dropEncryptionKeyReferences;
 				yield* removeKey;
 				expect((yield* Effect.flip(keys.load)).message).toContain("encryption key is missing");

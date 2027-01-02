@@ -1,8 +1,10 @@
 import { describe, expect } from "bun:test";
 
 import { BunCrypto } from "@effect/platform-bun";
+import { DbError } from "@ryot-io/contract/errors";
 import { UserId } from "@ryot-io/contract/schema/brands";
 import { assert } from "@ryot-io/testing/assert";
+import { assertExitFails } from "@ryot-io/testing/effect-assertions";
 import { withLayer } from "@ryot-io/testing/effect-test";
 import { stableStringify } from "@ryot-io/ts-utils/json";
 import { sql } from "drizzle-orm";
@@ -164,19 +166,22 @@ describe("persisted plugin configuration encryption key", () => {
 				yield* session.run((db) => db.execute(parent));
 			}
 			for (const write of secretWrites("missing")) {
-				expect((yield* Effect.flip(session.run((db) => db.execute(write)))).message).toContain(
-					"foreign key",
-				);
+				expect(yield* Effect.flip(session.run((db) => db.execute(write)))).toMatchObject({
+					code: "23503",
+					_tag: "DbError",
+				});
 			}
 			yield* dropEncryptionKeyReferences;
-			const verifyFailure = Effect.flip(keys.verify).pipe(Effect.orDie);
 			for (const write of secretWrites("missing")) {
 				yield* session
 					.transaction(
 						Effect.gen(function* () {
 							yield* session.run((db) => db.execute(write));
-							expect((yield* verifyFailure).message).toContain(
-								"references an unavailable encryption key",
+							assertExitFails(
+								yield* Effect.exit(keys.verify),
+								new DbError({
+									message: "Retained plugin configuration references an unavailable encryption key",
+								}),
 							);
 							return yield* new RollbackKeyTest();
 						}),
