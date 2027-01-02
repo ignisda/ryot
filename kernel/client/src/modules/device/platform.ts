@@ -16,6 +16,7 @@ import {
 } from "#/modules/device/native-alerts";
 import { DevicePlatform, type DevicePlatformError, platformError } from "#/modules/device/service";
 import { createWebAlerts, listenWebAlertTaps } from "#/modules/device/web-alerts";
+import { createWebWakeLock } from "#/modules/device/web-wake-lock";
 
 export const DevicePlatformLive = Layer.effect(
 	DevicePlatform,
@@ -29,10 +30,19 @@ export const DevicePlatformLive = Layer.effect(
 			"serviceWorker" in navigator ? navigator.serviceWorker : undefined,
 		);
 		let onTap: undefined | ((id: number) => void);
-		let wakeLock: undefined | WakeLockSentinel;
 		let askedForNotifications = false;
-		let awakeWanted = false;
-		let awakeGeneration = 0;
+		const awake = native
+			? (enabled: boolean) =>
+					Effect.tryPromise({
+						catch: platformError,
+						try: () => (enabled ? KeepAwake.keepAwake() : KeepAwake.allowSleep()),
+					})
+			: yield* createWebWakeLock({
+					events: globalThis,
+					request: () => navigator.wakeLock.request("screen"),
+					visible: () => document.visibilityState === "visible",
+					activated: () => "userActivation" in navigator && navigator.userActivation.isActive,
+				});
 		const cancelWeb = (id: number) => {
 			const callback = callbacks.get(id);
 			if (callback) {
@@ -42,6 +52,7 @@ export const DevicePlatformLive = Layer.effect(
 			runFork(webAlerts.close(id).pipe(Effect.ignore));
 		};
 		return {
+			awake,
 			haptic: (kind) => (kind === "selection" ? selectionHaptic : impactHaptic),
 			cancel: (id) =>
 				native ? cancelNativeAlert(LocalNotifications, id) : Effect.sync(() => cancelWeb(id)),
@@ -85,35 +96,6 @@ export const DevicePlatformLive = Layer.effect(
 						},
 						receivedAlert,
 					);
-				}),
-			awake: (enabled) =>
-				Effect.gen(function* () {
-					awakeWanted = enabled;
-					const generation = ++awakeGeneration;
-					if (native) {
-						yield* Effect.tryPromise({
-							catch: platformError,
-							try: () => (enabled ? KeepAwake.keepAwake() : KeepAwake.allowSleep()),
-						});
-						return;
-					}
-					if (!enabled) {
-						const previous = wakeLock;
-						wakeLock = undefined;
-						if (previous) {
-							yield* Effect.tryPromise({ catch: platformError, try: () => previous.release() });
-						}
-					} else if ("wakeLock" in navigator && document.visibilityState === "visible") {
-						const lock = yield* Effect.tryPromise({
-							catch: platformError,
-							try: () => navigator.wakeLock.request("screen"),
-						});
-						if (awakeWanted && generation === awakeGeneration) {
-							wakeLock = lock;
-						} else {
-							yield* Effect.tryPromise({ catch: platformError, try: () => lock.release() });
-						}
-					}
 				}),
 			schedule: (id, request, isAuthorized) =>
 				Effect.gen(function* () {
