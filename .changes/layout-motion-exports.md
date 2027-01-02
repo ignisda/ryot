@@ -1,10 +1,9 @@
 ---
-kind: breaking
+kind: feature
 audience: developers
-action: before-upgrade
 ---
 
-`@ryot-io/plugin-ui-sdk` no longer exports `Collapse`, `MotionList`, `MotionSwap`,
-`MotionScrollRoot` or `usePrefersReducedMotion`, and a plugin that imports one stops loading. Remove
-them, render the content plainly and rebuild: Ryot now moves what comes and goes by itself, and
-respects reduced motion.
+Plugin screens now move what comes and goes by themselves, and respect reduced motion. This replaces
+`Collapse`, `MotionList`, `MotionSwap`, `MotionScrollRoot` and `usePrefersReducedMotion`, which
+`@ryot-io/plugin-ui-sdk` no longer exports: if your plugin imports one, render the content plainly
+and rebuild it.
