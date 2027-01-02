@@ -344,7 +344,7 @@ function MediaActions(props: {
 				</Button>
 			</>
 		) : (
-			<TitleLeadActions title={title} onLog={openLog} logger={logActivity}>
+			<TitleLeadActions title={title} onLog={openLog} stretch={compact} logger={logActivity}>
 				{second === "backlog" ? <TitleBacklogButton title={title} /> : null}
 				{second === "review" ? reviewButton : null}
 			</TitleLeadActions>

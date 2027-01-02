@@ -27,18 +27,6 @@ export function Collapse(props: { readonly open: boolean; readonly children: Rea
 	);
 }
 
-export function MotionSwap(props: { readonly stateKey: string; readonly children: ReactNode }) {
-	return (
-		<div className="relative min-w-0">
-			<AnimatePresence initial={false}>
-				<CollapseContent swap key={props.stateKey}>
-					{props.children}
-				</CollapseContent>
-			</AnimatePresence>
-		</div>
-	);
-}
-
 export function MotionList(props: { readonly className?: string; readonly children: ReactNode }) {
 	return (
 		<div className={props.className}>
@@ -51,8 +39,27 @@ export function MotionList(props: { readonly className?: string; readonly childr
 	);
 }
 
-function useMotionTransition(): Transition {
-	return useReducedMotion() === true ? { duration: 0 } : motionTransition;
+export function MotionSwap(props: { readonly stateKey: string; readonly children: ReactNode }) {
+	if (usePrefersReducedMotion()) {
+		return (
+			<div className="min-w-0" key={props.stateKey}>
+				{props.children}
+			</div>
+		);
+	}
+	return (
+		<div className="min-w-0">
+			<AnimatePresence initial={false}>
+				<CollapseContent swap key={props.stateKey}>
+					{props.children}
+				</CollapseContent>
+			</AnimatePresence>
+		</div>
+	);
+}
+
+function useMotionTransition(transition: Transition = motionTransition): Transition {
+	return usePrefersReducedMotion() ? { duration: 0 } : transition;
 }
 
 function ListItem({ children }: { readonly children: ReactNode }) {
@@ -76,8 +83,15 @@ function ListItem({ children }: { readonly children: ReactNode }) {
 }
 
 function CollapseContent(props: { readonly swap?: boolean; readonly children: ReactNode }) {
-	const transition = useMotionTransition();
 	const present = useIsPresent();
+	const transition = useMotionTransition(
+		props.swap
+			? {
+					height: { duration: 0.16, ease: "easeInOut" },
+					opacity: present ? { delay: 0.15, duration: 0.08 } : { duration: 0.05 },
+				}
+			: motionTransition,
+	);
 	return (
 		<motion.div
 			inert={!present}
@@ -86,8 +100,7 @@ function CollapseContent(props: { readonly swap?: boolean; readonly children: Re
 			exit={{ height: 0, opacity: 0 }}
 			initial={{ height: 0, opacity: 0 }}
 			animate={{ opacity: 1, height: "auto" }}
-			className="min-w-0 overflow-clip motion-reduce:transform-none"
-			style={props.swap && !present ? { inset: 0, position: "absolute" } : {}}
+			className={props.swap ? "min-w-0" : "min-w-0 overflow-clip motion-reduce:transform-none"}
 		>
 			{props.children}
 		</motion.div>

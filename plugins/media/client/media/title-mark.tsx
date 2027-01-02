@@ -11,6 +11,7 @@ import {
 	CheckButton,
 	formatDuration,
 	MenuButton,
+	MotionSwap,
 	SettleOnDone,
 	StatusMessage,
 	TextField,
@@ -199,6 +200,7 @@ export function useTitleLogForm(props: {
 
 export function TitleLeadActions(
 	props: LeadProps & {
+		readonly stretch?: boolean;
 		/** Shown beside the buttons, and out of the way while an amount is being entered. */
 		readonly children?: ReactNode;
 	},
@@ -207,29 +209,46 @@ export function TitleLeadActions(
 	const [updating, setUpdating] = useState(false);
 	const { save, failed, pending } = useTitleMark();
 	const lead = titleLead(logger, title);
+	const buttons = (
+		<>
+			<LeadButtons
+				lead={lead}
+				title={title}
+				onSave={save}
+				logger={logger}
+				pending={pending}
+				onLog={props.onLog}
+				onUpdate={() => setUpdating(true)}
+			/>
+			{props.children}
+		</>
+	);
 	return (
 		<>
-			{updating && lead.kind === "update" ? (
-				<UpdateForm
-					onSave={save}
-					title={title}
-					finish={lead.finish}
-					amount={lead.amount}
-					onClose={() => setUpdating(false)}
-				/>
+			{lead.kind === "update" ? (
+				<MotionSwap stateKey={updating ? "form" : "buttons"}>
+					{updating ? (
+						<UpdateForm
+							onSave={save}
+							title={title}
+							finish={lead.finish}
+							amount={lead.amount}
+							onClose={() => setUpdating(false)}
+						/>
+					) : (
+						<div
+							className={
+								props.stretch
+									? "flex flex-wrap gap-2 *:flex-auto"
+									: "flex flex-wrap items-center gap-2"
+							}
+						>
+							{buttons}
+						</div>
+					)}
+				</MotionSwap>
 			) : (
-				<>
-					<LeadButtons
-						lead={lead}
-						title={title}
-						onSave={save}
-						logger={logger}
-						pending={pending}
-						onLog={props.onLog}
-						onUpdate={() => setUpdating(true)}
-					/>
-					{props.children}
-				</>
+				buttons
 			)}
 			{failed ? <SaveFailed /> : null}
 		</>
