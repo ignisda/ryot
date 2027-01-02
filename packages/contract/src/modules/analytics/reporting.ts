@@ -25,7 +25,17 @@ export const CalendarDate = Schema.String.check(
 
 export const ReportingGrouping = Schema.Literals(["auto", "day", "week", "month", "year"]);
 export type ReportingGrouping = typeof ReportingGrouping.Type;
+const datedRange = <Kind extends "custom" | "recent">(kind: Kind) =>
+	strictStruct({
+		endDate: CalendarDate,
+		startDate: CalendarDate,
+		kind: Schema.Literal(kind),
+	}).check(Schema.makeFilter((value) => value.startDate <= value.endDate));
+
+/** `recent` holds dates from a range every plan includes, and reads no further back than those do. */
 export const ReportingRange = Schema.Union([
+	datedRange("custom"),
+	datedRange("recent"),
 	strictStruct({ kind: Schema.Literal("all-time") }),
 	strictStruct({ kind: Schema.Literal("rolling"), days: Schema.Literals([7, 30, 90, 365]) }),
 	strictStruct({
@@ -33,11 +43,6 @@ export const ReportingRange = Schema.Union([
 		offset: Schema.Literals([0, -1]),
 		unit: Schema.Literals(["week", "month", "year"]),
 	}),
-	strictStruct({
-		endDate: CalendarDate,
-		startDate: CalendarDate,
-		kind: Schema.Literal("custom"),
-	}).check(Schema.makeFilter((value) => value.startDate <= value.endDate)),
 ]);
 export type ReportingRange = typeof ReportingRange.Type;
 
@@ -63,6 +68,8 @@ export const ReportingPeriod = strictStruct({
 export type ReportingPeriod = typeof ReportingPeriod.Type;
 
 export const REPORTING_BUCKET_LIMIT = 366;
+/** One day more than the longest included range, for details opened just before midnight. */
+export const RECENT_REPORTING_DAYS = 31;
 
 const groupingOrder = ["day", "week", "month", "year"] as const satisfies readonly CalendarUnit[];
 
@@ -189,14 +196,21 @@ export type ResolvedReportingSelection = ReturnType<typeof resolveReportingSelec
 
 export const selectionForPeriod = (
 	selection: ReportingSelection,
-	period: null | ReportingPeriod,
+	period: null | Pick<ReportingPeriod, "endDate" | "startDate">,
 ): ReportingSelection => ({
 	comparison: "none",
 	grouping: selection.grouping,
 	range:
 		period === null
 			? { kind: "all-time" }
-			: { kind: "custom", endDate: period.endDate, startDate: period.startDate },
+			: {
+					endDate: period.endDate,
+					startDate: period.startDate,
+					kind:
+						reportingRangeEntitlement(reportingRangeValue(selection.range)) === undefined
+							? "recent"
+							: "custom",
+				},
 });
 
 export type Reported<Data> = Data & { readonly reporting: ReportingExecution };
@@ -314,6 +328,7 @@ export const reportingRangeChoices = [
 	{ entitlement: "pro", value: "rolling-365" },
 	{ value: "this-week" },
 	{ value: "previous-week" },
+	{ value: "recent" },
 	{ entitlement: "pro", value: "this-month" },
 	{ entitlement: "pro", value: "previous-month" },
 	{ value: "this-year", entitlement: "pro" },

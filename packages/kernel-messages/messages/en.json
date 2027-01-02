@@ -3,6 +3,7 @@
 		"message": "Connected {date, date, medium}",
 		"description": "{date} is the day an app was connected."
 	},
+	"recipe.parameter.earliest-day-offset": "Earliest day (days from today)",
 	"client.access.apps.description": "Apps you approved on Ryot's sign-in page, such as AI assistants connected over MCP.",
 	"client.access.apps.detail": {
 		"message": "{connected} · {lastUsed}",

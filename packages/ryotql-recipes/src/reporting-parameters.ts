@@ -1,7 +1,7 @@
 import { addCalendarDays, calendarDaysBetween } from "@ryot-io/contract/modules/analytics/calendar";
 import {
+	RECENT_REPORTING_DAYS,
 	REPORTING_BUCKET_LIMIT,
-	type ReportingRange,
 	reportingRangeChoices,
 	reportingRangePresets,
 	reportingRangeValue,
@@ -27,13 +27,18 @@ import {
 } from "@ryot-io/ryotql";
 import { dateAdd, now, parameters, reportingTimeZone } from "@ryot-io/ryotql/authoring";
 
+/** Reaches further back than any recorded date. */
+const UNLIMITED_OFFSET_DAYS = -700_000;
+
 const offset = (label: Message, defaultValue: number) => ({
 	label,
 	defaultValue,
 	type: "integer" as const,
 	description: "Calendar offset implied by the selected range; supplied values are ignored",
 });
-const rangeImplications = (range: ReportingRange): Readonly<Record<string, JsonValue>> => {
+const rangeImplications = (
+	range: (typeof reportingRangePresets)[number],
+): Readonly<Record<string, JsonValue>> => {
 	if (range.kind === "rolling") {
 		return {
 			endOffsetDays: 1,
@@ -43,34 +48,38 @@ const rangeImplications = (range: ReportingRange): Readonly<Record<string, JsonV
 			previousStartOffsetDays: 1 - range.days * 2,
 		};
 	}
-	if (range.kind === "calendar") {
-		return {
-			rangeKind: range.unit,
-			calendarStartOffset: range.offset,
-			calendarEndOffset: range.offset + 1,
-			previousCalendarEndOffset: range.offset,
-			previousCalendarStartOffset: range.offset - 1,
-		};
-	}
-	return { rangeKind: range.kind };
+	return {
+		rangeKind: range.unit,
+		calendarStartOffset: range.offset,
+		calendarEndOffset: range.offset + 1,
+		previousCalendarEndOffset: range.offset,
+		previousCalendarStartOffset: range.offset - 1,
+	};
+};
+/** Every plan may read `recent` dates, so the server never goes before the days every plan has. */
+const otherImplications: Readonly<Record<string, Readonly<Record<string, JsonValue>>>> = {
+	"all-time": { rangeKind: "all-time" },
+	custom: { rangeKind: "custom", earliestOffsetDays: UNLIMITED_OFFSET_DAYS },
+	recent: { rangeKind: "custom", earliestOffsetDays: 1 - RECENT_REPORTING_DAYS },
 };
 const rangeChoices = reportingRangeChoices.map((choice) => {
 	const preset = reportingRangePresets.find((range) => reportingRangeValue(range) === choice.value);
 	return Object.assign({}, choice, {
-		implies: preset === undefined ? { rangeKind: choice.value } : rangeImplications(preset),
+		implies: preset === undefined ? otherImplications[choice.value] : rangeImplications(preset),
 	});
 });
 const customDate = (label: Message) => ({
 	label,
 	type: "date" as const,
 	defaultValue: "1970-01-01",
-	description: "Inclusive calendar date used for a custom reporting period",
+	description: "Inclusive calendar date used for a custom or recent reporting period",
 });
 export const reportingParameterFields = {
 	customEndDate: customDate(kernelMessage("recipe.parameter.custom-last-day")),
 	customStartDate: customDate(kernelMessage("recipe.parameter.custom-first-day")),
 	startOffsetDays: offset(kernelMessage("recipe.parameter.first-day-offset"), -29),
 	endOffsetDays: offset(kernelMessage("recipe.parameter.exclusive-last-day-offset"), 1),
+	earliestOffsetDays: offset(kernelMessage("recipe.parameter.earliest-day-offset"), -29),
 	customPreviousEndDate: customDate(kernelMessage("recipe.parameter.comparison-last-day")),
 	customPreviousStartDate: customDate(kernelMessage("recipe.parameter.comparison-first-day")),
 	calendarStartOffset: offset(kernelMessage("recipe.parameter.first-calendar-period-offset"), 0),
@@ -177,6 +186,7 @@ const comparisonExpression = (
 		reportingParameters.choice("comparisonSide", { current, previous }),
 	);
 };
+type Period = { readonly endDate: ScalarExpression; readonly startDate: ScalarExpression };
 const calendar = (unit: "week" | "year" | "month", selected?: "current" | "previous") => {
 	const anchor = castDate(
 		localDate(dateBucket(now(), { bucket: unit, timeZone: reportingTimeZone }), {
@@ -196,22 +206,28 @@ const calendar = (unit: "week" | "year" | "month", selected?: "current" | "previ
 		),
 	};
 };
-const periodsFor = (selected?: "current" | "previous") => ({
-	week: calendar("week", selected),
-	year: calendar("year", selected),
-	month: calendar("month", selected),
-	custom: {
-		startDate: comparisonExpression(
+const latest = (date: ScalarExpression, other: ScalarExpression) =>
+	conditional(gte(castDate(date), other), date, other);
+const customPeriod = (selected?: "current" | "previous"): Period => ({
+	endDate: comparisonExpression(
+		dateAdd(reportingParameters.value("customEndDate"), 1, "day"),
+		dateAdd(reportingParameters.value("customPreviousEndDate"), 1, "day"),
+		selected,
+	),
+	startDate: latest(
+		comparisonExpression(
 			reportingParameters.value("customStartDate"),
 			reportingParameters.value("customPreviousStartDate"),
 			selected,
 		),
-		endDate: comparisonExpression(
-			dateAdd(reportingParameters.value("customEndDate"), 1, "day"),
-			dateAdd(reportingParameters.value("customPreviousEndDate"), 1, "day"),
-			selected,
-		),
-	},
+		dateAdd(today, reportingParameters.value("earliestOffsetDays"), "day"),
+	),
+});
+const periodsFor = (selected?: "current" | "previous") => ({
+	custom: customPeriod(selected),
+	week: calendar("week", selected),
+	year: calendar("year", selected),
+	month: calendar("month", selected),
 	rolling: {
 		endDate: comparisonExpression(
 			dateAdd(today, reportingParameters.value("endOffsetDays"), "day"),
@@ -225,7 +241,6 @@ const periodsFor = (selected?: "current" | "previous") => ({
 		),
 	},
 });
-type Period = { readonly endDate: ScalarExpression; readonly startDate: ScalarExpression };
 const between = (date: ScalarExpression, period: Period) =>
 	and(gte(date, period.startDate), lt(date, period.endDate));
 const allTimeConsistencyPeriod = (): Period => ({
@@ -257,14 +272,9 @@ const selectedPeriod = (selectedSide?: "current" | "previous"): Period => {
 };
 const consistencyPeriod = (period: Period): Period => {
 	const cutoff = dateAdd(period.endDate, -REPORTING_BUCKET_LIMIT, "day");
-	const clippedStart = conditional(
-		gte(castDate(period.startDate), cutoff),
-		period.startDate,
-		cutoff,
-	);
 	return {
 		endDate: period.endDate,
-		startDate: conditional(consistency(), clippedStart, period.startDate),
+		startDate: conditional(consistency(), latest(period.startDate, cutoff), period.startDate),
 	};
 };
 const comparisonEnabled = () =>
@@ -321,21 +331,21 @@ export const reportingArguments = (
 	comparisonSide: "current" | "previous" = "current",
 ) => {
 	const range = selection.range;
-	const days =
-		range.kind === "custom" ? calendarDaysBetween(range.startDate, range.endDate) + 1 : 0;
+	const dates = "startDate" in range ? range : null;
+	const days = dates === null ? 0 : calendarDaysBetween(dates.startDate, dates.endDate) + 1;
 	return {
 		comparisonSide,
 		grouping: selection.grouping,
 		comparison: selection.comparison,
 		range: reportingRangeValue(range),
-		...(range.kind === "custom"
-			? {
-					customEndDate: range.endDate,
-					customStartDate: range.startDate,
-					customPreviousEndDate: addCalendarDays(range.startDate, -1),
-					customPreviousStartDate: addCalendarDays(range.startDate, -days),
-				}
-			: {}),
+		...(dates === null
+			? {}
+			: {
+					customEndDate: dates.endDate,
+					customStartDate: dates.startDate,
+					customPreviousEndDate: addCalendarDays(dates.startDate, -1),
+					customPreviousStartDate: addCalendarDays(dates.startDate, -days),
+				}),
 	};
 };
 

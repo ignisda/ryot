@@ -184,7 +184,9 @@ Compiled client sources import the canonical reporting definitions from
 (`reportingSearchParams`, `parseReportingSearch`, `analyticsSectionKey`) with the labelled
 `reportingRangeOptions`, and execution helpers.
 `reportingExecution(selection, { now, timeZone, weekStart })` resolves half-open local-calendar
-boundaries and pins the resolved period as a custom `selection`.
+boundaries and pins the resolved period's dates as its `selection`: `recent` when the range it came from
+is in every plan, which the server lets everyone read but never further back than those ranges go, and
+`custom`, which needs Pro, otherwise.
 `resolveReportingSelection` coarsens grouping so every bounded period stays within
 `REPORTING_BUCKET_LIMIT` buckets, and all-time groups by year. `calendarBuckets` lays out every
 bucket of a period (or of the data's extent for all time) with its points, so charts never page or
@@ -197,7 +199,7 @@ Reporting queries come from `@ryot-io/plugin-client-sdk/react`. Their read callb
 with a recipe, stable arguments, page options, and a projection receiving decoded data and resolved
 reporting metadata. `client.data.queryWithExecution` requires the response's execution clock and
 account time zone; missing metadata fails the query. No display period uses the client clock.
-`createReportedQuery` returns `Reported<Data>` with resolved display metadata and a pinned custom
+`createReportedQuery` returns `Reported<Data>` with resolved display metadata and a pinned
 `selection` for drills. `createComparedQuery` reads both sides with the stable selection and resolves each
 side from its own execution metadata. `createConsistencyQuery` preserves the requested selection for
 execution. Authors bind `consistency: true`; the server forces daily grouping, disables comparison,
